@@ -137,6 +137,7 @@ Each property's check has a test that shows it failing, and with the limiter swi
 As ADR-0036's D3 named them, pinned like the others:
 - **A license exception for `tiny-keccak@2.0.2`** (CC0-1.0). It reaches Rhai through `ahash`'s compile-time seed, in a proc macro, so it runs at build time and is in no binary.
 - **An `ignore` for RUSTSEC-2026-0249** (`smartstring` is unmaintained), with the removal trigger "a Rhai release without smartstring".
+  > *Removed on 2026-12-06 (decided under ADR-0025):* the advisory was withdrawn on 2026-12-03 ("smartstring was erroneously deemed unmaintained": its repository moved and is maintained there). An ignore that matches nothing fails `just deny` (`unused-ignored-advisory = "deny"`, ADR-0024), so it went the day CI showed it. `smartstring` 1.0.1 stays in Rhai's graph, with no advisory against it.
 - **`rhai` is banned with the wrapper `fleet-script`,** so no other crate can depend on it; a trial with another wrapper named fails the check.
 
 `fuzz/`'s check reads the same `deny.toml`, and `fuzz/Cargo.lock` gained the same crates. Both lockfiles also name `no-std-compat` and `spin` 0.5.2, which are never built: Rhai's `sync` names a feature of an optional dependency, and cargo records it.
