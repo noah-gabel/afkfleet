@@ -37,7 +37,11 @@ Where things are:
    - **Irreversible cleanups:** never delete `target/` as a whole (it holds `target/dod-run` and the dev vault key), and never remove Docker volumes, images or networks outside your own project names (so never `cargo clean`, `docker system prune` or `docker volume prune`). `just tidy` is how build output is removed (ADR-0039).
 4. **Everything else is allowed without asking:** any build, test, Docker under your own project names, package installs, and file changes anywhere in this repository, `CLAUDE.md`, `.claude/` and CI included: the PR shows them. Stay in this repository: library and crate sources are read on docs.rs or the crate's own repository on the web, never from the cargo registry or the toolchain folders.
 5. **One PR per task or group;** the user reviews and merges it. CI is watched after every push (step 8 below).
-6. **Subagents** when they help. Each brief says the subagent is read-only (it creates, edits, moves or deletes no file, and runs no command that writes, installs, builds or changes git state) and stays in this repository.
+6. **Subagents** when they help. Every brief says the subagent stays in this repository, and which kind it is:
+   - **Read-only**, the default: research, reviews, CI investigations. It creates, edits, moves or deletes no file, and runs no command that writes, installs, builds or changes git state.
+   - **A coder** (ADR-0056), only where the user said so for the task or approved a plan that names coders. It works in a git worktree of its own under `.claude/worktrees/`, on a branch of its own, starting from the commit its brief names, and changes only the files its brief lists. It builds, tests and commits there. It never pushes, never runs `gh`, and changes nothing outside its worktree.
+
+   You alone read and merge the coders' work into the task's branch, push, and open and update the PR. **One container run at a time,** across you and every subagent: you hold that slot, and a coder runs a container recipe only when its brief hands it over. The hard limits hold for every subagent, and a brief repeats the ones in its reach. At most three coders' worktrees exist at once (each has a `target/` of its own).
 
 ## A task
 1. **Find the current phase:** the first phase with unchecked tasks. Don't work on later phases unless the user asks.
