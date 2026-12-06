@@ -2832,33 +2832,45 @@ What would be left to do:
 ---
 
 ### Phase 17: Minecraft 26.3
-**Goal:** The bots speak Minecraft Java 26.3: azalea from the source the user chooses, a nightly that compiles it, both test servers on 26.3, every check of [the bump guide](docs/releasing.md#the-minecraft-version-bump) run again on the new version, the guide itself brought up to date with what was built since it was written, and the result released as v0.4.0.
-**Introduces:** a git source for azalea, if the user chooses one ([ADR-0055](docs/adr/0055-minecraft-26-3-and-where-azalea-comes-from.md), Z1); coders in worktrees ([ADR-0056](docs/adr/0056-coders-in-worktrees.md)). **Removes:** `azalea-chat` as a dependency of fleet-mc's own.
+**Goal:** The bots speak Minecraft Java 26.3: azalea pinned at one exact commit of its own `main` (the user's decision), a nightly that compiles it, both test servers on 26.3, every check of [the bump guide](docs/releasing.md#the-minecraft-version-bump) run again on the new version, the guide itself brought up to date with what was built since it was written, and the result released as v0.4.0.
+**Introduces:** a git source for azalea ([ADR-0055](docs/adr/0055-minecraft-26-3-and-where-azalea-comes-from.md), Z1); coders, reviewers and CI investigators as sessions in Herdr panes, each in a worktree of its own ([ADR-0056](docs/adr/0056-coders-in-worktrees.md)). **Removes:** `azalea-chat` as a dependency of fleet-mc's own.
 
-> Note (P17, Phase 17's planning, 2026-12-06) ([ADR-0055](docs/adr/0055-minecraft-26-3-and-where-azalea-comes-from.md), [ADR-0056](docs/adr/0056-coders-in-worktrees.md)): **planned, not started.** It waits for the user's approval and for the user's decision Z1: where azalea comes from. No release of azalea for 26.3 exists.
+> Note (P17, Phase 17's planning, 2026-12-06) ([ADR-0055](docs/adr/0055-minecraft-26-3-and-where-azalea-comes-from.md), [ADR-0056](docs/adr/0056-coders-in-worktrees.md)): **planned, not started.** It starts when the user says so. No release of azalea for 26.3 exists.
+>
+> - **The user's decisions** (2026-12-06, in their review of the plan's pull request; ADR-0055, Z1 and Z6; ADR-0056):
+>   - **azalea is pinned at one exact commit of azalea's own `main`** (option B), once one passes the gate (Z3). The port starts now and doesn't wait for that commit.
+>   - **No fork of azalea** (option C is declined). If azalea's `main` moves on to 26.4 before a 26.3 commit passes the gate, the work stops and goes back to the user with the options: 26.4, or waiting.
+>   - **The target stays 26.3.**
+>   - **Paper's build** (P17.8): the stable channel's if it has one, otherwise a beta build, never an experimental one.
+>   - **Coders, reviewers and CI investigators run in Herdr panes** (ADR-0056), not through the Agent tool.
 >
 > - **Measured before the plan was written** (ADR-0055, "What was measured"), against azalea's `main` at `d3f0ed613c` (2026-11-30, `0.16.0+mc26.3`):
 >   - it resolves and compiles with `nightly-2026-12-05`, and not with today's `nightly-2026-08-21`;
 >   - `cargo deny` with today's `deny.toml` fails in four places and shows no new advisory: the git source, `azalea-registry` as a new parent of azalea-auth, `socks5-impl`'s license exception at a new version, and eighteen ignores that match nothing any more (all seventeen for hickory, and `rsa`'s);
 >   - **two faults in azalea itself, on a 26.3 server:** it writes 26.1's player-action numbers (survival mining never completes, a released right button drops an item; upstream's fix, pull request #409, is open), and since 2026-11-29 it reads a teleport's relative flags wrongly. So **no commit of azalea's `main` can be pinned today:** ADR-0055's gate (Z3) says what one must pass.
 > - **Read before the plan was written:** azalea's changes from 0.16.0 to that commit, by eight read-only subagents, one per area of the guide's step 5 and one for menus and clicks, which the guide doesn't have yet (ADR-0055, Z5). Each task below names what its area's reading found.
-> - **How it's run** (the user's way of working for this phase, ADR-0056): the session is the orchestrator and decides, as ADR-0025 says. Coders (Opus 5.5, effort `xhigh`) each work in a worktree of their own on the files their brief lists; the orchestrator reads and merges their work into the one branch, and only it pushes and keeps the pull request. One container run at a time. Reviewers that haven't seen the work review it round after round until a round is clean; after every push, one read-only investigator per red CI job.
+> - **How it's run** (the user's way of working for this phase, ADR-0056): the session is the orchestrator and decides, as ADR-0025 says.
+>   - **Every coder, reviewer and CI investigator is a Claude Code session of its own in a Herdr pane** (Opus 5.5, effort `xhigh`), where the user can watch it and type to it. Never the Agent tool, never an agent team; `Explore` searches stay ordinary subagents. If Herdr isn't reachable, the orchestrator stops and tells the user.
+>   - **The orchestrator makes each one's worktree,** at the exact commit, and the pane starts inside it. Its brief is `target/brief.md` there, its report `target/report.md`; the pane is prompted with one line and waited for in a background Bash.
+>   - **A coder** works on the files its brief lists; the orchestrator reads and merges its work into the one branch, and only it pushes and keeps the pull request. At most three coders at once, none below 40 GB free. One container run at a time.
+>   - **Reviewers** that haven't seen the work review it round after round, in new sessions each round, until a round is clean. After every push, one investigator per red CI job. Both write nothing but their report.
+>   - **The orchestrator never answers in a pane.** A pane that waits on a permission, trust or plan prompt waits for the user, and the orchestrator says which. It closes a pane once it has read its report, and removes a worktree once its work is merged or given up.
 > - **One pull request for the bump,** as the guide says, on `p17/minecraft-26-3`; then the release's own version pull request.
 >
 >   | Stage | Who | Tasks |
 >   |---|---|---|
 >   | 0. The decision, the gate and the base | the orchestrator | P17.1 to P17.5 |
->   | 1. What needs no fleet-mc: the toolchain's fallout, the test servers, the Paper harness | coders, side by side with stage 2 | P17.6 to P17.8 |
->   | 2. fleet-mc compiles again | one coder: a crate compiles as a whole | P17.9 |
->   | 3. The areas | at most three coders at once, each on its own files | P17.10 to P17.17 |
+>   | 1. What needs no fleet-mc: the toolchain's fallout, the test servers, the Paper harness | coders in panes, side by side with stage 2 | P17.6 to P17.8 |
+>   | 2. fleet-mc compiles again | one coder in a pane: a crate compiles as a whole | P17.9 |
+>   | 3. The areas | at most three coders at once, each in its pane and worktree, on its own files | P17.10 to P17.17 |
 >   | 4. The runs | the orchestrator, which holds the container slot | P17.18, P17.19 |
->   | 5. The reviews, the pull request and CI | reviewers and investigators, read-only; coders fix | P17.20, P17.21 |
+>   | 5. The reviews, the pull request and CI | reviewers and investigators in panes, each in a worktree it only reads; coders fix | P17.20, P17.21 |
 >   | 6. The user's checks | **the user alone** | P17.22 |
 >   | 7. The records and the release | the orchestrator; the tag and the release are the user's | P17.23, P17.24 |
 >
-> - **If the user chooses to wait for a release (Z1, option A):** the phase stays planned. When the release exists, the areas are read again against it, and P17.2's tests still decide whether it's right.
+> - **If azalea's `main` moves on to 26.4 before a 26.3 commit passes the gate:** the work stops and goes back to the user (26.4, or waiting). Whichever it is then, the areas are read again against that source, and P17.2's tests still decide whether it's right.
 
-- [ ] **P17.1** **The user's decision on azalea's source, recorded** (ADR-0055, Z1): the option taken, in ADR-0055's Decision and in the guide's first paragraph, which says today that a bump waits for a release.
+- [ ] **P17.1** **The user's decision on azalea's source, recorded where the bump needs it** (ADR-0055, Z1: one exact commit of azalea's own `main`, no fork; 2026-12-06): in the guide's first paragraph, which says today that a bump waits for a release. ADR-0055 and this phase's note hold it already.
 - [ ] **P17.2** 🔴 **The gate's tests** (Z3), before a line is ported, where they compile alone: `spikes/toolchain-check` grows from "it builds" to "it builds and reads and writes 26.3". Each is written to fail on a commit that has the fault:
   - `ServerboundPlayerAction` writes 26.3's numbers for abort, stop, drop all, drop, release and swap;
   - a teleport's relative flags read as a vanilla server packs them: X alone, the position, both rotations, the velocity, the rotated velocity;
@@ -2867,18 +2879,18 @@ What would be left to do:
   They stay: once fleet-mc compiles they're its own tests too, so `just check` holds them at every later bump.
 - [ ] **P17.3** **The commit chosen** (Z1, Z3): the newest commit that says 26.3 and passes P17.2, at least 7 days on its branch, or younger for a fix the gate demands, said in the pull request. Recorded with its date and how it was found.
   - **While none passes** (today): the port goes on against the newest 26.3 commit, the pull request stays a draft, and the live checks the faults break (`slow_mouse_scenario`, a release that drops nothing) are red for the reason named. Nothing merges on a pin that fails the gate.
-  - **If azalea's `main` moves on to 26.4 first:** back to the user (Z1, option C or 26.4).
-  - Under option C the commit is the fork's: azalea's last 26.3 commit plus only what the gate demands, each change listed with where it comes from upstream. **The fork and any report to azalea's repository are the user's to make.**
+  - **If azalea's `main` moves on to 26.4 first:** stop, and back to the user with the options: 26.4, or waiting. No fork, and no patch of ours on azalea (the user's decision).
+  - **A report to azalea's repository** (the relative flags have no upstream issue) **is the user's to make.**
 - [ ] **P17.4** 🔴 **The pins** (the guide's step 2; Z2, Z7):
   - `Cargo.toml`: `azalea` and `azalea-language` at the one source and revision; `azalea-chat` removed; `tokio`, `tokio-util` and `uuid` raised to what azalea asks for, each to a release at least 7 days old.
   - `Cargo.lock`, `fuzz/Cargo.lock` and `spikes/toolchain-check`, all at the same revision.
   - A test in `scripts/`, written first: every azalea package in both lockfiles comes from exactly the pinned source, a git revision is 40 hex digits and the same everywhere, and nothing else comes from git.
-  - `deny.toml` as Z7 says: eighteen ignores out; under a git source `allow-git` with the one URL and `required-git-spec = "rev"`; `azalea-registry` in the azalea-auth wrapper list; `socks5-impl`'s exception at its new version, its license read again. `just deny` green on all three passes.
+  - `deny.toml` as Z7 says: eighteen ignores out; `allow-git` with the one URL, azalea's repository's, and `required-git-spec = "rev"`; `azalea-registry` in the azalea-auth wrapper list; `socks5-impl`'s exception at its new version, its license read again. `just deny` green on all three passes.
   - Plan.md §5 and `.claude/rules/dependencies.md`.
 - [ ] **P17.5** **The nightly** (the guide's step 3; Z4): the newest nightly at least 7 days old whose `rustfmt`, `clippy` and `llvm-tools-preview` exist for Windows and Linux, a younger one only if azalea needs it, bisected as the guide says. `spikes/toolchain-check` builds and passes P17.2 on Windows and in a Linux container. `rust-toolchain.toml`.
 - [ ] **P17.6** **The new nightly outside fleet-mc:** every other crate, the desktop crate and `fuzz/` under the new `rustfmt`, clippy and rustdoc, and `just stable-check`. No lint relaxed and no `#[expect]` added; a lint that seems to need one stops the coder and goes to the orchestrator (Z7). The `stable` toolchain and the Docker builder's base image move only if this needs them.
 - [ ] **P17.7** 🔴 **The vanilla test servers** (the guide's step 4; Z6): `VERSION: "26.3"` in `deploy/compose.dev.yaml` and `deploy/compose.dod.yaml`, in fleet-mc's harness and in fleet-integration's managed check; the `pins` tests hold them equal. **The last release's agent keeps a 26.1 server:** its smoke test (`slow_smoke_an_agent_of_the_last_release_…`, v0.2.1) needs that agent's bots Online, and it speaks 26.1. That version is pinned beside the agent's digest, with its own line in the `pins` test, written first.
-- [ ] **P17.8** **The Paper harness on 26.3** (ADR-0049; Z6): a stable Paper 26.3 build at least 7 days old and Mojang's 26.3 server jar, each by SHA-256; the plugin's `api-version`; the plugin compiled offline against 26.3's paper-api with every lint an error, ported where the API changed, its behaviour and its records unchanged. `scripts/harness-pins.mjs` still refuses an unpinned input. `just paper-image` builds; a wrong checksum still fails the build (shown).
+- [ ] **P17.8** **The Paper harness on 26.3** (ADR-0049; Z6). **Which build** (the user's rule, 2026-12-06): the newest on Paper's stable channel if that channel has one, otherwise the newest on its beta channel that is at least 7 days old, never an experimental one; a stable build is at least 7 days old too, and while there's none that old the beta rule applies. The channel is read from Paper's API when this task is reached, not from memory, and the pull request names the channel and the reason. That build and Mojang's 26.3 server jar, each by SHA-256; the plugin's `api-version`; the plugin compiled offline against 26.3's paper-api with every lint an error, ported where the API changed, its behaviour and its records unchanged. `scripts/harness-pins.mjs` still refuses an unpinned input. `just paper-image` builds; a wrong checksum still fails the build (shown).
 - [ ] **P17.9** **fleet-mc compiles again** (Z5, "Everywhere"), with no behaviour changed on purpose: bevy 0.20's observers and executor, a `Ctx` at every read and write (the world's registries wherever an item is encoded, never an empty one there), the moved and renamed types, the registries as enums of keys, the calls that now return a result. No deprecated path left: CI denies warnings. Every unit test compiles; the ones that fail are listed for stage 3, none weakened.
 - [ ] **P17.10** 🔴 **Events and chat rendering** (`events/`; ADR-0011):
   - the renderer over azalea-chat's five new kinds, each written as azalea writes it: nothing for the kind, its siblings kept;
@@ -2916,14 +2928,14 @@ What would be left to do:
   - `just fuzz` for the targets that reach changed code;
   - `online::slow_online_mode_scenario` as the guide says: a failure on Mojang's side is reported by its class and run again later, never counted as passed.
 - [ ] **P17.19** **The click rules measured again on 26.3** (ADR-0036, R1, R2): what both servers send after a click and when the statistics reply comes (`menus`' four scenarios), and Paper 26.3's kick limit. The numbers go into ADR-0055; a rule changes only if they do.
-- [ ] **P17.20** **The reviews** (ADR-0056, 5): each round, four reviewers that haven't seen the work, read-only, each with the commit range and one list:
+- [ ] **P17.20** **The reviews** (ADR-0056, 7): each round, four reviewers that haven't seen the work, each a new session in a pane of its own, in a worktree at the range's last commit, writing nothing but its report, each with the commit range and one list:
   1. the guide's step 5, bullet by bullet, against the code and azalea's source at the pinned commit;
   2. CLAUDE.md's Definition of Done and the rules of `.claude/rules/`;
   3. security: `deny.toml` and everything Weakened against its ADR, the threat model's rows and their cited tests, no token or key in a log line of azalea's that the agent's filter lets through (read at the pinned commit), the SSRF check's reach;
   4. the records: every place that names 26.1, 0.16.0, the nightly, Paper 26.1.2 or a moved azalea path.
 
-  Findings go back to coders; a finding judged wrong is answered in the pull request. New reviewers each round, until a round is clean.
-- [ ] **P17.21** **The pull request and CI:** one pull request. The Stack workflow runs on it (the production images on the new toolchain, every proxy path, the runbook's operations); the Slow tests workflow is started on the branch. After every push one read-only investigator per red job; the orchestrator decides the fix, a coder makes it.
+  Findings go back to coders; a finding judged wrong is answered in the pull request. New sessions each round, until a round is clean.
+- [ ] **P17.21** **The pull request and CI:** one pull request. The Stack workflow runs on it (the production images on the new toolchain, every proxy path, the runbook's operations); the Slow tests workflow is started on the branch. After every push one investigator per red job, each in a pane of its own, in a worktree at the pushed commit, writing nothing but its report; the orchestrator decides the fix, a coder makes it.
 - [ ] **P17.22** **The user's checks** (ADR-0055, Z8). **Only the user runs these; no session and no subagent does, and none is worked around:**
   - `just test-ms-account`: the Microsoft adapter against the user's own account (azalea-auth's protocol is unchanged byte for byte, read at both commits);
   - `just test-real-account`: a real account joins a 26.3 online-mode server and sends signed chat; S2's `/me` verdict;

@@ -1,6 +1,6 @@
 # 0055. Minecraft 26.3: where azalea comes from, the new nightly, and what the bump has to re-check
 
-- **Status:** Proposed. It's the plan for Phase 17, for the user's review; nothing in it is built. Its first decision (where azalea comes from) is the user's and is open. Once the bump lands, this ADR supersedes [ADR-0003](0003-azalea-and-pinned-nightly.md)'s Decision
+- **Status:** Proposed. It's the plan for Phase 17, for the user's review; nothing in it is built. Its first decision (where azalea comes from) is the user's, and they made it on 2026-12-06 (Z1): one exact commit of azalea's own `main`, no fork, and 26.3 stays the target. Once the bump lands, this ADR supersedes [ADR-0003](0003-azalea-and-pinned-nightly.md)'s Decision
 - **Date:** 2026-12-06
 - **Related:** Plan.md Phase 17, §5; [`docs/releasing.md`](../releasing.md#the-minecraft-version-bump) (the bump guide, "ADR-0003's procedure"); ADR-0003 (azalea 0.16.0, the nightly); ADR-0008, ADR-0011 (fleet-mc); ADR-0012 (azalea's `deny.toml` exceptions); ADR-0018 (azalea-auth only through azalea); ADR-0019, ADR-0020, ADR-0026, ADR-0036, ADR-0042, ADR-0049 to ADR-0051 (what the guide's checks come from); [ADR-0056](0056-coders-in-worktrees.md) (how the work is run)
 
@@ -13,7 +13,7 @@ The bots speak Minecraft Java 26.1, through azalea 0.16.0 from crates.io and `ni
 | azalea on crates.io | `0.16.0+mc26.1` (2026-03-28) is still the newest. 26.2 never got a release | 26.1 |
 | azalea's `main` | `d3f0ed613c07c9dcf6046271a6b721553ac39034` (2026-11-30), 85 commits after 0.16.0 (`a253702e25`). It calls itself `0.16.0+mc26.3`: the same number as the release | 26.3 since 2026-11-19 (`4e1b325e08`) |
 | azalea's open pull requests | #408 "26.4", a draft by the maintainer; #409, an outside contributor's fix for 26.3's player actions, no review yet | |
-| Paper | 26.3 has stable builds since build 175 (2026-10-11); the newest is 273 (2026-12-01) | 26.3 |
+| Paper | Its API lists 26.3's builds 3 to 133 on the channel `ALPHA`, 134 to 174 on `BETA`, and 175 (2026-10-11) to 273 (2026-12-01), the newest, on `STABLE` (read on 2026-12-06; read again when the build is chosen, Z6) | 26.3 |
 
 azalea's last two months on `main` were large: bevy 0.18 to 0.20, a new `azalea-codec` crate that every read and write now goes through, registries decoded while a packet is parsed, item types moved from `azalea-inventory` to `azalea-registry`, `PhysicsState` renamed. Most of that landed between 2026-11-19 and 2026-11-30.
 
@@ -53,23 +53,28 @@ So, **on every 26.3 commit of azalea's `main` so far:**
 
 ## Decisions
 
-### Z1. Where azalea comes from *(the user's decision; open)*
-ADR-0003 records that the user chose a released crate over a git revision. So this one goes to the user, with three options.
+### Z1. Where azalea comes from *(the user's decision, 2026-12-06: one exact commit of azalea's own `main`)*
+ADR-0003 records that the user chose a released crate over a git revision. So this one went to the user, with three options and a recommendation.
+
+**The user's decisions (2026-12-06):**
+1. **Option B.** azalea is pinned at one exact commit of azalea's own `main`, once one passes the gate (Z3), under Z2's rules. **The port starts now:** it doesn't wait for that commit.
+2. **No fork: option C is declined.** If azalea's `main` moves on to 26.4 before a 26.3 commit passes the gate, the work stops and goes back to the user, with the options there are then: 26.4, or waiting.
+3. **The target stays 26.3.**
+
+**What was put to the user:**
 
 | | Option | What it needs | What it costs |
 |---|---|---|---|
-| A | **Wait for a release on crates.io.** | Nothing now. Phase 17 runs once it exists; the findings below are read again against it | No date, and likely no 26.3 at all: 26.2 never got a release, eight months have passed since 0.16.0, and the maintainer's 26.4 pull request is open. Waiting most likely means going straight to 26.4. The seventeen hickory ignores and the `rsa` one stay until then |
-| B | **Pin one exact commit of azalea's own `main`.** | Z2's rules, and a commit that passes Z3's gate. **Today none does** | It depends on upstream merging #409 and repairing the relative flags while `main` still says 26.3. Once #408 merges, `main` is 26.4 and no 26.3 commit gets another fix |
-| C | **Pin one exact commit of a fork of the user's own:** azalea's last 26.3 commit plus only what Z3's gate demands (today: #409's 17 lines, and the relative flags read as 0.16.0 read them). | Z2's rules with the fork's URL; the user creates the fork (a repository is theirs to make); every carried change is shown and reviewed in the bump's pull request, with where it comes from upstream | A repository to keep, and patches of ours on a dependency, which ADR-0012 declined for hickory. It doesn't depend on upstream's timing |
+| A | Wait for a release on crates.io | Nothing now. Phase 17 would run once it exists | No date, and likely no 26.3 at all: 26.2 never got a release, eight months have passed since 0.16.0, and the maintainer's 26.4 pull request is open. Waiting most likely means going straight to 26.4. The seventeen hickory ignores and the `rsa` one stay until then |
+| **B** | **Pin one exact commit of azalea's own `main`.** *Taken* | Z2's rules, and a commit that passes Z3's gate. **Today none does** | It depends on upstream merging #409 and repairing the relative flags while `main` still says 26.3. Once #408 merges, `main` is 26.4 and no 26.3 commit gets another fix |
+| C | Pin one exact commit of a fork of the user's own: azalea's last 26.3 commit plus only what Z3's gate demands. *Declined* | A repository of the user's, and Z2's rules with its URL | A repository to keep, and patches of ours on a dependency, which ADR-0012 declined for hickory |
 
-**Recommended: B, with C as its fallback, and the port started now.**
+**Why B, as it was recommended:**
 - **Not A.** Nothing suggests a 26.3 release, and the bump has a security side: eighteen advisory ignores go, one of them for code that runs (RUSTSEC-2026-0491), and upstream fixed several ways a server could exhaust or crash the parser (below).
-- **B first,** because a commit of azalea's own `main` is the smaller step away from a release: nothing of ours sits on the dependency.
+- **A commit of azalea's own `main` is the smallest step away from a release:** nothing of ours sits on the dependency.
 - **The port can start before a commit passes the gate.** What it changes in fleet-mc (bevy 0.20, the codec, the registries, the renames) is the same on every commit since 2026-11-29, and a later 26.4 bump needs it too. The bump's pull request merges only with a pin that passes Z3.
-- **C the moment `main` leaves 26.3 without a passing commit.** That step needs the user's word, then or now.
-- **If the user would rather carry no fork and no git source:** stay on 26.1 and take 26.4 at its release; servers the bots play on must then run 26.4, or keep ViaVersion as today.
 
-The user's own steps under B or C, never the AI's: reporting the relative flags upstream (an issue on azalea's repository), and under C creating the fork.
+**What B leaves open, and who closes it.** Whether a 26.3 commit ever passes the gate is upstream's to settle: #409 has to merge, and the relative flags have to be repaired, before `main` becomes 26.4. Nothing of ours stands in for either (Z3). Reporting the relative flags upstream, as an issue on azalea's repository, is the user's own step, never the AI's.
 
 ### Z2. The pin's rules, for a git source
 - **`Cargo.toml`:** `azalea = { git = "<the URL>", rev = "<the full 40 hex digits>", version = "=0.16.0", default-features = false }`, and `azalea-language` the same. `version` stays, so a commit of another azalea version fails to resolve until the pin is changed on purpose. Never `branch` or `tag`.
@@ -78,7 +83,7 @@ The user's own steps under B or C, never the AI's: reporting the relative flags 
 - **`azalea-chat` is no longer a dependency of fleet-mc's:** azalea re-exports it as `azalea::chat` now. `azalea-language` stays (nothing re-exports it), at the same revision.
 - **The age rule** (ADR-0025's, the AI's own): the commit has been on the branch for at least 7 days when the bump's pull request opens. A younger one only for a fix Z3 demands, said in the pull request.
 - **The record:** this ADR's Decision gets the URL, the revision, its date, the version it calls itself, and how it was chosen. The revision is read on GitHub at that commit: docs.rs has no pages for it, so CLAUDE.md's "check it on docs.rs for the pinned version" gets "for azalea, its repository at the pinned commit".
-- **The way back:** the first azalea release on crates.io the fleet moves to empties `allow-git` again and removes the script's git case. Under C the fork can then be archived.
+- **The way back:** the first azalea release on crates.io the fleet moves to empties `allow-git` again and removes the script's git case.
 - **What a git source can and can't do.** The revision is a hash of the content, so what's fetched can't change under the pin. It can vanish (a repository deleted, or a commit no branch holds any more): then a fresh build fails, loudly. Cargo's registry copy on crates.io can't vanish that way; that is the difference accepted here, and the threat model gets its row.
 
 ### Z3. The gate: which commit may be pinned
@@ -90,7 +95,9 @@ A commit may be pinned when all of this holds. Each point is a test the bump add
 5. A nightly with all three components on both targets compiles it (Z4).
 6. The whole suite: `just check`, `just test-slow`, `just long-run`, `just demo-agent`.
 
-**What fleet-mc may put right itself, and what it may not.** A packet fleet-mc sends can be written by fleet-mc (as it writes attacks and clicks today): the release, its own abort, the sign answer. A packet azalea's own systems send, or a packet azalea reads, can't be put right from outside. So points 2 (azalea's own "stop") and 3 need the commit itself to be right; no `[patch]` and no copied system stand in for them.
+**What fleet-mc may put right itself, and what it may not.** A packet fleet-mc sends can be written by fleet-mc (as it writes attacks and clicks today): the release, its own abort, the sign answer. A packet azalea's own systems send, or a packet azalea reads, can't be put right from outside. So points 2 (azalea's own "stop") and 3 need the commit itself to be right; no `[patch]`, no fork and no copied system stand in for them.
+
+**If azalea's `main` moves on to 26.4 before a 26.3 commit passes** (its pull request #408 merges): the work stops, and the user decides between 26.4 and waiting (Z1). Until then the port goes on against the newest 26.3 commit, and nothing merges on a pin that fails the gate.
 
 ### Z4. The nightly
 The bump guide's step 3 stands: the newest nightly whose three components exist for both targets, bisected back only on an azalea error. Added: **start at the newest that is at least 7 days old,** and take a younger one only if azalea needs it. `nightly-2026-12-05` compiles `d3f0ed613c` (measured); `nightly-2026-08-21` doesn't. The `stable` toolchain of `just stable-check` (1.99.0) and the Docker builder's base image move only if the new nightly's lints or the bumped pins need them.
@@ -170,13 +177,13 @@ Read at `a253702e25` (0.16.0) and `d3f0ed613c` (`main`) by one subagent an area.
 
 ### Z6. The test servers
 - **Vanilla:** `VERSION: "26.3"` in `deploy/compose.dev.yaml` and `compose.dod.yaml`, and the copies the `pins` tests hold. The pinned `itzg/minecraft-server` image (Java 25) stays unless it can't start 26.3; 26.3 needs Java 25, as 26.1 did.
-- **Paper** (ADR-0049): a stable 26.3 build at least 7 days old (today that would be build 265, 2026-11-28), its jar and Mojang's 26.3 server jar by SHA-256, the plugin's `api-version: "26.3"`, and the plugin compiled against 26.3's paper-api with every lint an error, offline as today. The JDK image stays. If the plugin's code meets a changed API, it's ported; the harness's behaviour, which the tests' records depend on, doesn't change.
+- **Paper** (ADR-0049): **which build** is the user's rule of 2026-12-06. The newest 26.3 build on Paper's stable channel, if that channel has one; otherwise the newest build on its beta channel that is at least 7 days old; never one of the experimental channel (`ALPHA`). A stable build is at least 7 days old too, as every new pin is: while the stable channel has none that old, the beta rule applies. The channel is read from Paper's API when the task is reached, never from memory or from this ADR's table, and the pull request names the channel and the reason. So a 26.3 whose builds never reach the stable channel doesn't block the phase. With the build go its jar and Mojang's 26.3 server jar by SHA-256, the plugin's `api-version: "26.3"`, and the plugin compiled against 26.3's paper-api with every lint an error, offline as today. The JDK image stays. If the plugin's code meets a changed API, it's ported; the harness's behaviour, which the tests' records depend on, doesn't change.
 - **The agent of the last release** (`slow_smoke_an_agent_of_the_last_release_…`, v0.2.1) speaks 26.1 and must go Online in its test. **Its stack keeps a 26.1 server,** pinned beside the old agent's digest as "the Minecraft version that agent speaks", with its own line in the `pins` test. The guide gets this as a step.
 - **A mixed fleet** is what that shows in small: an agent that isn't updated yet can't join a 26.3 server, and an updated one can't join a 26.1 server. The release notes and the runbook's "Bots that don't come online" say what an operator sees and that every agent is updated together.
 
 ### Z7. `deny.toml`, lints, CI and gates
 **Weakened** (each also in the bump's pull request):
-1. **`[sources] allow-git`** gains one URL (B: azalea's repository; C: the user's fork). With it, `required-git-spec = "rev"` and the pin test. Not under A.
+1. **`[sources] allow-git`** gains one URL, azalea's repository's. With it, `required-git-spec = "rev"` and the pin test.
 2. **The `azalea-auth` wrapper list** gains `azalea-registry`, which depends on azalea-auth since azalea's registries read through the codec. A note in ADR-0018. No member can name azalea-auth any more than before.
 3. **The license exception `socks5-impl@0.8.7`** moves to `@0.10.3` (GPL-3.0-or-later, our own license), read again at that version. `minecraft_folder_path@0.1.2` stays.
 
@@ -193,7 +200,7 @@ Never run or worked around by the AI or a subagent:
 - **`just test-managed-account`:** Phase 10's managed check, on 26.3.
 - **`just dod-*`:** the 24-hour run. The guide doesn't ask for it at a bump; it's offered before the release, since azalea's log lines and its reconnect path changed under it.
 - The user's own Minecraft 26.3 client on `just paper-up`, optional.
-- Reporting to azalea's repository; under C, creating the fork.
+- Reporting to azalea's repository.
 - Merging the pull requests, the tag, `just updater-sign`, the release.
 
 ### Z9. The records and the release
@@ -204,12 +211,14 @@ Never run or worked around by the AI or a subagent:
 
 ## Consequences
 - **Easier:** bots join 26.3 servers without a translation plugin; eighteen ignores and their upkeep are gone; a server's chat types and enchantments are named by the server's own registry.
-- **Harder:** under B or C the dependency is no release: nobody upstream declared that commit good, so our own suite carries that weight, and Z3 exists because two real faults were found before a line was ported. Every later bump reads Z5's claims again, menus now among them.
+- **Harder:** the dependency is no release: nobody upstream declared that commit good, so our own suite carries that weight, and Z3 exists because two real faults were found before a line was ported. Every later bump reads Z5's claims again, menus now among them.
 - **Accepted:** a git source can vanish (Z2). A server can now make azalea drop a packet by naming an ID outside its own registry, logged at `error`.
 - **To revisit:** at azalea's next release (back to crates.io, Z2); at 26.4, which reworks the command tree's types, adds a menu kind and rewrites the shift-click prediction (read in its open pull request).
 
 ## Alternatives considered
-- **A `[patch]` in our workspace over the crates.io release or over `main`.** The same carried changes as C, but hidden in a manifest instead of a commit a reader can open, and `[patch]` doesn't reach `fuzz/` or the spike without repeating it.
+- **Waiting for a release on crates.io** (Z1's option A). Not taken: see Z1.
+- **A fork of the user's own,** with azalea's last 26.3 commit and only what the gate demands (Z1's option C). It wouldn't depend on upstream's timing. Declined by the user (2026-12-06): no fork of azalea.
+- **A `[patch]` in our workspace over the crates.io release or over `main`.** Changes of ours carried on the dependency, as a fork would carry them, but hidden in a manifest instead of a commit a reader can open, and `[patch]` doesn't reach `fuzz/` or the spike without repeating it.
 - **Pinning #409's own head commit** in azalea's repository (a pull request's head can be fetched by its hash). No fork needed, but that commit lives only as long as the contributor leaves the branch alone, and it doesn't hold the relative flags' repair.
 - **Pinning a commit from before 2026-11-29,** without the relative flags' fault. It still has the player actions' fault and the old sign layout, and it predates half the refactor, so a later re-pin would be a second port.
 - **Doing the bump on 26.2.** azalea's `main` passed through it; no commit of it has a reason to be chosen over 26.3.
