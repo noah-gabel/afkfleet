@@ -49,9 +49,6 @@ ignore = [
     { id = "RUSTSEC-2026-0551", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
     # chrono's notice, decided under ADR-0025 (ADR-0038): unmaintained, not vulnerable.
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45, the workspace's time type and azalea-auth's and azalea-client's: its maintainer filed it as unmaintained on 2026-11-17, with no vulnerability and no patched version. Remove once neither the workspace nor azalea depends on chrono; a vulnerability in chrono is a new advisory and fails the check again (ADR-0038)" },
-    # Rhai's short strings, decided under ADR-0025 (ADR-0036, D3; ADR-0040): the price of
-    # the Rhai requirement, inside the sandbox and under its fuzz targets.
-    { id = "RUSTSEC-2026-0249", reason = "smartstring 1.0.1 via rhai 1.27.0, the type behind Rhai's identifiers and object map keys, in fleet-script alone: unmaintained (its repository was archived on 2026-05-03), not vulnerable, no fix. Rhai's compact_str feature adds compact_str and keeps smartstring in the graph. Remove at a Rhai release without smartstring (ADR-0036, ADR-0040)" },
     # testcontainers' advisory, accepted by the user (ADR-0021): it reaches only the
     # container tests, never a shipped binary.
     { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar via testcontainers 0.28.0, a dev-dependency of fleet-mc's and fleet-integration's container tests, never built into a shipped binary: unmaintained, not vulnerable, no fix. Remove once a testcontainers release drops it (ADR-0021)" },
