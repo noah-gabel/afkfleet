@@ -48,7 +48,7 @@ function renderEditor(
     }
     return found;
   };
-  return { ...result, host, root, view, checkScript };
+  return { ...result, host, root, view, checkScript, client };
 }
 
 /** The marks on `view`'s text, as `[text, message]`. */
@@ -169,17 +169,111 @@ describe("ScriptEditor", () => {
 
   it("hands every change to onChange, and takes a new value from outside", () => {
     const onChange = vi.fn();
-    const { view, rerender, checkScript } = renderEditor({ onChange });
+    const { view, rerender, client } = renderEditor({ onChange });
+    const mounted = view();
 
     view().dispatch({ changes: { from: 0, insert: "// x\n" } });
     expect(onChange).toHaveBeenLastCalledWith(`// x\n${SCRIPT}`);
 
     rerender(
-      <ApiClientProvider client={new FakeApiClient({ checkScript })}>
+      <ApiClientProvider client={client}>
         <ScriptEditor label="Script" value="fn on_stop() { }" onChange={onChange} />
       </ApiClientProvider>,
     );
     expect(view().state.doc.toString()).toBe("fn on_stop() { }");
+    // The same editor took it: another client would have mounted a new one in its place.
+    expect(view()).toBe(mounted);
+  });
+
+  it("keeps the text and the cursor when a render one key behind arrives after the next key", () => {
+    const onChange = vi.fn();
+    const { view, rerender, client } = renderEditor({ onChange });
+    // Under the same client: another one would mount a new editor, which starts from `value`.
+    const holding = (value: string) =>
+      rerender(
+        <ApiClientProvider client={client}>
+          <ScriptEditor label="Script" value={value} onChange={onChange} />
+        </ApiClientProvider>,
+      );
+    const type = (key: string) => {
+      const at = view().state.selection.main.head;
+      view().dispatch({
+        changes: { from: at, insert: key },
+        selection: { anchor: at + 1 },
+        userEvent: "input.type",
+      });
+    };
+    view().dispatch({ selection: { anchor: SCRIPT.length } });
+
+    // Two keys; the parent's render for the first one arrives only after the second.
+    type("k");
+    type("e");
+    holding(`${SCRIPT}k`);
+
+    expect(view().state.doc.toString()).toBe(`${SCRIPT}ke`);
+    expect(view().state.selection.main.head).toBe(SCRIPT.length + 2);
+    expect(onChange).toHaveBeenLastCalledWith(`${SCRIPT}ke`);
+
+    // The render that holds both keys changes nothing either, and typing goes on where it was.
+    holding(`${SCRIPT}ke`);
+    type("y");
+    expect(view().state.doc.toString()).toBe(`${SCRIPT}key`);
+    expect(view().state.selection.main.head).toBe(SCRIPT.length + 3);
+  });
+
+  it("takes an earlier text of its own back once its parent has caught up and sets it again", () => {
+    const onChange = vi.fn();
+    const { view, rerender, client } = renderEditor({ onChange });
+    // Under the same client: another one would mount a new editor, which starts from `value`.
+    const holding = (value: string) =>
+      rerender(
+        <ApiClientProvider client={client}>
+          <ScriptEditor label="Script" value={value} onChange={onChange} />
+        </ApiClientProvider>,
+      );
+
+    view().dispatch({ changes: { from: SCRIPT.length, insert: "k" } });
+    view().dispatch({ changes: { from: SCRIPT.length + 1, insert: "e" } });
+    holding(`${SCRIPT}ke`);
+    // Caught up: an earlier text now comes from outside (a reset, a reload), never from a late render.
+    holding(`${SCRIPT}k`);
+
+    expect(view().state.doc.toString()).toBe(`${SCRIPT}k`);
+  });
+
+  it("remembers sixteen of its own texts: an older one counts as set from outside", () => {
+    const onChange = vi.fn();
+    const { view, rerender, client } = renderEditor({ onChange });
+    const holding = (value: string) =>
+      rerender(
+        <ApiClientProvider client={client}>
+          <ScriptEditor label="Script" value={value} onChange={onChange} />
+        </ApiClientProvider>,
+      );
+    const keys = "abcdefghijklmnopq";
+    for (const [index, key] of [...keys].entries()) {
+      view().dispatch({ changes: { from: SCRIPT.length + index, insert: key } });
+    }
+
+    // Seventeen keys: the text after the second is the oldest of the sixteen it remembers.
+    holding(`${SCRIPT}ab`);
+    expect(view().state.doc.toString()).toBe(`${SCRIPT}${keys}`);
+  });
+
+  it("takes a text older than the sixteen it remembers as set from outside", () => {
+    const onChange = vi.fn();
+    const { view, rerender, client } = renderEditor({ onChange });
+    const keys = "abcdefghijklmnopq";
+    for (const [index, key] of [...keys].entries()) {
+      view().dispatch({ changes: { from: SCRIPT.length + index, insert: key } });
+    }
+
+    rerender(
+      <ApiClientProvider client={client}>
+        <ScriptEditor label="Script" value={`${SCRIPT}a`} onChange={onChange} />
+      </ApiClientProvider>,
+    );
+    expect(view().state.doc.toString()).toBe(`${SCRIPT}a`);
   });
 
   it("types over a selection itself, so the browser never restyles the text it replaces", () => {
