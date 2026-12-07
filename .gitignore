@@ -13,8 +13,9 @@ secrets/
 *.pem
 *.key
 
-# Local Claude Code settings
+# Local Claude Code settings, and the coders' worktrees (ADR-0056)
 .claude/settings.local.json
+.claude/worktrees/
 
 # Frontend builds (`vite build`), and tauri-build's generated schemas
 apps/desktop/dist/
