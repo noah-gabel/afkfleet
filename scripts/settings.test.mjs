@@ -1,7 +1,9 @@
 // Tests that `.claude/settings.json` denies exactly what CLAUDE.md's hard limits say Claude Code
 // can enforce (ADR-0025): every shell rule for the Bash and the PowerShell tool alike, every file
 // rule for reading and editing, nothing allowed that a hard limit forbids, and no hook left from
-// the merge guard (ADR-0023, superseded). Run with `just scripts-test`.
+// the merge guard (ADR-0023, superseded). Since ADR-0056 it also denies pressing keys or forcing
+// text into another pane, and the secret folders of the main checkout from inside a worktree.
+// Run with `just scripts-test`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
@@ -52,16 +54,33 @@ const SHELL = {
   ],
   "paid services": ["gh codespace*"],
   "irreversible cleanups": ["cargo clean*", "docker system prune*", "docker volume prune*"],
+  // ADR-0056: the orchestrator never answers in a pane. The first three are the older `herdr`
+  // tool's commands, which isn't installed; the rest are hc's and the app's.
+  "keys and forced text into another pane": [
+    "herdr agent send-keys*",
+    "herdr pane send-keys*",
+    "herdr pane send-text*",
+    "hc keys*",
+    "hc interrupt*",
+    "hc send *--force*",
+    "herdr-app do terminal.send_key*",
+    "herdr-app do terminal.paste*",
+  ],
 };
 
-/** The secret files, denied for reading and editing. */
+/**
+ * The secret files, denied for reading and editing. A rule that starts with `/` is anchored at the
+ * session's folder; the `**` twins also cover the main checkout from inside a worktree (ADR-0056).
+ */
 const FILES = [
   "/secrets/**",
+  "**/secrets/**",
   "**/.env*",
   "**/*.key",
   "**/*.pem",
   "**/vault-key-*",
   "/target/dod-run/**",
+  "**/target/dod-run/**",
 ];
 
 /** Claude Code's own settings, the user's: denied for editing (an Edit rule covers Write too). */
