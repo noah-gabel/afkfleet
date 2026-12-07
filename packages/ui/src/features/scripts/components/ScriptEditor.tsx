@@ -12,6 +12,11 @@
 // - **The text** starts from `value`, and a different `value` from outside (a template, a reload)
 //   replaces it; every change goes to `onChange`. `readOnly` keeps it focusable, searchable and
 //   copyable, never changed.
+// - **A `value` that is the editor's own earlier text is no value from outside.** A parent's render
+//   can arrive a key late: it started, or its effects ran, after the next key was typed. Taking its
+//   `value` would put the older text back, drop that key and move the cursor to the start. So the
+//   editor remembers the texts it reported until its parent hands back the newest (`OWN_TEXTS` of
+//   them at most), and leaves the text alone when one of those arrives.
 // - **The marks** come from the app's check, the description and `serverProblem`, the server's
 //   answer at the last save (checks.ts). Under the editor, the check's state and every mark, each
 //   a button that moves the cursor to it; a check that failed says so, never more.
@@ -39,6 +44,12 @@ import {
   problemAt,
   problemCount,
 } from "../texts";
+
+/**
+ * How many of its own reported texts the editor remembers until its parent has caught up. A render
+ * lags by a key or two; a text older than this many changes counts as set from outside again.
+ */
+const OWN_TEXTS = 16;
 
 /** A place in the text, from 1, as the engine counts. */
 export interface Place {
@@ -154,6 +165,8 @@ export function ScriptEditor(props: ScriptEditorProps) {
   const latest = useRef(props);
   latest.current = props;
   const readOnlyRoom = useRef(new Compartment());
+  // The texts reported through `onChange` that the parent hasn't handed back yet, oldest first.
+  const reported = useRef<string[]>([]);
   const [status, setStatus] = useState<CheckStatus | null>(null);
 
   // Mounted once per client: the text and the flags follow through the effects below.
@@ -163,6 +176,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
       return;
     }
     let mounted = true;
+    reported.current = [];
     // A second mount (React's strict mode) finds the root the first one attached.
     const root = element.shadowRoot ?? element.attachShadow({ mode: "open" });
     const deps: CheckDeps = {
@@ -185,7 +199,9 @@ export function ScriptEditor(props: ScriptEditorProps) {
           readOnlyRoom.current.of(EditorState.readOnly.of(latest.current.readOnly === true)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
-              latest.current.onChange?.(update.state.doc.toString());
+              const text = update.state.doc.toString();
+              reported.current = [...reported.current.slice(1 - OWN_TEXTS), text];
+              latest.current.onChange?.(text);
             }
           }),
         ],
@@ -201,9 +217,23 @@ export function ScriptEditor(props: ScriptEditorProps) {
 
   useEffect(() => {
     const editor = view.current;
-    if (editor !== null && editor.state.doc.toString() !== value) {
-      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
+    if (editor === null) {
+      return;
     }
+    if (editor.state.doc.toString() === value) {
+      // The parent has caught up: from here on, an earlier text is a value from outside.
+      reported.current = [];
+      return;
+    }
+    const late = reported.current.lastIndexOf(value);
+    if (late !== -1) {
+      // The editor's own earlier text, in a render behind the keyboard: the newer text is on its
+      // way to the parent already. What was reported before it can't arrive any more.
+      reported.current = reported.current.slice(late + 1);
+      return;
+    }
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
+    reported.current = [];
   }, [value]);
 
   useEffect(() => {

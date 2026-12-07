@@ -86,3 +86,16 @@ The exe holds the UI compressed, so the JavaScript's share of its growth is abou
 - **A new command, `check_script`,** with its capability; **a new error code,** `script_check`; **a new waiting reason,** `agent_too_old`.
 - **The live layer makes one entry of its own:** a bot's script record.
 - **What's left for group G:** "Convert to script" (P15.27), the reference's tables from the same description and the records (P15.28), the phase's check (P15.29, P15.36).
+
+## Amendment (2026-12-07): a render behind the keyboard
+**What went wrong.** The editor replaced its whole text whenever its `value` prop differed from what it held. A parent's render can arrive a key late: it started, or its effects ran, after the next key was typed. Its `value` is then the editor's own earlier text. The editor took it, which dropped the newer key and moved the cursor to the document's start, and it reported the older text, so the form kept it. Two e2e tests each failed once on a busy machine this way (`script-editor-story.spec.ts:38`, likely `theme-sweep.spec.ts:1048`); someone typing fast on a slow one could have seen it.
+
+**Decided.**
+- **The editor remembers the texts it reported** through `onChange`, oldest first, until its parent hands back the one it holds. A `value` that is one of them is its own earlier text: the editor leaves its text and its cursor alone, and forgets that text and the ones before it.
+- **Any other `value` is from outside** (an example, a reload, a reset) and replaces the text, as before.
+- **At most sixteen texts** (`OWN_TEXTS`): a render lags by a key or two. A text older than that counts as set from outside again, which is what every text did before.
+- **Once the parent has caught up, an earlier text is from outside again,** so a form that is reset to what it held before still resets the editor.
+
+**What it gives up.** A parent that sets one of the editor's last unreturned texts on purpose, before it has rendered the newest, is not followed. That needs a reset within the same frame as a keystroke.
+
+**Alternatives.** Running the effect before paint (`useLayoutEffect`) closes only the gap between a render's commit and its effects, not a render that began before the key. A version number passed through the form would name a late render exactly, but every parent would have to carry it.
