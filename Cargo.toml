@@ -330,7 +330,7 @@ peak_alloc = "0.3.0"
 proptest = { version = "1.11.0", default-features = false }
 rstest = { version = "0.27.0", default-features = false }
 # serde_json: also fleet-testkit's log buffer, which parses JSON log lines (ADR-0015).
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 # sysinfo: the load test reads its own process's CPU time and memory (P13.4, ADR-0032).
 # fleet-integration's tests only, never a shipped binary. Without default features:
 # `system` alone, which is the processes; no disks, networks, GPUs or users.
