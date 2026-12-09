@@ -114,6 +114,8 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 2. **Deny rules that also cover the main checkout from inside a worktree,** beside today's anchored ones: `Read(**/secrets/**)`, `Edit(**/secrets/**)`, `Read(**/target/dod-run/**)`, `Edit(**/target/dod-run/**)`. Today a pane session is kept from those folders by its definition and its brief, and by the shell rules, which match a command's text wherever it runs.
 3. Nothing for `git push` or `gh`: a rule there would stop the orchestrator too. A coder gets them per session (point 3).
 
+> Note (2026-12-08): the user added the rules of 1 and 2 (pull request #148), so Claude Code now refuses those commands and paths, and `scripts/settings.test.mjs` pins them; points 2.5 and 2.7 no longer hold by instruction alone.
+
 ## Consequences
 - **Easier:** work that splits by files runs side by side; the session that decides keeps its context for deciding; a review is by someone who didn't write the code; the user sees every session at work and can stop or steer one by typing to it.
 - **Harder:** the orchestrator has to cut the work so that no two coders need one file, and to read every diff. Several sessions at `xhigh` cost many times what one does. Each pane narrows the others: four reviewers are four more panes in the tab.
