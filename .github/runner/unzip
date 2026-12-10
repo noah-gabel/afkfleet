@@ -1,0 +1,15 @@
+#!/bin/sh
+# CI's stand-in for `unzip` on a Windows runner whose image has none
+# (actions/runner-images#15504, the image of 2026-12-07). The Windows jobs put
+# this folder on the PATH only where Git for Windows' own unzip is missing.
+#
+# taiki-e/install-action extracts a tool's .zip with `unzip -q <archive>` and
+# nothing else, so this takes exactly that and hands the archive to Windows'
+# own tar (bsdtar, which reads zip). Git's tar is GNU tar and doesn't, so the
+# one in System32 is named by its path. scripts/windows-unzip.test.mjs holds it.
+set -eu
+if [ "$#" -ne 2 ] || [ "$1" != "-q" ]; then
+    echo "unzip (CI's stand-in): only 'unzip -q <archive>' is supported" >&2
+    exit 2
+fi
+exec "$(cygpath --unix "$SYSTEMROOT")/System32/tar.exe" -xf "$2"
