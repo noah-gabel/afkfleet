@@ -70,3 +70,81 @@ ignore:
       name: libssl3
       version: 3.5.9-r0
       type: apk
+  - vulnerability: CVE-2026-140044
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: the busybox-extras-openrc service starts BusyBox httpd as root with / as its document root when HTTPD_OPTS is unset. The image has no OpenRC and no busybox-extras, and nothing of ours starts busybox httpd: probe runs busybox wget and files busybox sh. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-140044
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: the busybox-extras-openrc service starts BusyBox httpd as root with / as its document root when HTTPD_OPTS is unset. The image has no OpenRC and no busybox-extras, and nothing of ours starts busybox httpd: probe runs busybox wget and files busybox sh. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-140044
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: the busybox-extras-openrc service starts BusyBox httpd as root with / as its document root when HTTPD_OPTS is unset. The image has no OpenRC and no busybox-extras, and nothing of ours starts busybox httpd: probe runs busybox wget and files busybox sh. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: ssl_client
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-124709
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: a QUIC server keeps memory for every stream a client opens and resets. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-124709
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: a QUIC server keeps memory for every stream a client opens and resets. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-107494
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: a QUIC peer grows the queue of RETIRE_CONNECTION_ID frames without bound. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-107494
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: a QUIC peer grows the queue of RETIRE_CONNECTION_ID frames without bound. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-121482
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: CMS_verify() and PKCS7_verify() with CRL checking on take CPU time that grows with the square of the message. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-121482
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: CMS_verify() and PKCS7_verify() with CRL checking on take CPU time that grows with the square of the message. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-84786
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: a DANE-enabled TLS client dereferences NULL on an unusual mix of TLSA records. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-84786
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: a DANE-enabled TLS client dereferences NULL on an unusual mix of TLSA records. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-107493
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: a use after free in PEM_X509_INFO_read_bio_ex() when a read into a caller's stack fails. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-107493
+    reason: "Alpine's OpenSSL 3.5.9-r0 in Caddy's image: a use after free in PEM_X509_INFO_read_bio_ex() when a read into a caller's stack fails. Caddy is a static Go binary with Go's own TLS, probe's busybox wget fetches plain http and files has no network; in that image only apk, curl, c_rehash and ssl_client link OpenSSL, and no service of ours runs them (ADR-0024)."
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
