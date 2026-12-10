@@ -56,6 +56,16 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      # The Windows image of 2026-12-07 ships no unzip, which install-action extracts a
+      # tool's .zip with (actions/runner-images#15504): where it's missing, bash finds
+      # .github/runner/unzip, which hands the archive to Windows' own tar.
+      - name: unzip for install-action, where the runner's image has none
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:ProgramFiles\Git\usr\bin\unzip.exe")) {
+            "$env:GITHUB_WORKSPACE\.github\runner" >> $env:GITHUB_PATH
+          }
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: just@${{ env.JUST_VERSION }}
@@ -106,6 +116,16 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      # The Windows image of 2026-12-07 ships no unzip, which install-action extracts a
+      # tool's .zip with (actions/runner-images#15504): where it's missing, bash finds
+      # .github/runner/unzip, which hands the archive to Windows' own tar.
+      - name: unzip for install-action, where the runner's image has none
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:ProgramFiles\Git\usr\bin\unzip.exe")) {
+            "$env:GITHUB_WORKSPACE\.github\runner" >> $env:GITHUB_PATH
+          }
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: just@${{ env.JUST_VERSION }},cargo-nextest@0.9.146
@@ -250,6 +270,16 @@ jobs:
           "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Install NASM (aws-lc-rs; prebuilt objects are disabled in .cargo/config.toml)
         uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+      # The Windows image of 2026-12-07 ships no unzip, which install-action extracts a
+      # tool's .zip with (actions/runner-images#15504): where it's missing, bash finds
+      # .github/runner/unzip, which hands the archive to Windows' own tar.
+      - name: unzip for install-action, where the runner's image has none
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:ProgramFiles\Git\usr\bin\unzip.exe")) {
+            "$env:GITHUB_WORKSPACE\.github\runner" >> $env:GITHUB_PATH
+          }
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: just@${{ env.JUST_VERSION }},cargo-nextest@0.9.146,cargo-llvm-cov@0.9.1
@@ -309,6 +339,16 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      # The Windows image of 2026-12-07 ships no unzip, which install-action extracts a
+      # tool's .zip with (actions/runner-images#15504): where it's missing, bash finds
+      # .github/runner/unzip, which hands the archive to Windows' own tar.
+      - name: unzip for install-action, where the runner's image has none
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:ProgramFiles\Git\usr\bin\unzip.exe")) {
+            "$env:GITHUB_WORKSPACE\.github\runner" >> $env:GITHUB_PATH
+          }
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: just@${{ env.JUST_VERSION }}
