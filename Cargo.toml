@@ -194,7 +194,7 @@ rustls = "0.23.46"
 # secrecy: `SecretString` with a redacted `Debug`; it has no default features and only
 # pulls in zeroize (alloc).
 secrecy = "0.10.3"
-serde = "1.0.229"
+serde = "1.0.228"
 # serde_path_to_error: named only so fleet-server's JSON extractor can read where serde
 # stopped out of axum's rejection, which wraps serde_json's error in this crate's
 # (ADR-0031). Already in Cargo.lock through axum's `json`.
