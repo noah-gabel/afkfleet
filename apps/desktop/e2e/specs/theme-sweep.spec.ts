@@ -1520,6 +1520,9 @@ test("agents: a certificate ending soon", async ({ page, context }) => {
   await expect(
     main.getByText("Expires in 3 days. It renews once connected on 0.1.2 or later."),
   ).toBeVisible();
+  // Only the one whose end the test set: an agent of the fake's own is never near its end,
+  // whatever today is.
+  await expect(main.getByText(/^Expires /)).toHaveCount(1);
   await bothThemes(page, "agents, a certificate ending soon", { small: true });
 });
 
