@@ -438,6 +438,12 @@ function shownScript(body: ModeScriptRequest): ModeScript {
 /** A stored mode's dates. */
 const MODE_TIME = "2026-10-13T08:00:00.000Z";
 
+/**
+ * How long an agent's certificate has left: ten minutes short of 61 days, which on the
+ * screenshots' fixed clock is 2026-12-13T12:00:00.000Z, the end their baselines were shot with.
+ */
+const CERTIFICATE_LEFT_MS = 61 * 86_400_000 - 600_000;
+
 /** The modes, newest first: another user's shared `warp`, then the built-in ones with the IDs
  * the server's seeds give them. */
 function storedModes(): StoredMode[] {
@@ -1203,7 +1209,11 @@ export class FakeBackend {
     }
   }
 
-  /** An agent named `name`, enabled and online unless `changes` say otherwise; newest first. */
+  /**
+   * An agent named `name`, enabled and online unless `changes` say otherwise; newest first. Its
+   * certificate ends {@link CERTIFICATE_LEFT_MS} after the fake's clock, never on a fixed day: a
+   * fixed one came within the page's 14-day warning as the calendar reached it.
+   */
   addAgent(name: string, changes: Partial<AgentResponse> = {}): string {
     const agentId = id(this.#next());
     this.#agents.unshift({
@@ -1215,7 +1225,7 @@ export class FakeBackend {
       capacity: 10,
       version: "0.1.0",
       last_seen_at: "2026-10-13T12:00:00.000Z",
-      not_after: "2026-12-13T12:00:00.000Z",
+      not_after: new Date(this.#now().getTime() + CERTIFICATE_LEFT_MS).toISOString(),
       created_at: "2026-10-13T11:00:00.000Z",
       ...changes,
     });
