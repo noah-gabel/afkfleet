@@ -377,6 +377,18 @@ opt-level = 3
 [profile.dev.package.zxcvbn]
 opt-level = 3
 
+# The slow tests and the long run run a script's hooks on the real agent, held to a hook's
+# real time (5 ms, and 20 ms in any one second), so the engine and fleet-script are
+# optimized in dev builds too. Unoptimized, a hook costs ten times a release build's: the
+# anvil lister's read of a full auction house took 3.0 ms instead of 0.31 ms on the
+# development PC, and reached the 5 ms on CI's runners; optimized it takes 0.58 ms
+# (ADR-0057). scripts/dev-profile.test.mjs holds these tables.
+[profile.dev.package.rhai]
+opt-level = 3
+
+[profile.dev.package.fleet-script]
+opt-level = 3
+
 # cargo-mutants builds every mutant with this profile (.cargo/mutants.toml; ADR-0031): the
 # test profile without debug info, which a mutant's verdict never reads, so each of some
 # two thousand builds links faster and takes less disk. It inherits the three optimized
