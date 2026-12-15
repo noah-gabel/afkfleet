@@ -16,6 +16,8 @@
 //!   each update logged (P11.7, S58).
 //! - [`logs`]: the one log of the server and every agent, which wakes the
 //!   waits.
+//! - [`hooks`]: how long a case's scripts ran and why one stopped, read
+//!   from that log (ADR-0057).
 //! - [`paper`]: the Paper harness for the live trading cases, and the
 //!   records its plugin writes (Plan.md P16.17, P16.18).
 //! - [`trades`]: the long run's ledger: double buys, silent misses and
@@ -24,6 +26,7 @@
 
 pub(crate) mod agent;
 pub(crate) mod client;
+pub(crate) mod hooks;
 pub(crate) mod ledger;
 pub(crate) mod live;
 pub(crate) mod logs;

@@ -32,6 +32,7 @@ use fleet_core::id::{BotId, ModeId};
 use tokio::task::LocalSet;
 
 use crate::harness::agent::{Agent, RunOptions};
+use crate::harness::hooks;
 use crate::harness::logs::PATIENCE;
 use crate::harness::paper::{self, Paper, Record, records};
 use crate::harness::server::ServerOptions;
@@ -96,6 +97,12 @@ where
         String::new()
     };
     let removed = paper.remove(REMOVAL).await;
+    // However the steps ended: how near its scripts' hooks came to their time
+    // (ADR-0057).
+    let lines = world.logs.buffer().json_lines().unwrap_or_default();
+    if let Some(times) = hooks::hook_times(&lines) {
+        eprintln!("HOOKS {times}");
+    }
     let (mut agent, seen) = match ended {
         Ok(Ok(done)) => done,
         Ok(Err(panicked)) => std::panic::resume_unwind(panicked.into_panic()),

@@ -14,7 +14,8 @@
 //! [`trades::count`] counts from the harness's own records: double buys,
 //! silent misses and clicks onto another screen must all be none, and
 //! Paper's log holds no kick or warning about either player but the one
-//! the part caused. Each part prints its counts as `LONG` lines.
+//! the part caused. Each part prints its counts as `LONG` lines, the last
+//! of them how long the buyer's hooks took (ADR-0057).
 
 use core::time::Duration;
 use std::rc::Rc;
@@ -23,6 +24,7 @@ use std::time::Instant;
 use fleet_core::script::{LeashRadius, MessageDraft, ScriptDraft, ToolGuard};
 
 use crate::harness::agent::Agent;
+use crate::harness::hooks;
 use crate::harness::logs::PATIENCE;
 use crate::harness::paper::{KICKED_BY_AN_OPERATOR, Paper, unasked};
 use crate::harness::trades::{self, Trades};
@@ -269,8 +271,11 @@ async fn until_reading(world: &World, what: &str, done: impl FnMut() -> bool) {
             .take(40)
             .map(|logged| logged.entry)
             .collect();
+        // A script that hit a limit stops for good: nothing else keeps the
+        // buyer from its next step.
+        let stopped = hooks::stops(&world.logs.buffer().json_lines().unwrap_or_default());
         panic!(
-            "{what}: not within {PATIENCE:?}; {} clicks; the script's last entries, newest first: {said:#?}",
+            "{what}: not within {PATIENCE:?}; {} clicks; the script stopped: {stopped:?}; its last entries, newest first: {said:#?}",
             clicks(world)
         );
     }
@@ -393,6 +398,10 @@ async fn part(world: Rc<World>, paper: Rc<Paper>, number: usize) -> (Agent, ()) 
     let trades = trades::count(&records, &agent_lines, NAME);
     for line in report(number, &trades, &faults, took) {
         eprintln!("{line}");
+    }
+    // How near the buyer's hooks came to their time (ADR-0057).
+    if let Some(times) = hooks::hook_times(&agent_lines) {
+        eprintln!("LONG part {number}: {times}");
     }
     let log = paper.log(Duration::from_secs(30)).await.unwrap();
     assert_eq!(trades.double_buys, Vec::<String>::new(), "double buys");
