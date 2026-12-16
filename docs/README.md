@@ -73,3 +73,4 @@ Each architecture decision record (ADR) holds one decision with its context, its
 - [0054. The examples live on the harness, the long run, and Phase 16's check](adr/0054-the-examples-live-the-long-run-and-phase-16s-check.md)
 - [0055. Minecraft 26.3: where azalea comes from, the new nightly, and what the bump has to re-check](adr/0055-minecraft-26-3-and-where-azalea-comes-from.md) (proposed: Phase 17's plan)
 - [0056. Coders, reviewers and CI investigators: sessions in Herdr panes, each in a worktree of its own](adr/0056-coders-in-worktrees.md) (proposed with Phase 17's plan)
+- [0057. The script engine is optimized in test builds, and the live cases say how long their hooks took](adr/0057-the-script-engine-optimized-in-test-builds.md)

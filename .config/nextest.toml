@@ -37,6 +37,12 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 filter = "test(/(^|::)slow_/)"
 test-group = "minecraft"
 
+# The live cases on the Paper harness print how long their scripts' hooks took, as a
+# `HOOKS` line (ADR-0057): shown for a case that passed too, at the run's end.
+[[profile.slow.overrides]]
+filter = "test(/(^|::)slow_trading::/)"
+success-output = "final"
+
 # The user's real-account check. The AI never runs this profile.
 [profile.manual]
 default-filter = "test(/(^|::)manual_/)"
