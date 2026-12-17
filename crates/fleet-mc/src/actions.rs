@@ -17,10 +17,10 @@
 //! number azalea 0.17.0 has wrong for 26.4 (P17.11).
 //!
 //! The pure parts are tested here: the direction after a turn, the check for
-//! non-finite angles, the attack's, the swap's and the player actions'
-//! bytes, and queuing and cancelling a use; the swap also on a connection
-//! to a peer on loopback. The slow suite checks every action's effect on a
-//! real server.
+//! non-finite angles, the attack's, the swap's, the punch's and the player
+//! actions' bytes, and queuing and cancelling a use; the swap also on a
+//! connection to a peer on loopback. The slow suite checks every action's
+//! effect on a real server.
 
 use azalea::attack::TicksSinceLastAttack;
 use azalea::buf::Ctx;
