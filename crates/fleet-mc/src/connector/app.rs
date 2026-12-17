@@ -499,6 +499,65 @@ mod tests {
         );
     }
 
+    // --- A swing is 26.4's `ServerboundPunch` (P17.11) ---
+
+    use azalea::Client;
+    use azalea::buf::Ctx;
+    use azalea::packet::game::SendGamePacketEvent;
+    use azalea::protocol::write::serialize_packet;
+
+    /// The bytes of 26.4's `ServerboundPunch`: its packet ID alone.
+    const PUNCH: [u8; 1] = [0x2e];
+
+    /// The bytes of every game packet the session's real App sends for
+    /// `act`, through azalea's own observers, with a bot as azalea spawns it
+    /// and the World as azalea's runner holds it. azalea's swing observer
+    /// sends through `Commands`, which the World applies at its next flush:
+    /// in a session, the runner's next schedule run.
+    fn sent_while(act: impl FnOnce(&Client)) -> Vec<Vec<u8>> {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&sent);
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), move |app| {
+            app.add_observer(move |packet: On<SendGamePacketEvent>| {
+                let bytes = serialize_packet(Ctx::default(), &packet.event().packet).unwrap();
+                seen.lock().unwrap().push(bytes.into_vec());
+            });
+        });
+        let bot = app.world_mut().spawn(LocalEntity).id();
+        let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
+
+        let client = Client::new(bot, ecs);
+
+        act(&client);
+        client.ecs.write().flush();
+
+        sent.lock().unwrap().clone()
+    }
+
+    /// The `afk` preset's swing (ADR-0010) reaches a 26.4 server as a
+    /// `ServerboundPunch`, and as nothing else.
+    #[test]
+    fn a_swing_sends_26_4s_punch_and_nothing_else() {
+        let sent = sent_while(|client| {
+            assert_eq!(actions::perform(client, GameAction::SwingArm), Ok(()));
+        });
+
+        assert_eq!(sent, [PUNCH]);
+    }
+
+    /// A script's left click with nothing under the crosshair is a
+    /// `ServerboundPunch`, and nothing else.
+    #[test]
+    fn a_scripts_left_click_on_air_sends_26_4s_punch_and_nothing_else() {
+        let sent = sent_while(|client| {
+            let click = GameAction::Tap(Input::Mouse(MouseButton::Left));
+            assert_eq!(script::perform(client, click), Ok(()));
+        });
+
+        assert_eq!(sent, [PUNCH]);
+    }
+
     // --- A `Dead` re-inserted in the Respawn's frame (ADR-0020, S27) ---
 
     use core::time::Duration;

@@ -216,7 +216,8 @@ async fn sneak(scene: &Scene) {
         .await;
 }
 
-/// Swing the arm: the watcher sees it.
+/// Swing the arm, which reaches a 26.4 server as a `ServerboundPunch`: the
+/// watcher sees the swing's animation.
 async fn swing(scene: &Scene) {
     let before = scene.swings.load(Ordering::SeqCst);
     scene.perform(GameAction::SwingArm).await;

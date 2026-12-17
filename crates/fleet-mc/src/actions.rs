@@ -366,7 +366,10 @@ fn release_use(client: &Client) -> Result<(), SessionError> {
     }
 }
 
-/// azalea has no `Client` method for a swing (ADR-0008 §8).
+/// Swings the bot's arm. azalea has no `Client` method for it (ADR-0008
+/// §8); its observer sends the swing as 26.4's `ServerboundPunch`, which
+/// replaced the serverbound swing, once the World is next flushed: in a
+/// session, at the runner's next schedule run.
 fn swing(client: &Client) {
     client.ecs.write().trigger(SwingArmEvent {
         entity: client.entity,
@@ -410,6 +413,7 @@ mod tests {
     use super::*;
     use azalea::core::entity_id::MinecraftEntityId;
     use azalea::protocol::packets::ConnectionProtocol;
+    use azalea::protocol::packets::game::ServerboundPunch;
     use azalea::protocol::write::serialize_packet;
     use fleet_core::mode::HotbarSlot;
     use rstest::rstest;
@@ -703,5 +707,19 @@ mod tests {
         let azaleas = serialize_packet(Ctx::default(), &packet).unwrap();
 
         assert_eq!(*azaleas, *attack_packet(packet.id(), entity_id));
+    }
+
+    /// 26.4 has no serverbound swing: a swing, an attack's swing and a left
+    /// click on air are a `ServerboundPunch`, which is its packet ID (46)
+    /// alone. Re-checked at every azalea bump.
+    #[test]
+    fn the_punch_is_its_packet_id_alone() {
+        let punch = serialize_packet(
+            Ctx::default(),
+            &ServerboundGamePacket::Punch(ServerboundPunch),
+        )
+        .unwrap();
+
+        assert_eq!(*punch, [0x2e]);
     }
 }

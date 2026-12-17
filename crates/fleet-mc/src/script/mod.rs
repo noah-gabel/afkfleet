@@ -321,7 +321,8 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
             held(world, |held, _| held.left = false, Key::Forward)
         }
         // On an entity it's an attack, which [`perform`] writes; on
-        // anything else the arm swings.
+        // anything else the arm swings, which azalea sends as 26.4's
+        // `ServerboundPunch`.
         GameAction::Tap(Input::Mouse(MouseButton::Left)) => {
             world.trigger(SwingArmEvent { entity: bot });
             Ok(())
