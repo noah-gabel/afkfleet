@@ -9,6 +9,12 @@
 //! - **A second agent** (`agent-two`, enrolled as `second`), which holds no
 //!   bot: whatever happens to the first, the server never moves a bot to
 //!   it, and the test would see it if it did.
+//! - **Beside the last release** ([`Chaos::start_beside_the_last_release`]),
+//!   the second agent is the last release's, which speaks another Minecraft
+//!   version ([`LAST_RELEASE_MINECRAFT`]). It's on a network of its own
+//!   (`play-old`) with a second Minecraft server at that version, which
+//!   answers there to the name every bot is sent to: the bots it takes over
+//!   reach a server it can join, at the same address.
 //! - **The API on a fixed loopback port,** so the Owner's session outlives
 //!   the server's restarts as a user's does.
 //! - **For the full disk:** the database's volume and the backups' as
@@ -68,6 +74,19 @@ pub(crate) const SECOND: &str = "second";
 const SECOND_PROFILE: &str = "second";
 const SECOND_SERVICE: &str = "agent-two";
 
+/// Every stack's Minecraft server, which the bots' address names.
+const MINECRAFT_SERVICE: &str = "minecraft";
+
+/// The last release's stack's second Minecraft server, at
+/// [`LAST_RELEASE_MINECRAFT`], and the network it shares with the last
+/// release's agent alone.
+const OLD_MINECRAFT: &str = "minecraft-old";
+const OLD_PLAY: &str = "play-old";
+
+/// The Minecraft servers a stack starts, and the last release's stack's.
+const SERVERS: [&str; 1] = [MINECRAFT_SERVICE];
+const LAST_RELEASE_SERVERS: [&str; 2] = [MINECRAFT_SERVICE, OLD_MINECRAFT];
+
 /// The capped volumes' holder: its compose profile and service.
 const HOLDER: &str = "holder";
 
@@ -109,22 +128,54 @@ const BACKUPS_CAP: &str = "16m";
 /// published, pinned by its index digest.
 pub(crate) const LAST_RELEASE_AGENT: &str = "ghcr.io/noah-gabel/afkfleet-agent:0.2.1@sha256:1978a000e3cc3b3585dec2719ae0f9fdb228a4304c4c121d8e485454295c6ce3";
 
+/// The Minecraft version [`LAST_RELEASE_AGENT`] speaks (its azalea's), which
+/// its stack runs for it beside this release's [`VERSION`]. The two move
+/// together: the next last release brings its agent's digest and the version
+/// that agent speaks.
+pub(crate) const LAST_RELEASE_MINECRAFT: &str = "26.1";
+
+/// What a chaos stack's compose file takes from its [`Net`]: the API's
+/// fixed loopback port, the `play` network's subnet, and the subnet of the
+/// network only the last release's stack has.
+struct Addresses {
+    port: u16,
+    play: String,
+    old_play: String,
+}
+
+impl Addresses {
+    fn of(net: Net) -> Self {
+        Self {
+            port: api_port(net),
+            play: net.play_subnet(),
+            old_play: old_play_subnet(net),
+        }
+    }
+}
+
+/// The last release's play network: the next `/24` after
+/// [`Net::play_subnet`]'s, which no other stack uses (the chaos stacks'
+/// numbers are 10 apart).
+fn old_play_subnet(net: Net) -> String {
+    format!("10.213.{}.0/24", net.number() + 3)
+}
+
 /// The compose file a chaos stack adds to the production ones; see the
 /// [module docs](self).
 pub(crate) fn additions(net: Net) -> String {
-    compose_file(net, false, None)
+    compose_file(&Addresses::of(net), false, false)
 }
 
 /// [`additions`], with the database's and the backups' volumes capped and
 /// the holder that keeps them mounted.
 pub(crate) fn capped_additions(net: Net) -> String {
-    compose_file(net, true, None)
+    compose_file(&Addresses::of(net), true, false)
 }
 
 /// [`additions`], with the second agent [`LAST_RELEASE_AGENT`], pulled when
 /// Docker doesn't have it yet.
 pub(crate) fn last_release_additions(net: Net) -> String {
-    compose_file(net, false, Some(LAST_RELEASE_AGENT))
+    compose_file(&Addresses::of(net), false, true)
 }
 
 /// The capped stack's `holder`, which keeps both capped volumes mounted,
@@ -177,41 +228,16 @@ fn capped_volumes() -> String {
     )
 }
 
-fn compose_file(net: Net, capped: bool, second_image: Option<&str>) -> String {
-    let play = net.play_subnet();
-    let port = api_port(net);
-    // The capped stack's server writes its backups into the capped volume.
-    let server_backups = if capped {
-        "    volumes:\n      - chaos-backups:/backups\n"
-    } else {
-        ""
-    };
-    let (holder, capped_volumes) = if capped {
-        (holder_services(), capped_volumes())
-    } else {
-        (String::new(), String::new())
-    };
-    // The second agent: this release's image, which `just images` built,
-    // or another one, pulled once.
-    let (second_image, pull) = match second_image {
-        Some(image) => (image.to_owned(), "missing"),
-        None => ("${AFKFLEET_AGENT_IMAGE}".to_owned(), "never"),
-    };
+/// A Minecraft server's service `service`, at `version`, on `networks` (a
+/// flow sequence or mapping, as compose reads it).
+fn minecraft_service(service: &str, version: &str, networks: &str) -> String {
     format!(
-        r#"# The chaos tests' own additions (ADR-0033); never in deploy/.
-services:
-  server:
-    ports: !override
-      - "127.0.0.1:{port}:8080"
-    environment:
-      # The least a config allows, so a few hundred lines give retention work.
-      AFKFLEET_SERVER__CHAT__MAX_LINES_PER_BOT: "100"
-{server_backups}  minecraft:
+        r#"  {service}:
     image: {IMAGE}:{TAG}
     environment:
       EULA: "TRUE"
       TYPE: VANILLA
-      VERSION: "{VERSION}"
+      VERSION: "{version}"
       ONLINE_MODE: "FALSE"
       ENFORCE_SECURE_PROFILE: "FALSE"
       LEVEL_TYPE: minecraft:flat
@@ -223,7 +249,7 @@ services:
       ENABLE_AUTOPAUSE: "FALSE"
       ENABLE_RCON: "TRUE"
       MEMORY: 1G
-    networks: [play]
+    networks: {networks}
     stop_grace_period: 60s
     mem_limit: 2g
     healthcheck:
@@ -231,7 +257,64 @@ services:
       start_period: 3m
       interval: 5s
       retries: 20
-  agent:
+"#
+    )
+}
+
+/// The network `name` on `subnet`.
+fn network(name: &str, subnet: &str) -> String {
+    format!("  {name}:\n    ipam:\n      config:\n        - subnet: {subnet}\n")
+}
+
+fn compose_file(at: &Addresses, capped: bool, last_release: bool) -> String {
+    let play = at.play.as_str();
+    let port = at.port;
+    // The capped stack's server writes its backups into the capped volume.
+    let server_backups = if capped {
+        "    volumes:\n      - chaos-backups:/backups\n"
+    } else {
+        ""
+    };
+    let (holder, capped_volumes) = if capped {
+        (holder_services(), capped_volumes())
+    } else {
+        (String::new(), String::new())
+    };
+    // Every stack's Minecraft server, at this release's version, on the
+    // network it shares with this release's agent.
+    let mut servers = minecraft_service(MINECRAFT_SERVICE, VERSION, "[play]");
+    let mut networks = network("play", play);
+    // The second agent: this release's image, which `just images` built,
+    // on that network too; or the last release's, pulled once, on a network
+    // of its own, where a server of the version it speaks answers to the
+    // name every bot is sent to.
+    let (second_image, pull, second_play, second_subnet) = if last_release {
+        let alias = format!("{{{OLD_PLAY}: {{aliases: [{MINECRAFT_SERVICE}]}}}}");
+        servers.push_str(&minecraft_service(
+            OLD_MINECRAFT,
+            LAST_RELEASE_MINECRAFT,
+            &alias,
+        ));
+        networks.push_str(&network(OLD_PLAY, &at.old_play));
+        (
+            LAST_RELEASE_AGENT,
+            "missing",
+            OLD_PLAY,
+            at.old_play.as_str(),
+        )
+    } else {
+        ("${AFKFLEET_AGENT_IMAGE}", "never", "play", play)
+    };
+    format!(
+        r#"# The chaos tests' own additions (ADR-0033); never in deploy/.
+services:
+  server:
+    ports: !override
+      - "127.0.0.1:{port}:8080"
+    environment:
+      # The least a config allows, so a few hundred lines give retention work.
+      AFKFLEET_SERVER__CHAT__MAX_LINES_PER_BOT: "100"
+{server_backups}{servers}  agent:
     networks: [fleet, play]
     environment:
       AFKFLEET_AGENT__CONTROL_PLANE__PUBLIC_TARGETS: "false"
@@ -252,24 +335,20 @@ services:
     environment:
       AFKFLEET_AGENT__NAME: {SECOND}
       AFKFLEET_AGENT__CONTROL_PLANE__PUBLIC_TARGETS: "false"
-      AFKFLEET_AGENT__CONTROL_PLANE__PRIVATE_TARGETS: '["{play}"]'
+      AFKFLEET_AGENT__CONTROL_PLANE__PRIVATE_TARGETS: '["{second_subnet}"]'
 {RETRY}    volumes:
       - ./prod/agent.toml:/etc/afkfleet/agent.toml:ro
       - agent-two-data:/data
       - ca:/ca:ro
     tmpfs:
       - /tmp:size=1m,noexec,nosuid,nodev
-    networks: [fleet, play]
+    networks: [fleet, {second_play}]
     stop_grace_period: 20s
     mem_limit: 512m
     cpus: 1.0
     pids_limit: 512
 {holder}networks:
-  play:
-    ipam:
-      config:
-        - subnet: {play}
-volumes:
+{networks}volumes:
   agent-two-data:
 {capped_volumes}"#
     )
@@ -321,21 +400,30 @@ impl Chaos {
     /// on the local agent.
     pub(crate) async fn start(project: &'static str, net: u8, capped: bool) -> Self {
         let extra = if capped { capped_additions } else { additions };
-        Self::start_with(project, net, capped, extra).await
+        Self::start_with(project, net, capped, extra, &SERVERS).await
     }
 
     /// [`start`](Self::start), with the second agent of the last release
-    /// (Plan.md P15.29).
+    /// (Plan.md P15.29) and a Minecraft server of the version it speaks.
     pub(crate) async fn start_beside_the_last_release(project: &'static str, net: u8) -> Self {
-        Self::start_with(project, net, false, last_release_additions).await
+        Self::start_with(
+            project,
+            net,
+            false,
+            last_release_additions,
+            &LAST_RELEASE_SERVERS,
+        )
+        .await
     }
 
-    /// [`start`](Self::start), with `extra` as the compose file it adds.
+    /// [`start`](Self::start), with `extra` as the compose file it adds and
+    /// `servers` its Minecraft servers.
     async fn start_with(
         project: &'static str,
         net: u8,
         capped: bool,
         extra: fn(Net) -> String,
+        servers: &[&str],
     ) -> Self {
         let mut stack = Stack::prepare_as(Spec {
             path: ProxyPath::Host,
@@ -351,20 +439,14 @@ impl Chaos {
             // only while something mounts it.
             stack.ok(&["--profile", HOLDER, "up", "--detach", HOLDER], SLOW);
         }
-        // Beside the install: its first start downloads its jar.
-        stack.ok(&["up", "--detach", "minecraft"], MINECRAFT_PULL);
+        // Beside the install: a server's first start downloads its jar.
+        let mut up = vec!["up", "--detach"];
+        up.extend_from_slice(servers);
+        stack.ok(&up, MINECRAFT_PULL);
         stack.set_up();
-        stack.ok(
-            &[
-                "up",
-                "--detach",
-                "--wait",
-                "--wait-timeout",
-                "420",
-                "minecraft",
-            ],
-            MINECRAFT_START,
-        );
+        let mut healthy = vec!["up", "--detach", "--wait", "--wait-timeout", "420"];
+        healthy.extend_from_slice(servers);
+        stack.ok(&healthy, MINECRAFT_START);
         let password = draw_password();
         stack.transcript.forbid(&password);
         create_owner(&mut stack, &password);
@@ -902,5 +984,114 @@ impl Chaos {
         self.assert_sound(true);
         self.stack.collect_logs();
         self.stack.transcript.assert_clean();
+    }
+}
+
+/// The chaos stacks' Minecraft versions, beside the managed check's `pins`
+/// (ADR-0055, Z6): the last release's stack runs a server at the version
+/// its agent speaks, which that agent alone reaches, and every stack runs
+/// one at this release's.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stack's addresses; their numbers don't matter here.
+    fn addresses() -> Addresses {
+        Addresses {
+            port: 18_140,
+            play: "10.213.142.0/24".to_owned(),
+            old_play: "10.213.143.0/24".to_owned(),
+        }
+    }
+
+    /// The service whose block holds `line` in compose file `text`, for
+    /// every line, in the file's order.
+    fn by_service(text: &str) -> Vec<(&str, &str)> {
+        let mut service = "";
+        text.lines()
+            .map(|line| {
+                if let Some(name) = line.strip_prefix("  ").and_then(|it| it.strip_suffix(':'))
+                    && !name.starts_with(' ')
+                {
+                    service = name;
+                }
+                (service, line.trim())
+            })
+            .collect()
+    }
+
+    /// Each service of `text` that runs a Minecraft version, with that
+    /// version.
+    fn versions(text: &str) -> Vec<(&str, &str)> {
+        by_service(text)
+            .into_iter()
+            .filter_map(|(service, line)| {
+                let version = line.strip_prefix("VERSION:")?;
+                Some((service, version.trim().trim_matches('"')))
+            })
+            .collect()
+    }
+
+    /// The value of `service`'s first `key:` line in `text`.
+    fn field<'a>(text: &'a str, service: &str, key: &str) -> Option<&'a str> {
+        by_service(text).into_iter().find_map(|(owner, line)| {
+            let value = line.strip_prefix(key)?.strip_prefix(':')?;
+            (owner == service).then(|| value.trim())
+        })
+    }
+
+    #[test]
+    fn the_last_release_stack_gives_the_old_agent_a_server_of_the_version_it_speaks() {
+        let text = compose_file(&addresses(), false, true);
+
+        assert_eq!(
+            versions(&text),
+            [
+                ("minecraft", VERSION),
+                (OLD_MINECRAFT, LAST_RELEASE_MINECRAFT)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_old_agent_reaches_its_server_under_the_name_every_bot_is_sent_to() {
+        let text = compose_file(&addresses(), false, true);
+        let (name, _port) = MINECRAFT.split_once(':').unwrap();
+
+        // The old agent is on the old server's network alone, and may dial
+        // it; there the old server answers to the bots' address.
+        assert_eq!(
+            field(&text, SECOND_SERVICE, "networks"),
+            Some("[fleet, play-old]")
+        );
+        assert_eq!(
+            field(
+                &text,
+                SECOND_SERVICE,
+                "AFKFLEET_AGENT__CONTROL_PLANE__PRIVATE_TARGETS"
+            ),
+            Some(r#"'["10.213.143.0/24"]'"#)
+        );
+        assert_eq!(
+            field(&text, OLD_MINECRAFT, "networks"),
+            Some(format!("{{play-old: {{aliases: [{name}]}}}}").as_str())
+        );
+        // This release's agent and its server stay on `play`.
+        assert_eq!(field(&text, "agent", "networks"), Some("[fleet, play]"));
+        assert_eq!(field(&text, name, "networks"), Some("[play]"));
+    }
+
+    #[test]
+    fn every_other_chaos_stack_runs_one_server_at_this_releases_version_for_both_agents() {
+        for capped in [false, true] {
+            let text = compose_file(&addresses(), capped, false);
+
+            assert_eq!(versions(&text), [("minecraft", VERSION)], "capped {capped}");
+            assert_eq!(
+                field(&text, SECOND_SERVICE, "networks"),
+                Some("[fleet, play]"),
+                "capped {capped}"
+            );
+        }
     }
 }
