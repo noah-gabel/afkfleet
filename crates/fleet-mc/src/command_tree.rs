@@ -2,7 +2,7 @@
 //! server sends (Plan.md P11.3; ADR-0020, S2).
 //!
 //! On a server that enforces secure chat, a command's message argument must
-//! be signed, and azalea 0.16 signs no command (its chat handler's "TODO:
+//! be signed, and azalea 0.17.0 signs no command (its chat handler's "TODO:
 //! commands that require chat signing"), so the server would reject it. The
 //! vanilla client decides what to sign from this same tree, and the server
 //! checks against its own copy, so [`MessageCommands`] names the commands
@@ -12,6 +12,18 @@
 //! names slightly more than vanilla rejects: a whole command, so `/kick` and
 //! `/ban`, whose reason is an optional message, and a `/msg` without its
 //! message are refused too.
+//!
+//! **A tree azalea misreads names the wrong commands.** At 0.17.0 that's an
+//! operator's tree: it holds argument types whose payload azalea 0.17.0
+//! misreads (`/tp`'s position among them). Such a packet fails to read and
+//! is dropped, so a bot made an operator keeps the tree it had, or has none
+//! if it joined as one; where azalea doesn't check for bytes left over (a
+//! release build), a misread that happens to end at the packet's end is a
+//! wrong tree instead. Either way, a message command the tree should have
+//! named (`say`, for one) goes out unsigned, as every command does before a
+//! tree arrives (Plan.md P17.12; the live test
+//! `operator::slow_operator_command_tree_scenario` in `tests/minecraft/`
+//! fails on 0.17.0 for this reason).
 //!
 //! The tree is untrusted input, and its cost stays linear in the packet:
 //! the names are marked in one pass backwards from the message arguments,

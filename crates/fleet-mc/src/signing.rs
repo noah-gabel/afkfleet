@@ -227,6 +227,12 @@ pub(crate) async fn signed_chat_ready(
 /// its command tree. One App runs one session, so its system holds that
 /// session's senders; they go with the App, which ends the waits of
 /// [`signed_chat_ready`].
+///
+/// The tree is read in the game state only: 26.4 has a commands packet in
+/// the configuration state too, but a 26.4 server sends the tree once the
+/// bot has joined, never during configuration (Plan.md, Phase 17's notes).
+/// A tree azalea fails to read never reaches this plugin
+/// ([`crate::command_tree`]'s docs).
 pub(crate) struct SigningPlugin {
     /// The account is an online one.
     pub(crate) online: bool,
