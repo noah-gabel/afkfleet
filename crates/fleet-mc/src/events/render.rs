@@ -4,11 +4,24 @@
 //! every argument of a translation, so a translation that repeats its
 //! argument, nested a few levels deep, grows exponentially: a 507-byte system
 //! message renders to 16.7 million characters. This renderer follows the same
-//! template rules as azalea-chat 0.16's `TranslatableComponent::read`, but it
-//! walks the text by reference, with an explicit stack instead of recursion,
-//! and stops at [`MAX_CHARS`] characters or [`MAX_STEPS`] steps, whichever
-//! comes first (ADR-0011). Every azalea bump re-checks it against azalea-chat
-//! (ADR-0003).
+//! template rules as azalea-chat 0.17's
+//! `TranslatableComponent::into_text_component`, but it walks the text by
+//! reference, with an explicit stack instead of recursion, and stops at
+//! [`MAX_CHARS`] characters or [`MAX_STEPS`] steps, whichever comes first
+//! (ADR-0011). Every azalea bump re-checks it against azalea-chat (ADR-0003).
+//!
+//! **One rule is fleet-mc's own:** a malformed template (a `%` and a digit
+//! without `$s`) shows the translation's key, then its siblings. azalea 0.16
+//! did the same; azalea 0.17 renders nothing for the whole translation, its
+//! siblings included. fleet-mc keeps the key, so one bad placeholder in a
+//! server's text doesn't make a kick reason or a message empty: the key
+//! still says what it was, and the siblings, which the template never
+//! touched, keep their text. The rest of the text is rendered as azalea
+//! renders it.
+//!
+//! The kinds that carry no text of their own (keybind, score, selector, nbt,
+//! object) render nothing for themselves and keep their siblings, as azalea
+//! renders them.
 //!
 //! A step is a component visited, an argument substituted (whatever it
 //! renders to) or a character written. Every character of a template is
@@ -103,7 +116,7 @@ struct Template<'a> {
     /// The argument the next `%s` takes; `%N$s` leaves it alone.
     next_arg: usize,
     /// Where the translation's output began, so a malformed template can be
-    /// replaced by its key, as azalea does.
+    /// replaced by its key (the module's docs).
     start_len: usize,
     start_chars: usize,
 }
@@ -218,7 +231,8 @@ impl Renderer {
     /// The rules are azalea-chat's: `%%` is `%`; `%s` is the next argument;
     /// `%N$s` is argument N (one digit); a missing argument is empty; any
     /// other `%` is written as it is. A `%` and a digit without `$s` makes the
-    /// template invalid, and the translation shows its key instead.
+    /// template invalid, and the translation shows its key instead: fleet-mc's
+    /// own rule, where azalea 0.17 shows nothing (the module's docs).
     fn template<'a>(
         &mut self,
         mut template: Template<'a>,
@@ -274,8 +288,8 @@ impl Renderer {
         ControlFlow::Continue(())
     }
 
-    /// Replaces what a malformed template wrote with its key, as azalea's
-    /// `read` fails and the translation renders as its key.
+    /// Replaces what a malformed template wrote with its key. The siblings
+    /// are on the stack already, so they follow (the module's docs).
     fn write_key(&mut self, template: &Template<'_>) -> ControlFlow<()> {
         self.out.truncate(template.start_len);
         self.chars = template.start_chars;
@@ -399,10 +413,6 @@ mod tests {
     #[case::unknown_key_without_fallback(r#"{"translate":"no.such.key"}"#, "no.such.key")]
     #[case::missing_args(r#"{"translate":"t.x","fallback":"[%s][%3$s]"}"#, "[][]")]
     #[case::other_percent_signs(r#"{"translate":"t.x","fallback":"50% off %d %"}"#, "50% off %d %")]
-    #[case::malformed_template_shows_the_key(
-        r#"{"translate":"t.x","fallback":"before %s %1x","with":["arg"],"extra":["!"]}"#,
-        "t.x!"
-    )]
     #[case::text_siblings(r#"{"text":"a","extra":["b",{"text":"c","extra":["d"]}]}"#, "abcd")]
     #[case::translation_siblings(
         r#"{"translate":"t.x","fallback":"%s!","with":["x"],"extra":["y",{"translate":"t.y","fallback":"z"}]}"#,
@@ -448,6 +458,22 @@ mod tests {
             text.to_string(),
             "azalea-chat renders it the same"
         );
+    }
+
+    /// A `%` and a digit without `$s` makes a template malformed: fleet-mc
+    /// shows its key and keeps its siblings, where azalea 0.17 renders
+    /// nothing for the whole translation (the module's docs). The one case
+    /// that leaves the fidelity table.
+    #[test]
+    fn a_malformed_template_shows_its_key_where_azalea_shows_nothing() {
+        let text =
+            text(r#"{"translate":"t.x","fallback":"before %s %1x","with":["arg"],"extra":["!"]}"#);
+
+        let rendered = render(&text);
+
+        assert_eq!(rendered.text, "t.x!");
+        assert!(!rendered.stopped);
+        assert_eq!(text.to_string(), "", "azalea-chat renders nothing");
     }
 
     /// Two of the new kinds as vanilla writes them, which azalea 0.17.0
