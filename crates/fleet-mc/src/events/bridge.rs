@@ -1655,6 +1655,7 @@ mod tests {
                 SessionEvent::LetGo(LetGo::Leash),
                 SessionEvent::LetGo(LetGo::ToolGuard),
                 SessionEvent::LetGo(LetGo::ItemUsed),
+                SessionEvent::LetGo(LetGo::LeashGliding),
             ]
         );
     }

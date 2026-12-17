@@ -378,9 +378,10 @@ pub enum Refusal {
     /// or did otherwise than predicted (R1).
     Rejected,
     /// The server corrected the screen after a click on a result slot (a
-    /// trade's, an anvil's, a craft's), or after a button, a trade or a
-    /// name, which predict nothing: it may have done what was asked, once or
-    /// more (ADR-0052).
+    /// trade's, an anvil's, a craft's), after a shift-click on a screen
+    /// whose moves fleet-mc can't follow exactly, or after a button, a trade
+    /// or a name, which predict nothing: it may have done what was asked,
+    /// once or more (ADR-0052).
     Unclear,
     /// The screen closed, or another opened, before the click's answer.
     Replaced,
