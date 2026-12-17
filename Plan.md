@@ -2932,11 +2932,12 @@ What would be left to do:
   - a fast test of the same with azalea's own movement plugin, and one that no glide starts from a seat;
   - the mount's, the dismount's and a moved minecart's teleports read with the flags a 26.4 server sets. **The dismount's is red for [#412](https://github.com/azalea-rs/azalea/issues/412) alone** until the pin moves.
   > Note (P17.14): azalea did start a glide from a seat: its check leaves the passenger out. `riding/glide.rs` holds it off. The fast test `the_dismounts_teleport_puts_the_bot_where_the_server_has_it` is the one unit test that stays red for #412. In the live scenario, the checks that hang on the flags are kept for its end, so every other step runs first.
-- [ ] **P17.15** 🔴 **A scripted mode's inputs** (`script/`; ADR-0042):
+- [x] **P17.15** 🔴 **A scripted mode's inputs** (`script/`; ADR-0042):
   - **left and right:** azalea 0.16.0 had them swapped, so a bot holding `left` walked right; now it walks left. A live check (yaw 0, `left`, the bot moves toward +x), and the release notes say that scripts that strafe move the other way. fleet-mc sets directions through its one function only: azalea's own setters are banned in `clippy.toml`;
   - **the leash and a gliding bot:** releasing the keys doesn't end a glide, so a script's jump key starts none, and the leash releases the right button too;
   - drop, drop stack and swap do what they name on 26.4, and a release drops nothing, live;
   - goat horn, brush and the spears among the items used over time; azalea's item table (1.29 MB of JSON, parsed at the first item a bot holds) loaded off the host thread before the first bot connects.
+  > Note (P17.15): the item table takes about 25 ms in a release build. It loads once, on a thread of its own, when the first connector is made, and every session waits for it within its connect timeout. The attack, the release and the swap are no longer written while the server has the bot in the configuration state. The script reference's new wording and the leash's right button in the runtime's picture are P17.17's.
 - [ ] **P17.16** 🔴 **Inventories, menus, clicks and signs** (`menu/`; ADR-0050, ADR-0051): every correction of azalea's gaps stays.
   - **a 26th screen kind, the jukebox's:** 27 slots of its own in 26.4, one in azalea, so fleet-mc shows no wrong picture of it and clicks nothing on it. fleet-core, the API and the script reference learn the kind;
   - `ItemData` from the new component types, with the world's registries; a test that the same bytes decoded twice give the same `ItemData`, and one for a component that names a data registry, inside a world and outside one (never a panic);
