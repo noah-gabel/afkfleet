@@ -41,7 +41,6 @@ mod tick;
 
 use azalea::app::{App, Plugin, Update};
 use azalea::bot::direction_looking_at;
-use azalea::core::direction::Direction as Face;
 use azalea::core::tick::GameTick;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
@@ -62,11 +61,9 @@ use azalea::mining::{LeftClickMine, Mining, MiningQueued, MiningSystems};
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::physics::PhysicsSystems;
 use azalea::protocol::packets::game::ClientboundGamePacket;
-use azalea::protocol::packets::game::s_player_action::{
-    Action as PlayerAction, ServerboundPlayerAction,
-};
+use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::registry::builtin::EntityKind;
-use azalea::{BlockPos, Client, Vec3};
+use azalea::{Client, Vec3};
 use fleet_core::mc::{Guards, Observation, SessionError};
 use fleet_core::mode::GameAction;
 use fleet_core::script::{Input, Key, Leash, MouseButton, Position};
@@ -308,8 +305,7 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
         GameAction::Tap(Input::Key(key)) if key.can_be_held() => held(world, Held::tap, key),
         // The three that only tap do the same pressed or tapped.
         GameAction::Press(Input::Key(key)) | GameAction::Tap(Input::Key(key)) => {
-            tap_only(world, bot, key);
-            Ok(())
+            tap_only(world, bot, key)
         }
         GameAction::Release(Input::Key(key)) => held(world, Held::release, key),
         GameAction::ReleaseKeys => held(world, |held, _| held.release_keys(), Key::Forward),
@@ -369,28 +365,30 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
 
 /// Sends what a key that only taps does, as the vanilla client sends it:
 /// a player action with the origin as its block.
-fn tap_only(world: &mut World, bot: Entity, key: Key) {
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the swap can't be written: the bot's
+/// connection is gone.
+fn tap_only(world: &mut World, bot: Entity, key: Key) -> Result<(), SessionError> {
     let action = match key {
         Key::Drop => PlayerAction::DropItem,
         Key::DropStack => PlayerAction::DropAllItems,
-        Key::SwapOffhand => PlayerAction::SwapItemWithOffhand,
+        // azalea's number for the swap is 26.4's "cancel the use", so
+        // fleet-mc writes it itself (P17.11).
+        Key::SwapOffhand => return actions::swap_hands(world, bot),
         Key::Forward
         | Key::Back
         | Key::Left
         | Key::Right
         | Key::Jump
         | Key::Sneak
-        | Key::Sprint => return,
+        | Key::Sprint => return Ok(()),
     };
     world.trigger(SendGamePacketEvent::new(
         bot,
-        ServerboundPlayerAction {
-            action,
-            pos: BlockPos::default(),
-            direction: Face::Down,
-            seq: 0,
-        },
+        actions::blockless_action(action),
     ));
+    Ok(())
 }
 
 /// Turns the bot to look at `at` from its eyes. A riding bot's eyes are a

@@ -1,17 +1,28 @@
 //! Packets and frames for the unit tests of what a session's App does with
-//! them.
+//! them, and a bot's connection to a peer on loopback, which reads what the
+//! bot writes as a server would.
 
+use core::time::Duration;
+use std::io::{Cursor, Read as _};
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
+use std::thread::{self, JoinHandle};
 
 use azalea::Identifier;
 use azalea::app::App;
+use azalea::bevy_tasks::{IoTaskPool, TaskPool};
+use azalea::buf::Ctx;
+use azalea::connection::RawConnection;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::game_type::{GameMode, OptionalGameType};
 use azalea::core::position::Vec3;
 use azalea::ecs::entity::Entity;
+use azalea::ecs::world::World;
 use azalea::entity::LookDirection;
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::protocol::common::movements::{PositionMoveRotation, RelativeMovements};
+use azalea::protocol::connect::{RawReadConnection, RawWriteConnection};
+use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
 use azalea::protocol::packets::game::{
     ClientboundGamePacket, ClientboundLogin, ClientboundPlayerPosition, ClientboundRemoveEntities,
@@ -97,4 +108,135 @@ pub(crate) fn receive(app: &mut App, entity: Entity, packet: ClientboundGamePack
         entity,
         packet: Arc::new(packet),
     });
+}
+
+/// A bot's game connection to a peer on loopback, so a test reads what the
+/// bot writes as a server would: each packet whole, in order, unencrypted
+/// and uncompressed.
+///
+/// azalea's writer task runs on its IO pool and writes to a tokio socket,
+/// whose readiness comes from a tokio runtime's driver: the wire keeps one
+/// running on a thread of its own until it's dropped. The peer is a std
+/// socket. Real time, as for every test over a real socket: each read is
+/// bounded by [`Wire::WITHIN`], which only runs out when a test fails.
+pub(crate) struct Wire {
+    peer: TcpStream,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    driver: Option<JoinHandle<()>>,
+}
+
+impl Wire {
+    /// The bound of a read that only runs out when a test fails.
+    const WITHIN: Duration = Duration::from_secs(5);
+    /// A packet nothing sends, which [`Wire::written`] writes last.
+    const MARKER: [u8; 3] = [0x7f, 0xa5, 0x5a];
+    /// More packets than any test writes before the marker.
+    const MOST: usize = 64;
+
+    /// Gives `bot` in `world` a game connection to a new peer.
+    pub(crate) fn connect(world: &mut World, bot: Entity) -> Self {
+        IoTaskPool::get_or_init(TaskPool::new);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(Self::WITHIN)).unwrap();
+        client.set_nonblocking(true).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .unwrap();
+        let client = {
+            let _inside = runtime.enter();
+            tokio::net::TcpStream::from_std(client).unwrap()
+        };
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let driver = thread::spawn(move || {
+            runtime.block_on(async {
+                let _ = stopped.await;
+            });
+        });
+        let (read_stream, write_stream) = client.into_split();
+        world.entity_mut(bot).insert(RawConnection::new(
+            RawReadConnection {
+                read_stream,
+                buffer: Cursor::new(Vec::new()),
+                compression_threshold: None,
+                dec_cipher: None,
+            },
+            RawWriteConnection {
+                write_stream,
+                compression_threshold: None,
+                enc_cipher: None,
+            },
+            ConnectionProtocol::Game,
+        ));
+        Self {
+            peer,
+            stop: Some(stop),
+            driver: Some(driver),
+        }
+    }
+
+    /// The packets `bot` wrote since the last call, each with its ID and
+    /// without its length. The bot writes a marker last, through the same
+    /// connection, and the peer reads up to it: azalea writes in order, so
+    /// nothing written is missed, and nothing more is waited for.
+    pub(crate) fn written(&mut self, world: &mut World, bot: Entity) -> Vec<Vec<u8>> {
+        world
+            .get_mut::<RawConnection>(bot)
+            .unwrap()
+            .net_conn()
+            .unwrap()
+            .write_raw(Ctx::default(), &Self::MARKER)
+            .unwrap();
+        let mut written = Vec::new();
+        for _ in 0..Self::MOST {
+            let packet = self.next_packet();
+            if packet == Self::MARKER {
+                return written;
+            }
+            written.push(packet);
+        }
+        panic!(
+            "more than {} packets before the marker: {written:?}",
+            Self::MOST
+        );
+    }
+
+    /// Stops the runtime that drives the bot's socket: its next write
+    /// fails, and azalea's writer task ends.
+    pub(crate) fn cut(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(driver) = self.driver.take() {
+            driver.join().unwrap();
+        }
+    }
+
+    /// The next packet from the bot: a `VarInt` length, then that many bytes.
+    fn next_packet(&mut self) -> Vec<u8> {
+        let mut length = 0_usize;
+        for shift in (0..35).step_by(7) {
+            let mut byte = [0];
+            self.peer
+                .read_exact(&mut byte)
+                .expect("the bot wrote nothing more within the bound");
+            length |= usize::from(byte[0] & 0x7f) << shift;
+            if byte[0] & 0x80 == 0 {
+                let mut packet = vec![0; length];
+                self.peer
+                    .read_exact(&mut packet)
+                    .expect("the bot's packet ended early");
+                return packet;
+            }
+        }
+        panic!("a length longer than five bytes");
+    }
+}
+
+impl Drop for Wire {
+    fn drop(&mut self) {
+        self.cut();
+    }
 }

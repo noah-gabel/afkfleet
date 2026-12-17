@@ -6,6 +6,7 @@ use core::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use azalea::InGameState;
 use azalea::app::{App, Update};
 use azalea::core::direction::Direction as Face;
 use azalea::core::entity_id::MinecraftEntityId;
@@ -23,7 +24,7 @@ use azalea::entity::{
 use azalea::interact::StartUseItemQueued;
 use azalea::interact::pick::{HitResultComponent, update_hit_result_component};
 use azalea::mining::{LeftClickMine, MineProgress, Mining, MiningQueued};
-use azalea::packet::game::SendGamePacketEvent;
+use azalea::packet::game::{SendGamePacketEvent, handle_outgoing_packets_observer};
 use azalea::protocol::packets::game::ServerboundGamePacket;
 use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::registry::builtin::{EntityKind, ItemKind};
@@ -40,7 +41,7 @@ use super::held::{Held, RightHold};
 use super::{Arriving, Guarded, Placement, ScriptPlugin, act, guard};
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::riding::Riding;
-use crate::testing::{login, receive, respawn, teleport};
+use crate::testing::{Wire, login, receive, respawn, teleport};
 
 const BOT: MinecraftEntityId = MinecraftEntityId(1);
 /// Where the bot stands: on the block below `y = 64`.
@@ -276,6 +277,21 @@ impl Scene {
     fn guards(&mut self, guards: Guards) {
         assert_eq!(guard(self.app.world_mut(), self.bot, guards), Ok(()));
     }
+
+    /// Connects the bot to a peer on loopback, in the game state, and lets
+    /// azalea's own observer write what's sent through it, as in a session.
+    fn wired(&mut self) -> Wire {
+        self.app.add_observer(handle_outgoing_packets_observer);
+        let bot = self.bot;
+        self.app.world_mut().entity_mut(bot).insert(InGameState);
+        Wire::connect(self.app.world_mut(), bot)
+    }
+
+    /// Every packet the bot wrote on `wire` since the last call, as the
+    /// server reads it.
+    fn written(&mut self, wire: &mut Wire) -> Vec<Vec<u8>> {
+        wire.written(self.app.world_mut(), self.bot)
+    }
 }
 
 /// A pickaxe with `left` uses left of its 250.
@@ -384,28 +400,35 @@ fn a_tap_of_a_held_key_leaves_it_down() {
     assert_eq!(scene.keys().0, WalkDirection::Forward);
 }
 
+/// What reaches the server for a key that only taps, once tapped and once
+/// pressed: the player action with 26.4's number. The drops go through
+/// azalea's packet; the swap fleet-mc writes itself, since azalea's number
+/// for it is 26.4's "cancel the use" (P17.11), so nothing of it goes
+/// through azalea.
 #[rstest]
-#[case::drop(Key::Drop, PlayerAction::DropItem)]
-#[case::drop_stack(Key::DropStack, PlayerAction::DropAllItems)]
-#[case::swap(Key::SwapOffhand, PlayerAction::SwapItemWithOffhand)]
+#[case::drop(Key::Drop, 5, Some(PlayerAction::DropItem))]
+#[case::drop_stack(Key::DropStack, 4, Some(PlayerAction::DropAllItems))]
+#[case::swap(Key::SwapOffhand, 8, None)]
 fn a_key_that_only_taps_sends_its_packet_once_pressed_or_tapped(
     #[case] tapped: Key,
-    #[case] action: PlayerAction,
+    #[case] number: u8,
+    #[case] through_azalea: Option<PlayerAction>,
 ) {
     let mut scene = Scene::placed();
+    let mut wire = scene.wired();
 
     scene.tap(key(tapped));
     scene.press(key(tapped));
     scene.ticks(3);
 
-    // As the vanilla client sends them: the origin as the block.
-    assert_eq!(
-        scene.actions_sent(),
-        [
-            Sent::Action(action, BlockPos::default()),
-            Sent::Action(action, BlockPos::default())
-        ]
-    );
+    // As the vanilla client sends them: the player action's packet ID (41),
+    // the action's number, the origin as the block, `Down` as the face and
+    // 0 as the sequence number.
+    let packet = vec![41, number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    assert_eq!(scene.written(&mut wire), [packet.clone(), packet]);
+    let azaleas: Vec<Sent> =
+        through_azalea.map_or_default(|action| vec![Sent::Action(action, BlockPos::default()); 2]);
+    assert_eq!(scene.actions_sent(), azaleas);
     assert!(!scene.held().is_anything_down());
     assert_eq!(scene.keys(), STILL);
 }

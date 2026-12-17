@@ -12,10 +12,15 @@
 //! use that's still queued; otherwise a hold and a release in the same tick
 //! would reach the server the wrong way round, and the bot would keep holding.
 //!
+//! fleet-mc writes two packets itself, already encoded, on the bot's
+//! connection: the attack, and the swap of the two hands' items, whose
+//! number azalea 0.17.0 has wrong for 26.4 (P17.11).
+//!
 //! The pure parts are tested here: the direction after a turn, the check for
-//! non-finite angles, the attack and release packets' bytes, and queuing and
-//! cancelling a use. The slow suite checks every action's effect on a real
-//! server.
+//! non-finite angles, the attack's, the swap's and the player actions'
+//! bytes, and queuing and cancelling a use; the swap also on a connection
+//! to a peer on loopback. The slow suite checks every action's effect on a
+//! real server.
 
 use azalea::attack::TicksSinceLastAttack;
 use azalea::buf::Ctx;
@@ -110,12 +115,79 @@ pub(crate) fn attack_packet(packet_id: u32, entity_id: i32) -> Vec<u8> {
 /// (ADR-0011).
 #[must_use]
 pub(crate) fn release_use_item_packet() -> ServerboundPlayerAction {
+    blockless_action(PlayerAction::ReleaseUseItem)
+}
+
+/// A player action as the vanilla client sends one that names no block: the
+/// origin as the block, `Down` as the face and 0 as the sequence number. A
+/// release, a drop and a drop of the whole stack go out so.
+#[must_use]
+pub(crate) fn blockless_action(action: PlayerAction) -> ServerboundPlayerAction {
     ServerboundPlayerAction {
-        action: PlayerAction::ReleaseUseItem,
+        action,
         pos: BlockPos::default(),
         direction: Face::Down,
         seq: 0,
     }
+}
+
+/// 26.4's number of the player action that swaps the items in the two
+/// hands: vanilla's `SWAP_ITEM_WITH_OFFHAND`.
+const SWAP_ITEM_WITH_OFFHAND: u32 = 8;
+
+/// The bytes of the packet the vanilla client sends for the swap key: a
+/// player action, with 26.4's number for the swap, the origin as the block,
+/// `Down` as the face and 0 as the sequence number.
+///
+/// azalea 0.17.0 numbers its `SwapItemWithOffhand` 7, which a 26.4 server
+/// reads as `CANCEL_USE_ITEM`, so fleet-mc writes the packet itself, as it
+/// writes the attack. A test fails once azalea writes 26.4's number, and
+/// then this can go (P17.11).
+#[must_use]
+pub(crate) fn swap_hands_packet() -> Vec<u8> {
+    let packet_id =
+        ServerboundGamePacket::PlayerAction(blockless_action(PlayerAction::SwapItemWithOffhand))
+            .id();
+    let mut packet = Vec::with_capacity(12);
+    write_var_int(&mut packet, packet_id);
+    write_var_int(&mut packet, SWAP_ITEM_WITH_OFFHAND);
+    // The origin as a packed long, `Down` as the face's byte, and the
+    // sequence number 0 as a VarInt.
+    packet.extend_from_slice(&[0; 8]);
+    packet.push(0);
+    write_var_int(&mut packet, 0);
+    packet
+}
+
+/// Swaps the items in the bot's two hands, as the vanilla client's swap key
+/// does: [`swap_hands_packet`], written at once.
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone.
+pub(crate) fn swap_hands(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    write_raw(world, bot, &swap_hands_packet(), "swap")
+}
+
+/// Writes `packet`, a packet ID and its body that fleet-mc encoded itself,
+/// on `bot`'s connection at once. `what` names it in the log.
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone.
+fn write_raw(
+    world: &mut World,
+    bot: Entity,
+    packet: &[u8],
+    what: &'static str,
+) -> Result<(), SessionError> {
+    let mut connection = world
+        .get_mut::<RawConnection>(bot)
+        .ok_or(SessionError::NotInWorld)?;
+    let net = connection.net_conn().ok_or(SessionError::NotInWorld)?;
+    // Bytes already written: the context only frames them.
+    net.write_raw(Ctx::default(), packet).map_err(|error| {
+        debug!(%error, packet = what, "a packet fleet-mc wrote itself couldn't be written");
+        SessionError::NotInWorld
+    })
 }
 
 /// Queues a right-click with the main hand for azalea's next game tick.
@@ -322,20 +394,7 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
         ServerboundGamePacket::Attack(ServerboundAttack { entity_id }).id(),
         entity_id.0,
     );
-    // Bytes already written: the context only frames them.
-    let written = client.query_self::<&mut RawConnection, _>(|mut connection| {
-        connection
-            .net_conn()
-            .map(|net| net.write_raw(Ctx::default(), &packet))
-    });
-    match written {
-        Ok(Some(Ok(()))) => {}
-        Ok(Some(Err(error))) => {
-            debug!(%error, "the attack packet couldn't be written");
-            return Err(SessionError::NotInWorld);
-        }
-        Ok(None) | Err(_) => return Err(SessionError::NotInWorld),
-    }
+    write_raw(&mut client.ecs.write(), client.entity, &packet, "attack")?;
     // What azalea's own attack does besides the packet.
     swing(client);
     let _ = client.query_self::<&mut TicksSinceLastAttack, _>(|mut ticks| **ticks = 0);
@@ -345,8 +404,12 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use azalea::protocol::packets::ConnectionProtocol;
+    use azalea::protocol::write::serialize_packet;
     use fleet_core::mode::HotbarSlot;
     use rstest::rstest;
+
+    use crate::testing::Wire;
 
     const fn dir(yaw: f32, pitch: f32) -> Direction {
         Direction { yaw, pitch }
@@ -436,6 +499,114 @@ mod tests {
         });
 
         assert_eq!(body, [number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    // --- The swap, written by fleet-mc (P17.11) ---
+
+    /// azalea's packet ID of a player action, which the swap shares.
+    const PLAYER_ACTION: u8 = 41;
+
+    /// The swap key's packet as a vanilla 26.4 client sends it: a player
+    /// action with 8 (`SWAP_ITEM_WITH_OFFHAND`), the origin as the block,
+    /// `Down` as the face and 0 as the sequence number.
+    #[test]
+    fn the_swap_packet_is_what_the_vanilla_client_sends() {
+        assert_eq!(
+            swap_hands_packet(),
+            [PLAYER_ACTION, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+    }
+
+    /// fleet-mc's swap is azalea's own player action, the packet ID and every
+    /// field the same, but for the action's number.
+    #[test]
+    fn the_swap_packet_is_azaleas_player_action_but_for_its_number() {
+        let azaleas = serialize_packet(
+            Ctx::default(),
+            &ServerboundGamePacket::PlayerAction(blockless_action(
+                PlayerAction::SwapItemWithOffhand,
+            )),
+        )
+        .unwrap();
+        let ours = swap_hands_packet();
+
+        assert_eq!(azaleas.len(), ours.len());
+        let differ: Vec<usize> = (0..ours.len())
+            .filter(|&at| azaleas[at] != ours[at])
+            .collect();
+        assert_eq!(differ, [1], "only the action's number differs");
+    }
+
+    /// The guard: azalea 0.17.0 writes its swap as 7, which a 26.4 server
+    /// reads as `CANCEL_USE_ITEM`. Once azalea writes 26.4's number, this
+    /// fails, and fleet-mc's own swap packet can go.
+    #[test]
+    fn azaleas_own_swap_still_has_the_number_of_cancel_the_use() {
+        let body = body_of(blockless_action(PlayerAction::SwapItemWithOffhand));
+
+        assert_eq!(
+            body.first(),
+            Some(&7),
+            "azalea's SwapItemWithOffhand no longer writes 7 (26.4's CANCEL_USE_ITEM): if it writes 8 now, fleet-mc's own swap packet (`actions::swap_hands_packet`) can go, and the swap key can send azalea's packet again (P17.11)"
+        );
+    }
+
+    #[test]
+    fn the_swap_is_written_at_once_on_the_bots_connection() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+
+        assert_eq!(swap_hands(&mut world, bot), Ok(()));
+
+        assert_eq!(wire.written(&mut world, bot), [swap_hands_packet()]);
+    }
+
+    #[test]
+    fn a_swap_without_a_connection_is_not_in_world() {
+        let (mut world, bot) = world_with_a_bot();
+        let none = swap_hands(&mut world, bot);
+        world
+            .entity_mut(bot)
+            .insert(RawConnection::new_networkless(ConnectionProtocol::Game));
+
+        let networkless = swap_hands(&mut world, bot);
+
+        assert_eq!(none, Err(SessionError::NotInWorld));
+        assert_eq!(networkless, Err(SessionError::NotInWorld));
+    }
+
+    #[test]
+    fn a_swap_on_a_closed_connection_is_not_in_world() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+        wire.cut();
+        // The writer task takes the next packet, fails to write it and ends.
+        let _ = swap_hands(&mut world, bot);
+        let until = std::time::Instant::now() + core::time::Duration::from_secs(5);
+        while world
+            .get_mut::<RawConnection>(bot)
+            .unwrap()
+            .net_conn()
+            .unwrap()
+            .poll_writer()
+            .is_none()
+        {
+            assert!(
+                std::time::Instant::now() < until,
+                "azalea's writer task didn't end"
+            );
+            std::thread::yield_now();
+        }
+
+        assert_eq!(swap_hands(&mut world, bot), Err(SessionError::NotInWorld));
+    }
+
+    #[test]
+    fn a_swap_by_a_bot_that_is_gone_is_not_in_world() {
+        let (mut world, bot) = world_with_a_bot();
+        world.despawn(bot);
+
+        assert_eq!(swap_hands(&mut world, bot), Err(SessionError::NotInWorld));
     }
 
     /// A World with one entity, the bot.
