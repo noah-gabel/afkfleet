@@ -16,8 +16,9 @@ use azalea::{
         packets::{
             PROTOCOL_VERSION, VERSION_NAME,
             game::{
-                ClientboundOpenSignEditor, ClientboundPlayerPosition, ServerboundPlayerAction,
-                ServerboundSignUpdate, s_player_action::Action,
+                ClientboundCommands, ClientboundOpenSignEditor, ClientboundPlayerPosition,
+                ServerboundPlayerAction, ServerboundSignUpdate, c_commands::NodeType,
+                s_player_action::Action,
             },
         },
     },
@@ -206,4 +207,77 @@ fn sign_packets_have_vanillas_layout() {
         answered,
         [0, 0, 0, 0, 0, 0, 0, 0, 1, b'a', 0, 0, 1, b'b', 1]
     );
+}
+
+/// The commands at the top of a tree.
+fn commands(tree: &ClientboundCommands) -> Vec<&str> {
+    let entry = |index: u32| tree.entries.get(index as usize);
+    entry(tree.root_index)
+        .expect("the root is in the tree")
+        .children
+        .iter()
+        .map(|child| match entry(*child).map(|entry| &entry.node_type) {
+            Some(NodeType::Literal { id }) => id.as_str(),
+            other => panic!("a command is a literal, not {other:?}"),
+        })
+        .collect()
+}
+
+/// The command tree `/a <x>` and `/me <action>`, with `argument` as the type of `x`.
+fn tree(argument: &[u8]) -> Vec<u8> {
+    [
+        // Five nodes; the root has two commands.
+        &[5, 0, 2, 1, 3][..],
+        // /a, and its argument x of the type under test
+        &[1, 1, 2, 1, b'a'],
+        &[6, 0, 1, b'x'],
+        argument,
+        // /me, and its argument action of the type `message`
+        &[1, 1, 4, 2, b'm', b'e'],
+        b"\x06\x00\x06action\x21",
+        // The root is node 0.
+        &[0],
+    ]
+    .concat()
+}
+
+/// fleet-mc refuses `/me` and its like where a server wants them signed, and knows them by
+/// this tree (ADR-0020, S2). Vanilla 26.4 sends a payload for these argument types, which an
+/// operator's tree holds; azalea 0.17.0 skips it, so the rest of the tree is read shifted.
+/// Not here: `pattern` (41), which azalea's main misreads too.
+#[test]
+fn a_command_tree_is_read_past_every_argument_with_a_payload() {
+    let arguments: [(&str, &[u8]); 10] = [
+        // No payload, as a control
+        ("word", &[62]),
+        // Whether whole numbers mean a block's centre
+        ("vec3", &[61, 1]),
+        ("vec2", &[60, 0]),
+        // Which bounds follow (here the least), and the bound
+        ("time", &[58, 1, 0, 0, 0, 0]),
+        // The context's number
+        ("loot_table", &[32, 0]),
+        ("loot_predicate", &[31, 0]),
+        ("loot_modifier", &[30, 0]),
+        ("context_float_provider", &[7, 0]),
+        ("context_int_provider", &[8, 0]),
+        ("slot_source", &[50, 0]),
+    ];
+
+    let misread: Vec<_> = arguments
+        .iter()
+        .filter(|(_, argument)| {
+            let bytes = tree(argument);
+            let mut cursor = Cursor::new(bytes.as_slice());
+            !ClientboundCommands::azalea_read(Ctx::default(), &mut cursor).is_ok_and(|read| {
+                cursor.position() == bytes.len() as u64
+                    && read.entries.len() == 5
+                    && read.root_index == 0
+                    && commands(&read) == ["a", "me"]
+            })
+        })
+        .map(|(name, _)| *name)
+        .collect();
+
+    assert_eq!(misread, Vec::<&str>::new());
 }

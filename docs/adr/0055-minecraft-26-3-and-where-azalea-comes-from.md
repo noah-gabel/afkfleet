@@ -1,8 +1,64 @@
-# 0055. Minecraft 26.3: where azalea comes from, the new nightly, and what the bump has to re-check
+# 0055. Minecraft 26.4 (planned as 26.3): where azalea comes from, the new nightly, and what the bump has to re-check
 
-- **Status:** Proposed. It's the plan for Phase 17, for the user's review; nothing in it is built. Its first decision (where azalea comes from) is the user's, and they made it on 2026-12-06 (Z1): one exact commit of azalea's own `main`, no fork, and 26.3 stays the target. Once the bump lands, this ADR supersedes [ADR-0003](0003-azalea-and-pinned-nightly.md)'s Decision
-- **Date:** 2026-12-06
+- **Status:** Proposed, in work since 2026-12-17. **The target is 26.4 since that day (the user's decision): read [the amendment](#amendment-2026-12-17-the-target-is-264) first.** It changes Z1 to Z8 where it says so; what it doesn't name stands. The rest of this ADR is the plan of 2026-12-06 for 26.3, kept as written. Once the bump lands, this ADR supersedes [ADR-0003](0003-azalea-and-pinned-nightly.md)'s Decision
+- **Date:** 2026-12-06, amended 2026-12-17
 - **Related:** Plan.md Phase 17, §5; [`docs/releasing.md`](../releasing.md#the-minecraft-version-bump) (the bump guide, "ADR-0003's procedure"); ADR-0003 (azalea 0.16.0, the nightly); ADR-0008, ADR-0011 (fleet-mc); ADR-0012 (azalea's `deny.toml` exceptions); ADR-0018 (azalea-auth only through azalea); ADR-0019, ADR-0020, ADR-0026, ADR-0036, ADR-0042, ADR-0049 to ADR-0051 (what the guide's checks come from); [ADR-0056](0056-coders-in-worktrees.md) (how the work is run)
+
+## Amendment (2026-12-17): the target is 26.4
+### Why
+azalea's `main` moved on to 26.4 before a 26.3 commit passed the gate, which is the case Z1 sends back to the user. **The user's decision (2026-12-17): the target is Minecraft 26.4.** Their other decisions stand, with one made clearer: "no fork" means afkfleet never depends on a fork of azalea and never patches it.
+
+| Source | State on 2026-12-17 |
+|---|---|
+| Minecraft's releases | 26.4 since 2026-12-08; 26.4.1 is at release candidate 4 |
+| azalea on crates.io | **`0.17.0+mc26.4`, since 2026-12-13.** It's the same source as its repository's `3daf59f7b`, compared file by file |
+| azalea's `main` | `d21a841628` (2026-12-16), still 26.4. Its history was rewritten that day: `d3f0ed613c`, which this ADR measured, is no longer on it |
+| azalea's open pull requests | #411 "26.4.1", a draft |
+| Paper | 21 builds for 26.4 (50 to 71), **all on the `ALPHA` channel** |
+
+### What was measured again
+**The teleport flags, against a vanilla 26.4 server.** A minimal azalea client and a relay that logged every frame; 31 teleports each with 0.17.0 and with `main` at `d21a841628`: 21 read right, 10 wrong, the same in both. A wrong position is corrected by the server within 11 to 77 ms; a wrong look never is; a dismount puts the bot at about twice its coordinates for a moment and loses its fall speed. The user reported it: [azalea-rs/azalea#412](https://github.com/azalea-rs/azalea/issues/412). azalea's rules ask for no AI-written contributions, so the report and any fix are the user's or upstream's, never the AI's.
+
+**The gate on 0.17.0** (`spikes/toolchain-check`, `tests/gate.rs`; every number from vanilla 26.4's own jar or server), on Windows and in a Linux container: the version (778), the player actions azalea sends and the sign packets pass; **the three teleport tests fail, for #412, and the command tree's, for the fault below.** On `main` at `d21a841628` only the teleport tests fail. Against `d3f0ed613c` the version and the player actions fail too, so those tests can fail.
+
+**Both packet ids and registries are right.** All 331 packet ids and all 97 built-in registries of 0.17.0 are in the order of vanilla 26.4's own data generator.
+
+**Four more places where 0.17.0 and vanilla 26.4 differ,** each from vanilla's own code or its server's bytes:
+
+| What | azalea 0.17.0 | Vanilla 26.4 | What follows |
+|---|---|---|---|
+| `ServerboundPlayerAction`, swap hands | 7 | 8; 7 is `CANCEL_USE_ITEM`, which azalea doesn't know | Only fleet-mc sends a swap: it writes that packet itself |
+| `ClientboundCommands`, ten argument types with a payload (`vec2`, `vec3`, `time`, the loot and context types, `pattern`) | read without it, or with the wrong one | a payload each | An operator's command tree is dropped whole (recorded: 33,288 bytes, "Error reading packet commands"); an ordinary bot's is read right. Fixed on `main` (`1e4162d6b6`), which reads that same recording to its last byte, all 2,467 nodes. `pattern` is still wrong there; vanilla's own commands don't use it |
+| The new `jukebox` screen | 1 slot of its own | 27: a chest above a jukebox | fleet-mc shows no wrong picture of it |
+| Chat components: a `selector` without a separator, every `object` | not readable: the whole packet is dropped | valid | Accepted; pinned by tests |
+
+**The nightly.** `nightly-2026-12-10` (rustc 1.102.0-nightly, `4d56d8a17`, 2026-12-09), the newest at least 7 days old, with `rustfmt`, `clippy` and `llvm-tools-preview` for the three targets. It compiles 0.17.0 on Windows and Linux.
+
+**`cargo deny`:** what "What was measured" predicted, less the git source: the eighteen ignores match nothing, `azalea-registry` is a new parent of azalea-auth, `socks5-impl` is 0.10.3. No new advisory. After Z7's changes all three passes are green.
+
+### What changes in the decisions
+- **Z1, Z2 (the source): a release on crates.io,** at least 7 days old, that passes the gate. Then nothing of Z2's git rules is needed: `allow-git` stays empty. If no release passes, one exact commit of azalea's `main` under Z2 as written; the commit with #412's fix counts as soon as it's merged. **Until one passes, the port goes on against 0.17.0 and the pull request stays a draft.** If azalea moves on to a newer Minecraft version first, the work stops and goes back to the user.
+  - `scripts/azalea-pin.mjs` (in `just scripts-test`) holds one exact release in every manifest and lockfile, and nothing from git.
+  - The lockfiles were resolved with two crates published that same day; both are locked at older versions (`hmac-sha256` 1.1.15, `toml_edit` 0.25.21).
+- **Z3 (the gate):** 26.4, protocol 778; the actions azalea's own systems send, and those fleet-mc sends through its enum (start 0, abort 2, stop 3, drop all 4, drop 5, release 6); the relative flags; the sign packets; and **a new point: an operator's command tree is read whole.** Without it, S2 (ADR-0020) is off for a bot that is an operator: fleet-mc sees no message commands and sends `/me` unsigned. A version with #412's fix has that one too, if it comes after `1e4162d6b6`. The swap isn't part of the gate: fleet-mc writes it.
+- **Z4:** `nightly-2026-12-10`.
+- **Z6 (Paper):** the user's rule allows no `ALPHA` build, so **the Paper harness waits for 26.4's first build on `BETA` that is 7 days old, or a stable one.** Until then the harness and the tests that need it stay as they are and can't run against 26.4.
+- **Z7:** point 1 (`allow-git`, `required-git-spec`) goes. Points 2 and 3 stand, done.
+- **Z8:** azalea-auth's `auth.rs` is no longer byte for byte the same: its requests (endpoints, client ID, scope, fields, headers) are; only how it parses the answers changed. fleet-server's adapter still needs no change.
+
+### What changes in Z5, area by area
+Read again at `3daf59f7b` by one read-only reader an area. What isn't named here holds as Z5 says it.
+
+- **Everywhere:** see P17.9 in Plan.md. The player-action enum is fixed but for the swap; `AccountTrait` lives in `azalea::protocol::account`, and its `join` gets the finished digest instead of the connection's secret (26.4's handshake is an X25519 key exchange; RSA only signs chat now).
+- **Events and chat:** `f32` is the widest a decimal argument gets, so a double is shortened; an NBT byte renders as a number. A kick whose reason azalea can't read loses its class: the session ends as a closed connection. `multiplayer.disconnect.rejected` is a new kick text.
+- **The connector:** the resolver's `.unwrap()` can't fail in our build (its only error path is hickory's TLS, which nothing enables). `ClientSessionServerError` has a new `Json` case. Every swing is a `ServerboundPunch` now; vanilla resets a player's idle time on it, as it did on a swing. `RUST_BACKTRACE` makes azalea print a packet error to stderr, outside the JSON log, and `AZALEA_LOG_ALL_PACKET_FIELDS` is new.
+- **Commands:** the enum has all 63 types; their payloads are the fault above. An ordinary bot's tree on a vanilla server is read right.
+- **Death and respawn:** holds. The Respawn handler also returns early when it can't resolve the dimension.
+- **Riding:** holds. The mount's flags are read right, the dismount's wrong (#412), so `slow_riding_scenario` sees two teleports there, and stays red for that reason alone until the pin moves.
+- **A scripted mode's inputs:** holds. At yaw 0 `left` moves the bot toward +x, about 4.3 blocks a second. A spear's charge is a held use too. Keys don't steer a glide, and releasing them doesn't end it. azalea's item table (1.29 MB) is parsed on a host thread, at the first item a bot holds.
+- **Menus:** 26 kinds: `jukebox` is new. Every gap fleet-mc corrects is still there. **Two faults of our own, older than the bump:** a shift-click onto a partial stack is predicted too low, so its fate can read `rejected` though the items moved, against the user's rule (ADR-0052); and an item inside a container or a bundle can give different `ItemData` for the same bytes.
+- **The network edge:** holds. `ClientboundAddEntityMotion` pushes the bot whichever entity it names.
+- **Dependencies:** azalea turns on serde_json's `preserve_order`, so in a build that holds azalea, a `serde_json::Value` keeps its keys in the order they were written instead of sorted.
 
 ## Context
 The bots speak Minecraft Java 26.1, through azalea 0.16.0 from crates.io and `nightly-2026-08-21` (ADR-0003). The user asked for the move to 26.3 (2026-12-06), planned first. The bump guide says a bump "waits for an azalea release". There is none for 26.3:
