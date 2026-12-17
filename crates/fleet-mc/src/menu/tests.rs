@@ -520,36 +520,13 @@ fn an_items_data_is_the_same_whatever_order_its_components_came_in() {
     let different = ItemStack::new(ItemKind::Emerald, 1).with_component(components::CustomName {
         name: FormattedText::from("Create "),
     });
-    let data =
-        |stack: &ItemStack| super::read::data(&stack.as_present().unwrap().component_patch, None);
+    let data = |stack: &ItemStack| super::canon::data(&stack.as_present().unwrap().component_patch);
 
     assert_eq!(data(&one), data(&other));
     assert_ne!(data(&one), data(&different));
     assert_eq!(
         data(&ItemStack::new(ItemKind::Emerald, 1)),
         fleet_core::script::menu::ItemData::default()
-    );
-}
-
-#[test]
-fn an_enchantment_the_worlds_registry_doesnt_know_reads_as_unknown() {
-    // azalea drops a packet with an enchantment number the world's registry
-    // doesn't know, so the test's enchantment is one that isn't vanilla's.
-    let unknown = azalea::registry::data::Enchantment::Other(Box::new(azalea::Identifier::new(
-        "example:not_in_the_registry",
-    )));
-    let levels: HashMap<_, _> = [(unknown, 5)].into();
-    let sword = ItemStack::new(ItemKind::DiamondSword, 1)
-        .with_component(components::Enchantments { levels });
-
-    let read = super::read::item(&sword, None).unwrap();
-
-    assert_eq!(
-        read.enchantments()
-            .iter()
-            .map(|(id, level)| (id.as_str().to_owned(), level))
-            .collect::<Vec<_>>(),
-        [("minecraft:unknown".to_owned(), 5)]
     );
 }
 

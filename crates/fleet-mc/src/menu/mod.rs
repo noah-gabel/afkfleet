@@ -36,6 +36,7 @@
 //! The events reach the actor through the session's bridge, bounded as
 //! ADR-0051 says.
 
+mod canon;
 mod read;
 mod send;
 #[cfg(test)]
@@ -407,11 +408,7 @@ fn read_packets(
             }
             ClientboundGamePacket::MerchantOffers(offers) => {
                 if menus.container() == Some(WindowId::new(offers.container_id)) {
-                    let read: Vec<_> = offers
-                        .offers
-                        .iter()
-                        .filter_map(|offer| read::offer(offer, None))
-                        .collect();
+                    let read: Vec<_> = offers.offers.iter().filter_map(read::offer).collect();
                     if let Some(open) = &mut menus.screen {
                         open.offers = read;
                     }

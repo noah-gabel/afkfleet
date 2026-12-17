@@ -93,25 +93,21 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
         .get::<PlayerAbilities>(bot)
         .cloned()
         .unwrap_or_default();
-    let (now, planned, at) = read::with_registries(world, bot, |registries| {
-        let menus = world.get::<Menus>(bot).ok_or(SessionError::NotInWorld)?;
-        let inventory = world
-            .get::<Inventory>(bot)
-            .ok_or(SessionError::NotInWorld)?;
-        // The fate before it is the actor's to read first: no more than
-        // one is ever unread (ADR-0051).
-        if menus.reports.fate_unread() {
-            return Err(MenuRefusal::ClickPending.into());
-        }
-        let now = read::screen(menus, inventory, registries);
-        // Only inside a world, as when azalea's hash of a stack took the
-        // world's registries.
-        let planned = match (&now, registries) {
-            (Some(screen), Some(_)) => Some(plan(action, screen, inventory, &abilities)?),
-            _ => None,
-        };
-        Ok::<_, MenuError>((now, planned, menus.now()))
-    })?;
+    let menus = world.get::<Menus>(bot).ok_or(SessionError::NotInWorld)?;
+    let inventory = world
+        .get::<Inventory>(bot)
+        .ok_or(SessionError::NotInWorld)?;
+    // The fate before it is the actor's to read first: no more than one is
+    // ever unread (ADR-0051).
+    if menus.reports.fate_unread() {
+        return Err(MenuRefusal::ClickPending.into());
+    }
+    let now = read::screen(menus, inventory);
+    let planned = match &now {
+        Some(screen) => Some(plan(action, screen, inventory, &abilities)?),
+        None => None,
+    };
+    let at = menus.now();
     let predicted = planned
         .as_ref()
         .map_or(&[][..], |planned| planned.predicted.as_slice());
