@@ -4,8 +4,9 @@ version = "0.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
-description = "Throwaway (P0.2): proves that the pinned nightly compiles the pinned azalea. Re-run it in every Minecraft-version bump."
+description = "Shows that the pinned nightly compiles the pinned azalea, and that this azalea reads and writes the packets only it can get right (ADR-0055, Z3). Run `cargo test` in it first in every Minecraft-version bump."
 
 [dependencies]
-# 0.16.0+mc26.1. Semver ignores the `+mc…` part, hence the exact `=` pin.
-azalea = "=0.16.0"
+# 0.17.0+mc26.4. Semver ignores the `+mc…` part, hence the exact `=` pin. The same features
+# as fleet-mc's.
+azalea = { version = "=0.17.0", default-features = false, features = ["online-mode"] }
