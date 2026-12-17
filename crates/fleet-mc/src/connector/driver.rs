@@ -34,6 +34,7 @@ use tracing::{Instrument as _, debug, info_span, warn};
 #[cfg(feature = "fault-injection")]
 use super::AppHook;
 use super::app::{build_app, event_channel};
+use super::items::{ItemTable, LoadFailed};
 use crate::account::AuthReports;
 use crate::events::{EventSink, LivenessStamps, Phase, RespawnWatchPlugin, Terminal};
 use crate::signing::SigningPlugin;
@@ -135,6 +136,8 @@ pub(super) struct Driver {
     /// How it resolves the server's address: [`azalea_resolve`], or a
     /// test's.
     pub(super) resolve: Resolve,
+    /// azalea's item table, which the session waits for first (P17.15).
+    pub(super) items: ItemTable,
     #[cfg(feature = "fault-injection")]
     pub(super) hook: Option<AppHook>,
 }
@@ -185,6 +188,7 @@ impl Driver {
             ended,
             app_exit_timeout,
             resolve: lookup,
+            items,
             #[cfg(feature = "fault-injection")]
             hook,
         } = self;
@@ -193,6 +197,9 @@ impl Driver {
         let _clear = ClearOnDrop(Arc::clone(&slot));
         let deadline = connect_deadline(started, connect_timeout);
         let mut reports = Some(reports);
+        if !items_loaded(&items, deadline, &mut stop, &sink).await {
+            return;
+        }
         let Some(address) = resolve(lookup, &server, deadline, &mut stop, &sink).await else {
             return;
         };
@@ -261,6 +268,30 @@ impl Driver {
         slot.clear();
         drop(events);
         debug!("the session's driver ended");
+    }
+}
+
+/// Waits for azalea's item table (`items`) before the deadline, so no bot
+/// uses it before it's there. A table that couldn't be loaded ends the
+/// session as crashed, as a session that can't start ends; the deadline
+/// and the stop signal end the wait as any wait before the join.
+async fn items_loaded(
+    items: &ItemTable,
+    deadline: Option<Instant>,
+    stop: &mut oneshot::Receiver<()>,
+    sink: &EventSink,
+) -> bool {
+    match before_join(items.ready(), deadline, stop, &mut None).await {
+        Ok(Ok(())) => true,
+        Ok(Err(LoadFailed)) => {
+            warn!("azalea's item table isn't there, so the session ended as crashed");
+            sink.terminate(Terminal::Disconnected(DisconnectReason::SessionCrashed));
+            false
+        }
+        Err(interrupted) => {
+            end_early(sink, interrupted);
+            false
+        }
     }
 }
 
@@ -1167,10 +1198,81 @@ mod tests {
             ended: watch::channel(()).0,
             app_exit_timeout: PATIENCE,
             resolve,
+            items: ItemTable::loaded(),
             #[cfg(feature = "fault-injection")]
             hook: None,
         };
         (driver, stop_tx)
+    }
+
+    // --- azalea's item table, waited for first (P17.15) ---
+
+    /// A resolve to loopback, which the strictest target policy refuses: a
+    /// session that got as far as its resolve ends as blocked.
+    fn loopback_resolve(server: ServerAddr) -> Pin<Box<dyn Future<Output = Resolved>>> {
+        Box::pin(core::future::ready(Ok(ResolvedAddr {
+            server,
+            socket: "127.0.0.1:25565".parse().unwrap(),
+        })))
+    }
+
+    /// What a session's driver reports with `items` for azalea's item
+    /// table, a connect timeout of a second and a resolve to loopback.
+    async fn reported_with(items: ItemTable) -> Vec<SessionEvent> {
+        let (sink, mut events) = open();
+        let (mut driver, _stop) = driver(sink, Arc::default(), loopback_resolve);
+        driver.items = items;
+        driver.connect_timeout = SECOND;
+
+        driver.run().await;
+
+        drain(&mut events).await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn with_the_item_table_loaded_a_session_goes_on_to_its_resolve() {
+        let reported = reported_with(ItemTable::loaded()).await;
+
+        assert_eq!(
+            reported,
+            [SessionEvent::ConnectionFailed(ConnectFailure::Blocked)]
+        );
+    }
+
+    /// A table that couldn't be loaded ends the session at its start as
+    /// crashed, before its resolve, with one `warn`.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_item_table_ends_the_session_as_crashed_before_its_resolve() {
+        log_capture::install().unwrap();
+
+        let reported = reported_with(ItemTable::failed()).await;
+
+        assert_eq!(
+            reported,
+            [SessionEvent::Disconnected(DisconnectReason::SessionCrashed)]
+        );
+        assert_eq!(
+            log_capture::count_at(
+                "fleet_mc::connector::driver",
+                Level::WARN,
+                "azalea's item table isn't there, so the session ended as crashed"
+            ),
+            1
+        );
+    }
+
+    /// A load that takes longer than the connect timeout times the session
+    /// out at its deadline, as a slow connect does.
+    #[tokio::test(start_paused = true)]
+    async fn an_item_table_still_loading_at_the_connect_deadline_times_the_session_out() {
+        let (items, _loading) = ItemTable::loading();
+
+        let reported = reported_with(items).await;
+
+        assert_eq!(
+            reported,
+            [SessionEvent::ConnectionFailed(ConnectFailure::TimedOut)]
+        );
     }
 
     /// azalea's resolver panics if it can't build its DNS resolver, which
