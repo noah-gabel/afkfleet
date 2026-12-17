@@ -394,6 +394,12 @@ pub(crate) struct Chaos {
     capped: bool,
 }
 
+/// How a line of vanilla's log ends when `name` joined: since 26.4 the
+/// server logs its own messages behind `System chat: `.
+fn joined_line(name: &str) -> String {
+    format!("]: System chat: {name} joined the game")
+}
+
 impl Chaos {
     /// Installs the stack as `project` on `net`, with the Minecraft server
     /// and the second agent, the Owner logged in and the three bots online
@@ -656,7 +662,7 @@ impl Chaos {
 
     /// How often `name` joined the Minecraft server so far.
     pub(crate) fn joins(&mut self, name: &str) -> usize {
-        let joined = format!("]: {name} joined the game");
+        let joined = joined_line(name);
         self.minecraft_log()
             .lines()
             .filter(|line| line.ends_with(&joined))
@@ -675,7 +681,7 @@ impl Chaos {
     /// Waits until `name` joined the Minecraft server `times` times.
     pub(crate) async fn joined(&mut self, name: &str, times: usize) {
         let compose = self.stack.compose.clone();
-        let joined = format!("]: {name} joined the game");
+        let joined = joined_line(name);
         until(
             &compose,
             "minecraft",
@@ -993,6 +999,15 @@ impl Chaos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The line as a vanilla 26.4 server wrote it (recorded 2026-12-17).
+    #[test]
+    fn a_join_is_read_from_the_line_26_4_logs() {
+        let logged = "[11:43:23] [Server thread/INFO]: System chat: AfkBot1 joined the game";
+
+        assert!(logged.ends_with(&joined_line("AfkBot1")));
+        assert!(!logged.ends_with(&joined_line("Bot1")));
+    }
 
     /// A stack's addresses; their numbers don't matter here.
     fn addresses() -> Addresses {
