@@ -9,8 +9,13 @@ use std::io::Cursor;
 
 use azalea::{
     BlockPos, Vec3,
+    block::{BlockState, BlockTrait, fluid_state::FluidKind},
     buf::{AzBuf, Ctx},
     core::direction::Direction,
+    entity::{
+        Attributes, FluidOnEyes, Physics, Pose, dimensions::calculate_dimensions,
+        effects::ActiveEffects, mining::get_mine_progress,
+    },
     protocol::{
         common::{movements::RelativeMovements, sign_text_slot::SignTextSlot},
         packets::{
@@ -21,6 +26,10 @@ use azalea::{
                 s_player_action::Action,
             },
         },
+    },
+    registry::{
+        builtin::{BlockKind, EntityKind, ItemKind},
+        item::ItemStack,
     },
 };
 
@@ -280,4 +289,70 @@ fn a_command_tree_is_read_past_every_argument_with_a_payload() {
         .collect();
 
     assert_eq!(misread, Vec::<&str>::new());
+}
+
+/// How much of `block` a player on the ground breaks in one tick with `item` in hand.
+fn progress(block: BlockKind, item: ItemKind) -> f32 {
+    let block: &dyn BlockTrait = BlockState::from(block).to_trait();
+    let mut physics = Physics::new(
+        &calculate_dimensions(EntityKind::Player, Pose::Standing),
+        Vec3::new(0.5, 64.0, 0.5),
+    );
+    physics.set_on_ground(true);
+    get_mine_progress(
+        block,
+        &ItemStack::new(item, 1),
+        &FluidOnEyes::new(FluidKind::Empty),
+        &physics,
+        &Attributes::new(EntityKind::Player),
+        &ActiveEffects::default(),
+    )
+}
+
+/// The bot tells the server that a block is broken once azalea's own count of its progress
+/// reaches 1, so a count that stays at 0 mines forever (found live on 26.4, P17.18). azalea
+/// 0.17.0 leaves every tool's lists of blocks empty and takes a tool's missing speed for 0
+/// where vanilla's is 1; a bare hand still mines.
+///
+/// Vanilla's rule: the tool's speed for the block (1 without one), over the block's
+/// hardness, over 30 with the right tool and 100 without.
+#[test]
+fn a_block_is_mined_at_vanillas_speed() {
+    let cases = [
+        // A bare hand, as a control: hardness 0.5, no tool needed
+        (
+            "dirt, by hand",
+            BlockKind::Dirt,
+            ItemKind::Air,
+            1.0 / 0.5 / 30.0,
+        ),
+        // The right tool: speed 2 and hardness 2, speed 6 and hardness 1.5
+        (
+            "cobblestone",
+            BlockKind::Cobblestone,
+            ItemKind::WoodenPickaxe,
+            2.0 / 2.0 / 30.0,
+        ),
+        (
+            "stone",
+            BlockKind::Stone,
+            ItemKind::IronPickaxe,
+            6.0 / 1.5 / 30.0,
+        ),
+        // A tool whose rules don't name the block, at its own speed of 1
+        (
+            "dirt, with a pickaxe",
+            BlockKind::Dirt,
+            ItemKind::IronPickaxe,
+            1.0 / 0.5 / 30.0,
+        ),
+    ];
+
+    let wrong: Vec<_> = cases
+        .iter()
+        .map(|(name, block, item, vanilla)| (*name, progress(*block, *item), *vanilla))
+        .filter(|(_, azalea, vanilla)| (azalea - vanilla).abs() > 1e-6)
+        .collect();
+
+    assert_eq!(wrong, []);
 }

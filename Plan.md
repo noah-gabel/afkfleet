@@ -2882,11 +2882,12 @@ What would be left to do:
   - a teleport's relative flags read as a vanilla server packs them: X alone, the position, both rotations, the velocity, the rotated velocity;
   - the sign packets, read and written in 26.4's layout;
   - an operator's command tree is read past every argument that has a payload;
+  - a block is mined at vanilla's speed, by hand and with a tool;
   - the protocol's number is 778.
 
   They stay: once fleet-mc compiles they're its own tests too, so `just check` holds them at every later bump.
 
-  > Note (P17.2): on 0.17.0 the three teleport tests and the command tree's test fail; on azalea's `main` (`d21a841628`) only the teleport tests do. All of them are red for azalea's reasons, not ours, until P17.3 moves the pin.
+  > Note (P17.2): on 0.17.0 the three teleport tests, the command tree's test and the mining test fail; on azalea's `main` (`d21a841628`) only the teleport tests do. The mining test came with P17.18's first live runs, which found the fault. All of them are red for azalea's reasons, not ours, until P17.3 moves the pin.
 - [ ] **P17.3** **The version chosen** (Z1, Z3): the newest release of azalea that says 26.4, passes P17.2 and is at least 7 days old. If none does, one exact commit of its `main` under Z2's rules: at least 7 days on its branch, or younger for a fix the gate demands, said in the pull request. Recorded with its date and how it was found.
   - **While none passes** (today: [#412](https://github.com/azalea-rs/azalea/issues/412)): the port goes on against 0.17.0, the pull request stays a draft, and the checks the faults break are red for the reason named. **Nothing merges on a pin that fails the gate.**
   - **If azalea moves on to a newer Minecraft version first:** stop, and back to the user. No fork, and no patch of ours on azalea.
