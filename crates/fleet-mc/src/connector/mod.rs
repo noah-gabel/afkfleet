@@ -175,6 +175,7 @@ impl AzaleaConnector {
             stop: stop_rx,
             ended: ended_tx,
             app_exit_timeout: self.config.app_exit_timeout,
+            resolve: driver::azalea_resolve,
             #[cfg(feature = "fault-injection")]
             hook: self.hook.clone(),
         };
