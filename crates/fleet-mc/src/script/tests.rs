@@ -1007,7 +1007,8 @@ fn a_jump_tapped_in_the_air_never_reaches_azalea() {
 
 /// A bot that glides anyway (a glide the server started, or one begun
 /// before the script's mode) is beyond its leash: its movement keys go up,
-/// and so does the right button, whose fireworks would carry it on.
+/// and so does the right button, whose fireworks would carry it on. The
+/// reason the bridge hears names both (P17.17).
 #[test]
 fn a_gliding_bot_beyond_its_leash_lets_go_of_the_right_button_with_the_movement_keys() {
     let mut scene = Scene::placed();
@@ -1037,7 +1038,7 @@ fn a_gliding_bot_beyond_its_leash_lets_go_of_the_right_button_with_the_movement_
             BlockPos::default()
         )]
     );
-    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::LeashGliding)]);
 }
 
 /// The right button alone is let go of too, for a gliding bot.
@@ -1053,6 +1054,24 @@ fn a_gliding_bot_beyond_its_leash_with_only_the_right_button_down_lets_go_of_it(
     scene.tick();
 
     assert_eq!(scene.held().right, None);
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::LeashGliding)]);
+}
+
+/// A gliding bot with no right button down lets go of its movement keys
+/// alone, and says so as the leash on foot does.
+#[test]
+fn a_gliding_bot_beyond_its_leash_without_the_right_button_reports_the_leash_alone() {
+    let mut scene = Scene::placed();
+    scene.press(key(Key::Forward));
+    scene.gliding(true);
+    scene.move_to(Vec3::new(8.4, 64.0, 0.5));
+    scene.tick();
+
+    scene.move_to(Vec3::new(9.1, 64.0, 0.5));
+    scene.tick();
+
+    assert_eq!(scene.keys(), STILL);
+    assert_eq!(scene.actions_sent(), []);
     assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
 }
 

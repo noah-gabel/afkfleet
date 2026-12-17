@@ -11,7 +11,8 @@
 //!    reported.
 //! 2. [`leash`]: a bot beyond its radius that got further since the last
 //!    tick lets go of every movement key, and a gliding bot of its right
-//!    button too. fleet-core's [`Leash`] decides.
+//!    button too, which the runtime hears as [`LetGo::LeashGliding`].
+//!    fleet-core's [`Leash`] decides.
 //! 3. [`apply_keys`]: azalea's key state is written from [`Held`], if the
 //!    keys changed, with the jump held back in the air.
 //!
@@ -108,7 +109,9 @@ pub(super) fn place(mut bots: Query<Arrived, Loaded>) {
 /// Lets go of every movement key of a bot that is beyond its leash's
 /// radius and got further since the last game tick, and of the right
 /// button of one that glides: a glide reads no key, and a held right
-/// button would use a firework every 4 ticks.
+/// button would use a firework every 4 ticks. The runtime hears
+/// [`LetGo::Leash`], or [`LetGo::LeashGliding`] when the right button went
+/// up too, so its picture of what's held, and the script's, follow.
 ///
 /// What moved the bot doesn't matter, and a bot that holds no movement key
 /// has nothing to let go of: the leash stops walking, not being carried.
@@ -138,7 +141,11 @@ pub(super) fn leash(mut commands: Commands, mut bots: Query<Leashed, With<LocalE
                 gliding = used,
                 "the bot is at the end of its leash; its movement keys are up"
             );
-            reports.0.let_go(LetGo::Leash);
+            reports.0.let_go(if used {
+                LetGo::LeashGliding
+            } else {
+                LetGo::Leash
+            });
         }
     }
 }
