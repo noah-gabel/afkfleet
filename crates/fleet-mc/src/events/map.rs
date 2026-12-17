@@ -190,7 +190,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use azalea::buf::{AzBuf as _, Ctx};
+    use azalea::buf::{AzBuf as _, BufReadError, Ctx};
     use azalea::core::entity_id::MinecraftEntityId;
     use azalea::core::position::ChunkPos;
     use azalea::protocol::packets::game::c_player_chat::{
@@ -202,6 +202,7 @@ mod tests {
         ClientboundSystemChat,
     };
     use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
+    use azalea::registry::holder::Registries;
     use fleet_core::chat::{ChatKind as FleetChatKind, ChatSender};
     use fleet_core::disconnect::{ConflictKind, DisconnectClass, Kick, PermanentKind};
     use rstest::rstest;
@@ -390,7 +391,7 @@ mod tests {
     #[case::team_echo(RegistryChatKind::TeamMsgCommandOutgoing, FleetChatKind::Chat)]
     #[case::unknown(not_vanilla("unknown"), FleetChatKind::Chat)]
     #[case::far_out(not_vanilla("far_out"), FleetChatKind::Chat)]
-    fn chat_kinds_follow_the_vanilla_registry_order(
+    fn chat_kinds_map_by_the_chat_types_key(
         #[case] chat_kind: RegistryChatKind,
         #[case] expected: FleetChatKind,
     ) {
@@ -398,6 +399,72 @@ mod tests {
             chat(&disguised(kind(chat_kind), "AfkBot2", "hi")).kind(),
             expected
         );
+    }
+
+    /// A server's chat types in another order than vanilla's, as a data
+    /// pack can give them: `say_command` first.
+    fn reordered_chat_types() -> Registries {
+        let mut registries = Registries::default();
+        registries.append(
+            azalea::Identifier::new("minecraft:chat_type"),
+            ["say_command", "chat", "emote_command"]
+                .into_iter()
+                .map(|path| {
+                    (
+                        azalea::Identifier::new(format!("minecraft:{path}")),
+                        Some(NbtCompound::new()),
+                    )
+                })
+                .collect(),
+        );
+        registries
+    }
+
+    /// A disguised chat's bytes whose chat type is the server's number
+    /// `holder` (0 is an inline type, N is the registry's entry N - 1),
+    /// read as azalea reads it, with the world's registries.
+    fn read_disguised(
+        registries: &Registries,
+        holder: u8,
+    ) -> Result<ClientboundDisguisedChat, BufReadError> {
+        let mut bytes = Vec::new();
+        NbtTag::from("hi").write(&mut bytes);
+        bytes.push(holder);
+        NbtTag::from("AfkBot2").write(&mut bytes);
+        // No target name.
+        bytes.push(0);
+        ClientboundDisguisedChat::azalea_read(Ctx::new(registries), &mut io::Cursor::new(&bytes))
+    }
+
+    /// The server's first chat type is `say_command`, where vanilla's is
+    /// `chat`: azalea reads the number through the server's own registry,
+    /// so the kind is the one the server means.
+    #[test]
+    fn a_chat_kind_is_read_through_the_servers_own_registry() {
+        let registries = reordered_chat_types();
+
+        let packet = read_disguised(&registries, 1).unwrap();
+
+        assert_eq!(
+            packet.chat_type.chat_type,
+            kind(RegistryChatKind::SayCommand)
+        );
+        assert_eq!(
+            chat(&ChatPacket::Disguised(Arc::new(packet))).kind(),
+            FleetChatKind::Announcement
+        );
+    }
+
+    /// A number the server's registry doesn't have: azalea can't read the
+    /// packet, so it's dropped whole and never reaches the session.
+    #[test]
+    fn a_chat_kind_the_servers_registry_lacks_makes_the_packet_unreadable() {
+        let registries = reordered_chat_types();
+
+        let read = read_disguised(&registries, 4);
+
+        let error = read.unwrap_err().to_string();
+        assert!(error.contains("isn't in our registry"), "{error}");
     }
 
     #[test]
