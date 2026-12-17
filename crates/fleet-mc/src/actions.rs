@@ -97,9 +97,13 @@ pub(crate) fn has_finite_angles(action: &GameAction) -> bool {
 /// The bytes of a serverbound attack packet: the packet ID and the target's
 /// entity ID, each a `VarInt`.
 ///
-/// azalea 0.16.0 writes the entity ID as a fixed-width integer, which 26.1
+/// azalea 0.16.0 wrote the entity ID as a fixed-width integer, which 26.1
 /// servers kick the bot for, so fleet-mc writes the packet itself (ADR-0008
-/// §8). Re-checked at every azalea bump (ADR-0003).
+/// §8). azalea 0.17.0's packet is the same bytes as this one, which a test
+/// holds, but fleet-mc keeps its own in the 26.4 bump: azalea's attack acts
+/// a tick later and changes the bot's velocity and sprint, a change of
+/// behaviour with a task of its own (ADR-0055, Z5). Re-checked at every
+/// azalea bump (ADR-0003).
 #[must_use]
 pub(crate) fn attack_packet(packet_id: u32, entity_id: i32) -> Vec<u8> {
     let mut packet = Vec::with_capacity(10);
@@ -404,6 +408,7 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use azalea::core::entity_id::MinecraftEntityId;
     use azalea::protocol::packets::ConnectionProtocol;
     use azalea::protocol::write::serialize_packet;
     use fleet_core::mode::HotbarSlot;
@@ -667,6 +672,8 @@ mod tests {
     #[case::two_bytes(0x10, 128, &[0x10, 0x80, 0x01])]
     #[case::large(0x10, 300_000, &[0x10, 0xe0, 0xa7, 0x12])]
     #[case::negative_is_five_bytes(0x10, -1, &[0x10, 0xff, 0xff, 0xff, 0xff, 0x0f])]
+    #[case::the_smallest(0x10, i32::MIN, &[0x10, 0x80, 0x80, 0x80, 0x80, 0x08])]
+    #[case::the_largest(0x10, i32::MAX, &[0x10, 0xff, 0xff, 0xff, 0xff, 0x07])]
     #[case::two_byte_packet_id(300, 1, &[0xac, 0x02, 0x01])]
     fn the_attack_packet_is_two_var_ints(
         #[case] packet_id: u32,
@@ -674,5 +681,27 @@ mod tests {
         #[case] expected: &[u8],
     ) {
         assert_eq!(attack_packet(packet_id, entity_id), expected);
+    }
+
+    /// fleet-mc keeps its own attack packet in this bump (ADR-0055, Z5), and
+    /// azalea 0.17.0's `ServerboundAttack` writes the same bytes now: its
+    /// entity ID is a `VarInt` too. Re-checked at every azalea bump.
+    #[rstest]
+    #[case::zero(0)]
+    #[case::one(1)]
+    #[case::one_byte_max(127)]
+    #[case::two_bytes(128)]
+    #[case::large(300_000)]
+    #[case::minus_one(-1)]
+    #[case::the_smallest(i32::MIN)]
+    #[case::the_largest(i32::MAX)]
+    fn azaleas_attack_packet_is_the_same_bytes_as_fleet_mcs(#[case] entity_id: i32) {
+        let packet = ServerboundGamePacket::Attack(ServerboundAttack {
+            entity_id: MinecraftEntityId(entity_id),
+        });
+
+        let azaleas = serialize_packet(Ctx::default(), &packet).unwrap();
+
+        assert_eq!(*azaleas, *attack_packet(packet.id(), entity_id));
     }
 }
