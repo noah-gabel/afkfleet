@@ -1,5 +1,17 @@
 //! Pure mapping from azalea's `Event` to what it means for the session
 //! ([`Mapped`]), before the bridge applies the delivery rules.
+//!
+//! **A kick whose reason azalea can't read never reaches this mapping.**
+//! azalea 0.17.0 can't read some components as vanilla writes them (a
+//! selector without its `separator`, an object with its fields beside
+//! `object`), and a packet it can't read is dropped whole, with an `error`
+//! line of azalea's own ("Error reading packet"). Such a kick ends the
+//! session only once the server closes the connection: azalea then reports
+//! a disconnect without a reason, which is a closed connection here, and
+//! transient, whatever the kick's key was. So a duplicate login whose reason
+//! holds such a component is retried as a transient fault, never held as a
+//! conflict. Vanilla's own duplicate-login kick is its bare key, which
+//! azalea reads.
 
 use std::io;
 
@@ -155,10 +167,12 @@ fn player_kind(chat_type: &Holder<RegistryChatKind, DirectChatType>) -> PlayerCh
     }
 }
 
-/// A kick reason, or a closed connection when there's none (ADR-0008 §6).
-/// Only a translatable reason has a key; the core classifies by that
-/// top-level key, never by the text. The text is only for display, so the
-/// renderer's budget cutting it off doesn't change the class.
+/// A kick reason, or a closed connection when there's none (ADR-0008 §6):
+/// azalea reports none when the connection closed, a kick it couldn't read
+/// included (the module's docs). Only a translatable reason has a key; the
+/// core classifies by that top-level key, never by the text. The text is
+/// only for display, so the renderer's budget cutting it off doesn't change
+/// the class.
 fn disconnect_reason(reason: Option<&FormattedText>) -> DisconnectReason {
     let Some(reason) = reason else {
         return DisconnectReason::ConnectionClosed;
@@ -190,17 +204,19 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use azalea::buf::{AzBuf as _, BufReadError, Ctx};
+    use azalea::buf::{AzBuf as _, AzBufVar as _, BufReadError, Ctx};
     use azalea::core::entity_id::MinecraftEntityId;
     use azalea::core::position::ChunkPos;
+    use azalea::protocol::packets::ProtocolPacket as _;
     use azalea::protocol::packets::game::c_player_chat::{
         ChatTypeBound, ChatTypeDecoration, FilterMask, PackedLastSeenMessages,
         PackedSignedMessageBody,
     };
     use azalea::protocol::packets::game::{
-        ClientboundDisguisedChat, ClientboundPlayerChat, ClientboundPlayerCombatKill,
-        ClientboundSystemChat,
+        ClientboundDisconnect, ClientboundDisguisedChat, ClientboundGamePacket,
+        ClientboundPlayerChat, ClientboundPlayerCombatKill, ClientboundSystemChat,
     };
+    use azalea::protocol::read::{ReadPacketError, deserialize_packet};
     use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
     use azalea::registry::holder::Registries;
     use fleet_core::chat::{ChatKind as FleetChatKind, ChatSender};
@@ -667,12 +683,12 @@ mod tests {
     // --- Server text as a packet's bytes ---
 
     /// A compound of `entries`, as NBT.
-    fn compound<const N: usize>(entries: [(&str, NbtTag); N]) -> NbtTag {
+    fn compound<const N: usize>(entries: [(&str, NbtTag); N]) -> NbtCompound {
         let mut compound = NbtCompound::new();
         for (name, tag) in entries {
             compound.insert(name, tag);
         }
-        NbtTag::Compound(compound)
+        compound
     }
 
     /// A system message's packet body: `content` as network NBT, not an
@@ -700,11 +716,11 @@ mod tests {
         #[case] with: NbtList,
         #[case] expected: &str,
     ) {
-        let content = compound([
+        let content = NbtTag::Compound(compound([
             ("translate", NbtTag::from("t.x")),
             ("fallback", NbtTag::from("%s")),
             ("with", NbtTag::List(with)),
-        ]);
+        ]));
 
         let packet = read_system_chat(&system_chat_bytes(&content));
 
@@ -714,6 +730,70 @@ mod tests {
             "azalea-chat renders it the same"
         );
         assert_eq!(chat(&ChatPacket::System(Arc::new(packet))).text(), expected);
+    }
+
+    /// The bytes of a Disconnect packet in the game state, its ID first,
+    /// with `reason` as network NBT.
+    fn disconnect_packet_bytes(reason: &NbtTag) -> Vec<u8> {
+        let disconnect = ClientboundGamePacket::Disconnect(ClientboundDisconnect {
+            reason: FormattedText::default(),
+        });
+        let mut bytes = Vec::new();
+        disconnect
+            .id()
+            .azalea_write_var(Ctx::default(), &mut bytes)
+            .unwrap();
+        reason.write(&mut bytes);
+        bytes
+    }
+
+    /// A game packet read from its bytes as azalea's connection reads it.
+    fn read_game_packet(bytes: &[u8]) -> Result<ClientboundGamePacket, Box<ReadPacketError>> {
+        deserialize_packet::<ClientboundGamePacket>(Ctx::default(), &mut io::Cursor::new(bytes))
+    }
+
+    /// A duplicate login's kick whose reason has a selector as a sibling.
+    fn duplicate_login_with_a_selector(selector: NbtCompound) -> NbtTag {
+        NbtTag::Compound(compound([
+            (
+                "translate",
+                NbtTag::from("multiplayer.disconnect.duplicate_login"),
+            ),
+            ("extra", NbtTag::List(NbtList::Compound(vec![selector]))),
+        ]))
+    }
+
+    /// A kick whose reason azalea 0.17.0 can't read, here a selector
+    /// without its `separator`, as vanilla writes one: azalea drops the
+    /// whole packet, so nothing of it reaches the session. The session ends
+    /// once the server closes the connection, as a disconnect without a
+    /// reason: a closed connection, which is transient, where the same kick
+    /// read whole is a conflict (the module's docs).
+    #[test]
+    fn a_kick_whose_reason_azalea_cant_read_ends_as_a_closed_connection() {
+        let unreadable =
+            duplicate_login_with_a_selector(compound([("selector", NbtTag::from("@a"))]));
+        let readable = duplicate_login_with_a_selector(compound([
+            ("selector", NbtTag::from("@a")),
+            ("separator", NbtTag::from(", ")),
+        ]));
+
+        let dropped = read_game_packet(&disconnect_packet_bytes(&unreadable));
+        let read = read_game_packet(&disconnect_packet_bytes(&readable));
+
+        assert!(dropped.is_err(), "azalea reads it now: {dropped:?}");
+        let Ok(ClientboundGamePacket::Disconnect(kick)) = read else {
+            panic!("expected the readable kick, got {read:?}");
+        };
+        assert_eq!(
+            disconnected(&Event::Disconnect(Some(kick.reason))).classify(),
+            DisconnectClass::Conflict {
+                kind: ConflictKind::DuplicateLogin
+            }
+        );
+        let closed = disconnected(&Event::Disconnect(None));
+        assert_eq!(closed, DisconnectReason::ConnectionClosed);
+        assert_eq!(closed.classify(), DisconnectClass::Transient);
     }
 
     // --- Other events ---
