@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ranges } from "./sight";
+import { ranges, readsSlots } from "./sight";
 
 describe("the empty slots' ranges (P16.20)", () => {
   it.each([
@@ -11,5 +11,14 @@ describe("the empty slots' ranges (P16.20)", () => {
     [[1, 3, 5], "1, 3, 5"],
   ])("writes %j as %s", (numbers, text) => {
     expect(ranges(numbers)).toBe(text);
+  });
+});
+
+describe("the screens whose slots a script reads (P17.17)", () => {
+  it("reads every kind's slots but a jukebox's", () => {
+    expect(readsSlots("generic_9x3")).toBe(true);
+    expect(readsSlots("anvil")).toBe(true);
+    expect(readsSlots("inventory")).toBe(true);
+    expect(readsSlots("jukebox")).toBe(false);
   });
 });

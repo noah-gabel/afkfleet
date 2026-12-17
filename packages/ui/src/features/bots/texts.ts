@@ -20,6 +20,7 @@ import type { SessionServerFailure } from "../../generated/SessionServerFailure"
 import type { UnplacedReason } from "../../generated/UnplacedReason";
 import { formatDuration } from "../../lib/duration";
 import { formatClock, formatClockSeconds, formatDate, sameDay } from "../../lib/time";
+import { readsSlots } from "./sight";
 
 /** Home's heading. */
 export const BOTS_HEADING = "Bots";
@@ -579,7 +580,7 @@ export function screenKindLine(kind: string, rows?: number, columns?: number): s
     rows === undefined || columns === undefined
       ? `menu.kind ${kind}`
       : `menu.kind ${kind} · ${rows} ${rows === 1 ? "row" : "rows"} of ${columns}`;
-  return kind === "jukebox" ? `${line} · its slots aren't read` : line;
+  return readsSlots(kind) ? line : `${line} · its slots aren't read`;
 }
 /** The lists of slots. */
 export const SIGHT_OWN = "Its slots (menu.slots)";
@@ -605,6 +606,8 @@ export function emptySlots(ranges: string): string {
 }
 /** A list of slots with nothing in them. */
 export const ALL_EMPTY = "All empty.";
+/** A list of slots a script doesn't read: a jukebox's, empty though its slots may not be (P17.16). */
+export const SLOTS_UNREAD = "Not read on a jukebox's screen.";
 /** An item's identifier and count. */
 export function itemLine(id: string, count: number): string {
   return `${id} × ${count}`;
