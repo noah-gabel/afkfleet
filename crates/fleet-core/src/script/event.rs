@@ -2,6 +2,7 @@
 //! [`Refusal`], why an action wasn't taken (ADR-0036, D4, D6).
 
 use core::fmt;
+use core::str::FromStr;
 
 use super::menu::{ClickFate, ClickResult, MenuRefusal, SignRefusal};
 use super::pattern::ChatMatch;
@@ -195,10 +196,10 @@ impl TimerName {
     }
 }
 
-impl TryFrom<&str> for TimerName {
-    type Error = TimerNameError;
+impl FromStr for TimerName {
+    type Err = TimerNameError;
 
-    fn try_from(text: &str) -> Result<Self, TimerNameError> {
+    fn from_str(text: &str) -> Result<Self, TimerNameError> {
         let chars = text.chars().count();
         if chars == 0 {
             return Err(TimerNameError::Empty);
@@ -210,6 +211,15 @@ impl TryFrom<&str> for TimerName {
             Some(index) => Err(TimerNameError::InvalidChar { index }),
             None => Ok(Self(text.to_owned())),
         }
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for TimerName {
+    type Error = TimerNameError;
+
+    fn try_from(text: &str) -> Result<Self, TimerNameError> {
+        text.parse()
     }
 }
 
