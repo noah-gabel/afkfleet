@@ -2916,15 +2916,17 @@ What would be left to do:
   - the chat kind from the server's registry: the lookup by vanilla's order and its caveat go; a kind that isn't vanilla's counts as chat;
   - 26.4's new kick text `multiplayer.disconnect.rejected` stays transient, with its own case; a kick whose reason azalea can't read ends as a closed connection;
   - tests first: one case for each new kind, a kick reason whose top level is one, a long number as an argument, and a bounded parse of a deeply nested component.
-- [ ] **P17.11** 🔴 **The connector and the plain actions** (`connector/`, `actions.rs`, `account.rs`, `host.rs`, `testing.rs`; ADR-0008):
+- [x] **P17.11** 🔴 **The connector and the plain actions** (`connector/`, `actions.rs`, `account.rs`, `host.rs`, `testing.rs`; ADR-0008):
   - a new proof that every schedule runs single-threaded (bevy has no getter any more);
   - the release and the abort written with 26.4's numbers, by byte tests;
   - **the swap written by fleet-mc itself** (8): azalea's enum still says 7, which is 26.4's "cancel the use". A test that azalea's is wrong, so an upstream fix fails it and our packet can go;
   - **fleet-mc keeps its own attack packet** (ADR-0055, Z5), with a test that azalea's is the same bytes now;
   - a left click on air sends 26.4's `ServerboundPunch`;
   - `ClientSessionServerError`'s new `Json` case; what a bot reports when azalea's resolver can't be built.
-- [ ] **P17.12** 🔴 **Chat, signing and the command tree** (`command_tree.rs`, `signing.rs`; ADR-0020, S2): commands still go out unsigned, so S2 stands. **New live test:** a bot made an operator through RCON gets the whole 26.4 command tree, and must still publish `me`, `msg`, `tell`, `w`, `teammsg`, `tm` and `say`. It's red on 0.17.0 for the gate's reason.
-- [ ] **P17.13** 🔴 **Death, respawn and "loaded"** (`events/respawn.rs`, `events/liveness.rs`; ADR-0020, S22, S27): every claim holds upstream. **New fast test:** azalea's own Respawn and Login handlers on a world with the bot's components: a Respawn removes `Dead` and `HasClientLoaded`, a Login neither; and the Respawn handler's two early returns.
+  > Note (P17.11): the live checks of the drop, the swap and the idle kick are written; they run in P17.18. The idle scenario has a second bot that does nothing and must be kicked.
+- [x] **P17.12** 🔴 **Chat, signing and the command tree** (`command_tree.rs`, `signing.rs`; ADR-0020, S2): commands still go out unsigned, so S2 stands. **New live test:** a bot made an operator through RCON gets the whole 26.4 command tree, and must still publish `me`, `msg`, `tell`, `w`, `teammsg`, `tm` and `say`. It's red on 0.17.0 for the gate's reason.
+  > Note (P17.12): the live test is written (`operator::slow_operator_command_tree_scenario`) and waits for a version of azalea that reads the tree. It names the commands from the trees azalea hands the session's App, with the rule `command_tree` follows.
+- [x] **P17.13** 🔴 **Death, respawn and "loaded"** (`events/respawn.rs`, `events/liveness.rs`; ADR-0020, S22, S27): every claim holds upstream. **New fast test:** azalea's own Respawn and Login handlers on a world with the bot's components: a Respawn removes `Dead` and `HasClientLoaded`, a Login neither; and the Respawn handler's two early returns.
 - [ ] **P17.14** 🔴 **Riding and mounting** (`riding/`; ADR-0026; ADR-0036, D12): the module stays, azalea still rides nothing.
   - `slow_riding_scenario` counts 26.4's one answer to a teleport (`AcceptTeleportation` with its position) and asserts no position packet from a seated bot;
   - a fast test of the same with azalea's own movement plugin, and one that no glide starts from a seat;
