@@ -42,6 +42,8 @@
 //! ADR-0051 says.
 
 mod canon;
+#[cfg(test)]
+mod pins;
 mod quick;
 mod read;
 mod send;

@@ -1553,6 +1553,70 @@ fn a_sign_editor_is_reported_and_answered_once_through_the_desk() {
     assert_eq!(scene.view().sign, None);
 }
 
+/// The bytes of the sign at (3, 64, -2), a packed position.
+const SIGN_AT: [u8; 8] = [0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xE0, 0x40];
+
+/// A world's registries on a vanilla server, for the packets' bytes.
+fn vanilla() -> azalea::buf::Ctx<'static> {
+    azalea::buf::Ctx::new(
+        &*azalea::registry::holder::default_server::DEFAULT_VANILLA_SERVER_REGISTRIES,
+    )
+}
+
+/// A sign editor's opening as its bytes come: the sign's position, then
+/// its side as one varint, 0 the back and 1 the front (Plan.md P17.16).
+#[rstest]
+#[case::the_back(0x00, SignSide::Back)]
+#[case::the_front(0x01, SignSide::Front)]
+fn a_sign_editors_side_is_the_last_byte_of_its_opening(#[case] byte: u8, #[case] side: SignSide) {
+    use azalea::buf::AzBuf as _;
+    let mut bytes = SIGN_AT.to_vec();
+    bytes.push(byte);
+    let packet =
+        ClientboundOpenSignEditor::azalea_read(vanilla(), &mut std::io::Cursor::new(&bytes[..]))
+            .unwrap();
+    let mut scene = Scene::new();
+
+    scene.receives(ClientboundGamePacket::OpenSignEditor(packet));
+
+    let editor = scene.view().sign.unwrap();
+    assert_eq!(editor.side(), side);
+    assert_eq!(
+        editor.at(),
+        fleet_core::script::BlockPosition { x: 3, y: 64, z: -2 }
+    );
+}
+
+/// A sign's answer as its bytes go: the sign's position, its four lines,
+/// then the side it answers, 1 the front and 0 the back (Plan.md P17.16).
+#[rstest]
+#[case::the_front(true, 0x01)]
+#[case::the_back(false, 0x00)]
+fn a_signs_answer_ends_in_the_side_it_answers(#[case] front: bool, #[case] side: u8) {
+    use azalea::buf::AzBuf as _;
+    let mut scene = Scene::new();
+    sign_editor(&mut scene, front);
+    let editor = scene.view().sign.unwrap();
+    scene.sent();
+
+    scene
+        .command(MenuCommand::AnswerSign {
+            editor,
+            answer: SignAnswer::Write(price()),
+        })
+        .unwrap();
+
+    let sent = scene.sent();
+    let [ServerboundGamePacket::SignUpdate(update)] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    let mut bytes = Vec::new();
+    update.azalea_write(vanilla(), &mut bytes).unwrap();
+    let mut expected = SIGN_AT.to_vec();
+    expected.extend([0x04, b'1', b'5', b'0', b'0', 0x00, 0x00, 0x00, side]);
+    assert_eq!(bytes, expected);
+}
+
 #[test]
 fn a_cancelled_sign_gets_four_empty_lines() {
     let mut scene = Scene::new();
