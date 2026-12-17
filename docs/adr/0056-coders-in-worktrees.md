@@ -43,7 +43,9 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 >    You alone read and merge the coders' work into the task's branch, push, and open and update the PR. **One container run at a time,** across you and every helper: you hold that slot, and a coder runs a container recipe only when its brief hands it over. The hard limits hold for every helper, and a brief repeats the ones in its reach. At most three coders' worktrees exist at once (each has a `target/` of its own).
 
 **2. A pane session.**
-1. **Which.** Each coder, reviewer and CI investigator is a separate `claude` session in a pane of the orchestrator's own tab, started with `--agent coder`, `--agent reviewer` or `--agent ci-investigator` (`.claude/agents/`), with `--model opus --effort xhigh`. `Explore` searches and research stay ordinary subagents, read-only.
+1. **Which.** Each coder, reviewer and CI investigator is a separate `claude` session in a pane of the orchestrator's own tab, started with `--agent coder`, `--agent reviewer` or `--agent ci-investigator` (`.claude/agents/`), with `--model opus --effort xhigh`. `Explore` searches stay ordinary subagents, read-only.
+
+   > Note (2026-12-17): **a research helper is a pane session too** (the user's word, after Phase 17's first eight were started with the Agent tool): a session of its own has a context of its own, and the user can watch it. It's started as a reviewer is, with `--agent reviewer`, in a detached worktree, and writes nothing but its report.
 2. **Its worktree is made by the orchestrator, before the pane.**
    - A coder: `git worktree add .claude/worktrees/<name> -b <branch> <commit>`.
    - A reviewer: a detached worktree at the last commit of the range it reviews. A CI investigator: one at the commit that was pushed. Neither builds anything.
