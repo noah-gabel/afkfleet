@@ -103,9 +103,14 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
         return Err(MenuRefusal::ClickPending.into());
     }
     let now = read::screen(menus, inventory);
+    // Nothing is planned on a screen whose slots aren't shown (a
+    // jukebox's): azalea's copy of it isn't laid out as the server's, and
+    // no action is ever made for it, so the gate refuses what comes.
     let planned = match &now {
-        Some(screen) => Some(plan(action, screen, inventory, &abilities)?),
-        None => None,
+        Some(screen) if screen.kind().shows_slots() => {
+            Some(plan(action, screen, inventory, &abilities)?)
+        }
+        _ => None,
     };
     let at = menus.now();
     let predicted = planned
@@ -116,8 +121,8 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
         .ok_or(SessionError::NotInWorld)?
         .gate
         .send(action, now.as_ref(), predicted, at)?;
-    // The gate let it out, so there is a screen and a plan; this keeps the
-    // function total without a panic.
+    // The gate let it out, so there is a screen that shows its slots and a
+    // plan; this keeps the function total without a panic.
     let Some(planned) = planned else {
         return Err(SessionError::NotInWorld.into());
     };
@@ -331,6 +336,11 @@ fn close(world: &mut World, bot: Entity, seen: ScreenId) -> Result<(), MenuError
         },
     ));
     world.trigger(ClientsideCloseContainerEvent { entity: bot });
+    // azalea's close copied the bot's slots back as the last frame put them
+    // right, and no packet has come since: they're no longer kept.
+    if let Some(mut menus) = world.get_mut::<Menus>(bot) {
+        menus.kept = None;
+    }
     Ok(())
 }
 

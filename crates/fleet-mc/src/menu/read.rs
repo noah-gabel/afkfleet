@@ -35,12 +35,12 @@ const LINE_CHARS: usize = 2 * Lore::MAX_LINE;
 /// The same for a screen's title.
 pub(super) const TITLE_CHARS: usize = 2 * Screen::MAX_TITLE;
 
-/// The kind of screen azalea's `menu` registry names, or `None` for a
-/// screen fleet-core has no kind for yet: the jukebox's, new in 26.4, which
-/// is never opened, so it has no picture and takes no click (P17.16 gives it
-/// a kind).
-pub(super) const fn screen_kind(kind: MenuKind) -> Option<ScreenKind> {
-    Some(match kind {
+/// The kind of screen azalea's `menu` registry names. The jukebox's, new in
+/// 26.4, shows no slot and takes no click: azalea lays it out as 1 slot of
+/// its own where the server sends 27, and `menu` keeps azalea's copy of
+/// the bot's slots right while it's open (P17.16).
+pub(super) const fn screen_kind(kind: MenuKind) -> ScreenKind {
+    match kind {
         MenuKind::Generic9x1 => ScreenKind::Generic9x1,
         MenuKind::Generic9x2 => ScreenKind::Generic9x2,
         MenuKind::Generic9x3 => ScreenKind::Generic9x3,
@@ -66,8 +66,8 @@ pub(super) const fn screen_kind(kind: MenuKind) -> Option<ScreenKind> {
         MenuKind::Smoker => ScreenKind::Smoker,
         MenuKind::CartographyTable => ScreenKind::CartographyTable,
         MenuKind::Stonecutter => ScreenKind::Stonecutter,
-        MenuKind::Jukebox => return None,
-    })
+        MenuKind::Jukebox => ScreenKind::Jukebox,
+    }
 }
 
 /// What the bot sees of its inventory, its screen and its sign editor
