@@ -1290,6 +1290,203 @@ fn a_trade_goes_out_by_its_place_with_its_barrier() {
     assert_eq!(trade.item, 1);
 }
 
+// --- Shift-clicks as vanilla moves them (Plan.md P17.16) ---
+
+/// One slot's stack: the slot, the item, how many.
+type Stack = (usize, ItemKind, i32);
+
+/// A screen of `kind` in window 2 at state 1 whose slots hold `items` and
+/// nothing else; with no kind, the bot's own inventory, whose window 0
+/// holds them.
+fn holding(scene: &mut Scene, kind: Option<MenuKind>, items: &[Stack]) -> Screen {
+    let len = kind.map_or(46, |kind| Menu::from_kind(kind).len());
+    let mut stacks = vec![ItemStack::Empty; len];
+    for (slot, item, count) in items {
+        stacks[*slot] = ItemStack::new(*item, *count);
+    }
+    if let Some(kind) = kind {
+        scene.opens(2, kind, "Screen");
+        scene.content(2, 1, stacks, ItemStack::Empty);
+    } else {
+        scene.content(0, 1, stacks, ItemStack::Empty);
+        scene.command(MenuCommand::OpenInventory).unwrap();
+    }
+    scene.screen()
+}
+
+/// Every stack in azalea's copy of the open screen.
+fn held_in(scene: &Scene) -> Vec<Stack> {
+    scene
+        .inventory()
+        .menu()
+        .slots()
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, stack)| stack.as_present().map(|data| (slot, data.kind, data.count)))
+        .collect()
+}
+
+/// The slots whose stack differs between `before` and `after`.
+fn differing(before: &[Stack], after: &[Stack]) -> Vec<u16> {
+    let mut slots: Vec<u16> = before
+        .iter()
+        .chain(after)
+        .map(|(slot, _, _)| u16::try_from(*slot).unwrap())
+        .filter(|slot| {
+            let at = |held: &[Stack]| {
+                held.iter()
+                    .find(|(at, _, _)| *at == usize::from(*slot))
+                    .copied()
+            };
+            at(before) != at(after)
+        })
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    slots
+}
+
+/// A shift-click moves its stack as vanilla does: onto stacks of the same
+/// item first, each up to the item's own maximum, then into one empty slot
+/// a round, in vanilla's order, until nothing more moves; what doesn't fit
+/// stays. The click carries exactly the slots that changed.
+#[rstest]
+#[case::from_a_chest_onto_the_bots_stacks_last_first(
+    Some(MenuKind::Generic9x3),
+    0,
+    &[(0, ItemKind::EnderPearl, 16), (30, ItemKind::EnderPearl, 10), (40, ItemKind::EnderPearl, 15)],
+    &[(30, ItemKind::EnderPearl, 16), (40, ItemKind::EnderPearl, 16), (62, ItemKind::EnderPearl, 9)],
+)]
+#[case::from_the_bot_onto_a_chests_stack_then_its_first_empty_slot(
+    Some(MenuKind::Generic9x3),
+    54,
+    &[(1, ItemKind::Cobblestone, 60), (3, ItemKind::Dirt, 1), (54, ItemKind::Cobblestone, 64)],
+    &[(0, ItemKind::Cobblestone, 60), (1, ItemKind::Cobblestone, 64), (3, ItemKind::Dirt, 1)],
+)]
+#[case::what_doesnt_fit_stays(
+    Some(MenuKind::Generic9x1),
+    9,
+    &[
+        (0, ItemKind::Dirt, 64), (1, ItemKind::Dirt, 64), (2, ItemKind::Dirt, 64),
+        (3, ItemKind::Dirt, 64), (4, ItemKind::Cobblestone, 62), (5, ItemKind::Dirt, 64),
+        (6, ItemKind::Dirt, 64), (7, ItemKind::Dirt, 64), (8, ItemKind::Dirt, 64),
+        (9, ItemKind::Cobblestone, 64),
+    ],
+    &[
+        (0, ItemKind::Dirt, 64), (1, ItemKind::Dirt, 64), (2, ItemKind::Dirt, 64),
+        (3, ItemKind::Dirt, 64), (4, ItemKind::Cobblestone, 64), (5, ItemKind::Dirt, 64),
+        (6, ItemKind::Dirt, 64), (7, ItemKind::Dirt, 64), (8, ItemKind::Dirt, 64),
+        (9, ItemKind::Cobblestone, 62),
+    ],
+)]
+#[case::from_a_dispenser_to_the_bots_last_slot(
+    Some(MenuKind::Generic3x3),
+    0,
+    &[(0, ItemKind::Arrow, 64)],
+    &[(44, ItemKind::Arrow, 64)],
+)]
+#[case::from_the_bot_into_a_hopper(
+    Some(MenuKind::Hopper),
+    5,
+    &[(2, ItemKind::Arrow, 3), (5, ItemKind::Arrow, 64)],
+    &[(0, ItemKind::Arrow, 3), (2, ItemKind::Arrow, 64)],
+)]
+#[case::from_the_inventory_onto_the_hotbar(
+    None,
+    10,
+    &[(10, ItemKind::Stone, 40), (37, ItemKind::Stone, 60)],
+    &[(36, ItemKind::Stone, 36), (37, ItemKind::Stone, 64)],
+)]
+#[case::from_the_hotbar_into_the_inventory(
+    None,
+    36,
+    &[(20, ItemKind::Stone, 63), (36, ItemKind::Stone, 10)],
+    &[(9, ItemKind::Stone, 9), (20, ItemKind::Stone, 64)],
+)]
+#[case::a_helmet_onto_the_bots_head(
+    None,
+    20,
+    &[(20, ItemKind::IronHelmet, 1)],
+    &[(5, ItemKind::IronHelmet, 1)],
+)]
+#[case::one_pumpkin_onto_the_head_and_the_rest_onto_the_hotbar(
+    None,
+    20,
+    &[(20, ItemKind::CarvedPumpkin, 64)],
+    &[(5, ItemKind::CarvedPumpkin, 1), (36, ItemKind::CarvedPumpkin, 63)],
+)]
+#[case::into_a_crafting_tables_grid_first(
+    Some(MenuKind::Crafting),
+    10,
+    &[(10, ItemKind::Stick, 5)],
+    &[(1, ItemKind::Stick, 5)],
+)]
+#[case::from_a_merchants_hotbar_into_the_inventory(
+    Some(MenuKind::Merchant),
+    30,
+    &[(4, ItemKind::Emerald, 60), (30, ItemKind::Emerald, 5)],
+    &[(3, ItemKind::Emerald, 1), (4, ItemKind::Emerald, 64)],
+)]
+fn a_shift_click_moves_its_stack_as_vanilla_does(
+    #[case] kind: Option<MenuKind>,
+    #[case] slot: u16,
+    #[case] before: &[Stack],
+    #[case] after: &[Stack],
+) {
+    let mut scene = Scene::new();
+    let screen = holding(&mut scene, kind, before);
+    scene.sent();
+
+    scene.click(&screen, ClickKind::Shift, slot).unwrap();
+
+    assert_eq!(held_in(&scene), after);
+    let sent = scene.sent();
+    let ServerboundGamePacket::ContainerClick(click) = click_and_barrier(&sent) else {
+        panic!("{sent:?}");
+    };
+    let mut changed: Vec<u16> = click.changed_slots.keys().copied().collect();
+    changed.sort_unstable();
+    assert_eq!(changed, differing(before, after));
+}
+
+/// A shift-click fleet-mc follows exactly reads `rejected` when the server
+/// corrects it. One it can't follow (a furnace's sorts by fuel and recipe,
+/// and a shulker box's rule has no source fleet-mc can name) reads
+/// `unclear`: its items may have moved elsewhere (ADR-0052).
+#[rstest]
+#[case::a_chest(MenuKind::Generic9x3, 27, ClickFate::Rejected)]
+#[case::the_bots_inventory_in_a_crafting_table(MenuKind::Crafting, 10, ClickFate::Rejected)]
+#[case::a_furnace(MenuKind::Furnace, 3, ClickFate::Unclear)]
+#[case::a_shulker_box(MenuKind::ShulkerBox, 27, ClickFate::Unclear)]
+fn a_corrected_shift_click_is_rejected_only_where_its_prediction_is_exact(
+    #[case] kind: MenuKind,
+    #[case] slot: u16,
+    #[case] fate: ClickFate,
+) {
+    let mut scene = Scene::new();
+    let screen = holding(
+        &mut scene,
+        Some(kind),
+        &[(usize::from(slot), ItemKind::Coal, 10)],
+    );
+    scene.events();
+
+    scene.click(&screen, ClickKind::Shift, slot).unwrap();
+    // The server puts the stack back where it was.
+    scene.slot(2, 2, slot, ItemStack::new(ItemKind::Coal, 10));
+    scene.stats();
+
+    let fates: Vec<ClickFate> = scene
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::Clicked(result) => Some(result.fate),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fates, [fate]);
+}
+
 // --- Sign editors (Plan.md P16.10; ADR-0036, M16) ---
 
 fn sign_editor(scene: &mut Scene, front: bool) {

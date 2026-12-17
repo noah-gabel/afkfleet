@@ -27,9 +27,11 @@ pub enum ClickFate {
     Unanswered,
     /// A correction came for a click on the screen's result slot
     /// ([`ScreenKind::result_slot`](super::ScreenKind::result_slot)): a
-    /// trade, an anvil's result, a craft; or for a button, a trade or a
+    /// trade, an anvil's result, a craft; for a button, a trade or a
     /// name, which predict no slot, so what the server sends after one is
-    /// its own picture.
+    /// its own picture; or for a shift-click fleet-mc can't follow exactly
+    /// ([`ClickGate::send_unsure`]), which may have moved its items
+    /// elsewhere than predicted.
     /// Taking a result is a transaction the server decides itself (it
     /// repeats a trade while the payment lasts, an anvil asks levels), so
     /// what it did may still be what was asked, once or more. Never read
@@ -135,8 +137,9 @@ struct Pending {
     slot: Option<u16>,
     /// The slots azalea predicted it to change.
     predicted: Vec<u16>,
-    /// Whether it clicked the screen's result slot, or predicts no slot.
-    on_result: bool,
+    /// Whether a correction of it is [`ClickFate::Unclear`]: it clicked
+    /// the screen's result slot, predicts no slot, or went out unsure.
+    unclear_if_corrected: bool,
     /// Which barrier is behind it, counted from 1.
     barrier: u64,
     sent: DateTime<Utc>,
@@ -247,6 +250,18 @@ impl ClickGate {
         predicted: &[u16],
         at: DateTime<Utc>,
     ) -> Result<(), MenuRefusal> {
+        self.send_as(action, now, predicted, at, true)
+    }
+
+    /// [`send`](Self::send), whose prediction is sure or not.
+    fn send_as(
+        &mut self,
+        action: &MenuAction,
+        now: Option<&Screen>,
+        predicted: &[u16],
+        at: DateTime<Utc>,
+        sure: bool,
+    ) -> Result<(), MenuRefusal> {
         let seen = action.screen();
         self.is_open(seen)?;
         if self.pending.is_some() {
@@ -266,22 +281,41 @@ impl ClickGate {
         predicted.sort_unstable();
         predicted.dedup();
         self.barriers_sent = self.barriers_sent.saturating_add(1);
-        // A click on the screen's result slot, or an action that predicts no
-        // slot (a button, a trade, a name): a correction of it doesn't say
-        // the trade, the name or the craft didn't happen (ADR-0052).
-        let on_result = action
-            .slot()
-            .is_none_or(|slot| now.and_then(|now| now.kind().result_slot()) == Some(slot));
+        // A click on the screen's result slot, an action that predicts no
+        // slot (a button, a trade, a name), or one sent unsure: a correction
+        // of it doesn't say the trade, the name, the craft or the move
+        // didn't happen (ADR-0052).
+        let unclear_if_corrected = !sure
+            || action
+                .slot()
+                .is_none_or(|slot| now.and_then(|now| now.kind().result_slot()) == Some(slot));
         self.pending = Some(Pending {
             screen: seen,
             slot: action.slot(),
             predicted,
-            on_result,
+            unclear_if_corrected,
             barrier: self.barriers_sent,
             sent: at,
             came: Came::Nothing,
         });
         Ok(())
+    }
+
+    /// [`send`](Self::send) for an action whose prediction may not be what
+    /// the server does even when the action goes through: a shift-click on
+    /// a screen fleet-mc can't follow exactly. A correction of it is
+    /// [`ClickFate::Unclear`], never [`ClickFate::Rejected`] (ADR-0052).
+    ///
+    /// # Errors
+    /// As [`send`](Self::send).
+    pub fn send_unsure(
+        &mut self,
+        action: &MenuAction,
+        now: Option<&Screen>,
+        predicted: &[u16],
+        at: DateTime<Utc>,
+    ) -> Result<(), MenuRefusal> {
+        self.send_as(action, now, predicted, at, false)
     }
 
     /// The server sent the whole content of `window`.
@@ -324,7 +358,7 @@ impl ClickGate {
             .take_if(|pending| pending.barrier == answered)?;
         let fate = match pending.came {
             Came::Nothing => ClickFate::Ok,
-            Came::Correction if pending.on_result => ClickFate::Unclear,
+            Came::Correction if pending.unclear_if_corrected => ClickFate::Unclear,
             Came::Correction => ClickFate::Rejected,
             Came::Replaced => ClickFate::Replaced,
         };
@@ -524,6 +558,45 @@ mod tests {
         gate.content(CHEST);
 
         assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Rejected));
+    }
+
+    /// A shift-click fleet-mc can't follow exactly goes out unsure: a
+    /// correction of any slot it predicted, or of all of them, may still be
+    /// what it did (Plan.md P17.16).
+    #[rstest]
+    #[case::a_slot(|gate: &mut ClickGate| gate.slot(CHEST, 2))]
+    #[case::the_content(|gate: &mut ClickGate| gate.content(CHEST))]
+    #[case::the_cursor(ClickGate::cursor)]
+    fn a_correction_of_an_action_sent_unsure_is_unclear_never_rejected(
+        #[case] corrects: fn(&mut ClickGate),
+    ) {
+        let (mut gate, screen) = open(ScreenKind::Furnace);
+        let action = MenuAction::Click(Click::on(&screen, ClickKind::Shift, 5).unwrap());
+        gate.send_unsure(&action, Some(&screen), &[2, 5], at(0))
+            .unwrap();
+
+        corrects(&mut gate);
+
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Unclear));
+    }
+
+    #[test]
+    fn an_action_sent_unsure_is_ok_with_nothing_before_its_reply_and_refused_as_any() {
+        let (mut gate, screen) = open(ScreenKind::Furnace);
+        let action = MenuAction::Click(Click::on(&screen, ClickKind::Shift, 5).unwrap());
+
+        gate.send_unsure(&action, Some(&screen), &[5], at(0))
+            .unwrap();
+        let pending = gate.send_unsure(&action, Some(&screen), &[5], at(1));
+        let ok = fate(gate.barrier_answered());
+        gate.closed();
+
+        assert_eq!(pending, Err(MenuRefusal::ClickPending));
+        assert_eq!(ok, Some(ClickFate::Ok));
+        assert_eq!(
+            gate.send_unsure(&action, Some(&screen), &[5], at(2)),
+            Err(MenuRefusal::NoMenu)
+        );
     }
 
     #[test]

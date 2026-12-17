@@ -9,15 +9,26 @@
 //! statistics request right behind it (R1), and azalea's copy of the
 //! inventory as predicted, as a vanilla client shows it.
 //!
-//! **azalea's prediction is put right in three places** (azalea 0.16.0,
-//! read at its release's commit):
+//! **azalea's prediction is put right in three places** (azalea 0.17.0,
+//! read at its release's commit, `3daf59f7b`; `pins` holds each against
+//! azalea alone):
 //! - a number key swaps with the hotbar slot it names; azalea reads the
 //!   key as a slot of the screen;
 //! - a right click on a stack leaves the half it didn't take; azalea
 //!   leaves the whole stack;
 //! - a stack emptied by a drop is empty; azalea leaves it at count 0.
 //!
+//! **A shift-click is predicted as vanilla moves it** (`quick`), on the
+//! screens fleet-mc can follow exactly. On a result slot and on every other
+//! screen it keeps azalea's prediction and goes out through
+//! [`ClickGate::send_unsure`], so a correction of it reads `unclear`, never
+//! `rejected` (ADR-0052).
+//!
+//! **A screen that shows no slot (a jukebox's) takes no click:** nothing is
+//! planned for it, and the gate refuses the action.
+//!
 //! [`ClickGate::send`]: fleet_core::script::menu::ClickGate::send
+//! [`ClickGate::send_unsure`]: fleet_core::script::menu::ClickGate::send_unsure
 
 use azalea::client_inventory::ClientsideCloseContainerEvent;
 use azalea::ecs::entity::Entity;
@@ -48,7 +59,7 @@ use fleet_core::script::menu::{
 };
 use tracing::debug;
 
-use super::{Menus, Open, read};
+use super::{Menus, Open, quick, read};
 use crate::events::MenuReport;
 
 /// Carries `command` out on the host thread, or says why not.
@@ -84,6 +95,9 @@ struct Planned {
     after: Option<Inventory>,
     /// The slots the prediction changes.
     predicted: Vec<u16>,
+    /// Whether the prediction is what the server does when the action goes
+    /// through; when it may not be, a correction of it is `unclear`.
+    sure: bool,
 }
 
 /// An action onto the open screen: guarded, sent with its barrier, and
@@ -116,11 +130,17 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
     let predicted = planned
         .as_ref()
         .map_or(&[][..], |planned| planned.predicted.as_slice());
-    world
+    let sure = planned.as_ref().is_none_or(|planned| planned.sure);
+    let gate = &mut world
         .get_mut::<Menus>(bot)
         .ok_or(SessionError::NotInWorld)?
-        .gate
-        .send(action, now.as_ref(), predicted, at)?;
+        .into_inner()
+        .gate;
+    if sure {
+        gate.send(action, now.as_ref(), predicted, at)?;
+    } else {
+        gate.send_unsure(action, now.as_ref(), predicted, at)?;
+    }
     // The gate let it out, so there is a screen that shows its slots and a
     // plan; this keeps the function total without a panic.
     let Some(planned) = planned else {
@@ -167,7 +187,13 @@ fn plan(
     Ok(match action {
         MenuAction::Click(click) => {
             let operation = operation(click.kind(), click.slot());
-            let after = predict(inventory, click.kind(), click.slot(), abilities);
+            let (after, sure) = predict(
+                inventory,
+                screen.kind(),
+                click.kind(),
+                click.slot(),
+                abilities,
+            );
             let changed = changed(inventory.menu(), after.menu());
             let packet = ServerboundContainerClick {
                 container_id: window,
@@ -185,6 +211,7 @@ fn plan(
                 packet: packet.into_variant(),
                 predicted: changed.into_iter().map(|(slot, _)| slot).collect(),
                 after: Some(after),
+                sure,
             }
         }
         MenuAction::Button(press) => Planned {
@@ -195,6 +222,7 @@ fn plan(
             .into_variant(),
             after: None,
             predicted: Vec::new(),
+            sure: true,
         },
         MenuAction::Trade(choice) => Planned {
             packet: ServerboundSelectTrade {
@@ -203,6 +231,7 @@ fn plan(
             .into_variant(),
             after: None,
             predicted: Vec::new(),
+            sure: true,
         },
         MenuAction::Rename(rename) => Planned {
             packet: ServerboundRenameItem {
@@ -211,6 +240,7 @@ fn plan(
             .into_variant(),
             after: None,
             predicted: Vec::new(),
+            sure: true,
         },
     })
 }
@@ -232,20 +262,27 @@ pub(super) fn operation(kind: ClickKind, slot: u16) -> ClickOperation {
     }
 }
 
-/// azalea's prediction of a click of `kind` on `slot`, on a copy of
-/// `inventory`, put right where it's wrong (see the module docs).
+/// The prediction of a click of `kind` on `slot` of a `screen` screen, on
+/// a copy of `inventory`: azalea's, put right where it's wrong, and a
+/// shift-click as vanilla moves it (see the module docs). The `bool` says
+/// whether it's sure: a shift-click fleet-mc can't follow exactly keeps
+/// azalea's prediction, which may not be what the server does.
 pub(super) fn predict(
     inventory: &Inventory,
+    screen: ScreenKind,
     kind: ClickKind,
     slot: u16,
     abilities: &PlayerAbilities,
-) -> Inventory {
+) -> (Inventory, bool) {
     let mut after = inventory.clone();
     let index = usize::from(slot);
     if let ClickKind::NumberKey(key) = kind {
         let hotbar = after.menu().hotbar_slots_range().start() + usize::from(key.get());
         swap(after.menu_mut(), index, hotbar);
-        return after;
+        return (after, true);
+    }
+    if kind == ClickKind::Shift && quick::quick_move(screen, after.menu_mut(), index) {
+        return (after, true);
     }
     after.simulate_click(&operation(kind, slot), abilities);
     if kind == ClickKind::Right {
@@ -257,7 +294,7 @@ pub(super) fn predict(
         }
     }
     empty_at_zero(&mut after.carried);
-    after
+    (after, kind != ClickKind::Shift)
 }
 
 /// Swaps two slots of `menu`, as a number key swaps a slot with the hotbar.
