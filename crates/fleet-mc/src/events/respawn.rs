@@ -10,7 +10,10 @@
 //! confirmed from the removal and the next load, never from "no `Dead`
 //! now": a load after a removal confirms a respawn the session asked for,
 //! and a load without one, as after a dimension change of a living bot,
-//! confirms nothing.
+//! confirms nothing. The handler removes nothing where it returns early, for
+//! a bot without its `MinecraftEntityId` or a dimension type the world's
+//! registries lack, and a Login removes neither: then no respawn is
+//! confirmed. A test with azalea's own handlers holds all four.
 //!
 //! Deaths are read here too, from azalea's `DeathEvent` in `Update`, inside
 //! the frame: azalea's runner may run the next load's `GameTick` in the same
@@ -267,6 +270,145 @@ mod tests {
         load(&mut app, bot);
 
         assert_eq!(ready(&mut events).await, None);
+    }
+
+    // --- azalea's own Login and Respawn handlers (Plan.md P17.13) ---
+
+    use azalea::ClientInformation;
+    use azalea::core::game_type::{GameMode, OptionalGameType};
+    use azalea::entity::indexing::{EntityIdIndex, EntityUuidIndex};
+    use azalea::local_player::WorldHolder;
+    use azalea::packet::game::{WorldLoadedEvent, process_packet};
+    use azalea::player::GameProfileComponent;
+    use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
+    use azalea::protocol::packets::game::{ClientboundLogin, ClientboundRespawn};
+    use azalea::registry::data::DimensionKind;
+    use azalea::registry::holder::default_server::DEFAULT_VANILLA_SERVER_REGISTRIES;
+    use azalea::world::{WorldName, Worlds};
+    use rstest::rstest;
+
+    /// A game profile, any: the handlers only copy its UUID. Its type is
+    /// left to inference, so fleet-mc names nothing of azalea's `auth`
+    /// module but `sessionserver` and `certs` (`.claude/rules/rust.md`).
+    fn any_profile<T: Default>() -> T {
+        T::default()
+    }
+
+    /// A session's World as azalea's Login and Respawn handlers need it: their
+    /// resources, the overworld with a vanilla server's registries, and the
+    /// bot in it, dead and loaded, with its `MinecraftEntityId` if
+    /// `entity_id`. The third value keeps the world alive: azalea's `Worlds`
+    /// holds it only weakly.
+    fn dead_and_loaded(entity_id: bool) -> (App, Entity, Box<dyn core::any::Any>) {
+        let mut app = App::new();
+        app.add_message::<WorldLoadedEvent>();
+        app.init_resource::<EntityUuidIndex>();
+        let mut worlds = Worlds::new();
+        let overworld = WorldName::new("minecraft:overworld");
+        let world = worlds.get_or_insert(
+            overworld.clone(),
+            384,
+            -64,
+            &DEFAULT_VANILLA_SERVER_REGISTRIES,
+        );
+        app.insert_resource(worlds);
+        let bot = app
+            .world_mut()
+            .spawn((
+                LocalEntity,
+                GameProfileComponent(any_profile()),
+                ClientInformation::default(),
+                EntityIdIndex::default(),
+                overworld,
+                Dead,
+                HasClientLoaded,
+            ))
+            .id();
+        app.world_mut()
+            .entity_mut(bot)
+            .insert(WorldHolder::new(bot, Arc::clone(&world)));
+        if entity_id {
+            app.world_mut().entity_mut(bot).insert(BOT);
+        }
+        (app, bot, Box::new(world))
+    }
+
+    /// What a Login and a Respawn say about the world: the overworld, of
+    /// `dimension_type`.
+    fn overworld_of(dimension_type: DimensionKind) -> CommonPlayerSpawnInfo {
+        CommonPlayerSpawnInfo {
+            dimension_type,
+            dimension: azalea::Identifier::new("minecraft:overworld"),
+            game_type: GameMode::Survival,
+            previous_game_type: OptionalGameType(None),
+            is_flat: true,
+            last_death_location: None,
+            portal_cooldown: 0,
+            sea_level: 63,
+        }
+    }
+
+    /// A Login for the bot, into the overworld.
+    fn a_login() -> ClientboundGamePacket {
+        ClientboundGamePacket::Login(ClientboundLogin {
+            entity_id: BOT,
+            hardcore: false,
+            levels: vec![azalea::Identifier::new("minecraft:overworld")],
+            max_players: 20,
+            chunk_radius: 8,
+            simulation_distance: 8,
+            reduced_debug_info: false,
+            show_death_screen: true,
+            do_limited_crafting: false,
+            common: overworld_of(DimensionKind::Overworld),
+            enforces_secure_chat: false,
+            online_mode: false,
+        })
+    }
+
+    /// A Respawn into the overworld, of `dimension_type`.
+    fn a_respawn(dimension_type: DimensionKind) -> ClientboundGamePacket {
+        ClientboundGamePacket::Respawn(ClientboundRespawn {
+            common: overworld_of(dimension_type),
+            data_to_keep: 0,
+        })
+    }
+
+    /// A dimension type no registry of the server's has.
+    fn unknown_dimension_type() -> DimensionKind {
+        DimensionKind::Other(Box::new(azalea::Identifier::new("example:nowhere")))
+    }
+
+    /// What the module's docs rest on, with azalea's own handlers: a
+    /// Respawn removes `Dead` and `HasClientLoaded` together, a Login
+    /// neither, and the Respawn handler's two early returns, a bot without
+    /// its `MinecraftEntityId` and a dimension type the world's registries
+    /// lack, leave both (ADR-0020, S22, S27).
+    #[rstest]
+    #[case::a_respawn_removes_both(true, a_respawn(DimensionKind::Overworld), false)]
+    #[case::a_login_removes_neither(true, a_login(), true)]
+    #[case::a_respawn_without_the_bots_entity_id_removes_neither(
+        false,
+        a_respawn(DimensionKind::Overworld),
+        true
+    )]
+    #[case::a_respawn_into_an_unknown_dimension_type_removes_neither(
+        true,
+        a_respawn(unknown_dimension_type()),
+        true
+    )]
+    fn azaleas_handlers_remove_dead_and_loaded_only_on_a_respawn(
+        #[case] entity_id: bool,
+        #[case] packet: ClientboundGamePacket,
+        #[case] kept: bool,
+    ) {
+        let (mut app, bot, _world) = dead_and_loaded(entity_id);
+
+        process_packet(app.world_mut(), bot, &packet);
+
+        let bot = app.world().entity(bot);
+        assert_eq!(bot.contains::<Dead>(), kept, "Dead");
+        assert_eq!(bot.contains::<HasClientLoaded>(), kept, "HasClientLoaded");
     }
 
     /// The bot's death reaches the bridge inside the frame, from azalea's
