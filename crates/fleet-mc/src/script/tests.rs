@@ -31,6 +31,7 @@ use azalea::protocol::packets::game::ServerboundGamePacket;
 use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::registry::builtin::{EntityKind, ItemKind};
 use azalea::registry::holder::Registries;
+use azalea::registry::item::default_components::ALL_DEFAULT_COMPONENTS;
 use azalea::registry::item::{ItemStack, components};
 use azalea::world::{WorldName, Worlds};
 use azalea::{BlockPos, ClientMovementState, Event, Vec3, WalkDirection};
@@ -1441,6 +1442,9 @@ fn a_held_right_button_uses_again_every_four_ticks_as_the_vanilla_client_does(
 #[case::a_trident(ItemStack::new(ItemKind::Trident, 1))]
 #[case::a_crossbow(ItemStack::new(ItemKind::Crossbow, 1))]
 #[case::a_spyglass(ItemStack::new(ItemKind::Spyglass, 1))]
+#[case::a_goat_horn(ItemStack::new(ItemKind::GoatHorn, 1))]
+#[case::a_brush(ItemStack::new(ItemKind::Brush, 1))]
+#[case::a_spear(ItemStack::new(ItemKind::IronSpear, 1))]
 fn with_an_item_used_over_time_a_held_right_button_is_one_long_use(#[case] stack: ItemStack) {
     let mut scene = Scene::placed();
     scene.holds(stack);
@@ -1450,6 +1454,92 @@ fn with_an_item_used_over_time_a_held_right_button_is_one_long_use(#[case] stack
 
     assert_eq!(used, [0]);
     assert!(scene.held().right.is_some());
+}
+
+/// Every item of azalea's item table, the one of Minecraft 26.4 at azalea
+/// 0.17.0, that fleet-mc counts as used over time, by name. Consumables
+/// (43), what blocks attacks (the shield), what is a kinetic weapon (the
+/// seven spears), and Minecraft's own list of items with a use duration.
+/// An item a new version adds to any of them, or one it takes away, fails
+/// this at the next bump: read its use in the version's item classes, then
+/// change the list.
+const USED_OVER_TIME: [&str; 57] = [
+    "apple",
+    "baked_potato",
+    "beef",
+    "beetroot",
+    "beetroot_soup",
+    "bow",
+    "bread",
+    "brush",
+    "carrot",
+    "chicken",
+    "chorus_fruit",
+    "cod",
+    "cooked_beef",
+    "cooked_chicken",
+    "cooked_cod",
+    "cooked_mutton",
+    "cooked_porkchop",
+    "cooked_rabbit",
+    "cooked_salmon",
+    "cookie",
+    "copper_spear",
+    "crossbow",
+    "diamond_spear",
+    "dried_kelp",
+    "enchanted_golden_apple",
+    "glow_berries",
+    "goat_horn",
+    "golden_apple",
+    "golden_carrot",
+    "golden_spear",
+    "honey_bottle",
+    "iron_spear",
+    "melon_slice",
+    "milk_bucket",
+    "mushroom_stew",
+    "mutton",
+    "netherite_spear",
+    "ominous_bottle",
+    "poisonous_potato",
+    "porkchop",
+    "potato",
+    "potion",
+    "pufferfish",
+    "pumpkin_pie",
+    "rabbit",
+    "rabbit_stew",
+    "rotten_flesh",
+    "salmon",
+    "shield",
+    "spider_eye",
+    "spyglass",
+    "stone_spear",
+    "suspicious_stew",
+    "sweet_berries",
+    "trident",
+    "tropical_fish",
+    "wooden_spear",
+];
+
+/// Nothing else in azalea's item table is used over time, as fleet-mc
+/// counts it: the list above is the whole of it.
+#[test]
+fn the_items_used_over_time_are_the_ones_named_and_no_other() {
+    let counted: Vec<String> = ALL_DEFAULT_COMPONENTS
+        .data
+        .keys()
+        .filter(|kind| super::mouse::used_over_time(&ItemStack::new(**kind, 1)))
+        .map(|kind| {
+            let name = kind.to_string();
+            name.strip_prefix("minecraft:").unwrap_or(&name).to_owned()
+        })
+        .collect();
+    let mut counted = counted;
+    counted.sort_unstable();
+
+    assert_eq!(counted, USED_OVER_TIME);
 }
 
 #[test]
