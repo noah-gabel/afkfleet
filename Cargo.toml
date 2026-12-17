@@ -50,15 +50,14 @@ fleet-server = { path = "crates/fleet-server" }
 fleet-startup = { path = "crates/fleet-startup" }
 fleet-testkit = { path = "crates/fleet-testkit" }
 
-# azalea: exact pin (ADR-0003), fleet-mc only. Without default features: `log` would
+# azalea: exact pin (ADR-0055), fleet-mc only. Without default features: `log` would
 # add Bevy's LogPlugin to every App, and `packet-event` floods the event channel
 # (ADR-0008 §4). fleet-mc enables `online-mode`.
-azalea = { version = "=0.16.0", default-features = false }
-# azalea-chat and azalea-language: the same exact pin as azalea, which already depends on
-# both. fleet-mc only, for its bounded renderer of server text: azalea doesn't re-export
-# the chat argument type, and its own rendering grows exponentially (ADR-0011).
-azalea-chat = "=0.16.0"
-azalea-language = "=0.16.0"
+azalea = { version = "=0.17.0", default-features = false }
+# azalea-language: the same exact pin as azalea, which already depends on it. fleet-mc only,
+# for its bounded renderer of server text: azalea doesn't re-export it, and its own
+# rendering grows exponentially (ADR-0011). The chat components come from `azalea::chat`.
+azalea-language = "=0.17.0"
 
 # argon2: fleet-server's password service (Argon2id). Without default features, so its
 # `getrandom` is off and salts come from the SecureRandom port through
@@ -244,7 +243,7 @@ tauri-plugin-updater = { version = "2.14.1", default-features = false }
 totp-rs = { version = "6.0.0", default-features = false }
 # tokio: no default features exist; members enable only what they use (`sync`,
 # `time`, …) and `test-util` in tests.
-tokio = "1.53.3"
+tokio = "1.54.1"
 # tokio-stream: fleet-server answers each agent's `Connect` with a `ReceiverStream` over its
 # bounded queue, and maps the listener's accepted sockets with `StreamExt`. Without default
 # features (`time`): neither needs one. Already in Cargo.lock through tonic and sqlx (ADR-0019).
@@ -258,7 +257,7 @@ tokio-tungstenite = { version = "0.29.0", default-features = false }
 # tokio-util: fleet-runtime enables no features; it uses only `CancellationToken` (ADR-0013).
 # fleet-server enables `rt` for the session-token service's `TaskTracker`, which pulls in only
 # futures-util, already in its tree (ADR-0018).
-tokio-util = { version = "0.7.19", default-features = false }
+tokio-util = { version = "0.7.20", default-features = false }
 # tonic: the control plane's gRPC. Without default features; fleet-proto enables only
 # `codegen`, for the generated client and server. Its TLS features are fixed here when a
 # member first serves or connects: `tls-aws-lc` and `tls-connect-info`, never `tls-ring`
@@ -294,7 +293,7 @@ utoipa = { version = "6.0.0", default-features = false }
 # exist without its OpenAPI entry. It takes axum without default features (ADR-0015).
 utoipa-axum = "0.3.0"
 # uuid: never `v4`/`v7`/`rng`, which pull in getrandom; IDs are minted from caller data (ADR-0010).
-uuid = { version = "1.27.0", default-features = false }
+uuid = { version = "1.29.3", default-features = false }
 # windows-native-keyring-store: the Windows Credential Manager behind keyring-core, for the
 # desktop app's refresh token. Without default features: `search` (and its regex) is off,
 # since the app only builds entries by service and account (ADR-0017).

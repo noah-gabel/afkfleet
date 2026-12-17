@@ -25,28 +25,9 @@ yanked = "deny"
 # removed when its trigger comes (ADR-0024). The desktop crate's pass allows it: its graph
 # holds none of the crates below (justfile, `deny`).
 unused-ignored-advisory = "deny"
-# azalea's advisories: the first three accepted by the user (ADR-0011, ADR-0012), the four
-# of 2026-11-11, the five of 2026-11-12, the three of 2026-11-13 and the three of 2026-11-17
-# decided under ADR-0025 and recorded in ADR-0012's amendments. Every azalea bump re-checks them.
+# azalea 0.17.0 brought none of its own: the eighteen it needed until 0.16.0 (hickory's and
+# rsa's) went with the Minecraft 26.4 bump (ADR-0012, ADR-0055).
 ignore = [
-    { id = "RUSTSEC-2023-0071", reason = "rsa via azalea: we never decrypt with RSA; chat signing uses the blinded sign_with_rng, the handshake only encrypts with the server's public key. No fix exists; re-check at every azalea bump (ADR-0012)" },
-    { id = "RUSTSEC-2026-0118", reason = "hickory-proto 0.25 via azalea: the NSEC3 code needs hickory's DNSSEC features, which aren't compiled. Remove at the next azalea bump (ADR-0012)" },
-    { id = "RUSTSEC-2026-0119", reason = "hickory-proto 0.25 via azalea: only encoding is quadratic, and we encode only our own one-question queries for a validated ServerAddress. Remove at the next azalea bump (ADR-0012)" },
-    { id = "RUSTSEC-2026-0487", reason = "hickory-proto 0.25 via azalea: the SVCB text parser is serialize::txt, compiled only with hickory-proto's text-parsing feature, which nothing here enables. Remove once azalea uses hickory-proto >= 0.26.2 (ADR-0012)" },
-    { id = "RUSTSEC-2026-0489", reason = "hickory-proto 0.25 via azalea: the SVCB text parser is serialize::txt, compiled only with hickory-proto's text-parsing feature, which nothing here enables. Remove once azalea uses hickory-proto >= 0.26.2 (ADR-0012)" },
-    { id = "RUSTSEC-2026-0490", reason = "hickory-proto 0.25 via azalea: the zone file lexer is serialize::txt, compiled only with hickory-proto's text-parsing feature, which nothing here enables. Remove once azalea uses hickory-proto >= 0.26.2 (ADR-0012)" },
-    { id = "RUSTSEC-2026-0491", reason = "hickory-proto 0.25 via azalea: reachable only by whoever answers the agent's own DNS queries (its resolver, or a spoofer on that path); each crafted answer reserves memory once and the lookup fails, bounded by the connect timeout and the bots' backoff. No 0.25 fix exists. Remove once azalea uses hickory-proto >= 0.26.2 (ADR-0012)" },
-    { id = "RUSTSEC-2026-0504", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0505", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0511", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0512", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0514", reason = "hickory-resolver 0.25 via azalea: it concerns lookups with DNSSEC validation on, which hickory-resolver wires in only with its dnssec features; nothing here enables them, so no lookup is validated or taken as validated. The fix is 0.26.2, and azalea 0.16.0 asks for 0.25. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0530", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0531", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0532", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0549", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0550", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
-    { id = "RUSTSEC-2026-0551", reason = "hickory-proto 0.25 via azalea: DNSSEC validation is hickory-proto's dnssec module, compiled only with its dnssec-ring or dnssec-aws-lc-rs feature, which nothing here enables. No 0.25 fix exists. Remove once azalea uses hickory 0.26.2 or newer (ADR-0012)" },
     # chrono's notice, decided under ADR-0025 (ADR-0038): unmaintained, not vulnerable.
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45, the workspace's time type and azalea-auth's and azalea-client's: its maintainer filed it as unmaintained on 2026-11-17, with no vulnerability and no patched version. Remove once neither the workspace nor azalea depends on chrono; a vulnerability in chrono is a new advisory and fails the check again (ADR-0038)" },
     # testcontainers' advisory, accepted by the user (ADR-0021): it reaches only the
@@ -71,10 +52,11 @@ allow = [
 # The allowlist is meant for future dependencies too, so unused entries are expected.
 unused-allowed-license = "allow"
 # Excepted per crate and version instead of widening the allowlist. Two unconditional
-# azalea dependencies (ADR-0011, ADR-0012); both licenses are GPL-compatible.
+# azalea dependencies (ADR-0011, ADR-0012); both licenses are GPL-compatible, read again at
+# azalea 0.17.0's versions (ADR-0055, Z7).
 exceptions = [
     { crate = "minecraft_folder_path@0.1.2", allow = ["Unlicense"] },
-    { crate = "socks5-impl@0.8.7", allow = ["GPL-3.0-or-later"] },
+    { crate = "socks5-impl@0.10.3", allow = ["GPL-3.0-or-later"] },
     # A public-domain dedication, GPL-compatible. It reaches Rhai through ahash's
     # compile-time seed (ahash, const-random, const-random-macro, a proc macro), so it runs
     # at build time and is in no binary; only fleet-script's graph holds it (ADR-0036, D3;
@@ -101,8 +83,8 @@ deny = [
     { crate = "ring", reason = "aws-lc-rs is the only rustls crypto provider (P0.10); an exception needs a `wrappers` entry and an ADR" },
     # Microsoft accounts go through fleet-server's own adapter, never azalea-auth
     # (ADR-0018). azalea-auth enters only through the azalea crates that depend on it
-    # in azalea 0.16.0; an azalea bump that adds one updates this list (ADR-0003).
-    { crate = "azalea-auth", wrappers = ["azalea", "azalea-client", "azalea-inventory", "azalea-protocol"], reason = "Microsoft auth is fleet-server's own adapter; azalea-auth enters only through azalea's crates (ADR-0018)" },
+    # in azalea 0.17.0; an azalea bump that adds one updates this list (ADR-0018).
+    { crate = "azalea-auth", wrappers = ["azalea", "azalea-client", "azalea-inventory", "azalea-protocol", "azalea-registry"], reason = "Microsoft auth is fleet-server's own adapter; azalea-auth enters only through azalea's crates (ADR-0018)" },
     # The script engine is fleet-script's alone: the sandbox, its limits and the pin on
     # Rhai's volatile API live in one crate (ADR-0036, D2).
     { crate = "rhai", wrappers = ["fleet-script"], reason = "only fleet-script depends on Rhai; everything else uses fleet-script's own types (ADR-0036)" },
