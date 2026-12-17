@@ -335,6 +335,22 @@ impl Scene {
             .collect()
     }
 
+    /// Where each of the server's teleports of the bot since `since` put
+    /// it, in order: the packet's own position, which is absolute unless its
+    /// flags say otherwise.
+    fn teleported_to_since(&self, since: Mark) -> Vec<Vec3> {
+        let picture = self.picture.lock().unwrap();
+        picture
+            .received
+            .iter()
+            .skip(since.received)
+            .filter_map(|packet| match &**packet {
+                ClientboundGamePacket::PlayerPosition(teleport) => Some(teleport.change.pos),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The teleports since `since`, the bot's and other entities', each
     /// with its flags as the server sent them.
     fn teleport_lines_since(&self, since: Mark) -> Vec<String> {
@@ -827,9 +843,11 @@ const SETTLE: Duration = Duration::from_secs(15);
 /// The server moves the minecart with `command`, and the bot in it. The
 /// server teleports a moved minecart's passenger with it, with the flags of
 /// the `/tp`. The bot answers each teleport once, with 26.4's
-/// `AcceptTeleportation`, and sends no position. Each answer, and the bot's
-/// own position, are at the seat the server has it at; how far that hangs on
-/// azalea's reading of the flags is `flags`.
+/// `AcceptTeleportation`, and sends no position. The bot's own position is
+/// at the seat the server has it at, and each answer is where the teleport
+/// put it: an absolute one says so itself (the minecart may still settle
+/// after it, 0.0625 up onto a rail), a relative one puts it at the seat. How
+/// far that hangs on azalea's reading of the flags is `flags`.
 async fn moves_the_minecart(scene: &Scene, what: &str, command: &str, flags: Flags) {
     let before = scene.mark();
 
@@ -857,8 +875,18 @@ async fn moves_the_minecart(scene: &Scene, what: &str, command: &str, flags: Fla
     if let Err(apart) = settled {
         failed.push(apart);
     }
-    if !answers.iter().all(|(_, at)| close(*at, seat)) {
-        failed.push(format!("the seat {seat:?}, the answers {answers:?}"));
+    let expected = match flags {
+        Flags::ReadRight => scene.teleported_to_since(before),
+        Flags::HangOnTheIssue => vec![seat; answers.len()],
+    };
+    if !answers
+        .iter()
+        .zip(&expected)
+        .all(|((_, at), expected)| close(*at, *expected))
+    {
+        failed.push(format!(
+            "the answers {answers:?}, not at {expected:?}; the seat {seat:?}"
+        ));
     }
     if failed.is_empty() {
         return;

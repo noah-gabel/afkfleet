@@ -25,7 +25,7 @@ use azalea::ecs::observer::On;
 use azalea::entity::HasClientLoaded;
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::protocol::packets::game::ClientboundGamePacket;
-use azalea::protocol::packets::game::c_animate::AnimationAction;
+use azalea::protocol::packets::game::s_interact::InteractionHand;
 use fleet_core::chat::{ChatKind, ChatRate};
 use fleet_core::disconnect::{DisconnectReason, TranslationKey};
 use fleet_core::id::BotId;
@@ -145,7 +145,9 @@ impl Scene {
 }
 
 /// An App hook that counts in `loads` each time `tested` tells the server
-/// it has loaded, and makes `watcher` count the main-hand swings it sees.
+/// it has loaded, and makes `watcher` count the main-hand swings it sees:
+/// 26.4 shows them with `ClientboundSwingAnimation`, where 26.1 sent a
+/// `ClientboundAnimate`.
 fn watch_the_scene(
     tested: BotId,
     loads: &Arc<AtomicUsize>,
@@ -171,8 +173,8 @@ fn watch_the_scene(
             Update,
             move |mut packets: MessageReader<ReceiveGamePacketEvent>| {
                 for received in packets.read() {
-                    if let ClientboundGamePacket::Animate(animate) = &*received.packet
-                        && animate.action == AnimationAction::SwingMainHand
+                    if let ClientboundGamePacket::SwingAnimation(swing) = &*received.packet
+                        && swing.hand == InteractionHand::MainHand
                     {
                         swings.fetch_add(1, Ordering::SeqCst);
                     }
@@ -202,10 +204,11 @@ async fn jump(scene: &Scene) {
 
 /// Sneak, then stop. A test that fails answers nothing over RCON, so both
 /// checks look for "Test passed": `if` the bot sneaks, then `unless` it does.
+/// 26.4 names a predicate's kind `type`, where 26.1 said `condition`.
 async fn sneak(scene: &Scene) {
     let sneaking = |condition: &str| {
         format!(
-            "execute as {NAME} {condition} predicate {{condition:\"minecraft:entity_properties\",entity:\"this\",predicate:{{flags:{{is_sneaking:true}}}}}}"
+            "execute as {NAME} {condition} predicate {{type:\"minecraft:entity_properties\",entity:\"this\",predicate:{{flags:{{is_sneaking:true}}}}}}"
         )
     };
     scene.perform(GameAction::Sneak { on: true }).await;
