@@ -392,17 +392,50 @@ mod tests {
         assert!(has_finite_angles(&action));
     }
 
-    #[test]
-    fn the_release_packet_is_what_the_vanilla_client_sends() {
+    /// A player action's body as azalea writes it: no packet ID.
+    fn body_of(action: ServerboundPlayerAction) -> Vec<u8> {
         let mut body = Vec::new();
-        ServerboundGamePacket::PlayerAction(release_use_item_packet())
+        ServerboundGamePacket::PlayerAction(action)
             .write(Ctx::default(), &mut body)
             .unwrap();
+        body
+    }
 
-        // The action as a VarInt (5 is `ReleaseUseItem`), the block as a
-        // packed long, the face (0 is down) and the sequence number as a
-        // VarInt. Re-checked at every azalea bump (ADR-0003).
-        assert_eq!(body, [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    #[test]
+    fn the_release_packet_is_what_the_vanilla_client_sends() {
+        let body = body_of(release_use_item_packet());
+
+        // The action as a VarInt (6 is 26.4's `RELEASE_USE_ITEM`; 26.1's was
+        // 5), the block as a packed long, the face (0 is down) and the
+        // sequence number as a VarInt. Re-checked at every azalea bump
+        // (ADR-0003).
+        assert_eq!(body, [6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    /// The player actions azalea writes, for its mining and for fleet-mc's
+    /// keys that only tap, carry 26.4's numbers (vanilla's order: start 0,
+    /// change direction 1, abort 2, stop 3, drop all 4, drop 5, release 6,
+    /// cancel the use 7, swap 8, stab 9). Re-checked at every azalea bump
+    /// (ADR-0003).
+    #[rstest]
+    #[case::start(PlayerAction::StartDestroyBlock, 0)]
+    #[case::abort(PlayerAction::AbortDestroyBlock, 2)]
+    #[case::stop(PlayerAction::StopDestroyBlock, 3)]
+    #[case::drop_all(PlayerAction::DropAllItems, 4)]
+    #[case::drop(PlayerAction::DropItem, 5)]
+    #[case::release(PlayerAction::ReleaseUseItem, 6)]
+    fn azaleas_player_actions_carry_26_4s_numbers(
+        #[case] action: PlayerAction,
+        #[case] number: u8,
+    ) {
+        let body = body_of(ServerboundPlayerAction {
+            action,
+            pos: BlockPos::default(),
+            direction: Face::Down,
+            seq: 0,
+        });
+
+        assert_eq!(body, [number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
     /// A World with one entity, the bot.
