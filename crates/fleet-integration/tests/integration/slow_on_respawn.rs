@@ -327,12 +327,11 @@ async fn rotation(minecraft: &Minecraft) -> [f32; 2] {
     let numbers: Vec<f32> = output
         .rsplit_once('[')
         .and_then(|(_, list)| list.split_once(']'))
-        .map(|(list, _)| {
+        .map_or_default(|(list, _)| {
             list.split(',')
                 .filter_map(|number| number.trim().trim_end_matches('f').parse().ok())
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     match numbers.as_slice() {
         [yaw, pitch] => [*yaw, *pitch],
         _ => [f32::NAN; 2],

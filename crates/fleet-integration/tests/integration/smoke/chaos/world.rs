@@ -726,8 +726,7 @@ impl Chaos {
                     ],
                     QUICK,
                 )
-                .map(|finished| finished.stdout)
-                .unwrap_or_default();
+                .map_or_default(|finished| finished.stdout);
             let said: Vec<&str> = log
                 .lines()
                 .filter(|line| line.contains("\"ERROR\"") || line.contains("\"WARN\""))

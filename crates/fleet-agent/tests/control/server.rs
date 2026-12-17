@@ -248,8 +248,7 @@ impl AgentControl for Service {
     ) -> Result<Response<Answers>, Status> {
         let certificates = request
             .peer_certs()
-            .map(|certificates| certificates.iter().map(|der| der.to_vec()).collect())
-            .unwrap_or_default();
+            .map_or_default(|certificates| certificates.iter().map(|der| der.to_vec()).collect());
         let mut incoming = request.into_inner();
         let first = incoming
             .message()
