@@ -288,6 +288,36 @@ mod tests {
         assert_eq!(*ran.lock().unwrap(), every);
     }
 
+    /// The labels of the schedules `world` holds.
+    fn labels(world: &bevy_ecs::world::World) -> HashSet<InternedScheduleLabel> {
+        world
+            .resource::<Schedules>()
+            .iter()
+            .map(|(_, schedule)| schedule.label())
+            .collect()
+    }
+
+    /// azalea's `start_ecs_runner` finishes and cleans up the plugins after
+    /// `build_app` set every schedule's executor (P17.11): a schedule a
+    /// plugin added then would run on Bevy's default executor. None does:
+    /// once the runner is set up, the World holds the same schedules, and
+    /// each still runs on the executor `build_app` gave it.
+    #[test]
+    fn finishing_the_plugins_at_the_runners_start_adds_no_schedule() {
+        let (mut app, ran) = recorded_app(|_| {});
+        let built = labels(app.world());
+
+        let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
+        let mut world = ecs.write();
+        let started = labels(&world);
+        for &label in &started {
+            world.run_schedule(label);
+        }
+
+        assert_eq!(started, built);
+        assert_eq!(*ran.lock().unwrap(), started);
+    }
+
     #[test]
     fn auto_reconnect_and_auto_respawn_are_left_out() {
         let app = app();
