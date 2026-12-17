@@ -23,7 +23,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use azalea::protocol::packets::game::ClientboundCommands;
-use azalea::protocol::packets::game::c_commands::{BrigadierParser, NodeType};
+use azalea::protocol::packets::game::c_commands::{ArgumentNode, CommandArgument, NodeType};
 use tracing::debug;
 
 /// The commands with a message argument, by the names the server's tree
@@ -108,10 +108,10 @@ fn mark(tree: &ClientboundCommands) -> Pass {
     for (at, node) in nodes.iter().enumerate() {
         let message = matches!(
             node.node_type,
-            NodeType::Argument {
-                parser: BrigadierParser::Message,
+            NodeType::Argument(ArgumentNode {
+                argument: CommandArgument::Message,
                 ..
-            }
+            })
         );
         if message && let Some(seen) = reaches.get_mut(at) {
             *seen = true;
@@ -148,9 +148,9 @@ fn mark(tree: &ClientboundCommands) -> Pass {
             continue;
         }
         *slot = true;
-        if let Some(NodeType::Literal { name }) = nodes.get(child).map(|node| &node.node_type) {
+        if let Some(NodeType::Literal { id }) = nodes.get(child).map(|node| &node.node_type) {
             copied += 1;
-            names.insert(name.clone());
+            names.insert(id.clone());
         }
     }
     Pass {
@@ -162,19 +162,13 @@ fn mark(tree: &ClientboundCommands) -> Pass {
 
 #[cfg(test)]
 mod tests {
-    use azalea::protocol::packets::game::c_commands::{
-        BrigadierNodeStub, BrigadierString, EntityParser,
-    };
+    use azalea::protocol::packets::game::c_commands::{EntityArgument, Entry};
     use rstest::rstest;
 
     use super::*;
 
-    fn node(
-        node_type: NodeType,
-        children: &[u32],
-        redirect_node: Option<u32>,
-    ) -> BrigadierNodeStub {
-        BrigadierNodeStub {
+    fn node(node_type: NodeType, children: &[u32], redirect_node: Option<u32>) -> Entry {
+        Entry {
             is_executable: children.is_empty(),
             children: children.to_vec(),
             redirect_node,
@@ -183,14 +177,14 @@ mod tests {
         }
     }
 
-    fn root(children: &[u32]) -> BrigadierNodeStub {
+    fn root(children: &[u32]) -> Entry {
         node(NodeType::Root, children, None)
     }
 
-    fn literal(name: &str, children: &[u32]) -> BrigadierNodeStub {
+    fn literal(name: &str, children: &[u32]) -> Entry {
         node(
             NodeType::Literal {
-                name: name.to_owned(),
+                id: name.to_owned(),
             },
             children,
             None,
@@ -198,44 +192,44 @@ mod tests {
     }
 
     /// A literal that continues as node `to`.
-    fn alias(name: &str, to: u32) -> BrigadierNodeStub {
+    fn alias(name: &str, to: u32) -> Entry {
         node(
             NodeType::Literal {
-                name: name.to_owned(),
+                id: name.to_owned(),
             },
             &[],
             Some(to),
         )
     }
 
-    fn argument(name: &str, parser: BrigadierParser, children: &[u32]) -> BrigadierNodeStub {
+    fn argument(name: &str, argument: CommandArgument, children: &[u32]) -> Entry {
         node(
-            NodeType::Argument {
-                name: name.to_owned(),
-                parser,
-                suggestions_type: None,
-            },
+            NodeType::Argument(ArgumentNode {
+                id: name.to_owned(),
+                argument,
+                custom_suggestion: None,
+            }),
             children,
             None,
         )
     }
 
-    fn message() -> BrigadierNodeStub {
-        argument("message", BrigadierParser::Message, &[])
+    fn message() -> Entry {
+        argument("message", CommandArgument::Message, &[])
     }
 
-    fn targets(children: &[u32]) -> BrigadierNodeStub {
+    fn targets(children: &[u32]) -> Entry {
         argument(
             "targets",
-            BrigadierParser::Entity(EntityParser {
-                single: false,
+            CommandArgument::Entity(EntityArgument {
+                single_result: false,
                 players_only: true,
             }),
             children,
         )
     }
 
-    fn tree(root_index: u32, entries: Vec<BrigadierNodeStub>) -> ClientboundCommands {
+    fn tree(root_index: u32, entries: Vec<Entry>) -> ClientboundCommands {
         ClientboundCommands {
             entries,
             root_index,
@@ -255,7 +249,7 @@ mod tests {
             vec![
                 root(&[1, 3, 5, 7, 10, 11, 12, 13]),
                 literal("me", &[2]),
-                argument("action", BrigadierParser::Message, &[]),
+                argument("action", CommandArgument::Message, &[]),
                 literal("say", &[4]),
                 message(),
                 literal("teammsg", &[6]),
@@ -320,11 +314,7 @@ mod tests {
             vec![
                 root(&[1]),
                 literal("me", &[2]),
-                argument(
-                    "text",
-                    BrigadierParser::String(BrigadierString::GreedyPhrase),
-                    &[],
-                ),
+                argument("text", CommandArgument::GreedyString, &[]),
             ],
         );
 
@@ -341,11 +331,11 @@ mod tests {
                 alias("b", 1),
                 literal("c", &[4]),
                 node(
-                    NodeType::Argument {
-                        name: "message".to_owned(),
-                        parser: BrigadierParser::Message,
-                        suggestions_type: None,
-                    },
+                    NodeType::Argument(ArgumentNode {
+                        id: "message".to_owned(),
+                        argument: CommandArgument::Message,
+                        custom_suggestion: None,
+                    }),
                     &[],
                     Some(3),
                 ),
@@ -364,7 +354,7 @@ mod tests {
         alias("far", 500),
     ])]
     #[case::the_largest_index(vec![root(&[1, u32::MAX]), literal("me", &[2]), message()])]
-    fn an_index_out_of_range_is_ignored(#[case] entries: Vec<BrigadierNodeStub>) {
+    fn an_index_out_of_range_is_ignored(#[case] entries: Vec<Entry>) {
         assert_eq!(names(&tree(0, entries)), ["me"]);
     }
 
