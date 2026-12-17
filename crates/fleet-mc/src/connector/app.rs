@@ -539,6 +539,109 @@ mod tests {
         );
     }
 
+    // --- No glide from a script's jump (P17.15) ---
+
+    use azalea::core::entity_id::MinecraftEntityId;
+    use azalea::entity::metadata::FallFlying;
+    use azalea::entity::{EntityBundle, Physics, PlayerAbilities};
+    use azalea::movement::LastSentInput;
+    use azalea::protocol::packets::game::{ServerboundGamePacket, s_player_command};
+    use azalea::registry::builtin::{EntityKind, ItemKind};
+    use azalea::registry::item::ItemStack;
+    use azalea::registry::item::components::EquipmentSlot;
+    use azalea::world::WorldName;
+
+    /// The chest's armour slot in a player's inventory menu.
+    const CHEST: usize = 6;
+
+    /// What azalea did in one game tick of the session's real App, for a
+    /// bot with an elytra on whose script pressed its jump key, `on_ground`
+    /// or in the air: whether it glides and whether its jump is down, and
+    /// the player commands it sent. Everything azalea's glide start reads
+    /// is there, as azalea gives a joined bot: no glide yet, nothing sent
+    /// since, no flying, no effect, no climbable, out of the water.
+    fn a_jump_with_an_elytra_on(on_ground: bool) -> (bool, bool, Vec<s_player_command::Action>) {
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&commands);
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), move |app| {
+            app.add_observer(move |packet: On<SendGamePacketEvent>| {
+                if let ServerboundGamePacket::PlayerCommand(command) = &packet.event().packet {
+                    seen.lock().unwrap().push(command.action);
+                }
+            });
+        });
+        let mut inventory = Inventory::default();
+        *inventory.inventory_menu.slot_mut(CHEST).unwrap() = ItemStack::new(ItemKind::Elytra, 1);
+        assert!(
+            inventory
+                .get_equipment(EquipmentSlot::Chest)
+                .is_some_and(|worn| worn.kind() == ItemKind::Elytra)
+        );
+        let bot = app
+            .world_mut()
+            .spawn((
+                EntityBundle::new(
+                    uuid::Uuid::nil(),
+                    MinecraftEntityId(1),
+                    Vec3::new(0.5, 94.0, 0.5),
+                    EntityKind::Player,
+                    WorldName::new("minecraft:overworld"),
+                ),
+                LocalEntity,
+                HasClientLoaded,
+                ClientMovementState::default(),
+                LastSentInput::default(),
+                FallFlying(false),
+                PlayerAbilities::default(),
+                inventory,
+            ))
+            .id();
+        app.world_mut()
+            .get_mut::<Physics>(bot)
+            .unwrap()
+            .set_on_ground(on_ground);
+        assert_eq!(
+            script::act(
+                app.world_mut(),
+                bot,
+                GameAction::Press(Input::Key(Key::Jump))
+            ),
+            Ok(())
+        );
+
+        app.world_mut().run_schedule(GameTick);
+
+        let gliding = **app.world().get::<FallFlying>(bot).unwrap();
+        let jumping = **app.world().get::<Jumping>(bot).unwrap();
+        let sent = commands.lock().unwrap().clone();
+        (gliding, jumping, sent)
+    }
+
+    /// azalea starts a glide at a jump key that goes down in the air with
+    /// an elytra on, and a glide reads no key, so the leash couldn't end
+    /// it. A script's jump pressed in the air starts none: azalea's glide
+    /// start, in its own system set, sees no jump, and nothing is sent.
+    #[test]
+    fn a_scripts_jump_pressed_in_the_air_starts_no_glide() {
+        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(false);
+
+        assert!(!gliding, "azalea started a glide");
+        assert!(!jumping);
+        assert_eq!(sent, []);
+    }
+
+    /// The same press on the ground is a jump, as before; azalea's glide
+    /// needs the bot in the air.
+    #[test]
+    fn a_scripts_jump_pressed_on_the_ground_jumps_and_starts_no_glide() {
+        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(true);
+
+        assert!(!gliding);
+        assert!(jumping);
+        assert_eq!(sent, []);
+    }
+
     // --- The bot's event channel (found in CI on Linux, group D) ---
 
     #[test]

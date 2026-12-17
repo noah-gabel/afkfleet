@@ -11,12 +11,16 @@
 //!   physics, the session writes azalea's own key state from it (what
 //!   azalea's `walk`, `sprint`, `set_jumping` and `set_crouching` set), so
 //!   a key is down from the tick after its press, and a tap for exactly
-//!   one tick. A new session's bot holds nothing.
+//!   one tick. A new session's bot holds nothing. **A jump key that goes
+//!   down in the air** waits for the ground before azalea sees it, so a
+//!   script's keys never start a glide (`tick`'s docs); the script still
+//!   sees the key it pressed.
 //! - **The leash** (`tick`). [`Placement`] holds where the server put the
 //!   bot: its position once the client has loaded after a login or a
 //!   respawn, or after a server teleport of more than 8 blocks. Each game
 //!   tick, before azalea's physics, a bot that is beyond its radius and
-//!   got further lets go of every movement key, whatever the runtime does.
+//!   got further lets go of every movement key, whatever the runtime does,
+//!   and a bot that glides anyway of its right button too.
 //! - **The mouse** (`mouse`). The left button, held, is azalea's
 //!   hold-to-mine, behind the mining guard and the tool guard, both judged
 //!   each game tick before azalea's mining. The right button, held, uses

@@ -18,8 +18,10 @@ use azalea::ecs::observer::On;
 use azalea::entity::dimensions::calculate_dimensions;
 use azalea::entity::indexing::EntityIdIndex;
 use azalea::entity::inventory::Inventory;
+use azalea::entity::metadata::FallFlying;
 use azalea::entity::{
-    Attributes, HasClientLoaded, Jumping, LocalEntity, LookDirection, Physics, Pose, Position,
+    Attributes, EntityBundle, HasClientLoaded, Jumping, LocalEntity, LookDirection, OnClimbable,
+    Physics, Pose, Position,
 };
 use azalea::interact::StartUseItemQueued;
 use azalea::interact::pick::{HitResultComponent, update_hit_result_component};
@@ -123,7 +125,22 @@ impl Scene {
             Inventory::default(),
             MineProgress::default(),
             azalea::interact::BlockStatePredictionHandler::default(),
+            // azalea makes it only in its bundle of every entity.
+            EntityBundle::new(
+                uuid::Uuid::nil(),
+                BOT,
+                FEET,
+                EntityKind::Player,
+                WorldName::new("minecraft:overworld"),
+            )
+            .on_climbable,
+            FallFlying(false),
         ));
+        // It stands on its block.
+        app.world_mut()
+            .get_mut::<Physics>(bot)
+            .unwrap()
+            .set_on_ground(true);
         let sent = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&sent);
         app.add_observer(move |packet: On<SendGamePacketEvent>| {
@@ -784,6 +801,217 @@ fn a_riding_bot_is_on_its_leash_too() {
     scene.tick();
 
     assert_eq!(scene.keys().0, WalkDirection::None);
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+}
+
+// --- A bot in the air: no glide from a script's keys (P17.15) ---
+
+/// Where the bot is, as azalea's physics have it.
+#[derive(Debug, Clone, Copy)]
+enum Footing {
+    Ground,
+    Air,
+    Water,
+    Lava,
+    Climbable,
+}
+
+impl Scene {
+    /// Puts the bot `where`, as azalea's physics would find it.
+    fn stands(&mut self, footing: Footing) {
+        let bot = self.bot;
+        let world = self.app.world_mut();
+        let mut physics = world.get_mut::<Physics>(bot).unwrap();
+        physics.set_on_ground(matches!(footing, Footing::Ground));
+        physics.was_touching_water = matches!(footing, Footing::Water);
+        physics.lava_fluid_height = if matches!(footing, Footing::Lava) {
+            0.4
+        } else {
+            0.0
+        };
+        **world.get_mut::<OnClimbable>(bot).unwrap() = matches!(footing, Footing::Climbable);
+    }
+
+    /// Whether azalea's jump is down: what its physics and its glide's
+    /// start read.
+    fn jumping(&self) -> bool {
+        self.keys().3
+    }
+
+    /// Whether the bot glides, as azalea has it.
+    fn gliding(&mut self, gliding: bool) {
+        let bot = self.bot;
+        self.app
+            .world_mut()
+            .entity_mut(bot)
+            .insert(FallFlying(gliding));
+    }
+}
+
+/// azalea starts a glide at a jump key that goes down in the air, with an
+/// elytra on, and a glide reads no key: the leash couldn't end it. So a
+/// jump key a script puts down in the air doesn't reach azalea until the
+/// bot is on the ground again, where it jumps. The script's own picture
+/// of the key is what it pressed.
+#[test]
+fn a_jump_key_that_goes_down_in_the_air_reaches_azalea_once_the_bot_has_landed() {
+    let mut scene = Scene::placed();
+    scene.stands(Footing::Air);
+
+    scene.press(key(Key::Jump));
+    scene.ticks(5);
+    let in_the_air = scene.jumping();
+    let pressed = scene.held().keys.has(Key::Jump);
+    scene.stands(Footing::Ground);
+    scene.tick();
+
+    assert!(!in_the_air, "the jump reached azalea in the air");
+    assert!(pressed, "the script still holds the key");
+    assert!(scene.jumping(), "the jump reaches azalea on the ground");
+    assert_eq!(scene.events(), []);
+}
+
+/// Where a jump does something but glide, the key reaches azalea at once:
+/// a jump from the ground, swimming up in water or lava, climbing.
+#[rstest]
+#[case::on_the_ground(Footing::Ground)]
+#[case::in_water(Footing::Water)]
+#[case::in_lava(Footing::Lava)]
+#[case::on_a_climbable(Footing::Climbable)]
+fn a_jump_key_that_goes_down_where_a_jump_does_something_reaches_azalea_at_once(
+    #[case] footing: Footing,
+) {
+    let mut scene = Scene::placed();
+    scene.stands(footing);
+
+    scene.press(key(Key::Jump));
+    scene.tick();
+
+    assert!(scene.jumping(), "{footing:?}");
+}
+
+/// A jump held from the ground behaves as before: it stays down in the
+/// air, and the bot jumps on each time it lands. azalea starts no glide
+/// from it: its glide needs a jump that is new since the last tick.
+#[test]
+fn a_jump_held_from_the_ground_stays_down_in_the_air() {
+    let mut scene = Scene::placed();
+    scene.press(key(Key::Jump));
+    scene.tick();
+
+    scene.stands(Footing::Air);
+    scene.ticks(5);
+
+    assert!(scene.jumping());
+}
+
+/// Let go of in the air and pressed again, the key is a new one: it waits
+/// for the ground.
+#[test]
+fn a_jump_let_go_of_in_the_air_and_pressed_again_waits_for_the_ground() {
+    let mut scene = Scene::placed();
+    scene.press(key(Key::Jump));
+    scene.tick();
+    scene.stands(Footing::Air);
+    scene.release(key(Key::Jump));
+    scene.tick();
+    let let_go = scene.jumping();
+
+    scene.press(key(Key::Jump));
+    scene.ticks(3);
+    let again = scene.jumping();
+    scene.stands(Footing::Ground);
+    scene.tick();
+
+    assert!(!let_go);
+    assert!(!again, "a new jump reached azalea in the air");
+    assert!(scene.jumping());
+}
+
+/// A tap is over before the bot lands: it never reaches azalea.
+#[test]
+fn a_jump_tapped_in_the_air_never_reaches_azalea() {
+    let mut scene = Scene::placed();
+    scene.stands(Footing::Air);
+
+    scene.tap(key(Key::Jump));
+    scene.tick();
+    let tapped = scene.jumping();
+    scene.tick();
+    scene.stands(Footing::Ground);
+    scene.ticks(2);
+
+    assert!(!tapped);
+    assert!(!scene.jumping());
+    assert!(!scene.held().is_anything_down());
+}
+
+/// A bot that glides anyway (a glide the server started, or one begun
+/// before the script's mode) is beyond its leash: its movement keys go up,
+/// and so does the right button, whose fireworks would carry it on.
+#[test]
+fn a_gliding_bot_beyond_its_leash_lets_go_of_the_right_button_with_the_movement_keys() {
+    let mut scene = Scene::placed();
+    scene.holds(ItemStack::new(ItemKind::FireworkRocket, 3));
+    scene.press(key(Key::Forward));
+    scene.press(RIGHT);
+    scene.gliding(true);
+    scene.move_to(Vec3::new(8.4, 64.0, 0.5));
+    scene.tick();
+    let at_the_edge = scene.held().right.is_some();
+
+    scene.move_to(Vec3::new(9.1, 64.0, 0.5));
+    scene.tick();
+    // The press's own use, still queued, never reached the server.
+    let queued = scene.has::<StartUseItemQueued>();
+    let used = uses_over(&mut scene, 12);
+
+    assert!(at_the_edge);
+    assert_eq!(scene.keys(), STILL);
+    assert_eq!(scene.held().right, None);
+    assert!(!queued);
+    assert_eq!(used, Vec::<usize>::new());
+    assert_eq!(
+        scene.actions_sent(),
+        [Sent::Action(
+            PlayerAction::ReleaseUseItem,
+            BlockPos::default()
+        )]
+    );
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+}
+
+/// The right button alone is let go of too, for a gliding bot.
+#[test]
+fn a_gliding_bot_beyond_its_leash_with_only_the_right_button_down_lets_go_of_it() {
+    let mut scene = Scene::placed();
+    scene.press(RIGHT);
+    scene.gliding(true);
+    scene.move_to(Vec3::new(8.4, 64.0, 0.5));
+    scene.tick();
+
+    scene.move_to(Vec3::new(9.1, 64.0, 0.5));
+    scene.tick();
+
+    assert_eq!(scene.held().right, None);
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+}
+
+/// A bot on foot keeps its right button at the leash's end, as before.
+#[test]
+fn a_bot_on_foot_beyond_its_leash_keeps_the_right_button() {
+    let mut scene = Scene::placed();
+    scene.press(key(Key::Forward));
+    scene.press(RIGHT);
+    scene.move_to(Vec3::new(8.4, 64.0, 0.5));
+    scene.tick();
+
+    scene.move_to(Vec3::new(9.1, 64.0, 0.5));
+    scene.tick();
+
+    assert_eq!(scene.keys(), STILL);
+    assert!(scene.held().right.is_some());
+    assert_eq!(scene.actions_sent(), []);
     assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
 }
 
