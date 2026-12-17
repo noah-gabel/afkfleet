@@ -38,7 +38,7 @@ default:
 check: fmt-check clippy docs test doctest db-check gen-check testkit-check tauri-check scripts-test ui-check e2e
 
 # Everything CI runs.
-ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check ui-check ui-audit e2e
+ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check gate ui-check ui-audit e2e
 
 # Run nextest for the workspace, or for one crate: `just test fleet-core`.
 test crate="":
@@ -635,6 +635,12 @@ doctest:
 test-ci:
     cargo nextest run --workspace {{ linux_exclude }} --profile ci
     cargo test --workspace --exclude {{ desktop }} --doc
+
+# `spikes/toolchain-check` is no member of the workspace, so nothing else builds it. A
+# pin that fails here isn't merged (ADR-0055, Z3).
+# The gate an azalea version passes: the packets and the numbers only azalea can get right.
+gate:
+    cargo test --locked --manifest-path spikes/toolchain-check/Cargo.toml --test gate
 
 # The workspace crates that must also build on stable Rust.
 stable-check:

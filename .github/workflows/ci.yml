@@ -161,6 +161,26 @@ jobs:
           tool: just@${{ env.JUST_VERSION }},cargo-nextest@0.9.146,cargo-llvm-cov@0.9.1
       - run: just cov
 
+  # The gate an azalea version passes (ADR-0055, Z3). The spike isn't in the workspace, so
+  # no other job builds it.
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: spikes/toolchain-check
+      - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
+        with:
+          tool: just@${{ env.JUST_VERSION }}
+      - run: just gate
+
   deny:
     name: deny
     runs-on: ubuntu-latest
