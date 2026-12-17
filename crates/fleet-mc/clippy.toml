@@ -32,4 +32,21 @@ disallowed-methods = [
     { path = "azalea::protocol::account::Account::microsoft_with_custom_client_id_and_scope", reason = "Microsoft accounts are fleet-server's alone; fleet-mc's account takes a server-issued Minecraft token (ADR-0011)" },
     { path = "azalea::protocol::account::Account::with_microsoft_access_token", reason = "Microsoft accounts are fleet-server's alone; fleet-mc's account takes a server-issued Minecraft token (ADR-0011)" },
     { path = "azalea::protocol::account::Account::with_microsoft_access_token_and_custom_client_id_and_scope", reason = "Microsoft accounts are fleet-server's alone; fleet-mc's account takes a server-issued Minecraft token (ADR-0011)" },
+
+    # fleet-mc sets a direction through its one function only, `script::held`'s
+    # `KeyState` (ADR-0042, G2). azalea 0.17.0's `WalkDirection::set_*` go through its
+    # conversion from `DirectionStates`, which throws "backward" away: backward alone
+    # is no direction, backward with left is left (P17.15). No `allow-invalid`: a
+    # path that stops resolving after an azalea bump is reported.
+    { path = "azalea::physics::client_movement::WalkDirection::set_forward", reason = "azalea's conversion from DirectionStates loses backward; set a direction through script::held's KeyState (P17.15)" },
+    { path = "azalea::physics::client_movement::WalkDirection::set_backward", reason = "azalea's conversion from DirectionStates loses backward; set a direction through script::held's KeyState (P17.15)" },
+    { path = "azalea::physics::client_movement::WalkDirection::set_left", reason = "azalea's conversion from DirectionStates loses backward; set a direction through script::held's KeyState (P17.15)" },
+    { path = "azalea::physics::client_movement::WalkDirection::set_right", reason = "azalea's conversion from DirectionStates loses backward; set a direction through script::held's KeyState (P17.15)" },
+]
+
+# The other way to that conversion: a `DirectionStates` turned into a `WalkDirection`.
+# A trait's one impl can't be named as a method here, so the type itself is banned
+# (P17.15). No `allow-invalid`, as above.
+disallowed-types = [
+    { path = "azalea::physics::client_movement::DirectionStates", reason = "azalea's conversion from DirectionStates loses backward; set a direction through script::held's KeyState (P17.15)" },
 ]

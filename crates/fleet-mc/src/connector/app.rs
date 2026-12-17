@@ -472,6 +472,73 @@ mod tests {
         );
     }
 
+    // --- What each direction key gives, the vanilla way round (P17.15) ---
+
+    use azalea::entity::{LookDirection, input_vector};
+
+    /// What azalea's own movement makes of a direction key a script holds,
+    /// for a bot that looks along yaw 0 (south, +z), as the acceleration of
+    /// its first game tick on the ground. azalea's `tick_controls` turns
+    /// the key state into a move vector in the session's real App; azalea's
+    /// `local_player_ai_step` scales that by 0.98 (`modify_input`), and its
+    /// `input_vector` turns it by the look, at 0.1, a player's speed on the
+    /// ground.
+    fn first_step(held: Key) -> Vec3 {
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), |_| {});
+        let bot = app
+            .world_mut()
+            .spawn((
+                LocalEntity,
+                Position::new(Vec3::new(0.5, 64.0, 0.5)),
+                ClientMovementState::default(),
+                Jumping(false),
+                Inventory::default(),
+            ))
+            .id();
+        assert_eq!(
+            script::act(app.world_mut(), bot, GameAction::Press(Input::Key(held))),
+            Ok(())
+        );
+
+        app.world_mut().run_schedule(GameTick);
+
+        let moving = app
+            .world()
+            .get::<ClientMovementState>(bot)
+            .unwrap()
+            .move_vector;
+        input_vector(
+            LookDirection::new(0.0, 0.0),
+            0.1,
+            Vec3::new(f64::from(moving.x) * 0.98, 0.0, f64::from(moving.y) * 0.98),
+        )
+    }
+
+    /// azalea 0.16.0 had left and right swapped, so a bot holding `left`
+    /// walked right; 0.17.0 has them the vanilla way round (its changelog),
+    /// and so does fleet-mc's key state. Looking south (yaw 0), `left`
+    /// leads toward +x (east) and `right` toward −x, 0.098 blocks in the
+    /// first tick on the ground. The input packet's flags said the
+    /// keyboard's keys in both versions: only where the bot goes changed,
+    /// which `slow_walking_scenario`'s strafe measures on a real server.
+    #[rstest::rstest]
+    #[case::forward(Key::Forward, Vec3::new(0.0, 0.0, 0.098))]
+    #[case::back(Key::Back, Vec3::new(0.0, 0.0, -0.098))]
+    #[case::left_toward_plus_x(Key::Left, Vec3::new(0.098, 0.0, 0.0))]
+    #[case::right_toward_minus_x(Key::Right, Vec3::new(-0.098, 0.0, 0.0))]
+    fn at_yaw_0_each_direction_key_leads_where_a_vanilla_clients_does(
+        #[case] held: Key,
+        #[case] toward: Vec3,
+    ) {
+        let step = first_step(held);
+
+        assert!(
+            step.distance_squared_to(toward) < 1e-12,
+            "{held:?} leads to {step:?}, not {toward:?}"
+        );
+    }
+
     // --- The bot's event channel (found in CI on Linux, group D) ---
 
     #[test]
