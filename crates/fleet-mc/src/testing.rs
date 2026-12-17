@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use azalea::Identifier;
 use azalea::app::App;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::game_type::{GameMode, OptionalGameType};
@@ -16,19 +17,15 @@ use azalea::protocol::packets::game::{
     ClientboundGamePacket, ClientboundLogin, ClientboundPlayerPosition, ClientboundRemoveEntities,
     ClientboundRespawn, ClientboundSetPassengers,
 };
-use azalea::registry::DataRegistry as _;
 use azalea::registry::data::DimensionKind;
-use azalea::registry::identifier::Identifier;
 
 /// What a Login and a Respawn say about the world, for `dimension`.
 fn spawn_info(dimension: &str) -> CommonPlayerSpawnInfo {
     CommonPlayerSpawnInfo {
-        dimension_type: DimensionKind::new_raw(0),
+        dimension_type: DimensionKind::Overworld,
         dimension: Identifier::new(dimension),
-        seed: 0,
         game_type: GameMode::Survival,
         previous_game_type: OptionalGameType(None),
-        is_debug: false,
         is_flat: true,
         last_death_location: None,
         portal_cooldown: 0,
@@ -39,7 +36,7 @@ fn spawn_info(dimension: &str) -> CommonPlayerSpawnInfo {
 /// A Login packet for the bot with the server's ID `bot`.
 pub(crate) fn login(bot: MinecraftEntityId) -> ClientboundGamePacket {
     ClientboundGamePacket::Login(ClientboundLogin {
-        player_id: bot,
+        entity_id: bot,
         hardcore: false,
         levels: vec![Identifier::new("minecraft:overworld")],
         max_players: 20,
@@ -50,6 +47,7 @@ pub(crate) fn login(bot: MinecraftEntityId) -> ClientboundGamePacket {
         do_limited_crafting: false,
         common: spawn_info("minecraft:overworld"),
         enforces_secure_chat: false,
+        online_mode: false,
     })
 }
 

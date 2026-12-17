@@ -35,7 +35,7 @@ mod pick;
 
 use std::collections::HashMap;
 
-use azalea::PhysicsState;
+use azalea::ClientMovementState;
 use azalea::app::{App, Plugin, Update};
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::position::Vec3;
@@ -61,7 +61,7 @@ use azalea::mining::MiningSystems;
 use azalea::movement::{send_position, send_sprinting_if_needed};
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::physics::PhysicsSystems;
-use azalea::physics::collision::entity_collisions::AabbQuery;
+use azalea::physics::collision_impl::entity_collisions::AabbQuery;
 use azalea::protocol::packets::game::ClientboundGamePacket;
 use azalea::registry::builtin::EntityKind;
 use azalea::world::{WorldName, Worlds};
@@ -166,7 +166,7 @@ impl Plugin for RidingPlugin {
         app.add_message::<ReceiveGamePacketEvent>()
             // The bot has its index of who sits where from the moment
             // azalea spawns it, and loses it with its entity.
-            .add_observer(|spawned: On<Add, LocalEntity>, mut commands: Commands| {
+            .add_observer(|spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                 commands
                     .entity(spawned.entity)
                     .insert(Passengers::default());
@@ -250,7 +250,7 @@ type Kept = (
     &'static mut Position,
     &'static mut Physics,
     &'static mut LastSentPosition,
-    &'static mut PhysicsState,
+    &'static mut ClientMovementState,
 );
 
 /// What [`pick_from_the_seat`] reads and writes of a riding bot.
@@ -327,21 +327,20 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    use azalea::Identifier;
     use azalea::core::aabb::Aabb;
     use azalea::core::game_type::{GameMode, OptionalGameType};
     use azalea::core::hit_result::HitResult;
     use azalea::core::position::ChunkPos;
-    use azalea::core::registry_holder::RegistryHolder;
     use azalea::entity::metadata::{AbstractLiving, AbstractMinecart};
-    use azalea::physics::collision::entity_collisions::LastBoundingBox;
+    use azalea::physics::collision_impl::entity_collisions::LastBoundingBox;
     use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
     use azalea::protocol::packets::game::{
         ClientboundKeepAlive, ClientboundRemoveEntities, ClientboundRespawn,
         ClientboundSetPassengers,
     };
-    use azalea::registry::DataRegistry as _;
     use azalea::registry::data::DimensionKind;
-    use azalea::registry::identifier::Identifier;
+    use azalea::registry::holder::Registries;
     use rstest::rstest;
 
     const BOT: MinecraftEntityId = MinecraftEntityId(1);
@@ -407,12 +406,10 @@ mod tests {
     fn respawn() -> ClientboundGamePacket {
         ClientboundGamePacket::Respawn(ClientboundRespawn {
             common: CommonPlayerSpawnInfo {
-                dimension_type: DimensionKind::new_raw(0),
+                dimension_type: DimensionKind::Overworld,
                 dimension: Identifier::new("minecraft:the_nether"),
-                seed: 0,
                 game_type: GameMode::Survival,
                 previous_game_type: OptionalGameType(None),
-                is_debug: false,
                 is_flat: true,
                 last_death_location: None,
                 portal_cooldown: 0,
@@ -493,9 +490,9 @@ mod tests {
                     Position::new(START),
                     physics,
                     last_sent,
-                    PhysicsState {
+                    ClientMovementState {
                         position_remainder: 19,
-                        ..PhysicsState::default()
+                        ..ClientMovementState::default()
                     },
                 ))
                 .id();
@@ -536,7 +533,7 @@ mod tests {
         fn remainder(&self) -> u32 {
             self.app
                 .world()
-                .get::<PhysicsState>(self.bot)
+                .get::<ClientMovementState>(self.bot)
                 .unwrap()
                 .position_remainder
         }
@@ -772,7 +769,7 @@ mod tests {
         scene.app.add_systems(Update, update_hit_result_component);
         let mut worlds = Worlds::new();
         let overworld = WorldName::new("minecraft:overworld");
-        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &RegistryHolder::default());
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
         scene.app.insert_resource(worlds);
         let pig = scene
             .app

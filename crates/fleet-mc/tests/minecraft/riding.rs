@@ -587,7 +587,7 @@ async fn acts_from_the_seat(scene: &Scene) {
         while !scene
             .sent_since(before)
             .iter()
-            .any(|packet| matches!(packet, ServerboundGamePacket::Swing(_)))
+            .any(|packet| matches!(packet, ServerboundGamePacket::Punch(_)))
         {
             tokio::task::yield_now().await;
         }
