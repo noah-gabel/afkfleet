@@ -2938,7 +2938,7 @@ What would be left to do:
   - drop, drop stack and swap do what they name on 26.4, and a release drops nothing, live;
   - goat horn, brush and the spears among the items used over time; azalea's item table (1.29 MB of JSON, parsed at the first item a bot holds) loaded off the host thread before the first bot connects.
   > Note (P17.15): the item table takes about 25 ms in a release build. It loads once, on a thread of its own, when the first connector is made, and every session waits for it within its connect timeout. The attack, the release and the swap are no longer written while the server has the bot in the configuration state. The script reference's new wording and the leash's right button in the runtime's picture are P17.17's.
-- [ ] **P17.16** 🔴 **Inventories, menus, clicks and signs** (`menu/`; ADR-0050, ADR-0051): every correction of azalea's gaps stays.
+- [x] **P17.16** 🔴 **Inventories, menus, clicks and signs** (`menu/`; ADR-0050, ADR-0051): every correction of azalea's gaps stays.
   - **a 26th screen kind, the jukebox's:** 27 slots of its own in 26.4, one in azalea, so fleet-mc shows no wrong picture of it and clicks nothing on it. fleet-core, the API and the script reference learn the kind;
   - `ItemData` from the new component types, with the world's registries; a test that the same bytes decoded twice give the same `ItemData`, and one for a component that names a data registry, inside a world and outside one (never a panic);
   - **a fault of ours, older than the bump:** the same item inside a container or a bundle can give different `ItemData`. Its maps are sorted by identifier at every level;
@@ -2946,6 +2946,7 @@ What would be left to do:
   - an enchantment named by its identifier; the `minecraft:unknown` path goes (such a packet is dropped by azalea now);
   - the sign packets' new layout, and **the first live sign answer:** the harness's `harness sign`, answered through `MenuCommand::AnswerSign`, checked against the plugin's own record (needs P17.8);
   - tests that call azalea's `simulate_click` on each of the three gaps, so an upstream fix fails a test and the correction can go.
+  > Note (P17.16): `ItemData` needs no registries any more: it's written through azalea's codec by identifier, every map sorted. A shift-click is predicted exactly on the chests, the dispenser, the hopper, the bot's inventory, the crafting table and a merchant; on every other screen it goes out unsure, and a correction of it reads `unclear` (ADR-0052's rule). fleet-mc keeps the bot's 36 slots itself while a jukebox's screen is open, because azalea lays that screen out with 1 slot. No source says what opens it in vanilla, so it has no live case. The live sign answer is written and waits for P17.8.
 - [ ] **P17.17** **Everything above fleet-mc:** fleet-agent, fleet-integration's live cases (`slow_trading`, `ways_out`, `slow_on_respawn`, `slow_scripts`) and fleet-fuzz build and pass; an item, block or entity identifier the examples or the reference name that 26.4 renamed is corrected in the example, the reference (`just gen`) and the app's templates together.
 - [ ] **P17.18** **The runs** (the guide's step 5, "The runs"), by the orchestrator, one container run at a time:
   - `just check`, `just deny`, `just cov` (each gate, a crate at a time on Windows);
