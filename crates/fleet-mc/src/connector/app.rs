@@ -13,7 +13,9 @@ use azalea::auto_respawn::AutoRespawnPlugin;
 use azalea::bot::DefaultBotPlugins;
 use azalea::ecs::lifecycle::Add;
 use azalea::ecs::observer::On;
-use azalea::ecs::schedule::{ExecutorKind, Schedules};
+use azalea::ecs::schedule::{
+    InternedScheduleLabel, Schedules, SingleThreadedExecutor, SystemExecutor,
+};
 use azalea::ecs::system::Commands;
 use azalea::entity::LocalEntity;
 use azalea::events::LocalPlayerEvents;
@@ -50,6 +52,22 @@ pub(super) fn build_app(
     respawns: RespawnWatchPlugin,
     extra: impl FnOnce(&mut App),
 ) -> App {
+    build_app_on(stamps, events, signing, respawns, extra, |_| {
+        SingleThreadedExecutor::new()
+    })
+}
+
+/// [`build_app`], with `executor` making each schedule's executor from the
+/// schedule's label: Bevy has no getter for a schedule's executor, so the
+/// tests hand in one that records what it ran.
+fn build_app_on<E: SystemExecutor + 'static>(
+    stamps: Arc<LivenessStamps>,
+    events: mpsc::UnboundedSender<Event>,
+    signing: SigningPlugin,
+    respawns: RespawnWatchPlugin,
+    extra: impl FnOnce(&mut App),
+    executor: impl Fn(InternedScheduleLabel) -> E,
+) -> App {
     // A scripted mode's inputs, its leash and its guards (ADR-0036); the
     // same bridge hears of its placements as of its respawns.
     let script = ScriptPlugin(respawns.0.clone());
@@ -73,7 +91,7 @@ pub(super) fn build_app(
     ));
     give_events_to_the_bot(&mut app, events);
     extra(&mut app);
-    single_threaded(&mut app);
+    single_threaded(&mut app, executor);
     app
 }
 
@@ -89,7 +107,7 @@ pub(super) fn build_app(
 fn give_events_to_the_bot(app: &mut App, events: mpsc::UnboundedSender<Event>) {
     let events = Mutex::new(Some(events));
     app.add_observer(
-        move |spawned: On<Add, LocalEntity>, mut commands: Commands| {
+        move |spawned: On<Add<LocalEntity>>, mut commands: Commands| {
             let sender = events.lock().unwrap_or_else(PoisonError::into_inner).take();
             if let Some(sender) = sender {
                 commands
@@ -104,11 +122,16 @@ fn give_events_to_the_bot(app: &mut App, events: mpsc::UnboundedSender<Event>) {
 
 /// Runs every schedule on the App's own thread (ADR-0008 §3): with Bevy's
 /// multi-threaded executor, every App shares a process-wide pool, so one hung
-/// session would freeze them all.
-fn single_threaded(app: &mut App) {
+/// session would freeze them all. `executor` makes a single-threaded one for
+/// each schedule, whatever it had before.
+fn single_threaded<E: SystemExecutor + 'static>(
+    app: &mut App,
+    executor: impl Fn(InternedScheduleLabel) -> E,
+) {
     let mut schedules = app.world_mut().resource_mut::<Schedules>();
     for (_, schedule) in schedules.iter_mut() {
-        schedule.set_executor_kind(ExecutorKind::SingleThreaded);
+        let label = schedule.label();
+        schedule.set_executor(executor(label));
     }
 }
 
@@ -164,44 +187,105 @@ mod tests {
         )
     }
 
-    /// Every schedule's executor kind.
-    fn executors(app: &App) -> Vec<ExecutorKind> {
-        app.world()
+    // --- Every schedule single-threaded (ADR-0008 §3) ---
+
+    use std::collections::HashSet;
+
+    use azalea::ecs as bevy_ecs;
+    use azalea::ecs::error::{BevyError, ErrorContext};
+    use azalea::ecs::schedule::{
+        FixedBitSet, MultiThreadedExecutor, Schedule, ScheduleLabel, SystemSchedule,
+    };
+
+    /// The labels of the schedules a [`Recorded`] ran.
+    type Ran = Arc<Mutex<HashSet<InternedScheduleLabel>>>;
+
+    /// Bevy's single-threaded executor, which notes each run of its
+    /// schedule: Bevy has no getter for a schedule's executor, so a schedule
+    /// that ran through this one had it.
+    struct Recorded {
+        label: InternedScheduleLabel,
+        ran: Ran,
+        inner: SingleThreadedExecutor,
+    }
+
+    impl SystemExecutor for Recorded {
+        fn init(&mut self, schedule: &SystemSchedule) {
+            self.inner.init(schedule);
+        }
+
+        fn run(
+            &mut self,
+            schedule: &mut SystemSchedule,
+            world: &mut bevy_ecs::world::World,
+            skip_systems: Option<&FixedBitSet>,
+            error_handler: fn(BevyError, ErrorContext),
+        ) {
+            self.ran.lock().unwrap().insert(self.label);
+            self.inner.run(schedule, world, skip_systems, error_handler);
+        }
+
+        fn set_apply_final_deferred(&mut self, value: bool) {
+            self.inner.set_apply_final_deferred(value);
+        }
+    }
+
+    /// A session's App whose schedules get a [`Recorded`] executor each,
+    /// and what those ran.
+    fn recorded_app(extra: impl FnOnce(&mut App)) -> (App, Ran) {
+        let ran = Ran::default();
+        let (events, _) = event_channel();
+        let app = build_app_on(stamps(), events, signing(), respawns(), extra, |label| {
+            Recorded {
+                label,
+                ran: Arc::clone(&ran),
+                inner: SingleThreadedExecutor::new(),
+            }
+        });
+        (app, ran)
+    }
+
+    /// Runs each of the App's schedules once, and returns their labels.
+    fn run_every_schedule(app: &mut App) -> HashSet<InternedScheduleLabel> {
+        let labels: HashSet<_> = app
+            .world()
             .resource::<Schedules>()
             .iter()
-            .map(|(_, schedule)| schedule.get_executor_kind())
-            .collect()
+            .map(|(_, schedule)| schedule.label())
+            .collect();
+        for &label in &labels {
+            app.world_mut().run_schedule(label);
+        }
+        labels
     }
+
+    /// A schedule that `extra` adds, with Bevy's default executor.
+    #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+    struct AddedLater;
 
     #[test]
     fn every_schedule_runs_single_threaded() {
-        let app = app();
+        let (mut app, ran) = recorded_app(|_| {});
 
-        let executors = executors(&app);
+        let every = run_every_schedule(&mut app);
 
-        assert_ne!(executors.len(), 0);
-        assert!(
-            executors
-                .iter()
-                .all(|kind| *kind == ExecutorKind::SingleThreaded),
-            "{executors:?}"
-        );
+        assert_ne!(every.len(), 0);
+        assert_eq!(*ran.lock().unwrap(), every);
     }
 
     #[test]
     fn what_extra_adds_runs_single_threaded_too() {
-        let (events, _) = event_channel();
-        let app = build_app(stamps(), events, signing(), respawns(), |app| {
+        let (mut app, ran) = recorded_app(|app| {
             for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
-                schedule.set_executor_kind(ExecutorKind::MultiThreaded);
+                schedule.set_executor(MultiThreadedExecutor::new());
             }
+            app.add_schedule(Schedule::new(AddedLater));
         });
 
-        assert!(
-            executors(&app)
-                .iter()
-                .all(|kind| *kind == ExecutorKind::SingleThreaded)
-        );
+        let every = run_every_schedule(&mut app);
+
+        assert!(every.contains(&AddedLater.intern()));
+        assert_eq!(*ran.lock().unwrap(), every);
     }
 
     #[test]
@@ -251,7 +335,7 @@ mod tests {
     use azalea::entity::{Jumping, Position};
     use azalea::mining::{MineProgress, Mining, MiningQueued, MiningSystems};
     use azalea::physics::PhysicsSystems;
-    use azalea::{BlockPos, PhysicsState, Vec3, WalkDirection};
+    use azalea::{BlockPos, ClientMovementState, Vec3, WalkDirection};
     use fleet_core::mode::GameAction;
     use fleet_core::script::{Input, Key, MouseButton};
 
@@ -279,7 +363,7 @@ mod tests {
             app.add_systems(
                 GameTick,
                 (
-                    (move |bots: Query<&PhysicsState, With<LocalEntity>>| {
+                    (move |bots: Query<&ClientMovementState, With<LocalEntity>>| {
                         let mut probed = in_physics.lock().unwrap();
                         probed
                             .walking
@@ -301,9 +385,9 @@ mod tests {
             .spawn((
                 LocalEntity,
                 Position::new(Vec3::new(9.5, 64.0, 0.5)),
-                PhysicsState {
+                ClientMovementState {
                     move_direction: WalkDirection::Forward,
-                    ..PhysicsState::default()
+                    ..ClientMovementState::default()
                 },
                 Jumping(false),
                 Inventory::default(),
