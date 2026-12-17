@@ -18,6 +18,7 @@
 //! server.
 
 use azalea::attack::TicksSinceLastAttack;
+use azalea::buf::Ctx;
 use azalea::connection::RawConnection;
 use azalea::core::direction::Direction as Face;
 use azalea::ecs::component::Component;
@@ -34,7 +35,7 @@ use azalea::protocol::packets::game::s_player_action::{
 };
 use azalea::protocol::packets::game::{ServerboundAttack, ServerboundGamePacket};
 use azalea::respawn::PerformRespawnEvent;
-use azalea::{BlockPos, Client, PhysicsState};
+use azalea::{BlockPos, Client, ClientMovementState};
 use fleet_core::mc::SessionError;
 use fleet_core::mode::GameAction;
 use tracing::debug;
@@ -172,12 +173,12 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
         GameAction::Look { yaw, pitch } => look(client, Direction { yaw, pitch }),
         GameAction::Turn { yaw, pitch } => {
             let current = client
-                .get_component::<LookDirection>()
+                .component::<LookDirection>()
                 .map(|direction| Direction {
                     yaw: direction.y_rot(),
                     pitch: direction.x_rot(),
                 })
-                .ok_or(SessionError::NotInWorld)?;
+                .map_err(|_| SessionError::NotInWorld)?;
             look(client, turned(current, Direction { yaw, pitch }))
         }
         // This only queues a message for the next tick.
@@ -195,11 +196,11 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
             queue_use(&mut client.ecs.write(), client.entity)
         }
         GameAction::HoldUse { on: false } => release_use(client),
-        GameAction::Sneak { on } => {
-            require::<PhysicsState>(client)?;
-            client.set_crouching(on);
-            Ok(())
-        }
+        // What azalea's `set_crouching` does, whose result changes shape
+        // between azalea's versions.
+        GameAction::Sneak { on } => client
+            .query_self::<&mut ClientMovementState, _>(|mut state| state.trying_to_crouch = on)
+            .map_err(|_| SessionError::NotInWorld),
         GameAction::SwingArm => {
             swing(client);
             Ok(())
@@ -249,17 +250,21 @@ pub(crate) fn loaded_in(world: &World, entity: Entity) -> bool {
 /// some of azalea's `Client` methods would panic on. The read guard is
 /// dropped before this returns.
 fn require<T: Component>(client: &Client) -> Result<(), SessionError> {
-    if client.get_component::<T>().is_some() {
+    if client.component::<T>().is_ok() {
         Ok(())
     } else {
         Err(SessionError::NotInWorld)
     }
 }
 
+/// What azalea's `set_direction` does, whose result changes shape between
+/// azalea's versions.
 fn look(client: &Client, direction: Direction) -> Result<(), SessionError> {
-    require::<LookDirection>(client)?;
-    client.set_direction(direction.yaw, direction.pitch);
-    Ok(())
+    client
+        .query_self::<&mut LookDirection, _>(|mut look| {
+            look.update(LookDirection::new(direction.yaw, direction.pitch));
+        })
+        .map_err(|_| SessionError::NotInWorld)
 }
 
 /// Lets go of the use button. A use that's still queued never reached the
@@ -269,10 +274,11 @@ fn look(client: &Client, direction: Direction) -> Result<(), SessionError> {
 /// (ADR-0011).
 fn release_use(client: &Client) -> Result<(), SessionError> {
     cancel_queued_use(&mut client.ecs.write(), client.entity)?;
-    let written = client.try_query_self::<&mut RawConnection, _>(|mut connection| {
+    // The packet holds no registry value, so it needs no registries.
+    let written = client.query_self::<&mut RawConnection, _>(|mut connection| {
         connection
             .net_conn()
-            .map(|net| net.write(release_use_item_packet()))
+            .map(|net| net.write(Ctx::default(), release_use_item_packet()))
     });
     match written {
         Ok(Some(Ok(()))) => Ok(()),
@@ -296,8 +302,8 @@ fn swing(client: &Client) {
 /// error, just nothing to do.
 pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
     let target = client
-        .get_component::<HitResultComponent>()
-        .ok_or(SessionError::NotInWorld)?
+        .component::<HitResultComponent>()
+        .map_err(|_| SessionError::NotInWorld)?
         .as_entity_hit_result()
         .map(|hit| hit.entity);
     let Some(target) = target else {
@@ -305,8 +311,8 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
         return Ok(());
     };
     let entity_id = client
-        .get_component::<EntityIdIndex>()
-        .ok_or(SessionError::NotInWorld)?
+        .component::<EntityIdIndex>()
+        .map_err(|_| SessionError::NotInWorld)?
         .get_by_ecs_entity(target);
     let Some(entity_id) = entity_id else {
         debug!("the target has no server-side ID yet");
@@ -316,8 +322,11 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
         ServerboundGamePacket::Attack(ServerboundAttack { entity_id }).id(),
         entity_id.0,
     );
-    let written = client.try_query_self::<&mut RawConnection, _>(|mut connection| {
-        connection.net_conn().map(|net| net.write_raw(&packet))
+    // Bytes already written: the context only frames them.
+    let written = client.query_self::<&mut RawConnection, _>(|mut connection| {
+        connection
+            .net_conn()
+            .map(|net| net.write_raw(Ctx::default(), &packet))
     });
     match written {
         Ok(Some(Ok(()))) => {}
@@ -329,7 +338,7 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
     }
     // What azalea's own attack does besides the packet.
     swing(client);
-    let _ = client.try_query_self::<&mut TicksSinceLastAttack, _>(|mut ticks| **ticks = 0);
+    let _ = client.query_self::<&mut TicksSinceLastAttack, _>(|mut ticks| **ticks = 0);
     Ok(())
 }
 
@@ -387,7 +396,7 @@ mod tests {
     fn the_release_packet_is_what_the_vanilla_client_sends() {
         let mut body = Vec::new();
         ServerboundGamePacket::PlayerAction(release_use_item_packet())
-            .write(&mut body)
+            .write(Ctx::default(), &mut body)
             .unwrap();
 
         // The action as a VarInt (5 is `ReleaseUseItem`), the block as a
