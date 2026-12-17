@@ -49,12 +49,13 @@ test crate="":
 # test; AFKFLEET_E2E_IMAGE_BUILT tells the compose e2e test that the image is
 # this source's (ADR-0014). `images` builds both production images for the stack's
 # smoke tests, which AFKFLEET_SMOKE_IMAGES_BUILT tells (ADR-0022, S19), and `paper-image`
-# the Paper harness the menu tests start (ADR-0049).
+# the Paper harness the menu tests start (ADR-0049). A failure doesn't end the run:
+# every test has its own containers, and one fault shouldn't hide the others.
 # Slow tests: containers and a real Minecraft server (needs Docker), one at a time.
 test-slow $AFKFLEET_E2E_IMAGE_BUILT="1" $AFKFLEET_SMOKE_IMAGES_BUILT="1": images paper-image
     docker compose --file deploy/compose.dev.yaml pull minecraft
     docker compose --file deploy/compose.dev.yaml build agent
-    cargo nextest run --workspace {{ linux_exclude }} --profile slow --no-tests=warn --features fleet-mc/fault-injection
+    cargo nextest run --workspace {{ linux_exclude }} --profile slow --no-fail-fast --no-tests=warn --features fleet-mc/fault-injection
 
 # The user's real-account check (ADR-0011): a real token from
 # secrets/p1.8-account.txt joins a local online-mode container (needs Docker).
