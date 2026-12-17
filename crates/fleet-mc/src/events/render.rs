@@ -412,6 +412,30 @@ mod tests {
         r#"{"translate":"t.x","fallback":"%s %s %s","with":[7,true,2.5]}"#,
         "7 true 2.5"
     )]
+    #[case::a_keybind_keeps_its_siblings(
+        r#"{"keybind":"key.jump","extra":["a",{"text":"b"}]}"#,
+        "ab"
+    )]
+    #[case::a_score_keeps_its_siblings(
+        r#"{"score":{"name":"@p","objective":"points"},"extra":["a"]}"#,
+        "a"
+    )]
+    #[case::a_selector_keeps_its_siblings(
+        r#"{"selector":"@a","separator":", ","extra":["a"]}"#,
+        "a"
+    )]
+    #[case::an_nbt_path_keeps_its_siblings(
+        r#"{"nbt":"Inventory","entity":"@s","extra":["a"]}"#,
+        "a"
+    )]
+    #[case::an_object_keeps_its_siblings(
+        r#"{"object":{"object":"atlas","sprite":"block/stone"},"extra":["a"]}"#,
+        "a"
+    )]
+    #[case::a_new_kind_as_an_argument(
+        r#"{"translate":"t.x","fallback":"[%s]","with":[{"keybind":"k","extra":["k"]}]}"#,
+        "[k]"
+    )]
     fn renders_like_azalea_chat(#[case] json: &str, #[case] expected: &str) {
         let text = text(json);
 
@@ -424,5 +448,20 @@ mod tests {
             text.to_string(),
             "azalea-chat renders it the same"
         );
+    }
+
+    /// Two of the new kinds as vanilla writes them, which azalea 0.17.0
+    /// can't read: a selector without its optional `separator`, and an
+    /// object with its fields beside `object` instead of inside it. A
+    /// packet that holds one is dropped whole. Once azalea reads them, this
+    /// fails, and the kinds join the fidelity table as vanilla writes them.
+    #[rstest]
+    #[case::a_selector_without_a_separator(r#"{"selector":"@a","extra":["a"]}"#)]
+    #[case::an_atlas_object(r#"{"object":"atlas","sprite":"block/stone","extra":["a"]}"#)]
+    #[case::a_player_object(r#"{"object":"player","player":"AfkBot1"}"#)]
+    fn azalea_cant_read_these_kinds_as_vanilla_writes_them(#[case] json: &str) {
+        let read = serde_json::from_str::<FormattedText>(json);
+
+        assert!(read.is_err(), "azalea reads it now: {read:?}");
     }
 }
