@@ -456,7 +456,7 @@ pub const API: &[Object] = &[
             .v2(),
             property(
                 "kind",
-                "Its kind: generic_9x3, anvil, merchant, inventory, …; () with none.",
+                "Its kind: generic_9x3, anvil, merchant, inventory, …; () with none. A jukebox shows no slot and takes no click.",
             )
             .v2(),
             property("title", "Its title, as plain text.").v2(),

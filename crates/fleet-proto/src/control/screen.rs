@@ -330,7 +330,9 @@ fn seen_from_wire(seen: wire::Seen) -> Result<Seen, ConvertError> {
                 .into_iter()
                 .find(|kind| kind.as_str() == screen.kind)
                 .ok_or(ConvertError::new(KIND, Problem::Unknown))?;
-            let items = items_from_wire("SeenScreen.slots", screen.slots, 0..kind.slots())?;
+            // A kind whose slots aren't shown has none to send.
+            let slots = if kind.shows_slots() { kind.slots() } else { 0 };
+            let items = items_from_wire("SeenScreen.slots", screen.slots, 0..slots)?;
             let cursor = screen.cursor.as_ref().map(item_from_wire).transpose()?;
             Ok::<_, ConvertError>(Screen::shown(kind, &screen.title, items, cursor))
         })

@@ -87,7 +87,7 @@ impl ScreenId {
 /// What a screen is: one of the screens a vanilla client knows, or the
 /// bot's own inventory (ADR-0036, M2).
 ///
-/// The screens are the server's built-in `menu` registry, as azalea 0.16.0
+/// The screens are the server's built-in `menu` registry, as azalea 0.17.0
 /// names them (`MenuKind`); the inventory isn't in it, since a client
 /// opens its own without asking the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -110,6 +110,10 @@ pub enum ScreenKind {
     Generic3x3,
     /// A crafter.
     Crafter3x3,
+    /// A jukebox with a chest above it, new in 26.4: the chest's 27 slots,
+    /// its playlist. Its slots aren't shown and it takes no click
+    /// ([`ScreenKind::shows_slots`]).
+    Jukebox,
     /// An anvil.
     Anvil,
     /// A beacon.
@@ -176,7 +180,7 @@ const PLAYER_GRID: Grid = Grid {
 impl ScreenKind {
     /// Every kind, in a fixed order: the inventory, then the `menu`
     /// registry's own order.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Inventory,
         Self::Generic9x1,
         Self::Generic9x2,
@@ -186,6 +190,7 @@ impl ScreenKind {
         Self::Generic9x6,
         Self::Generic3x3,
         Self::Crafter3x3,
+        Self::Jukebox,
         Self::Anvil,
         Self::Beacon,
         Self::BlastFurnace,
@@ -219,6 +224,7 @@ impl ScreenKind {
             Self::Generic9x6 => "generic_9x6",
             Self::Generic3x3 => "generic_3x3",
             Self::Crafter3x3 => "crafter_3x3",
+            Self::Jukebox => "jukebox",
             Self::Anvil => "anvil",
             Self::Beacon => "beacon",
             Self::BlastFurnace => "blast_furnace",
@@ -239,9 +245,11 @@ impl ScreenKind {
         }
     }
 
-    /// How many slots of its own the screen has, as azalea 0.16.0's `Menu`
-    /// lays them out: the inventory's are its crafting result and grid,
-    /// its armour and its offhand.
+    /// How many slots of its own the screen has, as the server lays them
+    /// out: the inventory's are its crafting result and grid, its armour
+    /// and its offhand. azalea 0.17.0's `Menu` has the same for every kind
+    /// but the jukebox, where it has 1 and the server 27 (measured on
+    /// vanilla 26.4).
     #[must_use]
     pub const fn own_slots(self) -> u16 {
         match self {
@@ -259,7 +267,7 @@ impl ScreenKind {
             Self::Generic9x1 | Self::Generic3x3 | Self::Crafter3x3 => 9,
             Self::Inventory | Self::Crafting => 10,
             Self::Generic9x2 => 18,
-            Self::Generic9x3 | Self::ShulkerBox => 27,
+            Self::Generic9x3 | Self::ShulkerBox | Self::Jukebox => 27,
             Self::Generic9x4 => 36,
             Self::Generic9x5 => 45,
             Self::Generic9x6 => 54,
@@ -286,6 +294,7 @@ impl ScreenKind {
             | Self::Generic9x6
             | Self::Generic3x3
             | Self::Crafter3x3
+            | Self::Jukebox
             | Self::Beacon
             | Self::BlastFurnace
             | Self::BrewingStand
@@ -318,14 +327,14 @@ impl ScreenKind {
     }
 
     /// How the screen's own slots are laid out, if they're a grid: the
-    /// chests, the 3-by-3 screens, the shulker box and the hopper
-    /// (ADR-0036, M18).
+    /// chests, the 3-by-3 screens, the shulker box, the hopper (ADR-0036,
+    /// M18) and the jukebox's chest, three rows of nine as a chest's.
     #[must_use]
     pub const fn grid(self) -> Option<Grid> {
         let (rows, columns) = match self {
             Self::Generic9x1 => (1, 9),
             Self::Generic9x2 => (2, 9),
-            Self::Generic9x3 | Self::ShulkerBox => (3, 9),
+            Self::Generic9x3 | Self::ShulkerBox | Self::Jukebox => (3, 9),
             Self::Generic9x4 => (4, 9),
             Self::Generic9x5 => (5, 9),
             Self::Generic9x6 => (6, 9),
@@ -349,6 +358,16 @@ impl ScreenKind {
             | Self::Stonecutter => return None,
         };
         Some(Grid { rows, columns })
+    }
+
+    /// Whether the screen's slots are shown: every kind's but the
+    /// jukebox's. azalea 0.17.0 lays the jukebox's screen out as one slot
+    /// and the bot's 36, where the server has 27 and the bot's 36, so its
+    /// copy of the slots is wrong; a jukebox shows its kind and title, no
+    /// slot, and takes no click (Plan.md P17.16).
+    #[must_use]
+    pub const fn shows_slots(self) -> bool {
+        !matches!(self, Self::Jukebox)
     }
 
     /// Where slot `index` of this kind of screen is, if it's in a grid: the
@@ -465,8 +484,10 @@ impl TradeOffer {
 /// P16.5).
 ///
 /// It's bounded whatever a server sends: exactly
-/// [`ScreenKind::slots`] slots, a title of at most [`Screen::MAX_TITLE`]
-/// characters, and for a merchant at most [`Screen::MAX_OFFERS`] trades.
+/// [`ScreenKind::slots`] slots (none for a kind that doesn't [show
+/// them](ScreenKind::shows_slots)), a title of at most
+/// [`Screen::MAX_TITLE`] characters, and for a merchant at most
+/// [`Screen::MAX_OFFERS`] trades.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Screen {
     id: ScreenId,
@@ -490,7 +511,8 @@ impl Screen {
     ///
     /// `items` are its slots in the screen's own numbering, from 0: the
     /// first [`ScreenKind::slots`] are taken, and a slot that isn't given
-    /// is empty.
+    /// is empty. A kind that doesn't [show its
+    /// slots](ScreenKind::shows_slots) has none.
     #[must_use]
     pub fn new(
         id: ScreenId,
@@ -505,7 +527,11 @@ impl Screen {
             state,
             kind,
             title: ServerText::clean(title, Self::MAX_TITLE),
-            slots: slots_of(kind, 0..kind.slots(), items),
+            slots: if kind.shows_slots() {
+                slots_of(kind, 0..kind.slots(), items)
+            } else {
+                Vec::new()
+            },
             cursor,
             offers: Vec::new(),
         }
@@ -691,6 +717,7 @@ impl BotInventory {
 pub(crate) mod tests {
     use super::*;
     use crate::script::menu::item::tests::item;
+    use crate::script::menu::{Click, ClickKind, MenuRefusal};
     use proptest::prelude::*;
     use rstest::rstest;
 
@@ -725,6 +752,7 @@ pub(crate) mod tests {
     #[case::a_double_chest(ScreenKind::Generic9x6, "generic_9x6", 54, Some((6, 9)))]
     #[case::a_dispenser(ScreenKind::Generic3x3, "generic_3x3", 9, Some((3, 3)))]
     #[case::a_crafter(ScreenKind::Crafter3x3, "crafter_3x3", 9, Some((3, 3)))]
+    #[case::a_jukebox(ScreenKind::Jukebox, "jukebox", 27, Some((3, 9)))]
     #[case::an_anvil(ScreenKind::Anvil, "anvil", 3, None)]
     #[case::a_beacon(ScreenKind::Beacon, "beacon", 1, None)]
     #[case::a_blast_furnace(ScreenKind::BlastFurnace, "blast_furnace", 3, None)]
@@ -874,6 +902,56 @@ pub(crate) mod tests {
         assert_eq!(place(80), Some(Place { row: 2, column: 8 }));
         assert_eq!(place(81), Some(Place { row: 3, column: 0 }));
         assert_eq!(place(89), Some(Place { row: 3, column: 8 }));
+    }
+
+    /// The jukebox's screen: its kind, its title and its cursor, but no
+    /// slot of its own or of the bot's, whatever it was given, so nothing
+    /// in it is read or clicked (Plan.md P17.16).
+    #[test]
+    fn a_jukebox_shows_no_slot_and_takes_no_click() {
+        let jukebox = Screen::new(
+            screen_id(2, 1),
+            StateId::new(1),
+            ScreenKind::Jukebox,
+            "Chest",
+            (1..=63).map(|n| Some(item("music_disc_cat", n))),
+            Some(item("stone", 1)),
+        );
+
+        assert!(!ScreenKind::Jukebox.shows_slots());
+        assert_eq!(jukebox.kind().as_str(), "jukebox");
+        assert_eq!(jukebox.title().as_str(), "Chest");
+        assert_eq!(
+            jukebox.cursor().map(|item| item.id().as_str()),
+            Some("minecraft:stone")
+        );
+        assert_eq!(jukebox.own().count(), 0);
+        assert_eq!(jukebox.player().count(), 0);
+        assert_eq!(jukebox.slot(0), None);
+        assert_eq!(jukebox.at(0, 0), None);
+        for slot in [0, 26, 27, 62] {
+            for kind in [
+                ClickKind::Left,
+                ClickKind::Shift,
+                ClickKind::NumberKey(HotbarSlot::try_from(0).unwrap()),
+            ] {
+                assert_eq!(
+                    Click::on(&jukebox, kind, slot),
+                    Err(MenuRefusal::BadValue),
+                    "{kind:?} on {slot}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_kind_but_the_jukebox_shows_its_slots() {
+        let hidden: Vec<_> = ScreenKind::ALL
+            .into_iter()
+            .filter(|kind| !kind.shows_slots())
+            .collect();
+
+        assert_eq!(hidden, [ScreenKind::Jukebox]);
     }
 
     #[test]
@@ -1068,6 +1146,15 @@ pub(crate) mod tests {
                 None,
             );
 
+            if !kind.shows_slots() {
+                // The jukebox: no slot at all.
+                prop_assert_eq!(screen.own().count(), 0);
+                prop_assert_eq!(screen.player().count(), 0);
+                for index in 0..=kind.slots() {
+                    prop_assert_eq!(screen.slot(index), None);
+                }
+                return Ok(());
+            }
             let all: Vec<u16> = (0..kind.slots()).collect();
             let mut seen = indexes(screen.own());
             seen.extend(indexes(screen.player()));

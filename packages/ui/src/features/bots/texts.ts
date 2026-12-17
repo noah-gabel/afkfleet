@@ -572,12 +572,14 @@ export const SIGHT_UNSEEN = {
 export function sightUnknown(kind: string): string {
   return `The server answered with something this app doesn't know (${kind}). Update the app.`;
 }
-/** A screen's kind and grid, as a script reads them. */
+/** A screen's kind and grid, as a script reads them; a jukebox's slots
+ * aren't read, so its lists are empty though its slots may not be (P17.16). */
 export function screenKindLine(kind: string, rows?: number, columns?: number): string {
-  if (rows === undefined || columns === undefined) {
-    return `menu.kind ${kind}`;
-  }
-  return `menu.kind ${kind} · ${rows} ${rows === 1 ? "row" : "rows"} of ${columns}`;
+  const line =
+    rows === undefined || columns === undefined
+      ? `menu.kind ${kind}`
+      : `menu.kind ${kind} · ${rows} ${rows === 1 ? "row" : "rows"} of ${columns}`;
+  return kind === "jukebox" ? `${line} · its slots aren't read` : line;
 }
 /** The lists of slots. */
 export const SIGHT_OWN = "Its slots (menu.slots)";

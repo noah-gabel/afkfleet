@@ -16,6 +16,7 @@ import {
   noticeToast,
   notRunningText,
   restingText,
+  screenKindLine,
   stateLine,
   stateReasonText,
   unplacedText,
@@ -352,5 +353,20 @@ describe("a reason inside a notice's sentence (R213)", () => {
 
   it("keeps the capital of a reason shown alone", () => {
     expect(stateReasonText("crash_loop")).toBe("Crash loop");
+  });
+});
+
+describe("a screen's kind line (P17.16)", () => {
+  it("names the kind and its grid, as a script reads them", () => {
+    expect(screenKindLine("generic_9x1", 1, 9)).toBe("menu.kind generic_9x1 · 1 row of 9");
+    expect(screenKindLine("generic_9x3", 3, 9)).toBe("menu.kind generic_9x3 · 3 rows of 9");
+    expect(screenKindLine("anvil")).toBe("menu.kind anvil");
+  });
+
+  it("says a jukebox's slots aren't read, so its empty lists aren't taken for empty slots", () => {
+    expect(screenKindLine("jukebox", 3, 9)).toBe(
+      "menu.kind jukebox · 3 rows of 9 · its slots aren't read",
+    );
+    expect(screenKindLine("jukebox")).toBe("menu.kind jukebox · its slots aren't read");
   });
 });

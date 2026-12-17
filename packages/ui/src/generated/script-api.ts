@@ -552,7 +552,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "kind",
           "kind": "property",
           "signature": "kind",
-          "summary": "Its kind: generic_9x3, anvil, merchant, inventory, …; () with none.",
+          "summary": "Its kind: generic_9x3, anvil, merchant, inventory, …; () with none. A jukebox shows no slot and takes no click.",
           "level": 2
         },
         {
