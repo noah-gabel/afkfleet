@@ -15,10 +15,11 @@ use azalea::core::tick::GameTick;
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
+use azalea::ecs::system::RunSystemOnce as _;
 use azalea::entity::dimensions::calculate_dimensions;
 use azalea::entity::indexing::EntityIdIndex;
 use azalea::entity::inventory::Inventory;
-use azalea::entity::metadata::FallFlying;
+use azalea::entity::metadata::{FallFlying, Sprinting};
 use azalea::entity::{
     Attributes, EntityBundle, HasClientLoaded, Jumping, LocalEntity, LookDirection, OnClimbable,
     Physics, Pose, Position,
@@ -1071,6 +1072,72 @@ fn a_bot_on_foot_beyond_its_leash_keeps_the_right_button() {
     assert!(scene.held().right.is_some());
     assert_eq!(scene.actions_sent(), []);
     assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+}
+
+// --- Two facts of azalea 0.17.0's tick that the keys meet (P17.15) ---
+
+/// The vertical speed azalea's physics leave a player with after one of
+/// its `ai_step`s in water, falling at 0.1 a tick, `sneaking` or not.
+fn in_water_after_one_step(sneaking: bool) -> f64 {
+    let mut world = azalea::ecs::world::World::new();
+    world.insert_resource(Worlds::new());
+    let bot = world
+        .spawn((
+            EntityBundle::new(
+                uuid::Uuid::nil(),
+                BOT,
+                FEET,
+                EntityKind::Player,
+                WorldName::new("minecraft:overworld"),
+            ),
+            LocalEntity,
+            HasClientLoaded,
+            Sprinting(false),
+            ClientMovementState {
+                trying_to_crouch: sneaking,
+                ..ClientMovementState::default()
+            },
+        ))
+        .id();
+    let mut physics = world.get_mut::<Physics>(bot).unwrap();
+    physics.was_touching_water = true;
+    physics.velocity = Vec3::new(0.0, -0.1, 0.0);
+
+    world.run_system_once(azalea::physics::ai_step).unwrap();
+
+    world.get::<Physics>(bot).unwrap().velocity.y
+}
+
+/// Since Minecraft 26.3, a held sneak key in water sinks the bot: 0.04
+/// blocks a tick faster down, before the water's own drag (ADR-0055).
+/// azalea 0.17.0 does it in its physics' `ai_step`, and a script's sneak
+/// is azalea's `trying_to_crouch`.
+#[test]
+fn a_held_sneak_key_in_water_sinks_the_bot() {
+    let swimming = in_water_after_one_step(false);
+    let sneaking = in_water_after_one_step(true);
+
+    assert!(
+        (swimming - sneaking - f64::from(0.04_f32)).abs() < 1e-12,
+        "sneaking: {sneaking}, not: {swimming}"
+    );
+}
+
+/// Since Minecraft 26.3, a sprint needs food above 6 (it was 6 and
+/// above; ADR-0055). azalea 0.17.0's player tick starts a sprint only, and
+/// ends one, by its `Hunger::is_enough_to_sprint`.
+#[rstest]
+#[case::starving(0, false)]
+#[case::six(6, false)]
+#[case::seven(7, true)]
+#[case::full(20, true)]
+fn a_sprint_needs_food_above_6(#[case] food: u32, #[case] sprints: bool) {
+    let hunger = Hunger {
+        food,
+        saturation: 5.0,
+    };
+
+    assert_eq!(hunger.is_enough_to_sprint(), sprints);
 }
 
 // --- The left button: mining behind its two guards (Plan.md P15.11) ---

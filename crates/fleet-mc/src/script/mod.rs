@@ -14,7 +14,11 @@
 //!   one tick. A new session's bot holds nothing. **A jump key that goes
 //!   down in the air** waits for the ground before azalea sees it, so a
 //!   script's keys never start a glide (`tick`'s docs); the script still
-//!   sees the key it pressed.
+//!   sees the key it pressed. The keys move the bot as a vanilla 26.4
+//!   client's do, at azalea 0.17.0: `left` strafes to the left of where
+//!   the bot looks (toward +x when it looks south), a held `sneak` in
+//!   water sinks the bot, and `sprint` sprints only with food above 6.
+//!   Tests pin all three.
 //! - **The leash** (`tick`). [`Placement`] holds where the server put the
 //!   bot: its position once the client has loaded after a login or a
 //!   respawn, or after a server teleport of more than 8 blocks. Each game
