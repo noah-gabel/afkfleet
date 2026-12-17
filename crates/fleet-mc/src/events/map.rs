@@ -539,6 +539,29 @@ mod tests {
         assert_eq!(kick.message(), "You were kicked by a plugin");
     }
 
+    /// A kick reason whose top level is a kind without text of its own has
+    /// no key, as a plain text has none, so it's transient: the core
+    /// classifies by the key, never by the text, which here comes from the
+    /// siblings.
+    #[rstest]
+    #[case::a_keybind(r#"{"keybind":"key.jump","extra":["You are banned"]}"#)]
+    #[case::a_score(r#"{"score":{"name":"@p","objective":"points"},"extra":["You are banned"]}"#)]
+    #[case::a_selector(r#"{"selector":"@a","separator":", ","extra":["You are banned"]}"#)]
+    #[case::an_nbt_path(r#"{"nbt":"Inventory","entity":"@s","extra":["You are banned"]}"#)]
+    #[case::an_object(
+        r#"{"object":{"object":"atlas","sprite":"block/stone"},"extra":["You are banned"]}"#
+    )]
+    fn a_kick_reason_of_a_kind_without_text_has_no_key_and_is_transient(#[case] json: &str) {
+        let reason = disconnected(&Event::Disconnect(Some(reason(json))));
+
+        assert_eq!(reason.classify(), DisconnectClass::Transient);
+        let DisconnectReason::Kicked(kick) = reason else {
+            panic!("expected a kick");
+        };
+        assert_eq!(kick.key(), None);
+        assert_eq!(kick.message(), "You are banned");
+    }
+
     #[test]
     fn disconnect_without_a_reason_is_a_closed_connection() {
         assert_eq!(
