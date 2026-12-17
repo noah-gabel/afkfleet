@@ -239,7 +239,7 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
         // reentrant.
         GameAction::Tap(Input::Mouse(MouseButton::Left)) => {
             if looks_at_an_entity(client) {
-                actions::attack(client)
+                actions::attack(&mut client.ecs.write(), client.entity)
             } else {
                 act(&mut client.ecs.write(), client.entity, action)
             }
@@ -248,7 +248,7 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
             // An entity under the crosshair when the button goes down is
             // attacked once, never again during the hold.
             if looks_at_an_entity(client) {
-                actions::attack(client)?;
+                actions::attack(&mut client.ecs.write(), client.entity)?;
             }
             act(&mut client.ecs.write(), client.entity, action)
         }

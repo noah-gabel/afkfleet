@@ -14,7 +14,11 @@
 //!
 //! fleet-mc writes two packets itself, already encoded, on the bot's
 //! connection: the attack, and the swap of the two hands' items, whose
-//! number azalea 0.17.0 has wrong for 26.4 (P17.11).
+//! number azalea 0.17.0 has wrong for 26.4 (P17.11). The release of the use
+//! button is written at once too. All three go out only while the server
+//! has the bot in the game state (azalea's `InGameState`), as azalea's own
+//! packets do: in the configuration state a game packet gets the bot
+//! kicked, so they're [`SessionError::NotInWorld`] there (P17.15).
 //!
 //! The pure parts are tested here: the direction after a turn, the check for
 //! non-finite angles, the attack's, the swap's, the punch's and the player
@@ -40,7 +44,7 @@ use azalea::protocol::packets::game::s_player_action::{
 };
 use azalea::protocol::packets::game::{ServerboundAttack, ServerboundGamePacket};
 use azalea::respawn::PerformRespawnEvent;
-use azalea::{BlockPos, Client, ClientMovementState};
+use azalea::{BlockPos, Client, ClientMovementState, InGameState};
 use fleet_core::mc::SessionError;
 use fleet_core::mode::GameAction;
 use tracing::debug;
@@ -167,7 +171,8 @@ pub(crate) fn swap_hands_packet() -> Vec<u8> {
 /// does: [`swap_hands_packet`], written at once.
 ///
 /// # Errors
-/// [`SessionError::NotInWorld`] if the bot or its connection is gone.
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
+/// the server doesn't have it in the game state.
 pub(crate) fn swap_hands(world: &mut World, bot: Entity) -> Result<(), SessionError> {
     write_raw(world, bot, &swap_hands_packet(), "swap")
 }
@@ -176,13 +181,15 @@ pub(crate) fn swap_hands(world: &mut World, bot: Entity) -> Result<(), SessionEr
 /// on `bot`'s connection at once. `what` names it in the log.
 ///
 /// # Errors
-/// [`SessionError::NotInWorld`] if the bot or its connection is gone.
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
+/// the server doesn't have it in the game state.
 fn write_raw(
     world: &mut World,
     bot: Entity,
     packet: &[u8],
     what: &'static str,
 ) -> Result<(), SessionError> {
+    in_game(world, bot, what)?;
     let mut connection = world
         .get_mut::<RawConnection>(bot)
         .ok_or(SessionError::NotInWorld)?;
@@ -192,6 +199,22 @@ fn write_raw(
         debug!(%error, packet = what, "a packet fleet-mc wrote itself couldn't be written");
         SessionError::NotInWorld
     })
+}
+
+/// Fails with [`SessionError::NotInWorld`] unless the server has `bot` in
+/// the game state, where a game packet may go out: azalea marks it with
+/// `InGameState`, and its own sending checks it too. `what` names the
+/// packet in the log.
+fn in_game(world: &World, bot: Entity, what: &'static str) -> Result<(), SessionError> {
+    if world.get::<InGameState>(bot).is_some() {
+        Ok(())
+    } else {
+        debug!(
+            packet = what,
+            "the bot isn't in the game state; nothing written"
+        );
+        Err(SessionError::NotInWorld)
+    }
 }
 
 /// Queues a right-click with the main hand for azalea's next game tick.
@@ -271,7 +294,7 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
             require::<BlockStatePredictionHandler>(client)?;
             queue_use(&mut client.ecs.write(), client.entity)
         }
-        GameAction::HoldUse { on: false } => release_use(client),
+        GameAction::HoldUse { on: false } => release_use(&mut client.ecs.write(), client.entity),
         // What azalea's `set_crouching` does, whose result changes shape
         // between azalea's versions.
         GameAction::Sneak { on } => client
@@ -286,7 +309,7 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
             client.set_selected_hotbar_slot(slot.get());
             Ok(())
         }
-        GameAction::AttackFacingEntity => attack(client),
+        GameAction::AttackFacingEntity => attack(&mut client.ecs.write(), client.entity),
         // A scripted mode's inputs (ADR-0036, D9 to D12).
         GameAction::Press(_)
         | GameAction::Tap(_)
@@ -348,22 +371,23 @@ fn look(client: &Client, direction: Direction) -> Result<(), SessionError> {
 /// server ignores when the bot holds nothing. So the bot ends up holding
 /// nothing whatever came before, a hold queued in the same tick included
 /// (ADR-0011).
-fn release_use(client: &Client) -> Result<(), SessionError> {
-    cancel_queued_use(&mut client.ecs.write(), client.entity)?;
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
+/// the server doesn't have it in the game state.
+fn release_use(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    cancel_queued_use(world, bot)?;
+    in_game(world, bot, "release")?;
+    let mut connection = world
+        .get_mut::<RawConnection>(bot)
+        .ok_or(SessionError::NotInWorld)?;
+    let net = connection.net_conn().ok_or(SessionError::NotInWorld)?;
     // The packet holds no registry value, so it needs no registries.
-    let written = client.query_self::<&mut RawConnection, _>(|mut connection| {
-        connection
-            .net_conn()
-            .map(|net| net.write(Ctx::default(), release_use_item_packet()))
-    });
-    match written {
-        Ok(Some(Ok(()))) => Ok(()),
-        Ok(Some(Err(error))) => {
+    net.write(Ctx::default(), release_use_item_packet())
+        .map_err(|error| {
             debug!(%error, "the release packet couldn't be written");
-            Err(SessionError::NotInWorld)
-        }
-        Ok(None) | Err(_) => Err(SessionError::NotInWorld),
-    }
+            SessionError::NotInWorld
+        })
 }
 
 /// Swings the bot's arm. azalea has no `Client` method for it (ADR-0008
@@ -371,27 +395,34 @@ fn release_use(client: &Client) -> Result<(), SessionError> {
 /// replaced the serverbound swing, once the World is next flushed: in a
 /// session, at the runner's next schedule run.
 fn swing(client: &Client) {
-    client.ecs.write().trigger(SwingArmEvent {
-        entity: client.entity,
-    });
+    swing_in(&mut client.ecs.write(), client.entity);
+}
+
+/// [`swing`] for `bot` in `world`.
+fn swing_in(world: &mut World, bot: Entity) {
+    world.trigger(SwingArmEvent { entity: bot });
 }
 
 /// Attacks the entity the bot looks at, if one is within reach: azalea's
 /// target already respects the reach (ADR-0008 §8). Nothing in reach is no
 /// error, just nothing to do.
-pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
-    let target = client
-        .component::<HitResultComponent>()
-        .map_err(|_| SessionError::NotInWorld)?
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
+/// the server doesn't have it in the game state.
+pub(crate) fn attack(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    let target = world
+        .get::<HitResultComponent>(bot)
+        .ok_or(SessionError::NotInWorld)?
         .as_entity_hit_result()
         .map(|hit| hit.entity);
     let Some(target) = target else {
         debug!("nothing to attack within reach");
         return Ok(());
     };
-    let entity_id = client
-        .component::<EntityIdIndex>()
-        .map_err(|_| SessionError::NotInWorld)?
+    let entity_id = world
+        .get::<EntityIdIndex>(bot)
+        .ok_or(SessionError::NotInWorld)?
         .get_by_ecs_entity(target);
     let Some(entity_id) = entity_id else {
         debug!("the target has no server-side ID yet");
@@ -401,16 +432,19 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
         ServerboundGamePacket::Attack(ServerboundAttack { entity_id }).id(),
         entity_id.0,
     );
-    write_raw(&mut client.ecs.write(), client.entity, &packet, "attack")?;
+    write_raw(world, bot, &packet, "attack")?;
     // What azalea's own attack does besides the packet.
-    swing(client);
-    let _ = client.query_self::<&mut TicksSinceLastAttack, _>(|mut ticks| **ticks = 0);
+    swing_in(world, bot);
+    if let Some(mut ticks) = world.get_mut::<TicksSinceLastAttack>(bot) {
+        **ticks = 0;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use azalea::InGameState;
     use azalea::core::entity_id::MinecraftEntityId;
     use azalea::protocol::packets::ConnectionProtocol;
     use azalea::protocol::packets::game::ServerboundPunch;
@@ -564,15 +598,76 @@ mod tests {
     fn the_swap_is_written_at_once_on_the_bots_connection() {
         let (mut world, bot) = world_with_a_bot();
         let mut wire = Wire::connect(&mut world, bot);
+        world.entity_mut(bot).insert(InGameState);
 
         assert_eq!(swap_hands(&mut world, bot), Ok(()));
 
         assert_eq!(wire.written(&mut world, bot), [swap_hands_packet()]);
     }
 
+    /// While the server has the bot in the configuration state (after a
+    /// login, or when it sends the bot back there), a game packet gets the
+    /// bot kicked. azalea's own sending waits for `InGameState`, and so do
+    /// the packets fleet-mc writes itself (P17.15).
+    #[test]
+    fn a_swap_outside_the_game_state_is_not_in_world_and_writes_nothing() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+
+        assert_eq!(swap_hands(&mut world, bot), Err(SessionError::NotInWorld));
+
+        assert_eq!(wire.written(&mut world, bot), Vec::<Vec<u8>>::new());
+    }
+
+    /// The release's bytes, as azalea encodes them.
+    fn release_bytes() -> Vec<u8> {
+        serialize_packet(
+            Ctx::default(),
+            &ServerboundGamePacket::PlayerAction(release_use_item_packet()),
+        )
+        .unwrap()
+        .into_vec()
+    }
+
+    #[test]
+    fn a_release_cancels_a_queued_use_and_is_written_at_once() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+        world.entity_mut(bot).insert(InGameState);
+        queue_use(&mut world, bot).unwrap();
+
+        assert_eq!(release_use(&mut world, bot), Ok(()));
+
+        assert!(world.get::<StartUseItemQueued>(bot).is_none());
+        assert_eq!(wire.written(&mut world, bot), [release_bytes()]);
+    }
+
+    /// The release outside the game state writes nothing either; the use
+    /// it would have ended is still cancelled.
+    #[test]
+    fn a_release_outside_the_game_state_is_not_in_world_and_writes_nothing() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+        queue_use(&mut world, bot).unwrap();
+
+        assert_eq!(release_use(&mut world, bot), Err(SessionError::NotInWorld));
+
+        assert!(world.get::<StartUseItemQueued>(bot).is_none());
+        assert_eq!(wire.written(&mut world, bot), Vec::<Vec<u8>>::new());
+    }
+
+    #[test]
+    fn a_release_without_a_connection_is_not_in_world() {
+        let (mut world, bot) = world_with_a_bot();
+        world.entity_mut(bot).insert(InGameState);
+
+        assert_eq!(release_use(&mut world, bot), Err(SessionError::NotInWorld));
+    }
+
     #[test]
     fn a_swap_without_a_connection_is_not_in_world() {
         let (mut world, bot) = world_with_a_bot();
+        world.entity_mut(bot).insert(InGameState);
         let none = swap_hands(&mut world, bot);
         world
             .entity_mut(bot)
@@ -588,6 +683,7 @@ mod tests {
     fn a_swap_on_a_closed_connection_is_not_in_world() {
         let (mut world, bot) = world_with_a_bot();
         let mut wire = Wire::connect(&mut world, bot);
+        world.entity_mut(bot).insert(InGameState);
         wire.cut();
         // The writer task takes the next packet, fails to write it and ends.
         let _ = swap_hands(&mut world, bot);

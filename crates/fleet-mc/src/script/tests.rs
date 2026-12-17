@@ -27,8 +27,9 @@ use azalea::interact::StartUseItemQueued;
 use azalea::interact::pick::{HitResultComponent, update_hit_result_component};
 use azalea::mining::{LeftClickMine, MineProgress, Mining, MiningQueued};
 use azalea::packet::game::{SendGamePacketEvent, handle_outgoing_packets_observer};
-use azalea::protocol::packets::game::ServerboundGamePacket;
+use azalea::protocol::packets::ProtocolPacket as _;
 use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
+use azalea::protocol::packets::game::{ServerboundAttack, ServerboundGamePacket};
 use azalea::registry::builtin::{EntityKind, ItemKind};
 use azalea::registry::holder::Registries;
 use azalea::registry::item::default_components::ALL_DEFAULT_COMPONENTS;
@@ -42,6 +43,7 @@ use rstest::rstest;
 
 use super::held::{Held, RightHold};
 use super::{Arriving, Guarded, Placement, ScriptPlugin, act, guard};
+use crate::actions;
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::riding::Riding;
 use crate::testing::{Wire, login, receive, respawn, teleport};
@@ -803,6 +805,61 @@ fn a_riding_bot_is_on_its_leash_too() {
 
     assert_eq!(scene.keys().0, WalkDirection::None);
     assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+}
+
+// --- fleet-mc's own attack waits for the game state (P17.15) ---
+
+impl Scene {
+    /// Puts a pig with the server's ID `server_id` under the crosshair.
+    fn a_pig_under_the_crosshair(&mut self, server_id: i32) {
+        let pig = self.entity(EntityKind::Pig, Vec3::new(0.5, 64.0, 2.5), server_id);
+        let bot = self.bot;
+        **self
+            .app
+            .world_mut()
+            .get_mut::<HitResultComponent>(bot)
+            .unwrap() = HitResult::Entity(EntityHitResult {
+            location: Vec3::new(0.5, 64.5, 2.1),
+            entity: pig,
+        });
+    }
+}
+
+/// An attack on the entity under the crosshair is written at once, as
+/// 26.4's attack packet with the entity's server ID.
+#[test]
+fn an_attack_on_the_entity_under_the_crosshair_is_written_at_once() {
+    let mut scene = Scene::placed();
+    let mut wire = scene.wired();
+    scene.a_pig_under_the_crosshair(10);
+    let bot = scene.bot;
+
+    assert_eq!(actions::attack(scene.app.world_mut(), bot), Ok(()));
+
+    let attack = actions::attack_packet(
+        ServerboundGamePacket::Attack(ServerboundAttack {
+            entity_id: MinecraftEntityId(10),
+        })
+        .id(),
+        10,
+    );
+    assert_eq!(scene.written(&mut wire), [attack]);
+}
+
+/// While the server has the bot in the configuration state, the attack is
+/// `NotInWorld` and nothing is written: a game packet there gets the bot
+/// kicked.
+#[test]
+fn an_attack_outside_the_game_state_is_not_in_world_and_writes_nothing() {
+    let mut scene = Scene::placed();
+    let bot = scene.bot;
+    let mut wire = Wire::connect(scene.app.world_mut(), bot);
+    scene.a_pig_under_the_crosshair(10);
+
+    let attacked = actions::attack(scene.app.world_mut(), bot);
+
+    assert_eq!(attacked, Err(SessionError::NotInWorld));
+    assert_eq!(scene.written(&mut wire), Vec::<Vec<u8>>::new());
 }
 
 // --- A bot in the air: no glide from a script's keys (P17.15) ---
