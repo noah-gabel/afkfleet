@@ -3,11 +3,11 @@
 
 use std::io;
 
-use azalea::chat::ChatPacket;
+use azalea::client_chat::ChatPacket;
 use azalea::protocol::connect::ConnectionError;
 use azalea::protocol::packets::game::c_player_chat::DirectChatType;
-use azalea::registry::data::{ChatKind as RegistryChatKind, ChatKindKey};
-use azalea::registry::{DataRegistry, Holder};
+use azalea::registry::Holder;
+use azalea::registry::data::ChatKind as RegistryChatKind;
 use azalea::{Event, FormattedText};
 use fleet_core::chat::{ChatKind, IncomingChat, PlayerChatKind};
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
@@ -131,26 +131,27 @@ fn map_chat(packet: &ChatPacket) -> Mapped {
         .map_or(Mapped::Ignored, Mapped::Chat)
 }
 
-/// The kind of a player message, from its chat-type registry id.
+/// The kind of a player message, from its chat type.
 ///
-/// The server assigns the ids. They're read in vanilla's registry order,
-/// which azalea's `ChatKindKey::ALL` follows, so a server whose data packs
-/// reorder chat types can mislabel a kind; the text and the sender don't
-/// depend on it (ADR-0011). Unknown ids and inline chat types count as chat.
+/// azalea reads the server's number for it through the world's own
+/// registry, so the kind is the one the server means whatever order its
+/// data packs give the chat types (ADR-0011). A chat type that isn't
+/// vanilla's, and an inline one, count as chat.
 fn player_kind(chat_type: &Holder<RegistryChatKind, DirectChatType>) -> PlayerChatKind {
     let Holder::Reference(kind) = chat_type else {
         return PlayerChatKind::Chat;
     };
-    let key = usize::try_from(kind.protocol_id())
-        .ok()
-        .and_then(|id| ChatKindKey::ALL.get(id));
-    match key {
-        Some(ChatKindKey::EmoteCommand) => PlayerChatKind::Emote,
-        Some(ChatKindKey::MsgCommandIncoming) => PlayerChatKind::Whisper,
-        Some(ChatKindKey::SayCommand) => PlayerChatKind::Announcement,
-        // Chat, the echo of a whisper the bot sent, team chat, and ids beyond
-        // the vanilla registry.
-        _ => PlayerChatKind::Chat,
+    match kind {
+        RegistryChatKind::EmoteCommand => PlayerChatKind::Emote,
+        RegistryChatKind::MsgCommandIncoming => PlayerChatKind::Whisper,
+        RegistryChatKind::SayCommand => PlayerChatKind::Announcement,
+        // Chat, the echo of a whisper the bot sent, team chat, and a chat
+        // type a data pack added.
+        RegistryChatKind::Chat
+        | RegistryChatKind::MsgCommandOutgoing
+        | RegistryChatKind::TeamMsgCommandIncoming
+        | RegistryChatKind::TeamMsgCommandOutgoing
+        | RegistryChatKind::Other(_) => PlayerChatKind::Chat,
     }
 }
 
@@ -164,7 +165,12 @@ fn disconnect_reason(reason: Option<&FormattedText>) -> DisconnectReason {
     };
     let key = match reason {
         FormattedText::Translatable(translatable) => Some(translatable.key.as_str()),
-        FormattedText::Text(_) => None,
+        FormattedText::Text(_)
+        | FormattedText::Keybind(_)
+        | FormattedText::Score(_)
+        | FormattedText::Selector(_)
+        | FormattedText::Nbt(_)
+        | FormattedText::Object(_) => None,
     };
     DisconnectReason::kicked(key, &render(reason).text)
 }
@@ -201,9 +207,14 @@ mod tests {
 
     const PLAYER_UUID: &str = "0123e567-89ab-4def-8123-456789abcdef";
 
-    /// A registry chat type with the protocol id `id`.
-    fn kind(id: u32) -> Holder<RegistryChatKind, DirectChatType> {
-        Holder::Reference(RegistryChatKind::new_raw(id))
+    /// A registry chat type.
+    fn kind(kind: RegistryChatKind) -> Holder<RegistryChatKind, DirectChatType> {
+        Holder::Reference(kind)
+    }
+
+    /// A chat type that isn't vanilla's, as a data pack adds one.
+    fn not_vanilla(path: &str) -> RegistryChatKind {
+        RegistryChatKind::Other(Box::new(azalea::Identifier::new(format!("example:{path}"))))
     }
 
     fn bound(
@@ -224,12 +235,17 @@ mod tests {
         }))
     }
 
-    fn player(kind_id: u32, name: &str, signed: &str, unsigned: Option<&str>) -> ChatPacket {
+    fn player(
+        kind_id: RegistryChatKind,
+        name: &str,
+        signed: &str,
+        unsigned: Option<&str>,
+    ) -> ChatPacket {
         player_named(kind_id, FormattedText::from(name), signed, unsigned)
     }
 
     fn player_named(
-        kind_id: u32,
+        kind_id: RegistryChatKind,
         name: FormattedText,
         signed: &str,
         unsigned: Option<&str>,
@@ -309,7 +325,7 @@ mod tests {
 
     #[test]
     fn player_chat_takes_the_sender_from_the_packet() {
-        let chat = chat(&player(0, "AfkBot2", "hello", None));
+        let chat = chat(&player(RegistryChatKind::Chat, "AfkBot2", "hello", None));
 
         assert_eq!(chat.kind(), FleetChatKind::Chat);
         let sender = chat.sender().unwrap();
@@ -320,7 +336,7 @@ mod tests {
     #[test]
     fn player_chat_shows_the_unsigned_content_when_there_is_one() {
         let chat = chat(&player(
-            0,
+            RegistryChatKind::Chat,
             "AfkBot2",
             "signed text",
             Some("server's version"),
@@ -331,21 +347,30 @@ mod tests {
 
     #[test]
     fn player_chat_falls_back_to_the_signed_content() {
-        let chat = chat(&player(0, "AfkBot2", "signed text", None));
+        let chat = chat(&player(
+            RegistryChatKind::Chat,
+            "AfkBot2",
+            "signed text",
+            None,
+        ));
 
         assert_eq!(chat.text(), "signed text");
     }
 
     #[test]
     fn player_chat_text_has_no_chat_type_decoration() {
-        let chat = chat(&player(0, "AfkBot2", "hello", None));
+        let chat = chat(&player(RegistryChatKind::Chat, "AfkBot2", "hello", None));
 
         assert_eq!(chat.text(), "hello");
     }
 
     #[test]
     fn disguised_chat_has_a_sender_without_a_uuid() {
-        let chat = chat(&disguised(kind(4), "Server", "Hello from the console"));
+        let chat = chat(&disguised(
+            kind(RegistryChatKind::SayCommand),
+            "Server",
+            "Hello from the console",
+        ));
 
         assert_eq!(chat.kind(), FleetChatKind::Announcement);
         let sender = chat.sender().unwrap();
@@ -355,20 +380,23 @@ mod tests {
     }
 
     #[rstest]
-    #[case::chat(0, FleetChatKind::Chat)]
-    #[case::emote(1, FleetChatKind::Emote)]
-    #[case::whisper_incoming(2, FleetChatKind::Whisper)]
-    #[case::whisper_echo(3, FleetChatKind::Chat)]
-    #[case::say(4, FleetChatKind::Announcement)]
-    #[case::team_incoming(5, FleetChatKind::Chat)]
-    #[case::team_echo(6, FleetChatKind::Chat)]
-    #[case::unknown(7, FleetChatKind::Chat)]
-    #[case::far_out(999, FleetChatKind::Chat)]
+    #[case::chat(RegistryChatKind::Chat, FleetChatKind::Chat)]
+    #[case::emote(RegistryChatKind::EmoteCommand, FleetChatKind::Emote)]
+    #[case::whisper_incoming(RegistryChatKind::MsgCommandIncoming, FleetChatKind::Whisper)]
+    #[case::whisper_echo(RegistryChatKind::MsgCommandOutgoing, FleetChatKind::Chat)]
+    #[case::say(RegistryChatKind::SayCommand, FleetChatKind::Announcement)]
+    #[case::team_incoming(RegistryChatKind::TeamMsgCommandIncoming, FleetChatKind::Chat)]
+    #[case::team_echo(RegistryChatKind::TeamMsgCommandOutgoing, FleetChatKind::Chat)]
+    #[case::unknown(not_vanilla("unknown"), FleetChatKind::Chat)]
+    #[case::far_out(not_vanilla("far_out"), FleetChatKind::Chat)]
     fn chat_kinds_follow_the_vanilla_registry_order(
-        #[case] id: u32,
+        #[case] chat_kind: RegistryChatKind,
         #[case] expected: FleetChatKind,
     ) {
-        assert_eq!(chat(&disguised(kind(id), "AfkBot2", "hi")).kind(), expected);
+        assert_eq!(
+            chat(&disguised(kind(chat_kind), "AfkBot2", "hi")).kind(),
+            expected
+        );
     }
 
     #[test]
@@ -391,7 +419,12 @@ mod tests {
 
     #[test]
     fn chat_text_and_sender_are_sanitized() {
-        let chat = chat(&player(0, "Afk\u{7}Bot2", "a§cb\u{202E}c", None));
+        let chat = chat(&player(
+            RegistryChatKind::Chat,
+            "Afk\u{7}Bot2",
+            "a§cb\u{202E}c",
+            None,
+        ));
 
         assert_eq!(chat.text(), "abc");
         assert_eq!(chat.sender().unwrap().name(), "AfkBot2");
@@ -498,7 +531,12 @@ mod tests {
 
     #[test]
     fn nested_sender_name_is_capped_without_truncating_the_text() {
-        let chat = chat(&player_named(0, reason(&nested(12, "x")), "hello", None));
+        let chat = chat(&player_named(
+            RegistryChatKind::Chat,
+            reason(&nested(12, "x")),
+            "hello",
+            None,
+        ));
 
         assert_eq!(
             chat.sender().unwrap().name(),

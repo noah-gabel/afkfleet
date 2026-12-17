@@ -19,7 +19,7 @@ use core::ops::ControlFlow;
 use core::str::Chars;
 
 use azalea::FormattedText;
-use azalea_chat::translatable_component::{PrimitiveOrComponent, TranslatableComponent};
+use azalea::chat::component::translatable::{PrimitiveOrComponent, TranslatableComponent};
 
 /// The most characters a rendering writes.
 pub(crate) const MAX_CHARS: usize = 4_096;
@@ -202,6 +202,13 @@ impl Renderer {
                 )));
                 ControlFlow::Continue(())
             }
+            // azalea writes nothing for these kinds themselves; their
+            // siblings are on the stack already.
+            FormattedText::Keybind(_)
+            | FormattedText::Score(_)
+            | FormattedText::Selector(_)
+            | FormattedText::Nbt(_)
+            | FormattedText::Object(_) => ControlFlow::Continue(()),
         }
     }
 
