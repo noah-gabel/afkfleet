@@ -2243,3 +2243,168 @@ fn load_a_snapshots_cost_on_the_host_thread() {
         "LOAD snapshot: {each:.1?} a snapshot on the host thread (729 block places, 64 of 200 entities)"
     );
 }
+
+// --- What the reference and the app's templates name, at this version (P17.17) ---
+
+/// Every item, block and entity identifier the script reference, the
+/// examples and the app's templates name is one azalea's registries hold
+/// at the pinned version, so a bump that renames one fails here (Plan.md
+/// P17.17). fleet-mc is the one crate that reaches azalea, and it doesn't
+/// depend on fleet-script: the test reads what a script's author reads,
+/// the reference and the app's copy of the API's description with the
+/// examples the mode editor offers as templates, as `just gen` wrote both
+/// (`just gen-check` holds them equal to fleet-script's own).
+mod identifiers {
+    use std::collections::BTreeSet;
+
+    use azalea::registry::builtin::{BlockKind, EntityKind, ItemKind, Potion};
+    use azalea::registry::data::DimensionKind;
+
+    /// The script reference: its tables, its examples and its prose.
+    const REFERENCE: &str = include_str!("../../../../docs/scripting.md");
+    /// The app's copy of the API's description, the examples among it.
+    const TEMPLATES: &str = include_str!("../../../../packages/ui/src/generated/script-api.ts");
+    /// The namespace a script may leave out.
+    const MINECRAFT: &str = "minecraft:";
+
+    /// The registry an identifier the texts name belongs to.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Registry {
+        Item,
+        Block,
+        Entity,
+        Potion,
+        /// A world's name, as `bot.dimension` reads it: vanilla's worlds
+        /// are named as their dimension types.
+        World,
+    }
+
+    impl Registry {
+        /// Whether azalea's registry holds `id` at this version.
+        fn holds(self, id: &str) -> bool {
+            match self {
+                Self::Item => (0_u32..)
+                    .map_while(ItemKind::from_u32)
+                    .any(|kind| kind.to_str() == id),
+                Self::Block => (0_u32..)
+                    .map_while(BlockKind::from_u32)
+                    .any(|kind| kind.to_str() == id),
+                Self::Entity => (0_u32..)
+                    .map_while(EntityKind::from_u32)
+                    .any(|kind| kind.to_str() == id),
+                Self::Potion => (0_u32..)
+                    .map_while(Potion::from_u32)
+                    .any(|kind| kind.to_str() == id),
+                Self::World => [
+                    DimensionKind::Overworld,
+                    DimensionKind::TheNether,
+                    DimensionKind::TheEnd,
+                ]
+                .into_iter()
+                .any(|kind| kind.into_ident().to_string() == id),
+            }
+        }
+    }
+
+    /// Every identifier the texts name, with its registry. A text that
+    /// names a new one fails the test below until it's listed here.
+    const NAMED: [(&str, Registry); 12] = [
+        ("minecraft:cobblestone", Registry::Block),
+        ("minecraft:diamond", Registry::Item),
+        ("minecraft:emerald", Registry::Item),
+        ("minecraft:iron_pickaxe", Registry::Item),
+        ("minecraft:lime_dye", Registry::Item),
+        ("minecraft:lime_stained_glass_pane", Registry::Item),
+        ("minecraft:long_turtle_master", Registry::Potion),
+        ("minecraft:minecart", Registry::Entity),
+        ("minecraft:overworld", Registry::World),
+        ("minecraft:rotten_flesh", Registry::Item),
+        ("minecraft:strong_turtle_master", Registry::Potion),
+        ("minecraft:turtle_master", Registry::Potion),
+    ];
+
+    /// Whether `c` may stand in an identifier's path.
+    fn in_path(c: char) -> bool {
+        c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | '/')
+    }
+
+    /// Every identifier `text` names: each written with its namespace, and
+    /// the entity kind of each `vehicle.mount("…")`, `world.nearest("…")`
+    /// and `world.nearest_free("…")`, which a script may write without.
+    fn named_in(text: &str, found: &mut BTreeSet<String>) {
+        for (at, _) in text.match_indices(MINECRAFT) {
+            let path: String = text
+                .get(at + MINECRAFT.len()..)
+                .unwrap_or_default()
+                .chars()
+                .take_while(|c| in_path(*c))
+                .collect();
+            if !path.is_empty() {
+                found.insert(format!("{MINECRAFT}{path}"));
+            }
+        }
+        for call in [
+            "vehicle.mount(\"",
+            "world.nearest(\"",
+            "world.nearest_free(\"",
+        ] {
+            for (at, _) in text.match_indices(call) {
+                let kind = text
+                    .get(at + call.len()..)
+                    .unwrap_or_default()
+                    .split('"')
+                    .next()
+                    .unwrap_or_default();
+                found.insert(if kind.contains(':') {
+                    kind.to_owned()
+                } else {
+                    format!("{MINECRAFT}{kind}")
+                });
+            }
+        }
+    }
+
+    /// Every text in `value`, at any depth.
+    fn texts<'a>(value: &'a serde_json::Value, out: &mut Vec<&'a str>) {
+        match value {
+            serde_json::Value::String(text) => out.push(text),
+            serde_json::Value::Array(items) => items.iter().for_each(|item| texts(item, out)),
+            serde_json::Value::Object(map) => map.values().for_each(|item| texts(item, out)),
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+            }
+        }
+    }
+
+    #[test]
+    fn every_identifier_the_reference_and_the_templates_name_is_in_azaleas_registries() {
+        let (_, description) = TEMPLATES
+            .split_once(" = ")
+            .expect("the generated file assigns the description");
+        let description: serde_json::Value =
+            serde_json::from_str(description.trim_end().trim_end_matches(';'))
+                .expect("the description is JSON");
+        let mut strings = Vec::new();
+        texts(&description, &mut strings);
+        let mut found = BTreeSet::new();
+
+        named_in(REFERENCE, &mut found);
+        for text in strings {
+            named_in(text, &mut found);
+        }
+
+        let listed: BTreeSet<String> = NAMED.iter().map(|(id, _)| (*id).to_owned()).collect();
+        assert_eq!(
+            found, listed,
+            "every identifier the texts name is listed in NAMED with its registry, and only those"
+        );
+        let unknown: Vec<&(&str, Registry)> = NAMED
+            .iter()
+            .filter(|(id, registry)| !registry.holds(id))
+            .collect();
+        assert_eq!(
+            unknown,
+            Vec::<&(&str, Registry)>::new(),
+            "named, but not in azalea's registries at this version: renamed or gone"
+        );
+    }
+}
