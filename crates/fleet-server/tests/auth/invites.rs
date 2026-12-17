@@ -127,7 +127,9 @@ async fn an_admin_creates_a_member_invite_whose_code_is_shown_once(
     assert_eq!(invite.expires_at, at(T0 + INVITE_TTL));
     let mut body = seen.body.clone();
     body["code"] = json!("[code]");
-    insta::assert_json_snapshot!("invite_created", redacted(&body, &names(&cast)));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("invite_created", redacted(&body, &names(&cast)));
+    });
     let listed = setup.get(INVITES, Some(&cast.admin.token)).await;
     assert!(!listed.text.contains(secret), "{}", listed.text);
     let entry = setup.last(&AuditAction::INVITE_CREATE).await;
@@ -340,7 +342,9 @@ async fn the_list_shows_every_invite_in_its_state(
         .map(|item| item["state"].as_str().unwrap())
         .collect();
     assert_eq!(states, ["pending", "revoked", "used", "expired"]);
-    insta::assert_json_snapshot!("invites_page", redacted(&seen.body, &names(&cast)));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("invites_page", redacted(&seen.body, &names(&cast)));
+    });
 }
 
 #[sqlx::test(migrations = false)]

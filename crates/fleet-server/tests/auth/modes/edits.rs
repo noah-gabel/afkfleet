@@ -725,10 +725,12 @@ async fn an_edit_is_200_at_the_next_version_recorded_and_hinted(
         .await;
 
     assert_eq!(seen.status, 200, "{}", seen.text);
-    insta::assert_json_snapshot!(
-        "mode_updated",
-        redacted(&seen.body, &[(id.to_string(), "the mode")])
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "mode_updated",
+            redacted(&seen.body, &[(id.to_string(), "the mode")])
+        );
+    });
     let listed = setup.modes(&member, "").await;
     assert_eq!(listed.body["items"][0], seen.body, "listed as answered");
     assert_eq!(setup.hints.take(), [Change::Store]);

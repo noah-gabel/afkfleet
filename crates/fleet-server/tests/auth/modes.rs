@@ -297,10 +297,12 @@ async fn each_viewer_sees_the_modes_under_their_field_rules(
         seen.insert(name, page.body);
     }
 
-    insta::assert_json_snapshot!(
-        "modes_as_each_viewer_sees_them",
-        redacted(&serde_json::to_value(&seen).unwrap(), &ids)
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "modes_as_each_viewer_sees_them",
+            redacted(&serde_json::to_value(&seen).unwrap(), &ids)
+        );
+    });
     // The rules the snapshot shows, spelled out.
     assert_eq!(
         names(&seen["member"]),
@@ -572,10 +574,12 @@ async fn a_created_mode_is_201_as_its_creator_sees_it_and_listed(
 
     assert_eq!(seen.status, 201, "{}", seen.text);
     let id = seen.body["id"].as_str().unwrap().to_owned();
-    insta::assert_json_snapshot!(
-        "mode_created",
-        redacted(&seen.body, &[(id.clone(), "the mode")])
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "mode_created",
+            redacted(&seen.body, &[(id.clone(), "the mode")])
+        );
+    });
     let listed = setup.modes(&member, "").await;
     assert_eq!(listed.body["items"][0], seen.body, "listed as answered");
 }
@@ -729,7 +733,9 @@ async fn a_command_off_the_allowlist_is_pointed_to_the_twin(
 
     assert_eq!(pointed.status, 403, "{}", pointed.text);
     assert_eq!(pointed.code(), "mode_needs_step_up");
-    insta::assert_json_snapshot!("mode_needs_step_up", pointed.body_without_request_id());
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("mode_needs_step_up", pointed.body_without_request_id());
+    });
     assert_eq!(listed.status, 201, "{}", listed.text);
 }
 

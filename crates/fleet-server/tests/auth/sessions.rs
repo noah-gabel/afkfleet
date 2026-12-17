@@ -62,16 +62,18 @@ async fn the_live_sessions_are_listed_newest_first_with_the_current_one_marked(
     assert_eq!(seen.status, 200, "{}", seen.text);
     assert_eq!(ids(&seen.body), [current.to_string(), first.to_string()]);
     assert!(!seen.text.contains(&old.to_string()));
-    insta::assert_json_snapshot!(
-        "sessions_page",
-        redacted(
-            &seen.body,
-            &[
-                (current.to_string(), "current"),
-                (first.to_string(), "first")
-            ]
-        )
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "sessions_page",
+            redacted(
+                &seen.body,
+                &[
+                    (current.to_string(), "current"),
+                    (first.to_string(), "first")
+                ]
+            )
+        );
+    });
 }
 
 #[sqlx::test(migrations = false)]
