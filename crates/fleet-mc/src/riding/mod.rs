@@ -1,11 +1,11 @@
 //! A bot sitting in a minecart (ADR-0026).
 //!
-//! azalea 0.16.0 has no riding on the client side: it ignores the server's
-//! `SetPassengers`, keeps running its own physics on a passenger, and picks
-//! what the bot looks at from wherever those physics left it. Seated in a
-//! minecart, the bot falls out of its seat in its own picture, its eyes end
-//! up inside the minecart's box, and every right-click lands on the minecart
-//! instead of what the bot faces.
+//! azalea 0.17.0 has no riding on the client side, as 0.16.0 had none: it
+//! ignores the server's `SetPassengers`, keeps running its own physics on a
+//! passenger, and picks what the bot looks at from wherever those physics
+//! left it. Seated in a minecart, the bot falls out of its seat in its own
+//! picture, its eyes end up inside the minecart's box, and every right-click
+//! lands on the minecart instead of what the bot faces.
 //!
 //! So this module adds what azalea lacks for a passenger:
 //!
@@ -16,18 +16,48 @@
 //!   and before azalea's position packet: at the seat, without velocity, and
 //!   with nothing to report. The server ignores a passenger's position (it
 //!   kept the bot seated whatever azalea reported), so none is sent; looks
-//!   still go out, and so does the answer to a teleport.
+//!   still go out, and so does the answer to a teleport: 26.4's one
+//!   `AcceptTeleportation`, with the position and look azalea's handler gave
+//!   the bot.
 //! - It **picks from the seat**: what the bot looks at is worked out from a
 //!   seated player's eyes with vanilla's rule for the own vehicle (see
 //!   [`pick`]), and replaces azalea's result. A use and an attack read it as
 //!   they do on foot.
+//! - It **lets no passenger start a glide**, which azalea's glide check
+//!   doesn't ask about (see [`glide`]).
 //!
-//! The server ends a ride with a `SetPassengers` first and a teleport after
-//! it, which azalea applies as any other, so the bot's position is the
-//! server's again once it has left; nothing here touches a bot that has.
+//! **A teleport's flags, and [azalea-rs/azalea#412].** azalea 0.17.0 reads a
+//! teleport's relative flags from other bits than a vanilla server packs
+//! them in: it takes vanilla's `X`, `Y` and `Z` for `DELTA_Z`, `DELTA_Y` and
+//! `DELTA_X` and the other way round, `Y_ROT` and `X_ROT` for each other,
+//! and never reads vanilla's `ROTATE_DELTA`. A teleport reads right only when
+//! its flags hold both of each such pair or neither, such as an absolute one
+//! and a mount's, which keeps the look (`0x18`). What that means for a ride:
 //!
-//! Only a minecart has a seat here. A bot on foot, or one riding anything
-//! else, is left to azalea alone.
+//! - **A seated bot's own position is put right here.** Whatever azalea made
+//!   of a teleport, the seat keeping puts the bot at its minecart's position
+//!   plus the seat's offset in the next game tick, and no position is sent.
+//! - **Its answer isn't.** azalea's handler answers in `PreUpdate`, before any
+//!   system here, with the position it read, so a misread teleport, such as
+//!   a minecart's `/tp` that is relative on one axis alone, is answered with
+//!   a wrong position.
+//! - **Nor a look:** a teleport relative on one of the two rotations alone is
+//!   read the other way round, and the bot's next look tells the server so.
+//! - **Nor the minecart's own position:** the seat follows the minecart as
+//!   azalea has it, and azalea reads a teleport of the minecart itself
+//!   (`ClientboundTeleportEntity`) with the same flags.
+//! - **Nor leaving.** The server ends a ride with a `SetPassengers` first and
+//!   a teleport after it, with the position absolute and the look and the
+//!   velocity kept (`0x1f8`). azalea adds that position to the seat's and
+//!   zeroes the velocity: until the server's next teleport puts it back (26
+//!   ms later, on a vanilla 26.4 server), the bot is at about twice its
+//!   coordinates in its own picture, and its answer and its next position
+//!   say so. It rides no more by then, so nothing here touches it.
+//!
+//! Only a minecart has a seat here. A bot on foot is left to azalea alone,
+//! and so is one riding anything else, but for the glide.
+//!
+//! [azalea-rs/azalea#412]: https://github.com/azalea-rs/azalea/issues/412
 
 #[cfg(test)]
 mod beside_azalea;
@@ -133,9 +163,9 @@ fn change(
 /// How far a seated player's feet are above the position of a vehicle of
 /// `kind`; `None` for a vehicle without a seat here.
 ///
-/// A 26.1 server has a player in a minecart 0.4125 below the minecart's own
-/// position: measured on the test server, and compared with it by the slow
-/// riding scenario at every run.
+/// A vanilla server has a player in a minecart 0.4125 below the minecart's
+/// own position: measured on 26.1's test server and again on 26.4's, and
+/// compared with the test server by the slow riding scenario at every run.
 #[must_use]
 fn seat_offset(kind: EntityKind) -> Option<f64> {
     /// A seated player's feet, from its minecart's position.
@@ -284,8 +314,10 @@ type Looking = (
     &'static mut HitResultComponent,
 );
 
-/// Puts a riding bot back at its seat after azalea's physics moved it, and
-/// leaves azalea's position packet nothing to send.
+/// Puts a riding bot back at its seat after azalea's physics moved it, or a
+/// teleport whose flags azalea misread put it elsewhere (azalea-rs/azalea#412;
+/// see the [module docs](self)), and leaves azalea's position packet nothing
+/// to send.
 fn keep_the_seat(mut bots: Query<Kept, With<LocalEntity>>, vehicles: Vehicles) {
     for (riding, index, mut position, mut physics, mut last_sent, mut state) in &mut bots {
         let Some((_, seat)) = seat(*riding, index, &vehicles) else {
@@ -836,9 +868,9 @@ mod tests {
         (hit, scene.vehicle, pig)
     }
 
-    /// What azalea 0.16.0 does alone, and what a bot on foot keeps getting:
-    /// from inside the minecart's box, the minecart is all the bot can
-    /// click.
+    /// What azalea does alone (0.17.0, as 0.16.0), and what a bot on foot
+    /// keeps getting: from inside the minecart's box, the minecart is all
+    /// the bot can click.
     #[test]
     fn a_bot_that_isnt_riding_keeps_azaleas_target() {
         let (hit, vehicle, _) = looks_at_the_pig_behind_its_minecart(false);

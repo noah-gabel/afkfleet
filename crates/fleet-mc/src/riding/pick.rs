@@ -18,6 +18,8 @@
 //!   block's or an entity's) is a miss.
 //!
 //! Adapted from azalea-client 0.16.0's plugins/interact/pick.rs (MIT).
+//! 0.17.0's is the same but for an import and its comments' line breaks,
+//! and still leaves the own vehicle's branch out.
 //! azalea's notice is in the repository's `THIRD-PARTY-NOTICES.md`.
 
 use azalea::core::aabb::Aabb;
