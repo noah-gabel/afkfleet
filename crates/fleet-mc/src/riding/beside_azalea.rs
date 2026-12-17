@@ -15,6 +15,7 @@
 //!
 //! [azalea-rs/azalea#412]: https://github.com/azalea-rs/azalea/issues/412
 
+use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
 use azalea::ClientMovementState;
@@ -38,8 +39,9 @@ use azalea::packet::config::ReceiveConfigPacketEvent;
 use azalea::packet::game::SendGamePacketEvent;
 use azalea::packet::login::ReceiveLoginPacketEvent;
 use azalea::protocol::packets::ConnectionProtocol;
-use azalea::protocol::packets::game::ServerboundGamePacket;
 use azalea::protocol::packets::game::s_player_command::Action as PlayerCommand;
+use azalea::protocol::packets::game::{ClientboundGamePacket, ServerboundGamePacket};
+use azalea::protocol::read::deserialize_packet;
 use azalea::protocol::write::serialize_packet;
 use azalea::registry::builtin::{EntityKind, ItemKind};
 use azalea::registry::item::ItemStack;
@@ -419,6 +421,43 @@ fn the_answer_to_a_teleport_is_the_bytes_a_vanilla_server_took() {
             hex("2c 4059e00000000000 c04e000000000000 4069500000000000 41f00000 41200000")
                 .as_slice()
         )
+    );
+}
+
+/// azalea writes a teleport's flags back as its reader took them, so the
+/// bits it reads at all come back where a vanilla server put them, and only
+/// vanilla's `ROTATE_DELTA` (`0x100`) is lost: what the slow riding scenario
+/// reports as the flags the server sent (azalea-rs/azalea#412).
+#[test]
+fn azaleas_writer_gives_back_a_vanilla_servers_flags_but_rotate_delta() {
+    let relative_on_x = teleport(45, OUT, LOOK, RELATIVE_ON_X | KEEPS_THE_LOOK);
+    let all_relative = teleport(46, Vec3::ZERO, (0.0, 0.0), 0xff);
+    let given_back = |bytes: &[u8]| {
+        let packet: ClientboundGamePacket =
+            deserialize_packet(Ctx::default(), &mut Cursor::new(bytes)).unwrap();
+        let written = serialize_packet(Ctx::default(), &packet).unwrap();
+        (
+            written.as_ref() == bytes,
+            u32::from_be_bytes(
+                written
+                    .get(written.len() - 4..)
+                    .unwrap()
+                    .try_into()
+                    .unwrap(),
+            ),
+        )
+    };
+
+    let flags = [
+        given_back(&recorded_mount()),
+        given_back(&recorded_dismount()),
+        given_back(&relative_on_x),
+        given_back(&all_relative),
+    ];
+
+    assert_eq!(
+        flags,
+        [(true, 0x18), (false, 0xf8), (true, 0x39), (true, 0xff)]
     );
 }
 

@@ -2,11 +2,22 @@
 //! other actions work from the seat, and it's where the server has it during
 //! the ride and after it, checked on a real server through RCON (ADR-0026).
 //!
-//! azalea 0.16.0 has no riding on the client side, so the scenario also reads
+//! azalea 0.17.0 has no riding on the client side, so the scenario also reads
 //! the bot's own picture: where it thinks it and its minecart are, what it
 //! looks at, and the packets it sends and receives. A test-only system and
 //! observer, added through the `fault-injection` hook, record them, and a
 //! click that does nothing fails with that picture.
+//!
+//! **A teleport's flags and [azalea-rs/azalea#412].** azalea 0.17.0 reads a
+//! teleport's relative flags from other bits than a vanilla server packs them
+//! in. So the checks that hang on how it reads them don't stop the scenario
+//! where they fail: the dismount's one teleport, and where a minecart moved by
+//! a relative `/tp` leaves the bot and its answers. Each failure is kept, with
+//! the flags the server sent, and the scenario fails with all of them at its
+//! end, once every other step has run and passed. A dismount's flags are
+//! among those azalea misreads: the server puts the bot right with a second
+//! teleport, so the dismount's check fails there until the pin moves past
+//! the issue's fix.
 //!
 //! The scene is a stone platform 20 blocks above the flat world's ground:
 //! the world's own animals wander on the ground, and one that walks into the
@@ -26,6 +37,8 @@
 //! `vehicle.mount("minecart")` (ADR-0036, D12), on a platform with the rail
 //! and the minecart alone. It began as the stopgap step action
 //! `enter_minecart` (ADR-0034), removed in the release after 0.2.1.
+//!
+//! [azalea-rs/azalea#412]: https://github.com/azalea-rs/azalea/issues/412
 
 use core::fmt::Write as _;
 use core::ops::RangeInclusive;
@@ -35,6 +48,7 @@ use std::time::Instant;
 
 use azalea::BlockPos;
 use azalea::app::{App, Update};
+use azalea::buf::Ctx;
 use azalea::core::hit_result::HitResult;
 use azalea::core::position::Vec3;
 use azalea::ecs::message::MessageReader;
@@ -47,6 +61,7 @@ use azalea::entity::{LocalEntity, Position};
 use azalea::interact::pick::HitResultComponent;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::protocol::packets::game::{ClientboundGamePacket, ServerboundGamePacket};
+use azalea::protocol::write::serialize_packet;
 use fleet_core::id::BotId;
 use fleet_core::mc::{SessionEvent, SessionHandle};
 use fleet_core::mode::{GameAction, HotbarSlot};
@@ -81,8 +96,68 @@ struct Picture {
     /// What the bot thinks it looks at.
     hit: Option<HitResult>,
     sent: Vec<ServerboundGamePacket>,
-    /// Only the packets that mount, move or dismount the bot.
+    /// Only the packets that mount, move or dismount the bot, and the
+    /// teleports of other entities, the minecart's among them.
     received: Vec<Arc<ClientboundGamePacket>>,
+    /// The failed checks that hang on how azalea reads a teleport's flags
+    /// (azalea-rs/azalea#412), kept for the scenario's end.
+    kept: Vec<String>,
+}
+
+/// The relative flags of a teleport, as the server sent them: the int a
+/// vanilla server packs with flag n at `1 << n`, all but vanilla's
+/// `ROTATE_DELTA` (`0x100`).
+///
+/// azalea keeps only what it read of them, so they're written again with
+/// azalea's own writer, which packs them as its reader takes them
+/// (azalea-rs/azalea#412): the bits it reads at all come back where the
+/// server put them. Its reader drops vanilla's `ROTATE_DELTA`.
+fn flags_sent(packet: &ClientboundGamePacket) -> Option<u32> {
+    // The flags are a teleport's last four bytes; an entity's has its
+    // `on_ground` after them.
+    let after = match packet {
+        ClientboundGamePacket::PlayerPosition(_) => 0,
+        ClientboundGamePacket::TeleportEntity(_) => 1,
+        _ => return None,
+    };
+    let written = serialize_packet(Ctx::default(), packet).ok()?;
+    let end = written.len().checked_sub(after)?;
+    let flags = written.get(end.checked_sub(4)?..end)?;
+    Some(u32::from_be_bytes(flags.try_into().ok()?))
+}
+
+/// A teleport, for a report: what and where to, the flags as the server
+/// sent them, and azalea's reading of them. `None` for another packet.
+fn teleport_line(packet: &ClientboundGamePacket) -> Option<String> {
+    let (what, change, relative) = match packet {
+        ClientboundGamePacket::PlayerPosition(teleport) => (
+            format!("the bot's teleport {}", teleport.id),
+            &teleport.change,
+            &teleport.relative,
+        ),
+        ClientboundGamePacket::TeleportEntity(teleport) => (
+            format!("the teleport of entity {:?}", teleport.id),
+            &teleport.change,
+            &teleport.relative,
+        ),
+        _ => return None,
+    };
+    let flags =
+        flags_sent(packet).map_or_else(|| "unknown".to_owned(), |flags| format!("{flags:#06x}"));
+    Some(format!(
+        "{what}: position {:?}, velocity {:?}, look ({}, {}); flags as sent {flags} \
+         (but for ROTATE_DELTA); azalea's reading {relative:?}",
+        change.pos,
+        change.delta,
+        change.look_direction.y_rot(),
+        change.look_direction.x_rot(),
+    ))
+}
+
+/// A received packet, for a report: a teleport with its flags (see
+/// [`teleport_line`]), any other in full.
+fn received_line(packet: &ClientboundGamePacket) -> String {
+    teleport_line(packet).unwrap_or_else(|| format!("{packet:?}"))
 }
 
 /// A place in a [`Picture`]'s packet lists.
@@ -123,6 +198,7 @@ fn watch(
                         &*received.packet,
                         ClientboundGamePacket::SetPassengers(_)
                             | ClientboundGamePacket::PlayerPosition(_)
+                            | ClientboundGamePacket::TeleportEntity(_)
                             | ClientboundGamePacket::RemoveEntities(_)
                     ) {
                         picture.received.push(Arc::clone(&received.packet));
@@ -154,7 +230,11 @@ impl Drop for Evidence {
         eprintln!("the last packets that mounted, moved or dismounted it:");
         let skipped = picture.received.len().saturating_sub(8);
         for packet in picture.received.iter().skip(skipped) {
-            eprintln!("  {packet:?}");
+            eprintln!("  {}", received_line(packet));
+        }
+        eprintln!("the checks kept for the end (azalea-rs/azalea#412):");
+        for kept in &picture.kept {
+            eprintln!("  {kept}");
         }
         eprintln!("the last packets it sent:");
         let sent: Vec<_> = picture
@@ -241,6 +321,80 @@ impl Scene {
             .count()
     }
 
+    /// The IDs of the server's teleports of the bot since `since`, in order.
+    fn teleport_ids_since(&self, since: Mark) -> Vec<u32> {
+        let picture = self.picture.lock().unwrap();
+        picture
+            .received
+            .iter()
+            .skip(since.received)
+            .filter_map(|packet| match &**packet {
+                ClientboundGamePacket::PlayerPosition(teleport) => Some(teleport.id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The teleports since `since`, the bot's and other entities', each
+    /// with its flags as the server sent them.
+    fn teleport_lines_since(&self, since: Mark) -> Vec<String> {
+        let picture = self.picture.lock().unwrap();
+        picture
+            .received
+            .iter()
+            .skip(since.received)
+            .filter_map(|packet| teleport_line(packet))
+            .collect()
+    }
+
+    /// The bot's answers to teleports since `since`, in order: each
+    /// teleport's ID and the position the answer says.
+    fn answers_since(&self, since: Mark) -> Vec<(u32, Vec3)> {
+        self.sent_since(since)
+            .iter()
+            .filter_map(|packet| match packet {
+                ServerboundGamePacket::AcceptTeleportation(answer) => {
+                    Some((answer.id, answer.position))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Since `since`, the server teleported the bot, and the bot answered
+    /// each teleport once, in order, with 26.4's `AcceptTeleportation`.
+    /// Returns the answers.
+    async fn answered_each_teleport_once(&self, what: &str, since: Mark) -> Vec<(u32, Vec3)> {
+        let teleports = self.teleport_ids_since(since);
+        let answers = self.answers_since(since);
+        let answered: Vec<u32> = answers.iter().map(|(id, _)| *id).collect();
+        assert!(
+            !teleports.is_empty() && answered == teleports,
+            "{what}: the teleports {teleports:?}, the answers {answers:?}\n{}",
+            self.report(since).await
+        );
+        answers
+    }
+
+    /// Keeps a failed check that hangs on how azalea reads a teleport's
+    /// flags (azalea-rs/azalea#412) for the scenario's end, so the steps
+    /// after it still run.
+    fn keep(&self, failed: String) {
+        eprintln!("kept for the end: {failed}");
+        self.picture.lock().unwrap().kept.push(failed);
+    }
+
+    /// Fails with every check kept for the end.
+    fn has_kept_nothing(&self) {
+        let kept = self.picture.lock().unwrap().kept.clone();
+        assert!(
+            kept.is_empty(),
+            "{} checks that hang on a teleport's flags (azalea-rs/azalea#412) failed:\n{}",
+            kept.len(),
+            kept.join("\n")
+        );
+    }
+
     /// Where the bot thinks its feet are.
     fn own_position(&self) -> Vec3 {
         self.picture
@@ -312,20 +466,30 @@ impl Scene {
     /// seated player's place in the minecart.
     async fn is_seated(&self, what: &str) {
         self.server_has_it_riding(what, true).await;
+        if let Err(apart) = self.seated_within(WITHIN).await {
+            panic!("{what}: {apart}");
+        }
+    }
+
+    /// Waits until both the server and the bot itself have it at a seated
+    /// player's place in the minecart; if they don't within `bound`, says
+    /// where each had it.
+    async fn seated_within(&self, bound: Duration) -> Result<(), String> {
         // Read again each round: a minecart that was just moved settles
         // over a tick or two, and its passenger with it.
-        let deadline = Instant::now() + WITHIN;
+        let deadline = Instant::now() + bound;
         loop {
             let seat = self.server_position(CART).await.up(SEAT);
             let server = self.server_position(NAME).await;
             let own = self.own_position();
             if close(server, seat) && close(own, seat) {
-                return;
+                return Ok(());
             }
-            assert!(
-                Instant::now() < deadline,
-                "{what}: the seat {seat:?}, the server's {server:?}, the bot's own {own:?}"
-            );
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "the seat {seat:?}, the server's {server:?}, the bot's own {own:?}"
+                ));
+            }
         }
     }
 
@@ -402,7 +566,7 @@ impl Scene {
         let _ = writeln!(report, "the bot's target:       {:?}", picture.hit);
         let _ = writeln!(report, "received since:");
         for packet in picture.received.iter().skip(since.received) {
-            let _ = writeln!(report, "  {packet:?}");
+            let _ = writeln!(report, "  {}", received_line(packet));
         }
         let _ = writeln!(report, "sent since:");
         let mut moves = [0_usize; 4];
@@ -470,14 +634,27 @@ async fn opens_the_chest_on_foot(scene: &Scene, opened: i64) {
     scene.clicked_the_block("a click on foot", BlockPos::new(0, FLOOR, 2), before);
 }
 
-/// Puts the bot into the minecart.
+/// Puts the bot into the minecart. The server teleports it to its seat,
+/// keeping its look (flags azalea reads right), and the bot answers from
+/// there.
 async fn mounts(scene: &Scene) {
+    let before = scene.mark();
     let output = scene
         .server
         .rcon(&format!("ride {NAME} mount {CART}"))
         .await;
     assert!(output.contains("started riding"), "{output}");
     scene.is_seated("the bot's mount").await;
+
+    let seat = scene.server_position(CART).await.up(SEAT);
+    let answers = scene
+        .answered_each_teleport_once("the bot's mount", before)
+        .await;
+    assert!(
+        answers.iter().all(|(_, at)| close(*at, seat)),
+        "the bot's mount: the seat {seat:?}, the answers {answers:?}\n{}",
+        scene.report(before).await
+    );
 }
 
 /// Sitting in the minecart, the bot opens the chest on the floor, as a
@@ -565,10 +742,10 @@ async fn draws_and_shoots_a_bow(scene: &Scene) {
     ticks_pass(&scene.session, 3).await;
 }
 
-/// The bot's other actions from the seat: a turn, a swing, a thrown
-/// snowball from another slot, an attack and a jump. None of them moves it
-/// out of its seat, and it sends no position while it sits: a server
-/// ignores a passenger's.
+/// The bot's other actions from the seat: a turn, a swing (26.4's `Punch`
+/// on the wire), a thrown snowball from another slot, an attack and a jump.
+/// None of them moves it out of its seat, and it sends no position while it
+/// sits: a server ignores a passenger's.
 async fn acts_from_the_seat(scene: &Scene) {
     let seated = scene.mark();
 
@@ -629,38 +806,119 @@ async fn acts_from_the_seat(scene: &Scene) {
     assert_eq!(scene.positions_sent_since(seated), 0);
 }
 
-/// The minecart moves with the bot in it, and back onto its rail: the bot's
-/// own position follows its seat both times, and it sends its position only
-/// in answer to the server's teleports.
-async fn follows_its_minecart(scene: &Scene) {
+/// How azalea 0.17.0 reads the flags of the teleport a minecart's move
+/// gives its passenger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Flags {
+    /// Right: an absolute `/tp` keeps the look alone (`0x18`), as a mount
+    /// does. Where the move leaves the bot is checked at once.
+    ReadRight,
+    /// It hangs on azalea-rs/azalea#412: a relative `/tp` adds the axes it's
+    /// relative on and their velocities. Where the move leaves the bot is
+    /// checked too, and a failure kept for the scenario's end.
+    HangOnTheIssue,
+}
+
+/// How long a moved minecart's passenger may take to settle at its seat
+/// when that hangs on azalea-rs/azalea#412: a failure there is kept for the
+/// scenario's end, and the scenario goes on.
+const SETTLE: Duration = Duration::from_secs(15);
+
+/// The server moves the minecart with `command`, and the bot in it. The
+/// server teleports a moved minecart's passenger with it, with the flags of
+/// the `/tp`. The bot answers each teleport once, with 26.4's
+/// `AcceptTeleportation`, and sends no position. Each answer, and the bot's
+/// own position, are at the seat the server has it at; how far that hangs on
+/// azalea's reading of the flags is `flags`.
+async fn moves_the_minecart(scene: &Scene, what: &str, command: &str, flags: Flags) {
     let before = scene.mark();
 
-    scene
-        .server
-        .rcon(&format!("tp {CART} -3.5 {FLOOR} 0.5"))
-        .await;
-    scene.is_seated("the bot in its moved minecart").await;
-    let moved = scene.own_position();
-    scene
-        .server
-        .rcon(&format!("tp {CART} 0.5 {FLOOR} 0.5"))
-        .await;
-    scene.is_seated("the bot back on the rail").await;
+    let output = scene.server.rcon(command).await;
+    assert!(output.contains("Teleported"), "{what}: {output}");
+    scene.server_has_it_riding(what, true).await;
+    let settled = scene.seated_within(SETTLE).await;
+    // Whatever the bot's picture is after the move, its answers have come.
+    ticks_pass(&scene.session, 5).await;
 
-    assert!((moved.x - -3.5).abs() < 0.01, "{moved:?}");
-    // The server teleports a moved minecart's passenger with it, and the
-    // answer to a teleport carries the position, as a vanilla client's does.
+    let seat = scene.server_position(CART).await.up(SEAT);
+    let answers = scene.answered_each_teleport_once(what, before).await;
     assert_eq!(
         scene.positions_sent_since(before),
-        scene.teleports_since(before),
-        "{}",
+        0,
+        "{what}: positions sent\n{}",
         scene.report(before).await
     );
+    for line in scene.teleport_lines_since(before) {
+        // For the record: the flags of a passenger's teleport after a
+        // `/tp` of its minecart were first measured here.
+        eprintln!("{what}: {line}");
+    }
+    let mut failed = Vec::new();
+    if let Err(apart) = settled {
+        failed.push(apart);
+    }
+    if !answers.iter().all(|(_, at)| close(*at, seat)) {
+        failed.push(format!("the seat {seat:?}, the answers {answers:?}"));
+    }
+    if failed.is_empty() {
+        return;
+    }
+    let failed = format!(
+        "{what}: {}\n  {}",
+        failed.join("; "),
+        scene.teleport_lines_since(before).join("\n  ")
+    );
+    match flags {
+        Flags::ReadRight => panic!("{failed}\n{}", scene.report(before).await),
+        Flags::HangOnTheIssue => scene.keep(failed),
+    }
+}
+
+/// The minecart moves with the bot in it, by an absolute `/tp` and by
+/// relative ones, and back onto its rail: the bot follows its seat, and
+/// answers each teleport from it (see [`moves_the_minecart`]).
+async fn follows_its_minecart(scene: &Scene) {
+    moves_the_minecart(
+        scene,
+        "the minecart moved by an absolute /tp",
+        &format!("tp {CART} -3.5 {FLOOR} 0.5"),
+        Flags::ReadRight,
+    )
+    .await;
+    // A vanilla server packs each axis's flag and its velocity's: `0xff`
+    // with the look's, which azalea reads right by chance.
+    moves_the_minecart(
+        scene,
+        "the minecart moved by a /tp relative on every axis",
+        &format!("execute as {CART} at @s run tp @s ~-1 ~ ~"),
+        Flags::HangOnTheIssue,
+    )
+    .await;
+    // `0x39`, which azalea reads as relative on z alone.
+    moves_the_minecart(
+        scene,
+        "the minecart moved by a /tp relative on x alone",
+        &format!("execute as {CART} at @s run tp @s ~1 {FLOOR} 0.5"),
+        Flags::HangOnTheIssue,
+    )
+    .await;
+    moves_the_minecart(
+        scene,
+        "the minecart back on its rail",
+        &format!("tp {CART} 0.5 {FLOOR} 0.5"),
+        Flags::ReadRight,
+    )
+    .await;
 }
 
 /// After a ride that ended since `since`, the bot is where the server has
 /// it, on foot, and stays there: the server sent the dismount's one
 /// teleport and never pulls it back.
+///
+/// azalea 0.17.0 takes the dismount's absolute position for a relative one
+/// (azalea-rs/azalea#412), and the server puts the bot right with a second
+/// teleport. So the count of teleports is kept for the scenario's end, as
+/// strict as ever, and the steps after this one still run.
 async fn has_left(scene: &Scene, what: &str, since: Mark) {
     scene.server_has_it_riding(what, false).await;
     scene.is_where_the_server_has_it(what).await;
@@ -673,7 +931,13 @@ async fn has_left(scene: &Scene, what: &str, since: Mark) {
         close(own, server),
         "{what}: the bot's {own:?}, the server's {server:?}"
     );
-    assert_eq!(scene.teleports_since(since), 1, "{what}: teleports");
+    let teleports = scene.teleports_since(since);
+    if teleports != 1 {
+        scene.keep(format!(
+            "{what}: {teleports} teleports, not 1\n  {}",
+            scene.teleport_lines_since(since).join("\n  ")
+        ));
+    }
 }
 
 /// The bot leaves the minecart as a player does, by sneaking.
@@ -759,6 +1023,7 @@ async fn slow_riding_scenario() {
 
     within("the teardown", scene.session.disconnect()).await;
     assert_eq!(connector.pool().live_threads(), 0);
+    scene.has_kept_nothing();
 }
 
 // --- Getting into the nearest minecart (ADR-0034) ---
@@ -849,7 +1114,9 @@ async fn finds_no_minecart_out_of_reach(scene: &Scene) {
     ticks_pass(&scene.session, 20).await;
 
     assert_eq!(entity_clicks_since(scene, before), 0);
-    // Until the move, whose answer says the teleport's own look.
+    // Until the move: azalea 0.17.0's answer to a teleport leaves what it
+    // last sent as it was, so its next position packet after the move says
+    // the teleport's look.
     let sent = scene.sent_since(before);
     assert!(
         !sent
@@ -919,6 +1186,9 @@ async fn stays_seated(scene: &Scene) {
 async fn gets_in_right_after_a_join(scene: Scene, connector: &AzaleaConnector) -> Scene {
     let output = scene.server.rcon(&format!("ride {NAME} dismount")).await;
     assert!(output.contains("stopped riding"), "{output}");
+    // azalea 0.17.0 misreads the dismount's teleport (azalea-rs/azalea#412)
+    // and the server puts the bot right with a second one: the wait below
+    // ends after that, and the dismount's count is the riding scenario's.
     scene.server_has_it_riding("the bot taken out", false).await;
     scene.is_where_the_server_has_it("the bot taken out").await;
     let Scene {
