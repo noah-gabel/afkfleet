@@ -7,6 +7,12 @@
 //! the `fault-injection` hook adds to its App. The same hook counts when the
 //! bot's client loads, which the respawn step's dimension change waits
 //! for.
+//!
+//! The drop, the swap of the hands and the drop of a stack are player
+//! actions whose numbers 26.4 moved, so each is checked by what only the
+//! right number does (P17.11). The idle kick has a scenario of its own: a
+//! bot that only swings stays online past the server's idle timeout, which
+//! takes a minute of real time.
 
 use core::time::Duration;
 use std::sync::Arc;
@@ -26,7 +32,9 @@ use fleet_core::id::BotId;
 use fleet_core::mc::{SessionEvent, SessionEvents, SessionHandle};
 use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::net::TargetPolicy;
+use fleet_core::script::{Input, Key};
 use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession};
+use tokio::time::Instant;
 
 use crate::checks::{data_floats, score, ticks_pass};
 use crate::harness::{Mode, Server, bot, connect, is_chat, offline, wait_for, within};
@@ -397,6 +405,98 @@ async fn attack(scene: &Scene) {
     scene.perform(GameAction::Jump).await;
 }
 
+/// Whether an `execute if` or `execute unless` test passed. A test that
+/// fails answers nothing over RCON; one that counts adds the count.
+fn passed(output: &str) -> bool {
+    output.starts_with("Test passed")
+}
+
+/// RCON's test of whether the bot holds `item` in `hand` (`mainhand` or
+/// `offhand`).
+fn holds(hand: &str, item: &str) -> String {
+    format!("execute if items entity {NAME} weapon.{hand} minecraft:{item}")
+}
+
+/// Drop one stick, swap the hands, then drop the main hand's stack: three
+/// player actions whose numbers 26.4 moved (P17.11). Each check would see
+/// a wrong number on the wire, since each wrong one does something else:
+///
+/// - The drop as "drop the stack" (4) empties the hand, as "swap" (8) puts
+///   the apples in it, and as anything else leaves five sticks: only 5
+///   leaves four.
+/// - The swap as azalea's 7 (26.4's "cancel the use") or as 9 ("stab")
+///   leaves the sticks in the main hand: only 8 swaps.
+/// - The stack's drop as "drop one" (5) leaves two apples, and as "swap"
+///   (8) puts the sticks back: only 4 empties the main hand and leaves the
+///   sticks in the other, with all three apples on the ground.
+///
+/// The bot looks a little up, so what it throws lands some 3 blocks
+/// ahead, out of the reach it picks items up from.
+async fn drop_and_swap(scene: &Scene) {
+    for command in [
+        "kill @e[type=minecraft:item]".to_owned(),
+        format!("item replace entity {NAME} weapon.mainhand with minecraft:stick 5"),
+        format!("item replace entity {NAME} weapon.offhand with minecraft:apple 3"),
+    ] {
+        scene.server.rcon(&command).await;
+    }
+    scene.look(0.0, -30.0).await;
+    let count_in_hand = format!("data get entity {NAME} SelectedItem.count");
+
+    scene.perform(GameAction::Tap(Input::Key(Key::Drop))).await;
+    scene
+        .server
+        .eventually("one stick dropped", &count_in_hand, |output| {
+            data_floats(output) == [4.0]
+        })
+        .await;
+    assert!(passed(
+        &scene.server.rcon(&holds("mainhand", "stick")).await
+    ));
+
+    scene
+        .perform(GameAction::Tap(Input::Key(Key::SwapOffhand)))
+        .await;
+    scene
+        .server
+        .eventually(
+            "the apples in the main hand",
+            &holds("mainhand", "apple"),
+            passed,
+        )
+        .await;
+    assert_eq!(data_floats(&scene.server.rcon(&count_in_hand).await), [3.0]);
+    assert!(
+        passed(&scene.server.rcon(&holds("offhand", "stick")).await),
+        "the sticks went to the off hand"
+    );
+
+    scene
+        .perform(GameAction::Tap(Input::Key(Key::DropStack)))
+        .await;
+    scene
+        .server
+        .eventually(
+            "the main hand emptied",
+            &format!("execute unless items entity {NAME} weapon.mainhand *"),
+            passed,
+        )
+        .await;
+    assert!(
+        passed(&scene.server.rcon(&holds("offhand", "stick")).await),
+        "the off hand kept its sticks"
+    );
+    scene
+        .server
+        .eventually(
+            "the three apples on the ground, in one stack",
+            "execute if entity @e[type=minecraft:item,nbt={Item:{id:\"minecraft:apple\",count:3}}]",
+            passed,
+        )
+        .await;
+    scene.server.rcon("kill @e[type=minecraft:item]").await;
+}
+
 /// A chat command, echoed as the bot's emote.
 async fn chat_command(scene: &mut Scene) {
     let sent = scene.session.send_chat("/me waves".parse().unwrap()).await;
@@ -542,11 +642,90 @@ async fn slow_actions_scenario() {
     select_and_use(&scene).await;
     hold_use(&scene).await;
     attack(&scene).await;
+    drop_and_swap(&scene).await;
     chat_command(&mut scene).await;
     respawn(&mut scene).await;
     chat_burst(&mut scene).await;
 
     within("the teardown", scene.session.disconnect()).await;
     within("the watcher's teardown", watcher.disconnect()).await;
+    assert_eq!(connector.pool().live_threads(), 0);
+}
+
+/// The translation key of vanilla's kick for idling.
+const IDLE_KICK: &str = "multiplayer.disconnect.idling";
+
+/// Watches a session's events until `until`: it must not end before then.
+async fn stays_online(events: &mut McEvents, until: Instant, what: &str) {
+    loop {
+        match tokio::time::timeout_at(until, events.next()).await {
+            Err(_elapsed) => return,
+            Ok(Some(SessionEvent::Disconnected(reason))) => {
+                panic!("{what}: the session was disconnected: {reason:?}")
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("{what}: the session ended"),
+        }
+    }
+}
+
+/// A bot that only swings its arm stays online past the server's idle
+/// timeout (ADR-0008 §8): 26.4 sends a swing as a `ServerboundPunch`, and
+/// the server must count it as the player's action (P17.11). The timeout
+/// is set to 1 minute, the shortest there is, and the bot swings every 20 s
+/// for 75 s. A second bot that does nothing is kicked for idling meanwhile:
+/// the timeout is on, and standing still resets nothing.
+///
+/// It waits on real time, about 75 s, which `testing.md` otherwise rules
+/// out: the server's idle clock is the container's wall clock, and its
+/// shortest timeout is a minute. No sleep: each wait reads the swinging
+/// bot's events up to the next swing, and fails at once if it ends.
+#[tokio::test]
+async fn slow_swinging_keeps_a_bot_from_the_idle_kick() {
+    const IDLER: &str = "AfkBot2";
+    const SWING_EVERY: Duration = Duration::from_secs(20);
+    const ONLINE_FOR: Duration = Duration::from_secs(75);
+    let server = Server::start(Mode::Offline).await;
+    server.rcon("setidletimeout 1").await;
+    // The container is published on 127.0.0.1 (ADR-0019, S69).
+    let connector =
+        AzaleaConnector::new(&McConfig::default()).with_targets(TargetPolicy::Unchecked);
+    let (idler, mut idler_events) = connect(&connector, &server, bot(2), offline(IDLER)).await;
+    wait_for(&mut idler_events, "the idler's join", |event| {
+        *event == SessionEvent::Joined
+    })
+    .await;
+    let (swinger, mut events) = connect(&connector, &server, bot(1), offline(NAME)).await;
+    wait_for(&mut events, "the swinger's join", |event| {
+        *event == SessionEvent::Joined
+    })
+    .await;
+
+    let end = Instant::now() + ONLINE_FOR;
+    let mut swing = Instant::now();
+    while swing < end {
+        assert_eq!(
+            within("a swing", swinger.perform(GameAction::SwingArm)).await,
+            Ok(())
+        );
+        swing += SWING_EVERY;
+        stays_online(&mut events, swing.min(end), "between the swings").await;
+    }
+
+    wait_for(&mut idler_events, "the idler's kick for idling", |event| {
+        matches!(
+            event,
+            SessionEvent::Disconnected(DisconnectReason::Kicked(kick))
+                if kick.key().map(TranslationKey::as_str) == Some(IDLE_KICK)
+        )
+    })
+    .await;
+    let online = server.rcon("list").await;
+    assert!(
+        online.contains(NAME) && !online.contains(IDLER),
+        "the players online: {online:?}"
+    );
+    within("the teardown", swinger.disconnect()).await;
+    within("the idler's teardown", idler.disconnect()).await;
     assert_eq!(connector.pool().live_threads(), 0);
 }
