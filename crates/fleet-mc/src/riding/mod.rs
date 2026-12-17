@@ -32,6 +32,7 @@
 #[cfg(test)]
 mod beside_azalea;
 mod enter;
+mod glide;
 mod passengers;
 mod pick;
 
@@ -60,10 +61,13 @@ use azalea::interact::pick::{
     HitResultComponent, MaybePickableEntityQuery, update_hit_result_component,
 };
 use azalea::mining::MiningSystems;
-use azalea::movement::{send_position, send_sprinting_if_needed};
+use azalea::movement::{
+    local_player_ai_step, process_fall_flying_activation, send_position, send_sprinting_if_needed,
+};
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::physics::PhysicsSystems;
 use azalea::physics::collision_impl::entity_collisions::AabbQuery;
+use azalea::physics::fluids::update_in_water_state_and_do_fluid_pushing;
 use azalea::protocol::packets::game::ClientboundGamePacket;
 use azalea::registry::builtin::EntityKind;
 use azalea::world::{WorldName, Worlds};
@@ -164,8 +168,10 @@ impl Plugin for RidingPlugin {
         // then what azalea's mining reads. The seat is kept after azalea's
         // physics, its attack (which slows a sprinting bot) and its
         // sprinting packet, in azalea's own order, and before its position
-        // packet.
+        // packet. A passenger's glide is held off right around azalea's
+        // glide check, inside its physics.
         app.add_message::<ReceiveGamePacketEvent>()
+            .init_resource::<glide::HeldUp>()
             // The bot has its index of who sits where from the moment
             // azalea spawns it, and loses it with its entity.
             .add_observer(|spawned: On<Add<LocalEntity>>, mut commands: Commands| {
@@ -190,6 +196,18 @@ impl Plugin for RidingPlugin {
                     .after(PhysicsSystems)
                     .after(send_sprinting_if_needed)
                     .before(send_position),
+            )
+            .add_systems(
+                GameTick,
+                (
+                    glide::hold_up
+                        .after(local_player_ai_step)
+                        .before(process_fall_flying_activation),
+                    glide::let_down
+                        .after(process_fall_flying_activation)
+                        .before(update_in_water_state_and_do_fluid_pushing),
+                )
+                    .in_set(PhysicsSystems),
             );
     }
 }

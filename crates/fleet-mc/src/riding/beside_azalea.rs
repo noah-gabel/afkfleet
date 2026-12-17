@@ -1,7 +1,8 @@
 //! The riding plugin beside azalea's own code (ADR-0026): the packets a
 //! vanilla 26.4 server sent, read through azalea's `read_packets` and
 //! handled by its handlers, and azalea's movement systems, `send_position`
-//! among them, in the same game tick as the seat keeping.
+//! and the glide check among them, in the same game tick as the seat
+//! keeping.
 //!
 //! **The packets are a vanilla server's bytes, never azalea's.** azalea's
 //! writer packs a teleport's flags as its reader does, so a packet written
@@ -26,18 +27,22 @@ use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
 use azalea::entity::indexing::EntityIdIndex;
+use azalea::entity::inventory::Inventory;
+use azalea::entity::metadata::FallFlying;
 use azalea::entity::{
-    EntityBundle, EntityKindComponent, HasClientLoaded, LocalEntity, LookDirection, Physics,
-    Position,
+    EntityBundle, EntityKindComponent, HasClientLoaded, Jumping, LocalEntity, LookDirection,
+    Physics, PlayerAbilities, Position,
 };
-use azalea::movement::{LastSentLookDirection, MovementPlugin};
+use azalea::movement::{LastSentInput, LastSentLookDirection, MovementPlugin};
 use azalea::packet::config::ReceiveConfigPacketEvent;
 use azalea::packet::game::SendGamePacketEvent;
 use azalea::packet::login::ReceiveLoginPacketEvent;
 use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::game::ServerboundGamePacket;
+use azalea::protocol::packets::game::s_player_command::Action as PlayerCommand;
 use azalea::protocol::write::serialize_packet;
-use azalea::registry::builtin::EntityKind;
+use azalea::registry::builtin::{EntityKind, ItemKind};
+use azalea::registry::item::ItemStack;
 use azalea::world::WorldName;
 use uuid::Uuid;
 
@@ -414,5 +419,79 @@ fn the_answer_to_a_teleport_is_the_bytes_a_vanilla_server_took() {
             hex("2c 4059e00000000000 c04e000000000000 4069500000000000 41f00000 41200000")
                 .as_slice()
         )
+    );
+}
+
+// --- No glide from a seat ---
+
+/// The chest slot of the player's inventory menu.
+const CHEST: usize = 6;
+
+/// Puts an elytra on the bot, holds its jump key down after a tick in which
+/// it was up, and has it in the air, as azalea's physics have a seated bot:
+/// the block its seat reaches into doesn't hold a body already inside it.
+fn wears_an_elytra_and_jumps(scene: &mut Scene) {
+    let mut inventory = Inventory::default();
+    *inventory.inventory_menu.slot_mut(CHEST).unwrap() = ItemStack::new(ItemKind::Elytra, 1);
+    let bot = scene.bot;
+    let world = scene.app.world_mut();
+    world.entity_mut(bot).insert((
+        inventory,
+        PlayerAbilities::default(),
+        FallFlying(false),
+        Jumping(true),
+        LastSentInput::default(),
+    ));
+    world.get_mut::<Physics>(bot).unwrap().set_on_ground(false);
+}
+
+/// Whether the bot glides, and how many times it told the server it starts
+/// to, over `ticks` ticks.
+fn glides_after(scene: &mut Scene, ticks: usize) -> (bool, usize) {
+    scene.sent();
+    scene.ticks(ticks);
+    let started = scene
+        .sent()
+        .iter()
+        .filter(|packet| {
+            matches!(
+                packet,
+                ServerboundGamePacket::PlayerCommand(command)
+                    if command.action == PlayerCommand::StartFallFlying
+            )
+        })
+        .count();
+    let gliding = **scene.app.world().get::<FallFlying>(scene.bot).unwrap();
+    (gliding, started)
+}
+
+/// What the test below holds still: a bot on foot in the air with an elytra
+/// on starts a glide when its jump key goes down, as a player does, and the
+/// riding plugin leaves that to azalea.
+#[test]
+fn a_bot_on_foot_in_the_air_starts_a_glide() {
+    let mut scene = Scene::new();
+    wears_an_elytra_and_jumps(&mut scene);
+
+    assert_eq!(glides_after(&mut scene, 5), (true, 1));
+}
+
+/// A passenger can't glide (vanilla's `canGlide` asks `!isPassenger()`).
+/// azalea 0.17.0's glide check leaves that out, so a seated bot with an
+/// elytra on started one when its jump key went down, and told the server.
+#[test]
+fn a_seated_bot_starts_no_glide_with_an_elytra_on_and_the_jump_key_down() {
+    let mut scene = Scene::seated();
+    wears_an_elytra_and_jumps(&mut scene);
+
+    assert_eq!(glides_after(&mut scene, 5), (false, 0));
+    assert!(
+        !scene
+            .app
+            .world()
+            .get::<Physics>(scene.bot)
+            .unwrap()
+            .on_ground(),
+        "the bot's own physics are as azalea left them"
     );
 }
