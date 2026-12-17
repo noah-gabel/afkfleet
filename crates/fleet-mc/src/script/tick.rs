@@ -17,7 +17,7 @@
 //! [`end_taps`] runs after the physics: the tick that saw a tapped key is
 //! over, so the key goes up at the next one.
 
-use azalea::PhysicsState;
+use azalea::ClientMovementState;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::query::Has;
 use azalea::ecs::query::With;
@@ -113,7 +113,7 @@ pub(super) fn getting_out(
 /// Writes azalea's key state from what's held, if that changed: where the
 /// bot walks, and whether it sprints, sneaks and jumps.
 pub(super) fn apply_keys(
-    mut bots: Query<(&mut Held, &mut PhysicsState, &mut Jumping), With<LocalEntity>>,
+    mut bots: Query<(&mut Held, &mut ClientMovementState, &mut Jumping), With<LocalEntity>>,
 ) {
     for (mut held, mut state, mut jumping) in &mut bots {
         if !held.changed {

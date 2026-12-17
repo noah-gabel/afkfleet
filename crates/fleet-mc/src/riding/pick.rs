@@ -28,7 +28,7 @@ use azalea::ecs::entity::Entity;
 use azalea::entity::metadata::{ArmorStandMarker, InGround};
 use azalea::entity::{LookDirection, view_vector};
 use azalea::interact::pick::{MaybePickableEntityQuery, pick_block};
-use azalea::physics::collision::entity_collisions::{AabbQuery, get_entities};
+use azalea::physics::collision_impl::entity_collisions::{AabbQuery, get_entities};
 use azalea::world::World;
 
 /// A bot in its seat.

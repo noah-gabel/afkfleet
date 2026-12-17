@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use azalea::BlockPos;
 use azalea::app::{App, Update};
+use azalea::client_inventory::{CloseContainerEvent, ContainerClickEvent};
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::message::{MessageReader, MessageWriter};
@@ -33,7 +34,6 @@ use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
 use azalea::interact::StartUseItemEvent;
 use azalea::inventory::operations::{ClickOperation, PickupClick, QuickMoveClick, SwapClick};
-use azalea::inventory::{CloseContainerEvent, ContainerClickEvent};
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::physics::PhysicsSystems;
 use azalea::protocol::packets::game::s_client_command::{

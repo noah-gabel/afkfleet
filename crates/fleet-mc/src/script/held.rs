@@ -2,7 +2,7 @@
 //! that means for azalea's key state (Plan.md P15.10; ADR-0036, D9).
 
 use azalea::WalkDirection;
-use azalea::inventory::ItemStack;
+use azalea::registry::item::ItemStack;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
 use azalea::ecs as bevy_ecs;

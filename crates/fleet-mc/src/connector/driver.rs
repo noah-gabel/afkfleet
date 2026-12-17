@@ -16,10 +16,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use azalea::Client;
 use azalea::Event;
-use azalea::account::Account;
 use azalea::app::{App, AppExit};
 use azalea::ecs::entity::Entity;
 use azalea::join::{ConnectOpts, StartJoinServerEvent};
+use azalea::protocol::account::Account;
 use azalea::protocol::address::{ResolvedAddr, ServerAddr};
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
 use fleet_core::id::BotId;

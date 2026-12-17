@@ -48,7 +48,7 @@ impl Plugin for RespawnWatchPlugin {
     fn build(&self, app: &mut App) {
         let control = self.0.clone();
         app.add_observer(
-            move |removed: On<Remove, Dead>, local: Query<(), With<LocalEntity>>| {
+            move |removed: On<Remove<Dead>>, local: Query<(), With<LocalEntity>>| {
                 if local.contains(removed.entity) {
                     control.dead_removed();
                 }
@@ -56,7 +56,7 @@ impl Plugin for RespawnWatchPlugin {
         );
         let control = self.0.clone();
         app.add_observer(
-            move |loaded: On<Add, HasClientLoaded>, local: Query<(), With<LocalEntity>>| {
+            move |loaded: On<Add<HasClientLoaded>>, local: Query<(), With<LocalEntity>>| {
                 if local.contains(loaded.entity) {
                     control.loaded();
                 }

@@ -40,7 +40,6 @@ use azalea::entity::inventory::Inventory;
 use azalea::entity::{LocalEntity, LookDirection, Position};
 use azalea::interact::pick::HitResultComponent;
 use azalea::interact::{BlockStatePredictionHandler, StartUseItemQueued};
-use azalea::inventory::{ItemStack, components};
 use azalea::mining::{LeftClickMine, MineProgress, Mining, MiningQueued};
 use azalea::packet::game::SendGamePacketEvent;
 use azalea::protocol::packets::game::s_interact::InteractionHand;
@@ -48,6 +47,7 @@ use azalea::protocol::packets::game::s_player_action::{
     Action as PlayerAction, ServerboundPlayerAction,
 };
 use azalea::registry::builtin::ItemKind;
+use azalea::registry::item::{ItemStack, components};
 use azalea::world::{WorldName, Worlds};
 use fleet_core::mc::{LetGo, SessionError};
 use fleet_core::script::may_mine;

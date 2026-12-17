@@ -151,7 +151,7 @@ fn watch_the_scene(
             // azalea adds `HasClientLoaded` when it sends `PlayerLoaded`, and
             // removes it on a respawn.
             let loads = Arc::clone(&loads);
-            app.add_observer(move |_: On<Add, HasClientLoaded>| {
+            app.add_observer(move |_: On<Add<HasClientLoaded>>| {
                 loads.fetch_add(1, Ordering::SeqCst);
             });
         }

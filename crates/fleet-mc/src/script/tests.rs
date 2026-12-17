@@ -10,7 +10,6 @@ use azalea::app::{App, Update};
 use azalea::core::direction::Direction as Face;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::hit_result::{BlockHitResult, HitResult};
-use azalea::core::registry_holder::RegistryHolder;
 use azalea::core::tick::GameTick;
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
@@ -23,14 +22,15 @@ use azalea::entity::{
 };
 use azalea::interact::StartUseItemQueued;
 use azalea::interact::pick::{HitResultComponent, update_hit_result_component};
-use azalea::inventory::{ItemStack, components};
 use azalea::mining::{LeftClickMine, MineProgress, Mining, MiningQueued};
 use azalea::packet::game::SendGamePacketEvent;
 use azalea::protocol::packets::game::ServerboundGamePacket;
 use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::registry::builtin::{EntityKind, ItemKind};
+use azalea::registry::holder::Registries;
+use azalea::registry::item::{ItemStack, components};
 use azalea::world::{WorldName, Worlds};
-use azalea::{BlockPos, Event, PhysicsState, Vec3, WalkDirection};
+use azalea::{BlockPos, ClientMovementState, Event, Vec3, WalkDirection};
 use fleet_core::mc::{Guards, LetGo, SessionError, SessionEvent};
 use fleet_core::mode::GameAction;
 use fleet_core::script::{BlockGuard, Input, Key, LeashRadius, MouseButton, ToolGuard};
@@ -98,7 +98,7 @@ impl Scene {
         app.add_systems(Update, update_hit_result_component);
         let mut worlds = Worlds::new();
         let overworld = WorldName::new("minecraft:overworld");
-        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &RegistryHolder::default());
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
         app.insert_resource(worlds);
         let dimensions = calculate_dimensions(EntityKind::Player, Pose::Standing);
         let bot = app
@@ -117,7 +117,7 @@ impl Scene {
             ))
             .id();
         app.world_mut().entity_mut(bot).insert((
-            PhysicsState::default(),
+            ClientMovementState::default(),
             Jumping(false),
             Inventory::default(),
             MineProgress::default(),
@@ -223,7 +223,7 @@ impl Scene {
     /// azalea's key state: where it walks, whether it tries to sprint and
     /// to crouch, and whether it jumps.
     fn keys(&self) -> (WalkDirection, bool, bool, bool) {
-        let state = self.get::<PhysicsState>().unwrap();
+        let state = self.get::<ClientMovementState>().unwrap();
         (
             state.move_direction,
             state.trying_to_sprint,
@@ -480,7 +480,7 @@ fn releasing_all_also_ends_a_sneak_a_step_mode_left_behind() {
     scene
         .app
         .world_mut()
-        .get_mut::<PhysicsState>(scene.bot)
+        .get_mut::<ClientMovementState>(scene.bot)
         .unwrap()
         .trying_to_crouch = true;
 

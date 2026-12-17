@@ -33,7 +33,7 @@
 //! look, and a `SetPassengers`; from there on the bot rides as the
 //! [module above](super) has it.
 
-use azalea::PhysicsState;
+use azalea::ClientMovementState;
 use azalea::bot::direction_looking_at;
 use azalea::core::aabb::Aabb;
 use azalea::core::delta::LpVec3;
@@ -122,7 +122,7 @@ type Wanting = (
     &'static LookDirection,
     &'static mut LastSentLookDirection,
     &'static Physics,
-    &'static PhysicsState,
+    &'static ClientMovementState,
     Option<&'static Passengers>,
 );
 
@@ -368,7 +368,7 @@ mod tests {
                         y_rot: LOOK.0,
                         x_rot: LOOK.1,
                     },
-                    PhysicsState::default(),
+                    ClientMovementState::default(),
                 ))
                 .id();
             let did = Arc::new(Mutex::new(Vec::new()));
@@ -665,7 +665,7 @@ mod tests {
         scene
             .app
             .world_mut()
-            .get_mut::<PhysicsState>(scene.bot)
+            .get_mut::<ClientMovementState>(scene.bot)
             .unwrap()
             .trying_to_crouch = true;
         scene.mount().unwrap();
@@ -931,7 +931,7 @@ mod tests {
     #[case::look(|scene: &mut Scene| { scene.app.world_mut().entity_mut(scene.bot).remove::<LookDirection>(); })]
     #[case::last_sent_look(|scene: &mut Scene| { scene.app.world_mut().entity_mut(scene.bot).remove::<LastSentLookDirection>(); })]
     #[case::physics(|scene: &mut Scene| { scene.app.world_mut().entity_mut(scene.bot).remove::<Physics>(); })]
-    #[case::physics_state(|scene: &mut Scene| { scene.app.world_mut().entity_mut(scene.bot).remove::<PhysicsState>(); })]
+    #[case::physics_state(|scene: &mut Scene| { scene.app.world_mut().entity_mut(scene.bot).remove::<ClientMovementState>(); })]
     fn a_bot_without_a_component_the_click_needs_sends_nothing(#[case] remove: fn(&mut Scene)) {
         let mut scene = Scene::new();
         scene.spawn(EntityKind::Minecart, BESIDE);

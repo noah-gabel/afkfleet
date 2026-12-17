@@ -140,7 +140,7 @@ impl Plugin for ScriptPlugin {
             // From the moment azalea spawns the bot it has these, with
             // nothing held: a new session starts with every key up.
             .add_observer(
-                move |spawned: On<Add, LocalEntity>, mut commands: Commands| {
+                move |spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                     commands.entity(spawned.entity).insert((
                         Held::default(),
                         Guarded::default(),
@@ -279,8 +279,8 @@ fn held_back(world: &World, bot: Entity, action: GameAction) -> bool {
 /// Whether the bot's crosshair is on an entity within reach.
 fn looks_at_an_entity(client: &Client) -> bool {
     client
-        .get_component::<azalea::interact::pick::HitResultComponent>()
-        .is_some_and(|hit| hit.as_entity_hit_result().is_some())
+        .component::<azalea::interact::pick::HitResultComponent>()
+        .is_ok_and(|hit| hit.as_entity_hit_result().is_some())
 }
 
 /// Performs `action` for `bot` in `world`: everything of a scripted mode's
