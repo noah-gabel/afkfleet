@@ -287,8 +287,16 @@ fn record_from_row(row: &AuditRow) -> Result<AuditRecord, StoreError> {
 
 /// Reads stored metadata: any JSON object, with a value this version doesn't
 /// know kept as its JSON text. `None` when the text isn't a JSON object.
+///
+/// The entries come back sorted by key, and an unknown value's text has its
+/// own keys sorted, whatever order the row holds them in: azalea turns on
+/// `serde_json`'s `preserve_order` in every build that holds it, so without
+/// the sort a build with azalea would keep the row's order and one without
+/// it would sort (P17.6).
 fn metadata_from_json(json: &str) -> Option<RecordedMetadata> {
-    let Value::Object(map) = serde_json::from_str(json).ok()? else {
+    let mut value: Value = serde_json::from_str(json).ok()?;
+    value.sort_all_objects();
+    let Value::Object(map) = value else {
         return None;
     };
     let mut metadata = RecordedMetadata::new();
