@@ -190,6 +190,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    use azalea::buf::{AzBuf as _, Ctx};
     use azalea::core::entity_id::MinecraftEntityId;
     use azalea::core::position::ChunkPos;
     use azalea::protocol::packets::game::c_player_chat::{
@@ -200,7 +201,7 @@ mod tests {
         ClientboundDisguisedChat, ClientboundPlayerChat, ClientboundPlayerCombatKill,
         ClientboundSystemChat,
     };
-    use azalea::protocol::simdnbt::owned::NbtCompound;
+    use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
     use fleet_core::chat::{ChatKind as FleetChatKind, ChatSender};
     use fleet_core::disconnect::{ConflictKind, DisconnectClass, Kick, PermanentKind};
     use rstest::rstest;
@@ -571,6 +572,58 @@ mod tests {
                 .starts_with("You are banned from this server.")
         );
         assert!(kick.message().chars().count() <= Kick::MAX_MESSAGE_LEN);
+    }
+
+    // --- Server text as a packet's bytes ---
+
+    /// A compound of `entries`, as NBT.
+    fn compound<const N: usize>(entries: [(&str, NbtTag); N]) -> NbtTag {
+        let mut compound = NbtCompound::new();
+        for (name, tag) in entries {
+            compound.insert(name, tag);
+        }
+        NbtTag::Compound(compound)
+    }
+
+    /// A system message's packet body: `content` as network NBT, not an
+    /// action bar.
+    fn system_chat_bytes(content: &NbtTag) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        content.write(&mut bytes);
+        bytes.push(0);
+        bytes
+    }
+
+    /// A system message read from its bytes as azalea reads it.
+    fn read_system_chat(bytes: &[u8]) -> ClientboundSystemChat {
+        ClientboundSystemChat::azalea_read(Ctx::default(), &mut io::Cursor::new(bytes)).unwrap()
+    }
+
+    /// NBT numbers keep their type: a long renders whole, a double is read
+    /// as a float, and a byte is a number, never `true` (azalea 0.16
+    /// rendered a byte 1 as `true`).
+    #[rstest]
+    #[case::a_long(NbtList::Long(vec![i64::MAX]), "9223372036854775807")]
+    #[case::a_double(NbtList::Double(vec![core::f64::consts::PI]), "3.1415927")]
+    #[case::a_byte(NbtList::Byte(vec![1]), "1")]
+    fn a_number_as_an_argument_renders_as_azalea_reads_it(
+        #[case] with: NbtList,
+        #[case] expected: &str,
+    ) {
+        let content = compound([
+            ("translate", NbtTag::from("t.x")),
+            ("fallback", NbtTag::from("%s")),
+            ("with", NbtTag::List(with)),
+        ]);
+
+        let packet = read_system_chat(&system_chat_bytes(&content));
+
+        assert_eq!(
+            packet.content.to_string(),
+            expected,
+            "azalea-chat renders it the same"
+        );
+        assert_eq!(chat(&ChatPacket::System(Arc::new(packet))).text(), expected);
     }
 
     // --- Other events ---

@@ -21,7 +21,10 @@
 //!
 //! The kinds that carry no text of their own (keybind, score, selector, nbt,
 //! object) render nothing for themselves and keep their siblings, as azalea
-//! renders them.
+//! renders them. A number as an argument renders as azalea 0.17 reads it: an
+//! integer whole, a double narrowed to a float (`3.141592653589793` shows
+//! `3.1415927`, `1e300` shows `inf`), and an NBT byte as a number (`1`,
+//! where azalea 0.16 showed `true`).
 //!
 //! A step is a component visited, an argument substituted (whatever it
 //! renders to) or a character written. Every character of a template is
@@ -445,6 +448,18 @@ mod tests {
     #[case::a_new_kind_as_an_argument(
         r#"{"translate":"t.x","fallback":"[%s]","with":[{"keybind":"k","extra":["k"]}]}"#,
         "[k]"
+    )]
+    #[case::long_integers(
+        r#"{"translate":"t.x","fallback":"%s|%s|%s","with":[9007199254740993,-9223372036854775808,65536]}"#,
+        "9007199254740993|-9223372036854775808|65536"
+    )]
+    #[case::a_double_is_read_as_a_float(
+        r#"{"translate":"t.x","fallback":"%s","with":[3.141592653589793]}"#,
+        "3.1415927"
+    )]
+    #[case::a_double_past_a_float_is_infinite(
+        r#"{"translate":"t.x","fallback":"%s","with":[1e300]}"#,
+        "inf"
     )]
     fn renders_like_azalea_chat(#[case] json: &str, #[case] expected: &str) {
         let text = text(json);
