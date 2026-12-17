@@ -1,8 +1,10 @@
 # 0041. `picomatch`'s advisory in the build tools: ignored by its one ID, and how `pnpm audit` ignores
 
-- **Status:** Accepted. Decided under ADR-0025
+- **Status:** Accepted. Decided under ADR-0025. **N1's ignore was removed on 2026-12-17** (the note below); N3 stands
 - **Date:** 2026-11-17
 - **Related:** Plan.md §5 (Bundler & dev server: `vite`; tests: `vitest`); ADR-0017 (the frontend's dependencies, `minimumReleaseAge`); ADR-0012, ADR-0021, ADR-0024, ADR-0038 (the other ignored advisories); ADR-0035 (a dependency with an advisory is handled first); `pnpm-workspace.yaml`
+
+> Note (2026-12-17, the bump to vite 8.3.8): **the ignore is gone.** GitHub withdrew GHSA-fc5q-39xc-vjpf on 2026-11-19, "because it is not a security issue", and `pnpm audit` without the entry finds nothing. No fixed picomatch was released, so N2's trigger was never met; a withdrawn advisory is the other way an entry ends. It was found by re-reading the list at a vite bump, as N2 says. `audit.ignore` is empty now, so `pnpm-workspace.yaml` has no `audit` block; the next entry brings it back, by N3's rules. The threat model's accepted risk for it went too.
 
 ## Context
 On 2026-11-17 `just ui-audit` (`pnpm audit`) failed on `main`, on the push that merged Phase 15's group B. The same lockfile had passed the same check on that pull request's last run less than an hour earlier: nothing of ours changed, an advisory was published.
