@@ -29,6 +29,8 @@
 //! Only a minecart has a seat here. A bot on foot, or one riding anything
 //! else, is left to azalea alone.
 
+#[cfg(test)]
+mod beside_azalea;
 mod enter;
 mod passengers;
 mod pick;

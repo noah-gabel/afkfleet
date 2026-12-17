@@ -1,0 +1,418 @@
+//! The riding plugin beside azalea's own code (ADR-0026): the packets a
+//! vanilla 26.4 server sent, read through azalea's `read_packets` and
+//! handled by its handlers, and azalea's movement systems, `send_position`
+//! among them, in the same game tick as the seat keeping.
+//!
+//! **The packets are a vanilla server's bytes, never azalea's.** azalea's
+//! writer packs a teleport's flags as its reader does, so a packet written
+//! by azalea and read back can't show that the reader takes vanilla's flags
+//! for others ([azalea-rs/azalea#412]). The recorded ones are a vanilla 26.4
+//! server's, at a bot's mount and dismount; the others are written here in
+//! vanilla's layout (`ClientboundPlayerPositionPacket`: the teleport's ID,
+//! the position, the velocity, the look, then the flags as one big-endian
+//! int with vanilla's flag n at `1 << n`).
+//!
+//! [azalea-rs/azalea#412]: https://github.com/azalea-rs/azalea/issues/412
+
+use std::sync::{Arc, Mutex};
+
+use azalea::ClientMovementState;
+use azalea::app::App;
+use azalea::buf::Ctx;
+use azalea::connection::{ConnectionPlugin, RawConnection};
+use azalea::core::entity_id::MinecraftEntityId;
+use azalea::core::position::Vec3;
+use azalea::core::tick::GameTick;
+use azalea::ecs::entity::Entity;
+use azalea::ecs::observer::On;
+use azalea::entity::indexing::EntityIdIndex;
+use azalea::entity::{
+    EntityBundle, EntityKindComponent, HasClientLoaded, LocalEntity, LookDirection, Physics,
+    Position,
+};
+use azalea::movement::{LastSentLookDirection, MovementPlugin};
+use azalea::packet::config::ReceiveConfigPacketEvent;
+use azalea::packet::game::SendGamePacketEvent;
+use azalea::packet::login::ReceiveLoginPacketEvent;
+use azalea::protocol::packets::ConnectionProtocol;
+use azalea::protocol::packets::game::ServerboundGamePacket;
+use azalea::protocol::write::serialize_packet;
+use azalea::registry::builtin::EntityKind;
+use azalea::world::WorldName;
+use uuid::Uuid;
+
+use super::{Riding, RidingPlugin};
+
+/// The server's ID of the bot.
+const BOT: MinecraftEntityId = MinecraftEntityId(14);
+/// The server's ID of the minecart: 15 in the recorded dismount.
+const CART: MinecraftEntityId = MinecraftEntityId(15);
+
+/// Where the server had the minecart in the recording: summoned off a rail.
+const CART_AT: Vec3 = Vec3::new(103.5, -60.0, 203.5);
+/// Where it had the bot in the minecart, 0.4125 below it.
+const SEAT: Vec3 = Vec3::new(103.5, -60.4125, 203.5);
+/// Where it put the bot when it got out: a block north of the minecart.
+const OUT: Vec3 = Vec3::new(103.5, -60.0, 202.5);
+/// Where the bot looked all along.
+const LOOK: (f32, f32) = (30.0, 10.0);
+
+/// Vanilla 26.4's ID of `ClientboundPlayerPositionPacket`.
+const PLAYER_POSITION: u8 = 74;
+/// Vanilla 26.4's ID of `ClientboundSetPassengersPacket`.
+const SET_PASSENGERS: u8 = 110;
+
+/// Vanilla's flags of a teleport that keeps the look: `Y_ROT` and `X_ROT`.
+const KEEPS_THE_LOOK: u32 = 0x18;
+/// Vanilla's flags of a teleport relative on x alone, as `tp ~ <y> <z>`
+/// sends: `X` and `DELTA_X`.
+const RELATIVE_ON_X: u32 = 0x21;
+
+/// The bytes of `hex`, whose spaces are only there to be read.
+fn hex(hex: &str) -> Vec<u8> {
+    let digits: Vec<u8> = hex.bytes().filter(u8::is_ascii_hexdigit).collect();
+    digits
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+/// The teleport a vanilla 26.4 server sent when it put the bot into the
+/// minecart (`ride … mount`): to the seat, keeping the bot's look.
+fn recorded_mount() -> Vec<u8> {
+    let mut packet = vec![PLAYER_POSITION];
+    // The teleport's ID, the seat, no velocity, no turn, the flags.
+    for part in [
+        "2a",
+        "4059e00000000000 c04e34cccccccccd 4069700000000000",
+        &"00".repeat(24 + 8),
+        "00000018",
+    ] {
+        packet.extend(hex(part));
+    }
+    packet
+}
+
+/// The teleport a vanilla 26.4 server sent when the bot got out
+/// (`ride … dismount`): to [`OUT`], keeping the bot's look and its velocity.
+/// Vanilla's flags `0x1f8`: `Y_ROT`, `X_ROT`, the three `DELTA_`s and
+/// `ROTATE_DELTA`; the position is absolute.
+fn recorded_dismount() -> Vec<u8> {
+    let mut packet = vec![PLAYER_POSITION];
+    // The teleport's ID, the place, no change of velocity, no turn, the
+    // flags.
+    for part in [
+        "2b",
+        "4059e00000000000 c04e000000000000 4069500000000000",
+        &"00".repeat(24 + 8),
+        "000001f8",
+    ] {
+        packet.extend(hex(part));
+    }
+    packet
+}
+
+/// A teleport in vanilla's layout: `id` (below 128, one byte), the position
+/// `to`, no velocity, the look `look`, and vanilla's `flags`.
+fn teleport(id: u8, to: Vec3, look: (f32, f32), flags: u32) -> Vec<u8> {
+    let mut packet = vec![PLAYER_POSITION, id];
+    for coordinate in [to.x, to.y, to.z, 0.0, 0.0, 0.0] {
+        packet.extend(coordinate.to_be_bytes());
+    }
+    packet.extend(look.0.to_be_bytes());
+    packet.extend(look.1.to_be_bytes());
+    packet.extend(flags.to_be_bytes());
+    packet
+}
+
+/// A vehicle's list of passengers in vanilla's layout, every ID below 128.
+fn passengers(vehicle: MinecraftEntityId, riders: &[MinecraftEntityId]) -> Vec<u8> {
+    let one_byte = |id: MinecraftEntityId| u8::try_from(id.0).unwrap();
+    let mut packet = vec![
+        SET_PASSENGERS,
+        one_byte(vehicle),
+        u8::try_from(riders.len()).unwrap(),
+    ];
+    packet.extend(riders.iter().copied().map(one_byte));
+    packet
+}
+
+/// An App with azalea's packet reader, its movement plugin and the riding
+/// plugin; a bot on foot at [`OUT`], looking [`LOOK`], that knows the
+/// minecart at [`CART_AT`]; and what the bot sent, in order.
+struct Scene {
+    app: App,
+    bot: Entity,
+    cart: Entity,
+    sent: Arc<Mutex<Vec<ServerboundGamePacket>>>,
+}
+
+impl Scene {
+    fn new() -> Self {
+        let mut app = App::new();
+        app.add_plugins((ConnectionPlugin, MovementPlugin, RidingPlugin))
+            // What azalea's reader writes besides the game packets.
+            .add_message::<ReceiveConfigPacketEvent>()
+            .add_message::<ReceiveLoginPacketEvent>();
+        let cart = app
+            .world_mut()
+            .spawn((
+                Position::new(CART_AT),
+                EntityKindComponent(EntityKind::Minecart),
+            ))
+            .id();
+        let mut index = EntityIdIndex::default();
+        index.insert(CART, cart);
+        // What azalea gives every entity, as for a player of its own.
+        let mut entity = EntityBundle::new(
+            Uuid::nil(),
+            BOT,
+            OUT,
+            EntityKind::Player,
+            WorldName::new("minecraft:overworld"),
+        );
+        entity.direction = LookDirection::new(LOOK.0, LOOK.1);
+        let bot = app
+            .world_mut()
+            .spawn((
+                entity,
+                LocalEntity,
+                HasClientLoaded,
+                index,
+                LastSentLookDirection {
+                    y_rot: LOOK.0,
+                    x_rot: LOOK.1,
+                },
+                ClientMovementState::default(),
+                RawConnection::new_networkless(ConnectionProtocol::Game),
+            ))
+            .id();
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&sent);
+        app.add_observer(move |sending: On<SendGamePacketEvent>| {
+            seen.lock().unwrap().push(sending.event().packet.clone());
+        });
+        Self {
+            app,
+            bot,
+            cart,
+            sent,
+        }
+    }
+
+    /// The bot after the recorded mount: in its seat, with a tick since.
+    fn seated() -> Self {
+        let mut scene = Self::new();
+        scene.receives(&[recorded_mount(), passengers(CART, &[BOT])]);
+        scene.tick();
+        assert_eq!(scene.riding(), Some(Riding { vehicle: CART }));
+        scene.sent.lock().unwrap().clear();
+        scene
+    }
+
+    /// A frame in which the server sent `packets`, in order: azalea's reader
+    /// reads them and its handlers apply them in `PreUpdate`, the plugin
+    /// reads them in `Update`.
+    fn receives(&mut self, packets: &[Vec<u8>]) {
+        self.app
+            .world_mut()
+            .get_mut::<RawConnection>(self.bot)
+            .unwrap()
+            .injected_clientbound_packets
+            .extend(
+                packets
+                    .iter()
+                    .map(|packet| packet.clone().into_boxed_slice()),
+            );
+        self.app.update();
+    }
+
+    fn tick(&mut self) {
+        self.app.world_mut().run_schedule(GameTick);
+    }
+
+    fn ticks(&mut self, ticks: usize) {
+        for _ in 0..ticks {
+            self.tick();
+        }
+    }
+
+    /// The minecart moved to `to` in the bot's picture.
+    fn cart_moves_to(&mut self, to: Vec3) {
+        *self.app.world_mut().get_mut::<Position>(self.cart).unwrap() = Position::new(to);
+    }
+
+    fn riding(&self) -> Option<Riding> {
+        self.app.world().get::<Riding>(self.bot).copied()
+    }
+
+    fn position(&self) -> Vec3 {
+        **self.app.world().get::<Position>(self.bot).unwrap()
+    }
+
+    fn velocity(&self) -> Vec3 {
+        self.app.world().get::<Physics>(self.bot).unwrap().velocity
+    }
+
+    /// Takes what the bot sent since the last call.
+    fn sent(&self) -> Vec<ServerboundGamePacket> {
+        core::mem::take(&mut *self.sent.lock().unwrap())
+    }
+}
+
+/// The answers to teleports among `sent`: each one's ID, position and look.
+fn answers(sent: &[ServerboundGamePacket]) -> Vec<(u32, Vec3, (f32, f32))> {
+    sent.iter()
+        .filter_map(|packet| match packet {
+            ServerboundGamePacket::AcceptTeleportation(answer) => Some((
+                answer.id,
+                answer.position,
+                (answer.direction.y_rot(), answer.direction.x_rot()),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The packets among `sent` that carry the bot's position.
+fn positions(sent: &[ServerboundGamePacket]) -> Vec<&ServerboundGamePacket> {
+    sent.iter()
+        .filter(|packet| {
+            matches!(
+                packet,
+                ServerboundGamePacket::MovePlayerPos(_)
+                    | ServerboundGamePacket::MovePlayerPosRot(_)
+            )
+        })
+        .collect()
+}
+
+fn close(a: Vec3, b: Vec3) -> bool {
+    a.distance_squared_to(b) < 1e-18
+}
+
+// --- The mount, and a seated bot's teleports ---
+
+/// 26.4's one answer to a teleport is `AcceptTeleportation`, which carries
+/// the position and the look. A seated bot sends it once for the mount's
+/// teleport and once for its moved minecart's, and no position at all: not
+/// in 40 ticks of sitting, and not after either teleport (ADR-0026).
+#[test]
+fn a_seated_bot_answers_each_teleport_once_and_sends_no_position() {
+    let mut scene = Scene::new();
+    let moved_cart = CART_AT + Vec3::new(4.0, 0.0, 0.0);
+    let moved_seat = moved_cart.up(-0.4125);
+
+    scene.receives(&[recorded_mount(), passengers(CART, &[BOT])]);
+    scene.ticks(40);
+    let mounted = scene.sent();
+    // The server moved the minecart, absolutely, and its rider with it.
+    scene.cart_moves_to(moved_cart);
+    scene.receives(&[teleport(43, moved_seat, (0.0, 0.0), KEEPS_THE_LOOK)]);
+    scene.ticks(40);
+    let moved = scene.sent();
+
+    assert_eq!(answers(&mounted), [(42, SEAT, LOOK)]);
+    assert!(positions(&mounted).is_empty(), "{mounted:?}");
+    assert_eq!(answers(&moved), [(43, moved_seat, LOOK)]);
+    assert!(positions(&moved).is_empty(), "{moved:?}");
+    assert!(
+        close(scene.position(), moved_seat),
+        "{:?}",
+        scene.position()
+    );
+}
+
+/// A seated bot's teleport that azalea reads wrongly: the server moved the
+/// minecart five blocks east with `tp ~5 <y> <z>`, and its rider with it,
+/// relative on x (vanilla's `X` and `DELTA_X`, which azalea 0.17.0 reads as
+/// `Z` and `DELTA_Z`: azalea-rs/azalea#412). Whatever azalea made of the
+/// teleport, the bot is at its seat again within the next tick, the seat
+/// being where the minecart is in the bot's picture, and it sends no
+/// position.
+#[test]
+fn a_seated_bots_misread_teleport_is_put_right_within_a_tick() {
+    let mut scene = Scene::seated();
+    let moved_cart = CART_AT + Vec3::new(5.0, 0.0, 0.0);
+
+    scene.cart_moves_to(moved_cart);
+    scene.receives(&[teleport(
+        43,
+        Vec3::new(5.0, SEAT.y, SEAT.z),
+        (0.0, 0.0),
+        RELATIVE_ON_X | KEEPS_THE_LOOK,
+    )]);
+    scene.tick();
+
+    assert!(
+        close(scene.position(), moved_cart.up(-0.4125)),
+        "{:?}",
+        scene.position()
+    );
+    let sent = scene.sent();
+    assert!(positions(&sent).is_empty(), "{sent:?}");
+}
+
+// --- The dismount ---
+
+/// The recorded dismount, as the server sent it: the passenger list without
+/// the bot, then the teleport. The bot rides no more, it's where the server
+/// put it, its velocity is kept, as vanilla's flags say, and it answered
+/// once, with that position and its look.
+///
+/// **Red at azalea 0.17.0 for azalea-rs/azalea#412 alone**
+/// (<https://github.com/azalea-rs/azalea/issues/412>): azalea takes
+/// vanilla's flags `0x1f8` for `X`, `Y`, `Z`, `Y_ROT` and `X_ROT`, so it
+/// adds the position to the seat's, (207, −120.4125, 406), zeroes the
+/// velocity and answers with that position. Fed the same flags in azalea's
+/// own numbering (`00 00 80 1f`), it passes. A seated bot's velocity is
+/// zero after the seat keeping, so the bot is given one, a falling body's,
+/// to tell a kept velocity from a zeroed one.
+#[test]
+fn the_dismounts_teleport_puts_the_bot_where_the_server_has_it() {
+    let mut scene = Scene::seated();
+    let falling = Vec3::new(0.0, -0.0784, 0.0);
+    scene
+        .app
+        .world_mut()
+        .get_mut::<Physics>(scene.bot)
+        .unwrap()
+        .velocity = falling;
+
+    scene.receives(&[passengers(CART, &[]), recorded_dismount()]);
+    let answered = answers(&scene.sent());
+    scene.tick();
+
+    assert_eq!(
+        (scene.riding(), scene.position(), scene.velocity(), answered),
+        (None, OUT, falling, vec![(43, OUT, LOOK)])
+    );
+}
+
+/// The answer to the server's own teleport after that dismount, in which it
+/// put the bot at [`OUT`] once more, absolutely: the bytes are those a
+/// vanilla 26.4 server took from a bot (the teleport's ID, the position,
+/// the look), after the packet's ID.
+#[test]
+fn the_answer_to_a_teleport_is_the_bytes_a_vanilla_server_took() {
+    let mut scene = Scene::new();
+
+    scene.receives(&[teleport(44, OUT, LOOK, 0)]);
+
+    let sent = scene.sent();
+    let [ServerboundGamePacket::AcceptTeleportation(answer)] = sent.as_slice() else {
+        panic!("not one answer: {sent:?}");
+    };
+    let written = serialize_packet(
+        Ctx::default(),
+        &ServerboundGamePacket::AcceptTeleportation(answer.clone()),
+    )
+    .unwrap();
+    assert_eq!(
+        written.get(1..),
+        Some(
+            hex("2c 4059e00000000000 c04e000000000000 4069500000000000 41f00000 41200000")
+                .as_slice()
+        )
+    );
+}
