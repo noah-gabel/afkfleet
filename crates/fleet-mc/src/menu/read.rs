@@ -11,16 +11,18 @@
 use core::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use azalea::core::registry_holder::RegistryHolder;
+use azalea::buf::Ctx;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
 use azalea::entity::inventory::Inventory;
-use azalea::inventory::components::EncodableDataComponent;
-use azalea::inventory::item::MaxStackSizeExt as _;
-use azalea::inventory::{DataComponentPatch, ItemStack, components};
 use azalea::protocol::packets::game::c_merchant_offers::MerchantOffer;
+use azalea::registry::BuiltinRegistry as _;
 use azalea::registry::builtin::{DataComponentKind, MenuKind};
-use azalea::registry::{DataRegistry as _, Registry as _};
+use azalea::registry::data::Enchantment;
+use azalea::registry::holder::Registries;
+use azalea::registry::item::components::DataComponent;
+use azalea::registry::item::components::patch::DataComponentPatch;
+use azalea::registry::item::{ItemStack, ItemStackData, MaxStackSizeExt as _, components};
 use azalea::world::{WorldName, Worlds};
 use fleet_core::mc::MenuView;
 use fleet_core::script::menu::{
@@ -40,9 +42,12 @@ const LINE_CHARS: usize = 2 * Lore::MAX_LINE;
 /// The same for a screen's title.
 pub(super) const TITLE_CHARS: usize = 2 * Screen::MAX_TITLE;
 
-/// The kind of screen azalea's `menu` registry names.
-pub(super) const fn screen_kind(kind: MenuKind) -> ScreenKind {
-    match kind {
+/// The kind of screen azalea's `menu` registry names, or `None` for a
+/// screen fleet-core has no kind for yet: the jukebox's, new in 26.4, which
+/// is never opened, so it has no picture and takes no click (P17.16 gives it
+/// a kind).
+pub(super) const fn screen_kind(kind: MenuKind) -> Option<ScreenKind> {
+    Some(match kind {
         MenuKind::Generic9x1 => ScreenKind::Generic9x1,
         MenuKind::Generic9x2 => ScreenKind::Generic9x2,
         MenuKind::Generic9x3 => ScreenKind::Generic9x3,
@@ -68,7 +73,8 @@ pub(super) const fn screen_kind(kind: MenuKind) -> ScreenKind {
         MenuKind::Smoker => ScreenKind::Smoker,
         MenuKind::CartographyTable => ScreenKind::CartographyTable,
         MenuKind::Stonecutter => ScreenKind::Stonecutter,
-    }
+        MenuKind::Jukebox => return None,
+    })
 }
 
 /// What the bot sees of its inventory, its screen and its sign editor
@@ -94,12 +100,12 @@ pub(crate) fn view(world: &mut World, bot: Entity) -> MenuView {
     })
 }
 
-/// Runs `work` with the registries of the world the bot is in, which name
-/// its enchantments; `None` outside a world.
+/// Runs `work` with the registries of the world the bot is in, which an
+/// item's components are encoded with; `None` outside a world.
 pub(super) fn with_registries<T>(
     world: &World,
     bot: Entity,
-    work: impl FnOnce(Option<&RegistryHolder>) -> T,
+    work: impl FnOnce(Option<&Registries>) -> T,
 ) -> T {
     let in_world = world
         .get::<WorldName>(bot)
@@ -114,7 +120,7 @@ pub(super) fn with_registries<T>(
 pub(super) fn screen(
     menus: &Menus,
     inventory: &Inventory,
-    registries: Option<&RegistryHolder>,
+    registries: Option<&Registries>,
 ) -> Option<Screen> {
     let open = menus.screen.as_ref()?;
     let (slots, state) = if open.kind == ScreenKind::Inventory {
@@ -143,10 +149,7 @@ pub(super) fn screen(
 
 /// A merchant's trade as fleet-core keeps it, with its costs as the
 /// merchant asks them now; `None` when an item in it can't be read.
-pub(super) fn offer(
-    offer: &MerchantOffer,
-    registries: Option<&RegistryHolder>,
-) -> Option<TradeOffer> {
+pub(super) fn offer(offer: &MerchantOffer, registries: Option<&Registries>) -> Option<TradeOffer> {
     let cost = asked(offer);
     let cost = item(&ItemStack::from(cost), registries)?;
     let second = match &offer.cost_b {
@@ -162,7 +165,7 @@ pub(super) fn offer(
 
 /// The first cost as a vanilla client shows it: the base count raised by
 /// demand and moved by a special price, between 1 and a stack.
-fn asked(offer: &MerchantOffer) -> azalea::inventory::ItemStackData {
+fn asked(offer: &MerchantOffer) -> ItemStackData {
     let mut cost = offer.base_cost_a.clone().into_item_stack();
     let base = cost.count;
     // Vanilla's `max(0, floor(base * demand * multiplier))`, in double
@@ -179,7 +182,7 @@ fn asked(offer: &MerchantOffer) -> azalea::inventory::ItemStackData {
 }
 
 /// The item in a slot as a script reads it; `None` for an empty slot.
-pub(super) fn item(stack: &ItemStack, registries: Option<&RegistryHolder>) -> Option<Item> {
+pub(super) fn item(stack: &ItemStack, registries: Option<&Registries>) -> Option<Item> {
     let stack = stack.as_present()?;
     let count = NonZeroU32::new(u32::try_from(stack.count).ok()?)?;
     // azalea's own name of a kind it knows: always an identifier.
@@ -197,27 +200,24 @@ pub(super) fn item(stack: &ItemStack, registries: Option<&RegistryHolder>) -> Op
         .unwrap_or_default();
     let lore: Vec<String> = stack
         .get_component::<components::Lore>()
-        .map(|lore| {
+        .map_or_default(|lore| {
             lore.lines
                 .iter()
                 .take(Lore::MAX_LINES)
                 .map(|line| render_within(line, LINE_CHARS).text)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let potion = stack
         .get_component::<components::PotionContents>()
         .and_then(|contents| contents.potion.map(|potion| potion.to_string()));
     let enchantments = stack
         .get_component::<components::Enchantments>()
-        .map(|enchantments| named(enchantments.levels.iter(), registries))
-        .unwrap_or_default();
+        .map_or_default(|enchantments| named(enchantments.levels.iter(), registries));
     let stored = stack
         .get_component::<components::StoredEnchantments>()
-        .map(|stored| named(stored.enchantments.iter(), registries))
-        .unwrap_or_default();
+        .map_or_default(|stored| named(stored.enchantments.iter(), registries));
     Some(
-        Item::new(id, count, data(&stack.component_patch))
+        Item::new(id, count, data(&stack.component_patch, registries))
             .with_durability(uses_left(stack))
             .named(&name)
             .with_lore(lore)
@@ -228,13 +228,13 @@ pub(super) fn item(stack: &ItemStack, registries: Option<&RegistryHolder>) -> Op
 }
 
 /// Enchantments with their identifiers, as the world's registries name
-/// them; one the registry doesn't know is `minecraft:unknown`.
+/// them; without them, `minecraft:unknown`.
 fn named<'a>(
-    levels: impl Iterator<Item = (&'a azalea::registry::data::Enchantment, &'a i32)>,
-    registries: Option<&RegistryHolder>,
+    levels: impl Iterator<Item = (&'a Enchantment, &'a i32)>,
+    registries: Option<&Registries>,
 ) -> Vec<(String, i32)> {
     levels
-        .map(|(enchantment, level)| (enchantment_name(*enchantment, registries), *level))
+        .map(|(enchantment, level)| (enchantment_name(enchantment, registries), *level))
         .collect()
 }
 
@@ -243,25 +243,22 @@ fn stored_refs(named: &[(String, i32)]) -> impl Iterator<Item = (&str, i32)> {
 }
 
 /// An enchantment's identifier, as the server's own registry numbers it
-/// (ADR-0036, M11), or `minecraft:unknown`.
-fn enchantment_name(
-    enchantment: azalea::registry::data::Enchantment,
-    registries: Option<&RegistryHolder>,
-) -> String {
-    registries
-        .and_then(|registries| {
-            registries.protocol_id_to_identifier(
-                azalea::registry::identifier::Identifier::new("minecraft:enchantment"),
-                enchantment.protocol_id(),
-            )
-        })
-        .map_or_else(
-            || UNKNOWN.to_owned(),
-            |name| identifier(&name.to_string()).as_str().to_owned(),
-        )
+/// (ADR-0036, M11), or `minecraft:unknown` without the world's registries.
+/// azalea reads the server's number through the world's registries, so the
+/// value carries its identifier; a number the registry doesn't know drops
+/// the whole packet and never reaches fleet-mc.
+fn enchantment_name(enchantment: &Enchantment, registries: Option<&Registries>) -> String {
+    registries.map_or_else(
+        || UNKNOWN.to_owned(),
+        |_| {
+            identifier(&enchantment.into_ident().to_string())
+                .as_str()
+                .to_owned()
+        },
+    )
 }
 
-/// What stands for an enchantment the registry doesn't know.
+/// What stands for an enchantment named without the world's registries.
 const UNKNOWN: &str = "minecraft:unknown";
 
 /// Every data component of an item, in one encoding whatever order they
@@ -271,19 +268,24 @@ const UNKNOWN: &str = "minecraft:unknown";
 /// An enchantment list is a map with no order of its own, so it's written
 /// sorted. A component that can't be encoded gets bytes no other item has,
 /// so a click on it is refused rather than let through.
-pub(super) fn data(patch: &DataComponentPatch) -> ItemData {
+///
+/// A component that names a value of a server's registry is encoded with
+/// the world's registries; without them (`None`), azalea's own empty ones
+/// refuse it, so it can't be encoded.
+pub(super) fn data(patch: &DataComponentPatch, registries: Option<&Registries>) -> ItemData {
+    let ctx = Ctx::new(registries.unwrap_or_else(|| <&Registries>::default()));
     let mut entries: Vec<_> = patch.iter().collect();
-    entries.sort_by_key(|(kind, _)| kind.to_u32());
+    entries.sort_by_key(|(kind, _)| kind.builtin_into_id());
     let mut bytes = Vec::new();
     for (kind, component) in entries {
-        bytes.extend_from_slice(&kind.to_u32().to_le_bytes());
+        bytes.extend_from_slice(&kind.builtin_into_id().to_le_bytes());
         let Some(component) = component else {
             // Removed from the item's defaults.
             bytes.push(0);
             continue;
         };
         bytes.push(1);
-        let encoded = encoded(kind, component, patch);
+        let encoded = encoded(*kind, component, patch, ctx);
         bytes.extend_from_slice(
             &u32::try_from(encoded.len())
                 .unwrap_or(u32::MAX)
@@ -297,8 +299,9 @@ pub(super) fn data(patch: &DataComponentPatch) -> ItemData {
 /// One component's bytes, the same whatever order its own parts came in.
 fn encoded(
     kind: DataComponentKind,
-    component: &dyn EncodableDataComponent,
+    component: &DataComponent,
     patch: &DataComponentPatch,
+    ctx: Ctx<'_>,
 ) -> Vec<u8> {
     let sorted = match kind {
         DataComponentKind::Enchantments => patch
@@ -316,7 +319,7 @@ fn encoded(
         return sorted;
     }
     let mut encoded = Vec::new();
-    if component.encode(&mut encoded).is_err() {
+    if component.azalea_write_value(ctx, &mut encoded).is_err() {
         // Unreadable: equal to nothing, itself included.
         let mut marked = vec![0xff];
         marked.extend_from_slice(&unique());
@@ -341,18 +344,21 @@ fn sorted_properties<'a>(properties: impl Iterator<Item = (&'a String, &'a Strin
     bytes
 }
 
-/// An enchantment map's entries by the registry's numbers, in order.
-fn sorted_levels<'a>(
-    levels: impl Iterator<Item = (&'a azalea::registry::data::Enchantment, &'a i32)>,
-) -> Vec<u8> {
-    let mut levels: Vec<(u32, i32)> = levels
-        .map(|(enchantment, level)| (enchantment.protocol_id(), *level))
+/// An enchantment map's entries by identifier, in order: each identifier
+/// with its length, then its level. azalea's value carries no number of
+/// the server's, and the order only has to be the same for the same map.
+fn sorted_levels<'a>(levels: impl Iterator<Item = (&'a Enchantment, &'a i32)>) -> Vec<u8> {
+    let mut levels: Vec<(String, i32)> = levels
+        .map(|(enchantment, level)| (enchantment.into_ident().to_string(), *level))
         .collect();
     levels.sort_unstable();
-    levels
-        .into_iter()
-        .flat_map(|(id, level)| id.to_le_bytes().into_iter().chain(level.to_le_bytes()))
-        .collect()
+    let mut bytes = Vec::new();
+    for (name, level) in levels {
+        bytes.extend_from_slice(&u32::try_from(name.len()).unwrap_or(u32::MAX).to_le_bytes());
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.extend_from_slice(&level.to_le_bytes());
+    }
+    bytes
 }
 
 /// Bytes that no other call gives: for a component that can't be encoded.

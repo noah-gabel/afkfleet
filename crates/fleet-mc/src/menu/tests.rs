@@ -8,15 +8,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use azalea::FormattedText;
 use azalea::app::App;
-use azalea::core::registry_holder::RegistryHolder;
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
 use azalea::entity::inventory::Inventory;
 use azalea::entity::{LocalEntity, PlayerAbilities};
-use azalea::inventory::{ItemStack, components};
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent, process_packet};
+use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::c_merchant_offers::{
     DataComponentExactPredicate, ItemCost, MerchantOffer,
 };
@@ -27,11 +27,11 @@ use azalea::protocol::packets::game::{
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetCursorItem,
     ClientboundSetPlayerInventory, ServerboundGamePacket,
 };
-use azalea::registry::DataRegistry as _;
 use azalea::registry::builtin::{ItemKind, MenuKind, Potion};
+use azalea::registry::holder::Registries;
+use azalea::registry::item::{ItemStack, components};
 use azalea::world::{WorldName, Worlds};
 use azalea::{BlockPos, Event};
-use azalea_chat::FormattedText;
 use fleet_core::mc::{MenuCommand, MenuError, MenuView, SessionEvent};
 use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{
@@ -80,13 +80,13 @@ impl Scene {
         let mut app = App::new();
         app.add_message::<azalea::packet::game::DeathEvent>();
         app.add_plugins((
-            azalea::inventory::InventoryPlugin,
+            azalea::client_inventory::InventoryPlugin,
             ScriptPlugin(sink.control()),
             MenuPlugin(sink.control()),
         ));
         let mut worlds = Worlds::new();
         let overworld = WorldName::new("minecraft:overworld");
-        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &RegistryHolder::default());
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
         app.insert_resource(worlds);
         let bot = app
             .world_mut()
@@ -520,7 +520,8 @@ fn an_items_data_is_the_same_whatever_order_its_components_came_in() {
     let different = ItemStack::new(ItemKind::Emerald, 1).with_component(components::CustomName {
         name: FormattedText::from("Create "),
     });
-    let data = |stack: &ItemStack| super::read::data(&stack.as_present().unwrap().component_patch);
+    let data =
+        |stack: &ItemStack| super::read::data(&stack.as_present().unwrap().component_patch, None);
 
     assert_eq!(data(&one), data(&other));
     assert_ne!(data(&one), data(&different));
@@ -532,7 +533,12 @@ fn an_items_data_is_the_same_whatever_order_its_components_came_in() {
 
 #[test]
 fn an_enchantment_the_worlds_registry_doesnt_know_reads_as_unknown() {
-    let levels: HashMap<_, _> = [(azalea::registry::data::Enchantment::new_raw(3), 5)].into();
+    // azalea drops a packet with an enchantment number the world's registry
+    // doesn't know, so the test's enchantment is one that isn't vanilla's.
+    let unknown = azalea::registry::data::Enchantment::Other(Box::new(azalea::Identifier::new(
+        "example:not_in_the_registry",
+    )));
+    let levels: HashMap<_, _> = [(unknown, 5)].into();
     let sword = ItemStack::new(ItemKind::DiamondSword, 1)
         .with_component(components::Enchantments { levels });
 
@@ -602,6 +608,24 @@ fn a_close_ends_the_screen_and_azaleas_copy() {
     assert_eq!(scene.view().screen, None);
     assert!(scene.inventory().container_menu.is_none());
     assert_eq!(scene.events(), [SessionEvent::MenuClosed(chest.id())]);
+}
+
+/// The jukebox's screen, new in 26.4, has no kind in fleet-core yet
+/// (P17.16): what was open ends as at any screen's opening, and the
+/// jukebox's is never opened, so it shows nothing and takes no click.
+#[test]
+fn a_screen_without_a_kind_ends_the_open_one_and_is_never_shown() {
+    let mut scene = Scene::new();
+    let chest = scene.chest();
+    scene.events();
+    scene.sent();
+
+    scene.opens(2, MenuKind::Jukebox, "Jukebox");
+
+    assert_eq!(scene.view().screen, None);
+    assert_eq!(scene.events(), [SessionEvent::MenuClosed(chest.id())]);
+    assert!(scene.click(&chest, ClickKind::Left, 0).is_err());
+    assert_eq!(scene.sent(), []);
 }
 
 // --- Clicks (Plan.md P16.9) ---
@@ -994,7 +1018,11 @@ fn sign_editor(scene: &mut Scene, front: bool) {
     scene.receives(ClientboundGamePacket::OpenSignEditor(
         ClientboundOpenSignEditor {
             pos: BlockPos::new(3, 64, -2),
-            is_front_text: front,
+            slot: if front {
+                SignTextSlot::Front
+            } else {
+                SignTextSlot::Back
+            },
         },
     ));
 }
@@ -1045,7 +1073,7 @@ fn a_sign_editor_is_reported_and_answered_once_through_the_desk() {
         panic!("{sent:?}");
     };
     assert_eq!(update.pos, BlockPos::new(3, 64, -2));
-    assert!(!update.is_front_text);
+    assert_eq!(update.slot, SignTextSlot::Back);
     assert_eq!(update.lines, ["1500", "", "", ""]);
     assert_eq!(scene.view().sign, None);
 }

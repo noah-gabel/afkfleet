@@ -47,6 +47,7 @@ use azalea::app::{App, Plugin, Update};
 use azalea::core::tick::GameTick;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
+use azalea::client_inventory::ClientsideCloseContainerEvent;
 use azalea::ecs as bevy_ecs;
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
@@ -59,12 +60,14 @@ use azalea::ecs::system::{Commands, Query};
 use azalea::ecs::world::World;
 use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
-use azalea::inventory::{ClientsideCloseContainerEvent, ItemStack, Player};
+use azalea::inventory::Player;
 use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent};
+use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
     ClientboundSetPlayerInventory,
 };
+use azalea::registry::item::ItemStack;
 use chrono::{DateTime, Utc};
 use fleet_core::mode::GameAction;
 use fleet_core::script::menu::{
@@ -339,7 +342,7 @@ impl Plugin for MenuPlugin {
         app.add_message::<ReceiveGamePacketEvent>()
             .add_message::<DeathEvent>()
             .add_observer(
-                move |spawned: On<Add, LocalEntity>, mut commands: Commands| {
+                move |spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                     commands
                         .entity(spawned.entity)
                         .insert(Menus::new(reports.clone()));
@@ -376,9 +379,18 @@ fn read_packets(
         };
         match &*received.packet {
             ClientboundGamePacket::OpenScreen(open) => {
-                let kind = read::screen_kind(open.menu_type);
-                let title = render_within(&open.title, read::TITLE_CHARS).text;
-                menus.opened(WindowId::new(open.container_id), kind, title);
+                if let Some(kind) = read::screen_kind(open.menu_type) {
+                    let title = render_within(&open.title, read::TITLE_CHARS).text;
+                    menus.opened(WindowId::new(open.container_id), kind, title);
+                } else {
+                    // A screen fleet-core has no kind for yet (P17.16): what
+                    // was open ends as at any screen's opening, and this one
+                    // isn't opened, so it has no picture and takes no click.
+                    // azalea's own copy stays, as the server has it.
+                    debug!(kind = %open.menu_type, "a screen fleet-mc can't show opened");
+                    menus.gone();
+                    menus.desk.ended();
+                }
                 let_go(&mut commands, bot);
             }
             ClientboundGamePacket::ContainerSetContent(content) => {
@@ -416,10 +428,9 @@ fn read_packets(
                 if menus.gone() {
                     commands.trigger(ClientsideCloseContainerEvent { entity: bot });
                 }
-                let side = if sign.is_front_text {
-                    SignSide::Front
-                } else {
-                    SignSide::Back
+                let side = match sign.slot {
+                    SignTextSlot::Front => SignSide::Front,
+                    SignTextSlot::Back => SignSide::Back,
                 };
                 let editor = menus.desk.opened(crate::script::block(sign.pos), side);
                 menus.reports.menu(MenuReport::SignOpened(editor));

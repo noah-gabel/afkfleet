@@ -19,16 +19,17 @@
 //!
 //! [`ClickGate::send`]: fleet_core::script::menu::ClickGate::send
 
-use azalea::core::registry_holder::RegistryHolder;
+use azalea::client_inventory::ClientsideCloseContainerEvent;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
 use azalea::entity::PlayerAbilities;
 use azalea::entity::inventory::Inventory;
+use azalea::inventory::Menu;
 use azalea::inventory::operations::{
     ClickOperation, PickupClick, QuickMoveClick, SwapClick, ThrowClick,
 };
-use azalea::inventory::{ClientsideCloseContainerEvent, ItemStack, Menu};
 use azalea::packet::game::SendGamePacketEvent;
+use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::Packet as _;
 use azalea::protocol::packets::game::s_client_command::{
     Action as ClientCommand, ServerboundClientCommand,
@@ -38,6 +39,7 @@ use azalea::protocol::packets::game::{
     ServerboundContainerButtonClick, ServerboundContainerClick, ServerboundContainerClose,
     ServerboundGamePacket, ServerboundRenameItem, ServerboundSelectTrade, ServerboundSignUpdate,
 };
+use azalea::registry::item::ItemStack;
 use azalea::{BlockPos, Client};
 use fleet_core::mc::{MenuCommand, MenuError, SessionError};
 use fleet_core::script::menu::{
@@ -102,10 +104,10 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
             return Err(MenuRefusal::ClickPending.into());
         }
         let now = read::screen(menus, inventory, registries);
+        // Only inside a world, as when azalea's hash of a stack took the
+        // world's registries.
         let planned = match (&now, registries) {
-            (Some(screen), Some(registries)) => {
-                Some(plan(action, screen, inventory, &abilities, registries)?)
-            }
+            (Some(screen), Some(_)) => Some(plan(action, screen, inventory, &abilities)?),
             _ => None,
         };
         Ok::<_, MenuError>((now, planned, menus.now()))
@@ -159,7 +161,6 @@ fn plan(
     screen: &Screen,
     inventory: &Inventory,
     abilities: &PlayerAbilities,
-    registries: &RegistryHolder,
 ) -> Result<Planned, MenuRefusal> {
     let window = screen.id().window().get();
     Ok(match action {
@@ -175,9 +176,9 @@ fn plan(
                 click_type: operation.click_type(),
                 changed_slots: changed
                     .iter()
-                    .map(|(slot, stack)| (*slot, HashedStack::from_item_stack(stack, registries)))
+                    .map(|(slot, stack)| (*slot, HashedStack::from_item_stack(stack)))
                     .collect(),
-                carried_item: HashedStack::from_item_stack(&after.carried, registries),
+                carried_item: HashedStack::from_item_stack(&after.carried),
             };
             Planned {
                 packet: packet.into_variant(),
@@ -374,8 +375,11 @@ fn answer_sign(
     let at = update.at();
     let packet = ServerboundSignUpdate {
         pos: BlockPos::new(at.x, at.y, at.z),
-        is_front_text: update.side() == SignSide::Front,
         lines: update.lines().map(str::to_owned),
+        slot: match update.side() {
+            SignSide::Front => SignTextSlot::Front,
+            SignSide::Back => SignTextSlot::Back,
+        },
     };
     debug!(cancelled = update.cancelled(), "a sign answered");
     world.trigger(SendGamePacketEvent::new(bot, packet));
