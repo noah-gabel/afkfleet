@@ -107,6 +107,15 @@ pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> bool
     if !follows(kind, slot) || menu.slot(slot).is_none() {
         return false;
     }
+    // The clicked stack only gets smaller, so its components' data is worked
+    // out once: the server chose how much there is of it.
+    let Some(data) = menu
+        .slot(slot)
+        .and_then(ItemStack::as_present)
+        .map(|clicked| canon::data(&clicked.component_patch))
+    else {
+        return true;
+    };
     // A round fills one slot or more, or ends the click; a screen has
     // fewer slots than this.
     for _ in 0..=menu.len() {
@@ -115,7 +124,7 @@ pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> bool
         };
         let moved = runs(kind, menu, slot, &clicked)
             .into_iter()
-            .any(|run| move_into(kind, menu, slot, run));
+            .any(|run| move_into(kind, menu, slot, run, &data));
         let same = menu
             .slot(slot)
             .is_some_and(|now| now.as_present().is_some_and(|now| now.kind == clicked.kind));
@@ -218,13 +227,12 @@ fn equipped_at(stack: &ItemStackData) -> Option<usize> {
 
 /// One move of `from`'s stack through `run`, as vanilla's
 /// `moveItemStackTo`: onto every stack of the same item and components up
-/// to what it holds, then into the first empty slot that takes it. Returns
-/// whether anything moved.
-fn move_into(kind: ScreenKind, menu: &mut Menu, from: usize, run: Run) -> bool {
+/// to what it holds, then into the first empty slot that takes it. `data` is
+/// `from`'s stack's canonical data. Returns whether anything moved.
+fn move_into(kind: ScreenKind, menu: &mut Menu, from: usize, run: Run, data: &ItemData) -> bool {
     let Some(ItemStack::Present(mut moving)) = menu.slot(from).cloned() else {
         return false;
     };
-    let data = canon::data(&moving.component_patch);
     let mut moved = false;
     if stackable(&moving) {
         for to in run.slots() {
@@ -238,7 +246,9 @@ fn move_into(kind: ScreenKind, menu: &mut Menu, from: usize, run: Run) -> bool {
             let Some(ItemStack::Present(target)) = menu.slot_mut(to) else {
                 continue;
             };
-            if !same_item(target, &moving, &data) || target.count >= most {
+            // A full stack is passed over before its components are read:
+            // that costs as much as the server put into them.
+            if target.count >= most || !same_item(target, &moving, data) {
                 continue;
             }
             let taken = most.saturating_sub(target.count).min(moving.count);
