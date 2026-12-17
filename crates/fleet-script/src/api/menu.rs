@@ -67,9 +67,8 @@ fn item_fields(map: &mut Map, item: Option<&Item>) {
         "name".into(),
         item.map_or_else(|| text_of(""), |item| text_of(item.name().as_str())),
     );
-    let lore: Array = item
-        .map(|item| kept_lore(item).into_iter().map(Dynamic::from).collect())
-        .unwrap_or_default();
+    let lore: Array =
+        item.map_or_default(|item| kept_lore(item).into_iter().map(Dynamic::from).collect());
     map.insert("lore".into(), Dynamic::from_array(lore));
     map.insert(
         "durability".into(),
@@ -337,8 +336,7 @@ fn register_inventory(m: &mut Module, r: &mut Registered) {
     property!(m, r, "inventory", "slots", |inventory: &mut Inventory| {
         let turn = lock(&inventory.0);
         turn.view()
-            .map(|view| numbers(view.inventory.slots()))
-            .unwrap_or_default()
+            .map_or_default(|view| numbers(view.inventory.slots()))
     });
     method!(
         m,

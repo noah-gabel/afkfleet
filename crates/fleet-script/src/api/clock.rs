@@ -39,7 +39,7 @@ pub(super) fn register(m: &mut Module, r: &mut Registered) {
             .ok_or_else(|| Box::new(misuse(Misuse::UnknownTimeZone)))?;
         let now = lock(&clock.0).now();
         // Every moment of a hook is inside what the database covers.
-        Ok(local_time(&found, now).map(local).unwrap_or_default())
+        Ok(local_time(&found, now).map_or_default(local))
     });
 }
 

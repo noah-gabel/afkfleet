@@ -267,8 +267,7 @@ fn item_to_wire(item: &Item) -> wire::SeenItem {
             .collect(),
         potion: item
             .potion()
-            .map(|potion| potion.as_str().to_owned())
-            .unwrap_or_default(),
+            .map_or_default(|potion| potion.as_str().to_owned()),
         enchantments: enchantments_to_wire(item.enchantments()),
         stored_enchantments: enchantments_to_wire(item.stored_enchantments()),
         durability: item.durability(),
