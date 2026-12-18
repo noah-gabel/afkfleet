@@ -29,7 +29,7 @@ pub(crate) const IMAGE: &str = "itzg/minecraft-server";
 pub(crate) const TAG: &str =
     "2026.9.2-java25@sha256:de5d1b1a83eba576f6c8a688fac2a3523ce457724cdebc8ea48d7818b74cdf6e";
 /// The Minecraft version of the pinned azalea (ADR-0003).
-pub(crate) const VERSION: &str = "26.4";
+pub(crate) const VERSION: &str = "26.4.1";
 
 /// The Paper harness's image, as `just paper-image` builds it; never pulled.
 /// Only the scenarios behind `fault-injection` start it.

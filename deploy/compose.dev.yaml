@@ -22,7 +22,7 @@ services:
       EULA: "TRUE"
       TYPE: VANILLA
       # Must match the Minecraft version of the pinned azalea (ADR-0003).
-      VERSION: "26.4"
+      VERSION: "26.4.1"
       ONLINE_MODE: "FALSE"
       ENFORCE_SECURE_PROFILE: "FALSE"
       LEVEL_TYPE: minecraft:flat

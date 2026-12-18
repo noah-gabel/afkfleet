@@ -36,7 +36,7 @@ Further reading:
 ## Quickstart
 Run three bots against a local offline-mode server (needs Docker):
 ```sh
-just mc-up      # the local Minecraft 26.4 server on 127.0.0.1:25565
+just mc-up      # the local Minecraft 26.4.1 server on 127.0.0.1:25565
 just dev-agent  # afkfleet-agent with deploy/dev/agent.toml
 ```
 The bots join within a few seconds; the log shows each bot's ID with its name. Ctrl+C stops the agent: each bot leaves the server, and the last line reports how many stopped. `just mc-down` stops the server and deletes its world.
@@ -211,7 +211,7 @@ With `[metrics] bind` set, the server and the agent each answer `GET /metrics` o
 pnpm install   # the frontend packages and tools (Biome, Vite, the Tauri CLI)
 just check     # format, lints, docs, tests: run before every commit
 just ci        # everything CI runs
-just mc-up     # local offline-mode Minecraft 26.4 test server on 127.0.0.1:25565 (needs Docker)
+just mc-up     # local offline-mode Minecraft 26.4.1 test server on 127.0.0.1:25565 (needs Docker)
 just mc-down   # stop it (and the Docker agent) and delete its world
 just dev-agent # run the agent with deploy/dev/agent.toml against that server
 just dev-server # run the server with deploy/dev/server.toml (dev mode), its database, vault key and PKI in target/dev-server/
@@ -374,7 +374,7 @@ When the test ends, its container is removed together with its volumes, which ho
 2. It never prints a token, your Minecraft name or your UUID. A failed step names the rule Microsoft's answer broke, never a value from it.
 3. Report every step's pass or FAIL, with a FAIL's text.
 
-**The managed check** is the control plane's definition of done: in managed mode, a bot with your own Microsoft account, started through `POST /bots/{id}/start`, goes Online on a real online-mode Minecraft server and goes offline through stop. It needs your real account, so only you run it; the AI never does. The server and a managed agent run in process, and everything happens through the API's own client: the Owner logs in with 2FA, links your account, points its bot at a local online-mode Minecraft 26.4 server in Docker, starts it and stops it. The agent enrolls with the server for real and lists only `127.0.0.1/32` in `private_targets`, the container's published port. The database, the control plane's keys and the agent's identity live in a fresh `afkfleet-managed-check-…` folder in your temp directory, sealed with a vault key drawn for the run and kept only in memory, and the folder is deleted at every end: pass, FAIL or panic. The container is removed with its volumes, which hold your Minecraft name.
+**The managed check** is the control plane's definition of done: in managed mode, a bot with your own Microsoft account, started through `POST /bots/{id}/start`, goes Online on a real online-mode Minecraft server and goes offline through stop. It needs your real account, so only you run it; the AI never does. The server and a managed agent run in process, and everything happens through the API's own client: the Owner logs in with 2FA, links your account, points its bot at a local online-mode Minecraft 26.4.1 server in Docker, starts it and stops it. The agent enrolls with the server for real and lists only `127.0.0.1/32` in `private_targets`, the container's published port. The database, the control plane's keys and the agent's identity live in a fresh `afkfleet-managed-check-…` folder in your temp directory, sealed with a vault key drawn for the run and kept only in memory, and the folder is deleted at every end: pass, FAIL or panic. The container is removed with its volumes, which hold your Minecraft name.
 1. Have Docker Desktop running, internet, a Microsoft account that owns Minecraft: Java Edition with a profile, and nobody playing on it: a second login pauses the bot. You need no file.
 2. Run `just test-managed-account`. It pulls the server image, then runs the check, at most 9 min 40 s, which it prints first. It prints a link (Microsoft's `microsoft.com/link` page) and a code: open the link, enter the code, sign in with that account and approve. It then prints pass or FAIL for each step:
    - the server and the agent started (enrolled)
