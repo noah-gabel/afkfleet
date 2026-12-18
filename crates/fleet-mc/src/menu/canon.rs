@@ -299,4 +299,116 @@ mod tests {
         assert!(Canon::codec_read(&canon).is_err());
         assert!(canon.codec_write::<Canon>().is_err());
     }
+
+    // --- The deepest item, on a host thread (P17.10) ---
+
+    use std::io;
+
+    use azalea::buf::{AzBuf as _, AzBufVar as _, Ctx};
+    use azalea::protocol::packets::ProtocolPacket as _;
+    use azalea::protocol::packets::game::{ClientboundContainerSetSlot, ClientboundGamePacket};
+    use azalea::protocol::read::deserialize_packet;
+    use azalea::registry::builtin::{DataComponentKind, ItemKind};
+    use azalea::registry::item::ItemStack;
+
+    use crate::testing::{Nesting, on_a_host_thread, text_chain};
+
+    /// The start of a patch of one component with data and none removed:
+    /// `kind`, whose value comes next.
+    fn one_component(bytes: &mut Vec<u8>, kind: DataComponentKind) {
+        let ctx = Ctx::default();
+        1_u32.azalea_write_var(ctx, bytes).unwrap();
+        0_u32.azalea_write_var(ctx, bytes).unwrap();
+        kind.azalea_write(ctx, bytes).unwrap();
+    }
+
+    /// A slot packet's bytes as a connection reads them, its ID first: a
+    /// shulker box whose container holds one item, which holds one in its
+    /// own container, `containers` containers deep. The innermost item is
+    /// a stone named by the deepest text azalea accepts, 255 texts each in
+    /// the one before's hover event. Written byte by byte as a server sends
+    /// it.
+    fn nested_containers(containers: usize) -> Vec<u8> {
+        let ctx = Ctx::default();
+        let packet = ClientboundGamePacket::ContainerSetSlot(ClientboundContainerSetSlot {
+            container_id: 0,
+            state_id: 0,
+            slot: 0,
+            item_stack: ItemStack::Empty,
+        });
+        let mut bytes = Vec::new();
+        packet.id().azalea_write_var(ctx, &mut bytes).unwrap();
+        // The window, its state and the slot.
+        1_i32.azalea_write_var(ctx, &mut bytes).unwrap();
+        1_u32.azalea_write_var(ctx, &mut bytes).unwrap();
+        0_u16.azalea_write(ctx, &mut bytes).unwrap();
+        // The item: its count, then its kind.
+        1_i32.azalea_write_var(ctx, &mut bytes).unwrap();
+        ItemKind::ShulkerBox.azalea_write(ctx, &mut bytes).unwrap();
+        for level in 1..=containers {
+            // A container of one item that is there: its kind, its count.
+            one_component(&mut bytes, DataComponentKind::Container);
+            1_u32.azalea_write_var(ctx, &mut bytes).unwrap();
+            true.azalea_write(ctx, &mut bytes).unwrap();
+            let kind = if level == containers {
+                ItemKind::Stone
+            } else {
+                ItemKind::ShulkerBox
+            };
+            kind.azalea_write(ctx, &mut bytes).unwrap();
+            1_i32.azalea_write_var(ctx, &mut bytes).unwrap();
+        }
+        one_component(&mut bytes, DataComponentKind::CustomName);
+        bytes.extend(text_chain(Nesting::HoverEvent, 255));
+        bytes
+    }
+
+    /// A slot packet's `bytes` read twice as azalea's connection reads
+    /// them, and the item's data made from each read, on a host thread
+    /// within a bounded wait: the item's kind and both data, or why azalea
+    /// refused it.
+    fn read_on_a_host_thread(bytes: Vec<u8>) -> Result<(ItemKind, ItemData, ItemData), String> {
+        on_a_host_thread(move || {
+            let read = || match deserialize_packet::<ClientboundGamePacket>(
+                Ctx::default(),
+                &mut io::Cursor::new(bytes.as_slice()),
+            ) {
+                Ok(ClientboundGamePacket::ContainerSetSlot(slot)) => {
+                    let item = slot.item_stack.as_present().expect("an item");
+                    Ok((item.kind, data(&item.component_patch)))
+                }
+                Ok(other) => panic!("expected a slot, got {other:?}"),
+                Err(error) => Err(error.to_string()),
+            };
+            let (kind, first) = read()?;
+            let (_, second) = read()?;
+            Ok((kind, first, second))
+        })
+    }
+
+    /// The deepest item azalea accepts: 127 containers, each the only item
+    /// of the one before's, the innermost item named by the deepest text.
+    /// It's read, and its data made, on a host thread within a bounded
+    /// wait, the same for the same bytes.
+    #[test]
+    fn the_deepest_item_azalea_accepts_is_read_and_its_data_made_on_a_host_thread() {
+        let bytes = nested_containers(127);
+
+        let (kind, first, second) = read_on_a_host_thread(bytes).unwrap();
+
+        assert_eq!(kind, ItemKind::ShulkerBox);
+        assert!(!first.is_empty());
+        assert_eq!(first, second, "the same bytes made other data");
+    }
+
+    /// One container deeper, azalea's reader refuses the item: the packet
+    /// is dropped whole, on a host thread, within a bounded wait.
+    #[test]
+    fn an_item_one_container_deeper_than_azalea_accepts_is_refused_on_a_host_thread() {
+        let bytes = nested_containers(128);
+
+        let read = read_on_a_host_thread(bytes);
+
+        assert!(read.is_err(), "read: {read:?}");
+    }
 }

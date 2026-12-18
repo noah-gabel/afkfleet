@@ -1,6 +1,6 @@
 //! Packets and frames for the unit tests of what a session's App does with
-//! them, and a bot's connection to a peer on loopback, which reads what the
-//! bot writes as a server would.
+//! them, a bot's connection to a peer on loopback, which reads what the bot
+//! writes as a server would, and a job run on a host thread.
 
 use core::time::Duration;
 use std::io::{Cursor, Read as _};
@@ -239,4 +239,107 @@ impl Drop for Wire {
     fn drop(&mut self) {
         self.cut();
     }
+}
+
+/// Runs `job` on a host thread of fleet-mc's own pool, where a session's
+/// packets are read, and returns what it gave. The wait is the job's
+/// timeout, which only runs out when a test fails.
+pub(crate) fn on_a_host_thread<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> T {
+    let pool = crate::host::McHostPool::new(&crate::McConfig {
+        job_timeout: Duration::from_secs(10),
+        ..crate::McConfig::default()
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let host = pool
+            .spawn("018bcfe5-6800-7bab-abab-abababababab".parse().unwrap())
+            .unwrap();
+        let output = host
+            .run(move || async move { job() })
+            .await
+            .expect("the host thread answered within the bound");
+        host.shutdown().await;
+        output
+    })
+}
+
+/// NBT's tag type that ends a compound.
+const END: u8 = 0;
+/// NBT's tag type of a text.
+const STRING: u8 = 8;
+/// NBT's tag type of a list.
+const LIST: u8 = 9;
+/// NBT's tag type of a compound.
+const COMPOUND: u8 = 10;
+
+/// A named entry's header in a compound: its tag type and its name.
+fn entry(bytes: &mut Vec<u8>, tag: u8, name: &str) {
+    bytes.push(tag);
+    bytes.extend_from_slice(&u16::try_from(name.len()).unwrap().to_be_bytes());
+    bytes.extend_from_slice(name.as_bytes());
+}
+
+/// A text entry in a compound.
+fn string(bytes: &mut Vec<u8>, name: &str, value: &str) {
+    entry(bytes, STRING, name);
+    bytes.extend_from_slice(&u16::try_from(value.len()).unwrap().to_be_bytes());
+    bytes.extend_from_slice(value.as_bytes());
+}
+
+/// A list entry in a compound that holds one compound, whose entries
+/// come next.
+fn list_of_one_compound(bytes: &mut Vec<u8>, name: &str) {
+    entry(bytes, LIST, name);
+    bytes.push(COMPOUND);
+    bytes.extend_from_slice(&1_i32.to_be_bytes());
+}
+
+/// How a text holds the next one in a chain.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Nesting {
+    /// `{"text":"x","extra":[next]}`
+    Extra,
+    /// `{"translate":"%s","with":[next]}`, the last `{"translate":"x"}`
+    With,
+    /// `{"text":"x","hover_event":{"action":"show_text","value":next}}`
+    HoverEvent,
+}
+
+/// A text as network NBT whose top component holds `nested` more, each
+/// held by the one before as `nesting` says, written byte by byte as a
+/// server sends it.
+pub(crate) fn text_chain(nesting: Nesting, nested: usize) -> Vec<u8> {
+    let mut bytes = vec![COMPOUND];
+    for _ in 0..nested {
+        match nesting {
+            Nesting::Extra => {
+                string(&mut bytes, "text", "x");
+                list_of_one_compound(&mut bytes, "extra");
+            }
+            Nesting::With => {
+                string(&mut bytes, "translate", "%s");
+                list_of_one_compound(&mut bytes, "with");
+            }
+            Nesting::HoverEvent => {
+                string(&mut bytes, "text", "x");
+                entry(&mut bytes, COMPOUND, "hover_event");
+                string(&mut bytes, "action", "show_text");
+                entry(&mut bytes, COMPOUND, "value");
+            }
+        }
+    }
+    match nesting {
+        Nesting::Extra | Nesting::HoverEvent => string(&mut bytes, "text", "x"),
+        Nesting::With => string(&mut bytes, "translate", "x"),
+    }
+    // Each component closes, and so does each hover event around one.
+    let closes = match nesting {
+        Nesting::Extra | Nesting::With => nested + 1,
+        Nesting::HoverEvent => nested * 2 + 1,
+    };
+    bytes.extend(core::iter::repeat_n(END, closes));
+    bytes
 }

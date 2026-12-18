@@ -732,6 +732,77 @@ mod tests {
         assert_eq!(chat(&ChatPacket::System(Arc::new(packet))).text(), expected);
     }
 
+    // --- The deepest text, on a host thread (P17.10) ---
+
+    use crate::testing::{Nesting, text_chain};
+
+    /// A system message's bytes as a connection reads them, its ID first,
+    /// whose text is `text` (network NBT): not an action bar.
+    fn system_chat_packet(text: &[u8]) -> Vec<u8> {
+        let chat = ClientboundGamePacket::SystemChat(ClientboundSystemChat {
+            content: FormattedText::default(),
+            overlay: false,
+        });
+        let mut bytes = Vec::new();
+        chat.id()
+            .azalea_write_var(Ctx::default(), &mut bytes)
+            .unwrap();
+        bytes.extend_from_slice(text);
+        bytes.push(0);
+        bytes
+    }
+
+    /// What a session makes of a system message's `bytes` on a host
+    /// thread: read as azalea's connection reads it and mapped, its
+    /// chat's text, or why azalea refused it.
+    fn read_and_mapped_on_a_host_thread(bytes: Vec<u8>) -> Result<String, String> {
+        crate::testing::on_a_host_thread(move || match read_game_packet(&bytes) {
+            Ok(ClientboundGamePacket::SystemChat(packet)) => {
+                Ok(chat(&ChatPacket::System(Arc::new(packet)))
+                    .text()
+                    .to_owned())
+            }
+            Ok(other) => panic!("expected a system message, got {other:?}"),
+            Err(error) => Err(error.to_string()),
+        })
+    }
+
+    /// The deepest text azalea accepts, as a system message: 255
+    /// components below its top one, each held by the one before, in each
+    /// of the three ways a text holds another. It's read and mapped on a
+    /// host thread, as a session reads it, within a bounded wait.
+    #[rstest]
+    #[case::text_in_extra(Nesting::Extra, "x".repeat(256))]
+    #[case::translation_in_with(Nesting::With, "x".to_owned())]
+    #[case::text_in_a_hover_event(Nesting::HoverEvent, "x".to_owned())]
+    fn the_deepest_text_azalea_accepts_is_read_and_mapped_on_a_host_thread(
+        #[case] nesting: Nesting,
+        #[case] text: String,
+    ) {
+        let bytes = system_chat_packet(&text_chain(nesting, 255));
+
+        let read = read_and_mapped_on_a_host_thread(bytes);
+
+        assert_eq!(read, Ok(text));
+    }
+
+    /// One component deeper, azalea's reader refuses the text (NBT's own
+    /// depth limit): the packet is dropped whole, on a host thread, within
+    /// a bounded wait.
+    #[rstest]
+    #[case::text_in_extra(Nesting::Extra)]
+    #[case::translation_in_with(Nesting::With)]
+    #[case::text_in_a_hover_event(Nesting::HoverEvent)]
+    fn text_one_component_deeper_than_azalea_accepts_is_refused_on_a_host_thread(
+        #[case] nesting: Nesting,
+    ) {
+        let bytes = system_chat_packet(&text_chain(nesting, 256));
+
+        let read = read_and_mapped_on_a_host_thread(bytes);
+
+        assert!(read.is_err(), "read: {read:?}");
+    }
+
     /// The bytes of a Disconnect packet in the game state, its ID first,
     /// with `reason` as network NBT.
     fn disconnect_packet_bytes(reason: &NbtTag) -> Vec<u8> {
