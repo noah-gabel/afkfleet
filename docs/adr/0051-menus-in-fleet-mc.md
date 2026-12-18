@@ -51,6 +51,10 @@ Its system is ordered before azalea's `path_found_listener`, the only azalea sys
 - **`ItemData`:** every component by its kind's number, in order, present or removed, each with its length and bytes. The three map components are written sorted. A component that can't be encoded gets bytes no other item has, so a click on it is refused rather than let through.
 - **A screen is only read when azalea's own picture agrees with the gate's:** the same window, or no server screen for the inventory. Otherwise there is none, and the guard says `no_menu`.
 
+> Note (2026-12-18, Minecraft 26.4.1; ADR-0055): two bullets above no longer hold (Plan.md P17.16).
+> - **The enchantments:** azalea 0.17.0 reads the server's numbers through the world's registries while it parses the packet, so an enchantment reaches fleet-mc with its identifier, a data pack's own included, inside a world or outside one. A number the registry lacks makes azalea drop the whole packet, so the `minecraft:unknown` path is gone.
+> - **`ItemData`** is written through azalea's own codec, which names every value by its identifier (`menu/canon.rs`): each component by its kind's identifier (a removed one with a `!` before it), sorted, then its value as a tree in which every map is sorted at every level, an item's inside a shulker box or a bundle included. So it needs no registries and gives the same bytes inside a world and outside one. A component the codec can't write still gets bytes no other read gives.
+
 ### C6. Sending, at the moment of sending (P16.9, P16.10)
 - **An action:**
   1. In one job on the host thread: refused if a fate is unread.
@@ -66,6 +70,8 @@ Its system is ordered before azalea's `path_found_listener`, the only azalea sys
   - an emptied stack is empty.
   
   The rest is azalea's. Live on vanilla, a left, right and shift click in a chest or a furnace, a number key and a drop came back `ok`. A shift-click on a merchant's or an anvil's result came back `rejected`: azalea puts the result elsewhere in the bot's slots than the server does, and the server's correction puts it right. A script reads `rejected` there, though the trade happened.
+
+  > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): **a shift-click is no longer azalea's prediction where fleet-mc can follow it.** azalea 0.17.0 predicts one with gaps of its own (a stack it merges into takes that stack's place, every stack counts as 64, and it walks the bot's slots in another order than vanilla), and a shift-click onto a partial stack was predicted too low, so its fate could read `rejected` though the items moved. `menu/quick.rs` now predicts it as vanilla moves it, naming its source for each screen: the chests (`generic_9x1` to `generic_9x6`), the dispenser and the dropper (`generic_3x3`), the hopper, the bot's inventory, the crafting table and a merchant. Everywhere else, and on a result slot, the click keeps azalea's prediction and goes out unsure (`ClickGate::send_unsure`), and a correction of it reads `unclear` (ADR-0052). The three gaps above are still azalea's and still put right; `menu/pins.rs` holds each against azalea alone, so its fix fails a test there (Plan.md P17.16).
 - **A close:** fleet-mc's own `ServerboundContainerClose` for the window the hook saw (0 for the inventory), then azalea's copy closed as the client closes it. An action pending on the screen is `replaced`.
 - **The inventory opens without a packet,** as a vanilla client's does, and only with no screen open (`screen_open`).
 - **A sign is answered only through `SignDesk::answer`:** one `ServerboundSignUpdate`, never anything else.
