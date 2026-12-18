@@ -1,8 +1,32 @@
-# 0055. Minecraft 26.4 (planned as 26.3): where azalea comes from, the new nightly, and what the bump has to re-check
+# 0055. Minecraft 26.4.1 (planned as 26.3, then 26.4): where azalea comes from, the new nightly, and what the bump has to re-check
 
-- **Status:** Proposed, in work since 2026-12-17. **The target is 26.4 since that day (the user's decision): read [the amendment](#amendment-2026-12-17-the-target-is-264) first.** It changes Z1 to Z8 where it says so; what it doesn't name stands. The rest of this ADR is the plan of 2026-12-06 for 26.3, kept as written. Once the bump lands, this ADR supersedes [ADR-0003](0003-azalea-and-pinned-nightly.md)'s Decision
-- **Date:** 2026-12-06, amended 2026-12-17
+- **Status:** Proposed, in work since 2026-12-17. **The target is 26.4.1 since 2026-12-18 (the user's decision): read [that amendment](#amendment-2026-12-18-the-target-is-2641-and-azalea-is-pinned-by-commit) first, then [the one for 26.4](#amendment-2026-12-17-the-target-is-264).** It changes Z1 to Z8 where it says so; what it doesn't name stands. The rest of this ADR is the plan of 2026-12-06 for 26.3, kept as written. Once the bump lands, this ADR supersedes [ADR-0003](0003-azalea-and-pinned-nightly.md)'s Decision
+- **Date:** 2026-12-06, amended 2026-12-17 and 2026-12-18
 - **Related:** Plan.md Phase 17, §5; [`docs/releasing.md`](../releasing.md#the-minecraft-version-bump) (the bump guide, "ADR-0003's procedure"); ADR-0003 (azalea 0.16.0, the nightly); ADR-0008, ADR-0011 (fleet-mc); ADR-0012 (azalea's `deny.toml` exceptions); ADR-0018 (azalea-auth only through azalea); ADR-0019, ADR-0020, ADR-0026, ADR-0036, ADR-0042, ADR-0049 to ADR-0051 (what the guide's checks come from); [ADR-0056](0056-coders-in-worktrees.md) (how the work is run)
+
+## Amendment (2026-12-18): the target is 26.4.1, and azalea is pinned by commit
+### Why
+The teleport's flags were the last fault that kept azalea out ([azalea-rs/azalea#412](https://github.com/azalea-rs/azalea/issues/412), the user's report). azalea fixed them on 2026-12-18, but one commit after its `main` had moved on to Minecraft 26.4.1:
+
+| Commit of azalea's `main` | Minecraft | Protocol | The gate |
+|---|---|---|---|
+| `d21a841628` (2026-12-16), the last for 26.4 | 26.4 | 778 | fails the three teleport tests |
+| `a8f6735cae` (2026-12-18), "26.4.1 (#411)" | 26.4.1 | 779 | the same |
+| `d8efbb83a8` (2026-12-18), "fix RelativeMovements" | 26.4.1 | 779 | **passes** all but the version's own test, which asked for 26.4 |
+
+No commit for 26.4 has the fix, and none will get it. A 26.4.1 client can't join a 26.4 server: the protocol's number differs. crates.io's newest release is still `0.17.0+mc26.4`. This is the case Z1 sends back to the user, a second time.
+
+**The user's decision (2026-12-18): the target is Minecraft 26.4.1**, on azalea's commit with the fix; the test servers follow as they become available.
+
+### What changes
+- **Z1, Z2 (the pin):** azalea is pinned at one exact commit of azalea's own `main`, `d8efbb83a81d9acc73c1ed405291f825602c4dc1`, as Z2 says for a git source: `git` and `rev` with the full 40 hex digits and `version = "=0.17.0"`, in the workspace, `fuzz/` and `spikes/toolchain-check`; `azalea-language` the same. `scripts/azalea-pin.mjs` holds every manifest and lockfile to that one revision and refuses any other git source. **No fork and no patch of ours, as before.**
+- **The pin is younger than 7 days.** Z2 allows that for a fix the gate demands, and this is one: the commit *is* the fix. Mojang released 26.4.1 on 2026-12-17.
+- **Back to crates.io at azalea's next release** that says 26.4.1 and passes the gate: a `deps/` pull request then, and the git source and its `deny.toml` entry go.
+- **Z3 (the gate):** 26.4.1, protocol 779. Every other point as amended on 2026-12-17.
+- **Z6 (the test servers):** the vanilla servers run 26.4.1. The last release's agent keeps its 26.1 server. The Paper harness still waits for a build the user's rule allows, now of 26.4.1.
+- **Z7:** point 1 is back: `[sources] allow-git` names azalea's repository, with `required-git-spec = "rev"`. **Weakened**, in the pull request.
+- **What 26.4.1 changed in the protocol,** as azalea's commit shows it: the number, a game rule's packet and a custom payload's. fleet-mc sends neither.
+- **Still wrong in azalea at that commit, and not part of the gate:** the swap's number (fleet-mc writes its own), a `selector` without `separator` and an `object` component in vanilla's layout (the packet is dropped), the jukebox's one slot, the glide's missing passenger check. fleet-mc's own tests hold each, so a fix upstream shows.
 
 ## Amendment (2026-12-17): the target is 26.4
 ### Why

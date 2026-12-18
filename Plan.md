@@ -643,7 +643,7 @@ Responses use `429` with a `Retry-After` header. The client IP is the socket pee
 | 14 | *Website (future)* | Not planned yet |
 | 15 | Scripted modes | *Planned.* A mode can be a script: a virtual vanilla client in a sandbox |
 | 16 | Inventory and menus in scripts | *Planned.* A sell macro and an auction scan on any server |
-| 17 | Minecraft 26.4 | *In work.* The bots speak Minecraft 26.4, by the bump guide |
+| 17 | Minecraft 26.4.1 | *In work.* The bots speak Minecraft 26.4.1, by the bump guide |
 
 ---
 
@@ -2832,7 +2832,9 @@ What would be left to do:
 
 ---
 
-### Phase 17: Minecraft 26.4
+### Phase 17: Minecraft 26.4.1
+
+> Note (2026-12-18, the user's decision) ([ADR-0055](docs/adr/0055-minecraft-26-3-and-where-azalea-comes-from.md), its amendment of that day): **the target is 26.4.1.** azalea fixed the teleport's flags ([azalea-rs/azalea#412](https://github.com/azalea-rs/azalea/issues/412)) one commit after its `main` moved to 26.4.1, so no 26.4 version has the fix. azalea is pinned at that commit of its own `main`, `d8efbb83a8`, by git, under Z2's rules; it goes back to crates.io at azalea's next release. Where a task below says 26.4, read 26.4.1: the protocol's number is 779, the vanilla test servers run 26.4.1, and the port follows what azalea changed since 0.17.0. Nothing else about the tasks changes.
 **Goal:** The bots speak Minecraft Java 26.4: azalea pinned at a source that passes ADR-0055's gate (a release on crates.io, or else one exact commit of its own `main`; the user's decision), a nightly that compiles it, both test servers on 26.4, every check of [the bump guide](docs/releasing.md#the-minecraft-version-bump) run again on the new version, the guide itself brought up to date with what was built since it was written, and the result released as v0.4.0.
 
 **Introduces:** a gate an azalea version must pass before anything merges on it ([ADR-0055](docs/adr/0055-minecraft-26-3-and-where-azalea-comes-from.md), Z3); coders, reviewers and CI investigators as sessions in Herdr panes, each in a worktree of its own ([ADR-0056](docs/adr/0056-coders-in-worktrees.md)). **Removes:** `azalea-chat` as a dependency of fleet-mc's own.
