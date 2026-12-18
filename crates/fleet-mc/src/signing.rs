@@ -298,7 +298,7 @@ mod tests {
     use azalea::entity::LocalEntity;
     use azalea::login::IsAuthenticated;
     use azalea::packet::game::ReceiveGamePacketEvent;
-    use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
+    use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
     use azalea::protocol::packets::game::c_commands::{
         ArgumentNode, CommandArgument, Entry, NodeType,
     };

@@ -421,7 +421,7 @@ mod tests {
     /// pack can give them: `say_command` first.
     fn reordered_chat_types() -> Registries {
         let mut registries = Registries::default();
-        registries.append(
+        registries.contents.append(
             azalea::Identifier::new("minecraft:chat_type"),
             ["say_command", "chat", "emote_command"]
                 .into_iter()

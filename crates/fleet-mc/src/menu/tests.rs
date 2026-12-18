@@ -776,7 +776,7 @@ fn azaleas_copy_of_the_bots_slots_is_the_servers_while_a_jukebox_is_open() {
     assert_eq!(own_slots(&scene), slots, "after the whole content");
     let inventory = scene.inventory();
     let menu = inventory.container_menu.as_ref().unwrap();
-    assert_eq!(menu.slot(0), Some(&ItemStack::Empty));
+    assert_eq!(menu.slot(0_usize), Some(&ItemStack::Empty));
     assert_eq!(menu.slots()[menu.player_slots_range()], slots[..]);
     assert_eq!(
         inventory.held_item(),
@@ -859,7 +859,7 @@ fn after_the_bots_own_close_of_a_jukebox_its_slots_are_no_longer_kept() {
     scene.app.update();
 
     assert_eq!(
-        scene.inventory().inventory_menu.slot(9),
+        scene.inventory().inventory_menu.slot(9_usize),
         Some(&ItemStack::Empty)
     );
     assert_eq!(scene.inventory().carried, slots[0], "on the cursor");
@@ -1558,9 +1558,7 @@ const SIGN_AT: [u8; 8] = [0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xE0, 0x40];
 
 /// A world's registries on a vanilla server, for the packets' bytes.
 fn vanilla() -> azalea::buf::Ctx<'static> {
-    azalea::buf::Ctx::new(
-        &*azalea::registry::holder::default_server::DEFAULT_VANILLA_SERVER_REGISTRIES,
-    )
+    azalea::buf::Ctx::new(&*azalea::registry::holder::default::VANILLA_REGISTRIES)
 }
 
 /// A sign editor's opening as its bytes come: the sign's position, then

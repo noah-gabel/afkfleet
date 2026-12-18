@@ -280,10 +280,10 @@ mod tests {
     use azalea::local_player::WorldHolder;
     use azalea::packet::game::{WorldLoadedEvent, process_packet};
     use azalea::player::GameProfileComponent;
-    use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
+    use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
     use azalea::protocol::packets::game::{ClientboundLogin, ClientboundRespawn};
     use azalea::registry::data::DimensionKind;
-    use azalea::registry::holder::default_server::DEFAULT_VANILLA_SERVER_REGISTRIES;
+    use azalea::registry::holder::default::VANILLA_REGISTRIES;
     use azalea::world::{WorldName, Worlds};
     use rstest::rstest;
 
@@ -305,12 +305,7 @@ mod tests {
         app.init_resource::<EntityUuidIndex>();
         let mut worlds = Worlds::new();
         let overworld = WorldName::new("minecraft:overworld");
-        let world = worlds.get_or_insert(
-            overworld.clone(),
-            384,
-            -64,
-            &DEFAULT_VANILLA_SERVER_REGISTRIES,
-        );
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &VANILLA_REGISTRIES);
         app.insert_resource(worlds);
         let bot = app
             .world_mut()

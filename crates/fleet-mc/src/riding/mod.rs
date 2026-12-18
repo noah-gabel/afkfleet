@@ -386,7 +386,7 @@ mod tests {
     use azalea::core::position::ChunkPos;
     use azalea::entity::metadata::{AbstractLiving, AbstractMinecart};
     use azalea::physics::collision_impl::entity_collisions::LastBoundingBox;
-    use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
+    use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
     use azalea::protocol::packets::game::{
         ClientboundKeepAlive, ClientboundRemoveEntities, ClientboundRespawn,
         ClientboundSetPassengers,

@@ -25,7 +25,7 @@ use azalea::protocol::packets::game::{
     ClientboundSetPlayerInventory,
 };
 use azalea::registry::builtin::{ItemKind, MenuKind};
-use azalea::registry::holder::default_server::DEFAULT_VANILLA_SERVER_REGISTRIES;
+use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::registry::item::{ItemStack, ItemStackData};
 
 /// A chest of three rows open in window 1 whose slots hold `items`.
@@ -238,7 +238,7 @@ fn azalea_drops_a_slot_of_the_bots_inventory_the_server_sets() {
     );
 
     // Vanilla puts it into window 0's slot 9.
-    assert_eq!(after.inventory_menu.slot(9), Some(&ItemStack::Empty));
+    assert_eq!(after.inventory_menu.slot(9_usize), Some(&ItemStack::Empty));
 }
 
 /// A hotbar slot of window 0 shows in the open screen too; azalea puts it
@@ -255,12 +255,12 @@ fn azalea_leaves_window_0s_hotbar_out_of_the_open_screen() {
     );
 
     assert_eq!(
-        after.inventory_menu.slot(36),
+        after.inventory_menu.slot(36_usize),
         Some(&ItemStack::new(ItemKind::Dirt, 3))
     );
     // Vanilla shows it in the chest's first hotbar slot, 54, too.
     assert_eq!(
-        after.container_menu.as_ref().unwrap().slot(54),
+        after.container_menu.as_ref().unwrap().slot(54_usize),
         Some(&ItemStack::Empty)
     );
 }
@@ -275,7 +275,7 @@ fn azalea_reads_a_sign_editors_side_other_than_0_or_1_as_the_back() {
     let bytes = [0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xE0, 0x40, 0x02];
 
     let read = ClientboundOpenSignEditor::azalea_read(
-        Ctx::new(&*DEFAULT_VANILLA_SERVER_REGISTRIES),
+        Ctx::new(&*VANILLA_REGISTRIES),
         &mut Cursor::new(&bytes[..]),
     );
 

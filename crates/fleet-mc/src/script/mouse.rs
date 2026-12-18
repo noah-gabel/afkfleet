@@ -47,7 +47,7 @@ use azalea::protocol::packets::game::s_player_action::{
     Action as PlayerAction, ServerboundPlayerAction,
 };
 use azalea::registry::builtin::ItemKind;
-use azalea::registry::item::{ItemStack, components};
+use azalea::registry::item::{ItemComponentsExt as _, ItemStack, components};
 use azalea::world::{WorldName, Worlds};
 use fleet_core::mc::{LetGo, SessionError};
 use fleet_core::script::may_mine;

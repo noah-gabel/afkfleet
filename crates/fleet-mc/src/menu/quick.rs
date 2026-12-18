@@ -42,7 +42,7 @@ use azalea::inventory::Menu;
 use azalea::registry::item::components::{
     Damage, DataComponentTrait, EquipmentSlot, Equippable, MaxDamage, MaxStackSize, Unbreakable,
 };
-use azalea::registry::item::{ItemStack, ItemStackData, MaxStackSizeExt as _};
+use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData};
 use fleet_core::script::menu::{ItemData, ScreenKind};
 
 use super::canon;

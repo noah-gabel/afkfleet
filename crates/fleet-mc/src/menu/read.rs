@@ -18,7 +18,7 @@ use azalea::entity::inventory::Inventory;
 use azalea::protocol::packets::game::c_merchant_offers::MerchantOffer;
 use azalea::registry::builtin::MenuKind;
 use azalea::registry::data::Enchantment;
-use azalea::registry::item::{ItemStack, ItemStackData, MaxStackSizeExt as _, components};
+use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData, components};
 use fleet_core::mc::MenuView;
 use fleet_core::script::menu::{BotInventory, Item, Lore, Screen, ScreenKind, TradeOffer};
 

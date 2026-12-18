@@ -13,15 +13,16 @@ use azalea::protocol::packets::game::c_merchant_offers::{
 use azalea::registry::Holder;
 use azalea::registry::builtin::ItemKind;
 use azalea::registry::data::{self, Enchantment, TrimMaterialKind, TrimPatternKind};
-use azalea::registry::holder::default_server::DEFAULT_VANILLA_SERVER_REGISTRIES;
+use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::registry::item::components;
-use azalea::registry::item::{ItemStack, ItemStackData, ItemStackTemplate};
+use azalea::registry::item::template::ItemStackTemplate;
+use azalea::registry::item::{ItemStack, ItemStackData};
 use fleet_core::script::menu::ItemData;
 use rstest::rstest;
 
 /// A world's registries on a vanilla server.
 fn vanilla() -> Ctx<'static> {
-    Ctx::new(&*DEFAULT_VANILLA_SERVER_REGISTRIES)
+    Ctx::new(&*VANILLA_REGISTRIES)
 }
 
 /// `stack` as a vanilla server sends it.

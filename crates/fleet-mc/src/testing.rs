@@ -21,9 +21,9 @@ use azalea::ecs::world::World;
 use azalea::entity::LookDirection;
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::protocol::common::movements::{PositionMoveRotation, RelativeMovements};
+use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
 use azalea::protocol::connect::{RawReadConnection, RawWriteConnection};
 use azalea::protocol::packets::ConnectionProtocol;
-use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
 use azalea::protocol::packets::game::{
     ClientboundGamePacket, ClientboundLogin, ClientboundPlayerPosition, ClientboundRemoveEntities,
     ClientboundRespawn, ClientboundSetPassengers,

@@ -27,7 +27,7 @@ use azalea::entity::{EntityKindComponent, LocalEntity, LookDirection, Position};
 use azalea::interact::pick::HitResultComponent;
 use azalea::local_player::Hunger;
 use azalea::registry::builtin::BlockKind;
-use azalea::registry::item::{ItemStackData, components};
+use azalea::registry::item::{ItemComponentsExt as _, ItemStackData, components};
 use azalea::world::{WorldName, Worlds};
 use fleet_core::mc::{Observation, SessionError};
 use fleet_core::mode::HotbarSlot;
