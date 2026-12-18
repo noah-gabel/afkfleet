@@ -24,8 +24,9 @@
 //! - **A jukebox's screen** (26.4) has 27 slots of its own on the server
 //!   and 1 in azalea 0.17.0, so azalea puts the server's slots in the wrong
 //!   places. fleet-mc keeps the bot's 36 slots itself from what the server
-//!   sends while it's open, and puts azalea's copy right at the end of every
-//!   frame ([`settle`]) until azalea's copy of the screen is closed.
+//!   sends while it's open, and puts azalea's copy right at the end of each
+//!   frame in which either was written, a slot only where it differs
+//!   ([`settle`]), until azalea's copy of the screen is closed.
 //! - **Snapshots** (`read`): the screen and the inventory as fleet-core's
 //!   types.
 //! - **Sending** (`send`): an action only after the gate allowed it at the
@@ -58,6 +59,7 @@ use azalea::core::tick::GameTick;
 // has through azalea.
 use azalea::client_inventory::ClientsideCloseContainerEvent;
 use azalea::ecs as bevy_ecs;
+use azalea::ecs::change_detection::{DetectChanges as _, Mut};
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::lifecycle::Add;
@@ -539,36 +541,79 @@ fn bots_slots(inventory: &Inventory) -> BotsSlots {
 /// they're kept: window 0's, and the jukebox's while azalea's copy of it is
 /// open, whose one slot of its own shows nothing. Once azalea's copy is
 /// closed, they're no longer kept: azalea's close copied them back.
+///
+/// A server chooses how large a stack is, so nothing is copied that is
+/// right already. Only a frame in which what's kept or azalea's inventory
+/// was written (a packet read, azalea's own handler of one, a click, a
+/// close) is looked at, and in it only a slot whose stack differs from
+/// what's kept is copied.
 fn settle(mut bots: Query<(&mut Menus, &mut Inventory), With<LocalEntity>>) {
     for (mut menus, mut inventory) in &mut bots {
         let Some(kept) = menus.kept.as_deref() else {
             continue;
         };
+        // Bevy marks a component changed when it's written: neither copy
+        // has changed since the last frame put them right.
+        if !menus.is_changed() && !inventory.is_changed() {
+            continue;
+        }
         for (index, stack) in kept.iter().enumerate() {
-            if let Some(slot) = inventory.inventory_menu.slot_mut(WINDOW_0_FIRST + index) {
-                *slot = stack.clone();
-            }
+            put_right(
+                &mut inventory,
+                Within::Window0,
+                WINDOW_0_FIRST + index,
+                stack,
+            );
         }
-        let open = match inventory.container_menu.as_deref_mut() {
-            Some(menu @ Menu::Jukebox { .. }) => {
-                let first = *menu.player_slots_range().start();
-                for index in 0..first {
-                    if let Some(slot) = menu.slot_mut(index) {
-                        *slot = ItemStack::Empty;
-                    }
-                }
-                for (index, stack) in kept.iter().enumerate() {
-                    if let Some(slot) = menu.slot_mut(first + index) {
-                        *slot = stack.clone();
-                    }
-                }
-                true
-            }
-            _ => false,
+        let jukebox = match inventory.container_menu.as_deref() {
+            Some(menu @ Menu::Jukebox { .. }) => Some(*menu.player_slots_range().start()),
+            _ => None,
         };
-        if !open {
+        let Some(first) = jukebox else {
             menus.kept = None;
+            continue;
+        };
+        for index in 0..first {
+            put_right(&mut inventory, Within::Screen, index, &ItemStack::Empty);
         }
+        for (index, stack) in kept.iter().enumerate() {
+            put_right(&mut inventory, Within::Screen, first + index, stack);
+        }
+    }
+}
+
+/// Which of azalea's copies a slot is in.
+#[derive(Debug, Clone, Copy)]
+enum Within {
+    /// Window 0, the bot's own inventory.
+    Window0,
+    /// The open screen's.
+    Screen,
+}
+
+/// Puts `stack` into the slot `at` of azalea's copy `within`, unless it
+/// holds an equal stack already: the inventory is written, and the stack
+/// cloned, only for a slot that differs.
+fn put_right(inventory: &mut Mut<'_, Inventory>, within: Within, at: usize, stack: &ItemStack) {
+    let held = match within {
+        Within::Window0 => inventory.inventory_menu.slot(at),
+        Within::Screen => inventory
+            .container_menu
+            .as_deref()
+            .and_then(|menu| menu.slot(at)),
+    };
+    if held.is_none_or(|held| held == stack) {
+        return;
+    }
+    let slot = match within {
+        Within::Window0 => inventory.inventory_menu.slot_mut(at),
+        Within::Screen => inventory
+            .container_menu
+            .as_deref_mut()
+            .and_then(|menu| menu.slot_mut(at)),
+    };
+    if let Some(slot) = slot {
+        *slot = stack.clone();
     }
 }
 

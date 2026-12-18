@@ -11,6 +11,7 @@ use std::time::Instant;
 use azalea::FormattedText;
 use azalea::app::App;
 use azalea::core::tick::GameTick;
+use azalea::ecs::change_detection::{DetectChanges as _, Tick};
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
 use azalea::entity::inventory::Inventory;
@@ -904,6 +905,42 @@ fn a_slot_the_server_sends_after_a_jukebox_closes_in_the_same_frame_is_kept() {
 
     assert_eq!(scene.view().screen, None);
     assert_eq!(own_slots(&scene), slots);
+}
+
+/// When azalea's inventory was last written: Bevy's tick of its last
+/// change.
+fn inventory_written(scene: &Scene) -> Tick {
+    scene
+        .app
+        .world()
+        .entity(scene.bot)
+        .get_ref::<Inventory>()
+        .unwrap()
+        .last_changed()
+}
+
+/// A server chooses how large the bot's stacks are, so a frame in which no
+/// packet came copies none of them while a jukebox is open: azalea's
+/// inventory isn't written at all, and its copy stays the server's.
+#[test]
+fn a_frame_without_a_packet_copies_nothing_while_a_jukebox_is_open() {
+    let mut scene = Scene::new();
+    let slots = jukebox(&mut scene);
+    scene.app.update();
+    let written = inventory_written(&scene);
+
+    scene.app.update();
+    scene.app.update();
+
+    assert_eq!(
+        inventory_written(&scene),
+        written,
+        "azalea's inventory was written in a frame without a packet"
+    );
+    assert_eq!(own_slots(&scene), slots);
+    let inventory = scene.inventory();
+    let menu = inventory.container_menu.as_ref().unwrap();
+    assert_eq!(menu.slots()[menu.player_slots_range()], slots[..]);
 }
 
 // --- Clicks (Plan.md P16.9) ---
