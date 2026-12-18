@@ -554,13 +554,22 @@ mod tests {
     /// The chest's armour slot in a player's inventory menu.
     const CHEST: usize = 6;
 
+    /// Where the bot is, as azalea's physics have it.
+    #[derive(Debug, Clone, Copy)]
+    enum Footing {
+        Ground,
+        Air,
+        /// Off the ground, in lava.
+        Lava,
+    }
+
     /// What azalea did in one game tick of the session's real App, for a
-    /// bot with an elytra on whose script pressed its jump key, `on_ground`
-    /// or in the air: whether it glides and whether its jump is down, and
+    /// bot with an elytra on whose script pressed its jump key where
+    /// `footing` says: whether it glides and whether its jump is down, and
     /// the player commands it sent. Everything azalea's glide start reads
     /// is there, as azalea gives a joined bot: no glide yet, nothing sent
     /// since, no flying, no effect, no climbable, out of the water.
-    fn a_jump_with_an_elytra_on(on_ground: bool) -> (bool, bool, Vec<s_player_command::Action>) {
+    fn a_jump_with_an_elytra_on(footing: Footing) -> (bool, bool, Vec<s_player_command::Action>) {
         let commands = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&commands);
         let (events, _) = event_channel();
@@ -597,10 +606,11 @@ mod tests {
                 inventory,
             ))
             .id();
-        app.world_mut()
-            .get_mut::<Physics>(bot)
-            .unwrap()
-            .set_on_ground(on_ground);
+        let mut physics = app.world_mut().get_mut::<Physics>(bot).unwrap();
+        physics.set_on_ground(matches!(footing, Footing::Ground));
+        if matches!(footing, Footing::Lava) {
+            physics.lava_fluid_height = 0.4;
+        }
         assert_eq!(
             script::act(
                 app.world_mut(),
@@ -624,7 +634,7 @@ mod tests {
     /// start, in its own system set, sees no jump, and nothing is sent.
     #[test]
     fn a_scripts_jump_pressed_in_the_air_starts_no_glide() {
-        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(false);
+        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(Footing::Air);
 
         assert!(!gliding, "azalea started a glide");
         assert!(!jumping);
@@ -635,10 +645,23 @@ mod tests {
     /// needs the bot in the air.
     #[test]
     fn a_scripts_jump_pressed_on_the_ground_jumps_and_starts_no_glide() {
-        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(true);
+        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(Footing::Ground);
 
         assert!(!gliding);
         assert!(jumping);
+        assert_eq!(sent, []);
+    }
+
+    /// In lava the press reaches azalea at once, so the jump swims the bot
+    /// up; azalea's glide check leaves out a bot in water but not one in
+    /// lava, and it's held off there (`riding::glide`). The bot jumps,
+    /// starts no glide, and nothing is sent for one.
+    #[test]
+    fn a_scripts_jump_pressed_in_lava_jumps_and_starts_no_glide() {
+        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(Footing::Lava);
+
+        assert!(!gliding, "azalea started a glide");
+        assert!(jumping, "the jump didn't reach azalea");
         assert_eq!(sent, []);
     }
 

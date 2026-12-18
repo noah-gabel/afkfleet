@@ -24,7 +24,10 @@
 //!   [`pick`]), and replaces azalea's result. A use and an attack read it as
 //!   they do on foot.
 //! - It **lets no passenger start a glide**, which azalea's glide check
-//!   doesn't ask about (see [`glide`]).
+//!   doesn't ask about (see [`glide`]). The same hold keeps a bot in lava
+//!   whose jump is down from starting one: azalea's check leaves out water
+//!   but not lava, and no glide starts from a script's keys
+//!   (`script::tick`).
 //!
 //! **A teleport's flags, and [azalea-rs/azalea#412].** The release 0.17.0
 //! read a teleport's relative flags from other bits than a vanilla server
@@ -51,7 +54,7 @@
 //!   by the time that teleport is read, and nothing here touches it.
 //!
 //! Only a minecart has a seat here. A bot on foot is left to azalea alone,
-//! and so is one riding anything else, but for the glide.
+//! and so is one riding anything else, but for the glide ([`glide`]).
 //!
 //! [azalea-rs/azalea#412]: https://github.com/azalea-rs/azalea/issues/412
 
@@ -194,8 +197,8 @@ impl Plugin for RidingPlugin {
         // then what azalea's mining reads. The seat is kept after azalea's
         // physics, its attack (which slows a sprinting bot) and its
         // sprinting packet, in azalea's own order, and before its position
-        // packet. A passenger's glide is held off right around azalea's
-        // glide check, inside its physics.
+        // packet. A passenger's glide, and one from a jump in lava, are held
+        // off right around azalea's glide check, inside its physics.
         app.add_message::<ReceiveGamePacketEvent>()
             .init_resource::<glide::HeldUp>()
             // The bot has its index of who sits where from the moment

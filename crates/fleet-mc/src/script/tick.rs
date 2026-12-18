@@ -28,7 +28,12 @@
 //! jump held from the ground stays down in the air, as before: azalea's
 //! glide needs a jump that is new since the last tick. In the air a jump
 //! does nothing else in azalea (its creative flight's toggle is always
-//! off). **A script sees the key as it pressed it:** its own picture of
+//! off). In water, on a climbable and on the ground azalea's glide check
+//! itself starts none. **In lava** it would: the check leaves out water but
+//! not lava, and the jump reaches azalea at once there, so it swims the bot
+//! up. So a bot in lava whose jump is down counts as on the ground for that
+//! check alone, as a passenger does (`riding::glide`), and its jump still
+//! swims it up. **A script sees the key as it pressed it:** its own picture of
 //! what's held, and the snapshot's, don't change. If the bot glides anyway
 //! (a glide the server started), the leash lets go of the right button
 //! with the movement keys, so no firework carries it on.
@@ -194,7 +199,9 @@ pub(super) fn apply_keys(mut bots: Query<Keyed, With<LocalEntity>>) {
 
 /// Whether the bot is in the air, where azalea's one use of a new jump is
 /// a glide: not on the ground, not in water or lava, not on a climbable. A
-/// bot without azalea's physics is none: azalea moves no such bot.
+/// bot without azalea's physics is none: azalea moves no such bot. In lava
+/// a jump swims the bot up, and azalea's glide check is held off for it
+/// (`riding::glide`).
 #[must_use]
 fn in_the_air(physics: Option<&Physics>, climbable: Option<&OnClimbable>) -> bool {
     physics.is_some_and(|physics| {

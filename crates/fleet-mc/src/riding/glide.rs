@@ -1,4 +1,4 @@
-//! No glide from a seat (ADR-0026).
+//! No glide from a seat, and none from a jump in lava (ADR-0026, ADR-0042).
 //!
 //! A passenger can't glide: vanilla's `LivingEntity.canGlide` asks
 //! `!isPassenger()`. azalea 0.17.0's glide check
@@ -11,41 +11,52 @@
 //! moment its jump key went down, and told the server so, which no vanilla
 //! client does.
 //!
-//! So for that check alone a bot the server has as a passenger counts as on
-//! the ground: [`hold_up`] marks it so right before the check, and
-//! [`let_down`] puts back what azalea's physics said right after it, before
-//! anything reads it again. A bot on foot is left alone, and so is
-//! everything else about a passenger: its jump key still goes out to the
-//! server, as a player's does.
+//! **A bot in lava** is off the ground too, and azalea's check leaves out a
+//! bot in water but not one in lava. No glide starts from a script's keys
+//! (`script::tick`), yet a jump in lava reaches azalea at once, which swims
+//! the bot up: with an elytra on, a new jump there started a glide.
+//!
+//! So for that check alone a bot the server has as a passenger, and a bot
+//! in lava whose jump is down, counts as on the ground: [`hold_up`] marks
+//! it so right before the check, and [`let_down`] puts back what azalea's
+//! physics said right after it, before anything reads it again. Everything
+//! else is left alone: a bot on foot out of lava, a bot in lava whose jump
+//! is up, and the jump itself, which still goes out to the server, as a
+//! player's does, and still swims a bot in lava up.
 
 use azalea::ecs::entity::Entity;
-use azalea::ecs::query::With;
+use azalea::ecs::query::{Has, With};
 use azalea::ecs::resource::Resource;
 use azalea::ecs::system::{Query, ResMut};
-use azalea::entity::{LocalEntity, Physics};
+use azalea::entity::{Jumping, LocalEntity, Physics};
 // The `Resource` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
 use azalea::ecs as bevy_ecs;
 
 use super::Riding;
 
-/// The passengers [`hold_up`] marked as on the ground for azalea's glide
-/// check, each with what azalea had as its last value of it: one entry a
-/// bot at most, and empty again after [`let_down`].
+/// The bots [`hold_up`] marked as on the ground for azalea's glide check,
+/// each with what azalea had as its last value of it: one entry a bot at
+/// most, and empty again after [`let_down`].
 #[derive(Resource, Debug, Default)]
 pub(super) struct HeldUp(Vec<(Entity, bool)>);
 
-/// A bot the server has as a passenger.
-type Aboard = (With<Riding>, With<LocalEntity>);
+/// What [`hold_up`] reads and writes of a bot: its physics, whether the
+/// server has it as a passenger, and its jump.
+type Judged = (
+    Entity,
+    &'static mut Physics,
+    Has<Riding>,
+    Option<&'static Jumping>,
+);
 
-/// Marks every bot the server has as a passenger as on the ground, if
-/// azalea's physics have it off it. Runs right before azalea's glide check.
-pub(super) fn hold_up(
-    mut held: ResMut<HeldUp>,
-    mut passengers: Query<(Entity, &mut Physics), Aboard>,
-) {
-    for (bot, mut physics) in &mut passengers {
-        if !physics.on_ground() {
+/// Marks every bot the server has as a passenger, and every bot in lava
+/// whose jump is down, as on the ground, if azalea's physics have it off
+/// it. Runs right before azalea's glide check.
+pub(super) fn hold_up(mut held: ResMut<HeldUp>, mut bots: Query<Judged, With<LocalEntity>>) {
+    for (bot, mut physics, riding, jumping) in &mut bots {
+        let swimming_up = physics.is_in_lava() && jumping.is_some_and(|jumping| **jumping);
+        if (riding || swimming_up) && !physics.on_ground() {
             held.0.push((bot, physics.last_on_ground()));
             physics.set_on_ground(true);
         }
@@ -158,6 +169,45 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), [(true, false)]);
         assert_eq!(ground(&app, bot), (true, false));
         assert_eq!(app.world().resource::<HeldUp>().0, Vec::new());
+    }
+
+    /// Puts the bot in lava, its jump down or up.
+    fn in_lava(app: &mut App, bot: Entity, jumping: bool) {
+        app.world_mut()
+            .get_mut::<Physics>(bot)
+            .unwrap()
+            .lava_fluid_height = 0.4;
+        app.world_mut().entity_mut(bot).insert(Jumping(jumping));
+    }
+
+    /// A bot on foot in lava whose jump is down is held up as a passenger
+    /// is: azalea's glide check leaves out water, not lava.
+    #[test]
+    fn a_bot_in_lava_whose_jump_is_down_is_on_the_ground_between_the_two_and_as_before_after_them()
+    {
+        for last in [false, true] {
+            let (mut app, bot, seen) = scene(false, last);
+            in_lava(&mut app, bot, true);
+
+            app.world_mut().run_schedule(GameTick);
+
+            assert_eq!(*seen.lock().unwrap(), [(true, false)]);
+            assert_eq!(ground(&app, bot), (false, last));
+            assert_eq!(app.world().resource::<HeldUp>().0, Vec::new());
+        }
+    }
+
+    /// A bot in lava whose jump is up gives azalea's glide check nothing
+    /// to start a glide from: it's left alone.
+    #[test]
+    fn a_bot_in_lava_whose_jump_is_up_is_left_alone() {
+        let (mut app, bot, seen) = scene(false, true);
+        in_lava(&mut app, bot, false);
+
+        app.world_mut().run_schedule(GameTick);
+
+        assert_eq!(*seen.lock().unwrap(), [(false, true)]);
+        assert_eq!(ground(&app, bot), (false, true));
     }
 
     /// A bot whose entity went between the two: nothing to put back, and
