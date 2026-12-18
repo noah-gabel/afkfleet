@@ -16,9 +16,12 @@
 # javac against the paper-api jar the launcher extracted. No build tool, no
 # repository, no other dependency.
 #
-# A Minecraft-version bump changes the two jars and their checksums here, and
-# the plugin's api-version, with azalea and the vanilla test server's VERSION
-# (docs/releasing.md).
+# The two jars and their checksums here, and the plugin's api-version, move to
+# the bots' Minecraft version once Paper has a build of it the user's rule
+# allows: the newest on the stable channel at least 7 days old, else the newest
+# such build on the beta channel, never one on ALPHA (ADR-0055, Z6). That can
+# come after azalea's bump: until then this stays on the old version, and the
+# slow tests that start it can't join it (ADR-0049's note, docs/releasing.md).
 
 FROM eclipse-temurin@sha256:80f67fb3d6f76e2d817d98a4cc2a9cf05f054d4e6adc5e2144bde671d722e63f AS jdk
 
