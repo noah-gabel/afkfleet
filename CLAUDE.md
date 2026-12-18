@@ -116,7 +116,7 @@ The full table, with every recipe and how to write one, is in `.claude/rules/com
 
 ## Crate registry: one crate per concern
 **Adding or swapping a dependency is yours to decide:** list it under **Decided myself**, write an ADR, and update Plan.md §5 and the registry in `.claude/rules/dependencies.md`. A new pin is at least 7 days old; a security fix may be newer, noted in the PR.
-- Before using any crate API, **check it on docs.rs for the pinned version**. These crates changed recently: sqlx 0.9, tonic 0.14 (+ `tonic-prost`), rand 0.10, argon2 0.6, chacha20poly1305 0.11, sha2 0.11, reqwest 0.13, keyring v4, azalea, rhai 1.27.
+- Before using any crate API, **check it on docs.rs for the pinned version**; for azalea, while it's pinned by commit (ADR-0055, Z2), in its own repository at that commit. These crates changed recently: sqlx 0.9, tonic 0.14 (+ `tonic-prost`), rand 0.10, argon2 0.6, chacha20poly1305 0.11, sha2 0.11, reqwest 0.13, keyring v4, azalea, rhai 1.27.
 - The registry's tables (every Rust crate and npm package allowed, by concern) and how to declare a dependency are in `.claude/rules/dependencies.md`.
 
 ## Rust rules
