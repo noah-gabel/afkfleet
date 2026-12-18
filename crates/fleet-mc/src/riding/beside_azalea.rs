@@ -373,7 +373,7 @@ fn a_seated_bots_relative_teleport_leaves_it_at_its_seat_within_a_tick() {
 /// flags `0x1f8` for `X`, `Y`, `Z`, `Y_ROT` and `X_ROT`, so it added the
 /// position to the seat's, (207, −120.4125, 406), zeroed the velocity and
 /// answered with that position. Green at the pinned commit, `d8efbb83a8`
-/// ("fix RelativeMovements"), which reads every flag at vanilla's bit. A
+/// (`fix RelativeMovements`), which reads every flag at vanilla's bit. A
 /// seated bot's velocity is zero after the seat keeping, so the bot is given
 /// one, a falling body's, to tell a kept velocity from a zeroed one.
 #[test]

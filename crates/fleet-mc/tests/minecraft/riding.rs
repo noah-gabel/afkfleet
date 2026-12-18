@@ -10,7 +10,7 @@
 //!
 //! **A teleport's flags and [azalea-rs/azalea#412].** The release 0.17.0
 //! read a teleport's relative flags from other bits than a vanilla server
-//! packs them in; azalea's commit `d8efbb83a8` ("fix RelativeMovements"),
+//! packs them in; azalea's commit `d8efbb83a8` (`fix RelativeMovements`),
 //! the one pinned, reads each at vanilla's bit. The checks that hang on how
 //! azalea reads them still don't stop the scenario where they fail: the
 //! dismount's one teleport, and where a minecart moved by a relative `/tp`
