@@ -1,9 +1,10 @@
 //! The gate an azalea version passes before afkfleet may pin it (ADR-0055, Z3): what only
 //! azalea can get right, checked on raw bytes, before a line of fleet-mc is ported.
 //!
-//! Every expected number and byte is vanilla 26.4's own: read from its server jar
-//! (`Relative`, `ServerboundPlayerActionPacket.Action`, `SignTextSlot`, the data
-//! generator's `version.json`) or recorded from its server, never taken from azalea.
+//! Every expected number and byte is vanilla's own, never taken from azalea: read from 26.4's
+//! server jar (`Relative`, `ServerboundPlayerActionPacket.Action`, `SignTextSlot`, the data
+//! generator's `version.json`) or recorded from its server. 26.4.1 changed none of them but
+//! the protocol's number (ADR-0055's amendment of 2026-12-18).
 
 use std::io::Cursor;
 
@@ -69,8 +70,8 @@ fn names(flags: &RelativeMovements) -> Vec<&'static str> {
 }
 
 #[test]
-fn the_version_is_minecraft_26_4() {
-    assert_eq!((VERSION_NAME, PROTOCOL_VERSION), ("26.4", 778));
+fn the_version_is_minecraft_26_4_1() {
+    assert_eq!((VERSION_NAME, PROTOCOL_VERSION), ("26.4.1", 779));
 }
 
 /// The actions azalea's own mining sends, and the ones fleet-mc sends through azalea's enum.
