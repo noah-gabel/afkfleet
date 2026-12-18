@@ -32,8 +32,9 @@
 //! The server answers with a teleport to the seat, which keeps the bot's
 //! look, and a `SetPassengers`; from there on the bot rides as the
 //! [module above](super) has it. The teleport's flags (`0x18`, measured for
-//! `/ride … mount` on a vanilla 26.4 server) are among the few azalea 0.17.0
-//! reads right (azalea-rs/azalea#412).
+//! `/ride … mount` on a vanilla 26.4 server) were among the few the release
+//! 0.17.0 read right (azalea-rs/azalea#412); the pinned commit reads every
+//! flag right.
 
 use azalea::ClientMovementState;
 use azalea::bot::direction_looking_at;

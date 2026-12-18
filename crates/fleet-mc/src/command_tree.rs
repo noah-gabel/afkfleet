@@ -13,17 +13,21 @@
 //! `/ban`, whose reason is an optional message, and a `/msg` without its
 //! message are refused too.
 //!
-//! **A tree azalea misreads names the wrong commands.** At 0.17.0 that's an
-//! operator's tree: it holds argument types whose payload azalea 0.17.0
-//! misreads (`/tp`'s position among them). Such a packet fails to read and
-//! is dropped, so a bot made an operator keeps the tree it had, or has none
-//! if it joined as one; where azalea doesn't check for bytes left over (a
-//! release build), a misread that happens to end at the packet's end is a
-//! wrong tree instead. Either way, a message command the tree should have
-//! named (`say`, for one) goes out unsigned, as every command does before a
-//! tree arrives (Plan.md P17.12; the live test
+//! **A tree azalea misreads names the wrong commands.** At the release
+//! 0.17.0 that was an operator's tree: it holds argument types whose payload
+//! that release misread (`/tp`'s position among them). Such a packet fails
+//! to read and is dropped, so a bot made an operator keeps the tree it had,
+//! or has none if it joined as one; where azalea doesn't check for bytes
+//! left over (a release build), a misread that happens to end at the
+//! packet's end is a wrong tree instead. Either way, a message command the
+//! tree should have named (`say`, for one) goes out unsigned, as every
+//! command does before a tree arrives (Plan.md P17.12; the live test
 //! `operator::slow_operator_command_tree_scenario` in `tests/minecraft/`
-//! fails on 0.17.0 for this reason).
+//! failed on the release for this reason). azalea's commit `1e4162d6b6`
+//! ("fix commands packet"), which the pinned commit holds, reads every
+//! payload vanilla's own commands use, as the gate in
+//! `spikes/toolchain-check` checks; one argument type, `pattern`, is still
+//! misread there, and no vanilla command has it.
 //!
 //! The tree is untrusted input, and its cost stays linear in the packet:
 //! the names are marked in one pass backwards from the message arguments,

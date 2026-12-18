@@ -26,33 +26,29 @@
 //! - It **lets no passenger start a glide**, which azalea's glide check
 //!   doesn't ask about (see [`glide`]).
 //!
-//! **A teleport's flags, and [azalea-rs/azalea#412].** azalea 0.17.0 reads a
-//! teleport's relative flags from other bits than a vanilla server packs
-//! them in: it takes vanilla's `X`, `Y` and `Z` for `DELTA_Z`, `DELTA_Y` and
-//! `DELTA_X` and the other way round, `Y_ROT` and `X_ROT` for each other,
-//! and never reads vanilla's `ROTATE_DELTA`. A teleport reads right only when
-//! its flags hold both of each such pair or neither, such as an absolute one
-//! and a mount's, which keeps the look (`0x18`). What that means for a ride:
+//! **A teleport's flags, and [azalea-rs/azalea#412].** The release 0.17.0
+//! read a teleport's relative flags from other bits than a vanilla server
+//! packs them in: vanilla's `X`, `Y` and `Z` as `DELTA_Z`, `DELTA_Y` and
+//! `DELTA_X` and the other way round, `Y_ROT` and `X_ROT` as each other, and
+//! never vanilla's `ROTATE_DELTA`. azalea's commit `d8efbb83a8` ("fix
+//! RelativeMovements"), which afkfleet pins, reads and writes every flag at
+//! vanilla's bit: the gate in `spikes/toolchain-check` holds that, and so do
+//! `beside_azalea`'s tests with the bytes a vanilla 26.4 server sent. So
+//! azalea's handler, which answers in `PreUpdate` before any system here,
+//! answers a seated bot's teleport, a relative one included, with the
+//! position and look its flags say; it reads a teleport of the minecart
+//! itself (`ClientboundTeleportEntity`, the same flags) as the server meant
+//! it; and it takes a dismount's teleport, the position absolute and the
+//! look and the velocity kept (`0x1f8`), as it was sent. What that leaves
+//! for a ride:
 //!
-//! - **A seated bot's own position is put right here.** Whatever azalea made
-//!   of a teleport, the seat keeping puts the bot at its minecart's position
-//!   plus the seat's offset in the next game tick, and no position is sent.
-//! - **Its answer isn't.** azalea's handler answers in `PreUpdate`, before any
-//!   system here, with the position it read, so a misread teleport, such as
-//!   a minecart's `/tp` that is relative on one axis alone, is answered with
-//!   a wrong position.
-//! - **Nor a look:** a teleport relative on one of the two rotations alone is
-//!   read the other way round, and the bot's next look tells the server so.
-//! - **Nor the minecart's own position:** the seat follows the minecart as
-//!   azalea has it, and azalea reads a teleport of the minecart itself
-//!   (`ClientboundTeleportEntity`) with the same flags.
-//! - **Nor leaving.** The server ends a ride with a `SetPassengers` first and
-//!   a teleport after it, with the position absolute and the look and the
-//!   velocity kept (`0x1f8`). azalea adds that position to the seat's and
-//!   zeroes the velocity: until the server's next teleport puts it back (26
-//!   ms later, on a vanilla 26.4 server), the bot is at about twice its
-//!   coordinates in its own picture, and its answer and its next position
-//!   say so. It rides no more by then, so nothing here touches it.
+//! - **A seated bot's own position is kept here.** Whatever a teleport said,
+//!   the seat keeping puts the bot at its minecart's position plus the seat's
+//!   offset in the next game tick, and no position is sent: azalea's physics
+//!   move a passenger as they move a bot on foot.
+//! - **Leaving is azalea's alone.** The server ends a ride with a
+//!   `SetPassengers` first and a teleport after it, so the bot rides no more
+//!   by the time that teleport is read, and nothing here touches it.
 //!
 //! Only a minecart has a seat here. A bot on foot is left to azalea alone,
 //! and so is one riding anything else, but for the glide.
@@ -314,10 +310,9 @@ type Looking = (
     &'static mut HitResultComponent,
 );
 
-/// Puts a riding bot back at its seat after azalea's physics moved it, or a
-/// teleport whose flags azalea misread put it elsewhere (azalea-rs/azalea#412;
-/// see the [module docs](self)), and leaves azalea's position packet nothing
-/// to send.
+/// Puts a riding bot back at its seat after azalea's physics or a teleport
+/// moved it (see the [module docs](self)), and leaves azalea's position
+/// packet nothing to send.
 fn keep_the_seat(mut bots: Query<Kept, With<LocalEntity>>, vehicles: Vehicles) {
     for (riding, index, mut position, mut physics, mut last_sent, mut state) in &mut bots {
         let Some((_, seat)) = seat(*riding, index, &vehicles) else {

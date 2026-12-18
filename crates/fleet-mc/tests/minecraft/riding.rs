@@ -8,16 +8,17 @@
 //! observer, added through the `fault-injection` hook, record them, and a
 //! click that does nothing fails with that picture.
 //!
-//! **A teleport's flags and [azalea-rs/azalea#412].** azalea 0.17.0 reads a
-//! teleport's relative flags from other bits than a vanilla server packs them
-//! in. So the checks that hang on how it reads them don't stop the scenario
-//! where they fail: the dismount's one teleport, and where a minecart moved by
-//! a relative `/tp` leaves the bot and its answers. Each failure is kept, with
-//! the flags the server sent, and the scenario fails with all of them at its
-//! end, once every other step has run and passed. A dismount's flags are
-//! among those azalea misreads: the server puts the bot right with a second
-//! teleport, so the dismount's check fails there until the pin moves past
-//! the issue's fix.
+//! **A teleport's flags and [azalea-rs/azalea#412].** The release 0.17.0
+//! read a teleport's relative flags from other bits than a vanilla server
+//! packs them in; azalea's commit `d8efbb83a8` ("fix RelativeMovements"),
+//! the one pinned, reads each at vanilla's bit. The checks that hang on how
+//! azalea reads them still don't stop the scenario where they fail: the
+//! dismount's one teleport, and where a minecart moved by a relative `/tp`
+//! leaves the bot and its answers. Each failure is kept, with the flags the
+//! server sent, and the scenario fails with all of them at its end, once
+//! every other step has run and passed. On the release a dismount's flags
+//! were among those misread, and the server put the bot right with a second
+//! teleport, so the dismount's check failed there.
 //!
 //! The scene is a stone platform 20 blocks above the flat world's ground:
 //! the world's own animals wander on the ground, and one that walks into the
@@ -105,13 +106,13 @@ struct Picture {
 }
 
 /// The relative flags of a teleport, as the server sent them: the int a
-/// vanilla server packs with flag n at `1 << n`, all but vanilla's
-/// `ROTATE_DELTA` (`0x100`).
+/// vanilla server packs with flag n at `1 << n`.
 ///
 /// azalea keeps only what it read of them, so they're written again with
-/// azalea's own writer, which packs them as its reader takes them
-/// (azalea-rs/azalea#412): the bits it reads at all come back where the
-/// server put them. Its reader drops vanilla's `ROTATE_DELTA`.
+/// azalea's own writer, which packs them as its reader takes them: every
+/// flag comes back where the server put it (`riding::beside_azalea`'s
+/// `azaleas_writer_gives_back_a_vanilla_servers_flags`). The release 0.17.0
+/// dropped vanilla's `ROTATE_DELTA` (`0x100`) here (azalea-rs/azalea#412).
 fn flags_sent(packet: &ClientboundGamePacket) -> Option<u32> {
     // The flags are a teleport's last four bytes; an entity's has its
     // `on_ground` after them.
@@ -145,8 +146,8 @@ fn teleport_line(packet: &ClientboundGamePacket) -> Option<String> {
     let flags =
         flags_sent(packet).map_or_else(|| "unknown".to_owned(), |flags| format!("{flags:#06x}"));
     Some(format!(
-        "{what}: position {:?}, velocity {:?}, look ({}, {}); flags as sent {flags} \
-         (but for ROTATE_DELTA); azalea's reading {relative:?}",
+        "{what}: position {:?}, velocity {:?}, look ({}, {}); flags as sent {flags}; \
+         azalea's reading {relative:?}",
         change.pos,
         change.delta,
         change.look_direction.y_rot(),
@@ -822,22 +823,25 @@ async fn acts_from_the_seat(scene: &Scene) {
     assert_eq!(scene.positions_sent_since(seated), 0);
 }
 
-/// How azalea 0.17.0 reads the flags of the teleport a minecart's move
-/// gives its passenger.
+/// The flags of the teleport a minecart's move gives its passenger, and
+/// how a failure of the move's checks is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flags {
-    /// Right: an absolute `/tp` keeps the look alone (`0x18`), as a mount
-    /// does. Where the move leaves the bot is checked at once.
-    ReadRight,
-    /// It hangs on azalea-rs/azalea#412: a relative `/tp` adds the axes it's
-    /// relative on and their velocities. Where the move leaves the bot is
+    /// An absolute `/tp` keeps the look alone (`0x18`), as a mount does,
+    /// which the release 0.17.0 read right too. Where the move leaves the
+    /// bot is checked at once.
+    Absolute,
+    /// A relative `/tp` adds the axes it's relative on and their
+    /// velocities, which the release 0.17.0 misread (azalea-rs/azalea#412)
+    /// and the pinned commit reads right. Where the move leaves the bot is
     /// checked too, and a failure kept for the scenario's end.
-    HangOnTheIssue,
+    Relative,
 }
 
 /// How long a moved minecart's passenger may take to settle at its seat
-/// when that hangs on azalea-rs/azalea#412: a failure there is kept for the
-/// scenario's end, and the scenario goes on.
+/// after a relative `/tp`, whose flags the release 0.17.0 misread
+/// (azalea-rs/azalea#412): a failure there is kept for the scenario's end,
+/// and the scenario goes on.
 const SETTLE: Duration = Duration::from_secs(15);
 
 /// The server moves the minecart with `command`, and the bot in it. The
@@ -876,8 +880,8 @@ async fn moves_the_minecart(scene: &Scene, what: &str, command: &str, flags: Fla
         failed.push(apart);
     }
     let expected = match flags {
-        Flags::ReadRight => scene.teleported_to_since(before),
-        Flags::HangOnTheIssue => vec![seat; answers.len()],
+        Flags::Absolute => scene.teleported_to_since(before),
+        Flags::Relative => vec![seat; answers.len()],
     };
     if !answers
         .iter()
@@ -897,8 +901,8 @@ async fn moves_the_minecart(scene: &Scene, what: &str, command: &str, flags: Fla
         scene.teleport_lines_since(before).join("\n  ")
     );
     match flags {
-        Flags::ReadRight => panic!("{failed}\n{}", scene.report(before).await),
-        Flags::HangOnTheIssue => scene.keep(failed),
+        Flags::Absolute => panic!("{failed}\n{}", scene.report(before).await),
+        Flags::Relative => scene.keep(failed),
     }
 }
 
@@ -910,31 +914,31 @@ async fn follows_its_minecart(scene: &Scene) {
         scene,
         "the minecart moved by an absolute /tp",
         &format!("tp {CART} -3.5 {FLOOR} 0.5"),
-        Flags::ReadRight,
+        Flags::Absolute,
     )
     .await;
     // A vanilla server packs each axis's flag and its velocity's: `0xff`
-    // with the look's, which azalea reads right by chance.
+    // with the look's, which the release 0.17.0 read right by chance.
     moves_the_minecart(
         scene,
         "the minecart moved by a /tp relative on every axis",
         &format!("execute as {CART} at @s run tp @s ~-1 ~ ~"),
-        Flags::HangOnTheIssue,
+        Flags::Relative,
     )
     .await;
-    // `0x39`, which azalea reads as relative on z alone.
+    // `0x39`, which the release 0.17.0 read as relative on z alone.
     moves_the_minecart(
         scene,
         "the minecart moved by a /tp relative on x alone",
         &format!("execute as {CART} at @s run tp @s ~1 {FLOOR} 0.5"),
-        Flags::HangOnTheIssue,
+        Flags::Relative,
     )
     .await;
     moves_the_minecart(
         scene,
         "the minecart back on its rail",
         &format!("tp {CART} 0.5 {FLOOR} 0.5"),
-        Flags::ReadRight,
+        Flags::Absolute,
     )
     .await;
 }
@@ -943,10 +947,11 @@ async fn follows_its_minecart(scene: &Scene) {
 /// it, on foot, and stays there: the server sent the dismount's one
 /// teleport and never pulls it back.
 ///
-/// azalea 0.17.0 takes the dismount's absolute position for a relative one
-/// (azalea-rs/azalea#412), and the server puts the bot right with a second
-/// teleport. So the count of teleports is kept for the scenario's end, as
-/// strict as ever, and the steps after this one still run.
+/// The release 0.17.0 took the dismount's absolute position for a relative
+/// one (azalea-rs/azalea#412), and the server put the bot right with a
+/// second teleport; the pinned commit reads it as sent. The count of
+/// teleports is still kept for the scenario's end, as strict as ever, and
+/// the steps after this one still run.
 async fn has_left(scene: &Scene, what: &str, since: Mark) {
     scene.server_has_it_riding(what, false).await;
     scene.is_where_the_server_has_it(what).await;
@@ -1214,9 +1219,10 @@ async fn stays_seated(scene: &Scene) {
 async fn gets_in_right_after_a_join(scene: Scene, connector: &AzaleaConnector) -> Scene {
     let output = scene.server.rcon(&format!("ride {NAME} dismount")).await;
     assert!(output.contains("stopped riding"), "{output}");
-    // azalea 0.17.0 misreads the dismount's teleport (azalea-rs/azalea#412)
-    // and the server puts the bot right with a second one: the wait below
-    // ends after that, and the dismount's count is the riding scenario's.
+    // The release 0.17.0 misread the dismount's teleport
+    // (azalea-rs/azalea#412) and the server put the bot right with a second
+    // one: the wait below ends after any such, and the dismount's count is
+    // the riding scenario's.
     scene.server_has_it_riding("the bot taken out", false).await;
     scene.is_where_the_server_has_it("the bot taken out").await;
     let Scene {

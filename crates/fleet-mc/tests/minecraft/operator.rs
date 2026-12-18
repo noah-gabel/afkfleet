@@ -1,13 +1,14 @@
 //! A bot made an operator gets the operator's whole command tree, and its
 //! message commands are named from it (Plan.md P17.12; ADR-0020, S2).
 //!
-//! **It fails on azalea 0.17.0, and is meant to.** azalea 0.17.0 misreads the
-//! payload of ten of 26.4's argument types, and an operator's tree holds some
-//! of them (`/tp`'s position among them): the packet doesn't read, so azalea
-//! drops it, and the bot keeps the tree it had before. azalea's commit
-//! `1e4162d6b6` ("fix commands packet") reads them; on a version that has it,
-//! the scenario passes. It's a test function of its own, with a container of
-//! its own, so its failure hides no other scenario.
+//! **It failed on the release 0.17.0, and was meant to.** That release
+//! misread the payload of ten of 26.4's argument types, and an operator's
+//! tree holds some of them (`/tp`'s position among them): the packet didn't
+//! read, so azalea dropped it, and the bot kept the tree it had before.
+//! azalea's commit `1e4162d6b6` ("fix commands packet") reads them, and the
+//! pinned commit holds it: the gate in `spikes/toolchain-check` reads a tree
+//! past every argument with a payload there. It's a test function of its
+//! own, with a container of its own, so a failure hides no other scenario.
 //!
 //! **`say` is the command that counts.** A bot that isn't an operator has
 //! `me`, `msg`, `tell`, `w`, `teammsg` and `tm` already, so a dropped tree
@@ -117,7 +118,7 @@ fn set<const N: usize>(names: [&str; N]) -> BTreeSet<String> {
 
 /// A bot joins as no operator and gets everyone's tree; made an operator
 /// through RCON, it gets the operator's tree, whose message commands are
-/// everyone's and `say`. Fails on azalea 0.17.0 (the module's docs).
+/// everyone's and `say`. Failed on the release 0.17.0 (the module's docs).
 #[tokio::test]
 async fn slow_operator_command_tree_scenario() {
     let server = Server::start(Mode::Offline).await;
@@ -154,7 +155,7 @@ async fn slow_operator_command_tree_scenario() {
 
     // The operator's tree: the server sends it when the bot becomes one.
     let operators = within(
-        "the operator's command tree (azalea 0.17.0 drops it)",
+        "the operator's command tree (the release 0.17.0 dropped it)",
         trees.wait_for(|trees| trees.iter().any(|tree| tree.contains(OPERATORS))),
     )
     .await

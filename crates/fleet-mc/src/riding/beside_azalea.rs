@@ -6,8 +6,9 @@
 //!
 //! **The packets are a vanilla server's bytes, never azalea's.** azalea's
 //! writer packs a teleport's flags as its reader does, so a packet written
-//! by azalea and read back can't show that the reader takes vanilla's flags
-//! for others ([azalea-rs/azalea#412]). The recorded ones are a vanilla 26.4
+//! by azalea and read back can't show a reader that takes vanilla's flags
+//! for others, as the release 0.17.0's did ([azalea-rs/azalea#412], fixed in
+//! the pinned commit). The recorded ones are a vanilla 26.4
 //! server's, at a bot's mount and dismount; the others are written here in
 //! vanilla's layout (`ClientboundPlayerPositionPacket`: the teleport's ID,
 //! the position, the velocity, the look, then the flags as one big-endian
@@ -330,15 +331,15 @@ fn a_seated_bot_answers_each_teleport_once_and_sends_no_position() {
     );
 }
 
-/// A seated bot's teleport that azalea reads wrongly: the server moved the
+/// A seated bot's teleport relative on one axis: the server moved the
 /// minecart five blocks east with `tp ~5 <y> <z>`, and its rider with it,
-/// relative on x (vanilla's `X` and `DELTA_X`, which azalea 0.17.0 reads as
-/// `Z` and `DELTA_Z`: azalea-rs/azalea#412). Whatever azalea made of the
-/// teleport, the bot is at its seat again within the next tick, the seat
-/// being where the minecart is in the bot's picture, and it sends no
-/// position.
+/// relative on x (vanilla's `X` and `DELTA_X`, which the release 0.17.0 read
+/// as `Z` and `DELTA_Z`: azalea-rs/azalea#412; the pinned commit reads them
+/// right). Whatever azalea makes of the teleport, the bot is at its seat
+/// again within the next tick, the seat being where the minecart is in the
+/// bot's picture, and it sends no position.
 #[test]
-fn a_seated_bots_misread_teleport_is_put_right_within_a_tick() {
+fn a_seated_bots_relative_teleport_leaves_it_at_its_seat_within_a_tick() {
     let mut scene = Scene::seated();
     let moved_cart = CART_AT + Vec3::new(5.0, 0.0, 0.0);
 
@@ -367,14 +368,14 @@ fn a_seated_bots_misread_teleport_is_put_right_within_a_tick() {
 /// put it, its velocity is kept, as vanilla's flags say, and it answered
 /// once, with that position and its look.
 ///
-/// **Red at azalea 0.17.0 for azalea-rs/azalea#412 alone**
-/// (<https://github.com/azalea-rs/azalea/issues/412>): azalea takes
-/// vanilla's flags `0x1f8` for `X`, `Y`, `Z`, `Y_ROT` and `X_ROT`, so it
-/// adds the position to the seat's, (207, −120.4125, 406), zeroes the
-/// velocity and answers with that position. Fed the same flags in azalea's
-/// own numbering (`00 00 80 1f`), it passes. A seated bot's velocity is
-/// zero after the seat keeping, so the bot is given one, a falling body's,
-/// to tell a kept velocity from a zeroed one.
+/// **Red at the release 0.17.0 for azalea-rs/azalea#412 alone**
+/// (<https://github.com/azalea-rs/azalea/issues/412>): it took vanilla's
+/// flags `0x1f8` for `X`, `Y`, `Z`, `Y_ROT` and `X_ROT`, so it added the
+/// position to the seat's, (207, −120.4125, 406), zeroed the velocity and
+/// answered with that position. Green at the pinned commit, `d8efbb83a8`
+/// ("fix RelativeMovements"), which reads every flag at vanilla's bit. A
+/// seated bot's velocity is zero after the seat keeping, so the bot is given
+/// one, a falling body's, to tell a kept velocity from a zeroed one.
 #[test]
 fn the_dismounts_teleport_puts_the_bot_where_the_server_has_it() {
     let mut scene = Scene::seated();
@@ -424,12 +425,13 @@ fn the_answer_to_a_teleport_is_the_bytes_a_vanilla_server_took() {
     );
 }
 
-/// azalea writes a teleport's flags back as its reader took them, so the
-/// bits it reads at all come back where a vanilla server put them, and only
-/// vanilla's `ROTATE_DELTA` (`0x100`) is lost: what the slow riding scenario
-/// reports as the flags the server sent (azalea-rs/azalea#412).
+/// azalea writes a teleport's flags back as its reader took them, so a
+/// vanilla server's flags come back whole, byte for byte: what the slow
+/// riding scenario reports as the flags the server sent. The release 0.17.0
+/// lost vanilla's `ROTATE_DELTA` (`0x100`) there, so the dismount's `0x1f8`
+/// came back as `0xf8` (azalea-rs/azalea#412); the pinned commit keeps it.
 #[test]
-fn azaleas_writer_gives_back_a_vanilla_servers_flags_but_rotate_delta() {
+fn azaleas_writer_gives_back_a_vanilla_servers_flags() {
     let relative_on_x = teleport(45, OUT, LOOK, RELATIVE_ON_X | KEEPS_THE_LOOK);
     let all_relative = teleport(46, Vec3::ZERO, (0.0, 0.0), 0xff);
     let given_back = |bytes: &[u8]| {
@@ -457,7 +459,7 @@ fn azaleas_writer_gives_back_a_vanilla_servers_flags_but_rotate_delta() {
 
     assert_eq!(
         flags,
-        [(true, 0x18), (false, 0xf8), (true, 0x39), (true, 0xff)]
+        [(true, 0x18), (true, 0x1f8), (true, 0x39), (true, 0xff)]
     );
 }
 
