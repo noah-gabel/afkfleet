@@ -6,12 +6,13 @@
 
 ## Amendment (2026-12-18): the target is 26.4.1, and azalea is pinned by commit
 ### Why
-The teleport's flags were the last fault that kept azalea out ([azalea-rs/azalea#412](https://github.com/azalea-rs/azalea/issues/412), the user's report). azalea fixed them on 2026-12-18, but one commit after its `main` had moved on to Minecraft 26.4.1:
+The teleport's flags were the last fault that kept azalea out ([azalea-rs/azalea#412](https://github.com/azalea-rs/azalea/issues/412), the user's report). azalea fixed them on 2026-12-18, but two commits after its `main` had moved on to Minecraft 26.4.1:
 
 | Commit of azalea's `main` | Minecraft | Protocol | The gate |
 |---|---|---|---|
 | `d21a841628` (2026-12-16), the last for 26.4 | 26.4 | 778 | fails the three teleport tests |
 | `a8f6735cae` (2026-12-18), "26.4.1 (#411)" | 26.4.1 | 779 | the same |
+| `faa0b6dd85` (2026-12-18), "optimize registry tags" | 26.4.1 | 779 | not run |
 | `d8efbb83a8` (2026-12-18), "fix RelativeMovements" | 26.4.1 | 779 | **passes** all but the version's own test, which asked for 26.4 |
 
 No commit for 26.4 has the fix, and none will get it. A 26.4.1 client can't join a 26.4 server: the protocol's number differs. crates.io's newest release is still `0.17.0+mc26.4`. This is the case Z1 sends back to the user, a second time.
@@ -20,12 +21,14 @@ No commit for 26.4 has the fix, and none will get it. A 26.4.1 client can't join
 
 ### What changes
 - **Z1, Z2 (the pin):** azalea is pinned at one exact commit of azalea's own `main`, `d8efbb83a81d9acc73c1ed405291f825602c4dc1`, as Z2 says for a git source: `git` and `rev` with the full 40 hex digits and `version = "=0.17.0"`, in the workspace, `fuzz/` and `spikes/toolchain-check`; `azalea-language` the same. `scripts/azalea-pin.mjs` holds every manifest and lockfile to that one revision and refuses any other git source. **No fork and no patch of ours, as before.**
-- **The pin is younger than 7 days.** Z2 allows that for a fix the gate demands, and this is one: the commit *is* the fix. Mojang released 26.4.1 on 2026-12-17.
+- **The pin is younger than 7 days.** Z2 allows that for a fix the gate demands, and this is one: the commit *is* the fix. Mojang released 26.4.1 on 2026-12-17. `simdnbt` 0.11.0, which azalea asks for and the lockfiles hold since P17.4, is of 2026-12-12: six days old at the pin, seven on 2026-12-19.
 - **Back to crates.io at azalea's next release** that says 26.4.1 and passes the gate: a `deps/` pull request then, and the git source and its `deny.toml` entry go.
 - **Z3 (the gate):** 26.4.1, protocol 779. Every other point as amended on 2026-12-17.
 - **Z6 (the test servers):** the vanilla servers run 26.4.1. The last release's agent keeps its 26.1 server. The Paper harness still waits for a build the user's rule allows, now of 26.4.1.
 - **Z7:** point 1 is back: `[sources] allow-git` names azalea's repository, with `required-git-spec = "rev"`. **Weakened**, in the pull request.
 - **What 26.4.1 changed in the protocol,** as azalea's commit shows it: the number, a game rule's packet and a custom payload's. fleet-mc sends neither.
+- **What else lies between the release 0.17.0 (`3daf59f7b1`) and the pin:** 27 commits. Those fleet-mc met, in addition to Z5's list: the world's `Registries` hold `contents` and `tags` ("optimize registry tags"; azalea keeps a server's tags now, where the release ignored that packet, and fleet-mc reads none), `holder::default::VANILLA_REGISTRIES` in place of `DEFAULT_VANILLA_SERVER_REGISTRIES`, `ItemComponentsExt` in place of `MaxStackSizeExt` with `get_component` moved into it, `CommonPlayerSpawnInfo` in `protocol::common::player_spawn_info`, `ItemStackTemplate` in `registry::item::template`, and `Menu::slot` taking `impl Into<usize>`. The commands packet's fix (`1e4162d6b6`) and the tools' block lists are in it too, which is why the gate's command tree and mining tests pass.
+- **Bot threads get a 16 MiB stack, room for the deepest text azalea accepts** *(the user's decision, 2026-12-18)*: `HOST_STACK` in fleet-mc's `host.rs`, where a host thread is built. Tests read the deepest text and the deepest item azalea accepts on a host thread started through fleet-mc's own pool, so they follow the constant, and whatever starts a bot's thread uses it (`.claude/rules/rust.md`).
 - **`simdnbt` comes from crates.io, by one `[patch]` entry** *(the user's decision, 2026-12-18)*. azalea's own `Cargo.toml` names `simdnbt` by git without a revision; its crates.io releases have that line stripped and take `simdnbt 0.11.0` from crates.io. With azalea from git, cargo would follow simdnbt's branch wherever it is that day, a second git source that cargo-deny rightly refuses. So the workspace, `fuzz/` and `spikes/toolchain-check` each say `[patch."https://github.com/azalea-rs/simdnbt"] simdnbt = "=0.11.0"`.
   - **Why this isn't a patch of azalea:** "no patch of azalea" is about changes of ours carried on azalea, and this carries none. It gives azalea from git exactly the simdnbt its own crates.io release uses, by crates.io's checksum, the one the lockfiles held before. The source files of simdnbt's git head and of crates.io's 0.11.0 were compared and are the same.
   - **What holds it:** `scripts/azalea-pin.mjs` allows exactly this one entry, in all three manifests, and refuses any other `[patch]` or `[replace]`, any other version of it, and any package but azalea's from git. `deny.toml` stays as strict as Z2 has it: azalea's repository alone, by `rev`.
