@@ -6,7 +6,13 @@ license = "GPL-3.0-or-later"
 publish = false
 description = "Shows that the pinned nightly compiles the pinned azalea, and that this azalea reads and writes the packets only it can get right (ADR-0055, Z3). Run `cargo test` in it first in every Minecraft-version bump."
 
+# A workspace of its own, as fuzz/ is, with its own Cargo.lock. The repository's root
+# excludes `spikes`, but cargo then keeps looking upward, so in a git worktree nested inside
+# another checkout it would take that checkout's root for its workspace and refuse to build.
+[workspace]
+
 [dependencies]
-# 0.17.0+mc26.4. Semver ignores the `+mc…` part, hence the exact `=` pin. The same features
-# as fleet-mc's.
-azalea = { version = "=0.17.0", default-features = false, features = ["online-mode"] }
+# 0.17.0+mc26.4.1: the same commit of azalea's own `main` as the workspace's (ADR-0055, Z2),
+# by `rev` with all 40 hex digits. Semver ignores the `+mc…` part, hence the exact `=`
+# version beside it. The same features as fleet-mc's.
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0", default-features = false, features = ["online-mode"] }

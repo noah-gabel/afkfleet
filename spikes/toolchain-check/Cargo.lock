@@ -162,9 +162,8 @@ dependencies = [
 
 [[package]]
 name = "azalea"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be66c241d52594b52526ff7acd26cefecbe80f0ab71eb1d358af57c8ae436b9b"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-auth",
  "azalea-block",
@@ -202,9 +201,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-auth"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39d5e7515d98db51bf84ec596da861863a715d90afe12d343e3b368066706025"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-buf",
  "azalea-codec",
@@ -224,9 +222,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-block"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d97cfa92f236dd0dc5eee7dd8af347f5dba68356910c6cc651adfdc969252c8"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-block-macros",
  "azalea-buf",
@@ -235,9 +232,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-block-macros"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cca17a81c8dba43429336f697d2d427b663b68db262238b3cfbc03d3019baaf6"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -246,9 +242,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-brigadier"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "880890017be651360dc3f8f35bbffee11d1726695964d9ca0b0463bc4b6c1aa6"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-buf",
  "azalea-chat",
@@ -257,9 +252,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-buf"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b54e6baa03eda30238b917cac618ad45b84ed715202e4654ddd7ef33b7c9fe5"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-buf-macros",
  "azalea-codec",
@@ -275,9 +269,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-buf-macros"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ccea57d0f65c4b3758fe937a7c75d68d35a35cb43c63a8980dfbdfe389992e3"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -286,9 +279,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-chat"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71c25237128ac291c2d88c539f778fc6fffd7dd36ea3100b07ab1745edaf51e2"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-buf",
  "azalea-codec",
@@ -301,9 +293,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-client"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfe682180c0fc33309d81410328f4e718d302b640c9ddaeacf7d132eb1ce4aa1"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "async-compat",
  "azalea-auth",
@@ -340,9 +331,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-codec"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e6da48f95ad3da3f698696c687b03382230c21a7bc11217d3961bca9102d7f0"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-codec-macros",
  "indexmap",
@@ -356,9 +346,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-codec-macros"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fef9582273d86d5b9f9b089db5f63f9fb025976005aec40682011350e352bba"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -367,9 +356,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-core"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6df23af0c808a4758f68fe572cc74f2c3a2ee26fddc0829037b690ca9b53db4"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-buf",
  "azalea-codec",
@@ -386,9 +374,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-crypto"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79250819a43bb0a5d2de7d58ef17cc33e8bdc5eba41da388d3b3c32e9b0b6ee9"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "aes",
  "azalea-buf",
@@ -408,9 +395,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-entity"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e02a5bf1a73411d1c6a1468316e0b42678c8d85dc2c870b00247467c943fb7fe"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-block",
  "azalea-buf",
@@ -431,9 +417,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-inventory"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fee76b575060eef46bb3363a583ea841c2ae308cfc6fef843fc0de5b5d7f58c7"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-auth",
  "azalea-buf",
@@ -452,9 +437,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-inventory-macros"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da9568386531889f5fb502100369da9f61f75aa075ea3cab3cd18bc755af6a59"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -463,9 +447,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-language"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c93417085cacd14eb7b1aafce5165f3913c2f6f11cb4450554070dec10f11eb"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "compact_str",
  "serde_json",
@@ -473,9 +456,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-physics"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41462e07f18661fa617c3bdbc567ccbc9ec192b3b82ee732346fcf5244978f61"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-block",
  "azalea-core",
@@ -492,9 +474,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-physics-collision"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b34b2491dc24296eb1d16c944d80f11a70dd55e75a89f7e094207f6bec7a2be"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-block",
  "azalea-core",
@@ -503,9 +484,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-protocol"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34c0d44f1e97c1828b9bbe9319bbbc62d8cdcdc24b87481afa307e6bc57c0fb1"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-auth",
  "azalea-block",
@@ -543,9 +523,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-protocol-macros"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba1a6d3a1820e901a005351e20c8ea379ffc42f6ecc70d9a346e84b8276a66d5"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -554,9 +533,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-registry"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3443b1fc50ac7cf86586a34a028b026a4d18ccf10d10569d5027e7bbeea7d6a5"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-auth",
  "azalea-block",
@@ -568,6 +546,8 @@ dependencies = [
  "azalea-registry-macros",
  "crc32c",
  "indexmap",
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.3",
  "serde_json",
  "simd-json",
  "simdnbt",
@@ -578,9 +558,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-registry-builtin"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "326053c1d255e9c55fe5cce264734abaa9e90ec5e4446d1cd4a7dff3a13824ca"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-buf",
  "azalea-codec",
@@ -590,9 +569,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-registry-macros"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "623159a2d818adff474e50ef7a64248e69909c3b801f0c6fb1505bdb21eb95d7"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -600,9 +578,8 @@ dependencies = [
 
 [[package]]
 name = "azalea-world"
-version = "0.17.0+mc26.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d77c123b286f786b4f3187d3b1785f81fb728f55c88f39cbd61a8242c8cef27"
+version = "0.17.0+mc26.4.1"
+source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
 dependencies = [
  "azalea-block",
  "azalea-buf",
@@ -3059,8 +3036,7 @@ dependencies = [
 [[package]]
 name = "simdnbt"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10a1229c6b5d76cc50414366f77dc7cc33cc667b4658243c6a1eb75f1b498391"
+source = "git+https://github.com/azalea-rs/simdnbt#13c7eee4b8e1b35b839ce4838e608a0d744d9423"
 dependencies = [
  "byteorder",
  "simd_cesu8",

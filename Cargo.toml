@@ -50,14 +50,18 @@ fleet-server = { path = "crates/fleet-server" }
 fleet-startup = { path = "crates/fleet-startup" }
 fleet-testkit = { path = "crates/fleet-testkit" }
 
-# azalea: exact pin (ADR-0055), fleet-mc only. Without default features: `log` would
-# add Bevy's LogPlugin to every App, and `packet-event` floods the event channel
-# (ADR-0008 §4). fleet-mc enables `online-mode`.
-azalea = { version = "=0.17.0", default-features = false }
-# azalea-language: the same exact pin as azalea, which already depends on it. fleet-mc only,
+# azalea: one exact commit of azalea's own `main` (ADR-0055, Z2, its amendment of
+# 2026-12-18): "fix RelativeMovements", 0.17.0+mc26.4.1, protocol 779. By `rev` with all
+# 40 hex digits, never a branch or a tag; `version` stays, so a commit of another azalea
+# version fails to resolve until the pin is changed on purpose. Back to crates.io at
+# azalea's next release. fleet-mc only. Without default features: `log` would add Bevy's
+# LogPlugin to every App, and `packet-event` floods the event channel (ADR-0008 §4).
+# fleet-mc enables `online-mode`.
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0", default-features = false }
+# azalea-language: the same commit as azalea, which already depends on it. fleet-mc only,
 # for its bounded renderer of server text: azalea doesn't re-export it, and its own
 # rendering grows exponentially (ADR-0011). The chat components come from `azalea::chat`.
-azalea-language = "=0.17.0"
+azalea-language = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0" }
 
 # argon2: fleet-server's password service (Argon2id). Without default features, so its
 # `getrandom` is off and salts come from the SecureRandom port through
