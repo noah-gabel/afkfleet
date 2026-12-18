@@ -20,6 +20,12 @@ cargo-fuzz = true
 fleet-fuzz = { path = "../crates/fleet-fuzz" }
 libfuzzer-sys = "0.4.13"
 
+# azalea's own manifest names simdnbt by git without a revision; its crates.io release
+# takes simdnbt 0.11.0 from crates.io, and this gives azalea from git that same crate
+# (ADR-0055). No change to azalea's code.
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"
+
 [[bin]]
 name = "value_objects"
 path = "fuzz_targets/value_objects.rs"

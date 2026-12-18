@@ -42,7 +42,7 @@ fn says(body: &str) -> String {
     let actions = asked(body);
     let lines = logged(&actions);
     assert_eq!(lines.len(), 1, "{body}: {actions:?}");
-    lines.first().map(ToString::to_string).unwrap_or_default()
+    lines.first().map_or_default(ToString::to_string)
 }
 
 const fn press(input: Input, kind: PressKind) -> Action {

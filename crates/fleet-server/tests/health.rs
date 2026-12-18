@@ -318,7 +318,9 @@ async fn assert_answers_200_with_an_empty_body(
     assert_eq!(seen.text, "");
     assert_eq!(seen.headers.get("content-type"), None);
     assert_eq!(logs.text(), "", "a health check logs at debug only");
-    insta::assert_json_snapshot!(format!("health_{name}"), redacted(seen));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(format!("health_{name}"), redacted(seen));
+    });
     db.close().await;
 }
 
@@ -430,7 +432,9 @@ async fn readiness_is_busy_while_no_read_connection_is_free(
         .collect();
     assert_eq!(warnings.len(), 1, "{}", logs.text());
     assert_eq!(warnings[0]["request_id"], seen.headers["x-request-id"]);
-    insta::assert_json_snapshot!("health_ready_busy", redacted(seen));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("health_ready_busy", redacted(seen));
+    });
     drop(held);
     db.close().await;
 }
@@ -464,7 +468,9 @@ async fn readiness_fails_with_the_internal_error_when_the_database_fails(
         "{}",
         logs.text()
     );
-    insta::assert_json_snapshot!("health_ready_internal", redacted(seen));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("health_ready_internal", redacted(seen));
+    });
 }
 
 /// The link flows, which these tests never start (P9.4): a service over

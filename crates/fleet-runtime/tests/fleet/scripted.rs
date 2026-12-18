@@ -822,6 +822,21 @@ async fn what_the_session_let_go_of_the_script_no_longer_holds() {
     );
 }
 
+/// The leash of a bot that glides lets go of the right button with the
+/// movement keys (Plan.md P17.15, P17.17): the script sees both up, and
+/// keeps what the leash left down.
+#[tokio::test(start_paused = true)]
+async fn what_the_leash_of_a_gliding_bot_let_go_of_the_script_no_longer_holds() {
+    let source = "fn on_join(first) {\n  keys.forward.hold();\n  keys.sneak.hold();\n  mouse.right.hold();\n  timer.every(1000, \"look\");\n}\nfn on_timer(name) {\n  log.info(`${keys.forward.held} ${keys.sneak.held} ${mouse.right.held}`);\n}";
+    let (mut harness, controller) = online(draft(source)).await;
+
+    pass(secs(1)).await;
+    emit(&controller, SessionEvent::LetGo(LetGo::LeashGliding));
+    pass(secs(1)).await;
+
+    assert_eq!(lines(&mut harness), ["true true true", "false true false"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_hold_the_session_didnt_take_isnt_held_by_the_script() {
     let source = "fn on_join(first) {\n  timer.after(1000, \"press\");\n  timer.after(2000, \"look\");\n}\nfn on_timer(name) {\n  if name == \"press\" {\n    keys.forward.hold();\n  } else {\n    log.info(`${keys.forward.held}`);\n  }\n}";

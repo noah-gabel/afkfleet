@@ -34,7 +34,9 @@ This records how group B built them, and what was left to decide.
 - **Exact bytes, not a hash:** no collision argument is needed, and since the bytes are shared, a snapshot copies none of them. `Debug` prints only the length.
 
 ### B4. Screens (M2, M18)
+- > Note (2026-12-17, Minecraft 26.4; ADR-0055): 26 kinds. The jukebox's is new, has 27 slots of its own on the server and 1 in azalea 0.17.0, and is the one kind that shows no slot and takes no click (`ScreenKind::shows_slots`).
 - **`ScreenKind` is azalea 0.16.0's 25 menu kinds and the inventory,** with the own slots azalea's `Menu` lays out. For example, the crafter has 9: azalea leaves out its result slot. A kind added in a Minecraft bump fails fleet-mc's match on azalea's enum, so it can't slip through.
+  > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): azalea 0.17.0's 26 kinds and the inventory. For the jukebox `ScreenKind::own_slots` counts the server's 27, not the 1 azalea's `Menu` lays out; for every other kind it's still azalea's count, which a test of fleet-mc's holds (Plan.md P17.16).
 - **`ScreenId` is the window and which opening of the session it is.** A server counts its windows round from 1 to 100, and a plugin may reopen a screen under the old number. Since "a new screen is a new screen" (M2), the guard compares the opening too. Only `ClickGate` mints a `ScreenId`.
 - **A `Screen` always has exactly its kind's slots,** whatever the server sent: a missing slot is empty, and anything past the last is never read. It numbers its own slots first and the bot's 36 after them. The exception is the inventory, whose offhand is slot 45, after the 36.
 - **A screen also has its cursor, and a merchant its trades.** A merchant keeps at most 64 trades (decided; a villager has about ten).

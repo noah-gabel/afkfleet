@@ -507,7 +507,9 @@ async fn every_error_the_stack_produces_answers_with_the_envelope_and_a_request_
 
     assert_envelope(&seen, status, code);
     checked_id(&seen);
-    insta::assert_json_snapshot!(format!("error_{name}"), redacted(seen));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(format!("error_{name}"), redacted(seen));
+    });
 }
 
 #[tokio::test]
@@ -656,7 +658,9 @@ async fn a_bare_error_status_is_wrapped_in_the_envelope_and_logged_as_a_wiring_b
     assert_eq!(errors.len(), 1, "{}", logs.text());
     assert_eq!(errors[0]["status"], status);
     assert_eq!(errors[0]["request_id"], id);
-    insta::assert_json_snapshot!(format!("bare_{name}"), redacted(seen));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(format!("bare_{name}"), redacted(seen));
+    });
 }
 
 #[tokio::test]
@@ -787,7 +791,9 @@ async fn without_a_request_id_the_request_is_refused_with_the_internal_error() {
         lines[0]["error"],
         "no random bytes for the ID: the OS's secure random source failed (OS error 5)"
     );
-    insta::assert_json_snapshot!("error_no_request_id", seen);
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("error_no_request_id", seen);
+    });
 }
 
 #[tokio::test]

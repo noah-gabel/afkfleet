@@ -185,11 +185,20 @@ pub const API: &[Object] = &[
         members: &[
             input("forward", "W: walk forward."),
             input("back", "S: walk back."),
-            input("left", "A: strafe left."),
-            input("right", "D: strafe right."),
-            input("jump", "Space."),
-            input("sneak", "Shift."),
-            input("sprint", "Ctrl."),
+            input(
+                "left",
+                "A: strafe left, toward +x looking south. Up to v0.3.0 it went right.",
+            ),
+            input(
+                "right",
+                "D: strafe right, toward -x looking south. Up to v0.3.0 it went left.",
+            ),
+            input(
+                "jump",
+                "Space. Pressed in the air, it waits for the ground, water, lava or a ladder.",
+            ),
+            input("sneak", "Shift. In water it sinks the bot."),
+            input("sprint", "Ctrl. Only with food above 6."),
             input("drop", "Q: drops one of the held item. Tap only."),
             input("drop_stack", "Ctrl+Q: drops the held stack. Tap only."),
             input(
@@ -456,7 +465,7 @@ pub const API: &[Object] = &[
             .v2(),
             property(
                 "kind",
-                "Its kind: generic_9x3, anvil, merchant, inventory, …; () with none.",
+                "Its kind: generic_9x3, anvil, merchant, inventory, …; () with none. A jukebox shows no slot and takes no click.",
             )
             .v2(),
             property("title", "Its title, as plain text.").v2(),
@@ -778,7 +787,7 @@ pub const fn reason_meaning(reason: Refusal) -> &'static str {
             "The server corrected the screen: it put things back or did otherwise. A plugin's button answers so though it acted; judge by the screen that follows."
         }
         Refusal::Unclear => {
-            "The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a button, a trade or a name: it may have done it, once or more. Judge by the screen."
+            "The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name: it may have done it, once or more. Judge by the screen."
         }
         Refusal::Replaced => {
             "The screen closed, or another opened, before the answer: the server may have done it."

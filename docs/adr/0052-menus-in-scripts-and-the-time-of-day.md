@@ -34,6 +34,7 @@ Groups B and C built the menu model in fleet-core and fed it from azalea in flee
   - On vanilla, a villager's result shift-clicked: `unclear`, the bread taken and the emerald paid. An anvil's result: `unclear`, the sword named.
   - On Paper, the user's price anvil: the name `unclear` (Paper answers it with the anvil's picture, though the plugin then reads the text), a confirm the plugin refused `unclear` with the anvil still open, the price's name `unclear`, and the confirm that worked `unclear`.
   - A plugin's button on a chest slot stays `rejected` (it predicts its slot), though the plugin acts, as #138 saw for Create.
+  - > Note (2026-12-17, Minecraft 26.4; ADR-0055): a shift-click is `unclear` too where fleet-mc can't follow its moves exactly (`ClickGate::send_unsure`): every screen but the chests, the dispenser, the dropper, the hopper, the bot's inventory, the crafting table and a merchant. On those it's predicted as vanilla moves it, so one onto a half-full stack no longer reads `rejected` though its items moved.
 - **So the reference's central rule:** a fate never decides a repeat; a step is judged by the screen that follows it, or the inventory. Every example does that, and the auction scan confirms each Confirm Purchase screen once.
 
 ### G5. A screen opening: a let-go for every script, and level 1 pressed again

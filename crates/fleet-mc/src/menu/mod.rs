@@ -21,6 +21,12 @@
 //!   the cursor that a whole content or `SetCursorItem` carries, a
 //!   `SetPlayerInventory`, and a hotbar slot of window 0 in the open
 //!   screen's copy of the bot's slots.
+//! - **A jukebox's screen** (26.4) has 27 slots of its own on the server
+//!   and 1 in azalea 0.17.0, so azalea puts the server's slots in the wrong
+//!   places. fleet-mc keeps the bot's 36 slots itself from what the server
+//!   sends while it's open, and puts azalea's copy right at the end of each
+//!   frame in which either was written, a slot only where it differs
+//!   ([`settle`]), until azalea's copy of the screen is closed.
 //! - **Snapshots** (`read`): the screen and the inventory as fleet-core's
 //!   types.
 //! - **Sending** (`send`): an action only after the gate allowed it at the
@@ -36,6 +42,10 @@
 //! The events reach the actor through the session's bridge, bounded as
 //! ADR-0051 says.
 
+mod canon;
+#[cfg(test)]
+mod pins;
+mod quick;
 mod read;
 mod send;
 #[cfg(test)]
@@ -47,7 +57,9 @@ use azalea::app::{App, Plugin, Update};
 use azalea::core::tick::GameTick;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
+use azalea::client_inventory::ClientsideCloseContainerEvent;
 use azalea::ecs as bevy_ecs;
+use azalea::ecs::change_detection::{DetectChanges as _, Mut};
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::lifecycle::Add;
@@ -59,12 +71,14 @@ use azalea::ecs::system::{Commands, Query};
 use azalea::ecs::world::World;
 use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
-use azalea::inventory::{ClientsideCloseContainerEvent, ItemStack, Player};
+use azalea::inventory::{Menu, Player};
 use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent};
+use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
     ClientboundSetPlayerInventory,
 };
+use azalea::registry::item::ItemStack;
 use chrono::{DateTime, Utc};
 use fleet_core::mode::GameAction;
 use fleet_core::script::menu::{
@@ -93,6 +107,34 @@ pub(crate) struct Menus {
     epoch: Instant,
     /// The session's bridge, for the events.
     reports: BridgeControl,
+    /// The bot's 36 slots as the server last gave them, where azalea's copy
+    /// can't hold them: from a jukebox's opening until a frame ends with
+    /// azalea's copy of it closed ([`settle`]), or until the bot closes it.
+    kept: Option<Box<BotsSlots>>,
+}
+
+/// How many of the bot's slots a screen shows: its inventory's 27 and its
+/// hotbar's 9.
+const BOTS_SLOTS: usize = 36;
+/// Where they start in window 0.
+const WINDOW_0_FIRST: usize = *Player::INVENTORY_SLOTS.start();
+
+/// The bot's slots in a screen's order: the inventory's 27, then the
+/// hotbar.
+type BotsSlots = [ItemStack; BOTS_SLOTS];
+
+/// Which of the bot's 36 slots window 0's slot `index` is.
+fn of_window_0(index: usize) -> Option<usize> {
+    index
+        .checked_sub(WINDOW_0_FIRST)
+        .filter(|kept| *kept < BOTS_SLOTS)
+}
+
+/// Which of the bot's 36 slots a jukebox's slot `index` is.
+fn of_jukebox(index: usize) -> Option<usize> {
+    index
+        .checked_sub(usize::from(ScreenKind::Jukebox.own_slots()))
+        .filter(|kept| *kept < BOTS_SLOTS)
 }
 
 /// The screen that's open, as fleet-mc keeps it.
@@ -125,7 +167,26 @@ impl Menus {
             screen: None,
             epoch: Instant::now(),
             reports,
+            kept: None,
         }
+    }
+
+    /// Keeps `stack` as the bot's slot `index` of 36, while they're kept.
+    fn keep(&mut self, index: usize, stack: &ItemStack) {
+        if let Some(slot) = self
+            .kept
+            .as_deref_mut()
+            .and_then(|kept| kept.get_mut(index))
+        {
+            *slot = stack.clone();
+        }
+    }
+
+    /// Whether the open screen is a jukebox's.
+    fn jukebox_open(&self) -> bool {
+        self.screen
+            .as_ref()
+            .is_some_and(|open| open.kind == ScreenKind::Jukebox)
     }
 
     /// Now, on the clock the gate's waits are measured by.
@@ -194,20 +255,36 @@ impl Menus {
     fn content(&mut self, inventory: &mut Inventory, content: &ClientboundContainerSetContent) {
         let window = WindowId::new(content.container_id);
         let state = StateId::new(content.state_id);
-        if window == WindowId::INVENTORY {
+        // The bot's slots in the content, as the server numbers them.
+        let bots = if window == WindowId::INVENTORY {
             self.inventory_state = state;
             // A vanilla client's window 0 carries its own cursor; it's the
             // one shown while no server screen is open.
             if self.container().is_none() {
                 inventory.carried = content.carried_item.clone();
             }
+            // azalea puts window 0's whole content into its copy, whatever
+            // screen is open.
+            Some(WINDOW_0_FIRST)
         } else if self.container() == Some(window)
             && let Some(open) = &mut self.screen
         {
             open.state = state;
             inventory.carried = content.carried_item.clone();
+            (open.kind == ScreenKind::Jukebox).then(|| usize::from(open.kind.own_slots()))
         } else {
             return;
+        };
+        if let Some(first) = bots {
+            for (index, stack) in content
+                .items
+                .iter()
+                .skip(first)
+                .take(BOTS_SLOTS)
+                .enumerate()
+            {
+                self.keep(index, stack);
+            }
         }
         self.gate.content(window);
         if self.shows(window) {
@@ -249,6 +326,9 @@ impl Menus {
                     // 0's.
                     mirror_hotbar(inventory, index, &packet.item_stack);
                 }
+                if let Some(kept) = of_window_0(index) {
+                    self.keep(kept, &packet.item_stack);
+                }
                 self.gate.slot(window, packet.slot);
                 if self.screen.is_some() {
                     self.updated();
@@ -257,6 +337,11 @@ impl Menus {
             _ if self.container() == Some(window) => {
                 if let Some(open) = &mut self.screen {
                     open.state = state;
+                }
+                if self.jukebox_open()
+                    && let Some(kept) = of_jukebox(index)
+                {
+                    self.keep(kept, &packet.item_stack);
                 }
                 self.gate.slot(window, packet.slot);
                 self.updated();
@@ -277,6 +362,9 @@ impl Menus {
         };
         if let Some(stack) = inventory.inventory_menu.slot_mut(own) {
             *stack = packet.contents.clone();
+        }
+        if let Some(kept) = of_window_0(own) {
+            self.keep(kept, &packet.contents);
         }
         let in_screen = if own == Player::OFFHAND_SLOT || own < *Player::INVENTORY_SLOTS.start() {
             None
@@ -339,7 +427,7 @@ impl Plugin for MenuPlugin {
         app.add_message::<ReceiveGamePacketEvent>()
             .add_message::<DeathEvent>()
             .add_observer(
-                move |spawned: On<Add, LocalEntity>, mut commands: Commands| {
+                move |spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                     commands
                         .entity(spawned.entity)
                         .insert(Menus::new(reports.clone()));
@@ -347,13 +435,15 @@ impl Plugin for MenuPlugin {
             )
             // A death of the frame first, then its packets in order: both
             // end a screen, and a screen the server opens after a death
-            // stays open. Both before the one azalea system of the frame
-            // that reads the inventory, so it reads it as put right.
+            // stays open. Then a jukebox's copy put right, once the closes
+            // they asked for ran. All before the one azalea system of the
+            // frame that reads the inventory, so it reads it as put right.
             .add_systems(
                 Update,
                 (
                     deaths.after(azalea::packet::death_event_on_0_health),
                     read_packets,
+                    settle,
                 )
                     .chain()
                     .before(azalea::pathfinder::path_found_listener),
@@ -379,6 +469,9 @@ fn read_packets(
                 let kind = read::screen_kind(open.menu_type);
                 let title = render_within(&open.title, read::TITLE_CHARS).text;
                 menus.opened(WindowId::new(open.container_id), kind, title);
+                if kind == ScreenKind::Jukebox && menus.kept.is_none() {
+                    menus.kept = Some(Box::new(bots_slots(&inventory)));
+                }
                 let_go(&mut commands, bot);
             }
             ClientboundGamePacket::ContainerSetContent(content) => {
@@ -395,11 +488,7 @@ fn read_packets(
             }
             ClientboundGamePacket::MerchantOffers(offers) => {
                 if menus.container() == Some(WindowId::new(offers.container_id)) {
-                    let read: Vec<_> = offers
-                        .offers
-                        .iter()
-                        .filter_map(|offer| read::offer(offer, None))
-                        .collect();
+                    let read: Vec<_> = offers.offers.iter().filter_map(read::offer).collect();
                     if let Some(open) = &mut menus.screen {
                         open.offers = read;
                     }
@@ -416,10 +505,9 @@ fn read_packets(
                 if menus.gone() {
                     commands.trigger(ClientsideCloseContainerEvent { entity: bot });
                 }
-                let side = if sign.is_front_text {
-                    SignSide::Front
-                } else {
-                    SignSide::Back
+                let side = match sign.slot {
+                    SignTextSlot::Front => SignSide::Front,
+                    SignTextSlot::Back => SignSide::Back,
                 };
                 let editor = menus.desk.opened(crate::script::block(sign.pos), side);
                 menus.reports.menu(MenuReport::SignOpened(editor));
@@ -435,6 +523,97 @@ fn read_packets(
             }
             _ => {}
         }
+    }
+}
+
+/// The bot's 36 slots in azalea's copy of window 0.
+fn bots_slots(inventory: &Inventory) -> BotsSlots {
+    core::array::from_fn(|index| {
+        inventory
+            .inventory_menu
+            .slot(WINDOW_0_FIRST + index)
+            .cloned()
+            .unwrap_or_default()
+    })
+}
+
+/// Puts azalea's copy of the bot's slots right at the end of a frame while
+/// they're kept: window 0's, and the jukebox's while azalea's copy of it is
+/// open, whose one slot of its own shows nothing. Once azalea's copy is
+/// closed, they're no longer kept: azalea's close copied them back.
+///
+/// A server chooses how large a stack is, so nothing is copied that is
+/// right already. Only a frame in which what's kept or azalea's inventory
+/// was written (a packet read, azalea's own handler of one, a click, a
+/// close) is looked at, and in it only a slot whose stack differs from
+/// what's kept is copied.
+fn settle(mut bots: Query<(&mut Menus, &mut Inventory), With<LocalEntity>>) {
+    for (mut menus, mut inventory) in &mut bots {
+        let Some(kept) = menus.kept.as_deref() else {
+            continue;
+        };
+        // Bevy marks a component changed when it's written: neither copy
+        // has changed since the last frame put them right.
+        if !menus.is_changed() && !inventory.is_changed() {
+            continue;
+        }
+        for (index, stack) in kept.iter().enumerate() {
+            put_right(
+                &mut inventory,
+                Within::Window0,
+                WINDOW_0_FIRST + index,
+                stack,
+            );
+        }
+        let jukebox = match inventory.container_menu.as_deref() {
+            Some(menu @ Menu::Jukebox { .. }) => Some(*menu.player_slots_range().start()),
+            _ => None,
+        };
+        let Some(first) = jukebox else {
+            menus.kept = None;
+            continue;
+        };
+        for index in 0..first {
+            put_right(&mut inventory, Within::Screen, index, &ItemStack::Empty);
+        }
+        for (index, stack) in kept.iter().enumerate() {
+            put_right(&mut inventory, Within::Screen, first + index, stack);
+        }
+    }
+}
+
+/// Which of azalea's copies a slot is in.
+#[derive(Debug, Clone, Copy)]
+enum Within {
+    /// Window 0, the bot's own inventory.
+    Window0,
+    /// The open screen's.
+    Screen,
+}
+
+/// Puts `stack` into the slot `at` of azalea's copy `within`, unless it
+/// holds an equal stack already: the inventory is written, and the stack
+/// cloned, only for a slot that differs.
+fn put_right(inventory: &mut Mut<'_, Inventory>, within: Within, at: usize, stack: &ItemStack) {
+    let held = match within {
+        Within::Window0 => inventory.inventory_menu.slot(at),
+        Within::Screen => inventory
+            .container_menu
+            .as_deref()
+            .and_then(|menu| menu.slot(at)),
+    };
+    if held.is_none_or(|held| held == stack) {
+        return;
+    }
+    let slot = match within {
+        Within::Window0 => inventory.inventory_menu.slot_mut(at),
+        Within::Screen => inventory
+            .container_menu
+            .as_deref_mut()
+            .and_then(|menu| menu.slot_mut(at)),
+    };
+    if let Some(slot) = slot {
+        *slot = stack.clone();
     }
 }
 

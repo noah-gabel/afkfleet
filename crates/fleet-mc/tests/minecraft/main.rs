@@ -31,6 +31,8 @@ mod harness;
 mod menus;
 mod offline;
 mod online;
+#[cfg(feature = "fault-injection")]
+mod operator;
 mod pins;
 mod real_account;
 #[cfg(feature = "fault-injection")]

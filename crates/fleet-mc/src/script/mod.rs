@@ -11,12 +11,21 @@
 //!   physics, the session writes azalea's own key state from it (what
 //!   azalea's `walk`, `sprint`, `set_jumping` and `set_crouching` set), so
 //!   a key is down from the tick after its press, and a tap for exactly
-//!   one tick. A new session's bot holds nothing.
+//!   one tick. A new session's bot holds nothing. **A jump key that goes
+//!   down in the air** waits for the ground before azalea sees it, and a
+//!   jump in lava, which swims the bot up, is kept from azalea's glide
+//!   check (`riding::glide`), so a script's keys never start a glide
+//!   (`tick`'s docs); the script still sees the key it pressed. The keys
+//!   move the bot as a vanilla 26.4 client's do, at azalea 0.17.0: `left`
+//!   strafes to the left of where the bot looks (toward +x when it looks
+//!   south), a held `sneak` in water sinks the bot, and `sprint` sprints
+//!   only with food above 6. Tests pin all three.
 //! - **The leash** (`tick`). [`Placement`] holds where the server put the
 //!   bot: its position once the client has loaded after a login or a
 //!   respawn, or after a server teleport of more than 8 blocks. Each game
 //!   tick, before azalea's physics, a bot that is beyond its radius and
-//!   got further lets go of every movement key, whatever the runtime does.
+//!   got further lets go of every movement key, whatever the runtime does,
+//!   and a bot that glides anyway of its right button too.
 //! - **The mouse** (`mouse`). The left button, held, is azalea's
 //!   hold-to-mine, behind the mining guard and the tool guard, both judged
 //!   each game tick before azalea's mining. The right button, held, uses
@@ -41,7 +50,6 @@ mod tick;
 
 use azalea::app::{App, Plugin, Update};
 use azalea::bot::direction_looking_at;
-use azalea::core::direction::Direction as Face;
 use azalea::core::tick::GameTick;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
@@ -62,11 +70,9 @@ use azalea::mining::{LeftClickMine, Mining, MiningQueued, MiningSystems};
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::physics::PhysicsSystems;
 use azalea::protocol::packets::game::ClientboundGamePacket;
-use azalea::protocol::packets::game::s_player_action::{
-    Action as PlayerAction, ServerboundPlayerAction,
-};
+use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::registry::builtin::EntityKind;
-use azalea::{BlockPos, Client, Vec3};
+use azalea::{Client, Vec3};
 use fleet_core::mc::{Guards, Observation, SessionError};
 use fleet_core::mode::GameAction;
 use fleet_core::script::{Input, Key, Leash, MouseButton, Position};
@@ -140,7 +146,7 @@ impl Plugin for ScriptPlugin {
             // From the moment azalea spawns the bot it has these, with
             // nothing held: a new session starts with every key up.
             .add_observer(
-                move |spawned: On<Add, LocalEntity>, mut commands: Commands| {
+                move |spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                     commands.entity(spawned.entity).insert((
                         Held::default(),
                         Guarded::default(),
@@ -238,7 +244,7 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
         // reentrant.
         GameAction::Tap(Input::Mouse(MouseButton::Left)) => {
             if looks_at_an_entity(client) {
-                actions::attack(client)
+                actions::attack(&mut client.ecs.write(), client.entity)
             } else {
                 act(&mut client.ecs.write(), client.entity, action)
             }
@@ -247,7 +253,7 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
             // An entity under the crosshair when the button goes down is
             // attacked once, never again during the hold.
             if looks_at_an_entity(client) {
-                actions::attack(client)?;
+                actions::attack(&mut client.ecs.write(), client.entity)?;
             }
             act(&mut client.ecs.write(), client.entity, action)
         }
@@ -279,8 +285,8 @@ fn held_back(world: &World, bot: Entity, action: GameAction) -> bool {
 /// Whether the bot's crosshair is on an entity within reach.
 fn looks_at_an_entity(client: &Client) -> bool {
     client
-        .get_component::<azalea::interact::pick::HitResultComponent>()
-        .is_some_and(|hit| hit.as_entity_hit_result().is_some())
+        .component::<azalea::interact::pick::HitResultComponent>()
+        .is_ok_and(|hit| hit.as_entity_hit_result().is_some())
 }
 
 /// Performs `action` for `bot` in `world`: everything of a scripted mode's
@@ -308,8 +314,7 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
         GameAction::Tap(Input::Key(key)) if key.can_be_held() => held(world, Held::tap, key),
         // The three that only tap do the same pressed or tapped.
         GameAction::Press(Input::Key(key)) | GameAction::Tap(Input::Key(key)) => {
-            tap_only(world, bot, key);
-            Ok(())
+            tap_only(world, bot, key)
         }
         GameAction::Release(Input::Key(key)) => held(world, Held::release, key),
         GameAction::ReleaseKeys => held(world, |held, _| held.release_keys(), Key::Forward),
@@ -325,7 +330,8 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
             held(world, |held, _| held.left = false, Key::Forward)
         }
         // On an entity it's an attack, which [`perform`] writes; on
-        // anything else the arm swings.
+        // anything else the arm swings, which azalea sends as 26.4's
+        // `ServerboundPunch`.
         GameAction::Tap(Input::Mouse(MouseButton::Left)) => {
             world.trigger(SwingArmEvent { entity: bot });
             Ok(())
@@ -369,28 +375,30 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
 
 /// Sends what a key that only taps does, as the vanilla client sends it:
 /// a player action with the origin as its block.
-fn tap_only(world: &mut World, bot: Entity, key: Key) {
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the swap can't be written: the bot's
+/// connection is gone.
+fn tap_only(world: &mut World, bot: Entity, key: Key) -> Result<(), SessionError> {
     let action = match key {
         Key::Drop => PlayerAction::DropItem,
         Key::DropStack => PlayerAction::DropAllItems,
-        Key::SwapOffhand => PlayerAction::SwapItemWithOffhand,
+        // azalea's number for the swap is 26.4's "cancel the use", so
+        // fleet-mc writes it itself (P17.11).
+        Key::SwapOffhand => return actions::swap_hands(world, bot),
         Key::Forward
         | Key::Back
         | Key::Left
         | Key::Right
         | Key::Jump
         | Key::Sneak
-        | Key::Sprint => return,
+        | Key::Sprint => return Ok(()),
     };
     world.trigger(SendGamePacketEvent::new(
         bot,
-        ServerboundPlayerAction {
-            action,
-            pos: BlockPos::default(),
-            direction: Face::Down,
-            seq: 0,
-        },
+        actions::blockless_action(action),
     ));
+    Ok(())
 }
 
 /// Turns the bot to look at `at` from its eyes. A riding bot's eyes are a

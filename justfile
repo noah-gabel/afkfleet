@@ -38,7 +38,7 @@ default:
 check: fmt-check clippy docs test doctest db-check gen-check testkit-check tauri-check scripts-test ui-check e2e
 
 # Everything CI runs.
-ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check ui-check ui-audit e2e
+ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check gate ui-check ui-audit e2e
 
 # Run nextest for the workspace, or for one crate: `just test fleet-core`.
 test crate="":
@@ -49,12 +49,13 @@ test crate="":
 # test; AFKFLEET_E2E_IMAGE_BUILT tells the compose e2e test that the image is
 # this source's (ADR-0014). `images` builds both production images for the stack's
 # smoke tests, which AFKFLEET_SMOKE_IMAGES_BUILT tells (ADR-0022, S19), and `paper-image`
-# the Paper harness the menu tests start (ADR-0049).
+# the Paper harness the menu tests start (ADR-0049). A failure doesn't end the run:
+# every test has its own containers, and one fault shouldn't hide the others.
 # Slow tests: containers and a real Minecraft server (needs Docker), one at a time.
 test-slow $AFKFLEET_E2E_IMAGE_BUILT="1" $AFKFLEET_SMOKE_IMAGES_BUILT="1": images paper-image
     docker compose --file deploy/compose.dev.yaml pull minecraft
     docker compose --file deploy/compose.dev.yaml build agent
-    cargo nextest run --workspace {{ linux_exclude }} --profile slow --no-tests=warn --features fleet-mc/fault-injection
+    cargo nextest run --workspace {{ linux_exclude }} --profile slow --no-fail-fast --no-tests=warn --features fleet-mc/fault-injection
 
 # The user's real-account check (ADR-0011): a real token from
 # secrets/p1.8-account.txt joins a local online-mode container (needs Docker).
@@ -634,6 +635,12 @@ doctest:
 test-ci:
     cargo nextest run --workspace {{ linux_exclude }} --profile ci
     cargo test --workspace --exclude {{ desktop }} --doc
+
+# `spikes/toolchain-check` is no member of the workspace, so nothing else builds it. A
+# pin that fails here isn't merged (ADR-0055, Z3).
+# The gate an azalea version passes: the packets and the numbers only azalea can get right.
+gate:
+    cargo test --locked --manifest-path spikes/toolchain-check/Cargo.toml --test gate
 
 # The workspace crates that must also build on stable Rust.
 stable-check:

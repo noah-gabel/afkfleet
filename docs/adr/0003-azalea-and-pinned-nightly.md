@@ -34,12 +34,19 @@ The project needs a reproducible toolchain: the same compiler for every develope
   4. All three components exist for this date on both targets.
 - **Code that doesn't depend on azalea** must also build on stable Rust. The `stable-check` CI job enforces this, using stable 1.99.0 at this decision.
 
+> Note (2026-12-18, Minecraft 26.4.1; ADR-0055): **the versions above no longer hold.**
+> - **azalea** and `azalea-language` are pinned at `=0.17.0`, from one exact commit of azalea's own `main`, `d8efbb83a81d9acc73c1ed405291f825602c4dc1` (`0.17.0+mc26.4.1`), by git: **Minecraft 26.4.1**, protocol 779. No release on crates.io passed ADR-0055's gate (Z1, Z3), so `deny.toml` allows that one repository, by `rev` alone (Z2, Z7). azalea-auth has no pin of its own: no member depends on it (ADR-0018).
+> - **The nightly** is `nightly-2026-12-10` (rustc 1.102.0-nightly): the newest at least 7 days old whose three components exist for both targets, and it compiles azalea 0.17.0 on Windows and Linux (Z4).
+> - **The way back** to crates.io is azalea's next release that says 26.4.1 and passes the gate. ADR-0055's Decision takes this one's place once the bump merges (Z9).
+
 ### Bump procedure (Minecraft version upgrade)
 *(Moved, Phase 12, group D2: [ADR-0022](0022-deployment-and-phase-12-refinements.md), U34, S50.)* The procedure is in [`docs/releasing.md`](../releasing.md#the-minecraft-version-bump), the maintainer's guide, its only source from now on. The steps keep their numbers there (1 azalea, 2 the pins, 3 the nightly, 4 the test server, 5 verify, 6 record, and a new 7, the release), so every "ADR-0003's procedure, step 5" citation in the other ADRs still finds its step. This ADR's Decision is what a bump updates (step 6).
 
 ## Consequences
 - **Server versions.** Target servers must run Minecraft 26.1, or translate with ViaVersion/ViaBackwards (needed for 26.2 and 26.3 servers). Moving to a newer Minecraft waits for an azalea release.
 - **Frozen toolchain.** The toolchain stays at 2026-08-21 until the next bump. Compiler fixes after that date aren't available. Nothing in the plan depends on them.
+
+  > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): target servers run 26.4.1 now, and the toolchain is frozen at 2026-12-10. A newer Minecraft no longer waits for a release alone: one exact commit of azalea's own `main` that passes the gate may be pinned (ADR-0055, Z1).
 - **Problems in azalea 0.16.0's dependency graph that P3 must resolve** before azalea enters the workspace. Found by a dry run of `cargo deny` against the spike:
   - **Licenses** not on the allowlist, both GPL-compatible:
     - `minecraft_folder_path` (Unlicense)
@@ -50,6 +57,8 @@ The project needs a reproducible toolchain: the same compiler for every develope
   - Each one needs the user's approval (license exception or advisory ignore, with an ADR), or an azalea release that fixes it.
 
   > Resolved by [ADR-0012](0012-azalea-advisory-and-license-exceptions.md) (Phase 3, group B): the user accepted all five. `deny.toml` ignores the three advisories and excepts the two crates by version, and every bump re-checks them.
+
+  > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): the advisories' ignores are gone: azalea 0.17.0's graph holds `hickory-proto` 0.26.4 and `rsa` 0.10.0, which none of them matches. The two license exceptions remain, `socks5-impl`'s at 0.10.3 (ADR-0012's note).
 - **Bans and sources already pass.** azalea's HTTP client uses rustls with aws-lc-rs, so it fits ADR-0009's single provider.
 
 ## Alternatives considered

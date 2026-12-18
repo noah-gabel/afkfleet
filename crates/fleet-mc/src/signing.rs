@@ -227,6 +227,12 @@ pub(crate) async fn signed_chat_ready(
 /// its command tree. One App runs one session, so its system holds that
 /// session's senders; they go with the App, which ends the waits of
 /// [`signed_chat_ready`].
+///
+/// The tree is read in the game state only: 26.4 has a commands packet in
+/// the configuration state too, but a 26.4 server sends the tree once the
+/// bot has joined, never during configuration (Plan.md, Phase 17's notes).
+/// A tree azalea fails to read never reaches this plugin
+/// ([`crate::command_tree`]'s docs).
 pub(crate) struct SigningPlugin {
     /// The account is an online one.
     pub(crate) online: bool,
@@ -283,6 +289,7 @@ impl Plugin for SigningPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use azalea::Identifier;
     use azalea::InGameState;
     use azalea::chat_signing::{ChatSigningSession, OnlyRefreshCertsAfter};
     use azalea::core::entity_id::MinecraftEntityId;
@@ -291,16 +298,14 @@ mod tests {
     use azalea::entity::LocalEntity;
     use azalea::login::IsAuthenticated;
     use azalea::packet::game::ReceiveGamePacketEvent;
-    use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
+    use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
     use azalea::protocol::packets::game::c_commands::{
-        BrigadierNodeStub, BrigadierParser, NodeType,
+        ArgumentNode, CommandArgument, Entry, NodeType,
     };
     use azalea::protocol::packets::game::{
         ClientboundCommands, ClientboundGamePacket, ClientboundLogin,
     };
-    use azalea::registry::DataRegistry as _;
     use azalea::registry::data::DimensionKind;
-    use azalea::registry::identifier::Identifier;
     use rstest::rstest;
     use uuid::Uuid;
 
@@ -580,7 +585,7 @@ mod tests {
 
     /// A command tree with `names`, each with one message argument.
     fn commands_packet(names: &[&str]) -> ReceiveGamePacketEvent {
-        let mut entries = vec![BrigadierNodeStub {
+        let mut entries = vec![Entry {
             is_executable: false,
             children: (1..=names.len())
                 .map(|at| u32::try_from(2 * at - 1).unwrap())
@@ -590,24 +595,24 @@ mod tests {
             is_restricted: false,
         }];
         for (at, name) in names.iter().enumerate() {
-            entries.push(BrigadierNodeStub {
+            entries.push(Entry {
                 is_executable: false,
                 children: vec![u32::try_from(2 * at + 2).unwrap()],
                 redirect_node: None,
                 node_type: NodeType::Literal {
-                    name: (*name).to_owned(),
+                    id: (*name).to_owned(),
                 },
                 is_restricted: false,
             });
-            entries.push(BrigadierNodeStub {
+            entries.push(Entry {
                 is_executable: true,
                 children: Vec::new(),
                 redirect_node: None,
-                node_type: NodeType::Argument {
-                    name: "message".to_owned(),
-                    parser: BrigadierParser::Message,
-                    suggestions_type: None,
-                },
+                node_type: NodeType::Argument(ArgumentNode {
+                    id: "message".to_owned(),
+                    argument: CommandArgument::Message,
+                    custom_suggestion: None,
+                }),
                 is_restricted: false,
             });
         }
@@ -652,7 +657,7 @@ mod tests {
     /// A login packet that says whether the server enforces secure chat.
     fn login(enforces_secure_chat: bool) -> ReceiveGamePacketEvent {
         let packet = ClientboundGamePacket::Login(ClientboundLogin {
-            player_id: MinecraftEntityId(1),
+            entity_id: MinecraftEntityId(1),
             hardcore: false,
             levels: Vec::new(),
             max_players: 20,
@@ -662,18 +667,17 @@ mod tests {
             show_death_screen: true,
             do_limited_crafting: false,
             common: CommonPlayerSpawnInfo {
-                dimension_type: DimensionKind::new_raw(0),
+                dimension_type: DimensionKind::Overworld,
                 dimension: Identifier::new("minecraft:overworld"),
-                seed: 0,
                 game_type: GameMode::Survival,
                 previous_game_type: OptionalGameType(None),
-                is_debug: false,
                 is_flat: false,
                 last_death_location: None,
                 portal_cooldown: 0,
                 sea_level: 63,
             },
             enforces_secure_chat,
+            online_mode: false,
         });
         ReceiveGamePacketEvent {
             entity: Entity::PLACEHOLDER,

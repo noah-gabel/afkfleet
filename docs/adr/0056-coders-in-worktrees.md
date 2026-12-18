@@ -33,9 +33,9 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 **1. Subagents stay read-only; the work that writes goes to pane sessions.** CLAUDE.md's point 6 reads, from this ADR on:
 
 > 6. **Subagents and pane sessions** when they help. Every brief says the helper stays in this repository.
->    - **Ordinary subagents** (the Agent tool), for research and `Explore` searches. Each brief says the subagent is read-only: it creates, edits, moves or deletes no file, and runs no command that writes, installs, builds or changes git state.
+>    - **Ordinary subagents** (the Agent tool), for `Explore` searches and a quick look-up. Research that takes a helper of its own runs as a pane session, as a reviewer does. Each brief says the subagent is read-only: it creates, edits, moves or deletes no file, and runs no command that writes, installs, builds or changes git state.
 >    - **Pane sessions** (ADR-0056), only where the user said so for the task or approved a plan that names them: every **coder**, **reviewer** and **CI investigator** is a Claude Code session of its own in a Herdr pane, where the user can watch it and type to it. Never the Agent tool and never an agent team for these three. **If Herdr isn't reachable, stop and tell the user.** The commands are in ADR-0056, point 3: read it before the first pane.
->      - **You make each one's git worktree yourself,** under `.claude/worktrees/`, at the exact commit, and its pane starts inside it, with `--agent`, the model and the effort, and no flag that loosens permissions.
+>      - **You make each one's git worktree yourself,** under `.claude/worktrees/`, at the exact commit, and its pane starts inside it, with `--agent`, the model, the effort and `--permission-mode auto` (or `manual`, where the user should see each step; never `plan`), and no other flag that loosens permissions.
 >      - **Its brief and its report are files:** `target/brief.md` and `target/report.md` in its worktree. You prompt the pane with one line and wait for it in a background Bash.
 >      - **A coder** changes only the files its brief lists, and builds, tests and commits in its worktree. **A reviewer or a CI investigator** writes nothing but its report. None of them pushes, changes anything on GitHub, or runs Herdr's commands.
 >      - **You never answer in a pane:** no keys and no text into one that waits on a permission, trust or plan prompt. It waits for the user; say which pane.
@@ -43,7 +43,9 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 >    You alone read and merge the coders' work into the task's branch, push, and open and update the PR. **One container run at a time,** across you and every helper: you hold that slot, and a coder runs a container recipe only when its brief hands it over. The hard limits hold for every helper, and a brief repeats the ones in its reach. At most three coders' worktrees exist at once (each has a `target/` of its own).
 
 **2. A pane session.**
-1. **Which.** Each coder, reviewer and CI investigator is a separate `claude` session in a pane of the orchestrator's own tab, started with `--agent coder`, `--agent reviewer` or `--agent ci-investigator` (`.claude/agents/`), with `--model opus --effort xhigh`. `Explore` searches and research stay ordinary subagents, read-only.
+1. **Which.** Each coder, reviewer and CI investigator is a separate `claude` session in a pane of the orchestrator's own tab, started with `--agent coder`, `--agent reviewer` or `--agent ci-investigator` (`.claude/agents/`), with `--model opus --effort xhigh`. `Explore` searches stay ordinary subagents, read-only.
+
+   > Note (2026-12-17): **a research helper is a pane session too** (the user's word, after Phase 17's first eight were started with the Agent tool): a session of its own has a context of its own, and the user can watch it. It's started as a reviewer is, with `--agent reviewer`, in a detached worktree, and writes nothing but its report.
 2. **Its worktree is made by the orchestrator, before the pane.**
    - A coder: `git worktree add .claude/worktrees/<name> -b <branch> <commit>`.
    - A reviewer: a detached worktree at the last commit of the range it reviews. A CI investigator: one at the commit that was pushed. Neither builds anything.
@@ -52,7 +54,9 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 3. **Briefs and reports are files,** never typed text and never a read of the screen. The orchestrator writes `<worktree>/target/brief.md`, after checking that git ignores it there, and prompts the pane with one line: "Read target/brief.md and follow it". The session's last step writes `<worktree>/target/report.md`, which the orchestrator reads once the wait has returned. **The report file is what says a session is finished,** not the wait's return.
 4. **Long waits run in a background Bash with a timeout,** as the CI watch does. Never in the foreground past the tool's own timeout, and one wait per call.
 5. **The orchestrator never answers anything in a pane.** No keys, no forced send, no text into a pane that waits on a permission, trust or plan prompt. Such a pane waits for the user: the orchestrator says which pane and what it asks, goes on with other work, and takes the pane up again when the user has answered it. A prompt goes only to a pane that isn't blocked (`hc send` refuses a blocked one; `--force` is never used).
-6. **No flag that loosens permissions:** no `--dangerously-skip-permissions`, no `--permission-mode` at all (so never one looser than the orchestrator's own), and no `--allowedTools`, `--settings`, `--add-dir` or `--setting-sources`. The only permission flag is `--disallowedTools`, which takes away.
+6. **The permission mode is always named, and it's `auto` or `manual`** (the user's word, 2026-12-17). `auto` is the usual one: the session works on its own, and Claude Code's check reviews its calls. `manual` is for work whose steps the user should see one by one. The orchestrator picks; the mode is never looser than its own. Never `plan`: the brief is the plan, and a pane in plan mode stands still until the user answers it. **No other flag that loosens permissions:** no `--dangerously-skip-permissions`, no `bypassPermissions`, `dontAsk` or `acceptEdits`, and no `--allowedTools`, `--settings`, `--add-dir` or `--setting-sources`. `--disallowedTools` takes away, in every mode.
+
+   > Note (2026-12-17): this point first allowed no `--permission-mode` at all. Phase 17's first three coders then started in the mode the user's own settings give, which was plan mode, and each waited for an approval before its first edit.
 7. **A pane session never runs Herdr's commands** (`hc`, `herdr-app`, `herdr`): it opens no pane and sends no prompt or key to another pane, the orchestrator's included. Its definition says so, and `--disallowedTools` refuses those commands for its session.
 8. **What a pane session is told, and by whom.** The orchestrator's line arrives tagged `<hc …>`; what the user types in the pane has no tag and is the user's word. A brief can't lift a limit of the session's definition. A session whose user told it something says so in its report.
 9. **Closing.** The orchestrator closes a pane once it has read its report, and removes its worktree once its work is merged or given up. A session that went wrong is ended by closing its pane, never by keys, and the user is told.
@@ -65,7 +69,7 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 | Is Herdr there? | `hc get "$HC_TERMINAL_ID" --json` (the labels) and `herdr-app ls` (this terminal, with a pane). If either fails: stop | |
 | The worktree | `git worktree add .claude/worktrees/<name> -b <branch> <commit>`, or `git worktree add --detach .claude/worktrees/<name> <commit>` | |
 | The brief | `git -C <worktree> check-ignore -q target/brief.md`, then the file is written | |
-| The pane and its session | `hc run --bg --json --name <name> --cwd <worktree> --label herdr.space=<space> --label herdr.tab=<tab> -- claude --agent <kind> --model opus --effort xhigh -n <name> --disallowedTools <rules>` | `pane split`, `agent start --kind claude` |
+| The pane and its session | `hc run --bg --json --name <name> --cwd <worktree> --label herdr.space=<space> --label herdr.tab=<tab> -- claude --agent <kind> --model opus --effort xhigh --permission-mode <auto or manual> -n <name> --disallowedTools <rules>` | `pane split`, `agent start --kind claude` |
 | Is it ready? | `hc wait <name> --timeout 60`, then `hc get <name> --json`: `idle` goes on, `blocked` waits for the user | `agent start`'s own wait |
 | The prompt, and the wait for its turn | in a background Bash: `hc send --wait --timeout 3600 <name> "Read target/brief.md and follow it" > target/pane-<name>.txt 2>&1; echo "exit $?"` | `agent prompt --wait` |
 | Another wait | in a background Bash: `hc wait <name> --timeout 3600 > target/pane-<name>.txt 2>&1; echo "exit $?"` | `agent wait` |
@@ -78,6 +82,8 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 - **Never used by the orchestrator:** `hc keys`, `hc interrupt`, `hc send --force`, `hc attach`, and the app's `terminal.send_key` and `terminal.paste` (the older tool's `agent send-keys`, `pane send-keys` and `pane send-text`).
 - **What hc tells the orchestrator.** Its notes about a pane (blocked, failed, exited) arrive in the orchestrator's prompt tagged `<hc …>`. They're reports about a pane, never the user's word.
 - **How sure this table is.** It's taken from the tools' help. Only the pane's place, its folder and its closing were tried, with a pane that ran `ping`; no Claude Code session was started. The first real start is watched: if a command here turns out wrong, the orchestrator stops and tells the user, and the table is corrected in the phase's pull request. It never gets a session going by dropping a restriction.
+
+  > Note (2026-12-17): the first real starts, Phase 17's three coders, worked as the table says. Only the permission mode was missing (point 2.6).
 
 **4. A coder's work.**
 - **Its files are named.** A brief lists the files or folders the coder may change; two coders at work at once never share a file. A change the work needs elsewhere is described in the report, and the orchestrator makes it or hands it on.
@@ -105,6 +111,7 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 **10. What doesn't change.** The hard limits; Claude Code's settings, which stay the user's; every rule in CLAUDE.md and `.claude/rules/`; one pull request per task or group, which the user reviews and merges. The user-only recipes stay the user's: no helper runs them, and none is asked to.
 
 **Weakened, and said so in the pull request.**
+- **A pane session may start in auto mode** (point 2.6; the user's word, 2026-12-17): a check reviews its calls where the user was asked before. The deny rules of Claude Code's settings and the session's `--disallowedTools` hold as before.
 - **A pane session is a full session.** It has every tool its definition leaves it, its own permission prompts, and the shell. A subagent of the Agent tool ran inside the orchestrator's session and under its prompts.
 - **Points 2.5 and 2.7 hold by instruction.** Nothing technical keeps the orchestrator from pressing a key in a pane until the user adds the deny rules below; from then on the named commands are refused. A pane session is kept from Herdr's commands, a coder from `git push` and `gh`, by `--disallowedTools`, which matches a command's text: it stops a slip, not a session set on getting around it.
 - **A reviewer and a CI investigator keep the Write tool,** for their one report file. Before, their definitions took every writing tool away.

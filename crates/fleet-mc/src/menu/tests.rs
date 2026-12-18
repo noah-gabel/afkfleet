@@ -8,15 +8,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use azalea::FormattedText;
 use azalea::app::App;
-use azalea::core::registry_holder::RegistryHolder;
 use azalea::core::tick::GameTick;
+use azalea::ecs::change_detection::{DetectChanges as _, Tick};
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
 use azalea::entity::inventory::Inventory;
 use azalea::entity::{LocalEntity, PlayerAbilities};
-use azalea::inventory::{ItemStack, components};
+use azalea::inventory::Menu;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent, process_packet};
+use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::c_merchant_offers::{
     DataComponentExactPredicate, ItemCost, MerchantOffer,
 };
@@ -27,11 +29,11 @@ use azalea::protocol::packets::game::{
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetCursorItem,
     ClientboundSetPlayerInventory, ServerboundGamePacket,
 };
-use azalea::registry::DataRegistry as _;
 use azalea::registry::builtin::{ItemKind, MenuKind, Potion};
+use azalea::registry::holder::Registries;
+use azalea::registry::item::{ItemStack, components};
 use azalea::world::{WorldName, Worlds};
 use azalea::{BlockPos, Event};
-use azalea_chat::FormattedText;
 use fleet_core::mc::{MenuCommand, MenuError, MenuView, SessionEvent};
 use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{
@@ -80,13 +82,13 @@ impl Scene {
         let mut app = App::new();
         app.add_message::<azalea::packet::game::DeathEvent>();
         app.add_plugins((
-            azalea::inventory::InventoryPlugin,
+            azalea::client_inventory::InventoryPlugin,
             ScriptPlugin(sink.control()),
             MenuPlugin(sink.control()),
         ));
         let mut worlds = Worlds::new();
         let overworld = WorldName::new("minecraft:overworld");
-        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &RegistryHolder::default());
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
         app.insert_resource(worlds);
         let bot = app
             .world_mut()
@@ -520,30 +522,13 @@ fn an_items_data_is_the_same_whatever_order_its_components_came_in() {
     let different = ItemStack::new(ItemKind::Emerald, 1).with_component(components::CustomName {
         name: FormattedText::from("Create "),
     });
-    let data = |stack: &ItemStack| super::read::data(&stack.as_present().unwrap().component_patch);
+    let data = |stack: &ItemStack| super::canon::data(&stack.as_present().unwrap().component_patch);
 
     assert_eq!(data(&one), data(&other));
     assert_ne!(data(&one), data(&different));
     assert_eq!(
         data(&ItemStack::new(ItemKind::Emerald, 1)),
         fleet_core::script::menu::ItemData::default()
-    );
-}
-
-#[test]
-fn an_enchantment_the_worlds_registry_doesnt_know_reads_as_unknown() {
-    let levels: HashMap<_, _> = [(azalea::registry::data::Enchantment::new_raw(3), 5)].into();
-    let sword = ItemStack::new(ItemKind::DiamondSword, 1)
-        .with_component(components::Enchantments { levels });
-
-    let read = super::read::item(&sword, None).unwrap();
-
-    assert_eq!(
-        read.enchantments()
-            .iter()
-            .map(|(id, level)| (id.as_str().to_owned(), level))
-            .collect::<Vec<_>>(),
-        [("minecraft:unknown".to_owned(), 5)]
     );
 }
 
@@ -602,6 +587,360 @@ fn a_close_ends_the_screen_and_azaleas_copy() {
     assert_eq!(scene.view().screen, None);
     assert!(scene.inventory().container_menu.is_none());
     assert_eq!(scene.events(), [SessionEvent::MenuClosed(chest.id())]);
+}
+
+// --- The jukebox's screen (Plan.md P17.16) ---
+
+/// Every screen azalea 0.17.0 knows, in its registry's order: its name is
+/// fleet-core's kind's, and its slots are as many as fleet-core counts,
+/// the bot's 36 right after the screen's own. The jukebox is the one
+/// exception: azalea lays it out as 1 slot of its own, where the server
+/// sends 27 (measured on vanilla 26.4), so azalea's fix of it fails here.
+#[test]
+fn every_screen_azalea_knows_is_fleet_cores_by_name_and_slots_but_the_jukebox() {
+    let mut named = vec![ScreenKind::Inventory];
+
+    for kind in (0_u32..).map_while(MenuKind::from_u32) {
+        let ours = super::read::screen_kind(kind);
+        let menu = Menu::from_kind(kind);
+        let own = if kind == MenuKind::Jukebox {
+            1
+        } else {
+            usize::from(ours.own_slots())
+        };
+
+        assert_eq!(kind.to_str(), format!("minecraft:{}", ours.as_str()));
+        assert_eq!(menu.len(), own + 36, "{kind}'s slots");
+        assert_eq!(
+            *menu.player_slots_range().start(),
+            own,
+            "{kind}'s own slots"
+        );
+        named.push(ours);
+    }
+
+    assert_eq!(named, ScreenKind::ALL);
+    assert_eq!(ScreenKind::Jukebox.own_slots(), 27);
+    let inventory = Menu::Player(azalea::inventory::Player::default());
+    assert_eq!(inventory.len(), usize::from(ScreenKind::Inventory.slots()));
+    assert_eq!(
+        *inventory.player_slots_range().start(),
+        usize::from(ScreenKind::Inventory.player_start())
+    );
+}
+
+/// The jukebox's window.
+const JUKEBOX: i32 = 2;
+
+/// The bot's 36 slots as a screen shows them, the hotbar last: `n + 1`
+/// stone in the `n`-th.
+fn bots_slots() -> Vec<ItemStack> {
+    (1..=36)
+        .map(|n| ItemStack::new(ItemKind::Stone, n))
+        .collect()
+}
+
+/// Window 0 with `slots` as the bot's 36.
+fn window_0(slots: &[ItemStack]) -> Vec<ItemStack> {
+    let mut items = vec![ItemStack::Empty; 9];
+    items.extend_from_slice(slots);
+    items.push(ItemStack::Empty);
+    items
+}
+
+/// The bot's 36 slots in azalea's copy of window 0.
+fn own_slots(scene: &Scene) -> Vec<ItemStack> {
+    scene.inventory().inventory_menu.slots()[9..45].to_vec()
+}
+
+/// The server's whole content of the jukebox's screen: 27 discs in the
+/// chest above it, then the bot's `slots`.
+fn jukebox_content(slots: &[ItemStack]) -> ClientboundGamePacket {
+    let mut items: Vec<ItemStack> = (1..=27)
+        .map(|n| ItemStack::new(ItemKind::MusicDiscCat, n))
+        .collect();
+    items.extend_from_slice(slots);
+    ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+        container_id: JUKEBOX,
+        state_id: 1,
+        items,
+        carried_item: ItemStack::Empty,
+    })
+}
+
+/// The bot holds `bots_slots()`, then opens a jukebox whose content shows
+/// them with slot 5 changed to 5 dirt: what the server says the bot holds.
+fn jukebox(scene: &mut Scene) -> Vec<ItemStack> {
+    scene.content(0, 1, window_0(&bots_slots()), ItemStack::Empty);
+    scene.opens(JUKEBOX, MenuKind::Jukebox, "Chest");
+    let mut slots = bots_slots();
+    slots[5] = ItemStack::new(ItemKind::Dirt, 5);
+    scene.receives(jukebox_content(&slots));
+    slots
+}
+
+/// The server sends `packets` in one frame: azalea's handlers run on each,
+/// then fleet-mc's frame reads them all, as in a session.
+fn frame(scene: &mut Scene, packets: Vec<ClientboundGamePacket>) {
+    for packet in &packets {
+        process_packet(scene.app.world_mut(), scene.bot, packet);
+    }
+    for packet in packets {
+        scene.app.world_mut().write_message(ReceiveGamePacketEvent {
+            entity: scene.bot,
+            packet: Arc::new(packet),
+        });
+    }
+    scene.app.update();
+}
+
+/// The jukebox's screen, new in 26.4: its kind and title, no slot, no
+/// click; what was open before ends, and the bot's close closes it.
+#[test]
+fn a_jukebox_shows_its_kind_and_title_and_no_slot_and_takes_no_click() {
+    let mut scene = Scene::new();
+    let chest = scene.chest();
+    scene.events();
+    scene.sent();
+
+    jukebox(&mut scene);
+    let screen = scene.screen();
+
+    assert_eq!(
+        scene.events(),
+        [
+            SessionEvent::MenuClosed(chest.id()),
+            SessionEvent::MenuOpened(screen.id()),
+            SessionEvent::MenuUpdated(screen.id())
+        ]
+    );
+    assert_eq!(screen.kind(), ScreenKind::Jukebox);
+    assert_eq!(screen.title().as_str(), "Chest");
+    assert_eq!(screen.own().count() + screen.player().count(), 0);
+    assert_eq!(
+        Click::on(&screen, ClickKind::Left, 0),
+        Err(MenuRefusal::BadValue)
+    );
+    assert!(scene.click(&chest, ClickKind::Left, 0).is_err());
+    // Trades for its window, which fleet-core reads only into a
+    // merchant's screen.
+    scene.receives(ClientboundGamePacket::MerchantOffers(
+        ClientboundMerchantOffers {
+            container_id: JUKEBOX,
+            offers: vec![MerchantOffer {
+                base_cost_a: ItemCost {
+                    item: ItemKind::Emerald,
+                    count: 1,
+                    components: DataComponentExactPredicate {
+                        expected: Vec::new(),
+                    },
+                },
+                result: ItemStack::new(ItemKind::MusicDiscCat, 1),
+                cost_b: None,
+                out_of_stock: false,
+                uses: 0,
+                max_uses: 12,
+                xp: 1,
+                special_price_diff: 0,
+                price_multiplier: 0.05,
+                demand: 0,
+            }],
+            villager_level: 1,
+            villager_xp: 0,
+            show_progress: false,
+            can_restock: false,
+        },
+    ));
+    assert_eq!(scene.screen().offers(), []);
+    assert_eq!(
+        TradeChoice::on(&scene.screen(), 0),
+        Err(MenuRefusal::BadValue)
+    );
+    assert_eq!(scene.sent(), []);
+
+    assert_eq!(scene.command(MenuCommand::Close(screen.id())), Ok(()));
+    assert_eq!(scene.view().screen, None);
+    assert!(matches!(
+        &scene.sent()[..],
+        [ServerboundGamePacket::ContainerClose(close)] if close.container_id == JUKEBOX
+    ));
+}
+
+/// azalea lays the jukebox's screen out as 1 slot and the bot's 36, where
+/// the server sends 27 and the bot's 36: fleet-mc keeps azalea's copy of
+/// the bot's slots as the server has them while it's open, whatever comes.
+#[test]
+fn azaleas_copy_of_the_bots_slots_is_the_servers_while_a_jukebox_is_open() {
+    let mut scene = Scene::new();
+    let mut slots = jukebox(&mut scene);
+
+    assert_eq!(own_slots(&scene), slots, "after the whole content");
+    let inventory = scene.inventory();
+    let menu = inventory.container_menu.as_ref().unwrap();
+    assert_eq!(menu.slot(0_usize), Some(&ItemStack::Empty));
+    assert_eq!(menu.slots()[menu.player_slots_range()], slots[..]);
+    assert_eq!(
+        inventory.held_item(),
+        &slots[27],
+        "the hand: the first hotbar slot"
+    );
+
+    // A slot of the bot's in the jukebox's numbering, one of the chest's,
+    // a hotbar slot of window 0 and a `SetPlayerInventory`.
+    scene.slot(JUKEBOX, 2, 27 + 3, ItemStack::new(ItemKind::Emerald, 3));
+    slots[3] = ItemStack::new(ItemKind::Emerald, 3);
+    scene.slot(JUKEBOX, 3, 4, ItemStack::new(ItemKind::MusicDiscCat, 64));
+    scene.slot(0, 2, HOTBAR_1 + 1, ItemStack::new(ItemKind::Diamond, 2));
+    slots[28] = ItemStack::new(ItemKind::Diamond, 2);
+    scene.receives(ClientboundGamePacket::SetPlayerInventory(
+        ClientboundSetPlayerInventory {
+            slot: 10,
+            contents: ItemStack::new(ItemKind::GoldIngot, 10),
+        },
+    ));
+    slots[1] = ItemStack::new(ItemKind::GoldIngot, 10);
+
+    assert_eq!(own_slots(&scene), slots);
+    let inventory = scene.inventory();
+    let menu = inventory.container_menu.as_ref().unwrap();
+    assert_eq!(menu.slots()[menu.player_slots_range()], slots[..]);
+}
+
+/// However the jukebox's screen ends, azalea's copy of the bot's slots is
+/// what the server last said: azalea's own close copies its copy of the
+/// screen back into window 0.
+#[rstest]
+#[case::the_servers_close(|scene: &mut Scene| scene.receives(ClientboundGamePacket::ContainerClose(
+    ClientboundContainerClose { container_id: JUKEBOX },
+)))]
+#[case::the_bots_close(|scene: &mut Scene| {
+    let open = scene.screen().id();
+    scene.command(MenuCommand::Close(open)).unwrap();
+})]
+#[case::a_sign_editor(|scene: &mut Scene| sign_editor(scene, true))]
+#[case::another_screen(|scene: &mut Scene| scene.opens(3, MenuKind::Generic9x3, "Chest"))]
+#[case::a_death(|scene: &mut Scene| {
+    scene.app.world_mut().write_message(azalea::packet::game::DeathEvent {
+        entity: scene.bot,
+        packet: None,
+    });
+    scene.app.update();
+})]
+#[case::a_world_change(|scene: &mut Scene| scene.reads_only(crate::testing::respawn()))]
+fn azaleas_copy_of_the_bots_slots_is_the_servers_after_a_jukebox_ends(
+    #[case] ends: fn(&mut Scene),
+) {
+    let mut scene = Scene::new();
+    let mut slots = jukebox(&mut scene);
+    scene.slot(JUKEBOX, 2, 27 + 30, ItemStack::new(ItemKind::Emerald, 3));
+    slots[30] = ItemStack::new(ItemKind::Emerald, 3);
+
+    ends(&mut scene);
+    scene.app.update();
+
+    assert_ne!(
+        scene.view().screen.map(|screen| screen.kind()),
+        Some(ScreenKind::Jukebox)
+    );
+    assert_eq!(own_slots(&scene), slots);
+}
+
+/// The bot's own close ends the keeping at once: what it does next in its
+/// own inventory isn't undone at the end of the next frame.
+#[test]
+fn after_the_bots_own_close_of_a_jukebox_its_slots_are_no_longer_kept() {
+    let mut scene = Scene::new();
+    let slots = jukebox(&mut scene);
+    let open = scene.screen().id();
+    scene.command(MenuCommand::Close(open)).unwrap();
+    scene.command(MenuCommand::OpenInventory).unwrap();
+    let inventory = scene.screen();
+
+    scene.click(&inventory, ClickKind::Left, 9).unwrap();
+    scene.app.update();
+
+    assert_eq!(
+        scene.inventory().inventory_menu.slot(9_usize),
+        Some(&ItemStack::Empty)
+    );
+    assert_eq!(scene.inventory().carried, slots[0], "on the cursor");
+}
+
+/// In one frame: the jukebox's slot, its close, then a slot of window 0.
+/// The slot after the close is the server's last word; every other is the
+/// jukebox's.
+#[test]
+fn a_slot_the_server_sends_after_a_jukebox_closes_in_the_same_frame_is_kept() {
+    let mut scene = Scene::new();
+    let mut slots = jukebox(&mut scene);
+
+    frame(
+        &mut scene,
+        vec![
+            ClientboundGamePacket::ContainerSetSlot(ClientboundContainerSetSlot {
+                container_id: JUKEBOX,
+                state_id: 2,
+                slot: 27,
+                item_stack: ItemStack::new(ItemKind::Emerald, 1),
+            }),
+            ClientboundGamePacket::ContainerSetSlot(ClientboundContainerSetSlot {
+                container_id: JUKEBOX,
+                state_id: 3,
+                slot: 28,
+                item_stack: ItemStack::new(ItemKind::Emerald, 2),
+            }),
+            ClientboundGamePacket::ContainerClose(ClientboundContainerClose {
+                container_id: JUKEBOX,
+            }),
+            ClientboundGamePacket::ContainerSetSlot(ClientboundContainerSetSlot {
+                container_id: 0,
+                state_id: 4,
+                slot: 9,
+                item_stack: ItemStack::new(ItemKind::GoldIngot, 9),
+            }),
+        ],
+    );
+    slots[0] = ItemStack::new(ItemKind::GoldIngot, 9);
+    slots[1] = ItemStack::new(ItemKind::Emerald, 2);
+
+    assert_eq!(scene.view().screen, None);
+    assert_eq!(own_slots(&scene), slots);
+}
+
+/// When azalea's inventory was last written: Bevy's tick of its last
+/// change.
+fn inventory_written(scene: &Scene) -> Tick {
+    scene
+        .app
+        .world()
+        .entity(scene.bot)
+        .get_ref::<Inventory>()
+        .unwrap()
+        .last_changed()
+}
+
+/// A server chooses how large the bot's stacks are, so a frame in which no
+/// packet came copies none of them while a jukebox is open: azalea's
+/// inventory isn't written at all, and its copy stays the server's.
+#[test]
+fn a_frame_without_a_packet_copies_nothing_while_a_jukebox_is_open() {
+    let mut scene = Scene::new();
+    let slots = jukebox(&mut scene);
+    scene.app.update();
+    let written = inventory_written(&scene);
+
+    scene.app.update();
+    scene.app.update();
+
+    assert_eq!(
+        inventory_written(&scene),
+        written,
+        "azalea's inventory was written in a frame without a packet"
+    );
+    assert_eq!(own_slots(&scene), slots);
+    let inventory = scene.inventory();
+    let menu = inventory.container_menu.as_ref().unwrap();
+    assert_eq!(menu.slots()[menu.player_slots_range()], slots[..]);
 }
 
 // --- Clicks (Plan.md P16.9) ---
@@ -988,13 +1327,214 @@ fn a_trade_goes_out_by_its_place_with_its_barrier() {
     assert_eq!(trade.item, 1);
 }
 
+// --- Shift-clicks as vanilla moves them (Plan.md P17.16) ---
+
+/// One slot's stack: the slot, the item, how many.
+type Stack = (usize, ItemKind, i32);
+
+/// A screen of `kind` in window 2 at state 1 whose slots hold `items` and
+/// nothing else; with no kind, the bot's own inventory, whose window 0
+/// holds them.
+fn holding(scene: &mut Scene, kind: Option<MenuKind>, items: &[Stack]) -> Screen {
+    let len = kind.map_or(46, |kind| Menu::from_kind(kind).len());
+    let mut stacks = vec![ItemStack::Empty; len];
+    for (slot, item, count) in items {
+        stacks[*slot] = ItemStack::new(*item, *count);
+    }
+    if let Some(kind) = kind {
+        scene.opens(2, kind, "Screen");
+        scene.content(2, 1, stacks, ItemStack::Empty);
+    } else {
+        scene.content(0, 1, stacks, ItemStack::Empty);
+        scene.command(MenuCommand::OpenInventory).unwrap();
+    }
+    scene.screen()
+}
+
+/// Every stack in azalea's copy of the open screen.
+fn held_in(scene: &Scene) -> Vec<Stack> {
+    scene
+        .inventory()
+        .menu()
+        .slots()
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, stack)| stack.as_present().map(|data| (slot, data.kind, data.count)))
+        .collect()
+}
+
+/// The slots whose stack differs between `before` and `after`.
+fn differing(before: &[Stack], after: &[Stack]) -> Vec<u16> {
+    let mut slots: Vec<u16> = before
+        .iter()
+        .chain(after)
+        .map(|(slot, _, _)| u16::try_from(*slot).unwrap())
+        .filter(|slot| {
+            let at = |held: &[Stack]| {
+                held.iter()
+                    .find(|(at, _, _)| *at == usize::from(*slot))
+                    .copied()
+            };
+            at(before) != at(after)
+        })
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    slots
+}
+
+/// A shift-click moves its stack as vanilla does: onto stacks of the same
+/// item first, each up to the item's own maximum, then into one empty slot
+/// a round, in vanilla's order, until nothing more moves; what doesn't fit
+/// stays. The click carries exactly the slots that changed.
+#[rstest]
+#[case::from_a_chest_onto_the_bots_stacks_last_first(
+    Some(MenuKind::Generic9x3),
+    0,
+    &[(0, ItemKind::EnderPearl, 16), (30, ItemKind::EnderPearl, 10), (40, ItemKind::EnderPearl, 15)],
+    &[(30, ItemKind::EnderPearl, 16), (40, ItemKind::EnderPearl, 16), (62, ItemKind::EnderPearl, 9)],
+)]
+#[case::from_the_bot_onto_a_chests_stack_then_its_first_empty_slot(
+    Some(MenuKind::Generic9x3),
+    54,
+    &[(1, ItemKind::Cobblestone, 60), (3, ItemKind::Dirt, 1), (54, ItemKind::Cobblestone, 64)],
+    &[(0, ItemKind::Cobblestone, 60), (1, ItemKind::Cobblestone, 64), (3, ItemKind::Dirt, 1)],
+)]
+#[case::what_doesnt_fit_stays(
+    Some(MenuKind::Generic9x1),
+    9,
+    &[
+        (0, ItemKind::Dirt, 64), (1, ItemKind::Dirt, 64), (2, ItemKind::Dirt, 64),
+        (3, ItemKind::Dirt, 64), (4, ItemKind::Cobblestone, 62), (5, ItemKind::Dirt, 64),
+        (6, ItemKind::Dirt, 64), (7, ItemKind::Dirt, 64), (8, ItemKind::Dirt, 64),
+        (9, ItemKind::Cobblestone, 64),
+    ],
+    &[
+        (0, ItemKind::Dirt, 64), (1, ItemKind::Dirt, 64), (2, ItemKind::Dirt, 64),
+        (3, ItemKind::Dirt, 64), (4, ItemKind::Cobblestone, 64), (5, ItemKind::Dirt, 64),
+        (6, ItemKind::Dirt, 64), (7, ItemKind::Dirt, 64), (8, ItemKind::Dirt, 64),
+        (9, ItemKind::Cobblestone, 62),
+    ],
+)]
+#[case::from_a_dispenser_to_the_bots_last_slot(
+    Some(MenuKind::Generic3x3),
+    0,
+    &[(0, ItemKind::Arrow, 64)],
+    &[(44, ItemKind::Arrow, 64)],
+)]
+#[case::from_the_bot_into_a_hopper(
+    Some(MenuKind::Hopper),
+    5,
+    &[(2, ItemKind::Arrow, 3), (5, ItemKind::Arrow, 64)],
+    &[(0, ItemKind::Arrow, 3), (2, ItemKind::Arrow, 64)],
+)]
+#[case::from_the_inventory_onto_the_hotbar(
+    None,
+    10,
+    &[(10, ItemKind::Stone, 40), (37, ItemKind::Stone, 60)],
+    &[(36, ItemKind::Stone, 36), (37, ItemKind::Stone, 64)],
+)]
+#[case::from_the_hotbar_into_the_inventory(
+    None,
+    36,
+    &[(20, ItemKind::Stone, 63), (36, ItemKind::Stone, 10)],
+    &[(9, ItemKind::Stone, 9), (20, ItemKind::Stone, 64)],
+)]
+#[case::a_helmet_onto_the_bots_head(
+    None,
+    20,
+    &[(20, ItemKind::IronHelmet, 1)],
+    &[(5, ItemKind::IronHelmet, 1)],
+)]
+#[case::one_pumpkin_onto_the_head_and_the_rest_onto_the_hotbar(
+    None,
+    20,
+    &[(20, ItemKind::CarvedPumpkin, 64)],
+    &[(5, ItemKind::CarvedPumpkin, 1), (36, ItemKind::CarvedPumpkin, 63)],
+)]
+#[case::into_a_crafting_tables_grid_first(
+    Some(MenuKind::Crafting),
+    10,
+    &[(10, ItemKind::Stick, 5)],
+    &[(1, ItemKind::Stick, 5)],
+)]
+#[case::from_a_merchants_hotbar_into_the_inventory(
+    Some(MenuKind::Merchant),
+    30,
+    &[(4, ItemKind::Emerald, 60), (30, ItemKind::Emerald, 5)],
+    &[(3, ItemKind::Emerald, 1), (4, ItemKind::Emerald, 64)],
+)]
+fn a_shift_click_moves_its_stack_as_vanilla_does(
+    #[case] kind: Option<MenuKind>,
+    #[case] slot: u16,
+    #[case] before: &[Stack],
+    #[case] after: &[Stack],
+) {
+    let mut scene = Scene::new();
+    let screen = holding(&mut scene, kind, before);
+    scene.sent();
+
+    scene.click(&screen, ClickKind::Shift, slot).unwrap();
+
+    assert_eq!(held_in(&scene), after);
+    let sent = scene.sent();
+    let ServerboundGamePacket::ContainerClick(click) = click_and_barrier(&sent) else {
+        panic!("{sent:?}");
+    };
+    let mut changed: Vec<u16> = click.changed_slots.keys().copied().collect();
+    changed.sort_unstable();
+    assert_eq!(changed, differing(before, after));
+}
+
+/// A shift-click fleet-mc follows exactly reads `rejected` when the server
+/// corrects it. One it can't follow (a furnace's sorts by fuel and recipe,
+/// and a shulker box's rule has no source fleet-mc can name) reads
+/// `unclear`: its items may have moved elsewhere (ADR-0052).
+#[rstest]
+#[case::a_chest(MenuKind::Generic9x3, 27, ClickFate::Rejected)]
+#[case::the_bots_inventory_in_a_crafting_table(MenuKind::Crafting, 10, ClickFate::Rejected)]
+#[case::a_furnace(MenuKind::Furnace, 3, ClickFate::Unclear)]
+#[case::a_shulker_box(MenuKind::ShulkerBox, 27, ClickFate::Unclear)]
+fn a_corrected_shift_click_is_rejected_only_where_its_prediction_is_exact(
+    #[case] kind: MenuKind,
+    #[case] slot: u16,
+    #[case] fate: ClickFate,
+) {
+    let mut scene = Scene::new();
+    let screen = holding(
+        &mut scene,
+        Some(kind),
+        &[(usize::from(slot), ItemKind::Coal, 10)],
+    );
+    scene.events();
+
+    scene.click(&screen, ClickKind::Shift, slot).unwrap();
+    // The server puts the stack back where it was.
+    scene.slot(2, 2, slot, ItemStack::new(ItemKind::Coal, 10));
+    scene.stats();
+
+    let fates: Vec<ClickFate> = scene
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::Clicked(result) => Some(result.fate),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fates, [fate]);
+}
+
 // --- Sign editors (Plan.md P16.10; ADR-0036, M16) ---
 
 fn sign_editor(scene: &mut Scene, front: bool) {
     scene.receives(ClientboundGamePacket::OpenSignEditor(
         ClientboundOpenSignEditor {
             pos: BlockPos::new(3, 64, -2),
-            is_front_text: front,
+            slot: if front {
+                SignTextSlot::Front
+            } else {
+                SignTextSlot::Back
+            },
         },
     ));
 }
@@ -1045,9 +1585,71 @@ fn a_sign_editor_is_reported_and_answered_once_through_the_desk() {
         panic!("{sent:?}");
     };
     assert_eq!(update.pos, BlockPos::new(3, 64, -2));
-    assert!(!update.is_front_text);
+    assert_eq!(update.slot, SignTextSlot::Back);
     assert_eq!(update.lines, ["1500", "", "", ""]);
     assert_eq!(scene.view().sign, None);
+}
+
+/// The bytes of the sign at (3, 64, -2), a packed position.
+const SIGN_AT: [u8; 8] = [0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xE0, 0x40];
+
+/// A world's registries on a vanilla server, for the packets' bytes.
+fn vanilla() -> azalea::buf::Ctx<'static> {
+    azalea::buf::Ctx::new(&*azalea::registry::holder::default::VANILLA_REGISTRIES)
+}
+
+/// A sign editor's opening as its bytes come: the sign's position, then
+/// its side as one varint, 0 the back and 1 the front (Plan.md P17.16).
+#[rstest]
+#[case::the_back(0x00, SignSide::Back)]
+#[case::the_front(0x01, SignSide::Front)]
+fn a_sign_editors_side_is_the_last_byte_of_its_opening(#[case] byte: u8, #[case] side: SignSide) {
+    use azalea::buf::AzBuf as _;
+    let mut bytes = SIGN_AT.to_vec();
+    bytes.push(byte);
+    let packet =
+        ClientboundOpenSignEditor::azalea_read(vanilla(), &mut std::io::Cursor::new(&bytes[..]))
+            .unwrap();
+    let mut scene = Scene::new();
+
+    scene.receives(ClientboundGamePacket::OpenSignEditor(packet));
+
+    let editor = scene.view().sign.unwrap();
+    assert_eq!(editor.side(), side);
+    assert_eq!(
+        editor.at(),
+        fleet_core::script::BlockPosition { x: 3, y: 64, z: -2 }
+    );
+}
+
+/// A sign's answer as its bytes go: the sign's position, its four lines,
+/// then the side it answers, 1 the front and 0 the back (Plan.md P17.16).
+#[rstest]
+#[case::the_front(true, 0x01)]
+#[case::the_back(false, 0x00)]
+fn a_signs_answer_ends_in_the_side_it_answers(#[case] front: bool, #[case] side: u8) {
+    use azalea::buf::AzBuf as _;
+    let mut scene = Scene::new();
+    sign_editor(&mut scene, front);
+    let editor = scene.view().sign.unwrap();
+    scene.sent();
+
+    scene
+        .command(MenuCommand::AnswerSign {
+            editor,
+            answer: SignAnswer::Write(price()),
+        })
+        .unwrap();
+
+    let sent = scene.sent();
+    let [ServerboundGamePacket::SignUpdate(update)] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    let mut bytes = Vec::new();
+    update.azalea_write(vanilla(), &mut bytes).unwrap();
+    let mut expected = SIGN_AT.to_vec();
+    expected.extend([0x04, b'1', b'5', b'0', b'0', 0x00, 0x00, 0x00, side]);
+    assert_eq!(bytes, expected);
 }
 
 #[test]

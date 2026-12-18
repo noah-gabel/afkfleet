@@ -402,7 +402,8 @@ fn classify_key(key: &str) -> DisconnectClass {
             kind: ConflictKind::DuplicateLogin,
         },
         "multiplayer.disconnect.unverified_username" => DisconnectClass::AuthInvalid,
-        // Including slow_login, server_full, server_shutdown, kicked and idling.
+        // Including slow_login, server_full, server_shutdown, kicked, idling
+        // and rejected.
         _ => DisconnectClass::Transient,
     }
 }
@@ -513,6 +514,11 @@ mod tests {
     #[case::idling(
         "multiplayer.disconnect.idling",
         "You have been idle for too long!",
+        DisconnectClass::Transient
+    )]
+    #[case::rejected(
+        "multiplayer.disconnect.rejected",
+        "Connection rejected by server",
         DisconnectClass::Transient
     )]
     fn classifies_kicks_by_key(

@@ -25,7 +25,7 @@
 //! **The right button, held,** uses once when it goes down and then,
 //! by [`hold_right`], again every 4 game ticks, as the vanilla client does
 //! while the player isn't using an item. Whether the bot is using one is
-//! read off the item: one that's used over time (food, a bow, a shield)
+//! read off the item: one that's used over time (food, a bow, a shield, a spear)
 //! is one long use, started again only when the stack in hand changed,
 //! which is how a second piece of food follows the first. Held "until
 //! used", the button goes up at that change instead.
@@ -40,7 +40,6 @@ use azalea::entity::inventory::Inventory;
 use azalea::entity::{LocalEntity, LookDirection, Position};
 use azalea::interact::pick::HitResultComponent;
 use azalea::interact::{BlockStatePredictionHandler, StartUseItemQueued};
-use azalea::inventory::{ItemStack, components};
 use azalea::mining::{LeftClickMine, MineProgress, Mining, MiningQueued};
 use azalea::packet::game::SendGamePacketEvent;
 use azalea::protocol::packets::game::s_interact::InteractionHand;
@@ -48,6 +47,7 @@ use azalea::protocol::packets::game::s_player_action::{
     Action as PlayerAction, ServerboundPlayerAction,
 };
 use azalea::registry::builtin::ItemKind;
+use azalea::registry::item::{ItemComponentsExt as _, ItemStack, components};
 use azalea::world::{WorldName, Worlds};
 use fleet_core::mc::{LetGo, SessionError};
 use fleet_core::script::may_mine;
@@ -169,13 +169,17 @@ pub(super) fn guard_mining(
 /// Whether `stack` is used over time: a use of it goes on for as long as
 /// the button is held.
 ///
-/// Food, potions and everything else that's consumed, and what blocks
-/// attacks, say so in their components. The rest is Minecraft's own list
-/// of items with a use duration.
+/// Food, potions and everything else that's consumed, what blocks attacks
+/// (a shield) and what is a kinetic weapon (26.4's spears, charged while
+/// held) say so in their components. The rest is Minecraft's own list of
+/// items with a use duration. A test over azalea's item table names every
+/// item this counts at 26.4, so one a new version adds shows up at its
+/// bump.
 #[must_use]
 pub(super) fn used_over_time(stack: &ItemStack) -> bool {
     stack.get_component::<components::Consumable>().is_some()
         || stack.get_component::<components::BlocksAttacks>().is_some()
+        || stack.get_component::<components::KineticWeapon>().is_some()
         || matches!(
             stack.kind(),
             ItemKind::Bow

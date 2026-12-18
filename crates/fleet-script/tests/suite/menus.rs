@@ -514,6 +514,37 @@ fn a_click_without_a_screen_on_no_slot_or_too_soon_is_refused_and_sends_nothing(
     assert_eq!(world.log, ["no_menu", "bad_value bad_value ", "too_soon"]);
 }
 
+/// A jukebox's screen, new in 26.4: its kind, its title and its grid read,
+/// no slot of its own or of the bot's, and a click on any slot is
+/// `bad_value` and sends nothing (Plan.md P17.16).
+#[test]
+fn a_jukebox_reads_its_kind_and_title_and_no_slot() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    let discs = (0..63)
+        .map(|_| Some(item("minecraft:music_disc_cat", 1)))
+        .collect();
+    world.menu.screen = Some(open(&mut gate, ScreenKind::Jukebox, 1, discs));
+    let mut instance = instance_2(
+        r#"fn on_menu_open() {
+  log.info(`${menu.kind} ${menu.title} ${menu.rows}x${menu.columns} ${menu.slots.len()} ${menu.player.len()} ${menu.slot(0)} ${menu.at(0, 0)} ${menu.find("minecraft:music_disc_cat")}`);
+  log.info(`${menu.click(0).reason} ${menu.shift_click(27).reason} ${menu.swap(62, 0).reason}`);
+}
+fn on_click(result) {}"#,
+    );
+
+    let ran = world.run(&mut instance, &HookEvent::MenuOpen);
+
+    assert_eq!(clicks(&ran.actions), []);
+    assert_eq!(
+        world.log,
+        [
+            "jukebox Auction House 3x9 0 0   ",
+            "bad_value bad_value bad_value"
+        ]
+    );
+}
+
 #[test]
 fn a_dead_bot_clicks_nothing() {
     let mut gate = ClickGate::new();

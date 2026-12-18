@@ -10,6 +10,7 @@
 //!   [`SignUpdate`], what fleet-mc sends.
 
 use core::fmt;
+use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
@@ -81,13 +82,13 @@ impl SignLine {
     }
 }
 
-impl TryFrom<&str> for SignLine {
-    type Error = SignLineError;
+impl FromStr for SignLine {
+    type Err = SignLineError;
 
     /// # Errors
     /// [`SignLineError::ForbiddenChar`] for the first such character, then
     /// [`SignLineError::TooLong`].
-    fn try_from(line: &str) -> Result<Self, SignLineError> {
+    fn from_str(line: &str) -> Result<Self, SignLineError> {
         if let Some(index) = line.chars().position(is_forbidden_in_declaration) {
             return Err(SignLineError::ForbiddenChar { index });
         }
@@ -96,6 +97,17 @@ impl TryFrom<&str> for SignLine {
             return Err(SignLineError::TooLong { units });
         }
         Ok(Self(line.to_owned()))
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for SignLine {
+    type Error = SignLineError;
+
+    /// # Errors
+    /// The errors of [`SignLine::from_str`].
+    fn try_from(line: &str) -> Result<Self, SignLineError> {
+        line.parse()
     }
 }
 

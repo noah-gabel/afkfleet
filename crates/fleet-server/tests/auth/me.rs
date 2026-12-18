@@ -64,7 +64,9 @@ async fn the_profile_shows_who_the_user_is_and_their_2fa(
 
     let body = me(&setup, &token).await;
 
-    insta::assert_json_snapshot!("me", redacted(&body, &[(setup.alice.to_string(), "alice")]));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("me", redacted(&body, &[(setup.alice.to_string(), "alice")]));
+    });
 }
 
 #[sqlx::test(migrations = false)]

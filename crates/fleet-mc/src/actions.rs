@@ -12,12 +12,22 @@
 //! use that's still queued; otherwise a hold and a release in the same tick
 //! would reach the server the wrong way round, and the bot would keep holding.
 //!
+//! fleet-mc writes two packets itself, already encoded, on the bot's
+//! connection: the attack, and the swap of the two hands' items, whose
+//! number azalea 0.17.0 has wrong for 26.4 (P17.11). The release of the use
+//! button is written at once too. All three go out only while the server
+//! has the bot in the game state (azalea's `InGameState`), as azalea's own
+//! packets do: in the configuration state a game packet gets the bot
+//! kicked, so they're [`SessionError::NotInWorld`] there (P17.15).
+//!
 //! The pure parts are tested here: the direction after a turn, the check for
-//! non-finite angles, the attack and release packets' bytes, and queuing and
-//! cancelling a use. The slow suite checks every action's effect on a real
-//! server.
+//! non-finite angles, the attack's, the swap's, the punch's and the player
+//! actions' bytes, and queuing and cancelling a use; the swap also on a
+//! connection to a peer on loopback. The slow suite checks every action's
+//! effect on a real server.
 
 use azalea::attack::TicksSinceLastAttack;
+use azalea::buf::Ctx;
 use azalea::connection::RawConnection;
 use azalea::core::direction::Direction as Face;
 use azalea::ecs::component::Component;
@@ -34,7 +44,7 @@ use azalea::protocol::packets::game::s_player_action::{
 };
 use azalea::protocol::packets::game::{ServerboundAttack, ServerboundGamePacket};
 use azalea::respawn::PerformRespawnEvent;
-use azalea::{BlockPos, Client, PhysicsState};
+use azalea::{BlockPos, Client, ClientMovementState, InGameState};
 use fleet_core::mc::SessionError;
 use fleet_core::mode::GameAction;
 use tracing::debug;
@@ -91,9 +101,13 @@ pub(crate) fn has_finite_angles(action: &GameAction) -> bool {
 /// The bytes of a serverbound attack packet: the packet ID and the target's
 /// entity ID, each a `VarInt`.
 ///
-/// azalea 0.16.0 writes the entity ID as a fixed-width integer, which 26.1
+/// azalea 0.16.0 wrote the entity ID as a fixed-width integer, which 26.1
 /// servers kick the bot for, so fleet-mc writes the packet itself (ADR-0008
-/// §8). Re-checked at every azalea bump (ADR-0003).
+/// §8). azalea 0.17.0's packet is the same bytes as this one, which a test
+/// holds, but fleet-mc keeps its own in the 26.4 bump: azalea's attack acts
+/// a tick later and changes the bot's velocity and sprint, a change of
+/// behaviour with a task of its own (ADR-0055, Z5). Re-checked at every
+/// azalea bump (ADR-0003).
 #[must_use]
 pub(crate) fn attack_packet(packet_id: u32, entity_id: i32) -> Vec<u8> {
     let mut packet = Vec::with_capacity(10);
@@ -109,11 +123,97 @@ pub(crate) fn attack_packet(packet_id: u32, entity_id: i32) -> Vec<u8> {
 /// (ADR-0011).
 #[must_use]
 pub(crate) fn release_use_item_packet() -> ServerboundPlayerAction {
+    blockless_action(PlayerAction::ReleaseUseItem)
+}
+
+/// A player action as the vanilla client sends one that names no block: the
+/// origin as the block, `Down` as the face and 0 as the sequence number. A
+/// release, a drop and a drop of the whole stack go out so.
+#[must_use]
+pub(crate) fn blockless_action(action: PlayerAction) -> ServerboundPlayerAction {
     ServerboundPlayerAction {
-        action: PlayerAction::ReleaseUseItem,
+        action,
         pos: BlockPos::default(),
         direction: Face::Down,
         seq: 0,
+    }
+}
+
+/// 26.4's number of the player action that swaps the items in the two
+/// hands: vanilla's `SWAP_ITEM_WITH_OFFHAND`.
+const SWAP_ITEM_WITH_OFFHAND: u32 = 8;
+
+/// The bytes of the packet the vanilla client sends for the swap key: a
+/// player action, with 26.4's number for the swap, the origin as the block,
+/// `Down` as the face and 0 as the sequence number.
+///
+/// azalea 0.17.0 numbers its `SwapItemWithOffhand` 7, which a 26.4 server
+/// reads as `CANCEL_USE_ITEM`, so fleet-mc writes the packet itself, as it
+/// writes the attack. A test fails once azalea writes 26.4's number, and
+/// then this can go (P17.11).
+#[must_use]
+pub(crate) fn swap_hands_packet() -> Vec<u8> {
+    let packet_id =
+        ServerboundGamePacket::PlayerAction(blockless_action(PlayerAction::SwapItemWithOffhand))
+            .id();
+    let mut packet = Vec::with_capacity(12);
+    write_var_int(&mut packet, packet_id);
+    write_var_int(&mut packet, SWAP_ITEM_WITH_OFFHAND);
+    // The origin as a packed long, `Down` as the face's byte, and the
+    // sequence number 0 as a VarInt.
+    packet.extend_from_slice(&[0; 8]);
+    packet.push(0);
+    write_var_int(&mut packet, 0);
+    packet
+}
+
+/// Swaps the items in the bot's two hands, as the vanilla client's swap key
+/// does: [`swap_hands_packet`], written at once.
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
+/// the server doesn't have it in the game state.
+pub(crate) fn swap_hands(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    write_raw(world, bot, &swap_hands_packet(), "swap")
+}
+
+/// Writes `packet`, a packet ID and its body that fleet-mc encoded itself,
+/// on `bot`'s connection at once. `what` names it in the log.
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
+/// the server doesn't have it in the game state.
+fn write_raw(
+    world: &mut World,
+    bot: Entity,
+    packet: &[u8],
+    what: &'static str,
+) -> Result<(), SessionError> {
+    in_game(world, bot, what)?;
+    let mut connection = world
+        .get_mut::<RawConnection>(bot)
+        .ok_or(SessionError::NotInWorld)?;
+    let net = connection.net_conn().ok_or(SessionError::NotInWorld)?;
+    // Bytes already written: the context only frames them.
+    net.write_raw(Ctx::default(), packet).map_err(|error| {
+        debug!(%error, packet = what, "a packet fleet-mc wrote itself couldn't be written");
+        SessionError::NotInWorld
+    })
+}
+
+/// Fails with [`SessionError::NotInWorld`] unless the server has `bot` in
+/// the game state, where a game packet may go out: azalea marks it with
+/// `InGameState`, and its own sending checks it too. `what` names the
+/// packet in the log.
+fn in_game(world: &World, bot: Entity, what: &'static str) -> Result<(), SessionError> {
+    if world.get::<InGameState>(bot).is_some() {
+        Ok(())
+    } else {
+        debug!(
+            packet = what,
+            "the bot isn't in the game state; nothing written"
+        );
+        Err(SessionError::NotInWorld)
     }
 }
 
@@ -172,12 +272,12 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
         GameAction::Look { yaw, pitch } => look(client, Direction { yaw, pitch }),
         GameAction::Turn { yaw, pitch } => {
             let current = client
-                .get_component::<LookDirection>()
+                .component::<LookDirection>()
                 .map(|direction| Direction {
                     yaw: direction.y_rot(),
                     pitch: direction.x_rot(),
                 })
-                .ok_or(SessionError::NotInWorld)?;
+                .map_err(|_| SessionError::NotInWorld)?;
             look(client, turned(current, Direction { yaw, pitch }))
         }
         // This only queues a message for the next tick.
@@ -194,12 +294,12 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
             require::<BlockStatePredictionHandler>(client)?;
             queue_use(&mut client.ecs.write(), client.entity)
         }
-        GameAction::HoldUse { on: false } => release_use(client),
-        GameAction::Sneak { on } => {
-            require::<PhysicsState>(client)?;
-            client.set_crouching(on);
-            Ok(())
-        }
+        GameAction::HoldUse { on: false } => release_use(&mut client.ecs.write(), client.entity),
+        // What azalea's `set_crouching` does, whose result changes shape
+        // between azalea's versions.
+        GameAction::Sneak { on } => client
+            .query_self::<&mut ClientMovementState, _>(|mut state| state.trying_to_crouch = on)
+            .map_err(|_| SessionError::NotInWorld),
         GameAction::SwingArm => {
             swing(client);
             Ok(())
@@ -209,7 +309,7 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
             client.set_selected_hotbar_slot(slot.get());
             Ok(())
         }
-        GameAction::AttackFacingEntity => attack(client),
+        GameAction::AttackFacingEntity => attack(&mut client.ecs.write(), client.entity),
         // A scripted mode's inputs (ADR-0036, D9 to D12).
         GameAction::Press(_)
         | GameAction::Tap(_)
@@ -249,17 +349,21 @@ pub(crate) fn loaded_in(world: &World, entity: Entity) -> bool {
 /// some of azalea's `Client` methods would panic on. The read guard is
 /// dropped before this returns.
 fn require<T: Component>(client: &Client) -> Result<(), SessionError> {
-    if client.get_component::<T>().is_some() {
+    if client.component::<T>().is_ok() {
         Ok(())
     } else {
         Err(SessionError::NotInWorld)
     }
 }
 
+/// What azalea's `set_direction` does, whose result changes shape between
+/// azalea's versions.
 fn look(client: &Client, direction: Direction) -> Result<(), SessionError> {
-    require::<LookDirection>(client)?;
-    client.set_direction(direction.yaw, direction.pitch);
-    Ok(())
+    client
+        .query_self::<&mut LookDirection, _>(|mut look| {
+            look.update(LookDirection::new(direction.yaw, direction.pitch));
+        })
+        .map_err(|_| SessionError::NotInWorld)
 }
 
 /// Lets go of the use button. A use that's still queued never reached the
@@ -267,36 +371,48 @@ fn look(client: &Client, direction: Direction) -> Result<(), SessionError> {
 /// server ignores when the bot holds nothing. So the bot ends up holding
 /// nothing whatever came before, a hold queued in the same tick included
 /// (ADR-0011).
-fn release_use(client: &Client) -> Result<(), SessionError> {
-    cancel_queued_use(&mut client.ecs.write(), client.entity)?;
-    let written = client.try_query_self::<&mut RawConnection, _>(|mut connection| {
-        connection
-            .net_conn()
-            .map(|net| net.write(release_use_item_packet()))
-    });
-    match written {
-        Ok(Some(Ok(()))) => Ok(()),
-        Ok(Some(Err(error))) => {
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
+/// the server doesn't have it in the game state.
+fn release_use(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    cancel_queued_use(world, bot)?;
+    in_game(world, bot, "release")?;
+    let mut connection = world
+        .get_mut::<RawConnection>(bot)
+        .ok_or(SessionError::NotInWorld)?;
+    let net = connection.net_conn().ok_or(SessionError::NotInWorld)?;
+    // The packet holds no registry value, so it needs no registries.
+    net.write(Ctx::default(), release_use_item_packet())
+        .map_err(|error| {
             debug!(%error, "the release packet couldn't be written");
-            Err(SessionError::NotInWorld)
-        }
-        Ok(None) | Err(_) => Err(SessionError::NotInWorld),
-    }
+            SessionError::NotInWorld
+        })
 }
 
-/// azalea has no `Client` method for a swing (ADR-0008 §8).
+/// Swings the bot's arm. azalea has no `Client` method for it (ADR-0008
+/// §8); its observer sends the swing as 26.4's `ServerboundPunch`, which
+/// replaced the serverbound swing, once the World is next flushed: in a
+/// session, at the runner's next schedule run.
 fn swing(client: &Client) {
-    client.ecs.write().trigger(SwingArmEvent {
-        entity: client.entity,
-    });
+    swing_in(&mut client.ecs.write(), client.entity);
+}
+
+/// [`swing`] for `bot` in `world`.
+fn swing_in(world: &mut World, bot: Entity) {
+    world.trigger(SwingArmEvent { entity: bot });
 }
 
 /// Attacks the entity the bot looks at, if one is within reach: azalea's
 /// target already respects the reach (ADR-0008 §8). Nothing in reach is no
 /// error, just nothing to do.
-pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
-    let target = client
-        .get_component::<HitResultComponent>()
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
+/// the server doesn't have it in the game state.
+pub(crate) fn attack(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    let target = world
+        .get::<HitResultComponent>(bot)
         .ok_or(SessionError::NotInWorld)?
         .as_entity_hit_result()
         .map(|hit| hit.entity);
@@ -304,8 +420,8 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
         debug!("nothing to attack within reach");
         return Ok(());
     };
-    let entity_id = client
-        .get_component::<EntityIdIndex>()
+    let entity_id = world
+        .get::<EntityIdIndex>(bot)
         .ok_or(SessionError::NotInWorld)?
         .get_by_ecs_entity(target);
     let Some(entity_id) = entity_id else {
@@ -316,28 +432,27 @@ pub(crate) fn attack(client: &Client) -> Result<(), SessionError> {
         ServerboundGamePacket::Attack(ServerboundAttack { entity_id }).id(),
         entity_id.0,
     );
-    let written = client.try_query_self::<&mut RawConnection, _>(|mut connection| {
-        connection.net_conn().map(|net| net.write_raw(&packet))
-    });
-    match written {
-        Ok(Some(Ok(()))) => {}
-        Ok(Some(Err(error))) => {
-            debug!(%error, "the attack packet couldn't be written");
-            return Err(SessionError::NotInWorld);
-        }
-        Ok(None) | Err(_) => return Err(SessionError::NotInWorld),
-    }
+    write_raw(world, bot, &packet, "attack")?;
     // What azalea's own attack does besides the packet.
-    swing(client);
-    let _ = client.try_query_self::<&mut TicksSinceLastAttack, _>(|mut ticks| **ticks = 0);
+    swing_in(world, bot);
+    if let Some(mut ticks) = world.get_mut::<TicksSinceLastAttack>(bot) {
+        **ticks = 0;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use azalea::InGameState;
+    use azalea::core::entity_id::MinecraftEntityId;
+    use azalea::protocol::packets::ConnectionProtocol;
+    use azalea::protocol::packets::game::ServerboundPunch;
+    use azalea::protocol::write::serialize_packet;
     use fleet_core::mode::HotbarSlot;
     use rstest::rstest;
+
+    use crate::testing::Wire;
 
     const fn dir(yaw: f32, pitch: f32) -> Direction {
         Direction { yaw, pitch }
@@ -383,17 +498,220 @@ mod tests {
         assert!(has_finite_angles(&action));
     }
 
+    /// A player action's body as azalea writes it: no packet ID.
+    fn body_of(action: ServerboundPlayerAction) -> Vec<u8> {
+        let mut body = Vec::new();
+        ServerboundGamePacket::PlayerAction(action)
+            .write(Ctx::default(), &mut body)
+            .unwrap();
+        body
+    }
+
     #[test]
     fn the_release_packet_is_what_the_vanilla_client_sends() {
-        let mut body = Vec::new();
-        ServerboundGamePacket::PlayerAction(release_use_item_packet())
-            .write(&mut body)
-            .unwrap();
+        let body = body_of(release_use_item_packet());
 
-        // The action as a VarInt (5 is `ReleaseUseItem`), the block as a
-        // packed long, the face (0 is down) and the sequence number as a
-        // VarInt. Re-checked at every azalea bump (ADR-0003).
-        assert_eq!(body, [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        // The action as a VarInt (6 is 26.4's `RELEASE_USE_ITEM`; 26.1's was
+        // 5), the block as a packed long, the face (0 is down) and the
+        // sequence number as a VarInt. Re-checked at every azalea bump
+        // (ADR-0003).
+        assert_eq!(body, [6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    /// The player actions azalea writes, for its mining and for fleet-mc's
+    /// keys that only tap, carry 26.4's numbers (vanilla's order: start 0,
+    /// change direction 1, abort 2, stop 3, drop all 4, drop 5, release 6,
+    /// cancel the use 7, swap 8, stab 9). Re-checked at every azalea bump
+    /// (ADR-0003).
+    #[rstest]
+    #[case::start(PlayerAction::StartDestroyBlock, 0)]
+    #[case::abort(PlayerAction::AbortDestroyBlock, 2)]
+    #[case::stop(PlayerAction::StopDestroyBlock, 3)]
+    #[case::drop_all(PlayerAction::DropAllItems, 4)]
+    #[case::drop(PlayerAction::DropItem, 5)]
+    #[case::release(PlayerAction::ReleaseUseItem, 6)]
+    fn azaleas_player_actions_carry_26_4s_numbers(
+        #[case] action: PlayerAction,
+        #[case] number: u8,
+    ) {
+        let body = body_of(ServerboundPlayerAction {
+            action,
+            pos: BlockPos::default(),
+            direction: Face::Down,
+            seq: 0,
+        });
+
+        assert_eq!(body, [number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    // --- The swap, written by fleet-mc (P17.11) ---
+
+    /// azalea's packet ID of a player action, which the swap shares.
+    const PLAYER_ACTION: u8 = 41;
+
+    /// The swap key's packet as a vanilla 26.4 client sends it: a player
+    /// action with 8 (`SWAP_ITEM_WITH_OFFHAND`), the origin as the block,
+    /// `Down` as the face and 0 as the sequence number.
+    #[test]
+    fn the_swap_packet_is_what_the_vanilla_client_sends() {
+        assert_eq!(
+            swap_hands_packet(),
+            [PLAYER_ACTION, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+    }
+
+    /// fleet-mc's swap is azalea's own player action, the packet ID and every
+    /// field the same, but for the action's number.
+    #[test]
+    fn the_swap_packet_is_azaleas_player_action_but_for_its_number() {
+        let azaleas = serialize_packet(
+            Ctx::default(),
+            &ServerboundGamePacket::PlayerAction(blockless_action(
+                PlayerAction::SwapItemWithOffhand,
+            )),
+        )
+        .unwrap();
+        let ours = swap_hands_packet();
+
+        assert_eq!(azaleas.len(), ours.len());
+        let differ: Vec<usize> = (0..ours.len())
+            .filter(|&at| azaleas[at] != ours[at])
+            .collect();
+        assert_eq!(differ, [1], "only the action's number differs");
+    }
+
+    /// The guard: azalea 0.17.0 writes its swap as 7, which a 26.4 server
+    /// reads as `CANCEL_USE_ITEM`. Once azalea writes 26.4's number, this
+    /// fails, and fleet-mc's own swap packet can go.
+    #[test]
+    fn azaleas_own_swap_still_has_the_number_of_cancel_the_use() {
+        let body = body_of(blockless_action(PlayerAction::SwapItemWithOffhand));
+
+        assert_eq!(
+            body.first(),
+            Some(&7),
+            "azalea's SwapItemWithOffhand no longer writes 7 (26.4's CANCEL_USE_ITEM): if it writes 8 now, fleet-mc's own swap packet (`actions::swap_hands_packet`) can go, and the swap key can send azalea's packet again (P17.11)"
+        );
+    }
+
+    #[test]
+    fn the_swap_is_written_at_once_on_the_bots_connection() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+        world.entity_mut(bot).insert(InGameState);
+
+        assert_eq!(swap_hands(&mut world, bot), Ok(()));
+
+        assert_eq!(wire.written(&mut world, bot), [swap_hands_packet()]);
+    }
+
+    /// While the server has the bot in the configuration state (after a
+    /// login, or when it sends the bot back there), a game packet gets the
+    /// bot kicked. azalea's own sending waits for `InGameState`, and so do
+    /// the packets fleet-mc writes itself (P17.15).
+    #[test]
+    fn a_swap_outside_the_game_state_is_not_in_world_and_writes_nothing() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+
+        assert_eq!(swap_hands(&mut world, bot), Err(SessionError::NotInWorld));
+
+        assert_eq!(wire.written(&mut world, bot), Vec::<Vec<u8>>::new());
+    }
+
+    /// The release's bytes, as azalea encodes them.
+    fn release_bytes() -> Vec<u8> {
+        serialize_packet(
+            Ctx::default(),
+            &ServerboundGamePacket::PlayerAction(release_use_item_packet()),
+        )
+        .unwrap()
+        .into_vec()
+    }
+
+    #[test]
+    fn a_release_cancels_a_queued_use_and_is_written_at_once() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+        world.entity_mut(bot).insert(InGameState);
+        queue_use(&mut world, bot).unwrap();
+
+        assert_eq!(release_use(&mut world, bot), Ok(()));
+
+        assert!(world.get::<StartUseItemQueued>(bot).is_none());
+        assert_eq!(wire.written(&mut world, bot), [release_bytes()]);
+    }
+
+    /// The release outside the game state writes nothing either; the use
+    /// it would have ended is still cancelled.
+    #[test]
+    fn a_release_outside_the_game_state_is_not_in_world_and_writes_nothing() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+        queue_use(&mut world, bot).unwrap();
+
+        assert_eq!(release_use(&mut world, bot), Err(SessionError::NotInWorld));
+
+        assert!(world.get::<StartUseItemQueued>(bot).is_none());
+        assert_eq!(wire.written(&mut world, bot), Vec::<Vec<u8>>::new());
+    }
+
+    #[test]
+    fn a_release_without_a_connection_is_not_in_world() {
+        let (mut world, bot) = world_with_a_bot();
+        world.entity_mut(bot).insert(InGameState);
+
+        assert_eq!(release_use(&mut world, bot), Err(SessionError::NotInWorld));
+    }
+
+    #[test]
+    fn a_swap_without_a_connection_is_not_in_world() {
+        let (mut world, bot) = world_with_a_bot();
+        world.entity_mut(bot).insert(InGameState);
+        let none = swap_hands(&mut world, bot);
+        world
+            .entity_mut(bot)
+            .insert(RawConnection::new_networkless(ConnectionProtocol::Game));
+
+        let networkless = swap_hands(&mut world, bot);
+
+        assert_eq!(none, Err(SessionError::NotInWorld));
+        assert_eq!(networkless, Err(SessionError::NotInWorld));
+    }
+
+    #[test]
+    fn a_swap_on_a_closed_connection_is_not_in_world() {
+        let (mut world, bot) = world_with_a_bot();
+        let mut wire = Wire::connect(&mut world, bot);
+        world.entity_mut(bot).insert(InGameState);
+        wire.cut();
+        // The writer task takes the next packet, fails to write it and ends.
+        let _ = swap_hands(&mut world, bot);
+        let until = std::time::Instant::now() + core::time::Duration::from_secs(5);
+        while world
+            .get_mut::<RawConnection>(bot)
+            .unwrap()
+            .net_conn()
+            .unwrap()
+            .poll_writer()
+            .is_none()
+        {
+            assert!(
+                std::time::Instant::now() < until,
+                "azalea's writer task didn't end"
+            );
+            std::thread::yield_now();
+        }
+
+        assert_eq!(swap_hands(&mut world, bot), Err(SessionError::NotInWorld));
+    }
+
+    #[test]
+    fn a_swap_by_a_bot_that_is_gone_is_not_in_world() {
+        let (mut world, bot) = world_with_a_bot();
+        world.despawn(bot);
+
+        assert_eq!(swap_hands(&mut world, bot), Err(SessionError::NotInWorld));
     }
 
     /// A World with one entity, the bot.
@@ -454,6 +772,8 @@ mod tests {
     #[case::two_bytes(0x10, 128, &[0x10, 0x80, 0x01])]
     #[case::large(0x10, 300_000, &[0x10, 0xe0, 0xa7, 0x12])]
     #[case::negative_is_five_bytes(0x10, -1, &[0x10, 0xff, 0xff, 0xff, 0xff, 0x0f])]
+    #[case::the_smallest(0x10, i32::MIN, &[0x10, 0x80, 0x80, 0x80, 0x80, 0x08])]
+    #[case::the_largest(0x10, i32::MAX, &[0x10, 0xff, 0xff, 0xff, 0xff, 0x07])]
     #[case::two_byte_packet_id(300, 1, &[0xac, 0x02, 0x01])]
     fn the_attack_packet_is_two_var_ints(
         #[case] packet_id: u32,
@@ -461,5 +781,41 @@ mod tests {
         #[case] expected: &[u8],
     ) {
         assert_eq!(attack_packet(packet_id, entity_id), expected);
+    }
+
+    /// fleet-mc keeps its own attack packet in this bump (ADR-0055, Z5), and
+    /// azalea 0.17.0's `ServerboundAttack` writes the same bytes now: its
+    /// entity ID is a `VarInt` too. Re-checked at every azalea bump.
+    #[rstest]
+    #[case::zero(0)]
+    #[case::one(1)]
+    #[case::one_byte_max(127)]
+    #[case::two_bytes(128)]
+    #[case::large(300_000)]
+    #[case::minus_one(-1)]
+    #[case::the_smallest(i32::MIN)]
+    #[case::the_largest(i32::MAX)]
+    fn azaleas_attack_packet_is_the_same_bytes_as_fleet_mcs(#[case] entity_id: i32) {
+        let packet = ServerboundGamePacket::Attack(ServerboundAttack {
+            entity_id: MinecraftEntityId(entity_id),
+        });
+
+        let azaleas = serialize_packet(Ctx::default(), &packet).unwrap();
+
+        assert_eq!(*azaleas, *attack_packet(packet.id(), entity_id));
+    }
+
+    /// 26.4 has no serverbound swing: a swing, an attack's swing and a left
+    /// click on air are a `ServerboundPunch`, which is its packet ID (46)
+    /// alone. Re-checked at every azalea bump.
+    #[test]
+    fn the_punch_is_its_packet_id_alone() {
+        let punch = serialize_packet(
+            Ctx::default(),
+            &ServerboundGamePacket::Punch(ServerboundPunch),
+        )
+        .unwrap();
+
+        assert_eq!(*punch, [0x2e]);
     }
 }

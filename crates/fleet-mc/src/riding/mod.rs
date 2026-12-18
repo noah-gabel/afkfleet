@@ -1,11 +1,11 @@
 //! A bot sitting in a minecart (ADR-0026).
 //!
-//! azalea 0.16.0 has no riding on the client side: it ignores the server's
-//! `SetPassengers`, keeps running its own physics on a passenger, and picks
-//! what the bot looks at from wherever those physics left it. Seated in a
-//! minecart, the bot falls out of its seat in its own picture, its eyes end
-//! up inside the minecart's box, and every right-click lands on the minecart
-//! instead of what the bot faces.
+//! azalea 0.17.0 has no riding on the client side, as 0.16.0 had none: it
+//! ignores the server's `SetPassengers`, keeps running its own physics on a
+//! passenger, and picks what the bot looks at from wherever those physics
+//! left it. Seated in a minecart, the bot falls out of its seat in its own
+//! picture, its eyes end up inside the minecart's box, and every right-click
+//! lands on the minecart instead of what the bot faces.
 //!
 //! So this module adds what azalea lacks for a passenger:
 //!
@@ -16,26 +16,58 @@
 //!   and before azalea's position packet: at the seat, without velocity, and
 //!   with nothing to report. The server ignores a passenger's position (it
 //!   kept the bot seated whatever azalea reported), so none is sent; looks
-//!   still go out, and so does the answer to a teleport.
+//!   still go out, and so does the answer to a teleport: 26.4's one
+//!   `AcceptTeleportation`, with the position and look azalea's handler gave
+//!   the bot.
 //! - It **picks from the seat**: what the bot looks at is worked out from a
 //!   seated player's eyes with vanilla's rule for the own vehicle (see
 //!   [`pick`]), and replaces azalea's result. A use and an attack read it as
 //!   they do on foot.
+//! - It **lets no passenger start a glide**, which azalea's glide check
+//!   doesn't ask about (see [`glide`]). The same hold keeps a bot in lava
+//!   whose jump is down from starting one: azalea's check leaves out water
+//!   but not lava, and no glide starts from a script's keys
+//!   (`script::tick`).
 //!
-//! The server ends a ride with a `SetPassengers` first and a teleport after
-//! it, which azalea applies as any other, so the bot's position is the
-//! server's again once it has left; nothing here touches a bot that has.
+//! **A teleport's flags, and [azalea-rs/azalea#412].** The release 0.17.0
+//! read a teleport's relative flags from other bits than a vanilla server
+//! packs them in: vanilla's `X`, `Y` and `Z` as `DELTA_Z`, `DELTA_Y` and
+//! `DELTA_X` and the other way round, `Y_ROT` and `X_ROT` as each other, and
+//! never vanilla's `ROTATE_DELTA`. azalea's commit `d8efbb83a8`
+//! (`fix RelativeMovements`), which afkfleet pins, reads and writes every
+//! flag at vanilla's bit: the gate in `spikes/toolchain-check` holds that,
+//! and so do `beside_azalea`'s tests with the bytes a vanilla 26.4 server
+//! sent. So azalea's handler, which answers in `PreUpdate` before any system
+//! here, answers a seated bot's teleport, a relative one included, with the
+//! position and look its flags say; it reads a teleport of the minecart
+//! itself (`ClientboundTeleportEntity`, the same flags) as the server meant
+//! it; and it takes a dismount's teleport, the position absolute and the
+//! look and the velocity kept (`0x1f8`), as it was sent. What that leaves
+//! for a ride:
 //!
-//! Only a minecart has a seat here. A bot on foot, or one riding anything
-//! else, is left to azalea alone.
+//! - **A seated bot's own position is kept here.** Whatever a teleport said,
+//!   the seat keeping puts the bot at its minecart's position plus the seat's
+//!   offset in the next game tick, and no position is sent: azalea's physics
+//!   move a passenger as they move a bot on foot.
+//! - **Leaving is azalea's alone.** The server ends a ride with a
+//!   `SetPassengers` first and a teleport after it, so the bot rides no more
+//!   by the time that teleport is read, and nothing here touches it.
+//!
+//! Only a minecart has a seat here. A bot on foot is left to azalea alone,
+//! and so is one riding anything else, but for the glide ([`glide`]).
+//!
+//! [azalea-rs/azalea#412]: https://github.com/azalea-rs/azalea/issues/412
 
+#[cfg(test)]
+mod beside_azalea;
 mod enter;
+mod glide;
 mod passengers;
 mod pick;
 
 use std::collections::HashMap;
 
-use azalea::PhysicsState;
+use azalea::ClientMovementState;
 use azalea::app::{App, Plugin, Update};
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::position::Vec3;
@@ -58,10 +90,13 @@ use azalea::interact::pick::{
     HitResultComponent, MaybePickableEntityQuery, update_hit_result_component,
 };
 use azalea::mining::MiningSystems;
-use azalea::movement::{send_position, send_sprinting_if_needed};
+use azalea::movement::{
+    local_player_ai_step, process_fall_flying_activation, send_position, send_sprinting_if_needed,
+};
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::physics::PhysicsSystems;
-use azalea::physics::collision::entity_collisions::AabbQuery;
+use azalea::physics::collision_impl::entity_collisions::AabbQuery;
+use azalea::physics::fluids::update_in_water_state_and_do_fluid_pushing;
 use azalea::protocol::packets::game::ClientboundGamePacket;
 use azalea::registry::builtin::EntityKind;
 use azalea::world::{WorldName, Worlds};
@@ -127,9 +162,9 @@ fn change(
 /// How far a seated player's feet are above the position of a vehicle of
 /// `kind`; `None` for a vehicle without a seat here.
 ///
-/// A 26.1 server has a player in a minecart 0.4125 below the minecart's own
-/// position: measured on the test server, and compared with it by the slow
-/// riding scenario at every run.
+/// A vanilla server has a player in a minecart 0.4125 below the minecart's
+/// own position: measured on 26.1's test server and again on 26.4's, and
+/// compared with the test server by the slow riding scenario at every run.
 #[must_use]
 fn seat_offset(kind: EntityKind) -> Option<f64> {
     /// A seated player's feet, from its minecart's position.
@@ -162,11 +197,13 @@ impl Plugin for RidingPlugin {
         // then what azalea's mining reads. The seat is kept after azalea's
         // physics, its attack (which slows a sprinting bot) and its
         // sprinting packet, in azalea's own order, and before its position
-        // packet.
+        // packet. A passenger's glide, and one from a jump in lava, are held
+        // off right around azalea's glide check, inside its physics.
         app.add_message::<ReceiveGamePacketEvent>()
+            .init_resource::<glide::HeldUp>()
             // The bot has its index of who sits where from the moment
             // azalea spawns it, and loses it with its entity.
-            .add_observer(|spawned: On<Add, LocalEntity>, mut commands: Commands| {
+            .add_observer(|spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                 commands
                     .entity(spawned.entity)
                     .insert(Passengers::default());
@@ -188,6 +225,18 @@ impl Plugin for RidingPlugin {
                     .after(PhysicsSystems)
                     .after(send_sprinting_if_needed)
                     .before(send_position),
+            )
+            .add_systems(
+                GameTick,
+                (
+                    glide::hold_up
+                        .after(local_player_ai_step)
+                        .before(process_fall_flying_activation),
+                    glide::let_down
+                        .after(process_fall_flying_activation)
+                        .before(update_in_water_state_and_do_fluid_pushing),
+                )
+                    .in_set(PhysicsSystems),
             );
     }
 }
@@ -250,7 +299,7 @@ type Kept = (
     &'static mut Position,
     &'static mut Physics,
     &'static mut LastSentPosition,
-    &'static mut PhysicsState,
+    &'static mut ClientMovementState,
 );
 
 /// What [`pick_from_the_seat`] reads and writes of a riding bot.
@@ -264,8 +313,9 @@ type Looking = (
     &'static mut HitResultComponent,
 );
 
-/// Puts a riding bot back at its seat after azalea's physics moved it, and
-/// leaves azalea's position packet nothing to send.
+/// Puts a riding bot back at its seat after azalea's physics or a teleport
+/// moved it (see the [module docs](self)), and leaves azalea's position
+/// packet nothing to send.
 fn keep_the_seat(mut bots: Query<Kept, With<LocalEntity>>, vehicles: Vehicles) {
     for (riding, index, mut position, mut physics, mut last_sent, mut state) in &mut bots {
         let Some((_, seat)) = seat(*riding, index, &vehicles) else {
@@ -327,21 +377,20 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    use azalea::Identifier;
     use azalea::core::aabb::Aabb;
     use azalea::core::game_type::{GameMode, OptionalGameType};
     use azalea::core::hit_result::HitResult;
     use azalea::core::position::ChunkPos;
-    use azalea::core::registry_holder::RegistryHolder;
     use azalea::entity::metadata::{AbstractLiving, AbstractMinecart};
-    use azalea::physics::collision::entity_collisions::LastBoundingBox;
-    use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
+    use azalea::physics::collision_impl::entity_collisions::LastBoundingBox;
+    use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
     use azalea::protocol::packets::game::{
         ClientboundKeepAlive, ClientboundRemoveEntities, ClientboundRespawn,
         ClientboundSetPassengers,
     };
-    use azalea::registry::DataRegistry as _;
     use azalea::registry::data::DimensionKind;
-    use azalea::registry::identifier::Identifier;
+    use azalea::registry::holder::Registries;
     use rstest::rstest;
 
     const BOT: MinecraftEntityId = MinecraftEntityId(1);
@@ -407,12 +456,10 @@ mod tests {
     fn respawn() -> ClientboundGamePacket {
         ClientboundGamePacket::Respawn(ClientboundRespawn {
             common: CommonPlayerSpawnInfo {
-                dimension_type: DimensionKind::new_raw(0),
+                dimension_type: DimensionKind::Overworld,
                 dimension: Identifier::new("minecraft:the_nether"),
-                seed: 0,
                 game_type: GameMode::Survival,
                 previous_game_type: OptionalGameType(None),
-                is_debug: false,
                 is_flat: true,
                 last_death_location: None,
                 portal_cooldown: 0,
@@ -493,9 +540,9 @@ mod tests {
                     Position::new(START),
                     physics,
                     last_sent,
-                    PhysicsState {
+                    ClientMovementState {
                         position_remainder: 19,
-                        ..PhysicsState::default()
+                        ..ClientMovementState::default()
                     },
                 ))
                 .id();
@@ -536,7 +583,7 @@ mod tests {
         fn remainder(&self) -> u32 {
             self.app
                 .world()
-                .get::<PhysicsState>(self.bot)
+                .get::<ClientMovementState>(self.bot)
                 .unwrap()
                 .position_remainder
         }
@@ -772,7 +819,7 @@ mod tests {
         scene.app.add_systems(Update, update_hit_result_component);
         let mut worlds = Worlds::new();
         let overworld = WorldName::new("minecraft:overworld");
-        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &RegistryHolder::default());
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
         scene.app.insert_resource(worlds);
         let pig = scene
             .app
@@ -819,9 +866,9 @@ mod tests {
         (hit, scene.vehicle, pig)
     }
 
-    /// What azalea 0.16.0 does alone, and what a bot on foot keeps getting:
-    /// from inside the minecart's box, the minecart is all the bot can
-    /// click.
+    /// What azalea does alone (0.17.0, as 0.16.0), and what a bot on foot
+    /// keeps getting: from inside the minecart's box, the minecart is all
+    /// the bot can click.
     #[test]
     fn a_bot_that_isnt_riding_keeps_azaleas_target() {
         let (hit, vehicle, _) = looks_at_the_pig_behind_its_minecart(false);

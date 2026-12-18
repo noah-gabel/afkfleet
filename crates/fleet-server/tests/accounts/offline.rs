@@ -94,7 +94,9 @@ async fn a_member_creates_an_active_offline_account_audited_as_account_link(
     let id: AccountId = created.body["id"].as_str().unwrap().parse().unwrap();
     let mut shown = created.body.clone();
     shown["id"] = json!("[account]");
-    insta::assert_json_snapshot!("offline_created", shown);
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("offline_created", shown);
+    });
     let stored = setup.db.accounts().find(id).await.unwrap().unwrap();
     assert_eq!(stored.owner, alice.id);
     assert_eq!(stored.name.as_str(), "Afk_Bot1");
