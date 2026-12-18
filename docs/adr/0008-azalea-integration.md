@@ -77,6 +77,8 @@ pub fn single_threaded(app: &mut App) {
 }
 ```
 
+> Note (2026-12-18, Minecraft 26.4.1; ADR-0055): the decision holds, the snippet's API doesn't. Bevy 0.20, which azalea 0.17.0 brings, has no `ExecutorKind`, `set_executor_kind` or getter: `connector::app` sets `schedule.set_executor(SingleThreadedExecutor::new())` on every schedule. With no getter to ask, `app::tests::every_schedule_runs_single_threaded` proves it by an executor that records each schedule it runs (Plan.md P17.11).
+
 ### 4. Events: bounded bridge, ticks as a timestamp
 - azalea's event channel is **unbounded**. A host-side pump forwards events into a bounded channel with `try_send` and counts what it drops.
   > Refined by [ADR-0010](0010-fleet-core-conventions-and-phase-2-refinements.md) (group E): only chat events may be dropped. `Joined`, `Died`, `Disconnected` and `ConnectionFailed` are always delivered.
