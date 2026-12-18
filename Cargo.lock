@@ -7097,7 +7097,8 @@ dependencies = [
 [[package]]
 name = "simdnbt"
 version = "0.11.0"
-source = "git+https://github.com/azalea-rs/simdnbt#13c7eee4b8e1b35b839ce4838e608a0d744d9423"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a1229c6b5d76cc50414366f77dc7cc33cc667b4658243c6a1eb75f1b498391"
 dependencies = [
  "byteorder",
  "simd_cesu8",

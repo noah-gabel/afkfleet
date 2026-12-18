@@ -16,3 +16,9 @@ description = "Shows that the pinned nightly compiles the pinned azalea, and tha
 # by `rev` with all 40 hex digits. Semver ignores the `+mc…` part, hence the exact `=`
 # version beside it. The same features as fleet-mc's.
 azalea = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0", default-features = false, features = ["online-mode"] }
+
+# azalea's own manifest names simdnbt by git without a revision; its crates.io release
+# takes simdnbt 0.11.0 from crates.io, and this gives azalea from git that same crate
+# (ADR-0055). No change to azalea's code.
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"

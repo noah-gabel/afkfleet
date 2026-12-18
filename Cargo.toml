@@ -348,6 +348,12 @@ tempfile = "3.27.0"
 # fleet-integration's Phase 10 DoD check, an online-mode one (ADR-0019, U21).
 testcontainers = { version = "0.28.0", default-features = false }
 
+# azalea's own manifest names simdnbt by git without a revision; its crates.io release
+# takes simdnbt 0.11.0 from crates.io, and this gives azalea from git that same crate
+# (ADR-0055). No change to azalea's code.
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
