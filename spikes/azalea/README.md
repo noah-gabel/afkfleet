@@ -13,6 +13,8 @@ cd spikes/azalea
 cargo run -- <command> [args]   # RUST_LOG=debug for azalea's own logs
 ```
 
+**The spike keeps its own nightly.** Its `rust-toolchain.toml` pins `nightly-2026-08-21`, the one it was built on: azalea 0.16.0 fails on every nightly from `nightly-2026-08-22` on (`E0284` in azalea-core's `FixedBitSet`; [ADR-0003](../../docs/adr/0003-azalea-and-pinned-nightly.md)), the repository's own among them. Without the file, `cargo` in this folder would take the root's toolchain and fail. rustup installs that nightly at the first `cargo` call here, and `linux.sh` picks it up the same way. It's the spike's alone: the bots' azalea and its nightly move with the bump guide (`docs/releasing.md`), never this one.
+
 Measurements (P1.6, P1.7, P1.9) run in Linux, the production platform. `linux.sh` runs the same commands in `rust:1-bookworm` on the dev server's Docker network:
 
 ```sh
