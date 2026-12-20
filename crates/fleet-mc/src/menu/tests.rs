@@ -997,6 +997,120 @@ fn a_click_onto_a_screen_that_changed_since_its_hook_saw_it_is_never_sent(
     assert_eq!(scene.sent(), []);
 }
 
+/// A chest of six rows in window 1 at state 1, with 3 dirt in slot 80: one
+/// of the bot's slots there, past a chest of three rows' last, 62.
+fn double_chest(scene: &mut Scene) -> Screen {
+    scene.opens(CHEST, MenuKind::Generic9x6, "Large Chest");
+    let mut items = vec![ItemStack::Empty; 90];
+    items[80] = ItemStack::new(ItemKind::Dirt, 3);
+    scene.content(CHEST, 1, items, ItemStack::Empty);
+    scene.screen()
+}
+
+/// The bot's own inventory, opened, with 3 dirt in its offhand, 45: past a
+/// hopper's last slot, 40.
+fn own_inventory(scene: &mut Scene) -> Screen {
+    let mut items = vec![ItemStack::Empty; 46];
+    items[45] = ItemStack::new(ItemKind::Dirt, 3);
+    scene.content(0, 1, items, ItemStack::Empty);
+    scene.command(MenuCommand::OpenInventory).unwrap();
+    scene.screen()
+}
+
+/// The server opens a chest of three rows in window 2.
+fn opens_a_smaller_chest(scene: &mut Scene) {
+    scene.opens(2, MenuKind::Generic9x3, "Chest");
+}
+
+/// The server opens a hopper in window 1.
+fn opens_a_hopper(scene: &mut Scene) {
+    scene.opens(CHEST, MenuKind::Hopper, "Hopper");
+}
+
+/// A click its hook made on a screen the server replaced before the host
+/// job ran, on a slot the new screen lacks: the gate refuses it as the
+/// screen changed, nothing goes out, and nothing predicts it. azalea
+/// 0.17.0's prediction of a shift-click reads the clicked slot back with an
+/// `unwrap` (`Inventory::simulate_click`), so a shift-click predicted on a
+/// slot past the open menu's end panicked before the gate could refuse it
+/// (Plan.md P17.20). Its other kinds return on a missing slot; their cases
+/// hold that none of them is predicted either.
+#[rstest]
+#[case::a_shift_click_onto_a_smaller_chest(
+    double_chest,
+    ClickKind::Shift,
+    80,
+    opens_a_smaller_chest
+)]
+#[case::a_shift_click_in_the_inventory_under_a_hopper(
+    own_inventory,
+    ClickKind::Shift,
+    45,
+    opens_a_hopper
+)]
+#[case::a_left_click(double_chest, ClickKind::Left, 80, opens_a_smaller_chest)]
+#[case::a_right_click(double_chest, ClickKind::Right, 80, opens_a_smaller_chest)]
+#[case::a_number_key(double_chest, ClickKind::NumberKey(HotbarSlot::try_from(0).unwrap()), 80, opens_a_smaller_chest)]
+#[case::a_drop(double_chest, ClickKind::Drop, 80, opens_a_smaller_chest)]
+#[case::a_drop_of_the_stack(double_chest, ClickKind::DropStack, 80, opens_a_smaller_chest)]
+fn a_click_on_a_slot_the_new_screen_lacks_is_refused_as_its_screen_changed(
+    #[case] seen: fn(&mut Scene) -> Screen,
+    #[case] kind: ClickKind,
+    #[case] slot: u16,
+    #[case] opens: fn(&mut Scene),
+) {
+    let mut scene = Scene::new();
+    let seen = seen(&mut scene);
+    let click = MenuAction::Click(Click::on(&seen, kind, slot).unwrap());
+    opens(&mut scene);
+    let before = scene.inventory();
+    scene.sent();
+
+    let clicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        scene.command(MenuCommand::Act(click))
+    }));
+
+    let Ok(clicked) = clicked else {
+        panic!("the click panicked before the gate refused it");
+    };
+    assert_eq!(clicked, Err(MenuError::Refused(MenuRefusal::ScreenChanged)));
+    assert_eq!(scene.sent(), []);
+    let after = scene.inventory();
+    assert_eq!(after.menu().slots(), before.menu().slots(), "predicted");
+    assert_eq!(after.carried, before.carried, "predicted");
+}
+
+/// No prediction runs for a slot azalea's copy of the open screen lacks,
+/// whatever the click's kind: azalea's copy is a chest of three rows, and
+/// the click is on slot 80, as of a chest of six.
+#[rstest]
+#[case::left(ClickKind::Left)]
+#[case::right(ClickKind::Right)]
+#[case::shift(ClickKind::Shift)]
+#[case::a_number_key(ClickKind::NumberKey(HotbarSlot::try_from(0).unwrap()))]
+#[case::drop(ClickKind::Drop)]
+#[case::drop_stack(ClickKind::DropStack)]
+fn no_click_is_predicted_on_a_slot_the_open_screen_lacks(#[case] kind: ClickKind) {
+    let inventory = Inventory {
+        id: CHEST,
+        container_menu: Some(Box::new(Menu::from_kind(MenuKind::Generic9x3))),
+        ..Inventory::default()
+    };
+
+    let predicted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        super::send::predict(
+            &inventory,
+            ScreenKind::Generic9x6,
+            kind,
+            80,
+            &PlayerAbilities::default(),
+        )
+        .is_some()
+    }));
+
+    assert_eq!(predicted.ok(), Some(false), "predicted, or panicked");
+}
+
 /// What came between a click and its barrier's reply, and the fate that
 /// makes it.
 #[rstest]

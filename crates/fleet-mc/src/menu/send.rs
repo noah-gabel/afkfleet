@@ -9,6 +9,15 @@
 //! statistics request right behind it (R1), and azalea's copy of the
 //! inventory as predicted, as a vanilla client shows it.
 //!
+//! **The gate decides before anything is predicted** (Plan.md P17.20): a
+//! copy of it is asked first, with the same screen, so an action it refuses
+//! is refused in the gate's own order and never predicted, and a click it
+//! lets out is on slots the screen has. A server may open another screen
+//! between the hook and the host job; a click on a slot the new screen
+//! lacks is then `screen_changed`, whatever its kind. And no prediction
+//! runs for a slot azalea's copy of the screen lacks: azalea's prediction
+//! of a shift-click reads the clicked slot back with an `unwrap`.
+//!
 //! **azalea's prediction is put right in three places** (azalea 0.17.0,
 //! read at its release's commit, `3daf59f7b`; `pins` holds each against
 //! azalea alone):
@@ -118,6 +127,13 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
         return Err(MenuRefusal::ClickPending.into());
     }
     let now = read::screen(menus, inventory);
+    let at = menus.now();
+    // The gate decides first, on a copy of itself and with the screen as it
+    // is now, in its own order of refusals: nothing is predicted for an
+    // action it refuses, and a click it lets out is on slots the screen has.
+    // Its refusals depend on its state, the action and the screen alone, so
+    // the gate itself lets out below what its copy let out here.
+    menus.gate.clone().send(action, now.as_ref(), &[], at)?;
     // Nothing is planned on a screen whose slots aren't shown (a
     // jukebox's): azalea's copy of it isn't laid out as the server's, and
     // no action is ever made for it, so the gate refuses what comes.
@@ -127,7 +143,6 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
         }
         _ => None,
     };
-    let at = menus.now();
     let predicted = planned
         .as_ref()
         .map_or(&[][..], |planned| planned.predicted.as_slice());
@@ -188,13 +203,18 @@ fn plan(
     Ok(match action {
         MenuAction::Click(click) => {
             let operation = operation(click.kind(), click.slot());
+            // The gate let the click out, so `screen` has the slots it
+            // touches; azalea's copy has as many slots as fleet-core counts
+            // for every screen that shows them (`menu`'s tests), so this
+            // refuses only a click the two counted apart.
             let (after, sure) = predict(
                 inventory,
                 screen.kind(),
                 click.kind(),
                 click.slot(),
                 abilities,
-            );
+            )
+            .ok_or(MenuRefusal::BadValue)?;
             let changed = changed(inventory.menu(), after.menu());
             let packet = ServerboundContainerClick {
                 container_id: window,
@@ -269,24 +289,38 @@ pub(super) fn operation(kind: ClickKind, slot: u16) -> ClickOperation {
 /// whether it's sure: a shift-click fleet-mc can't follow exactly keeps
 /// azalea's prediction, which may not be what the server does, and one that
 /// compared an item past a limit may have merged where it didn't.
+///
+/// `None`, and nothing predicted, when azalea's copy of the open screen
+/// lacks the slot, or for a number key the hotbar slot it names, whatever
+/// the click's kind: azalea's prediction of a shift-click reads the clicked
+/// slot back with an `unwrap` (`Inventory::simulate_click`).
 pub(super) fn predict(
     inventory: &Inventory,
     screen: ScreenKind,
     kind: ClickKind,
     slot: u16,
     abilities: &PlayerAbilities,
-) -> (Inventory, bool) {
-    let mut after = inventory.clone();
+) -> Option<(Inventory, bool)> {
     let index = usize::from(slot);
-    if let ClickKind::NumberKey(key) = kind {
-        let hotbar = after.menu().hotbar_slots_range().start() + usize::from(key.get());
+    let menu = inventory.menu();
+    menu.slot(index)?;
+    let hotbar = match kind {
+        ClickKind::NumberKey(key) => {
+            let hotbar = menu.hotbar_slots_range().start() + usize::from(key.get());
+            menu.slot(hotbar)?;
+            Some(hotbar)
+        }
+        _ => None,
+    };
+    let mut after = inventory.clone();
+    if let Some(hotbar) = hotbar {
         swap(after.menu_mut(), index, hotbar);
-        return (after, true);
+        return Some((after, true));
     }
     if kind == ClickKind::Shift
         && let Some(sure) = quick::quick_move(screen, after.menu_mut(), index)
     {
-        return (after, sure);
+        return Some((after, sure));
     }
     after.simulate_click(&operation(kind, slot), abilities);
     if kind == ClickKind::Right {
@@ -298,7 +332,7 @@ pub(super) fn predict(
         }
     }
     empty_at_zero(&mut after.carried);
-    (after, kind != ClickKind::Shift)
+    Some((after, kind != ClickKind::Shift))
 }
 
 /// Swaps two slots of `menu`, as a number key swaps a slot with the hotbar.
