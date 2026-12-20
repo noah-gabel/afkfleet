@@ -3340,6 +3340,8 @@ name = "toolchain-check"
 version = "0.0.0"
 dependencies = [
  "azalea",
+ "reqwest",
+ "tokio",
 ]
 
 [[package]]
