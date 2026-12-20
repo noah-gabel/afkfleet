@@ -133,7 +133,7 @@ The keys of a vanilla keyboard.
 | `keys.back` | S: walk back. |
 | `keys.left` | A: strafe left, toward +x looking south. Up to v0.3.0 it went right. |
 | `keys.right` | D: strafe right, toward -x looking south. Up to v0.3.0 it went left. |
-| `keys.jump` | Space. Pressed in the air, it waits for the ground, water, lava or a ladder. |
+| `keys.jump` | Space. Pressed in the air, it waits for the ground, water, lava or a ladder; inside powder snow it waits for the snow's floor. |
 | `keys.sneak` | Shift. In water it sinks the bot. |
 | `keys.sprint` | Ctrl. Only with food above 6. |
 | `keys.drop` | Q: drops one of the held item. Tap only. |
@@ -165,7 +165,7 @@ keys.forward.hold_for(3000);
 
 **The keys move the bot as a vanilla client's do:**
 - **`left` and `right`** strafe to the left and to the right of where the bot looks: looking south (yaw 0), `left` goes toward +x. **Up to v0.3.0 they were swapped,** so a script written then that strafes moves the other way now.
-- **`jump`** pressed in the air waits until the bot is on the ground, in water or lava, or on a ladder, and jumps, swims up or climbs there; held from the ground, it stays down and the bot jumps again each time it lands. A script's jump never starts an elytra glide. `keys.jump.held` says it's down all the same, waiting or not.
+- **`jump`** pressed in the air waits until the bot is on the ground, in water or lava, or on a ladder, and jumps, swims up or climbs there; held from the ground, it stays down and the bot jumps again each time it lands. Inside powder snow a jump waits for the snow's floor, then lifts the bot while it's held. A script's jump never starts an elytra glide. `keys.jump.held` says it's down all the same, waiting or not.
 - **`sneak`** held in water sinks the bot.
 - **`sprint`** sprints only while the bot's food is above 6, as a player's does.
 
@@ -667,7 +667,7 @@ A hook sees the screen as it was when the hook started. Between that moment and 
 
 - a screen is open (`no_menu`), and it's the screen the hook saw (`screen_changed`);
 - its content hasn't changed since the hook saw it: its state, its cursor, a trade at its place (`content_changed`);
-- every slot the click touches still holds the whole item the hook saw: its ID, count, name, lore and every component (`slot_changed`).
+- every slot the click touches still holds the whole item the hook saw: its ID, count, name, lore and every component (`slot_changed`). An item whose components are larger than a bot compares (far beyond ordinary items; a shulker box full of fully written books is one) never counts as the same item twice: a click on it answers `slot_changed`, and a shift-click that would stack onto it can end `unclear`. Its name, lore and the rest read as ever.
 
 **A slot read in an earlier hook** names what the script decided on: `menu.click(slot)` goes out only if this hook sees the same item on the same screen there, and answers `slot_changed` or `screen_changed` otherwise. A slot's number alone clicks whatever this hook sees there.
 
