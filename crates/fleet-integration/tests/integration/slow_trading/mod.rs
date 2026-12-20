@@ -10,6 +10,8 @@
 //!   buying the listing it picked, the farm that sells, and both listers.
 //! - [`ways_out`]: a stop, a limit, a disconnect and a mode change, each in
 //!   the middle of a click.
+//! - [`closing`]: a screen that opens while the bot's own close is
+//!   unanswered (P17.19).
 //!
 //! What happened is read from the harness's own records (the plugin's
 //! `harness-…` lines and `harness state`), and what the script said from
@@ -19,6 +21,7 @@
 //! bounded, so a panic or the bound comes back here and the container is
 //! always removed first.
 
+mod closing;
 mod examples;
 mod ways_out;
 
