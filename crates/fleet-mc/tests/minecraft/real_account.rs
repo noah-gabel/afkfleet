@@ -10,9 +10,9 @@
 //!
 //! **It needs the user's real credentials, so only the user runs it**, with
 //! `just test-real-account`; the AI never runs it or the `manual` profile.
-//! The account file, `secrets/p1.8-account.txt`, comes from the archived
-//! spike's `fetch-token` (`spikes/azalea/README.md`), right before running:
-//! it holds no expiry. Nothing the test prints shows the file's contents.
+//! The account file, `secrets/p1.8-account.txt`, comes from the gate crate's
+//! `fetch-token` (`docs/development.md`, "The real-account check"), right
+//! before running: it holds no expiry. Nothing the test prints shows the file's contents.
 //! Errors name only a line number and the key expected there, and a failed
 //! wait names only the step and the kinds of events the session sent.
 
@@ -103,7 +103,7 @@ impl fmt::Display for AccountFileError {
         match self {
             Self::Unreadable(kind) => write!(
                 f,
-                "can't read {ACCOUNT_FILE_NAME} ({kind}); create it with the spike's fetch-token right before running (spikes/azalea/README.md)"
+                "can't read {ACCOUNT_FILE_NAME} ({kind}); create it with the gate crate's fetch-token right before running (docs/development.md)"
             ),
             Self::Line { line, key } => write!(
                 f,
@@ -207,7 +207,7 @@ async fn wait_quietly(
     .await;
     if rejected {
         return Err(format!(
-            "the session server rejected the token before {what}. It may have expired: run the spike's fetch-token again right before this test (spikes/azalea/README.md)"
+            "the session server rejected the token before {what}. It may have expired: run the gate crate's fetch-token again right before this test (docs/development.md)"
         ));
     }
     match found {
@@ -510,7 +510,7 @@ mod tests {
     #[case::extra(AccountFileError::Extra { line: 4 }, "secrets/p1.8-account.txt, line 4: expected nothing after the token")]
     #[case::unreadable(
         AccountFileError::Unreadable(io::ErrorKind::NotFound),
-        "can't read secrets/p1.8-account.txt (entity not found); create it with the spike's fetch-token right before running (spikes/azalea/README.md)"
+        "can't read secrets/p1.8-account.txt (entity not found); create it with the gate crate's fetch-token right before running (docs/development.md)"
     )]
     fn errors_have_fixed_messages(#[case] error: AccountFileError, #[case] message: &str) {
         assert_eq!(error.to_string(), message);

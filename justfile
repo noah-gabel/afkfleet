@@ -643,10 +643,12 @@ test-ci:
     cargo test --workspace --exclude {{ desktop }} --doc
 
 # `spikes/toolchain-check` is no member of the workspace, so nothing else builds it. A
-# pin that fails here isn't merged (ADR-0055, Z3).
+# pin that fails here isn't merged (ADR-0055, Z3). The second line runs the unit tests of
+# the crate's fetch-token, the real-account check's token step: they reach no network.
 # The gate an azalea version passes: the packets and the numbers only azalea can get right.
 gate:
     cargo test --locked --manifest-path spikes/toolchain-check/Cargo.toml --test gate
+    cargo test --locked --manifest-path spikes/toolchain-check/Cargo.toml --bin fetch-token
 
 # The workspace crates that must also build on stable Rust.
 stable-check:
