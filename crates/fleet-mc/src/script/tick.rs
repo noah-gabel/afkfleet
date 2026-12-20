@@ -28,7 +28,13 @@
 //! jump held from the ground stays down in the air, as before: azalea's
 //! glide needs a jump that is new since the last tick. In the air a jump
 //! does nothing else in azalea (its creative flight's toggle is always
-//! off). In water, on a climbable and on the ground azalea's glide check
+//! off), but in **powder snow**: azalea lifts a bot whose feet are in it
+//! while its jump is down, as a climbable does, yet to azalea powder snow
+//! is no climbable, so here it counts as air. A jump that goes down inside
+//! powder snow waits for the ground too: the bot sinks to the snow's floor,
+//! jumps there, and is lifted while the key stays down, as a jump held
+//! down from the ground is lifted at once. In water, on a climbable and on the
+//! ground azalea's glide check
 //! itself starts none. **In lava** it would: the check leaves out water but
 //! not lava, and the jump reaches azalea at once there, so it swims the bot
 //! up. So a bot in lava whose jump is down counts as on the ground for that
@@ -197,11 +203,13 @@ pub(super) fn apply_keys(mut bots: Query<Keyed, With<LocalEntity>>) {
     }
 }
 
-/// Whether the bot is in the air, where azalea's one use of a new jump is
-/// a glide: not on the ground, not in water or lava, not on a climbable. A
-/// bot without azalea's physics is none: azalea moves no such bot. In lava
-/// a jump swims the bot up, and azalea's glide check is held off for it
-/// (`riding::glide`).
+/// Whether the bot is in the air, where a new jump can start a glide: not
+/// on the ground, not in water or lava, not on a climbable. A bot without
+/// azalea's physics is none: azalea moves no such bot. In lava a jump
+/// swims the bot up, and azalea's glide check is held off for it
+/// (`riding::glide`). Powder snow counts as air, though a jump down lifts a
+/// bot whose feet are in it: there a new jump waits for the ground (see the
+/// module's docs).
 #[must_use]
 fn in_the_air(physics: Option<&Physics>, climbable: Option<&OnClimbable>) -> bool {
     physics.is_some_and(|physics| {
