@@ -31,8 +31,17 @@
 //!   types.
 //! - **Sending** (`send`): an action only after the gate allowed it at the
 //!   moment of sending, one packet with azalea's prediction (two of its
-//!   gaps put right) and the statistics request right behind it; a close;
-//!   a sign's answer only through the desk.
+//!   gaps put right) and the statistics request right behind it; a close,
+//!   with the statistics request behind it too; a sign's answer only
+//!   through the desk.
+//! - **A screen that opens before the reply to the bot's own close** isn't
+//!   open (ADR-0036, R1): a server's close handler closes whatever is
+//!   open, whichever window the close names, so that close may have closed
+//!   it on the server. The bot closes it too at the frame's end
+//!   ([`close_too`]), with a barrier of its own, and has none open; the
+//!   script never hears of it, as of a screen that closes before its
+//!   opening was read. A sign editor isn't a screen to the server, and no
+//!   close ends it.
 //! - **Keys and buttons** (M8): a screen opening lets go of all of them,
 //!   and none goes down while it's open ([`screen_open`]). A sign editor
 //!   holds none back: the server never sees a client's sign screen.
@@ -72,17 +81,18 @@ use azalea::ecs::world::World;
 use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
 use azalea::inventory::{Menu, Player};
-use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent};
+use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
-    ClientboundSetPlayerInventory,
+    ClientboundSetPlayerInventory, ServerboundContainerClose,
 };
 use azalea::registry::item::ItemStack;
 use chrono::{DateTime, Utc};
 use fleet_core::mode::GameAction;
 use fleet_core::script::menu::{
-    ClickGate, Screen, ScreenId, ScreenKind, SignDesk, SignSide, StateId, TradeOffer, WindowId,
+    ClickGate, Opening, Screen, ScreenId, ScreenKind, SignDesk, SignSide, StateId, TradeOffer,
+    WindowId,
 };
 use fleet_core::script::{Input, MouseButton};
 use tracing::debug;
@@ -111,6 +121,21 @@ pub(crate) struct Menus {
     /// can't hold them: from a jukebox's opening until a frame ends with
     /// azalea's copy of it closed ([`settle`]), or until the bot closes it.
     kept: Option<Box<BotsSlots>>,
+    /// The screen the frame's packets opened last before the reply to the
+    /// bot's own close, which the end of the frame closes too
+    /// ([`close_too`]).
+    closing_too: Option<ClosingToo>,
+}
+
+/// A screen the server opened before the reply to the bot's own close, as
+/// the frame that opened it saw it.
+#[derive(Debug, Clone, Copy)]
+struct ClosingToo {
+    window: WindowId,
+    /// Whether azalea's copy of it shows the bot's slots as the server has
+    /// them: a whole content of it came in the frame, and it's no
+    /// jukebox's, which azalea lays out wrong.
+    shows_bots_slots: bool,
 }
 
 /// How many of the bot's slots a screen shows: its inventory's 27 and its
@@ -168,6 +193,7 @@ impl Menus {
             epoch: Instant::now(),
             reports,
             kept: None,
+            closing_too: None,
         }
     }
 
@@ -219,12 +245,26 @@ impl Menus {
     /// A screen opened in `window`: a new screen, whatever was open, and a
     /// sign editor ends with it (ADR-0050, B7). The screen it replaces is
     /// reported closed.
-    fn opened(&mut self, window: WindowId, kind: ScreenKind, title: String) -> ScreenId {
+    ///
+    /// Before the reply to the bot's own close, it isn't open
+    /// ([`Opening::CloseToo`]): that close may have closed it on the
+    /// server. Then it's never reported, nothing is open, and the frame's
+    /// end closes it too ([`close_too`]); `None` says so.
+    fn opened(&mut self, window: WindowId, kind: ScreenKind, title: String) -> Option<ScreenId> {
         self.desk.ended();
         if let Some(old) = self.screen.take() {
             self.reports.menu(MenuReport::Closed(old.id));
         }
-        let id = self.gate.opened(window);
+        let id = match self.gate.server_opened(window) {
+            Opening::Open(id) => id,
+            Opening::CloseToo(window) => {
+                self.closing_too = Some(ClosingToo {
+                    window,
+                    shows_bots_slots: false,
+                });
+                return None;
+            }
+        };
         self.screen = Some(Open {
             id,
             kind,
@@ -233,7 +273,7 @@ impl Menus {
             offers: Vec::new(),
         });
         self.reports.menu(MenuReport::Opened(id));
-        id
+        Some(id)
     }
 
     /// The open screen is gone: the server closed it, a sign editor took
@@ -255,6 +295,15 @@ impl Menus {
     fn content(&mut self, inventory: &mut Inventory, content: &ClientboundContainerSetContent) {
         let window = WindowId::new(content.container_id);
         let state = StateId::new(content.state_id);
+        // azalea put it into its copy of a screen closed too.
+        if let Some(too) = &mut self.closing_too
+            && too.window == window
+            && inventory.container_menu.as_deref().is_some_and(|menu| {
+                !matches!(menu, Menu::Jukebox { .. }) && inventory.id == window.get()
+            })
+        {
+            too.shows_bots_slots = true;
+        }
         // The bot's slots in the content, as the server numbers them.
         let bots = if window == WindowId::INVENTORY {
             self.inventory_state = state;
@@ -468,7 +517,15 @@ fn read_packets(
             ClientboundGamePacket::OpenScreen(open) => {
                 let kind = read::screen_kind(open.menu_type);
                 let title = render_within(&open.title, read::TITLE_CHARS).text;
-                menus.opened(WindowId::new(open.container_id), kind, title);
+                let window = WindowId::new(open.container_id);
+                if menus.opened(window, kind, title).is_none() {
+                    debug!(
+                        window = window.get(),
+                        "a screen opened before the reply to the bot's own close: closed too"
+                    );
+                    close_too(&mut commands, bot, window);
+                    continue;
+                }
                 if kind == ScreenKind::Jukebox && menus.kept.is_none() {
                     menus.kept = Some(Box::new(bots_slots(&inventory)));
                 }
@@ -529,6 +586,51 @@ fn read_packets(
             _ => {}
         }
     }
+}
+
+/// Closes the screen in `window` too, at the end of the frame that opened
+/// it before the reply to the bot's own close (ADR-0036, R1): a close for
+/// it and the barrier behind it, which the gate counted, then azalea's
+/// copy of it, if it's still the one open, as the client closes it.
+///
+/// azalea's close copies its copy's slots of the bot's back into window 0.
+/// Unless a whole content of the screen showed them as the server has
+/// them, they're window 0's own first, so the close leaves window 0 as it
+/// was: the screen's opening changed nothing of the bot's.
+fn close_too(commands: &mut Commands, bot: Entity, window: WindowId) {
+    commands.queue(move |world: &mut World| {
+        world.trigger(SendGamePacketEvent::new(
+            bot,
+            ServerboundContainerClose {
+                container_id: window.get(),
+            },
+        ));
+        world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
+        let shows_bots_slots = world
+            .get_mut::<Menus>(bot)
+            .and_then(|mut menus| menus.closing_too.take_if(|too| too.window == window))
+            .is_some_and(|too| too.shows_bots_slots);
+        let Some(mut inventory) = world.get_mut::<Inventory>(bot) else {
+            return;
+        };
+        // A later opening in the frame took its place: that one's own close
+        // closes azalea's copy.
+        if inventory.id != window.get() {
+            return;
+        }
+        if !shows_bots_slots {
+            let slots = bots_slots(&inventory);
+            if let Some(menu) = inventory.container_menu.as_deref_mut() {
+                let first = *menu.player_slots_range().start();
+                for (index, stack) in slots.into_iter().enumerate() {
+                    if let Some(slot) = menu.slot_mut(first + index) {
+                        *slot = stack;
+                    }
+                }
+            }
+        }
+        world.trigger(ClientsideCloseContainerEvent { entity: bot });
+    });
 }
 
 /// The bot's 36 slots in azalea's copy of window 0.

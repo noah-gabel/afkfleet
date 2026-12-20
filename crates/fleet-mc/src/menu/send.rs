@@ -158,9 +158,9 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
     Ok(())
 }
 
-/// The statistics request behind every action, which the server answers
-/// after everything the action brought (ADR-0036, R1).
-fn barrier() -> ServerboundClientCommand {
+/// The statistics request behind every action and every close, which the
+/// server answers after everything before it (ADR-0036, R1).
+pub(super) fn barrier() -> ServerboundClientCommand {
     ServerboundClientCommand {
         action: ClientCommand::RequestStats,
     }
@@ -357,25 +357,28 @@ fn changed(before: &Menu, after: &Menu) -> Vec<(u16, ItemStack)> {
         .collect()
 }
 
-/// The bot closes `seen`, as Esc does: guarded by its screen, never
-/// answered, and an action pending on it is `replaced`.
+/// The bot closes `seen`, as Esc does: guarded by its screen, with the
+/// barrier behind it, never a fate of its own, and an action pending on it
+/// is `replaced`. Until the barrier's reply, a screen the server opens is
+/// closed too (`super::close_too`; ADR-0036, R1).
 fn close(world: &mut World, bot: Entity, seen: ScreenId) -> Result<(), MenuError> {
     {
         let mut menus = world
             .get_mut::<Menus>(bot)
             .ok_or(SessionError::NotInWorld)?;
-        menus.gate.close(seen)?;
+        menus.gate.send_close(seen)?;
         menus.screen = None;
         menus.reports.menu(MenuReport::Closed(seen));
     }
-    // The close for the window the hook saw (0 for the inventory), then
-    // azalea's copy closed as the client closes it.
+    // The close for the window the hook saw (0 for the inventory) and the
+    // barrier behind it, then azalea's copy closed as the client closes it.
     world.trigger(SendGamePacketEvent::new(
         bot,
         ServerboundContainerClose {
             container_id: seen.window().get(),
         },
     ));
+    world.trigger(SendGamePacketEvent::new(bot, barrier()));
     world.trigger(ClientsideCloseContainerEvent { entity: bot });
     // azalea's close copied the bot's slots back as the last frame put them
     // right, and no packet has come since: they're no longer kept.

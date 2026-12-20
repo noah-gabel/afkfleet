@@ -764,7 +764,7 @@ fn a_jukebox_shows_its_kind_and_title_and_no_slot_and_takes_no_click() {
     assert_eq!(scene.view().screen, None);
     assert!(matches!(
         &scene.sent()[..],
-        [ServerboundGamePacket::ContainerClose(close)] if close.container_id == JUKEBOX
+        [ServerboundGamePacket::ContainerClose(close), ServerboundGamePacket::ClientCommand(_)] if close.container_id == JUKEBOX
     ));
 }
 
@@ -1195,7 +1195,7 @@ fn a_close_goes_out_and_an_action_pending_on_the_screen_is_replaced() {
     scene.stats();
 
     assert!(
-        matches!(sent.as_slice(), [ServerboundGamePacket::ContainerClose(close)] if close.container_id == CHEST),
+        matches!(sent.as_slice(), [ServerboundGamePacket::ContainerClose(close), ServerboundGamePacket::ClientCommand(_)] if close.container_id == CHEST),
         "{sent:?}"
     );
     assert_eq!(
@@ -1755,6 +1755,279 @@ fn a_death_ends_the_screen_and_the_editor() {
             .iter()
             .any(|event| matches!(event, SessionEvent::MenuClosed(id) if *id != chest.id()))
     );
+}
+
+// --- A screen that opens before the reply to the bot's own close (Plan.md
+// P17.19; ADR-0036, R1) ---
+
+/// Another window: a screen a command or a plugin opens.
+const OTHER: i32 = 3;
+
+fn open_screen(window: i32, kind: MenuKind, title: &str) -> ClientboundGamePacket {
+    ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
+        container_id: window,
+        menu_type: kind,
+        title: FormattedText::from(title),
+    })
+}
+
+/// The server's whole content of a chest of three rows in `window`: an
+/// emerald in its first slot, then the bot's `slots`.
+fn chest_content(window: i32, slots: &[ItemStack]) -> ClientboundGamePacket {
+    let mut items = vec![ItemStack::Empty; 27];
+    items[0] = ItemStack::new(ItemKind::Emerald, 1);
+    items.extend_from_slice(slots);
+    ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+        container_id: window,
+        state_id: 1,
+        items,
+        carried_item: ItemStack::Empty,
+    })
+}
+
+/// The bot holds `bots_slots()`, and closed a chest that showed them; its
+/// close and the barrier behind it went out, and no reply came yet.
+fn closed_by_the_bot(scene: &mut Scene) {
+    scene.content(0, 1, window_0(&bots_slots()), ItemStack::Empty);
+    scene.receives(open_screen(CHEST, MenuKind::Generic9x3, "Chest"));
+    scene.receives(chest_content(CHEST, &bots_slots()));
+    let chest = scene.screen();
+    scene.command(MenuCommand::Close(chest.id())).unwrap();
+    scene.sent();
+    scene.events();
+}
+
+/// The server ran a command that opened a screen before it read the bot's
+/// close, a coin's toss on vanilla 26.4.1 when both come between two of
+/// its ticks: if it ran it first, the close closed that screen, whichever
+/// window it named; if not, the screen is open. Either way the bot closes
+/// it too, and the server has none open once it read both closes: neither
+/// has the bot, nor azalea's copy, which keeps the bot's slots, and the
+/// script never hears of it.
+#[rstest]
+#[case::a_chest_with_its_content(OTHER, vec![
+    open_screen(OTHER, MenuKind::Generic9x3, "Auction House"),
+    chest_content(OTHER, &bots_slots()),
+])]
+#[case::a_chest_whose_content_comes_later(OTHER, vec![
+    open_screen(OTHER, MenuKind::Generic9x3, "Auction House"),
+])]
+#[case::a_jukebox(JUKEBOX, vec![
+    open_screen(JUKEBOX, MenuKind::Jukebox, "Chest"),
+    jukebox_content(&bots_slots()),
+])]
+fn a_screen_that_opens_before_the_reply_to_the_bots_close_is_closed_too(
+    #[case] window: i32,
+    #[case] packets: Vec<ClientboundGamePacket>,
+) {
+    let mut scene = Scene::new();
+    closed_by_the_bot(&mut scene);
+
+    frame(&mut scene, packets);
+    let sent = scene.sent();
+    // Anything later for its window is a closed window's.
+    scene.receives(chest_content(window, &[]));
+    scene.slot(window, 2, 0, ItemStack::new(ItemKind::Diamond, 1));
+    // The two closes' replies.
+    scene.stats();
+    scene.stats();
+    scene.tick();
+
+    assert_eq!(scene.view().screen, None);
+    assert_eq!(scene.inventory().id, 0);
+    assert!(scene.inventory().container_menu.is_none());
+    assert_eq!(own_slots(&scene), bots_slots());
+    assert_eq!(scene.events(), []);
+    let [
+        ServerboundGamePacket::ContainerClose(close),
+        ServerboundGamePacket::ClientCommand(barrier),
+    ] = sent.as_slice()
+    else {
+        panic!("not the close and its barrier: {sent:?}");
+    };
+    assert_eq!(close.container_id, window);
+    assert_eq!(barrier.action, ClientCommand::RequestStats);
+    assert_eq!(scene.sent(), []);
+}
+
+/// Two screens in one frame before the reply: each is closed too, with a
+/// close and a barrier of its own, and azalea's copy, the second's, is
+/// closed once.
+#[test]
+fn two_screens_that_open_in_one_frame_before_the_reply_are_both_closed_too() {
+    let mut scene = Scene::new();
+    closed_by_the_bot(&mut scene);
+
+    frame(
+        &mut scene,
+        vec![
+            open_screen(OTHER, MenuKind::Generic9x3, "Auction House"),
+            chest_content(OTHER, &bots_slots()),
+            open_screen(OTHER + 1, MenuKind::Generic9x3, "Confirm"),
+        ],
+    );
+    let sent = scene.sent();
+    scene.stats();
+    scene.stats();
+    scene.stats();
+
+    let closes: Vec<i32> = sent
+        .iter()
+        .filter_map(|packet| match packet {
+            ServerboundGamePacket::ContainerClose(close) => Some(close.container_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(closes, [OTHER, OTHER + 1]);
+    assert_eq!(sent.len(), 4, "each close with its barrier: {sent:?}");
+    assert_eq!(scene.view().screen, None);
+    assert_eq!(scene.inventory().id, 0);
+    assert!(scene.inventory().container_menu.is_none());
+    assert_eq!(own_slots(&scene), bots_slots());
+    assert_eq!(scene.events(), []);
+}
+
+/// The server read the bot's close before it opened the screen: the
+/// close's reply came first, so the screen is open on both sides, and
+/// stays.
+#[test]
+fn a_screen_that_opens_after_the_reply_to_the_bots_close_is_open_and_stays() {
+    let mut scene = Scene::new();
+    closed_by_the_bot(&mut scene);
+
+    scene.stats();
+    frame(
+        &mut scene,
+        vec![
+            open_screen(OTHER, MenuKind::Generic9x3, "Auction House"),
+            chest_content(OTHER, &bots_slots()),
+        ],
+    );
+    scene.wait(Duration::from_secs(60));
+    scene.tick();
+
+    let screen = scene.screen();
+    assert_eq!(screen.id().window().get(), OTHER);
+    assert_eq!(screen.title().as_str(), "Auction House");
+    assert_eq!(item_id(&screen, 0).as_deref(), Some("minecraft:emerald"));
+    assert_eq!(scene.inventory().id, OTHER);
+    assert_eq!(scene.sent(), []);
+    let events = scene.events();
+    assert_eq!(events.first(), Some(&SessionEvent::MenuOpened(screen.id())));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, SessionEvent::MenuClosed(_))),
+        "{events:?}"
+    );
+    assert_eq!(scene.click(&screen, ClickKind::Left, 0), Ok(()));
+    let sent = scene.sent();
+    assert!(
+        matches!(click_and_barrier(&sent), ServerboundGamePacket::ContainerClick(click) if click.container_id == OTHER)
+    );
+    scene.stats();
+    assert_eq!(
+        scene.events(),
+        [SessionEvent::Clicked(ClickResult {
+            screen: screen.id(),
+            slot: Some(0),
+            fate: ClickFate::Ok
+        })]
+    );
+}
+
+/// The bot opened its own inventory and clicked in it while its close was
+/// on its way, and a screen opens before that close's reply: the inventory
+/// ends with it, and the click is `replaced`, as at any close.
+#[test]
+fn an_action_pending_when_a_screen_is_closed_too_is_replaced() {
+    let mut scene = Scene::new();
+    closed_by_the_bot(&mut scene);
+    scene.command(MenuCommand::OpenInventory).unwrap();
+    let inventory = scene.screen();
+    scene.click(&inventory, ClickKind::Left, 9).unwrap();
+    scene.sent();
+    scene.events();
+
+    scene.receives(open_screen(OTHER, MenuKind::Generic9x3, "Auction House"));
+    let sent = scene.sent();
+    // The chest's close's reply, the click's, the second close's.
+    scene.stats();
+    scene.stats();
+    scene.stats();
+
+    assert_eq!(scene.view().screen, None);
+    assert!(scene.inventory().container_menu.is_none());
+    assert!(
+        matches!(sent.as_slice(), [ServerboundGamePacket::ContainerClose(close), ServerboundGamePacket::ClientCommand(_)] if close.container_id == OTHER),
+        "{sent:?}"
+    );
+    assert_eq!(
+        scene.events(),
+        [
+            SessionEvent::MenuClosed(inventory.id()),
+            SessionEvent::Clicked(ClickResult {
+                screen: inventory.id(),
+                slot: Some(9),
+                fate: ClickFate::Replaced
+            })
+        ]
+    );
+}
+
+/// The bot's close of its own inventory is the same packet, and a server's
+/// close handler closes whatever is open: a screen that opens before its
+/// reply is closed too.
+#[test]
+fn a_screen_that_opens_before_the_reply_to_the_bots_close_of_its_inventory_is_closed_too() {
+    let mut scene = Scene::new();
+    scene.content(0, 1, window_0(&bots_slots()), ItemStack::Empty);
+    scene.command(MenuCommand::OpenInventory).unwrap();
+    let inventory = scene.screen();
+    scene.command(MenuCommand::Close(inventory.id())).unwrap();
+    let closed = scene.sent();
+    scene.events();
+
+    scene.receives(open_screen(OTHER, MenuKind::Generic9x3, "Auction House"));
+    let sent = scene.sent();
+
+    assert!(
+        matches!(closed.as_slice(), [ServerboundGamePacket::ContainerClose(close), ServerboundGamePacket::ClientCommand(_)] if close.container_id == 0),
+        "{closed:?}"
+    );
+    assert!(
+        matches!(sent.as_slice(), [ServerboundGamePacket::ContainerClose(close), ServerboundGamePacket::ClientCommand(_)] if close.container_id == OTHER),
+        "{sent:?}"
+    );
+    assert_eq!(scene.view().screen, None);
+    assert_eq!(own_slots(&scene), bots_slots());
+    assert_eq!(scene.events(), []);
+}
+
+/// A sign editor isn't a screen to the server: its close handler never ends
+/// one, so an editor that opens before the reply to the bot's close is
+/// reported and answered as always.
+#[test]
+fn a_sign_editor_that_opens_before_the_reply_to_the_bots_close_is_answered() {
+    let mut scene = Scene::new();
+    closed_by_the_bot(&mut scene);
+
+    sign_editor(&mut scene, true);
+    let editor = scene.view().sign.expect("an editor waits");
+    let events = scene.events();
+    let sent = scene.sent();
+    let answered = scene.command(MenuCommand::AnswerSign {
+        editor,
+        answer: SignAnswer::Write(price()),
+    });
+
+    assert_eq!(events, [SessionEvent::SignOpened(editor)]);
+    assert_eq!(sent, []);
+    assert_eq!(answered, Ok(()));
+    assert!(matches!(
+        scene.sent().as_slice(),
+        [ServerboundGamePacket::SignUpdate(_)]
+    ));
 }
 
 // --- Items past a limit, and a read's budget (Plan.md P17.20) ---

@@ -233,11 +233,9 @@ impl ClickGate {
     }
 
     /// The bot closes `seen` in the gate: [`send_close`](Self::send_close)
-    /// without the barrier, which only it counts.
-    ///
-    /// # Errors
-    /// As [`send_close`](Self::send_close).
-    pub fn close(&mut self, seen: ScreenId) -> Result<(), MenuRefusal> {
+    /// without the barrier, which only it counts. Nothing outside the gate
+    /// closes without a barrier, so this is the gate's own.
+    fn close(&mut self, seen: ScreenId) -> Result<(), MenuRefusal> {
         self.is_open(seen)?;
         self.closed();
         Ok(())
