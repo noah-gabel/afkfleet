@@ -5,15 +5,18 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use azalea::Identifier;
-use azalea::buf::{AzBuf as _, Ctx};
+use azalea::buf::{AzBuf as _, AzBufVar as _, Ctx};
 use azalea::codec::Codec as _;
+use azalea::protocol::packets::ProtocolPacket as _;
 use azalea::protocol::packets::game::c_merchant_offers::{
     DataComponentExactPredicate, ItemCost, MerchantOffer,
 };
+use azalea::protocol::packets::game::{ClientboundContainerSetSlot, ClientboundGamePacket};
+use azalea::protocol::read::{ReadPacketError, deserialize_packet};
 use azalea::protocol::simdnbt::Mutf8String;
 use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
 use azalea::registry::Holder;
-use azalea::registry::builtin::ItemKind;
+use azalea::registry::builtin::{DataComponentKind, ItemKind};
 use azalea::registry::data::{self, Enchantment, TrimMaterialKind, TrimPatternKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::registry::item::components;
@@ -241,4 +244,85 @@ fn an_item_past_its_limit_reads_as_ever_but_for_its_data() {
     assert_eq!(lore, ["one", "two"]);
     assert!(first.data().len() <= ITEM_BYTES, "{:?}", first.data());
     assert_ne!(first.data(), second.data());
+}
+
+// --- An enchantment past the server's registry (Plan.md P17.16) ---
+
+/// How many enchantments a vanilla server has, and its last one's name.
+fn vanilla_enchantments() -> (u32, String) {
+    let map = &VANILLA_REGISTRIES.contents.enchantment.map;
+    let last = map.keys().last().unwrap().to_string();
+    (u32::try_from(map.len()).unwrap(), last)
+}
+
+/// A slot packet's bytes as a connection reads them, its ID first: a
+/// diamond sword enchanted at level 3 with the server's enchantment
+/// number `enchantment`. Written byte by byte as a server sends it.
+fn enchanted_sword_slot(enchantment: u32) -> Vec<u8> {
+    let ctx = Ctx::default();
+    let packet = ClientboundGamePacket::ContainerSetSlot(ClientboundContainerSetSlot {
+        container_id: 0,
+        state_id: 0,
+        slot: 0,
+        item_stack: ItemStack::Empty,
+    });
+    let mut bytes = Vec::new();
+    packet.id().azalea_write_var(ctx, &mut bytes).unwrap();
+    // The window, its state and the slot.
+    0_i32.azalea_write_var(ctx, &mut bytes).unwrap();
+    1_u32.azalea_write_var(ctx, &mut bytes).unwrap();
+    36_u16.azalea_write(ctx, &mut bytes).unwrap();
+    // The item: its count and kind, then a patch of one component with data.
+    1_i32.azalea_write_var(ctx, &mut bytes).unwrap();
+    ItemKind::DiamondSword
+        .azalea_write(ctx, &mut bytes)
+        .unwrap();
+    1_u32.azalea_write_var(ctx, &mut bytes).unwrap();
+    0_u32.azalea_write_var(ctx, &mut bytes).unwrap();
+    DataComponentKind::Enchantments
+        .azalea_write(ctx, &mut bytes)
+        .unwrap();
+    // One enchantment: its number, then its level.
+    1_u32.azalea_write_var(ctx, &mut bytes).unwrap();
+    enchantment.azalea_write_var(ctx, &mut bytes).unwrap();
+    3_i32.azalea_write_var(ctx, &mut bytes).unwrap();
+    bytes
+}
+
+/// `bytes` read as azalea's connection reads a packet in a vanilla
+/// server's world.
+fn read_packet(bytes: &[u8]) -> Result<ClientboundGamePacket, Box<ReadPacketError>> {
+    deserialize_packet::<ClientboundGamePacket>(vanilla(), &mut Cursor::new(bytes))
+}
+
+/// The server's last enchantment number: the slot reads, and the sword's
+/// enchantment is named by its identifier.
+#[test]
+fn a_slot_naming_an_enchantment_of_the_servers_registry_is_read() {
+    let (enchantments, last) = vanilla_enchantments();
+
+    let packet = read_packet(&enchanted_sword_slot(enchantments - 1)).unwrap();
+
+    let ClientboundGamePacket::ContainerSetSlot(slot) = packet else {
+        panic!("{packet:?}");
+    };
+    let sword = super::item(&slot.item_stack).unwrap();
+    let named: Vec<_> = (sword.enchantments().iter())
+        .map(|(id, level)| (id.as_str().to_owned(), level))
+        .collect();
+    assert_eq!(named, [(last, 3)]);
+}
+
+/// A number past the server's registry: azalea's reader refuses the whole
+/// packet, and its connection drops what it can't read, so the slot never
+/// reaches `menu::read_packets` and no item names an enchantment fleet-mc
+/// can't name.
+#[test]
+fn a_slot_naming_an_enchantment_past_the_servers_registry_is_never_read() {
+    let (enchantments, _) = vanilla_enchantments();
+
+    let read = read_packet(&enchanted_sword_slot(enchantments));
+
+    let error = read.unwrap_err().to_string();
+    assert!(error.contains("isn't in our registry"), "{error}");
 }
