@@ -18,10 +18,12 @@
 #
 # The two jars and their checksums here, and the plugin's api-version, are the
 # bots' Minecraft version's (fleet-mc's `pins` tests hold the names). Which of
-# Paper's builds: the newest build on the stable channel if there is one, else
-# the newest on the beta channel, else the newest on ALPHA. While Paper has only
-# ALPHA builds for the bots' Minecraft version, the harness takes one (the
-# user's decision, 2026-12-20; ADR-0055, Z6). Pinned: Paper 26.4.1 build 76 of
+# Paper's builds (the user's rule; ADR-0055, Z6, as changed on 2026-12-20): the
+# newest build on the stable channel that is at least 7 days old, else the
+# newest such build on the beta channel, and, while Paper has only ALPHA builds
+# for the bots' Minecraft version, the newest of those. Once Paper has a beta
+# or a stable build for that version, the harness keeps the build it has until
+# one of them is 7 days old. Pinned: Paper 26.4.1 build 76 of
 # 2026-12-19, channel ALPHA, younger than 7 days: the image is test-only and
 # never ships (ADR-0049's note, docs/releasing.md).
 

@@ -253,8 +253,8 @@ fn tree(argument: &[u8]) -> Vec<u8> {
 
 /// fleet-mc refuses `/me` and its like where a server wants them signed, and knows them by
 /// this tree (ADR-0020, S2). Vanilla 26.4 sends a payload for these argument types, which an
-/// operator's tree holds; azalea 0.17.0 skips it, so the rest of the tree is read shifted.
-/// Not here: `pattern` (41), which azalea's main misreads too.
+/// operator's tree holds; azalea's release 0.17.0 skips it, so the rest of the tree is read
+/// shifted. Not here: `pattern` (41), which azalea's main misreads too.
 #[test]
 fn a_command_tree_is_read_past_every_argument_with_a_payload() {
     let arguments: [(&str, &[u8]); 10] = [
@@ -311,8 +311,8 @@ fn progress(block: BlockKind, item: ItemKind) -> f32 {
 }
 
 /// The bot tells the server that a block is broken once azalea's own count of its progress
-/// reaches 1, so a count that stays at 0 mines forever (found live on 26.4, P17.18). azalea
-/// 0.17.0 leaves every tool's lists of blocks empty and takes a tool's missing speed for 0
+/// reaches 1, so a count that stays at 0 mines forever (found live on 26.4, P17.18). azalea's
+/// release 0.17.0 leaves every tool's lists of blocks empty and takes a tool's missing speed for 0
 /// where vanilla's is 1; a bare hand still mines.
 ///
 /// Vanilla's rule: the tool's speed for the block (1 without one), over the block's

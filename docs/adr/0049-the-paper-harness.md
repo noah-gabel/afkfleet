@@ -1,4 +1,4 @@
-# 0049. The Paper harness: Paper 26.1.2 and a test plugin, every input pinned, the plugin built offline
+# 0049. The Paper harness: Paper and a test plugin, every input pinned, the plugin built offline
 
 - **Status:** Accepted. Decided under ADR-0025; the supply chain is the user's reviewer's note (ADR-0036, M9)
 - **Date:** 2026-11-25
@@ -31,6 +31,8 @@ Phase 16 lets scripts read inventories and click in menus. Its sell macro and au
 | Paper's 104 libraries, `paper-api` among them | 66 are inside Paper's jar, the rest inside Mojang's: both pinned above | The two checksums; Paper's launcher also checks each against the SHA-256 its jar lists (`META-INF/libraries.list`) |
 | The plugin's toolchain | `javac` and `jar` of the JDK image above | The image's digest |
 | The plugin's one dependency, `paper-api` 26.1.2 build 74 | It's the library Paper's launcher extracted from the pinned jar | As above |
+
+> Note (2026-12-20, Phase 17): the table names the inputs as they were decided, for 26.1.2. Today's are Paper 26.4.1 build 76 and Mojang's 26.4.1 server jar (H1's notes); `deploy/docker/paper.Dockerfile` is the one place each is named, and how each is pinned and checked is unchanged.
 
 - **Nothing after the two downloads reaches the network.** Paper's launcher patches the server and extracts its libraries with `RUN --network=none` (it finds Mojang's jar where it looks first, with the right SHA-256, and downloads nothing), and the plugin compiles with `RUN --network=none`: had either needed a download, the build would have failed.
 - **No build tool,** so no wrapper and no repository: the plugin is four Java files and a `plugin.yml`, compiled by `javac --release 25` with every lint an error but `classfile` (paper-api's classes name JetBrains' annotations, which aren't among the server's libraries and which nothing needs at run time) and packed by `jar` with a fixed date.

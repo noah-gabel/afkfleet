@@ -166,6 +166,8 @@ Kick reasons arrive as `Event::Disconnect(Option<FormattedText>)`.
   ```
 
   Report it upstream, and re-check it at every azalea bump.
+
+  > Note (2026-12-20, ADR-0055): at the pinned azalea (0.17.0+mc26.4.1) `ServerboundAttack` has `#[var]`, and azalea's packet is the same bytes as fleet-mc's. fleet-mc keeps its own through this bump for another reason: azalea's attack acts a tick later and changes the bot's velocity and sprint, a change of behaviour with a task of its own (ADR-0055, Z5; `actions.rs`). A swing reaches the server as `ServerboundPunch` in 26.4 and still resets the idle timer (a live test holds it).
 - **Idle timer.** Rotating alone does **not** reset the server's idle timer, so a bot that only rotates gets kicked with `multiplayer.disconnect.idling`. Swing, jump, sneak and hotbar changes do reset it. The `afk` preset needs one of those more often than the server's idle timeout.
 
 ### 9. Accounts (input for P3.3, P4.3)
