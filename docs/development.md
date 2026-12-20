@@ -211,6 +211,7 @@ With `[metrics] bind` set, the server and the agent each answer `GET /metrics` o
 pnpm install   # the frontend packages and tools (Biome, Vite, the Tauri CLI)
 just check     # format, lints, docs, tests: run before every commit
 just ci        # everything CI runs
+just gate      # the gate an azalea pin passes: vanilla's raw bytes and a block's mining speed, outside just check (CI's gate job and just ci run it)
 just mc-up     # local offline-mode Minecraft 26.4.1 test server on 127.0.0.1:25565 (needs Docker)
 just mc-down   # stop it (and the Docker agent) and delete its world
 just dev-agent # run the agent with deploy/dev/agent.toml against that server
