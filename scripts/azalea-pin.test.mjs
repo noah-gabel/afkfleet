@@ -1,7 +1,7 @@
 // One azalea everywhere, the one patch beside it, and nothing else from outside crates.io
 // (scripts/azalea-pin.mjs; Plan.md P17.3, P17.4, ADR-0055, Z2).
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import {
@@ -827,7 +827,10 @@ describe("problems() in cargo's configuration", () => {
       ],
       ['paths = ["vendor/serde"]', "paths"],
       ['source.crates-io.replace-with = "vendored"', "source.crates-io.replace-with"],
-      ['[env]\nX = "1"\n\n[source]\ncrates-io = { replace-with = "vendored" }', "[source]"],
+      [
+        '[env]\nSQLX_OFFLINE = "true"\n\n[source]\ncrates-io = { replace-with = "vendored" }',
+        "[source]",
+      ],
     ]) {
       for (const path of [CONFIG, "a/.cargo/config"]) {
         assert.deepEqual(
@@ -858,6 +861,181 @@ describe("problems() in cargo's configuration", () => {
         text,
       );
     }
+  });
+});
+
+describe("problems() in cargo's configuration, beyond the one table it may hold", () => {
+  const CONFIG = "a/.cargo/config.toml";
+  /** The refusal of `written` in CONFIG, for `why`. */
+  const refusal = (written, why) =>
+    `${CONFIG}: ${written} may not stand in cargo's configuration: it ${why}`;
+  /** The problems of CONFIG holding `text`. */
+  const inConfig = (text) => around({ configs: { [CONFIG]: text } });
+
+  const ALIAS =
+    "stands in for a cargo command, and its arguments can hold a --config that changes where packages come from";
+  const BUILD = "changes the compiler and what runs it (rustc, rustc-wrapper, rustflags)";
+  const TARGET =
+    "changes a target's linker, runner and flags, and can stand in for a build script (a links override)";
+  const ENV_UNKNOWN =
+    "sets a variable for every build script, rustc and program cargo runs, and a variable can redirect a build (CARGO_*, RUSTC*, RUSTFLAGS, RUSTUP_TOOLCHAIN): [env] may set AWS_LC_SYS_PREBUILT_NASM and SQLX_OFFLINE alone";
+  const UNKNOWN = "isn't on the script's list, which holds [env] alone";
+
+  it("refuses an alias that hands cargo a --config of its own, the third review's text word for word", () => {
+    const text = `[alias]
+nextest = ["--config", "patch.crates-io.serde.git='https://github.com/example/serde'", "test"]`;
+    assert.deepEqual(inConfig(text), [refusal("[alias]", ALIAS)]);
+  });
+
+  it("refuses that alias as a dotted key and as an inline table", () => {
+    const command = `["--config", "patch.crates-io.serde.git='https://github.com/example/serde'", "test"]`;
+    assert.deepEqual(inConfig(`alias.nextest = ${command}`), [refusal("alias.nextest", ALIAS)]);
+    assert.deepEqual(inConfig(`alias = { nextest = ${command} }`), [refusal("alias", ALIAS)]);
+    assert.deepEqual(inConfig(`[env]\nSQLX_OFFLINE = "true"\n\n[alias]\nt = "nextest run"`), [
+      refusal("[alias]", ALIAS),
+    ]);
+  });
+
+  it("refuses a compiler wrapper in [build], as a table, a dotted key and an inline table", () => {
+    const wrapper = 'rustc-wrapper = "C:/elsewhere/wrapper.exe"';
+    assert.deepEqual(inConfig(`[build]\n${wrapper}`), [refusal("[build]", BUILD)]);
+    assert.deepEqual(inConfig(`build.${wrapper}`), [refusal("build.rustc-wrapper", BUILD)]);
+    assert.deepEqual(inConfig(`build = { ${wrapper} }`), [refusal("build", BUILD)]);
+  });
+
+  it("refuses a target's linker, by its triple or a cfg, as a table, a dotted key and an inline table", () => {
+    const linker = 'linker = "C:/elsewhere/link.exe"';
+    for (const [text, written] of [
+      [`[target.x86_64-pc-windows-msvc]\n${linker}`, "[target.x86_64-pc-windows-msvc]"],
+      [`[target.'cfg(windows)']\nrunner = "C:/elsewhere/run.exe"`, "[target.'cfg(windows)']"],
+      [`[target]\nx86_64-pc-windows-msvc.${linker}`, "[target]"],
+      [`target.x86_64-pc-windows-msvc.${linker}`, "target.x86_64-pc-windows-msvc.linker"],
+      [`target = { x86_64-pc-windows-msvc = { ${linker} } }`, "target"],
+    ]) {
+      assert.deepEqual(inConfig(text), [refusal(written, TARGET)], text);
+    }
+  });
+
+  it("refuses a links override, which stands in for a build script, as a table, a dotted key and an inline table", () => {
+    const lib = 'rustc-link-lib = ["sqlite3"]';
+    for (const [text, written] of [
+      [
+        `[target.x86_64-pc-windows-msvc.sqlite3]\n${lib}`,
+        "[target.x86_64-pc-windows-msvc.sqlite3]",
+      ],
+      [
+        `target.x86_64-pc-windows-msvc.sqlite3.${lib}`,
+        "target.x86_64-pc-windows-msvc.sqlite3.rustc-link-lib",
+      ],
+      [`[target.x86_64-pc-windows-msvc]\nsqlite3 = { ${lib} }`, "[target.x86_64-pc-windows-msvc]"],
+      [`target = { x86_64-pc-windows-msvc = { sqlite3 = { ${lib} } } }`, "target"],
+    ]) {
+      assert.deepEqual(inConfig(text), [refusal(written, TARGET)], text);
+    }
+  });
+
+  it("refuses an [env] entry that names a CARGO_ variable, in a table, a dotted key and an inline table", () => {
+    for (const [text, name] of [
+      ['[env]\nCARGO_HOME = "C:/elsewhere"', "CARGO_HOME"],
+      ['env.CARGO_TARGET_DIR = "elsewhere"', "CARGO_TARGET_DIR"],
+      [
+        'env = { CARGO_BUILD_RUSTC_WRAPPER = "C:/elsewhere/wrapper.exe" }',
+        "CARGO_BUILD_RUSTC_WRAPPER",
+      ],
+      ['[env]\nSQLX_OFFLINE = "true"\nCARGO_HOME = "C:/elsewhere"', "CARGO_HOME"],
+    ]) {
+      assert.deepEqual(inConfig(text), [refusal(`env.${name}`, ENV_UNKNOWN)], text);
+    }
+  });
+
+  it("refuses every other variable [env] doesn't name, the compiler's and rustup's among them", () => {
+    for (const name of ["RUSTC_WRAPPER", "RUSTFLAGS", "RUSTUP_TOOLCHAIN", "CC", "PATH"]) {
+      assert.deepEqual(
+        inConfig(`[env]\n${name} = "x"`),
+        [refusal(`env.${name}`, ENV_UNKNOWN)],
+        name,
+      );
+    }
+    assert.deepEqual(inConfig('[env]\nCARGO_HOME = { value = "C:/elsewhere", force = true }'), [
+      refusal("env.CARGO_HOME", ENV_UNKNOWN),
+    ]);
+  });
+
+  it("holds the two variables [env] may set to the values they have, as plain strings", () => {
+    const nasm =
+      'may only be "0", so aws-lc is built with NASM, never from its crate\'s prebuilt objects (ADR-0009)';
+    const sqlx =
+      'may only be "true", so sqlx\'s macros read the committed offline data, never a database (ADR-0015)';
+    for (const [text, written, why] of [
+      ['[env]\nAWS_LC_SYS_PREBUILT_NASM = "1"', "env.AWS_LC_SYS_PREBUILT_NASM", nasm],
+      ['[env]\nSQLX_OFFLINE = "false"', "env.SQLX_OFFLINE", sqlx],
+      ['[env]\nSQLX_OFFLINE = { value = "true", force = true }', "env.SQLX_OFFLINE", sqlx],
+      ['[env.SQLX_OFFLINE]\nvalue = "true"', "env.SQLX_OFFLINE", sqlx],
+      ['[env]\nSQLX_OFFLINE = """true"""', "env.SQLX_OFFLINE", sqlx],
+      ["[env]\nSQLX_OFFLINE = true", "env.SQLX_OFFLINE", sqlx],
+    ]) {
+      assert.deepEqual(inConfig(text), [refusal(written, why)], text);
+    }
+  });
+
+  it("refuses an [env] that is no table of variables", () => {
+    const why = "may only be a table of variables";
+    assert.deepEqual(inConfig('env = "SQLX_OFFLINE=true"'), [refusal("env", why)]);
+    assert.deepEqual(inConfig('[[env]]\nSQLX_OFFLINE = "true"'), [refusal("[[env]]", why)]);
+  });
+
+  it("refuses every other table cargo reads, each with why, and one it doesn't know", () => {
+    for (const [text, written, why] of [
+      [
+        '[host]\nlinker = "C:/elsewhere/link.exe"',
+        "[host]",
+        "changes the linker and flags of build scripts and proc macros",
+      ],
+      [
+        "[profile.dev.build-override]\nopt-level = 3",
+        "[profile.dev.build-override]",
+        "changes how code is compiled, a build script's too (build-override)",
+      ],
+      [
+        '[http]\nproxy = "192.0.2.10:3128"',
+        "[http]",
+        "changes how cargo fetches (a proxy, its certificates)",
+      ],
+      [
+        "[net]\ngit-fetch-with-cli = true",
+        "[net]",
+        "changes how cargo fetches (its own git or the system's, offline)",
+      ],
+      [
+        'registry.global-credential-providers = ["cargo:token"]',
+        "registry.global-credential-providers",
+        "holds a registry's token and the program cargo runs for its credentials",
+      ],
+      [
+        '[resolver]\nlockfile-path = "elsewhere/Cargo.lock"',
+        "[resolver]",
+        "changes how cargo resolves the lockfile, or which lockfile it reads",
+      ],
+      [
+        '[credential-alias]\nmine = ["C:/elsewhere/creds.exe"]',
+        "[credential-alias]",
+        "names a program cargo runs for credentials",
+      ],
+      ['[doc]\nbrowser = "C:/elsewhere/browser.exe"', "[doc]", UNKNOWN],
+      ['[cargo-new]\nvcs = "none"', "[cargo-new]", UNKNOWN],
+      ["[term]\nquiet = true", "[term]", UNKNOWN],
+      ['[install]\nroot = "elsewhere"', "[install]", UNKNOWN],
+      ["future = true", "future", UNKNOWN],
+    ]) {
+      assert.deepEqual(inConfig(text), [refusal(written, why)], text);
+    }
+  });
+
+  it("accepts the repository's own .cargo/config.toml as it is", () => {
+    const text = readFileSync(".cargo/config.toml", "utf8");
+    assert.match(text, /^AWS_LC_SYS_PREBUILT_NASM = "0"$/m);
+    assert.match(text, /^SQLX_OFFLINE = "true"$/m);
+    assert.deepEqual(around({ configs: { ".cargo/config.toml": text } }), []);
   });
 });
 

@@ -27,11 +27,15 @@
 //   other package from any source but crates.io's registry, but a member of the three
 //   workspaces from a path, known by its name; simdnbt other than 0.11.0 from crates.io; a
 //   patch cargo didn't use;
-// - in cargo's configuration: `patch`, `source`, `registries`, `paths`, `include` and
-//   `unstable`, as tables or keys;
+// - in cargo's configuration, by an allowlist: every table and key but `[env]`, known to it or
+//   not (an `[alias]` can hand cargo a `--config` of its own; `[build]`, `[target]`, `[host]`
+//   and `[profile]` change the compiler, the linker or a build script; `[patch]`, `[source]`,
+//   `[registries]` and `paths` where packages come from; `[resolver]` the lockfile; `include`
+//   brings in a file it doesn't read); and in `[env]` every variable but
+//   `AWS_LC_SYS_PREBUILT_NASM = "0"` and `SQLX_OFFLINE = "true"`, each a plain string;
 // - in the manifests and the configuration: a key with an escape, and in a dependency's entry
-//   a string with one or a multi-line string, since it decodes no escape and so can't read
-//   them as cargo does; and any TOML it can't read, from the line it stops at.
+//   or `[env]` a string with one or a multi-line string, since it decodes no escape and so
+//   can't read them as cargo does; and any TOML it can't read, from the line it stops at.
 // Out of its reach: cargo's environment (`CARGO_*`), `--config` on its command line, and
 // configuration outside the repository (in a folder above it, or in CARGO_HOME).
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -73,7 +77,32 @@ const DEPENDENCY_TABLES = [
 /** What may stand beside `workspace = true` in an azalea crate's entry. */
 const INHERITED = ["workspace", "features", "optional"];
 
-/** What may not stand in cargo's configuration here, and why. */
+/**
+ * The one table cargo's configuration may hold here: what the repository's holds today, and
+ * nothing more. Every other key is refused, known to the script or not.
+ */
+const CONFIG_ALLOWED = ["env"];
+
+/**
+ * The variables `[env]` may set, each with the one value it may have, as a plain string.
+ * Cargo hands `[env]` to every build script, rustc and program it runs, and a variable can
+ * redirect a build (`CARGO_*`, `RUSTC*`, `RUSTFLAGS`, `RUSTUP_TOOLCHAIN`, a C compiler's).
+ */
+const ENV_ALLOWED = {
+  AWS_LC_SYS_PREBUILT_NASM: {
+    value: "0",
+    so: "aws-lc is built with NASM, never from its crate's prebuilt objects (ADR-0009)",
+  },
+  SQLX_OFFLINE: {
+    value: "true",
+    so: "sqlx's macros read the committed offline data, never a database (ADR-0015)",
+  },
+};
+
+/** Why a variable `[env]` doesn't name may not stand there. */
+const ENV_UNKNOWN = `sets a variable for every build script, rustc and program cargo runs, and a variable can redirect a build (CARGO_*, RUSTC*, RUSTFLAGS, RUSTUP_TOOLCHAIN): [env] may set ${Object.keys(ENV_ALLOWED).join(" and ")} alone`;
+
+/** Why a key cargo knows may not stand in its configuration here. */
 const CONFIG_REFUSED = {
   patch: "changes where packages come from",
   source: "changes where packages come from",
@@ -81,7 +110,22 @@ const CONFIG_REFUSED = {
   paths: "changes where packages come from",
   include: "brings in a file this check doesn't read",
   unstable: "switches on cargo's unstable features, which this check can't follow",
+  alias:
+    "stands in for a cargo command, and its arguments can hold a --config that changes where packages come from",
+  build: "changes the compiler and what runs it (rustc, rustc-wrapper, rustflags)",
+  target:
+    "changes a target's linker, runner and flags, and can stand in for a build script (a links override)",
+  host: "changes the linker and flags of build scripts and proc macros",
+  profile: "changes how code is compiled, a build script's too (build-override)",
+  http: "changes how cargo fetches (a proxy, its certificates)",
+  net: "changes how cargo fetches (its own git or the system's, offline)",
+  registry: "holds a registry's token and the program cargo runs for its credentials",
+  resolver: "changes how cargo resolves the lockfile, or which lockfile it reads",
+  "credential-alias": "names a program cargo runs for credentials",
 };
+
+/** Why any other key may not. */
+const CONFIG_UNKNOWN = `isn't on the script's list, which holds ${CONFIG_ALLOWED.map((key) => `[${key}]`).join(" and ")} alone`;
 
 /** The two lines cargo's lockfiles begin with. */
 const LOCK_COMMENT = [
@@ -651,12 +695,24 @@ function patchProblems(path, doc, required) {
   return found;
 }
 
-/** What may not stand in the parsed configuration at `path`: any table or key `CONFIG_REFUSED` names. */
+/** A key's part as TOML writes it: bare where it may be, else in double quotes. */
+function keyPart(part) {
+  return /^[A-Za-z0-9_-]+$/.test(part) ? part : JSON.stringify(part);
+}
+
+/**
+ * What may not stand in the parsed configuration at `path`: any table or key but those
+ * `CONFIG_ALLOWED` names, each once, by its header or by its key outside one (`CONFIG_REFUSED`
+ * says why, where it knows more than that it isn't allowed), and in `[env]` what
+ * `envProblems()` refuses.
+ */
 function configProblems(path, doc) {
   const found = [];
-  const refused = (keys) => keys !== undefined && Object.hasOwn(CONFIG_REFUSED, keys[0]);
-  const problem = (written, keys) =>
-    `${path}: ${written} may not stand in cargo's configuration: it ${CONFIG_REFUSED[keys[0]]}`;
+  const refused = (keys) => keys !== undefined && !CONFIG_ALLOWED.includes(keys[0]);
+  const problem = (written, keys) => {
+    const why = Object.hasOwn(CONFIG_REFUSED, keys[0]) ? CONFIG_REFUSED[keys[0]] : CONFIG_UNKNOWN;
+    return `${path}: ${written} may not stand in cargo's configuration: it ${why}`;
+  };
   for (const header of doc.headers) {
     if (refused(header.path)) {
       found.push(problem(header.written, header.path));
@@ -665,6 +721,68 @@ function configProblems(path, doc) {
   for (const pair of doc.pairs) {
     if (refused(pair.path) && !refused(pair.header?.path)) {
       found.push(problem(pair.written, pair.path));
+    }
+  }
+  found.push(...envProblems(path, doc));
+  return found;
+}
+
+/**
+ * What may not stand in the parsed configuration's `[env]` at `path`: anything but a table of
+ * the variables `ENV_ALLOWED` names, each set once to its one value as a plain string, so
+ * never a variable's table form (`{ value, force, relative }`). One line a variable.
+ */
+function envProblems(path, doc) {
+  const found = [];
+  const problem = (written, why) =>
+    `${path}: ${written} may not stand in cargo's configuration: it ${why}`;
+  const table = "may only be a table of variables";
+  /** Each variable named, in order: its values written, and whether it's set in a table's form. */
+  const variables = new Map();
+  const variable = (name) => {
+    if (!variables.has(name)) {
+      variables.set(name, { values: [], form: false });
+    }
+    return variables.get(name);
+  };
+  const env = (keys) => keys?.[0] === "env";
+  const arrays = doc.headers.filter((header) => env(header.path) && header.array);
+  for (const header of arrays) {
+    found.push(problem(header.written, table));
+  }
+  for (const header of doc.headers) {
+    if (env(header.path) && !header.array && header.path.length > 1) {
+      variable(header.path[1]).form = true;
+    }
+  }
+  const read = doc.pairs.filter(({ path: keys, header }) => env(keys) && !arrays.includes(header));
+  for (const { path: keys, value } of flattened(read)) {
+    if (keys.length === 1) {
+      if (value.kind !== "table") {
+        found.push(problem("env", table));
+      }
+    } else if (keys.length === 2) {
+      variable(keys[1]).values.push(value);
+    } else {
+      variable(keys[1]).form = true;
+    }
+  }
+  for (const [name, { values, form }] of variables) {
+    const written = `env.${keyPart(name)}`;
+    if (!Object.hasOwn(ENV_ALLOWED, name)) {
+      found.push(problem(written, ENV_UNKNOWN));
+      continue;
+    }
+    const allowed = ENV_ALLOWED[name];
+    const [value] = values;
+    const fits =
+      !form &&
+      values.length === 1 &&
+      value.kind === "string" &&
+      value.plain &&
+      value.text === allowed.value;
+    if (!fits) {
+      found.push(problem(written, `may only be "${allowed.value}", so ${allowed.so}`));
     }
   }
   return found;
