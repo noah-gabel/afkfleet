@@ -2,11 +2,15 @@
 //! B3; Plan.md P17.16).
 //!
 //! Each component is written through azalea's own codec, which names every
-//! value by its identifier, so no registry is needed: an item reads the
-//! same inside a world and outside one, as a merchant's offers are. The
-//! codec writes into [`Canon`], a tree in which every map is sorted, at every
-//! level: an enchantment map, a block state's properties, a compound of
-//! custom data, and the components of an item inside a shulker box or a
+//! value by its identifier, so making the data needs no registry: an item's
+//! data is the same in a slot and in a merchant's offer. azalea itself reads
+//! every game packet with the world's registries once the bot has a world
+//! (`read_packets`, in azalea-client's `plugins/connection.rs`), so a value
+//! a registry names reaches fleet-mc as its identifier.
+//!
+//! The codec writes into [`Canon`], a tree in which every map is sorted, at
+//! every level: an enchantment map, a block state's properties, a compound
+//! of custom data, and the components of an item inside a shulker box or a
 //! bundle. The tree is then written out once, each value with its kind and
 //! its length, so two different trees never give the same bytes.
 //!

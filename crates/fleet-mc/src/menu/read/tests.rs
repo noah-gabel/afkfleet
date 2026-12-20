@@ -1,5 +1,5 @@
-//! An item's data in one form at every level, inside a world and outside
-//! one, and its enchantments by identifier (Plan.md P17.16).
+//! An item's data in one form at every level, in a slot and in a
+//! merchant's offer, and its enchantments by identifier (Plan.md P17.16).
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -11,7 +11,9 @@ use azalea::protocol::packets::ProtocolPacket as _;
 use azalea::protocol::packets::game::c_merchant_offers::{
     DataComponentExactPredicate, ItemCost, MerchantOffer,
 };
-use azalea::protocol::packets::game::{ClientboundContainerSetSlot, ClientboundGamePacket};
+use azalea::protocol::packets::game::{
+    ClientboundContainerSetSlot, ClientboundGamePacket, ClientboundMerchantOffers,
+};
 use azalea::protocol::read::{ReadPacketError, deserialize_packet};
 use azalea::protocol::simdnbt::Mutf8String;
 use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
@@ -49,9 +51,38 @@ fn data(stack: &ItemStack) -> ItemData {
     super::item(stack).unwrap().data().clone()
 }
 
-/// The data of `stack` as fleet-mc reads it as a merchant's offer, which
-/// azalea reads outside the world.
-fn data_in_an_offer(stack: &ItemStack) -> ItemData {
+/// The data of the result of `offer` as fleet-mc reads a merchant's offer.
+fn data_in_an_offer(offer: &MerchantOffer) -> ItemData {
+    super::offer(offer).unwrap().result().data().clone()
+}
+
+/// `packet` as a vanilla server sends it in a world: its ID, then its body
+/// written with the world's registries.
+fn sent(packet: &ClientboundGamePacket) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    packet.id().azalea_write_var(vanilla(), &mut bytes).unwrap();
+    packet.write(vanilla(), &mut bytes).unwrap();
+    bytes
+}
+
+/// `stack` sent in a slot packet, as azalea's connection reads it back.
+fn read_in_a_slot(stack: &ItemStack) -> ItemStack {
+    let packet = ClientboundGamePacket::ContainerSetSlot(ClientboundContainerSetSlot {
+        container_id: 1,
+        state_id: 1,
+        slot: 0,
+        item_stack: stack.clone(),
+    });
+    let read = read_packet(&sent(&packet)).unwrap();
+    let ClientboundGamePacket::ContainerSetSlot(slot) = read else {
+        panic!("{read:?}");
+    };
+    slot.item_stack
+}
+
+/// `stack` sent as the result of a merchant's one offer, as azalea's
+/// connection reads the offer back.
+fn read_in_an_offer(stack: &ItemStack) -> MerchantOffer {
     let offer = MerchantOffer {
         base_cost_a: ItemCost {
             item: ItemKind::Emerald,
@@ -70,7 +101,20 @@ fn data_in_an_offer(stack: &ItemStack) -> ItemData {
         price_multiplier: 0.05,
         demand: 0,
     };
-    super::offer(&offer).unwrap().result().data().clone()
+    let packet = ClientboundGamePacket::MerchantOffers(ClientboundMerchantOffers {
+        container_id: 1,
+        offers: vec![offer],
+        villager_level: 1,
+        villager_xp: 0,
+        show_progress: false,
+        can_restock: false,
+    });
+    let read = read_packet(&sent(&packet)).unwrap();
+    let ClientboundGamePacket::MerchantOffers(offers) = read else {
+        panic!("{read:?}");
+    };
+    let [offer] = <[MerchantOffer; 1]>::try_from(offers.offers).unwrap();
+    offer
 }
 
 fn levels(enchantments: &[(Enchantment, i32)]) -> HashMap<Enchantment, i32> {
@@ -159,9 +203,13 @@ fn a_compounds_keys_in_another_order_are_the_same_data() {
     assert_ne!(data(&one), data(&different));
 }
 
-/// Items that name a value of a server's data registry: the same data,
-/// read twice, in a slot and in a merchant's offer, which azalea reads
-/// outside the world, and never a panic.
+/// Items that name a value of a server's data registry, sent as a vanilla
+/// server sends them in a slot and as a merchant's offer, and read back as
+/// azalea's connection reads every game packet once the bot has a world:
+/// with the world's registries (azalea-client's `read_packets`). The data
+/// fleet-mc makes of them needs no registry, so it's the same in the slot
+/// and in the offer, the same read twice, the same as what was sent, and
+/// never a panic.
 #[rstest]
 #[case::a_goat_horn(ItemStack::new(ItemKind::GoatHorn, 1).with_component(
     components::Instrument { value: Holder::Reference(data::Instrument::SingGoatHorn) },
@@ -176,19 +224,23 @@ fn a_compounds_keys_in_another_order_are_the_same_data() {
     components::PaintingVariant { variant: Holder::Reference(data::PaintingVariant::Aztec) },
 ))]
 #[case::an_enchanted_book(stack(book()))]
-fn an_item_naming_a_data_registry_is_the_same_data_inside_a_world_and_outside(
+fn an_item_naming_a_data_registry_is_the_same_data_in_a_slot_and_in_an_offer(
     #[case] item: ItemStack,
 ) {
-    assert_eq!(data(&item), data(&item), "read twice");
+    let in_a_slot = read_in_a_slot(&item);
+    let in_an_offer = read_in_an_offer(&item);
+
+    assert_eq!(data(&in_a_slot), data(&in_a_slot), "read twice");
     assert_eq!(
-        data_in_an_offer(&item),
-        data(&item),
+        data_in_an_offer(&in_an_offer),
+        data(&in_a_slot),
         "in an offer and in a slot"
     );
+    assert_eq!(data(&in_a_slot), data(&item), "as it was sent");
 }
 
-/// A data pack's enchantment is named by its own identifier, in a world or
-/// not (P17.16 replaces `minecraft:unknown`).
+/// A data pack's enchantment is named by its own identifier (P17.16
+/// replaces `minecraft:unknown`).
 #[test]
 fn a_data_packs_enchantment_reads_as_itself() {
     let lifesteal = Enchantment::from(Identifier::new("example:lifesteal"));

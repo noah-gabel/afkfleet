@@ -7,8 +7,10 @@
 //! cleaned and cut by fleet-core. Its components reach a script only as
 //! IDs and numbers; the whole of them is
 //! [`ItemData`](fleet_core::script::menu::ItemData), in the one form
-//! [`canon`] gives it. Nothing here needs the world's registries: an item
-//! reads the same in a world and outside one (Plan.md P17.16).
+//! [`canon`] gives it. Nothing here needs the world's registries: azalea
+//! read the server's numbers through them, and a value they name reaches
+//! this module as its identifier, in a slot and in a merchant's offer alike
+//! (Plan.md P17.16).
 //!
 //! A server chooses how large an item is and fills every slot, so each read
 //! here pays for its items' data from one [`Budget`]: the bot's inventory,
@@ -246,8 +248,8 @@ fn stored_refs(named: &[(String, i32)]) -> impl Iterator<Item = (&str, i32)> {
 }
 
 /// An enchantment's identifier (ADR-0036, M11), a data pack's own
-/// included, in a world or not: azalea reads the server's number through
-/// the world's registries, so the value carries its identifier; a number
+/// included: azalea reads the server's number through the world's
+/// registries, so the value carries its identifier; a number
 /// the registry doesn't know drops the whole packet and never reaches
 /// fleet-mc.
 fn enchantment_name(enchantment: &Enchantment) -> String {
