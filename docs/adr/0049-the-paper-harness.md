@@ -13,6 +13,8 @@ Phase 16 lets scripts read inventories and click in menus. Its sell macro and au
 **Paper has no build for 26.1 itself,** only for 26.1.1 and 26.1.2 (PaperMC's download API, 2026-11-25). All three are protocol 775 (PrismarineJS's `protocolVersions.json`), azalea 0.16.0's, so a bot of the pinned azalea joins 26.1.2 as it joins 26.1. **Pinned: Paper 26.1.2, build 74** (2026-07-06, channel STABLE), the last build of 26.1.2. A Minecraft-version bump changes it with azalea, the nightly and the vanilla server's `VERSION` (`docs/releasing.md`).
 
 > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): **the harness is still Paper 26.1.2, protocol 775, and a bot of the pinned azalea can't join it:** azalea speaks 26.4.1, protocol 779, since the bump. The harness no longer moves in the same step as azalea. It moves once Paper has a build of the bots' version that the user's rule allows: the newest on the stable channel that is at least 7 days old, else the newest such build on the beta channel, never one on `ALPHA` (ADR-0055, Z6; Plan.md P17.8, which waits for one). Until then the cases that start it can't pass against the pin: the `menus` and `screens` scenarios on Paper, the live sign answer among them, fleet-integration's `slow_trading`, its `ways_out` cases included, and `just long-run`.
+>
+> Note (2026-12-20; ADR-0055, Z6 as changed that day): the user allowed an `ALPHA` build while Paper has nothing else for the bots' version, so the harness moves to Paper 26.4.1 in Phase 17 after all (Plan.md P17.8). The rule for which build is ADR-0055's.
 
 ### H2. Every input pinned, and checked before it's used
 `deploy/docker/paper.Dockerfile`, built with `harness/paper/` as its whole context:
