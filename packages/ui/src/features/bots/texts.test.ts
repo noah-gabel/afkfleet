@@ -369,4 +369,8 @@ describe("a screen's kind line (P17.16)", () => {
     );
     expect(screenKindLine("jukebox")).toBe("menu.kind jukebox · its slots aren't read");
   });
+
+  it("says a lectern's slots aren't read either (P17.20)", () => {
+    expect(screenKindLine("lectern")).toBe("menu.kind lectern · its slots aren't read");
+  });
 });

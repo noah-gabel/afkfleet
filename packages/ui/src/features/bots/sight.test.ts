@@ -14,11 +14,12 @@ describe("the empty slots' ranges (P16.20)", () => {
   });
 });
 
-describe("the screens whose slots a script reads (P17.17)", () => {
-  it("reads every kind's slots but a jukebox's", () => {
+describe("the screens whose slots a script reads (P17.17, P17.20)", () => {
+  it("reads every kind's slots but a jukebox's and a lectern's", () => {
     expect(readsSlots("generic_9x3")).toBe(true);
     expect(readsSlots("anvil")).toBe(true);
     expect(readsSlots("inventory")).toBe(true);
     expect(readsSlots("jukebox")).toBe(false);
+    expect(readsSlots("lectern")).toBe(false);
   });
 });

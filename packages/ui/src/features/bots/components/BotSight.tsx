@@ -74,7 +74,7 @@ function ItemFields({ item }: { item: BotScreenItem }) {
 
 /**
  * A list of slots: each filled one with its item, the empty ones as ranges after it. One a script
- * doesn't read (a jukebox's) says so, never that it's empty.
+ * doesn't read (a jukebox's or a lectern's) says so, never that it's empty.
  */
 function Slots({
   label,
@@ -86,7 +86,7 @@ function Slots({
   slots: readonly BotScreenSlot[];
   /** Whether `menu.at(row, column)` names these slots: a screen's own grid. */
   grid: boolean;
-  /** Whether a script reads these slots: not a jukebox's. */
+  /** Whether a script reads these slots: not a jukebox's or a lectern's. */
   read?: boolean;
 }) {
   const labelId = useId();
