@@ -598,6 +598,10 @@ fn a_close_ends_the_screen_and_azaleas_copy() {
 /// the bot's 36 right after the screen's own. The jukebox is the one
 /// exception: azalea lays it out as 1 slot of its own, where the server
 /// sends 27 (measured on vanilla 26.4), so azalea's fix of it fails here.
+/// The lectern's 1 and 36 agree with fleet-core's count, and still aren't
+/// the server's window, which has the book alone (measured on vanilla
+/// 26.4.1, P17.20): `the_screens_azalea_lays_out_otherwise_…` holds the
+/// two that show no slot.
 #[test]
 fn every_screen_azalea_knows_is_fleet_cores_by_name_and_slots_but_the_jukebox() {
     let mut named = vec![ScreenKind::Inventory];
