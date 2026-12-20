@@ -133,7 +133,7 @@ The keys of a vanilla keyboard.
 | `keys.back` | S: walk back. |
 | `keys.left` | A: strafe left, toward +x looking south. Up to v0.3.0 it went right. |
 | `keys.right` | D: strafe right, toward -x looking south. Up to v0.3.0 it went left. |
-| `keys.jump` | Space. Pressed in the air, it waits for the ground, water, lava or a ladder; inside powder snow it waits for the snow's floor. |
+| `keys.jump` | Space. Pressed in the air, it waits for the ground, water, lava or a ladder. |
 | `keys.sneak` | Shift. In water it sinks the bot. |
 | `keys.sprint` | Ctrl. Only with food above 6. |
 | `keys.drop` | Q: drops one of the held item. Tap only. |
