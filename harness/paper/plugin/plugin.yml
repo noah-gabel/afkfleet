@@ -4,7 +4,7 @@
 name: afkfleet-harness
 version: "1"
 main: afkfleet.harness.HarnessPlugin
-api-version: "26.1"
+api-version: "26.4"
 description: Menus for afkfleet's slow tests. Test-only.
 commands:
   ah:
