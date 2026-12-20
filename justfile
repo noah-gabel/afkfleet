@@ -60,7 +60,9 @@ test-slow $AFKFLEET_E2E_IMAGE_BUILT="1" $AFKFLEET_SMOKE_IMAGES_BUILT="1": images
 # The user's real-account check (ADR-0011): a real token from
 # secrets/p1.8-account.txt joins a local online-mode container (needs Docker).
 # It needs the user's real credentials, so only the user runs it; the AI never
-# does. Create the file with the archived spike's fetch-token right before.
+# does. Create the file right before with the gate crate's fetch-token, from the
+# repository's root: cargo run --locked --manifest-path
+# spikes/toolchain-check/Cargo.toml --bin fetch-token (docs/development.md).
 test-real-account:
     cargo nextest run -p fleet-mc --profile manual
 

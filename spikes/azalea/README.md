@@ -1,6 +1,9 @@
 # azalea spike (Phase 1)
 
-> **Archived.** The findings are recorded in [ADR-0008](../../docs/adr/0008-azalea-integration.md). This code isn't maintained and isn't built by CI. It stays here as evidence, and as a quick way to re-check azalea's behavior at the next azalea bump (ADR-0003).
+> **Archived.** The findings are recorded in [ADR-0008](../../docs/adr/0008-azalea-integration.md). This code isn't maintained and isn't built by CI. Its code and `Cargo.lock` stay here as history: the evidence behind ADR-0008.
+>
+> - **It no longer builds on the repository's nightly.** Its azalea 0.16.0 fails on every nightly from `nightly-2026-08-22` on (`E0284` in azalea-core's `FixedBitSet`; [ADR-0003](../../docs/adr/0003-azalea-and-pinned-nightly.md)), and it has no toolchain of its own any more: `cargo` in this folder takes the root's.
+> - **`fetch-token` lives in the gate crate now** (`spikes/toolchain-check`, its `fetch-token` binary), built from the pinned azalea and a lockfile that `scripts/azalea-pin.mjs` and `just deny` read (ADR-0055). The real-account check's token comes from there: [`docs/development.md`](../../docs/development.md), "The real-account check". This spike's own `fetch-token` and its P1.8 steps below are history.
 
 Throwaway experiments that de-risk [azalea](https://github.com/azalea-rs/azalea) 0.16.0 (Minecraft 26.1) before `fleet-mc` is built. **This isn't a workspace member.** CI doesn't build it, and it's allowed to be messy. [`FINDINGS.md`](FINDINGS.md) records what each experiment showed; the decisions are in [ADR-0008](../../docs/adr/0008-azalea-integration.md).
 
@@ -13,7 +16,7 @@ cd spikes/azalea
 cargo run -- <command> [args]   # RUST_LOG=debug for azalea's own logs
 ```
 
-**The spike keeps its own nightly.** Its `rust-toolchain.toml` pins `nightly-2026-08-21`, the one it was built on: azalea 0.16.0 fails on every nightly from `nightly-2026-08-22` on (`E0284` in azalea-core's `FixedBitSet`; [ADR-0003](../../docs/adr/0003-azalea-and-pinned-nightly.md)), the repository's own among them. Without the file, `cargo` in this folder would take the root's toolchain and fail. rustup installs that nightly at the first `cargo` call here, and `linux.sh` picks it up the same way. It's the spike's alone: the bots' azalea and its nightly move with the bump guide (`docs/releasing.md`), never this one.
+These steps were run on `nightly-2026-08-21`, the nightly the spike was built on; on the repository's nightly they no longer build (above).
 
 Measurements (P1.6, P1.7, P1.9) run in Linux, the production platform. `linux.sh` runs the same commands in `rust:1-bookworm` on the dev server's Docker network:
 
@@ -40,6 +43,8 @@ The first run downloads the pinned nightly and builds azalea; named volumes (`af
 | `leak <disconnect\|exit> [cycles] [bots]` | P1.9 | Connect/teardown cycles with one fresh host thread per bot; RSS, threads, fds and freed Worlds per cycle. Run in Linux |
 
 ## P1.8: optional real-account test (run by the user only)
+> **History.** The real-account check of today is `just test-real-account`, and its token comes from the gate crate's `fetch-token` ([`docs/development.md`](../../docs/development.md), "The real-account check"). What follows is how P1.8 ran.
+
 This checks `ExternalTokenAccount` with a real Minecraft token against a **local** online-mode server, so no public server is involved. The token never leaves your machine: it's written to the gitignored `secrets/` folder and never printed.
 
 ```sh
