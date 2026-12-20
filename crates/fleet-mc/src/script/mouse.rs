@@ -171,10 +171,12 @@ pub(super) fn guard_mining(
 ///
 /// Food, potions and everything else that's consumed, what blocks attacks
 /// (a shield) and what is a kinetic weapon (26.4's spears, charged while
-/// held) say so in their components. The rest is Minecraft's own list of
-/// items with a use duration. A test over azalea's item table names every
-/// item this counts at 26.4, so one a new version adds shows up at its
-/// bump.
+/// held) say so in their components. The rest are items whose use duration
+/// Minecraft's item classes give them, read there by hand and named here.
+/// A test over azalea's item table names every item this counts at 26.4:
+/// an item a new version gives one of the three components, or takes it
+/// from, shows up at its bump. One that gets a use duration in its item
+/// class alone shows up nowhere, so a bump reads those classes again.
 #[must_use]
 pub(super) fn used_over_time(stack: &ItemStack) -> bool {
     stack.get_component::<components::Consumable>().is_some()

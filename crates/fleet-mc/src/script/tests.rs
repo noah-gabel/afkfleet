@@ -1645,12 +1645,17 @@ fn with_an_item_used_over_time_a_held_right_button_is_one_long_use(#[case] stack
 }
 
 /// Every item of azalea's item table, the one of Minecraft 26.4 at azalea
-/// 0.17.0, that fleet-mc counts as used over time, by name. Consumables
-/// (43), what blocks attacks (the shield), what is a kinetic weapon (the
-/// seven spears), and Minecraft's own list of items with a use duration.
-/// An item a new version adds to any of them, or one it takes away, fails
-/// this at the next bump: read its use in the version's item classes, then
-/// change the list.
+/// 0.17.0, that fleet-mc counts as used over time, by name: consumables
+/// (43), what blocks attacks (the shield) and what is a kinetic weapon (the
+/// seven spears), each found through its component, and the six items
+/// `used_over_time` names itself.
+///
+/// An item a new version gives one of those three components, or takes it
+/// from, fails this at the next bump. An item that gets a use duration
+/// some other way, as the six have theirs, changes neither side, and
+/// neither does one that loses it: so a bump still reads Minecraft's own
+/// items with a use duration in the version's item classes, by hand, and
+/// changes `used_over_time` and this list together.
 const USED_OVER_TIME: [&str; 57] = [
     "apple",
     "baked_potato",
