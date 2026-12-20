@@ -11,6 +11,7 @@ use azalea::app::{App, Update};
 use azalea::core::direction::Direction as Face;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::hit_result::{BlockHitResult, HitResult};
+use azalea::core::position::Vec2;
 use azalea::core::tick::GameTick;
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
@@ -19,13 +20,14 @@ use azalea::ecs::system::RunSystemOnce as _;
 use azalea::entity::dimensions::calculate_dimensions;
 use azalea::entity::indexing::EntityIdIndex;
 use azalea::entity::inventory::Inventory;
-use azalea::entity::metadata::{FallFlying, Sprinting};
+use azalea::entity::metadata::{FallFlying, SleepingPos, Sprinting, Swimming};
 use azalea::entity::{
     Attributes, EntityBundle, HasClientLoaded, Jumping, LocalEntity, LookDirection, OnClimbable,
-    Physics, Pose, Position,
+    Physics, PlayerAbilities, Pose, Position,
 };
 use azalea::interact::StartUseItemQueued;
 use azalea::interact::pick::{HitResultComponent, update_hit_result_component};
+use azalea::local_player::WorldHolder;
 use azalea::mining::{LeftClickMine, MineProgress, Mining, MiningQueued};
 use azalea::packet::game::{SendGamePacketEvent, handle_outgoing_packets_observer};
 use azalea::protocol::packets::ProtocolPacket as _;
@@ -1142,21 +1144,64 @@ fn a_held_sneak_key_in_water_sinks_the_bot() {
     );
 }
 
+/// Whether a bot that walks forward, with the sprint key down if `sprint`
+/// and `food` food, sprints after one step of azalea's player tick
+/// (`local_player_ai_step`), in a world with no block.
+fn sprints_after_one_step(food: u32, sprint: bool) -> bool {
+    let mut world = azalea::ecs::world::World::new();
+    let mut worlds = Worlds::new();
+    let overworld = WorldName::new("minecraft:overworld");
+    let shared = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
+    world.insert_resource(worlds);
+    let bot = world
+        .spawn((
+            EntityBundle::new(uuid::Uuid::nil(), BOT, FEET, EntityKind::Player, overworld),
+            LocalEntity,
+            HasClientLoaded,
+            PlayerAbilities::default(),
+            Hunger {
+                food,
+                saturation: 5.0,
+            },
+            ClientMovementState {
+                move_direction: WalkDirection::Forward,
+                // What azalea's own `tick_controls` makes of walking
+                // forward, the tick's first step.
+                move_vector: Vec2::new(0.0, 1.0),
+                trying_to_sprint: sprint,
+                ..ClientMovementState::default()
+            },
+            Sprinting(false),
+            Swimming(false),
+            SleepingPos(None),
+            FallFlying(false),
+            Pose::Standing,
+        ))
+        .id();
+    world
+        .entity_mut(bot)
+        .insert(WorldHolder::new(bot, Arc::clone(&shared)));
+
+    world
+        .run_system_once(azalea::movement::local_player_ai_step)
+        .unwrap();
+
+    **world.get::<Sprinting>(bot).unwrap()
+}
+
 /// Since Minecraft 26.3, a sprint needs food above 6 (it was 6 and
 /// above; ADR-0055). azalea 0.17.0's player tick starts a sprint only, and
-/// ends one, by its `Hunger::is_enough_to_sprint`.
+/// ends one, by its `Hunger::is_enough_to_sprint`: this runs the tick
+/// itself, so it fails if the tick stops asking, as well as if the
+/// threshold moves.
 #[rstest]
-#[case::starving(0, false)]
-#[case::six(6, false)]
-#[case::seven(7, true)]
-#[case::full(20, true)]
-fn a_sprint_needs_food_above_6(#[case] food: u32, #[case] sprints: bool) {
-    let hunger = Hunger {
-        food,
-        saturation: 5.0,
-    };
-
-    assert_eq!(hunger.is_enough_to_sprint(), sprints);
+#[case::starving(0, true, false)]
+#[case::six(6, true, false)]
+#[case::seven(7, true, true)]
+#[case::full(20, true, true)]
+#[case::full_without_the_sprint_key(20, false, false)]
+fn a_sprint_needs_food_above_6(#[case] food: u32, #[case] sprint: bool, #[case] sprints: bool) {
+    assert_eq!(sprints_after_one_step(food, sprint), sprints);
 }
 
 // --- The left button: mining behind its two guards (Plan.md P15.11) ---
