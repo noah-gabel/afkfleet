@@ -82,7 +82,7 @@ use azalea::registry::item::ItemStack;
 use chrono::{DateTime, Utc};
 use fleet_core::mode::GameAction;
 use fleet_core::script::menu::{
-    ClickGate, ScreenId, ScreenKind, SignDesk, SignSide, StateId, TradeOffer, WindowId,
+    ClickGate, Screen, ScreenId, ScreenKind, SignDesk, SignSide, StateId, TradeOffer, WindowId,
 };
 use fleet_core::script::{Input, MouseButton};
 use tracing::debug;
@@ -488,7 +488,12 @@ fn read_packets(
             }
             ClientboundGamePacket::MerchantOffers(offers) => {
                 if menus.container() == Some(WindowId::new(offers.container_id)) {
-                    let read: Vec<_> = offers.offers.iter().filter_map(read::offer).collect();
+                    // One read, and only the trades a screen keeps.
+                    let mut budget = canon::Budget::read();
+                    let read: Vec<_> = (offers.offers.iter())
+                        .filter_map(|offer| read::offer_within(offer, &mut budget))
+                        .take(Screen::MAX_OFFERS)
+                        .collect();
                     if let Some(open) = &mut menus.screen {
                         open.offers = read;
                     }

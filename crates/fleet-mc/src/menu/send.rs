@@ -22,7 +22,8 @@
 //! screens fleet-mc can follow exactly. On a result slot and on every other
 //! screen it keeps azalea's prediction and goes out through
 //! [`ClickGate::send_unsure`], so a correction of it reads `unclear`, never
-//! `rejected` (ADR-0052).
+//! `rejected` (ADR-0052). So does one whose prediction compared an item
+//! with data that isn't its components' own, past a limit (`canon`).
 //!
 //! **A screen that shows no slot (a jukebox's) takes no click:** nothing is
 //! planned for it, and the gate refuses the action.
@@ -266,7 +267,8 @@ pub(super) fn operation(kind: ClickKind, slot: u16) -> ClickOperation {
 /// a copy of `inventory`: azalea's, put right where it's wrong, and a
 /// shift-click as vanilla moves it (see the module docs). The `bool` says
 /// whether it's sure: a shift-click fleet-mc can't follow exactly keeps
-/// azalea's prediction, which may not be what the server does.
+/// azalea's prediction, which may not be what the server does, and one that
+/// compared an item past a limit may have merged where it didn't.
 pub(super) fn predict(
     inventory: &Inventory,
     screen: ScreenKind,
@@ -281,8 +283,10 @@ pub(super) fn predict(
         swap(after.menu_mut(), index, hotbar);
         return (after, true);
     }
-    if kind == ClickKind::Shift && quick::quick_move(screen, after.menu_mut(), index) {
-        return (after, true);
+    if kind == ClickKind::Shift
+        && let Some(sure) = quick::quick_move(screen, after.menu_mut(), index)
+    {
+        return (after, sure);
     }
     after.simulate_click(&operation(kind, slot), abilities);
     if kind == ClickKind::Right {

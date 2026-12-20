@@ -37,15 +37,21 @@
 //!
 //! A result slot and every other screen keep azalea's prediction and go
 //! out unsure: a correction of them is `unclear` (ADR-0052).
+//!
+//! An item's data is made at most once a click, for the clicked slot and
+//! each slot it's compared with, from one read's budget (`canon`). A
+//! comparison with data that isn't an item's own (past a limit) moves
+//! nothing onto that stack, and the click goes out unsure: the server may
+//! have merged them (Plan.md P17.20).
 
 use azalea::inventory::Menu;
 use azalea::registry::item::components::{
     Damage, DataComponentTrait, EquipmentSlot, Equippable, MaxDamage, MaxStackSize, Unbreakable,
 };
 use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData};
-use fleet_core::script::menu::{ItemData, ScreenKind};
+use fleet_core::script::menu::ScreenKind;
 
-use super::canon;
+use super::canon::{self, Budget, Made};
 
 /// The most any slot holds, and the most an item's stack size may be: 99.
 const MOST_A_SLOT_HOLDS: i32 = 99;
@@ -100,22 +106,70 @@ impl Run {
     }
 }
 
-/// A shift-click on `slot` of a `kind` screen, as vanilla moves it, done on
-/// `menu`. Returns `false`, with `menu` untouched, when fleet-mc can't
-/// follow it exactly: a result slot, or a screen this module doesn't name.
-pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> bool {
-    if !follows(kind, slot) || menu.slot(slot).is_none() {
-        return false;
+/// Each slot's data, made the first time a click compares it.
+struct Datas {
+    slots: Vec<Option<Made>>,
+    budget: Budget,
+    /// Every comparison so far was between items' own data.
+    sure: bool,
+}
+
+impl Datas {
+    fn new(menu: &Menu) -> Self {
+        Self {
+            slots: vec![None; menu.len()],
+            budget: Budget::read(),
+            sure: true,
+        }
     }
-    // The clicked stack only gets smaller, so its components' data is worked
-    // out once: the server chose how much there is of it.
-    let Some(data) = menu
-        .slot(slot)
-        .and_then(ItemStack::as_present)
-        .map(|clicked| canon::data(&clicked.component_patch))
-    else {
-        return true;
+
+    /// `stack`'s data, which slot `slot` holds: made once a click. A stack
+    /// only gets smaller, or is the clicked one put down, while it's
+    /// followed.
+    fn of(&mut self, slot: usize, stack: &ItemStackData) -> Made {
+        if let Some(Some(made)) = self.slots.get(slot) {
+            return made.clone();
+        }
+        let made = canon::data_within(&stack.component_patch, &mut self.budget);
+        if let Some(kept) = self.slots.get_mut(slot) {
+            *kept = Some(made.clone());
+        }
+        made
+    }
+
+    /// Slot `slot` now holds the clicked stack, whose data is `made`.
+    fn put(&mut self, slot: usize, made: &Made) {
+        if let Some(kept) = self.slots.get_mut(slot) {
+            *kept = Some(made.clone());
+        }
+    }
+
+    /// Whether `target`, in slot `slot`, is the item whose data is
+    /// `moving`: never when either isn't an item's own, and then the click
+    /// isn't sure.
+    fn same(&mut self, slot: usize, target: &ItemStackData, moving: &Made) -> bool {
+        let made = self.of(slot, target);
+        if !made.exact || !moving.exact {
+            self.sure = false;
+            return false;
+        }
+        made.data == moving.data
+    }
+}
+
+/// A shift-click on `slot` of a `kind` screen, as vanilla moves it, done on
+/// `menu`: whether it's sure, or `None`, with `menu` untouched, when
+/// fleet-mc can't follow it exactly (a result slot, or a screen this module
+/// doesn't name).
+pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> Option<bool> {
+    if !follows(kind, slot) || menu.slot(slot).is_none() {
+        return None;
+    }
+    let mut datas = Datas::new(menu);
+    let Some(ItemStack::Present(clicked)) = menu.slot(slot).cloned() else {
+        return Some(true);
     };
+    let data = datas.of(slot, &clicked);
     // A round fills one slot or more, or ends the click; a screen has
     // fewer slots than this.
     for _ in 0..=menu.len() {
@@ -124,7 +178,7 @@ pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> bool
         };
         let moved = runs(kind, menu, slot, &clicked)
             .into_iter()
-            .any(|run| move_into(kind, menu, slot, run, &data));
+            .any(|run| move_into(kind, menu, slot, run, (&mut datas, &data)));
         let same = menu
             .slot(slot)
             .is_some_and(|now| now.as_present().is_some_and(|now| now.kind == clicked.kind));
@@ -132,7 +186,7 @@ pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> bool
             break;
         }
     }
-    true
+    Some(datas.sure)
 }
 
 /// Whether fleet-mc follows a shift-click on `slot` of a `kind` screen
@@ -228,8 +282,15 @@ fn equipped_at(stack: &ItemStackData) -> Option<usize> {
 /// One move of `from`'s stack through `run`, as vanilla's
 /// `moveItemStackTo`: onto every stack of the same item and components up
 /// to what it holds, then into the first empty slot that takes it. `data` is
-/// `from`'s stack's canonical data. Returns whether anything moved.
-fn move_into(kind: ScreenKind, menu: &mut Menu, from: usize, run: Run, data: &ItemData) -> bool {
+/// `from`'s stack's, with the click's `datas`. Returns whether anything
+/// moved.
+fn move_into(
+    kind: ScreenKind,
+    menu: &mut Menu,
+    from: usize,
+    run: Run,
+    (datas, data): (&mut Datas, &Made),
+) -> bool {
     let Some(ItemStack::Present(mut moving)) = menu.slot(from).cloned() else {
         return false;
     };
@@ -243,14 +304,18 @@ fn move_into(kind: ScreenKind, menu: &mut Menu, from: usize, run: Run, data: &It
                 continue;
             }
             let most = holds(kind, to, &moving);
+            let Some(ItemStack::Present(target)) = menu.slot(to) else {
+                continue;
+            };
+            // A full stack, or another item, is passed over before its
+            // components are read: that costs as much as the server put into
+            // them.
+            if target.count >= most || target.kind != moving.kind || !datas.same(to, target, data) {
+                continue;
+            }
             let Some(ItemStack::Present(target)) = menu.slot_mut(to) else {
                 continue;
             };
-            // A full stack is passed over before its components are read:
-            // that costs as much as the server put into them.
-            if target.count >= most || !same_item(target, &moving, data) {
-                continue;
-            }
             let taken = most.saturating_sub(target.count).min(moving.count);
             target.count = target.count.saturating_add(taken);
             moving.count = moving.count.saturating_sub(taken);
@@ -269,6 +334,7 @@ fn move_into(kind: ScreenKind, menu: &mut Menu, from: usize, run: Run, data: &It
             let mut stack = moving.clone();
             stack.count = placed;
             *slot = ItemStack::Present(stack);
+            datas.put(to, data);
             moving.count = moving.count.saturating_sub(placed);
             moved = true;
         }
@@ -281,12 +347,6 @@ fn move_into(kind: ScreenKind, menu: &mut Menu, from: usize, run: Run, data: &It
         };
     }
     moved
-}
-
-/// Whether `target` is `moving`'s item with the same components, whose
-/// canonical data is `data`.
-fn same_item(target: &ItemStackData, moving: &ItemStackData, data: &ItemData) -> bool {
-    target.kind == moving.kind && canon::data(&target.component_patch) == *data
 }
 
 /// How many of `stack` slot `slot` of a `kind` screen holds: the item's

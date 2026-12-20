@@ -29,6 +29,8 @@ use azalea::protocol::packets::game::{
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetCursorItem,
     ClientboundSetPlayerInventory, ServerboundGamePacket,
 };
+use azalea::protocol::simdnbt::Mutf8String;
+use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
 use azalea::registry::builtin::{ItemKind, MenuKind, Potion};
 use azalea::registry::holder::Registries;
 use azalea::registry::item::{ItemStack, components};
@@ -1753,4 +1755,142 @@ fn a_death_ends_the_screen_and_the_editor() {
             .iter()
             .any(|event| matches!(event, SessionEvent::MenuClosed(id) if *id != chest.id()))
     );
+}
+
+// --- Items past a limit, and a read's budget (Plan.md P17.20) ---
+
+/// `count` of `kind` whose custom data is a list of 64 Ki numbers: past an
+/// item's limit.
+fn past_its_limit(kind: ItemKind, count: i32) -> ItemStack {
+    let numbers = NbtTag::List(NbtList::Byte(vec![1; 64 << 10]));
+    let custom = NbtCompound::from_values(vec![(Mutf8String::from_string("a".into()), numbers)]);
+    ItemStack::new(kind, count).with_component(components::CustomData(custom))
+}
+
+/// `count` of `kind` whose custom data is a text of `bytes` bytes.
+fn with_text(kind: ItemKind, count: i32, bytes: usize) -> ItemStack {
+    let text = NbtTag::String(Mutf8String::from_string("x".repeat(bytes)));
+    let custom = NbtCompound::from_values(vec![(Mutf8String::from_string("a".into()), text)]);
+    ItemStack::new(kind, count).with_component(components::CustomData(custom))
+}
+
+/// `count` of `kind` named `name`.
+fn named(kind: ItemKind, count: i32, name: &str) -> ItemStack {
+    ItemStack::new(kind, count).with_component(components::CustomName { name: name.into() })
+}
+
+/// A chest of three rows in window 2 at state 1 with `items` in its slots.
+fn chest_of(scene: &mut Scene, items: &[(usize, ItemStack)]) -> Screen {
+    scene.opens(2, MenuKind::Generic9x3, "Chest");
+    let mut stacks = vec![ItemStack::Empty; 63];
+    for (slot, item) in items {
+        stacks[*slot] = item.clone();
+    }
+    scene.content(2, 1, stacks, ItemStack::Empty);
+    scene.screen()
+}
+
+/// Every slot of a screen holds an item within its limits, 90 of them past
+/// a read's budget together: every slot reads, and their data stays within
+/// the budget.
+#[test]
+fn a_screen_whose_items_together_pass_a_reads_budget_stays_within_it() {
+    let mut scene = Scene::new();
+    scene.opens(2, MenuKind::Generic9x6, "Chest");
+    let heavy = with_text(ItemKind::Paper, 1, super::canon::READ_BYTES / 60);
+    scene.content(2, 1, vec![heavy; 90], ItemStack::Empty);
+
+    let screen = scene.screen();
+
+    let items: Vec<_> = (screen.own().chain(screen.player()))
+        .filter_map(|slot| slot.item())
+        .collect();
+    assert_eq!(items.len(), 90);
+    assert!(
+        items
+            .iter()
+            .all(|item| item.id().as_str() == "minecraft:paper")
+    );
+    let total: usize = items.iter().map(|item| item.data().len()).sum();
+    assert!(total <= super::canon::READ_BYTES, "{total}");
+}
+
+/// The jukebox's screen shows no slot, so reading it makes no slot's data.
+#[test]
+fn a_jukeboxs_screen_makes_no_slots_data() {
+    let mut scene = Scene::new();
+    jukebox(&mut scene);
+    let world = scene.app.world();
+    let menus = world.get::<super::Menus>(scene.bot).unwrap();
+    let inventory = world.get::<Inventory>(scene.bot).unwrap();
+    let before = super::canon::made();
+
+    let screen = super::read::screen(menus, inventory).unwrap();
+
+    assert_eq!(screen.kind(), ScreenKind::Jukebox);
+    assert_eq!(super::canon::made(), before);
+}
+
+/// A shift-click of 64 ender pearls, which stack to 16, from a chest onto
+/// the bot's 33 pearls of other names and its three empty slots: four
+/// rounds compare the same 33 stacks, and each one's data is made once.
+#[test]
+fn a_shift_click_makes_each_slots_data_once() {
+    let mut menu = Menu::from_kind(MenuKind::Generic9x3);
+    *menu.slot_mut(0_usize).unwrap() = ItemStack::new(ItemKind::EnderPearl, 64);
+    for slot in 27_usize..60 {
+        *menu.slot_mut(slot).unwrap() = named(ItemKind::EnderPearl, 1, &slot.to_string());
+    }
+    let before = super::canon::made();
+
+    let sure = super::quick::quick_move(ScreenKind::Generic9x3, &mut menu, 0);
+
+    assert_eq!(sure, Some(true));
+    assert_eq!(super::canon::made() - before, 1 + 33);
+    let count = |slot: usize| menu.slot(slot).unwrap().count();
+    assert_eq!([0_usize, 60, 61, 62].map(count), [16; 4]);
+}
+
+/// A shift-click whose prediction compares the stack with an item past its
+/// limit can't tell whether the server merges them: it goes out unsure,
+/// and the server's correction reads `unclear`, never `rejected`.
+#[test]
+fn a_shift_click_compared_with_an_item_past_its_limit_is_unclear_when_corrected() {
+    let mut scene = Scene::new();
+    let screen = chest_of(
+        &mut scene,
+        &[
+            (0, past_its_limit(ItemKind::Coal, 1)),
+            (27, ItemStack::new(ItemKind::Coal, 10)),
+        ],
+    );
+    scene.events();
+
+    scene.click(&screen, ClickKind::Shift, 27).unwrap();
+    scene.slot(2, 2, 27, ItemStack::new(ItemKind::Coal, 10));
+    scene.stats();
+
+    let fates: Vec<ClickFate> = scene
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::Clicked(result) => Some(result.fate),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fates, [ClickFate::Unclear]);
+}
+
+/// An item past its limit has data no other read gives, so the click guard
+/// refuses a click on it: the hook's read and the one at sending differ.
+#[test]
+fn a_click_on_an_item_past_its_limit_is_refused_as_its_slot_changed() {
+    let mut scene = Scene::new();
+    let screen = chest_of(&mut scene, &[(0, past_its_limit(ItemKind::Coal, 1))]);
+    scene.sent();
+
+    let clicked = scene.click(&screen, ClickKind::Left, 0);
+
+    assert_eq!(clicked, Err(MenuError::Refused(MenuRefusal::SlotChanged)));
+    assert_eq!(scene.sent(), []);
 }

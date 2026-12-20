@@ -10,6 +10,8 @@ use azalea::codec::Codec as _;
 use azalea::protocol::packets::game::c_merchant_offers::{
     DataComponentExactPredicate, ItemCost, MerchantOffer,
 };
+use azalea::protocol::simdnbt::Mutf8String;
+use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
 use azalea::registry::Holder;
 use azalea::registry::builtin::ItemKind;
 use azalea::registry::data::{self, Enchantment, TrimMaterialKind, TrimPatternKind};
@@ -17,8 +19,10 @@ use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::registry::item::components;
 use azalea::registry::item::template::ItemStackTemplate;
 use azalea::registry::item::{ItemStack, ItemStackData};
-use fleet_core::script::menu::ItemData;
+use fleet_core::script::menu::{ItemData, ServerText};
 use rstest::rstest;
+
+use crate::menu::canon::ITEM_BYTES;
 
 /// A world's registries on a vanilla server.
 fn vanilla() -> Ctx<'static> {
@@ -205,4 +209,36 @@ fn a_data_packs_enchantment_reads_as_itself() {
             ("minecraft:sharpness".to_owned(), 5)
         ]
     );
+}
+
+/// An item past its limit (Plan.md P17.20): a mebibyte of custom data, a
+/// million numbers. It reads its kind, count, name and lore as ever, and
+/// its data is bytes no other read gives, within the limit.
+#[test]
+fn an_item_past_its_limit_reads_as_ever_but_for_its_data() {
+    let numbers = NbtTag::List(NbtList::Byte(vec![1; 1 << 20]));
+    let custom =
+        NbtCompound::from_values(vec![(Mutf8String::from_string("numbers".into()), numbers)]);
+    let stack = ItemStack::new(ItemKind::Diamond, 3)
+        .with_component(components::CustomName { name: "Big".into() })
+        .with_component(components::Lore {
+            lines: vec!["one".into(), "two".into()],
+        })
+        .with_component(components::CustomData(custom));
+
+    let first = super::item(&stack).unwrap();
+    let second = super::item(&stack).unwrap();
+
+    assert_eq!(first.id().as_str(), "minecraft:diamond");
+    assert_eq!(first.count().get(), 3);
+    assert_eq!(first.name().as_str(), "Big");
+    let lore: Vec<&str> = first
+        .lore()
+        .lines()
+        .iter()
+        .map(ServerText::as_str)
+        .collect();
+    assert_eq!(lore, ["one", "two"]);
+    assert!(first.data().len() <= ITEM_BYTES, "{:?}", first.data());
+    assert_ne!(first.data(), second.data());
 }

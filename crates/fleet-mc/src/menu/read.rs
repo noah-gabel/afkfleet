@@ -9,6 +9,16 @@
 //! [`ItemData`](fleet_core::script::menu::ItemData), in the one form
 //! [`canon`] gives it. Nothing here needs the world's registries: an item
 //! reads the same in a world and outside one (Plan.md P17.16).
+//!
+//! A server chooses how large an item is and fills every slot, so each read
+//! here pays for its items' data from one [`Budget`]: the bot's inventory,
+//! the open screen with its cursor, a merchant's offers. An item past its
+//! own limits, or past what's left of its read's, reads as ever but for its
+//! data, which is bytes no other read gives (see [`canon`]): a script sees
+//! its kind, count, name, lore, durability, potion and enchantments, and a
+//! click on it is refused as `slot_changed`. The cursor is read before the
+//! slots, so a full screen never takes its share, and a screen that shows
+//! no slot (the jukebox's) makes no slot's data at all (Plan.md P17.20).
 
 use core::num::NonZeroU32;
 
@@ -22,7 +32,8 @@ use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData, c
 use fleet_core::mc::MenuView;
 use fleet_core::script::menu::{BotInventory, Item, Lore, Screen, ScreenKind, TradeOffer};
 
-use super::{Menus, canon};
+use super::Menus;
+use super::canon::{self, Budget};
 use crate::events::render_within;
 use crate::script::{floor, identifier, uses_left};
 
@@ -70,23 +81,33 @@ pub(super) const fn screen_kind(kind: MenuKind) -> ScreenKind {
     }
 }
 
+/// Window 0's crafting result and grid, which a bot's inventory leaves out.
+const CRAFTING_SLOTS: usize = 5;
+
 /// What the bot sees of its inventory, its screen and its sign editor
 /// right now: part of a hook's snapshot. A bot without azalea's inventory
-/// sees an empty one.
+/// sees an empty one. The inventory and the screen are a read each.
 pub(crate) fn view(world: &World, bot: Entity) -> MenuView {
     let (Some(menus), Some(inventory)) = (world.get::<Menus>(bot), world.get::<Inventory>(bot))
     else {
         return MenuView::default();
     };
+    let mut budget = Budget::read();
+    let slots = inventory.inventory_menu.slots();
     MenuView {
-        inventory: BotInventory::new(inventory.inventory_menu.slots().iter().map(item)),
+        inventory: BotInventory::new(slots.iter().enumerate().map(|(slot, stack)| {
+            (slot >= CRAFTING_SLOTS)
+                .then(|| item_within(stack, &mut budget))
+                .flatten()
+        })),
         screen: screen(menus, inventory),
         sign: menus.desk.open().copied(),
     }
 }
 
 /// The open screen as the bot sees it, or `None` when none is open, or
-/// when azalea's own picture of it isn't the screen the gate has open.
+/// when azalea's own picture of it isn't the screen the gate has open. One
+/// read: the cursor first, then the slots of a screen that shows them.
 pub(super) fn screen(menus: &Menus, inventory: &Inventory) -> Option<Screen> {
     let open = menus.screen.as_ref()?;
     let (slots, state) = if open.kind == ScreenKind::Inventory {
@@ -100,29 +121,42 @@ pub(super) fn screen(menus: &Menus, inventory: &Inventory) -> Option<Screen> {
         }
         (inventory.container_menu.as_ref()?.slots(), open.state)
     };
+    let shown: &[ItemStack] = if open.kind.shows_slots() { &slots } else { &[] };
+    let mut budget = Budget::read();
+    let cursor = item_within(&inventory.carried, &mut budget);
     Some(
         Screen::new(
             open.id,
             state,
             open.kind,
             &open.title,
-            slots.iter().map(item),
-            item(&inventory.carried),
+            shown.iter().map(|stack| item_within(stack, &mut budget)),
+            cursor,
         )
         .with_offers(open.offers.iter().cloned()),
     )
 }
 
 /// A merchant's trade as fleet-core keeps it, with its costs as the
-/// merchant asks them now; `None` when an item in it can't be read.
-pub(super) fn offer(offer: &MerchantOffer) -> Option<TradeOffer> {
-    let cost = item(&ItemStack::from(asked(offer)))?;
+/// merchant asks them now; `None` when an item in it can't be read. Its
+/// items' data is paid from `budget`, the whole offers packet's.
+pub(super) fn offer_within(offer: &MerchantOffer, budget: &mut Budget) -> Option<TradeOffer> {
+    let cost = item_within(&ItemStack::from(asked(offer)), budget)?;
     let second = match &offer.cost_b {
-        Some(second) => Some(item(&ItemStack::from(second.clone().into_item_stack()))?),
+        Some(second) => Some(item_within(
+            &ItemStack::from(second.clone().into_item_stack()),
+            budget,
+        )?),
         None => None,
     };
-    let result = item(&offer.result)?;
+    let result = item_within(&offer.result, budget)?;
     Some(TradeOffer::new(cost, second, result, offer.out_of_stock))
+}
+
+/// [`offer_within`] with a read of its own.
+#[cfg(test)]
+pub(super) fn offer(offer: &MerchantOffer) -> Option<TradeOffer> {
+    offer_within(offer, &mut Budget::read())
 }
 
 /// The first cost as a vanilla client shows it: the base count raised by
@@ -143,8 +177,15 @@ fn asked(offer: &MerchantOffer) -> ItemStackData {
     cost
 }
 
-/// The item in a slot as a script reads it; `None` for an empty slot.
+/// [`item_within`] with a read of its own.
+#[cfg(test)]
 pub(super) fn item(stack: &ItemStack) -> Option<Item> {
+    item_within(stack, &mut Budget::read())
+}
+
+/// The item in a slot as a script reads it; `None` for an empty slot.
+/// Its data is paid from `budget`, its read's.
+pub(super) fn item_within(stack: &ItemStack, budget: &mut Budget) -> Option<Item> {
     let stack = stack.as_present()?;
     let count = NonZeroU32::new(u32::try_from(stack.count).ok()?)?;
     // azalea's own name of a kind it knows: always an identifier.
@@ -179,13 +220,17 @@ pub(super) fn item(stack: &ItemStack) -> Option<Item> {
         .get_component::<components::StoredEnchantments>()
         .map_or_default(|stored| named(stored.enchantments.iter()));
     Some(
-        Item::new(id, count, canon::data(&stack.component_patch))
-            .with_durability(uses_left(stack))
-            .named(&name)
-            .with_lore(lore)
-            .with_potion(potion.as_deref())
-            .with_enchantments(stored_refs(&enchantments))
-            .with_stored_enchantments(stored_refs(&stored)),
+        Item::new(
+            id,
+            count,
+            canon::data_within(&stack.component_patch, budget).data,
+        )
+        .with_durability(uses_left(stack))
+        .named(&name)
+        .with_lore(lore)
+        .with_potion(potion.as_deref())
+        .with_enchantments(stored_refs(&enchantments))
+        .with_stored_enchantments(stored_refs(&stored)),
     )
 }
 
