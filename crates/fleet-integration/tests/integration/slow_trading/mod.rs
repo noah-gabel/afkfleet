@@ -24,6 +24,7 @@ mod ways_out;
 
 use core::future::Future;
 use core::time::Duration;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -278,4 +279,114 @@ pub(crate) async fn scripted_bot(
 /// Kicks `player` through RCON, as an operator does: the bot comes back.
 pub(crate) async fn kick(paper: &Paper, player: &str) {
     rcon(paper, &format!("kick {player}")).await;
+}
+
+/// `log` without Paper's warnings that a player "moved too quickly" by
+/// exactly the coordinates they last logged in at.
+///
+/// Minecraft 26.4's answer to a teleport carries the position, and the
+/// server runs it through its movement check against the last position its
+/// new connection recorded, which is (0, 0, 0) until that connection's
+/// first tick (vanilla 26.4.1's `handleAcceptTeleportPacket`). So an answer
+/// to the join's own teleport that the server reads within the join's tick
+/// is warned about by exactly the spawn's coordinates, and the player is
+/// teleported where they already are: whoever answers, at no fault of
+/// theirs. A warning by any other distance, or about a player who hasn't
+/// logged in, stays.
+pub(crate) fn but_the_joins_answers(log: &str) -> String {
+    let mut joined: HashMap<&str, Vec<&str>> = HashMap::new();
+    log.lines()
+        .filter(|line| {
+            if let Some((player, at)) = logged_in(line) {
+                joined.insert(player, at);
+                return true;
+            }
+            !moved_too_quickly(line).is_some_and(|(player, by)| joined.get(player) == Some(&by))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The player and coordinates of a line `<player>[<address>] logged in
+/// with entity id <id> at ([<world>]<x>, <y>, <z>)`, each coordinate as
+/// the server wrote it.
+fn logged_in(line: &str) -> Option<(&str, Vec<&str>)> {
+    let (_, said) = line.split_once(" INFO]: ")?;
+    let (player, rest) = said.split_once('[')?;
+    let (_, at) = rest.split_once("] logged in with entity id ")?;
+    let (_, at) = at.split_once(" at ([")?;
+    let (_, coordinates) = at.split_once(']')?;
+    let coordinates = coordinates.trim_end().strip_suffix(')')?;
+    Some((player, coordinates.split(", ").collect()))
+}
+
+/// The player and distance of a warning `<player> moved too quickly!
+/// <x>,<y>,<z>`, each coordinate as the server wrote it.
+fn moved_too_quickly(line: &str) -> Option<(&str, Vec<&str>)> {
+    let (_, said) = line.split_once(" WARN]: ")?;
+    let (player, by) = said.split_once(" moved too quickly! ")?;
+    Some((player, by.trim_end().split(',').collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const JOINED: &str = "[09:26:06 INFO]: AfkBot1[/172.17.0.1:47184] logged in with entity id 12 at ([minecraft:overworld]-4.5, -60.0, 3.5)";
+    const ANSWERED: &str = "[09:26:06 WARN]: AfkBot1 moved too quickly! -4.5,-60.0,3.5";
+
+    fn lines(text: &str) -> Vec<&str> {
+        text.lines().collect()
+    }
+
+    #[test]
+    fn a_warning_by_exactly_where_the_player_logged_in_is_left_out() {
+        let log = [JOINED, ANSWERED, ANSWERED].join("\n");
+
+        assert_eq!(lines(&but_the_joins_answers(&log)), [JOINED]);
+    }
+
+    #[test]
+    fn a_warning_by_any_other_distance_stays() {
+        let moved = "[09:26:07 WARN]: AfkBot1 moved too quickly! -4.5,-60.0,3.6";
+        let log = [JOINED, moved].join("\n");
+
+        assert_eq!(lines(&but_the_joins_answers(&log)), [JOINED, moved]);
+    }
+
+    #[test]
+    fn a_warning_before_the_player_logged_in_stays() {
+        let log = [ANSWERED, JOINED].join("\n");
+
+        assert_eq!(lines(&but_the_joins_answers(&log)), [ANSWERED, JOINED]);
+    }
+
+    #[test]
+    fn a_warning_by_where_another_player_logged_in_stays() {
+        let other = "[09:26:05 INFO]: AfkBot2[/172.17.0.1:47100] logged in with entity id 11 at ([minecraft:overworld]-4.5, -60.0, 3.5)";
+        let log = [other, ANSWERED].join("\n");
+
+        assert_eq!(lines(&but_the_joins_answers(&log)), [other, ANSWERED]);
+    }
+
+    #[test]
+    fn only_the_latest_login_counts() {
+        let again = "[09:27:00 INFO]: AfkBot1[/172.17.0.1:47200] logged in with entity id 20 at ([minecraft:overworld]6.5, -60.0, -1.5)";
+        let there = "[09:27:00 WARN]: AfkBot1 moved too quickly! 6.5,-60.0,-1.5";
+        let log = [JOINED, again, ANSWERED, there].join("\n");
+
+        assert_eq!(
+            lines(&but_the_joins_answers(&log)),
+            [JOINED, again, ANSWERED]
+        );
+    }
+
+    #[test]
+    fn a_vehicles_warning_stays() {
+        let vehicle =
+            "[09:26:06 WARN]: Minecart (vehicle of AfkBot1) moved too quickly! -4.5,-60.0,3.5";
+        let log = [JOINED, vehicle].join("\n");
+
+        assert_eq!(lines(&but_the_joins_answers(&log)), [JOINED, vehicle]);
+    }
 }

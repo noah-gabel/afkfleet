@@ -22,7 +22,10 @@ use crate::harness::paper::{KICKED_MID_CLICK, Paper, Record, of_kind, unasked};
 use crate::harness::world::World;
 use crate::slow_scripts::{entries, request, started};
 
-use super::{NAME, agent, bot_on, fits, give, on_paper, rcon, until_records, until_state, world};
+use super::{
+    NAME, agent, bot_on, but_the_joins_answers, fits, give, on_paper, rcon, until_records,
+    until_state, world,
+};
 
 const STEPS: Duration = Duration::from_secs(240);
 const _: () = assert!(fits(STEPS));
@@ -254,7 +257,7 @@ async fn every_way_out(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
     assert_eq!(after_a_limit.get("item"), Some("minecraft:shield"));
     let log = paper.log(Duration::from_secs(20)).await.unwrap();
     assert_eq!(
-        unasked(&log, &[NAME], &[KICKED_MID_CLICK]),
+        unasked(&but_the_joins_answers(&log), &[NAME], &[KICKED_MID_CLICK]),
         Vec::<String>::new()
     );
     (agent, ())

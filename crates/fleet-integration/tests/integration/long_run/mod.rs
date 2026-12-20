@@ -14,8 +14,10 @@
 //! [`trades::count`] counts from the harness's own records: double buys,
 //! silent misses and clicks onto another screen must all be none, and
 //! Paper's log holds no kick or warning about either player but the one
-//! the part caused. Each part prints its counts as `LONG` lines, the last
-//! of them how long the buyer's hooks took (ADR-0057).
+//! the part caused, and the server's own warnings at an answer to a join's
+//! teleport ([`but_the_joins_answers`]). Each part prints its counts as
+//! `LONG` lines, the last of them how long the buyer's hooks took
+//! (ADR-0057).
 
 use core::time::Duration;
 use std::rc::Rc;
@@ -31,7 +33,8 @@ use crate::harness::trades::{self, Trades};
 use crate::harness::world::World;
 use crate::slow_scripts::{entries, request};
 use crate::slow_trading::{
-    NAME, OTHER, agent, fits, harness, kick, on_paper, rcon, scripted_bot, the_other_player, world,
+    NAME, OTHER, agent, but_the_joins_answers, fits, harness, kick, on_paper, rcon, scripted_bot,
+    the_other_player, world,
 };
 
 /// The buyer's script; see the file.
@@ -412,7 +415,11 @@ async fn part(world: Rc<World>, paper: Rc<Paper>, number: usize) -> (Agent, ()) 
         "clicks onto another screen"
     );
     assert_eq!(
-        unasked(&log, &[NAME, OTHER], &[KICKED_BY_AN_OPERATOR]),
+        unasked(
+            &but_the_joins_answers(&log),
+            &[NAME, OTHER],
+            &[KICKED_BY_AN_OPERATOR]
+        ),
         Vec::<String>::new()
     );
     assert!(trades.asked >= CLICKS, "{}", trades.asked);
