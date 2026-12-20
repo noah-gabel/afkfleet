@@ -112,11 +112,14 @@ cov-desktop:
 cov-desktop:
     @echo "The desktop crate is measured on Windows only: CI runs just cov-desktop in its tauri-build job (ADR-0017)."
 
-# Three passes with the same deny.toml (ADR-0017): the workspace without the desktop
+# Four passes with the same deny.toml (ADR-0017): the workspace without the desktop
 # crate on every target in deny.toml, then the desktop crate alone on Windows, the only
 # platform it ships for. Its Linux GTK3 stack is never built or shipped. A new desktop
 # target joins the second pass. The third is fuzz/, the cargo-fuzz crate with its own
 # lockfile (ADR-0030): its graph holds no dev-dependency, so some ignores match nothing.
+# The fourth is spikes/toolchain-check, the gate `just gate` and CI's gate job build and
+# run (ADR-0055, Z3), with its own lockfile: its graph is azalea's alone, so some ignores
+# match nothing there either.
 # Each pass is `--locked`: a lockfile that isn't up to date fails here instead of being
 # rewritten unseen, so what was checked is what's committed (fuzz/Cargo.lock still named
 # the previous version after a bump; ADR-0035).
@@ -125,6 +128,7 @@ deny:
     cargo deny --locked --exclude {{ desktop }} check
     cargo deny --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc check -A advisory-not-detected
     cargo deny --locked --manifest-path fuzz/Cargo.toml check -A advisory-not-detected
+    cargo deny --locked --manifest-path spikes/toolchain-check/Cargo.toml check -A advisory-not-detected
 
 # Format Rust and frontend code.
 fmt:
