@@ -945,6 +945,171 @@ fn a_frame_without_a_packet_copies_nothing_while_a_jukebox_is_open() {
     assert_eq!(menu.slots()[menu.player_slots_range()], slots[..]);
 }
 
+// --- The lectern's screen (Plan.md P17.20) ---
+
+/// fleet-mc's one list of the screens azalea lays out otherwise than the
+/// server, which it matches on azalea's `Menu`, is fleet-core's: the
+/// screens that show no slot.
+#[test]
+fn the_screens_azalea_lays_out_otherwise_are_the_ones_that_show_no_slot() {
+    for kind in (0_u32..).map_while(MenuKind::from_u32) {
+        assert_eq!(
+            super::laid_out_otherwise(&Menu::from_kind(kind)),
+            !super::read::screen_kind(kind).shows_slots(),
+            "{kind}"
+        );
+    }
+}
+
+/// The lectern's window.
+const LECTERN: i32 = 4;
+
+/// The server's whole content of a lectern's screen, as a vanilla 26.4.1
+/// server sends it: its book alone.
+fn lectern_content() -> ClientboundGamePacket {
+    ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+        container_id: LECTERN,
+        state_id: 1,
+        items: vec![ItemStack::new(ItemKind::WrittenBook, 1)],
+        carried_item: ItemStack::Empty,
+    })
+}
+
+/// The bot holds `bots_slots()`, then opens a lectern: what the server
+/// says the bot holds.
+fn lectern(scene: &mut Scene) -> Vec<ItemStack> {
+    scene.content(0, 1, window_0(&bots_slots()), ItemStack::Empty);
+    scene.opens(LECTERN, MenuKind::Lectern, "Lectern");
+    scene.receives(lectern_content());
+    bots_slots()
+}
+
+/// A lectern's screen: its kind and title, no slot, no click; the bot's
+/// close closes it.
+#[test]
+fn a_lectern_shows_its_kind_and_title_and_no_slot_and_takes_no_click() {
+    let mut scene = Scene::new();
+    lectern(&mut scene);
+    let screen = scene.screen();
+    scene.sent();
+
+    assert_eq!(screen.kind(), ScreenKind::Lectern);
+    assert_eq!(screen.title().as_str(), "Lectern");
+    assert_eq!(screen.own().count() + screen.player().count(), 0);
+    assert_eq!(
+        Click::on(&screen, ClickKind::Left, 0),
+        Err(MenuRefusal::BadValue)
+    );
+    assert_eq!(scene.command(MenuCommand::Close(screen.id())), Ok(()));
+    assert_eq!(scene.view().screen, None);
+    assert!(matches!(
+        &scene.sent()[..],
+        [ServerboundGamePacket::ContainerClose(close), ServerboundGamePacket::ClientCommand(_)] if close.container_id == LECTERN
+    ));
+}
+
+/// azalea lays a lectern's screen out as its book and the bot's 36, where
+/// the server's window has the book alone: fleet-mc keeps azalea's copy of
+/// the bot's slots, the hand among them, as the server has them while it's
+/// open, whatever comes.
+#[test]
+fn azaleas_copy_of_the_bots_slots_is_the_servers_while_a_lectern_is_open() {
+    let mut scene = Scene::new();
+    let mut slots = lectern(&mut scene);
+
+    assert_eq!(own_slots(&scene), slots, "after the whole content");
+    let inventory = scene.inventory();
+    let menu = inventory.container_menu.as_ref().unwrap();
+    assert_eq!(menu.slot(0_usize), Some(&ItemStack::Empty));
+    assert_eq!(menu.slots()[menu.player_slots_range()], slots[..]);
+    assert_eq!(
+        inventory.held_item(),
+        &slots[27],
+        "the hand: the first hotbar slot"
+    );
+
+    // A hotbar slot of window 0 and a `SetPlayerInventory`.
+    scene.slot(0, 2, HOTBAR_1 + 1, ItemStack::new(ItemKind::Diamond, 2));
+    slots[28] = ItemStack::new(ItemKind::Diamond, 2);
+    scene.receives(ClientboundGamePacket::SetPlayerInventory(
+        ClientboundSetPlayerInventory {
+            slot: 10,
+            contents: ItemStack::new(ItemKind::GoldIngot, 10),
+        },
+    ));
+    slots[1] = ItemStack::new(ItemKind::GoldIngot, 10);
+
+    assert_eq!(own_slots(&scene), slots);
+    let inventory = scene.inventory();
+    let menu = inventory.container_menu.as_ref().unwrap();
+    assert_eq!(menu.slots()[menu.player_slots_range()], slots[..]);
+}
+
+/// However the lectern's screen ends, azalea's copy of the bot's slots is
+/// what the server last said: azalea's own close copies its copy of the
+/// screen back into window 0.
+#[rstest]
+#[case::the_servers_close(|scene: &mut Scene| scene.receives(ClientboundGamePacket::ContainerClose(
+    ClientboundContainerClose { container_id: LECTERN },
+)))]
+#[case::the_bots_close(|scene: &mut Scene| {
+    let open = scene.screen().id();
+    scene.command(MenuCommand::Close(open)).unwrap();
+})]
+#[case::a_sign_editor(|scene: &mut Scene| sign_editor(scene, true))]
+#[case::another_screen(|scene: &mut Scene| scene.opens(5, MenuKind::Generic9x3, "Chest"))]
+#[case::a_death(|scene: &mut Scene| {
+    scene.app.world_mut().write_message(azalea::packet::game::DeathEvent {
+        entity: scene.bot,
+        packet: None,
+    });
+    scene.app.update();
+})]
+#[case::a_world_change(|scene: &mut Scene| scene.reads_only(crate::testing::respawn()))]
+fn azaleas_copy_of_the_bots_slots_is_the_servers_after_a_lectern_ends(
+    #[case] ends: fn(&mut Scene),
+) {
+    let mut scene = Scene::new();
+    let mut slots = lectern(&mut scene);
+    scene.receives(ClientboundGamePacket::SetPlayerInventory(
+        ClientboundSetPlayerInventory {
+            slot: 30,
+            contents: ItemStack::new(ItemKind::Emerald, 3),
+        },
+    ));
+    // Slot 30 of the inventory is the 22nd of the bot's 36 in a screen.
+    slots[21] = ItemStack::new(ItemKind::Emerald, 3);
+
+    ends(&mut scene);
+    scene.app.update();
+
+    assert_ne!(
+        scene.view().screen.map(|screen| screen.kind()),
+        Some(ScreenKind::Lectern)
+    );
+    assert_eq!(own_slots(&scene), slots);
+}
+
+/// A frame in which no packet came copies none of the bot's slots while a
+/// lectern is open, as while a jukebox is.
+#[test]
+fn a_frame_without_a_packet_copies_nothing_while_a_lectern_is_open() {
+    let mut scene = Scene::new();
+    let slots = lectern(&mut scene);
+    scene.app.update();
+    let written = inventory_written(&scene);
+
+    scene.app.update();
+    scene.app.update();
+
+    assert_eq!(
+        inventory_written(&scene),
+        written,
+        "azalea's inventory was written in a frame without a packet"
+    );
+    assert_eq!(own_slots(&scene), slots);
+}
+
 // --- Clicks (Plan.md P16.9) ---
 
 #[test]
@@ -1929,6 +2094,10 @@ fn closed_by_the_bot(scene: &mut Scene) {
 #[case::a_jukebox(JUKEBOX, vec![
     open_screen(JUKEBOX, MenuKind::Jukebox, "Chest"),
     jukebox_content(&bots_slots()),
+])]
+#[case::a_lectern(LECTERN, vec![
+    open_screen(LECTERN, MenuKind::Lectern, "Lectern"),
+    lectern_content(),
 ])]
 fn a_screen_that_opens_before_the_reply_to_the_bots_close_is_closed_too(
     #[case] window: i32,

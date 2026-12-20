@@ -545,6 +545,37 @@ fn on_click(result) {}"#,
     );
 }
 
+/// A lectern's screen: its kind and its title read, no grid, no slot of
+/// its book or of the bot's, and a click on any slot is `bad_value` and
+/// sends nothing (Plan.md P17.20).
+#[test]
+fn a_lectern_reads_its_kind_and_title_and_no_slot() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    let book = (0..37)
+        .map(|_| Some(item("minecraft:written_book", 1)))
+        .collect();
+    world.menu.screen = Some(open(&mut gate, ScreenKind::Lectern, 1, book));
+    let mut instance = instance_2(
+        r#"fn on_menu_open() {
+  log.info(`${menu.kind} ${menu.title} ${menu.rows}x${menu.columns} ${menu.slots.len()} ${menu.player.len()} ${menu.slot(0)} ${menu.find("minecraft:written_book")}`);
+  log.info(`${menu.click(0).reason} ${menu.shift_click(1).reason} ${menu.swap(28, 0).reason}`);
+}
+fn on_click(result) {}"#,
+    );
+
+    let ran = world.run(&mut instance, &HookEvent::MenuOpen);
+
+    assert_eq!(clicks(&ran.actions), []);
+    assert_eq!(
+        world.log,
+        [
+            "lectern Auction House x 0 0  ",
+            "bad_value bad_value bad_value"
+        ]
+    );
+}
+
 #[test]
 fn a_dead_bot_clicks_nothing() {
     let mut gate = ClickGate::new();

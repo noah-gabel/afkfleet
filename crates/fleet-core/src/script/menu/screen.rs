@@ -132,7 +132,8 @@ pub enum ScreenKind {
     Grindstone,
     /// A hopper.
     Hopper,
-    /// A lectern.
+    /// A lectern: its book. Its slots aren't shown and it takes no click
+    /// ([`ScreenKind::shows_slots`]).
     Lectern,
     /// A loom.
     Loom,
@@ -307,7 +308,9 @@ impl ScreenKind {
         }
     }
 
-    /// How many slots the screen has in all: its own and the bot's 36.
+    /// How many slots the screen has in all: its own and the bot's 36. A
+    /// vanilla 26.4.1 server's lectern has its book alone; it shows no slot
+    /// ([`ScreenKind::shows_slots`]).
     #[must_use]
     pub const fn slots(self) -> u16 {
         self.own_slots() + PLAYER_SLOTS
@@ -360,14 +363,16 @@ impl ScreenKind {
         Some(Grid { rows, columns })
     }
 
-    /// Whether the screen's slots are shown: every kind's but the
-    /// jukebox's. azalea 0.17.0 lays the jukebox's screen out as one slot
-    /// and the bot's 36, where the server has 27 and the bot's 36, so its
-    /// copy of the slots is wrong; a jukebox shows its kind and title, no
-    /// slot, and takes no click (Plan.md P17.16).
+    /// Whether the screen's slots are shown: every kind's but the two
+    /// azalea 0.17.0 lays out otherwise than a vanilla 26.4.1 server, so
+    /// that its copy of their slots is wrong. The jukebox's is one slot and
+    /// the bot's 36 in azalea, where the server has 27 and the bot's 36
+    /// (Plan.md P17.16); the lectern's is its book and the bot's 36 in
+    /// azalea, where the server's window has the book alone (P17.20). Such
+    /// a screen shows its kind and title, no slot, and takes no click.
     #[must_use]
     pub const fn shows_slots(self) -> bool {
-        !matches!(self, Self::Jukebox)
+        !matches!(self, Self::Jukebox | Self::Lectern)
     }
 
     /// Where slot `index` of this kind of screen is, if it's in a grid: the
@@ -944,14 +949,55 @@ pub(crate) mod tests {
         }
     }
 
+    /// The lectern's screen: its kind, its title and its cursor, but no
+    /// slot, neither its book's nor the bot's, so nothing in it is read or
+    /// clicked (Plan.md P17.20).
     #[test]
-    fn every_kind_but_the_jukebox_shows_its_slots() {
+    fn a_lectern_shows_no_slot_and_takes_no_click() {
+        let lectern = Screen::new(
+            screen_id(2, 1),
+            StateId::new(1),
+            ScreenKind::Lectern,
+            "Lectern",
+            (1..=37).map(|n| Some(item("written_book", n))),
+            Some(item("stone", 1)),
+        );
+
+        assert!(!ScreenKind::Lectern.shows_slots());
+        assert_eq!(lectern.kind().as_str(), "lectern");
+        assert_eq!(lectern.title().as_str(), "Lectern");
+        assert_eq!(
+            lectern.cursor().map(|item| item.id().as_str()),
+            Some("minecraft:stone")
+        );
+        assert_eq!(lectern.own().count(), 0);
+        assert_eq!(lectern.player().count(), 0);
+        assert_eq!(lectern.slot(0), None);
+        for slot in [0, 1, 36] {
+            for kind in [
+                ClickKind::Left,
+                ClickKind::Shift,
+                ClickKind::NumberKey(HotbarSlot::try_from(0).unwrap()),
+            ] {
+                assert_eq!(
+                    Click::on(&lectern, kind, slot),
+                    Err(MenuRefusal::BadValue),
+                    "{kind:?} on {slot}"
+                );
+            }
+        }
+    }
+
+    /// The screens azalea 0.17.0 lays out otherwise than a vanilla 26.4.1
+    /// server are the ones that show no slot, and no other.
+    #[test]
+    fn every_kind_but_the_jukebox_and_the_lectern_shows_its_slots() {
         let hidden: Vec<_> = ScreenKind::ALL
             .into_iter()
             .filter(|kind| !kind.shows_slots())
             .collect();
 
-        assert_eq!(hidden, [ScreenKind::Jukebox]);
+        assert_eq!(hidden, [ScreenKind::Jukebox, ScreenKind::Lectern]);
     }
 
     #[test]
@@ -1147,7 +1193,7 @@ pub(crate) mod tests {
             );
 
             if !kind.shows_slots() {
-                // The jukebox: no slot at all.
+                // The jukebox and the lectern: no slot at all.
                 prop_assert_eq!(screen.own().count(), 0);
                 prop_assert_eq!(screen.player().count(), 0);
                 for index in 0..=kind.slots() {

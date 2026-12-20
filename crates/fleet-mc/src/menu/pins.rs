@@ -20,9 +20,9 @@ use azalea::inventory::operations::{
 use azalea::packet::game::process_packet;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{
-    ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
-    ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetCursorItem,
-    ClientboundSetPlayerInventory,
+    ClientboundContainerClose, ClientboundContainerSetContent, ClientboundContainerSetSlot,
+    ClientboundGamePacket, ClientboundOpenScreen, ClientboundOpenSignEditor,
+    ClientboundSetCursorItem, ClientboundSetPlayerInventory,
 };
 use azalea::registry::builtin::{ItemKind, MenuKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
@@ -261,6 +261,73 @@ fn azalea_leaves_window_0s_hotbar_out_of_the_open_screen() {
     // Vanilla shows it in the chest's first hotbar slot, 54, too.
     assert_eq!(
         after.container_menu.as_ref().unwrap().slot(54_usize),
+        Some(&ItemStack::Empty)
+    );
+}
+
+/// azalea lays a lectern's screen out as its book and the bot's 36 slots,
+/// where a vanilla 26.4.1 server's window has the book alone (Plan.md
+/// P17.20): the server's whole content leaves azalea's copy of the bot's
+/// slots as the opening made them, empty, and azalea's close copies that
+/// copy into window 0.
+#[test]
+fn azalea_lays_a_lecterns_screen_out_with_the_bots_slots_and_its_close_copies_them() {
+    let (mut app, bot) = azalea_alone();
+    let mut window_0 = vec![ItemStack::Empty; 46];
+    if let Some(hotbar) = window_0.get_mut(36) {
+        *hotbar = ItemStack::new(ItemKind::Dirt, 5);
+    }
+    reads(
+        &mut app,
+        bot,
+        &ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+            container_id: 0,
+            state_id: 1,
+            items: window_0,
+            carried_item: ItemStack::Empty,
+        }),
+    );
+    reads(
+        &mut app,
+        bot,
+        &ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
+            container_id: 1,
+            menu_type: MenuKind::Lectern,
+            title: FormattedText::from("Lectern"),
+        }),
+    );
+
+    let open = reads(
+        &mut app,
+        bot,
+        &ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+            container_id: 1,
+            state_id: 1,
+            items: vec![ItemStack::new(ItemKind::WrittenBook, 1)],
+            carried_item: ItemStack::Empty,
+        }),
+    );
+    let closed = reads(
+        &mut app,
+        bot,
+        &ClientboundGamePacket::ContainerClose(ClientboundContainerClose { container_id: 1 }),
+    );
+
+    let menu = open.container_menu.as_ref().unwrap();
+    assert_eq!(menu.len(), 37);
+    assert_eq!(*menu.player_slots_range().start(), 1);
+    assert_eq!(
+        menu.slot(0_usize),
+        Some(&ItemStack::new(ItemKind::WrittenBook, 1))
+    );
+    assert_eq!(
+        menu.slot(28_usize),
+        Some(&ItemStack::Empty),
+        "its first hotbar slot"
+    );
+    // Vanilla's client never had a copy: the dirt stays in its hand.
+    assert_eq!(
+        closed.inventory_menu.slot(36_usize),
         Some(&ItemStack::Empty)
     );
 }

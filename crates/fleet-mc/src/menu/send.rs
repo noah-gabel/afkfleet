@@ -34,7 +34,8 @@
 //! `rejected` (ADR-0052). So does one whose prediction compared an item
 //! with data that isn't its components' own, past a limit (`canon`).
 //!
-//! **A screen that shows no slot (a jukebox's) takes no click:** nothing is
+//! **A screen that shows no slot (a jukebox's, a lectern's) takes no
+//! click:** nothing is
 //! planned for it, and the gate refuses the action.
 //!
 //! [`ClickGate::send`]: fleet_core::script::menu::ClickGate::send
@@ -135,7 +136,8 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
     // the gate itself lets out below what its copy let out here.
     menus.gate.clone().send(action, now.as_ref(), &[], at)?;
     // Nothing is planned on a screen whose slots aren't shown (a
-    // jukebox's): azalea's copy of it isn't laid out as the server's, and
+    // jukebox's, a lectern's): azalea's copy of it isn't laid out as the
+    // server's, and
     // no action is ever made for it, so the gate refuses what comes.
     let planned = match &now {
         Some(screen) if screen.kind().shows_slots() => {

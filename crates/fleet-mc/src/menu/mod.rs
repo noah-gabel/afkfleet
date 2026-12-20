@@ -21,12 +21,18 @@
 //!   the cursor that a whole content or `SetCursorItem` carries, a
 //!   `SetPlayerInventory`, and a hotbar slot of window 0 in the open
 //!   screen's copy of the bot's slots.
-//! - **A jukebox's screen** (26.4) has 27 slots of its own on the server
-//!   and 1 in azalea 0.17.0, so azalea puts the server's slots in the wrong
-//!   places. fleet-mc keeps the bot's 36 slots itself from what the server
-//!   sends while it's open, and puts azalea's copy right at the end of each
-//!   frame in which either was written, a slot only where it differs
-//!   ([`settle`]), until azalea's copy of the screen is closed.
+//! - **A screen azalea lays out otherwise than the server** shows no slot
+//!   ([`ScreenKind::shows_slots`]; fleet-mc's own list of them on azalea's
+//!   `Menu` is [`laid_out_otherwise`]). A jukebox's (26.4) has 27 slots of
+//!   its own on the server and 1 in azalea 0.17.0, so azalea puts the
+//!   server's slots in the wrong places; a lectern's has its book alone on
+//!   a vanilla 26.4.1 server and the book and the bot's 36 in azalea, so
+//!   azalea's copy of the bot's slots stays as its opening left it, empty,
+//!   and its close copies that into window 0. While one is open, fleet-mc
+//!   keeps the bot's 36 slots itself from what the server sends, and puts
+//!   azalea's copy right at the end of each frame in which either was
+//!   written, a slot only where it differs ([`settle`]), until azalea's
+//!   copy of the screen is closed.
 //! - **Snapshots** (`read`): the screen and the inventory as fleet-core's
 //!   types.
 //! - **Sending** (`send`): an action only after the gate allowed it at the
@@ -118,8 +124,9 @@ pub(crate) struct Menus {
     /// The session's bridge, for the events.
     reports: BridgeControl,
     /// The bot's 36 slots as the server last gave them, where azalea's copy
-    /// can't hold them: from a jukebox's opening until a frame ends with
-    /// azalea's copy of it closed ([`settle`]), or until the bot closes it.
+    /// can't hold them: from the opening of a screen azalea lays out
+    /// otherwise until a frame ends with azalea's copy of it closed
+    /// ([`settle`]), or until the bot closes it.
     kept: Option<Box<BotsSlots>>,
     /// The screen the frame's packets opened last before the reply to the
     /// bot's own close, which the end of the frame closes too
@@ -133,8 +140,8 @@ pub(crate) struct Menus {
 struct ClosingToo {
     window: WindowId,
     /// Whether azalea's copy of it shows the bot's slots as the server has
-    /// them: a whole content of it came in the frame, and it's no
-    /// jukebox's, which azalea lays out wrong.
+    /// them: a whole content of it came in the frame, and it's no screen
+    /// azalea lays out otherwise.
     shows_bots_slots: bool,
 }
 
@@ -155,10 +162,31 @@ fn of_window_0(index: usize) -> Option<usize> {
         .filter(|kept| *kept < BOTS_SLOTS)
 }
 
-/// Which of the bot's 36 slots a jukebox's slot `index` is.
-fn of_jukebox(index: usize) -> Option<usize> {
+/// Whether azalea 0.17.0 lays `menu` out otherwise than a vanilla 26.4.1
+/// server: the jukebox's and the lectern's, the screens fleet-core shows no
+/// slot of (a test holds the two lists equal).
+fn laid_out_otherwise(menu: &Menu) -> bool {
+    matches!(menu, Menu::Jukebox { .. } | Menu::Lectern { .. })
+}
+
+/// Where a vanilla 26.4.1 server's window of a screen azalea lays out
+/// otherwise has the bot's 36 slots, if it has them: a jukebox's after its
+/// 27, a lectern's nowhere (its book alone).
+const fn servers_bots_slots(kind: ScreenKind) -> Option<usize> {
+    match kind {
+        ScreenKind::Jukebox => Some(27),
+        _ => None,
+    }
+}
+
+/// Which of the bot's 36 slots the open screen's slot `index` is, for a
+/// screen azalea lays out otherwise, as the server numbers it.
+fn of_screen(kind: ScreenKind, index: usize) -> Option<usize> {
+    if kind.shows_slots() {
+        return None;
+    }
     index
-        .checked_sub(usize::from(ScreenKind::Jukebox.own_slots()))
+        .checked_sub(servers_bots_slots(kind)?)
         .filter(|kept| *kept < BOTS_SLOTS)
 }
 
@@ -208,11 +236,9 @@ impl Menus {
         }
     }
 
-    /// Whether the open screen is a jukebox's.
-    fn jukebox_open(&self) -> bool {
-        self.screen
-            .as_ref()
-            .is_some_and(|open| open.kind == ScreenKind::Jukebox)
+    /// The open screen's kind.
+    fn open_kind(&self) -> Option<ScreenKind> {
+        self.screen.as_ref().map(|open| open.kind)
     }
 
     /// Now, on the clock the gate's waits are measured by.
@@ -298,9 +324,10 @@ impl Menus {
         // azalea put it into its copy of a screen closed too.
         if let Some(too) = &mut self.closing_too
             && too.window == window
-            && inventory.container_menu.as_deref().is_some_and(|menu| {
-                !matches!(menu, Menu::Jukebox { .. }) && inventory.id == window.get()
-            })
+            && inventory
+                .container_menu
+                .as_deref()
+                .is_some_and(|menu| !laid_out_otherwise(menu) && inventory.id == window.get())
         {
             too.shows_bots_slots = true;
         }
@@ -320,7 +347,9 @@ impl Menus {
         {
             open.state = state;
             inventory.carried = content.carried_item.clone();
-            (open.kind == ScreenKind::Jukebox).then(|| usize::from(open.kind.own_slots()))
+            (!open.kind.shows_slots())
+                .then(|| servers_bots_slots(open.kind))
+                .flatten()
         } else {
             return;
         };
@@ -387,9 +416,7 @@ impl Menus {
                 if let Some(open) = &mut self.screen {
                     open.state = state;
                 }
-                if self.jukebox_open()
-                    && let Some(kept) = of_jukebox(index)
-                {
+                if let Some(kept) = self.open_kind().and_then(|kind| of_screen(kind, index)) {
                     self.keep(kept, &packet.item_stack);
                 }
                 self.gate.slot(window, packet.slot);
@@ -484,7 +511,8 @@ impl Plugin for MenuPlugin {
             )
             // A death of the frame first, then its packets in order: both
             // end a screen, and a screen the server opens after a death
-            // stays open. Then a jukebox's copy put right, once the closes
+            // stays open. Then the copy of a screen azalea lays out otherwise
+            // put right, once the closes
             // they asked for ran. All before the one azalea system of the
             // frame that reads the inventory, so it reads it as put right.
             .add_systems(
@@ -526,7 +554,7 @@ fn read_packets(
                     close_too(&mut commands, bot, window);
                     continue;
                 }
-                if kind == ScreenKind::Jukebox && menus.kept.is_none() {
+                if !kind.shows_slots() && menus.kept.is_none() {
                     menus.kept = Some(Box::new(bots_slots(&inventory)));
                 }
                 let_go(&mut commands, bot);
@@ -645,9 +673,10 @@ fn bots_slots(inventory: &Inventory) -> BotsSlots {
 }
 
 /// Puts azalea's copy of the bot's slots right at the end of a frame while
-/// they're kept: window 0's, and the jukebox's while azalea's copy of it is
-/// open, whose one slot of its own shows nothing. Once azalea's copy is
-/// closed, they're no longer kept: azalea's close copied them back.
+/// they're kept: window 0's, and the open screen's while it's one azalea
+/// lays out otherwise, whose slots of its own then show nothing (fleet-mc
+/// reads none of them). Once azalea's copy is closed, they're no longer
+/// kept: azalea's close copied them back.
 ///
 /// A server chooses how large a stack is, so nothing is copied that is
 /// right already. Only a frame in which what's kept or azalea's inventory
@@ -672,11 +701,11 @@ fn settle(mut bots: Query<(&mut Menus, &mut Inventory), With<LocalEntity>>) {
                 stack,
             );
         }
-        let jukebox = match inventory.container_menu.as_deref() {
-            Some(menu @ Menu::Jukebox { .. }) => Some(*menu.player_slots_range().start()),
+        let otherwise = match inventory.container_menu.as_deref() {
+            Some(menu) if laid_out_otherwise(menu) => Some(*menu.player_slots_range().start()),
             _ => None,
         };
-        let Some(first) = jukebox else {
+        let Some(first) = otherwise else {
             menus.kept = None;
             continue;
         };

@@ -20,7 +20,8 @@
 //! its kind, count, name, lore, durability, potion and enchantments, and a
 //! click on it is refused as `slot_changed`. The cursor is read before the
 //! slots, so a full screen never takes its share, and a screen that shows
-//! no slot (the jukebox's) makes no slot's data at all (Plan.md P17.20).
+//! no slot (a jukebox's, a lectern's) makes no slot's data at all (Plan.md
+//! P17.20).
 
 use core::num::NonZeroU32;
 
@@ -49,9 +50,11 @@ const LINE_CHARS: usize = 2 * Lore::MAX_LINE;
 pub(super) const TITLE_CHARS: usize = 2 * Screen::MAX_TITLE;
 
 /// The kind of screen azalea's `menu` registry names. The jukebox's, new in
-/// 26.4, shows no slot and takes no click: azalea lays it out as 1 slot of
-/// its own where the server sends 27, and `menu` keeps azalea's copy of
-/// the bot's slots right while it's open (P17.16).
+/// 26.4, and the lectern's show no slot and take no click: azalea lays the
+/// jukebox's out as 1 slot of its own where the server sends 27 (P17.16),
+/// and the lectern's as its book and the bot's 36 where the server sends
+/// the book alone (P17.20). `menu` keeps azalea's copy of the bot's slots
+/// right while either is open.
 pub(super) const fn screen_kind(kind: MenuKind) -> ScreenKind {
     match kind {
         MenuKind::Generic9x1 => ScreenKind::Generic9x1,

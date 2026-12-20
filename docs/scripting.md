@@ -619,7 +619,7 @@ for n in menu.slots {
 |---|---|
 | `menu.open` | Whether a screen is open. |
 | `menu.screen` | Which screen it is: a number new at every opening, or () with none. |
-| `menu.kind` | Its kind: generic_9x3, anvil, merchant, inventory, …; () with none. A jukebox shows no slot and takes no click. |
+| `menu.kind` | Its kind: generic_9x3, anvil, merchant, inventory, …; () with none. A jukebox or a lectern shows no slot and takes no click. |
 | `menu.title` | Its title, as plain text. |
 | `menu.rows` | A grid's rows; () for a screen that isn't one. |
 | `menu.columns` | A grid's columns; () for a screen that isn't one. |
