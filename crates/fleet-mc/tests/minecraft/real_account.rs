@@ -52,7 +52,7 @@ const AFTER_EMOTE: &str = "still here after /me, from the afkfleet real-account 
 const REJECTED_COMMAND: &str = "chat.disabled.invalid_command_signature";
 /// What every PEM private key's header contains.
 const PRIVATE_KEY: &str = "PRIVATE KEY";
-/// Where azalea-auth 0.16.0 logs the certificate response, chat-signing
+/// Where azalea-auth (0.16.0, and still at the pinned commit) logs the certificate response, chat-signing
 /// private key included, at TRACE (`certs.rs`, `fetch_certificates`).
 const CERTS_TARGET: &str = "azalea_auth::certs";
 
@@ -375,7 +375,7 @@ async fn manual_real_account_scenario() {
     log_capture::check_absent(token.expose_secret()).unwrap();
 
     // 6. A chat-signing private key reached a log only where azalea-auth
-    // 0.16.0 logs the certificate response at TRACE, which P5.2 caps.
+    // azalea-auth logs the certificate response at TRACE (0.16.0, and still at the pinned commit), which P5.2 caps.
     if let Err(leak) = log_capture::check_absent(PRIVATE_KEY) {
         assert!(
             leak.hits.keys().all(|target| target == CERTS_TARGET),
