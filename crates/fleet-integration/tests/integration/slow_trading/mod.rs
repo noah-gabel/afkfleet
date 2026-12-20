@@ -301,7 +301,7 @@ pub(crate) fn but_the_joins_answers(log: &str) -> String {
                 joined.insert(player, at);
                 return true;
             }
-            !moved_too_quickly(line).is_some_and(|(player, by)| joined.get(player) == Some(&by))
+            moved_too_quickly(line).is_none_or(|(player, by)| joined.get(player) != Some(&by))
         })
         .collect::<Vec<_>>()
         .join("\n")
