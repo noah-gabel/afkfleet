@@ -189,7 +189,7 @@ mc-down:
     docker compose --file deploy/compose.dev.yaml down --volumes
 
 # The Paper harness (Plan.md P16.1, ADR-0049): its Dockerfile's pins checked first, then
-# Paper 26.1.2 and the test plugin, every input pinned and the plugin built offline.
+# Paper 26.4.1 and the test plugin, every input pinned and the plugin built offline.
 # Build the Paper harness's image as afkfleet-paper:test (needs Docker; test-only).
 paper-image:
     node scripts/harness-pins.mjs

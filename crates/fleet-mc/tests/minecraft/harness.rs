@@ -4,7 +4,7 @@
 //! Every vanilla server is an `itzg/minecraft-server` container with the
 //! image and `VERSION` pinned in `deploy/compose.dev.yaml` (the `pins` test
 //! checks that). The Paper harness (Plan.md P16.1, ADR-0049) is the image
-//! `just paper-image` builds from `deploy/docker/paper.Dockerfile`, Paper 26.1.2
+//! `just paper-image` builds from `deploy/docker/paper.Dockerfile`, Paper 26.4.1
 //! with afkfleet's test plugin. Only a server's game port is published, on
 //! `127.0.0.1` and a random port; RCON stays inside the container and is
 //! reached with `rcon-cli`, or the harness's own `rcon`.
