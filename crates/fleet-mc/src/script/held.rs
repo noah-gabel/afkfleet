@@ -80,8 +80,17 @@ impl KeySet {
     }
 }
 
-/// What azalea's own key state is for a set of keys: what its `walk`,
-/// `sprint`, `set_jumping` and `set_crouching` set.
+/// What azalea's own key state is for a set of keys: the fields its
+/// `walk`, `sprint`, `set_jumping` and `set_crouching` set
+/// (`ClientMovementState`'s `move_direction`, `trying_to_sprint` and
+/// `trying_to_crouch`, and `Jumping`).
+///
+/// azalea's `walk` also ends a sprint at once (`handle_walk`, at the pinned
+/// commit: `trying_to_sprint` false and `set_sprinting(false, …)`).
+/// `tick::apply_keys` writes the fields alone and never `Sprinting`: a
+/// sprint the bot is in goes on, the sprint key up or not, until azalea's
+/// player tick ends it (`local_player_ai_step`: the bot no longer walks
+/// forward, it runs into a wall, its food is 6 or less, or it's in water).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct KeyState {
     /// Where the direction keys lead; opposite keys cancel.

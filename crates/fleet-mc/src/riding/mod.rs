@@ -35,9 +35,12 @@
 //! `DELTA_X` and the other way round, `Y_ROT` and `X_ROT` as each other, and
 //! never vanilla's `ROTATE_DELTA`. azalea's commit `d8efbb83a8`
 //! (`fix RelativeMovements`), which afkfleet pins, reads and writes every
-//! flag at vanilla's bit: the gate in `spikes/toolchain-check` holds that,
-//! and so do `beside_azalea`'s tests with the bytes a vanilla 26.4 server
-//! sent. So azalea's handler, which answers in `PreUpdate` before any system
+//! flag at vanilla's bit: the gate in `spikes/toolchain-check` holds that
+//! for each flag (`each_relative_flag_is_read_from_vanillas_bit`).
+//! `beside_azalea`'s tests hold what the flags a vanilla 26.4 server sent
+//! (a mount's, a dismount's `0x1f8`) do to the bot, and that azalea's
+//! writer gives those flags back whole; neither holds each bit on its own.
+//! So azalea's handler, which answers in `PreUpdate` before any system
 //! here, answers a seated bot's teleport, a relative one included, with the
 //! position and look its flags say; it reads a teleport of the minecart
 //! itself (`ClientboundTeleportEntity`, the same flags) as the server meant

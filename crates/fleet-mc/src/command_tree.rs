@@ -17,9 +17,11 @@
 //! 0.17.0 that was an operator's tree: it holds argument types whose payload
 //! that release misread (`/tp`'s position among them). Such a packet fails
 //! to read and is dropped, so a bot made an operator keeps the tree it had,
-//! or has none if it joined as one; where azalea doesn't check for bytes
-//! left over (a release build), a misread that happens to end at the
-//! packet's end is a wrong tree instead. Either way, a message command the
+//! or has none if it joined as one. azalea's check for bytes left over is
+//! `#[cfg(debug_assertions)]` (its protocol macros' packet reader, at the
+//! pinned commit too), so in a release build any misread that doesn't run
+//! past the packet's end is read as a wrong tree instead, whether it ends
+//! at the packet's end or before it. Either way, a message command the
 //! tree should have named (`say`, for one) goes out unsigned, as every
 //! command does before a tree arrives (Plan.md P17.12; the live test
 //! `operator::slow_operator_command_tree_scenario` in `tests/minecraft/`

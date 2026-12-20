@@ -14,8 +14,8 @@
 //!   barrier's reply, a sign editor, a world change; a death from azalea's
 //!   `DeathEvent`. **Each window keeps its own state ID** (P16.8), from
 //!   the content and slot packets a vanilla client applies to it: azalea
-//!   keeps one for every window, set from any window's slot packet and
-//!   never from a whole content.
+//!   keeps one for every window, set only from a slot packet of the window
+//!   it has open (window 0 while none is) and never from a whole content.
 //! - **What azalea leaves out is put right** on its `Inventory`, so the
 //!   snapshot and the prediction start from what a vanilla client shows:
 //!   the cursor that a whole content or `SetCursorItem` carries, a
