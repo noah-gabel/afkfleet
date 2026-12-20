@@ -2976,6 +2976,15 @@ What would be left to do:
   4. the records: every place that names 26.1, 26.3, 0.16.0, the nightly, Paper 26.1.2 or a moved azalea path.
 
   Findings go back to coders; a finding judged wrong is answered in the pull request. New sessions each round, until a round is clean.
+  > Note (P17.20, round 3, 2026-12-20): four reviewers on `41a8db7b..978d0026`. Fixed from it:
+  > - **a shift-click onto a slot the screen no longer has** panicked inside azalea's prediction (ours: `menu/send.rs` predicted before the gate judged); the gate decides first now;
+  > - **the lectern's screen** takes the jukebox's rule: azalea lays it out with the bot's 36 slots, the server sends the book alone (measured live), and after it the bot's inventory read empty. Older than the bump;
+  > - **a bundle is used over time:** a held right button is one long use of it, measured live, where the bot used an emptied bundle again every 4 ticks;
+  > - **the pin script** holds cargo's configuration by an allowlist (`[env]` with its two variables), after an `[alias]` got past its six refused keys;
+  > - **the real-account check's token step** is a binary of the gate crate at the pinned azalea, where the archived spike built azalea 0.16.0 from a lockfile no check read; no session has run its sign-in;
+  > - two tests that couldn't fail through azalea, comments untrue at the pin, and the records the round listed.
+  >
+  > Answered in the pull request, not changed: the close rule's end when a statistics reply is lost for good; azalea's `error` line for a packet it can't read; a fork's commit under azalea's address.
 - [ ] **P17.21** **The pull request and CI:** one pull request. The Stack workflow runs on it (the production images on the new toolchain, every proxy path, the runbook's operations); the Slow tests workflow is started on the branch. After every push one investigator per red job, each in a pane of its own, in a worktree at the pushed commit, writing nothing but its report; the orchestrator decides the fix, a coder makes it.
 - [ ] **P17.22** **The user's checks** (ADR-0055, Z8). **Only the user runs these; no session and no subagent does, and none is worked around:**
   - `just test-ms-account`: the Microsoft adapter against the user's own account (azalea-auth's requests are unchanged, read at both versions; only how it parses the answers changed);

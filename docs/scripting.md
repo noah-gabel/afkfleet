@@ -192,7 +192,7 @@ Each button is an input, with the same methods and `held` as a key.
 
 **Right button**
 - `tap()` uses the held item, or the block or entity the bot looks at.
-- `hold()` keeps the button down. With an item that's used over time (a bow, a shield, food, a spear) it's one long use. With anything else it clicks again every 4 ticks, as the vanilla client does.
+- `hold()` keeps the button down. With an item that's used over time (a bow, a shield, food, a spear, a bundle) it's one long use. With anything else it clicks again every 4 ticks, as the vanilla client does.
 - `hold_until_used()` holds until the item is used up once (one piece of food eaten, one potion drunk) and then lets go by itself.
 
 ### `look`
