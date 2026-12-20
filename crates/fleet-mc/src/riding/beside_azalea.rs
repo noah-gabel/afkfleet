@@ -157,8 +157,15 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
+        let mut scene = Self::azalea_alone();
+        scene.app.add_plugins(RidingPlugin);
+        scene
+    }
+
+    /// The scene without the riding plugin: azalea's own systems alone.
+    fn azalea_alone() -> Self {
         let mut app = App::new();
-        app.add_plugins((ConnectionPlugin, MovementPlugin, RidingPlugin))
+        app.add_plugins((ConnectionPlugin, MovementPlugin))
             // What azalea's reader writes besides the game packets.
             .add_message::<ReceiveConfigPacketEvent>()
             .add_message::<ReceiveLoginPacketEvent>();
@@ -513,6 +520,39 @@ fn glides_after(scene: &mut Scene, ticks: usize) -> (bool, usize) {
 fn a_bot_on_foot_in_the_air_starts_a_glide() {
     let mut scene = Scene::new();
     wears_an_elytra_and_jumps(&mut scene);
+
+    assert_eq!(glides_after(&mut scene, 5), (true, 1));
+}
+
+/// What fleet-mc's glide guard is for: azalea alone, without the riding
+/// plugin, starts a glide for a bot the server has as a passenger, as its
+/// glide check doesn't ask (`TODO: && !isPassenger()`). This fails on the
+/// day azalea's `can_start_fall_flying` asks about passengers: then
+/// `glide.rs`'s passenger part can go, and `Riding` stays for the seat.
+#[test]
+fn azalea_alone_starts_a_glide_for_a_passenger() {
+    let mut scene = Scene::azalea_alone();
+    scene.receives(&[recorded_mount(), passengers(CART, &[BOT])]);
+    scene.tick();
+    wears_an_elytra_and_jumps(&mut scene);
+
+    assert_eq!(glides_after(&mut scene, 5), (true, 1));
+}
+
+/// The same for a bot in lava whose jump is down: azalea alone starts a
+/// glide, as its glide check leaves out a bot in water but not one in
+/// lava. This fails on the day azalea's `can_start_fall_flying` asks about
+/// lava: then `glide.rs`'s lava part can go.
+#[test]
+fn azalea_alone_starts_a_glide_for_a_bot_in_lava_whose_jump_is_down() {
+    let mut scene = Scene::azalea_alone();
+    wears_an_elytra_and_jumps(&mut scene);
+    scene
+        .app
+        .world_mut()
+        .get_mut::<Physics>(scene.bot)
+        .unwrap()
+        .lava_fluid_height = 0.4;
 
     assert_eq!(glides_after(&mut scene, 5), (true, 1));
 }
