@@ -1647,24 +1647,29 @@ fn with_an_item_used_over_time_a_held_right_button_is_one_long_use(#[case] stack
 /// Every item of azalea's item table, the one of Minecraft 26.4 at azalea
 /// 0.17.0, that fleet-mc counts as used over time, by name: consumables
 /// (43), what blocks attacks (the shield) and what is a kinetic weapon (the
-/// seven spears), each found through its component, and the six items
-/// `used_over_time` names itself.
+/// seven spears), each found through its component, and the 23 items
+/// `used_over_time` names itself: the bow, the crossbow, the trident, the
+/// spyglass, the goat horn, the brush and the 17 bundles.
 ///
 /// An item a new version gives one of those three components, or takes it
 /// from, fails this at the next bump. An item that gets a use duration
-/// some other way, as the six have theirs, changes neither side, and
+/// some other way, as the 23 have theirs, changes neither side, and
 /// neither does one that loses it: so a bump still reads Minecraft's own
 /// items with a use duration in the version's item classes, by hand, and
 /// changes `used_over_time` and this list together.
-const USED_OVER_TIME: [&str; 57] = [
+const USED_OVER_TIME: [&str; 74] = [
     "apple",
     "baked_potato",
     "beef",
     "beetroot",
     "beetroot_soup",
+    "black_bundle",
+    "blue_bundle",
     "bow",
     "bread",
+    "brown_bundle",
     "brush",
+    "bundle",
     "carrot",
     "chicken",
     "chorus_fruit",
@@ -1679,6 +1684,7 @@ const USED_OVER_TIME: [&str; 57] = [
     "cookie",
     "copper_spear",
     "crossbow",
+    "cyan_bundle",
     "diamond_spear",
     "dried_kelp",
     "enchanted_golden_apple",
@@ -1687,22 +1693,32 @@ const USED_OVER_TIME: [&str; 57] = [
     "golden_apple",
     "golden_carrot",
     "golden_spear",
+    "gray_bundle",
+    "green_bundle",
     "honey_bottle",
     "iron_spear",
+    "light_blue_bundle",
+    "light_gray_bundle",
+    "lime_bundle",
+    "magenta_bundle",
     "melon_slice",
     "milk_bucket",
     "mushroom_stew",
     "mutton",
     "netherite_spear",
     "ominous_bottle",
+    "orange_bundle",
+    "pink_bundle",
     "poisonous_potato",
     "porkchop",
     "potato",
     "potion",
     "pufferfish",
     "pumpkin_pie",
+    "purple_bundle",
     "rabbit",
     "rabbit_stew",
+    "red_bundle",
     "rotten_flesh",
     "salmon",
     "shield",
@@ -1713,7 +1729,9 @@ const USED_OVER_TIME: [&str; 57] = [
     "sweet_berries",
     "trident",
     "tropical_fish",
+    "white_bundle",
     "wooden_spear",
+    "yellow_bundle",
 ];
 
 /// Nothing else in azalea's item table is used over time, as fleet-mc

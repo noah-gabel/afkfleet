@@ -4,8 +4,8 @@
 //! strafe's direction and a fall with an elytra on that starts no glide,
 //! the mouse with its three guards at a cobblestone generator, the right
 //! button's cadence counted in ticks, mounting past an occupied minecart,
-//! the items used over time that a list names, and a release that drops
-//! nothing.
+//! the items used over time that a list names, a release that drops
+//! nothing, and a bundle used over time.
 //!
 //! The checks P17.15 added come last in each scenario, so none of them
 //! stops an older one from running.
@@ -34,6 +34,7 @@ use fleet_core::mc::{
 };
 use fleet_core::mode::GameAction;
 use fleet_core::net::TargetPolicy;
+use fleet_core::script::menu::Slot;
 use fleet_core::script::{Input, Key, LeashRadius, MouseButton, ToolGuard};
 use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession};
 
@@ -922,7 +923,8 @@ fn actions_on(sent: &[ServerboundGamePacket], kind: PlayerAction, block: (i32, i
 /// its three guards; the right button uses again every 4 ticks, or once for an
 /// item used over time; mounting passes over a minecart someone sits in;
 /// a break the server refuses is tried again and again; a goat horn, a brush
-/// and a spear are each one use, held; and a release drops nothing.
+/// and a spear are each one use, held; a release drops nothing; and a
+/// bundle is one use, held.
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_mouse_scenario() {
     // Blocks around the world's spawn are protected from the moment the
@@ -935,6 +937,7 @@ async fn slow_mouse_scenario() {
     a_break_the_server_refuses_is_tried_again(&mut scene).await;
     the_items_a_list_names_are_one_use_held(&mut scene).await;
     a_release_drops_nothing(&mut scene).await;
+    a_bundle_is_one_use_held(&mut scene).await;
 
     within("disconnect", scene.session.disconnect()).await;
 }
@@ -1428,5 +1431,136 @@ async fn a_release_drops_nothing(scene: &mut Scene) {
         ))
         .await;
     assert!(!dropped.contains("Test passed"), "{dropped}");
+    assert_eq!(scene.reported().await, NOTHING);
+}
+
+/// A bundle of eight items, each of a kind of its own, so each is a group
+/// a use throws out alone.
+const BUNDLE: &str = "minecraft:bundle[minecraft:bundle_contents=[{id:\"minecraft:stick\"},{id:\"minecraft:dirt\"},{id:\"minecraft:cobblestone\"},{id:\"minecraft:sand\"},{id:\"minecraft:gravel\"},{id:\"minecraft:oak_planks\"},{id:\"minecraft:flint\"},{id:\"minecraft:feather\"}]]";
+/// Where the bundle is: the hotbar's seventh slot, as `inventory.slot`
+/// numbers it.
+const BUNDLE_SLOT: u16 = 42;
+
+impl Scene {
+    /// A full bundle in the bot's hand, as the server has it. Another slot
+    /// is selected while it's filled: that ends a use of the bundle the bot
+    /// held, which would throw the new one's items out at once.
+    async fn a_full_bundle(&self) {
+        self.select(5).await;
+        self.server
+            .rcon(&format!(
+                "item replace entity {NAME} hotbar.6 with {BUNDLE}"
+            ))
+            .await;
+        self.server
+            .eventually(
+                "eight items in the bundle",
+                &format!(
+                    "data get entity {NAME} Inventory[{{Slot:6b}}].components.\"minecraft:bundle_contents\""
+                ),
+                |output| output.matches("id:").count() == 8,
+            )
+            .await;
+        self.select(6).await;
+        ticks_pass(&self.session, 3).await;
+    }
+
+    /// How many items are left in the bundle in the bot's hand, as the
+    /// server has it.
+    async fn left_in_the_bundle(&self) -> usize {
+        self.server
+            .rcon(&format!(
+                "data get entity {NAME} SelectedItem.components.\"minecraft:bundle_contents\""
+            ))
+            .await
+            .matches("id:")
+            .count()
+    }
+
+    /// The game ticks, counted from now over `ticks` of them, after which
+    /// the bundle in the bot's hand had changed, as its snapshots see it.
+    async fn bundle_changes(&self, ticks: usize) -> Vec<usize> {
+        let held = |seen: Observation| {
+            seen.menu
+                .inventory
+                .slot(BUNDLE_SLOT)
+                .and_then(Slot::item)
+                .cloned()
+        };
+        let mut last = held(self.observe().await);
+        let mut changes = Vec::new();
+        for tick in 1..=ticks {
+            ticks_pass(&self.session, 1).await;
+            let now = held(self.observe().await);
+            if now != last {
+                changes.push(tick);
+                last = now;
+            }
+        }
+        changes
+    }
+}
+
+/// A full bundle is used over time, as a vanilla 26.4.1 server uses it
+/// (P17.20): one use throws all its items out, one after another, and
+/// held, the right button uses it again only after it changed, and never
+/// once it's empty, where an item that isn't used over time uses again
+/// every 4 ticks.
+async fn a_bundle_is_one_use_held(scene: &mut Scene) {
+    // The step before leaves the bot on the far pad: the miner's platform
+    // first, so the far pad is a far teleport that moves the leash.
+    scene.put_at(MINER, 0.0).await;
+    scene.put_at(AWAY, 0.0).await;
+    // Ahead and up at the sky: a use of the item, its items thrown away.
+    scene
+        .perform(GameAction::Look {
+            yaw: 0.0,
+            pitch: -30.0,
+        })
+        .await;
+    scene.server.sees_rotation(NAME, 0.0, -30.0).await;
+
+    // One use, the button never let go of.
+    scene.a_full_bundle().await;
+    let mark = scene.mark();
+    scene.perform(GameAction::Tap(RIGHT)).await;
+    let once = scene.bundle_changes(80).await;
+    let once_uses = uses(&scene.sent_since(mark));
+    let once_left = scene.left_in_the_bundle().await;
+    eprintln!(
+        "MEASURE vanilla bundle, one use: {once_uses} use sent, the bundle changed after ticks \
+         {once:?}, {once_left} of 8 left"
+    );
+    assert_eq!((once_uses, once_left), (1, 0), "{once:?}");
+
+    // Held, then held on once it's empty.
+    scene.a_full_bundle().await;
+    let mark = scene.mark();
+    scene.press(RIGHT).await;
+    let held = scene.bundle_changes(60).await;
+    let empty = scene.mark();
+    ticks_pass(&scene.session, 40).await;
+    scene.release(RIGHT).await;
+    ticks_pass(&scene.session, 5).await;
+    let sent = scene.sent_since(mark);
+    let held_left = scene.left_in_the_bundle().await;
+    eprintln!(
+        "MEASURE vanilla bundle, held: {} uses sent, {:?} ticks between them, the bundle changed \
+         after ticks {held:?}, {held_left} of 8 left",
+        uses(&sent),
+        ticks_between_uses(&sent)
+    );
+    assert_eq!(held_left, 0, "{held:?}");
+    assert!(
+        uses(&sent) <= held.len() + 1,
+        "a use at the press and at most one after each change: {} uses, {:?} ticks between them",
+        uses(&sent),
+        ticks_between_uses(&sent)
+    );
+    assert_eq!(
+        uses(&scene.sent_since(empty)),
+        0,
+        "no use of an empty bundle"
+    );
     assert_eq!(scene.reported().await, NOTHING);
 }

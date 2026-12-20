@@ -172,7 +172,9 @@ pub(super) fn guard_mining(
 /// Food, potions and everything else that's consumed, what blocks attacks
 /// (a shield) and what is a kinetic weapon (26.4's spears, charged while
 /// held) say so in their components. The rest are items whose use duration
-/// Minecraft's item classes give them, read there by hand and named here.
+/// Minecraft's item classes give them, read there by hand and named here;
+/// a bundle among them, whose one use throws all its items out, one after
+/// another (measured on vanilla 26.4.1, P17.20).
 /// A test over azalea's item table names every item this counts at 26.4:
 /// an item a new version gives one of the three components, or takes it
 /// from, shows up at its bump. One that gets a use duration in its item
@@ -190,6 +192,23 @@ pub(super) fn used_over_time(stack: &ItemStack) -> bool {
                 | ItemKind::Spyglass
                 | ItemKind::GoatHorn
                 | ItemKind::Brush
+                | ItemKind::Bundle
+                | ItemKind::WhiteBundle
+                | ItemKind::OrangeBundle
+                | ItemKind::MagentaBundle
+                | ItemKind::LightBlueBundle
+                | ItemKind::YellowBundle
+                | ItemKind::LimeBundle
+                | ItemKind::PinkBundle
+                | ItemKind::GrayBundle
+                | ItemKind::LightGrayBundle
+                | ItemKind::CyanBundle
+                | ItemKind::PurpleBundle
+                | ItemKind::BlueBundle
+                | ItemKind::BrownBundle
+                | ItemKind::GreenBundle
+                | ItemKind::RedBundle
+                | ItemKind::BlackBundle
         )
 }
 
