@@ -1,0 +1,66 @@
+# 0058. A batch of shift-clicks is one action: `menu.shift_click_all`
+
+- **Status:** Accepted. The user asked for the feature and set its outline on 2026-12-21 (Plan.md P17.25); what that outline left open is decided here under ADR-0025 and marked "decided here"
+- **Date:** 2026-12-21
+- **Related:** Plan.md P17.25; [ADR-0036](0036-scripted-modes.md) (M3, the click guard; R1, one click in flight and its barrier; R2, the click limit; D13, API levels); [ADR-0050](0050-menus-in-fleet-core.md), [ADR-0051](0051-menus-in-fleet-mc.md), [ADR-0052](0052-menus-in-scripts-and-the-time-of-day.md) (`unclear`); [ADR-0053](0053-level-2-on-the-wire-in-the-app-and-what-a-bot-sees.md) (how a level is stamped, sent and shown)
+
+## Context
+A script that empties its inventory into a screen shift-clicks one stack a round trip: one click in flight, its barrier behind it, at most one click a game tick (R1, R2). That is two to three ticks a stack, about three seconds for a full inventory.
+
+A person does it faster with vanilla's own gesture. **Shift + double-click** on a stack moves every stack like it: the client sends one quick-move for each matching slot in the same frame and waits for no answer in between (`AbstractContainerScreen`: for every slot of the clicked slot's container that may be picked up, holds an item and can quick-replace the stack clicked first). A vanilla server handles them one after the other, inside one tick if they arrive together; a click that carries an older state ID is still carried out, and the server sends the window's content again afterwards.
+
+A client-side sell macro does the same, paced: a set number of stacks a game tick, one tick between the groups, and the next step only when the screen is full. The user runs one on a server whose sell plugin takes ten stacks a tick; it fills that plugin's screen in about 0.2 s. That plugin answers every click with a correction (it cancels the click and moves the items itself), so the screen, not the answer, says what happened.
+
+## Decisions
+
+### S1. One action, because it is one gesture
+- **`menu.shift_click_all(n)` is a batch of quick-moves sent as one action:** the clicked slot first, then every other slot of the batch, each a `QUICK_MOVE` packet as a single `shift_click` sends it, then **one barrier and one fate** for all of them (R1). A server sees what a vanilla client sends on shift + double-click.
+- **It counts as one click:** one entry under the click limit (R2), refused while another action's fate is still to come (`click_pending`), and nothing else goes out onto a screen until its own fate has come. R1's promise holds as it stands: never two actions pending, and every action sent gets exactly one fate.
+- **`on_click(result)`** comes once, with the clicked slot.
+
+### S2. Which slots (vanilla's rule, narrowed where a batch could surprise)
+- **Vanilla's rule:** the slots of the same part of the screen as the clicked one (the screen's own slots, or the bot's 36) that hold an item of the same kind and components as the clicked stack, whatever their counts. fleet-core decides it from the screen the hook saw, and the batch carries each of those slots with what the hook saw in it.
+- **Order:** the clicked slot first, then the others by slot number. Vanilla goes by slot number alone; the clicked slot is first here because the script named it.
+- **At most 36 moves** (the user's bound): the clicked slot and the first 35 others. A chest of 54 slots can hold more matching stacks than that; the bot's own slots take no more than 36.
+- **Only on a screen whose shift-click moves between its two parts and nowhere else** (decided here): a chest, a barrel, a dispenser, a dropper and a hopper (`generic_9x1` to `generic_9x6`, `generic_3x3`, `hopper`), which is also what a plugin builds its screens from. These are the screens fleet-mc follows a shift-click on exactly and without a result slot (ADR-0052). There a move never changes another slot of the part it takes from, so the slots chosen before the first move are the slots vanilla's loop would find one by one. On every other screen it's refused as `bad_value`: in the bot's own inventory, at a crafting table and at a merchant a shift-click also moves between the inventory and the hotbar, which are one part, so a batch would move stacks back and forth; the rest fleet-mc can't follow.
+- **Nothing to move is a refusal, not an empty batch** (the user's rule): a clicked slot that holds nothing is `bad_value`, as a slot the screen doesn't have. A destination that is full is not ours to judge: the batch goes out, as a single shift-click onto a full screen does, and the server leaves the stacks where they are.
+- **The comparison is the click guard's** (the whole item but its count: its ID and every component the server sent). A stack whose components compare apart is left out, so the batch holds fewer slots than vanilla's in the rare case where two different patches mean the same components, never more.
+
+### S3. The guard and the prediction
+- **The guard at the moment of sending** is a click's (M3), over every slot of the batch: the same screen, the same state and cursor, and each slot holding what the hook saw. One slot changed refuses the whole batch (`slot_changed`); nothing is sent.
+- **Each move is predicted on the screen the one before it left,** as vanilla's client does it: move 2's packet carries the slots move 2 changes, on top of move 1's prediction. The packets of one group carry the state ID the window has when the group goes out.
+- **A batch is sure only if every move of it is.** A move whose prediction compared an item past a limit makes the batch unsure, and a correction of it reads `unclear` (ADR-0052). To the gate, every slot of the screen is one the batch predicted: any correction of its window before the barrier's reply is a correction of the batch.
+
+### S4. `per_tick`: pacing
+- **`menu.shift_click_all(n, per_tick)`** sends at most `per_tick` moves a game tick, 1 to 36 (the user's range; anything else is `bad_value`). Without it the whole batch goes out at once, which is vanilla's double-click.
+- **A batch that fits one group goes out in the job that sends it,** with its barrier, as a click does. **A batch of several groups goes out on the client's game ticks, one group a tick, from the next tick on** (decided here), so two groups are never closer than a tick; the barrier follows the last group. 36 stacks at `per_tick` 10 are four ticks.
+- **What it adds:** a server or a plugin that takes a set number of clicks a tick. Vanilla has no such limit; a plugin may, and a client-side sell macro's setting for it is a number a player has already found for that server.
+- **`unanswered` is counted from the barrier,** not from the first group: a batch spread over 36 ticks would otherwise lose 1.8 of its 5 seconds.
+
+### S5. While a batch is spread over ticks
+- **A correction doesn't stop it.** A plugin that answers every click with a correction is the case the pacing is for, and a vanilla client doesn't stop either. Before each move of a later group, the slot is read again on the screen as it is then (what was predicted, with what the server sent since): a move goes out only if its slot still holds an item like the clicked stack, and is predicted from there. A slot that doesn't is passed over.
+- **A screen that closes or is replaced ends it** (the user's rule): the server's close, another screen, a sign editor, a death, a world change. Nothing more is sent but the barrier, and the fate is `replaced`, as for a click.
+- **The bot's own close ends it too:** the batch's barrier goes out first, then the close and the close's barrier, so the server's replies still count in the order the gate counted them. The fate is `replaced`.
+- **One barrier a batch, always:** after the last move sent, whichever way the batch ended.
+
+### S6. The click limit (R2, amended; decided here)
+- **A batch is one click, and the next click waits for its size:** after a batch of *n* moves, nothing a screen answers goes out for *n* × 5 ms, and never less than the 50 ms after any click. 36 moves are 180 ms.
+- **Why:** R2 sized the limit so that no script reaches Paper's packet limiter (a kick above 500 packets a second over 7 seconds). One click a tick was 40 packets a second. A script that moved 36 stacks back and forth with every round trip would send up to 740. With the wait it sends at most 36 moves and a barrier each 180 ms, about 205 packets a second beside the bot's own 40 or so: half of what the limiter takes.
+- **What it costs a script:** nothing it would notice. A batch's fate takes a round trip, and a paced batch is already spread over more ticks than its wait.
+
+### S7. API level 3
+- **`menu.shift_click_all` is level 3's one addition.** A script that names it is stamped level 3 at save, with its reason, as ADR-0053 stamps level 2; every other script keeps the level it had. The server sends a level-3 mode only to an agent that runs level 3, so an agent of the last release (v0.3.0, level 2) never gets one, and the app says why such a bot waits.
+- **`menu` is a level-2 object and `shift_click_all` a level-3 member of it,** found as `bot.name` is: by the lexer, in the text.
+
+## Consequences
+- **Easier:** a script fills a screen in a few ticks where it took seconds, with the packets a vanilla client sends for the same gesture.
+- **Harder:** an action is no longer always one packet. fleet-mc keeps a batch between ticks, and every way a screen ends must end the batch and still send its one barrier.
+- **Accepted:** on a server whose plugin corrects every click, a batch's fate is `rejected` or `unclear` whatever happened, as a click's is there; the script reads the screen. A batch's prediction can run ahead of such a server for a few ticks; the server's next packet puts the bot's picture right.
+- **Unchanged:** a single click, its guard, its barrier and its fate; the screens a batch isn't offered on; levels 1 and 2.
+
+## Alternatives considered
+- **Several clicks in flight** (lifting R1 for shift-clicks): every promise of the gate is written for one pending action; a batch keeps them.
+- **A higher click rate:** it would still be one round trip a stack, and it would hold for every kind of click.
+- **Sending a move only where the prediction finds room:** a plugin's screen may take what ours doesn't predict, and vanilla sends them all.
+- **Offering it on every screen:** see S2; widening it later is one list.
+- **A new refusal reason for "nothing to move":** the reasons are a closed list that the log, the reference and the app name; `bad_value` already means "that isn't there to act on".

@@ -74,3 +74,4 @@ Each architecture decision record (ADR) holds one decision with its context, its
 - [0055. Minecraft 26.4.1 (planned as 26.3, then 26.4): where azalea comes from, the new nightly, and what the bump has to re-check](adr/0055-minecraft-26-3-and-where-azalea-comes-from.md) (Phase 17; supersedes ADR-0003's Decision)
 - [0056. Coders, reviewers and CI investigators: sessions in Herdr panes, each in a worktree of its own](adr/0056-coders-in-worktrees.md) (proposed with Phase 17's plan)
 - [0057. The script engine is optimized in test builds, and the live cases say how long their hooks took](adr/0057-the-script-engine-optimized-in-test-builds.md)
+- [0058. A batch of shift-clicks is one action: `menu.shift_click_all`](adr/0058-a-batch-of-shift-clicks-is-one-action.md)
