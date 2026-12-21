@@ -51,7 +51,8 @@ A client-side sell macro does the same, paced: a set number of stacks a game tic
 
 ### S7. API level 3
 - **`menu.shift_click_all` is level 3's one addition.** A script that names it is stamped level 3 at save, with its reason, as ADR-0053 stamps level 2; every other script keeps the level it had. The server sends a level-3 mode only to an agent that runs level 3, so an agent of the last release (v0.3.0, level 2) never gets one, and the app says why such a bot waits.
-- **`menu` is a level-2 object and `shift_click_all` a level-3 member of it,** found by the lexer, in the text, as `bot.name` is, but as any word `shift_click_all`, whatever stands before it: a menu passed on under another name is found too. A script's own function of that name costs it level 3, which harms nothing.
+- **`menu` is a level-2 object and `shift_click_all` a level-3 member of it,** found by the lexer, in the text, as `bot.name` is, but as any word `shift_click_all`, whatever stands before it: a menu passed on under another name is found too. **What that costs:** a script with a function, a property or a map key of its own named `shift_click_all` is stamped level 3 at its next save, so it no longer goes to agents of the last release, and the app gives the batch as its reason; and if it also uses a level-2 object's name as its own (`let menu = 3;`), that save is refused, where it was a level-1 script before. Its stored copy keeps its level and runs on. Stamping too high never sends a call to an agent that lacks it, and the name is unlikely in a script that doesn't mean the function.
+- **`Fn("shift_click_all")` and a name put together at run time are not found:** such a script is stamped at the level of the rest of it and stops where it makes the call, with the level it needs, on an agent of this release, and with "function not found" on an older one. Nothing is sent.
 - **A stored script keeps its level.** One stamped level 2 that names `shift_click_all` (saved through a server from before level 3) stays at 2 and stops where it calls it, with "this needs script API level 3; this mode's is 2".
 
 ## As built (P17.25, 2026-12-21)
@@ -68,6 +69,7 @@ A client-side sell macro does the same, paced: a set number of stacks a game tic
   - Whether a slot still holds an item like the clicked stack, between two groups, is the click guard's comparison within a budget shared by the whole batch.
   - `Misuse::NeedsLevel2` became `Misuse::NeedsLevel { level, has }`, one misuse for every level.
   - The app's texts about levels name the level and no longer "this release", which stopped telling the last release's agent apart once there was a level 3.
+- **This release's app with a server of the last release (v0.3.0):** the app's own check says level 3, the old server stamps the script 2 (to it the call is a member it looks up only when the line runs) and sends it to its agents, where the script stops at the call. Nothing is sent. The server is updated before the app, as for every release.
 - **An app of the last release (v0.3.0) with a level-3 mode** reads and saves it (the server stamps it 3 again), but shows its level-2 texts for it: its own check knows no level 3. That can't be put right in an app already released; updating the app does.
 
 ## Consequences
