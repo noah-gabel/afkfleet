@@ -12,7 +12,8 @@
 //! - **The setup:** on CI's throwaway runners (`AFKFLEET_SMOKE_SETUP=host`)
 //!   `deploy/setup.sh init` itself, with `sudo` only for the backups'
 //!   temporary folder; elsewhere the test runs the same steps through
-//!   compose (no POSIX sh under PowerShell).
+//!   compose (no POSIX sh under PowerShell). When the script names a host
+//!   port taken, the failure says what holds it ([`holders`], P17.21).
 //! - **Cleanup:** `down --volumes --remove-orphans` for its own projects,
 //!   before (an earlier run's leftovers) and after, the stand-in proxy's
 //!   first. Images are kept.
@@ -26,6 +27,7 @@ use fleet_testkit::docker::{Cleanup, Compose, Finished, docker, finish};
 use tempfile::TempDir;
 
 use super::checks::Transcript;
+use super::holders;
 
 /// The images `just test-stack` builds before the tests run.
 pub(crate) const SERVER_IMAGE: &str = "afkfleet-server:dev";
@@ -328,13 +330,22 @@ impl Stack {
         finished
     }
 
-    /// `sh setup.sh <args>`, which must succeed; its stdout.
+    /// `sh setup.sh <args>`, which must succeed; its stdout. A failure that
+    /// names a host port taken says what holds it, gathered before anything
+    /// is torn down (P17.21).
     pub(crate) fn setup_sh_ok(&mut self, args: &[&str], root: Root) -> String {
         let finished = self.setup_sh(args, root);
+        let holders = if finished.success {
+            None
+        } else {
+            holders::of_taken(&format!("{}\n{}", finished.stdout, finished.stderr))
+        };
         assert!(
             finished.success,
-            "setup.sh {args:?} failed:\n{}\n{}",
-            finished.stdout, finished.stderr
+            "setup.sh {args:?} failed:\n{}\n{}{}",
+            finished.stdout,
+            finished.stderr,
+            holders.map_or_default(|report| format!("\n{report}"))
         );
         finished.stdout
     }
