@@ -3211,7 +3211,7 @@ circuit_cooldown_secs = 900
 
 [log]
 format = "json"                          # or "pretty": one colored line per event, for development
-filter = "info"                          # EnvFilter syntax; azalea stays at warn unless named, azalea_auth at info
+filter = "info"                          # EnvFilter syntax; azalea stays at warn unless named (azalea_registry at error), azalea_auth at info
 
 [metrics]                                # off unless set; internal only, never published or proxied
 bind = "0.0.0.0:9481"                    # an IP address and a port other than 0

@@ -9,7 +9,8 @@
 //!   top (ADR-0011):
 //!   - azalea's targets stay at `warn` unless a directive names them, so a
 //!     broad `debug` can't turn on azalea's own kick rendering, which a
-//!     hostile server can crash or slow down
+//!     hostile server can crash or slow down, and azalea-registry's at
+//!     `error` unless a directive names them (`filter` says why)
 //!   - `azalea_auth` never logs below `info`, because its `trace` lines hold
 //!     the chat-signing private key, nor do tungstenite's targets
 //!     (fleet-startup applies these)
