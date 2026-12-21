@@ -92,6 +92,19 @@ pub enum Opening {
     CloseToo(WindowId),
 }
 
+/// What the bot's own close sends, in this order
+/// ([`ClickGate::send_close`]): every barrier the gate counted goes out in
+/// the order it counted them, or the server's replies are counted against
+/// the wrong one.
+#[must_use = "a barrier the gate counted must go out, in its order"]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Closing {
+    /// The close ended a batch whose barrier hadn't gone out: that barrier
+    /// goes out first, then the close and the close's own barrier
+    /// (ADR-0058, S5).
+    pub batch_barrier: bool,
+}
+
 /// The screen that's open, which clicks the bot has sent onto it, and what
 /// became of them: one click at a time a bot, and each click exactly one
 /// fate (ADR-0036, M4, R1; ADR-0050).
@@ -132,6 +145,18 @@ pub enum Opening {
 /// - **No screen is open that the bot's own close may have closed on the
 ///   server:** an opening before that close's reply is
 ///   [`Opening::CloseToo`].
+///
+/// **A batch of shift-clicks** ([`ShiftBatch`](super::ShiftBatch); ADR-0058)
+/// is one action: one pending, one barrier, one fate. Its moves may go out
+/// over several game ticks, and its barrier after the last of them, so its
+/// barrier is counted when it goes out ([`end_batch`](Self::end_batch)),
+/// never when the batch is let out. **No other barrier is counted while a
+/// batch's is owed:** the bot's own close counts the batch's first and says
+/// so ([`Closing`]), no other action is let out before the batch's fate,
+/// and no batch is let out while a close of the bot's is unanswered, the
+/// one time a server's opening would count a barrier of its own. To the
+/// gate every slot of the batch's screen is one it predicted, and its wait
+/// for [`ClickFate::Unanswered`] starts at its barrier.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClickGate {
     /// How many screens the session has opened.
@@ -170,9 +195,11 @@ struct Pending {
     /// Whether a correction of it is [`ClickFate::Unclear`]: it clicked
     /// the screen's result slot, predicts no slot, or went out unsure.
     unclear_if_corrected: bool,
-    /// Which barrier is behind it, counted from 1.
-    barrier: u64,
-    sent: DateTime<Utc>,
+    /// Which barrier is behind it, counted from 1; `None` while a batch's
+    /// is owed (ADR-0058, S4).
+    barrier: Option<u64>,
+    /// When its barrier went out; `None` while a batch's is owed.
+    sent: Option<DateTime<Utc>>,
     came: Came,
 }
 
@@ -241,20 +268,29 @@ impl ClickGate {
         Ok(())
     }
 
-    /// The bot closes `seen`, the screen the hook saw, as Esc does, and
-    /// fleet-mc sends the close with a barrier behind it. A close is never
-    /// pending and never gets a fate; an action pending on the screen is
-    /// [`ClickFate::Replaced`] at its barrier's reply. Until the reply to
-    /// this close's barrier, however late, a screen the server opens isn't
-    /// taken as open ([`server_opened`](Self::server_opened)).
+    /// The bot closes `seen`, the screen the hook saw, as Esc does, at
+    /// `at`, and fleet-mc sends the close with a barrier behind it. A close
+    /// is never pending and never gets a fate; an action pending on the
+    /// screen is [`ClickFate::Replaced`] at its barrier's reply. Until the
+    /// reply to this close's barrier, however late, a screen the server
+    /// opens isn't taken as open ([`server_opened`](Self::server_opened)).
+    ///
+    /// A batch whose barrier is owed ends here: its barrier is counted
+    /// first, and fleet-mc sends it before the close ([`Closing`];
+    /// ADR-0058, S5).
     ///
     /// # Errors
     /// [`MenuRefusal::NoMenu`] if no screen is open, and
     /// [`MenuRefusal::ScreenChanged`] if another one is.
-    pub fn send_close(&mut self, seen: ScreenId) -> Result<(), MenuRefusal> {
+    pub fn send_close(
+        &mut self,
+        seen: ScreenId,
+        at: DateTime<Utc>,
+    ) -> Result<Closing, MenuRefusal> {
         self.close(seen)?;
+        let batch_barrier = self.count_batch_barrier(at, None);
         self.closing = Some(self.next_barrier());
-        Ok(())
+        Ok(Closing { batch_barrier })
     }
 
     /// The server opened a screen in `window`. It's open
@@ -345,17 +381,32 @@ impl ClickGate {
         if self.stuck == Some(seen) {
             return Err(MenuRefusal::Unanswered);
         }
+        let batch = matches!(action, MenuAction::ShiftBatch(_));
+        // While a close of the bot's is unanswered, only the bot's own
+        // inventory is ever open, which takes no batch; refused all the
+        // same, so a batch's barrier is never owed while a close's is out.
+        if batch && self.closing.is_some() {
+            return Err(MenuRefusal::ScreenChanged);
+        }
         action.guard(now)?;
         // A predicted slot the screen doesn't have can't be corrected; the
-        // rest is bounded by the screen's own size.
-        let mut predicted: Vec<u16> = predicted
-            .iter()
-            .copied()
-            .filter(|slot| now.is_some_and(|now| now.slot(*slot).is_some()))
-            .collect();
+        // rest is bounded by the screen's own size. A batch's is every slot
+        // of its screen: a correction of any of them before its barrier's
+        // reply may be a move's (ADR-0058, S3).
+        let mut predicted: Vec<u16> = if batch {
+            now.map_or_else(Vec::new, |now| (0..now.kind().slots()).collect())
+        } else {
+            predicted.to_vec()
+        };
+        predicted.retain(|slot| now.is_some_and(|now| now.slot(*slot).is_some()));
         predicted.sort_unstable();
         predicted.dedup();
-        let barrier = self.next_barrier();
+        // A batch's barrier is counted when it goes out (`end_batch`).
+        let (barrier, sent) = if batch {
+            (None, None)
+        } else {
+            (Some(self.next_barrier()), Some(at))
+        };
         // A click on the screen's result slot, an action that predicts no
         // slot (a button, a trade, a name), or one sent unsure: a correction
         // of it doesn't say the trade, the name, the craft or the move
@@ -370,7 +421,7 @@ impl ClickGate {
             predicted,
             unclear_if_corrected,
             barrier,
-            sent: at,
+            sent,
             came: Came::Nothing,
         });
         Ok(())
@@ -391,6 +442,41 @@ impl ClickGate {
         at: DateTime<Utc>,
     ) -> Result<(), MenuRefusal> {
         self.send_as(action, now, predicted, at, false)
+    }
+
+    /// A batch let out ([`send`](Self::send)) has gone out: its last move is
+    /// sent, or its screen ended before it, and fleet-mc sends its barrier
+    /// now. `sure` says whether every move it sent was predicted as the
+    /// server does it; a correction of a batch that wasn't is
+    /// [`ClickFate::Unclear`]. Its wait for
+    /// [`ClickFate::Unanswered`] starts at `at` (ADR-0058, S3, S4).
+    ///
+    /// Returns whether the barrier is counted now, and fleet-mc sends it:
+    /// `false` when no batch's barrier is owed (another action is pending,
+    /// none is, or the bot's own close already sent the batch's).
+    #[must_use = "a barrier the gate counted must go out"]
+    pub fn end_batch(&mut self, at: DateTime<Utc>, sure: bool) -> bool {
+        self.count_batch_barrier(at, Some(sure))
+    }
+
+    /// Counts the barrier of a batch whose barrier is owed, going out at
+    /// `at`, and says whether there was one. `sure` is what fleet-mc knows
+    /// of its moves; `None` when they no longer matter, as at a close.
+    fn count_batch_barrier(&mut self, at: DateTime<Utc>, sure: Option<bool>) -> bool {
+        if self
+            .pending
+            .as_ref()
+            .is_none_or(|pending| pending.barrier.is_some())
+        {
+            return false;
+        }
+        let barrier = self.next_barrier();
+        if let Some(pending) = &mut self.pending {
+            pending.barrier = Some(barrier);
+            pending.sent = Some(at);
+            pending.unclear_if_corrected |= sure == Some(false);
+        }
+        true
     }
 
     /// The server sent the whole content of `window`.
@@ -433,7 +519,7 @@ impl ClickGate {
         self.closing.take_if(|closing| *closing <= answered);
         let pending = self
             .pending
-            .take_if(|pending| pending.barrier == answered)?;
+            .take_if(|pending| pending.barrier == Some(answered))?;
         let fate = match pending.came {
             Came::Nothing => ClickFate::Ok,
             Came::Correction if pending.unclear_if_corrected => ClickFate::Unclear,
@@ -450,11 +536,14 @@ impl ClickGate {
     /// At `at`, the pending action is [`ClickFate::Unanswered`] if its
     /// barrier has had no reply for [`ClickGate::UNANSWERED_AFTER`]; its
     /// screen, if it's still open, takes nothing more. A clock that went
-    /// back never makes it unanswered early.
+    /// back never makes it unanswered early, and a batch whose barrier
+    /// hasn't gone out waits for it (ADR-0058, S4).
     pub fn expire(&mut self, at: DateTime<Utc>) -> Option<ClickResult> {
-        let pending = self
-            .pending
-            .take_if(|pending| time::elapsed(pending.sent, at) >= Self::UNANSWERED_AFTER)?;
+        let pending = self.pending.take_if(|pending| {
+            pending
+                .sent
+                .is_some_and(|sent| time::elapsed(sent, at) >= Self::UNANSWERED_AFTER)
+        })?;
         if self.open == Some(pending.screen) {
             self.stuck = Some(pending.screen);
         }
@@ -470,7 +559,7 @@ impl ClickGate {
 mod tests {
     use super::*;
     use crate::script::menu::action::tests::{any_click_kind, any_item, lands_as_seen};
-    use crate::script::menu::action::{ButtonPress, Click, ClickKind};
+    use crate::script::menu::action::{ButtonPress, Click, ClickKind, PerTick, ShiftBatch};
     use crate::script::menu::item::tests::item;
     use crate::script::menu::{Item, ScreenKind, StateId};
     use crate::time;
@@ -978,6 +1067,238 @@ mod tests {
         assert!(ClickFate::ALL.contains(&fate));
     }
 
+    // --- A batch of shift-clicks (Plan.md P17.25; ADR-0058, S1 to S5) ---
+
+    /// What the bot's own close sends when no batch's barrier is owed.
+    const NO_BATCH: Closing = Closing {
+        batch_barrier: false,
+    };
+
+    /// Where the bot's own slots start in a chest of three rows.
+    const CHEST_PLAYER: u16 = 27;
+
+    /// A gate with a chest of three rows open, and the chest as the hook
+    /// sees it: `stacks` stacks of slime blocks in the bot's first slots.
+    fn open_sell_chest(stacks: u16) -> (ClickGate, Screen) {
+        let mut gate = ClickGate::new();
+        let id = gate.opened(CHEST);
+        let screen = sell_chest(id, stacks);
+        (gate, screen)
+    }
+
+    fn sell_chest(id: ScreenId, stacks: u16) -> Screen {
+        let items = (0..63).map(|slot| {
+            (CHEST_PLAYER..CHEST_PLAYER + stacks)
+                .contains(&slot)
+                .then(|| item("slime_block", 64))
+        });
+        Screen::new(id, StateId::new(1), ScreenKind::Generic9x3, "Sell", items, None)
+    }
+
+    /// A batch from the bot's first slot of `screen`, `per_tick` moves a
+    /// tick or all at once.
+    fn batch(screen: &Screen, per_tick: Option<i64>) -> MenuAction {
+        let per_tick = per_tick.map(|n| PerTick::try_from(n).unwrap());
+        MenuAction::ShiftBatch(ShiftBatch::on(screen, CHEST_PLAYER, per_tick).unwrap())
+    }
+
+    #[test]
+    fn a_batch_is_one_pending_action_whose_barrier_counts_when_it_goes_out() {
+        let (mut gate, screen) = open_sell_chest(36);
+
+        assert_eq!(
+            gate.send(&batch(&screen, Some(10)), Some(&screen), &[], at(0)),
+            Ok(())
+        );
+        assert!(gate.is_pending());
+        // Its moves go out over ticks; no other action goes out meanwhile,
+        // and a reply nobody asked for answers nothing.
+        assert_eq!(click(&mut gate, &screen, 50), Err(MenuRefusal::ClickPending));
+        assert_eq!(gate.barrier_answered(), None, "no barrier is out yet");
+        assert!(gate.is_pending());
+        assert!(gate.end_batch(at(200), true));
+        assert!(!gate.end_batch(at(200), true), "one barrier a batch");
+
+        assert_eq!(
+            gate.barrier_answered(),
+            Some(ClickResult {
+                screen: screen.id(),
+                slot: Some(CHEST_PLAYER),
+                fate: ClickFate::Ok,
+            })
+        );
+        assert!(!gate.is_pending());
+    }
+
+    #[rstest]
+    #[case::a_slot_no_move_touched(|gate: &mut ClickGate| gate.slot(CHEST, 5))]
+    #[case::a_bots_slot_it_didnt_move(|gate: &mut ClickGate| gate.slot(CHEST, 62))]
+    #[case::the_content(|gate: &mut ClickGate| gate.content(CHEST))]
+    #[case::the_cursor(ClickGate::cursor)]
+    fn any_correction_of_its_window_before_the_reply_is_a_correction_of_the_batch(
+        #[case] correction: fn(&mut ClickGate),
+    ) {
+        for between_groups in [true, false] {
+            let (mut gate, screen) = open_sell_chest(3);
+            gate.send(&batch(&screen, Some(1)), Some(&screen), &[], at(0))
+                .unwrap();
+            if between_groups {
+                correction(&mut gate);
+            }
+            assert!(gate.end_batch(at(100), true));
+            if !between_groups {
+                correction(&mut gate);
+            }
+
+            assert_eq!(
+                fate(gate.barrier_answered()),
+                Some(ClickFate::Rejected),
+                "{between_groups}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_windows_correction_isnt_the_batchs() {
+        let (mut gate, screen) = open_sell_chest(3);
+        gate.send(&batch(&screen, None), Some(&screen), &[], at(0))
+            .unwrap();
+
+        gate.slot(WindowId::INVENTORY, 9);
+        gate.content(WindowId::new(2));
+        assert!(gate.end_batch(at(0), true));
+
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Ok));
+    }
+
+    #[rstest]
+    #[case::corrected(true, ClickFate::Unclear)]
+    #[case::not_corrected(false, ClickFate::Ok)]
+    fn a_batch_with_a_move_it_wasnt_sure_of_reads_unclear_when_corrected(
+        #[case] corrected: bool,
+        #[case] read: ClickFate,
+    ) {
+        let (mut gate, screen) = open_sell_chest(3);
+        gate.send(&batch(&screen, Some(1)), Some(&screen), &[], at(0))
+            .unwrap();
+        if corrected {
+            gate.content(CHEST);
+        }
+
+        assert!(gate.end_batch(at(100), false));
+
+        assert_eq!(fate(gate.barrier_answered()), Some(read));
+    }
+
+    #[test]
+    fn unanswered_is_counted_from_the_batchs_barrier_not_its_first_group() {
+        let (mut gate, screen) = open_sell_chest(36);
+        gate.send(&batch(&screen, Some(1)), Some(&screen), &[], at(0))
+            .unwrap();
+
+        // 36 groups, one a tick: 1.8 s before the barrier goes out.
+        assert_eq!(gate.expire(at(5_000)), None, "no barrier is out yet");
+        assert!(gate.end_batch(at(1_800), true));
+        assert_eq!(gate.expire(at(6_799)), None);
+
+        assert_eq!(
+            fate(gate.expire(at(6_800))),
+            Some(ClickFate::Unanswered)
+        );
+        assert_eq!(click(&mut gate, &screen, 6_900), Err(MenuRefusal::Unanswered));
+    }
+
+    #[test]
+    fn the_bots_own_close_mid_batch_sends_the_batchs_barrier_first() {
+        let (mut gate, screen) = open_sell_chest(36);
+        gate.send(&batch(&screen, Some(10)), Some(&screen), &[], at(0))
+            .unwrap();
+
+        assert_eq!(
+            gate.send_close(screen.id(), at(0)),
+            Ok(Closing {
+                batch_barrier: true
+            })
+        );
+        assert!(
+            !gate.end_batch(at(60), true),
+            "its barrier went out before the close"
+        );
+
+        // The replies in the order the barriers went out: the batch's, then
+        // the close's.
+        assert_eq!(
+            gate.barrier_answered(),
+            Some(ClickResult {
+                screen: screen.id(),
+                slot: Some(CHEST_PLAYER),
+                fate: ClickFate::Replaced,
+            })
+        );
+        assert!(gate.closing());
+        assert_eq!(gate.barrier_answered(), None);
+        assert!(!gate.closing());
+    }
+
+    #[test]
+    fn a_batch_whose_barrier_went_out_is_closed_as_a_click_is() {
+        let (mut gate, screen) = open_sell_chest(3);
+        gate.send(&batch(&screen, None), Some(&screen), &[], at(0))
+            .unwrap();
+        assert!(gate.end_batch(at(0), true));
+
+        assert_eq!(gate.send_close(screen.id(), at(0)), Ok(NO_BATCH));
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Replaced));
+        assert_eq!(gate.barrier_answered(), None, "the close's reply");
+    }
+
+    #[rstest]
+    #[case::the_server_closed_it(|gate: &mut ClickGate| gate.closed())]
+    #[case::another_screen_opened(|gate: &mut ClickGate| { let _ = gate.server_opened(WindowId::new(2)); })]
+    #[case::the_same_window_opened_again(|gate: &mut ClickGate| { gate.opened(CHEST); })]
+    fn a_screen_that_ends_mid_batch_replaces_it_and_its_barrier_still_goes_out(
+        #[case] ends: fn(&mut ClickGate),
+    ) {
+        let (mut gate, screen) = open_sell_chest(36);
+        gate.send(&batch(&screen, Some(10)), Some(&screen), &[], at(0))
+            .unwrap();
+
+        ends(&mut gate);
+
+        assert!(gate.is_pending());
+        assert!(gate.end_batch(at(50), true));
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Replaced));
+    }
+
+    #[test]
+    fn only_a_batch_waits_for_its_barrier() {
+        let (mut gate, screen) = open_chest();
+
+        assert!(!gate.end_batch(at(0), true), "nothing is pending");
+        click(&mut gate, &screen, 0).unwrap();
+        assert!(
+            !gate.end_batch(at(0), true),
+            "a click's barrier went out with it"
+        );
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Ok));
+    }
+
+    /// No screen a batch is offered on is open while a close of the bot's
+    /// is unanswered; the gate refuses one all the same, so a batch's
+    /// barrier is never owed while a close's barrier is out (ADR-0058, S5).
+    #[test]
+    fn a_batch_isnt_let_out_while_a_close_of_the_bots_is_out() {
+        let mut gate = closed_by_the_bot();
+        let id = gate.open_inventory().unwrap();
+        let screen = sell_chest(id, 3);
+
+        assert_eq!(
+            gate.send(&batch(&screen, None), Some(&screen), &[], at(0)),
+            Err(MenuRefusal::ScreenChanged)
+        );
+        assert!(!gate.is_pending());
+    }
+
     // --- The bot's own close, and a screen that opens before its reply
     // (Plan.md P17.19; ADR-0036, R1) ---
 
@@ -988,7 +1309,7 @@ mod tests {
     /// it are sent, and no reply came yet.
     fn closed_by_the_bot() -> ClickGate {
         let (mut gate, screen) = open_chest();
-        gate.send_close(screen.id()).unwrap();
+        assert_eq!(gate.send_close(screen.id(), at(0)), Ok(NO_BATCH));
         gate
     }
 
@@ -1085,7 +1406,7 @@ mod tests {
         let (mut gate, screen) = open_chest();
         click(&mut gate, &screen, 0).unwrap();
 
-        gate.send_close(screen.id()).unwrap();
+        assert_eq!(gate.send_close(screen.id(), at(0)), Ok(NO_BATCH));
 
         assert_eq!(gate.open(), None);
         assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Replaced));
@@ -1115,7 +1436,7 @@ mod tests {
         let mut gate = closed_by_the_bot();
         let inventory = gate.open_inventory().unwrap();
 
-        gate.send_close(inventory).unwrap();
+        assert_eq!(gate.send_close(inventory, at(0)), Ok(NO_BATCH));
 
         assert_eq!(gate.barrier_answered(), None);
         assert!(gate.closing(), "the second close is still out");
@@ -1133,7 +1454,7 @@ mod tests {
         let mut gate = ClickGate::new();
         let inventory = gate.open_inventory().unwrap();
 
-        gate.send_close(inventory).unwrap();
+        assert_eq!(gate.send_close(inventory, at(0)), Ok(NO_BATCH));
 
         assert!(gate.closing());
         assert_eq!(gate.server_opened(CHEST), Opening::CloseToo(CHEST));
@@ -1152,8 +1473,8 @@ mod tests {
             Some(ClickFate::Ok),
             "the click's own reply"
         );
-        assert_eq!(gate.send_close(id), Ok(()));
-        assert_eq!(gate.send_close(id), Err(MenuRefusal::NoMenu));
+        assert_eq!(gate.send_close(id, at(0)), Ok(NO_BATCH));
+        assert_eq!(gate.send_close(id, at(0)), Err(MenuRefusal::NoMenu));
     }
 
     #[test]
@@ -1179,6 +1500,8 @@ mod tests {
         Barrier,
         /// A click on `window`, the click sent `n`th.
         Click(WindowId, usize),
+        /// A move of a batch on `window`, the action sent `n`th.
+        Move(WindowId, usize),
     }
 
     /// What the server sends, for the property below.
@@ -1202,6 +1525,13 @@ mod tests {
         BotCloses,
         BotOpensInventory,
         BotClicks,
+        /// The bot lets a batch out: three moves, all at once or one a
+        /// tick.
+        BotBatches {
+            paced: bool,
+        },
+        /// The bot's game tick: a paced batch's next move, or its end.
+        BotTicks,
         Wait(u64),
     }
 
@@ -1216,6 +1546,9 @@ mod tests {
             Just(Race::BotCloses),
             Just(Race::BotOpensInventory),
             Just(Race::BotClicks),
+            any::<bool>().prop_map(|paced| Race::BotBatches { paced }),
+            Just(Race::BotTicks),
+            Just(Race::BotTicks),
             (0_u64..3000).prop_map(Race::Wait),
         ]
     }
@@ -1231,9 +1564,13 @@ mod tests {
         windows: i32,
         up: std::collections::VecDeque<Up>,
         down: std::collections::VecDeque<Down>,
-        /// Each click sent: whether the server took it on its window.
+        /// Each click sent: whether the server took it on its window; a
+        /// batch's, whether it took every move on its window.
         landed: Vec<Option<bool>>,
         fates: Vec<ClickResult>,
+        /// A paced batch going out: its screen, which action it is, and how
+        /// many moves it has left.
+        batch: Option<(ScreenId, usize, u8)>,
     }
 
     impl Connection {
@@ -1262,6 +1599,10 @@ mod tests {
                     Some(Up::Click(window, n)) => {
                         self.landed[n] = Some(self.server.unwrap_or(WindowId::INVENTORY) == window);
                     }
+                    Some(Up::Move(window, n)) => {
+                        let here = self.server.unwrap_or(WindowId::INVENTORY) == window;
+                        self.landed[n] = Some(self.landed[n].unwrap_or(true) && here);
+                    }
                     None => {}
                 },
                 Race::BotReads => match self.down.pop_front() {
@@ -1270,8 +1611,13 @@ mod tests {
                             assert_ne!(window, WindowId::INVENTORY);
                             self.up.extend([Up::Close, Up::Barrier]);
                         }
+                        // fleet-mc ends a batch whose screen ended at once.
+                        self.end_batch();
                     }
-                    Some(Down::Close) => self.gate.closed(),
+                    Some(Down::Close) => {
+                        self.gate.closed();
+                        self.end_batch();
+                    }
                     Some(Down::Reply) => {
                         let result = self.gate.barrier_answered();
                         self.record(result);
@@ -1280,11 +1626,17 @@ mod tests {
                 },
                 Race::BotCloses => {
                     if let Some(open) = self.gate.open()
-                        && self.gate.send_close(open).is_ok()
+                        && let Ok(closing) = self.gate.send_close(open, at(self.ms))
                     {
+                        if closing.batch_barrier {
+                            self.up.push_back(Up::Barrier);
+                        }
+                        self.batch = None;
                         self.up.extend([Up::Close, Up::Barrier]);
                     }
                 }
+                Race::BotBatches { paced } => self.bot_batches(paced),
+                Race::BotTicks => self.bot_ticks(),
                 Race::BotOpensInventory => {
                     let _ = self.gate.open_inventory();
                 }
@@ -1313,9 +1665,56 @@ mod tests {
             }
         }
 
-        /// Everything on its way arrives, both ways.
+        /// The bot lets a batch of three moves out on the screen it has
+        /// open, as fleet-mc does: all at once with its barrier, or kept
+        /// for the ticks to come.
+        fn bot_batches(&mut self, paced: bool) {
+            let Some(open) = self.gate.open() else {
+                return;
+            };
+            let screen = sell_chest(open, 3);
+            let action = batch(&screen, paced.then_some(1));
+            if self.gate.send(&action, Some(&screen), &[], at(self.ms)).is_err() {
+                return;
+            }
+            let n = self.landed.len();
+            self.landed.push(None);
+            if paced {
+                self.batch = Some((open, n, 3));
+            } else {
+                self.up.extend([Up::Move(open.window(), n); 3]);
+                assert!(self.gate.end_batch(at(self.ms), true));
+                self.up.push_back(Up::Barrier);
+            }
+        }
+
+        /// A game tick of the bot's: a paced batch's next move, and its end
+        /// after its last move or once its screen is no longer open.
+        fn bot_ticks(&mut self) {
+            let Some((screen, n, left)) = self.batch else {
+                return;
+            };
+            if self.gate.open() == Some(screen) {
+                self.up.push_back(Up::Move(screen.window(), n));
+                self.batch = Some((screen, n, left - 1));
+                if left > 1 {
+                    return;
+                }
+            }
+            self.end_batch();
+        }
+
+        /// A paced batch ends: its barrier goes out if the gate counted it.
+        fn end_batch(&mut self) {
+            if self.batch.take().is_some() && self.gate.end_batch(at(self.ms), true) {
+                self.up.push_back(Up::Barrier);
+            }
+        }
+
+        /// Everything on its way arrives, both ways, a batch's moves too.
         fn settle(&mut self) {
-            while !self.up.is_empty() || !self.down.is_empty() {
+            while self.batch.is_some() || !self.up.is_empty() || !self.down.is_empty() {
+                self.step(Race::BotTicks);
                 self.step(Race::ServerReads);
                 self.step(Race::BotReads);
             }
