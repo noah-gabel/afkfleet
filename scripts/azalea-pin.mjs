@@ -1,7 +1,8 @@
 // One azalea everywhere, and nothing else from outside crates.io (Plan.md P17.3, P17.4,
 // ADR-0055, Z2). `just scripts-test` runs it. It reads the three workspaces (the repository's
 // root, fuzz/ and spikes/toolchain-check): their root manifests, every member's manifest a
-// root lists in `[workspace] members`, their three lockfiles, and cargo's configuration
+// root lists in `workspace.members` (in every form TOML writes it: under `[workspace]`, by
+// dotted keys, in an inline table), their three lockfiles, and cargo's configuration
 // (`.cargo/config.toml` and `.cargo/config`) in each manifest's folder and every folder above
 // it, up to the repository's root. It refuses:
 // - in any manifest: an azalea crate named other than by `workspace = true` (with `features`
@@ -31,9 +32,13 @@
 //   `name`, `version`, `source` and `checksum` as strings of printable ASCII without a quote or
 //   a backslash, `dependencies = [` with one ` "…",` a line and `]`, and blank lines: nothing
 //   else); an azalea crate from anything but the pinned commit, or at another version; any
-//   other package from any source but crates.io's registry, but a member of the three
-//   workspaces from a path, known by its name; simdnbt other than 0.11.0 from crates.io; a
-//   patch cargo didn't use;
+//   other package from any source but crates.io's registry, but from a path a package of that
+//   lockfile's own workspace, whose manifest the script read: a member, or a path dependency
+//   one reaches (by its `path`, or by `workspace = true` from its root's
+//   `[workspace.dependencies]`), by its name, each once, at the version its manifest gives
+//   (its `[package]` read in every form; `version.workspace = true` from its root's
+//   `[workspace.package]`; none as 0.0.0, as cargo takes it); simdnbt other than 0.11.0 from
+//   crates.io; a patch cargo didn't use;
 // - in cargo's configuration, by an allowlist: every table and key but `[env]`, known to it or
 //   not (an `[alias]` can hand cargo a `--config` of its own; `[build]`, `[target]`, `[host]`
 //   and `[profile]` change the compiler, the linker or a build script; `[patch]`, `[source]`,
@@ -48,6 +53,7 @@
 // a package's own code names: a target's `path` and `build` in its manifest, as `#[path]` and
 // `include!` in its sources.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /** azalea's own repository: never a fork (ADR-0055). */
 export const AZALEA_GIT = "https://github.com/azalea-rs/azalea";
@@ -452,12 +458,26 @@ function flattened(pairs) {
 }
 
 /**
+ * Every value the parsed document `doc` holds at the key path `keys` or below it, in every form
+ * TOML writes one (under a header, by dotted keys, in an inline table), each with its full key
+ * path.
+ */
+function under(doc, keys) {
+  return flattened(doc.pairs).filter(({ path }) => keys.every((key, index) => path[index] === key));
+}
+
+/**
  * A string's text as it's written between its quotes, or a word's (`true`, a number);
  * undefined for an array, a table or nothing. A string with an escape keeps its backslash, so
  * it never equals or matches what the checks compare it to.
  */
 function textOf(value) {
   return value?.kind === "other" || value?.kind === "string" ? value.text : undefined;
+}
+
+/** A string's text where it has neither an escape nor more than one line; else undefined. */
+function plainText(value) {
+  return value?.kind === "string" && value.plain ? value.text : undefined;
 }
 
 /** Whether `name` is one of azalea's crates. */
@@ -479,15 +499,22 @@ function dependencyDepth(path) {
 /**
  * The dependencies a manifest names, in every dependency table and every form: each with its
  * key (`name`), its `fields` by their dotted key below it (a bare string is its `version`),
- * the keys its entry holds (`keys`, the first part of each, by a header too), and whether its
- * entry is neither a string nor a table (`odd`).
+ * the keys its entry holds (`keys`, the first part of each, by a header too), whether its
+ * entry is neither a string nor a table (`odd`), and whether it stands in
+ * `[workspace.dependencies]`, a table members take entries from (`template`).
  */
 function dependencies(doc) {
   const found = new Map();
   const entry = (path, depth) => {
     const id = JSON.stringify(path.slice(0, depth + 1));
     if (!found.has(id)) {
-      found.set(id, { name: path[depth], fields: {}, keys: new Set(), odd: false });
+      found.set(id, {
+        name: path[depth],
+        fields: {},
+        keys: new Set(),
+        odd: false,
+        template: depth === 2,
+      });
     }
     return found.get(id);
   };
@@ -603,6 +630,101 @@ function requirementProblems(path, { name, git, rev, version, spec, elsewhere },
 /** The folder of the file at `path`, from the repository's root ("" for the root itself). */
 function folderOf(path) {
   return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+}
+
+/** The manifest in `folder`, from the repository's root. */
+function manifestIn(folder) {
+  return folder === "" ? "Cargo.toml" : `${folder}/Cargo.toml`;
+}
+
+/**
+ * The root among `roots` whose workspace holds the manifest at `path`: itself where it is one,
+ * else the nearest whose folder holds it, as cargo looks upward for a manifest with a
+ * `[workspace]` (a package's `workspace`, which names its root, is refused). The script reads no
+ * `workspace.exclude`, with which cargo would look past a root: it may count a package in a
+ * workspace cargo doesn't, never leave one it read out of any.
+ */
+function ownerOf(path, roots) {
+  if (roots.includes(path)) {
+    return path;
+  }
+  const folder = folderOf(path);
+  const holds = (root) => {
+    const above = folderOf(root);
+    return above === "" || folder === above || folder.startsWith(`${above}/`);
+  };
+  return roots
+    .filter(holds)
+    .sort((a, b) => folderOf(b).length - folderOf(a).length)
+    .at(0);
+}
+
+/**
+ * The version cargo takes from the package table's `version`, found in every form (`found`, the
+ * values at `package.version` and below): the string it gives; the root's
+ * `workspace.package.version` (`root`, parsed) where it says `workspace = true`; 0.0.0 where it
+ * gives none, as cargo has it since 1.75. Undefined for anything else, or a string with an
+ * escape.
+ */
+function versionOf(found, root) {
+  if (found.length === 0) {
+    return "0.0.0";
+  }
+  const leaves = found.filter(({ value }) => value.kind !== "table");
+  if (leaves.length !== 1) {
+    return undefined;
+  }
+  const [{ path, value }] = leaves;
+  if (path.length === 2) {
+    return plainText(value);
+  }
+  const inherited = path.length === 3 && path[2] === "workspace" && textOf(value) === "true";
+  if (!inherited || root === undefined) {
+    return undefined;
+  }
+  const given = under(root, ["workspace", "package", "version"]);
+  return given.length === 1 && given[0].path.length === 3 ? plainText(given[0].value) : undefined;
+}
+
+/**
+ * The package the parsed manifest `doc` describes, its `[package]` read in every form: its
+ * `name` and its `version` (`versionOf()`, with `root`, its workspace root parsed). Undefined
+ * where it names no package the script reads.
+ */
+function packageOf(doc, root) {
+  const names = under(doc, ["package", "name"]);
+  const name =
+    names.length === 1 && names[0].path.length === 2 ? plainText(names[0].value) : undefined;
+  if (name === undefined) {
+    return undefined;
+  }
+  return { name, version: versionOf(under(doc, ["package", "version"]), root) };
+}
+
+/**
+ * The manifests the parsed manifest at `path` names by a `path`: its own dependencies' (in every
+ * table but `[workspace.dependencies]`, dev-dependencies too), and where one says
+ * `workspace = true`, its root's (`rootPath`, parsed as `root`) entry of that name in
+ * `[workspace.dependencies]`, whose path leads from the root's folder.
+ */
+function pathDependencies(path, doc, rootPath, root) {
+  const found = [];
+  const templates = root === undefined ? [] : dependencies(root).filter(({ template }) => template);
+  for (const { name, fields, template } of dependencies(doc)) {
+    if (template) {
+      continue;
+    }
+    const own = plainText(fields.path);
+    if (own !== undefined) {
+      found.push(resolved(folderOf(path), own));
+    }
+    const taken = inherits(fields) ? templates.find((entry) => entry.name === name) : undefined;
+    const inherited = plainText(taken?.fields.path);
+    if (inherited !== undefined) {
+      found.push(resolved(folderOf(rootPath), inherited));
+    }
+  }
+  return found.filter((folder) => folder !== undefined).map(manifestIn);
 }
 
 /** Where `target`, relative to `folder`, leads from the repository's root; undefined above it. */
@@ -920,9 +1042,14 @@ function layoutProblems(path, text) {
   return found;
 }
 
-/** What's wrong with the packages the lockfile at `path` holds; `names`: the members' names. */
-function lockProblems(path, text, pin, names) {
+/**
+ * What's wrong with the packages the lockfile at `path` holds; `reached`: the packages its
+ * workspace reaches by name, each with its manifest's path and version, which alone may come
+ * from a path, each once, at that version.
+ */
+function lockProblems(path, text, pin, reached) {
   const found = [];
+  const fromPath = new Map();
   const locked = packages(text);
   if (!locked.some(({ name }) => name === "azalea")) {
     found.push(`${path}: holds no azalea`);
@@ -950,9 +1077,23 @@ function lockProblems(path, text, pin, names) {
         found.push(`${path}: ${name} ${version} isn't the pinned ${pin.version}`);
       }
     } else if (source === undefined) {
-      if (!names.has(name)) {
+      fromPath.set(name, (fromPath.get(name) ?? 0) + 1);
+      const known = reached.get(name) ?? [];
+      if (known.length === 0) {
         found.push(
-          `${path}: ${name} ${version} comes from a path but is no member of the three workspaces`,
+          `${path}: ${name} ${version} comes from a path but is neither a member of its workspace nor a path dependency of one, by the manifests the script read`,
+        );
+      } else if (known.length > 1) {
+        found.push(
+          `${path}: ${name} names two packages its workspace reaches, ${known[0].path} and ${known[1].path}`,
+        );
+      } else if (known[0].version !== version) {
+        const given =
+          known[0].version === undefined
+            ? "no version the script reads"
+            : `version ${known[0].version}`;
+        found.push(
+          `${path}: ${name} ${version} comes from a path, but its manifest ${known[0].path} gives ${given}`,
         );
       }
     } else if (source.startsWith("git+")) {
@@ -961,7 +1102,48 @@ function lockProblems(path, text, pin, names) {
       found.push(`${path}: ${name} ${version} comes from ${source}, not crates.io`);
     }
   }
+  for (const [name, count] of fromPath) {
+    if (count > 1) {
+      found.push(
+        `${path}: ${name} comes from a path ${count} times: a workspace holds one package of each name`,
+      );
+    }
+  }
   return found;
+}
+
+/**
+ * The packages the workspace whose root is `root` reaches, by name, each with its manifest's
+ * path and version: its root's and its members' (`docs`, every manifest read, parsed; a member
+ * is in the workspace of its `ownerOf()`), and every manifest one of them reaches by a path,
+ * read in turn. Dev-dependencies are followed for every package, which cargo does for members
+ * alone, so the script may take a package cargo wouldn't lock, never one it didn't read.
+ */
+function reachedFrom(root, docs, roots) {
+  const owned = Object.keys(docs).filter((path) => ownerOf(path, roots) === root);
+  const seen = new Set(owned);
+  const queue = [...owned];
+  while (queue.length > 0) {
+    const path = queue.shift();
+    const owner = ownerOf(path, roots);
+    for (const next of pathDependencies(path, docs[path], owner, docs[owner])) {
+      if (Object.hasOwn(docs, next) && !seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  const reached = new Map();
+  for (const path of seen) {
+    const found = packageOf(docs[path], docs[ownerOf(path, roots)]);
+    if (found !== undefined) {
+      reached.set(found.name, [
+        ...(reached.get(found.name) ?? []),
+        { path, version: found.version },
+      ]);
+    }
+  }
+  return reached;
 }
 
 /**
@@ -970,19 +1152,18 @@ function lockProblems(path, text, pin, names) {
  * three workspaces'; `others`, the roots that carry the patch but name no azalea (fuzz/'s);
  * `members`, every member's manifest the roots list; `configs`, cargo's configuration files.
  */
-export function problems(manifests, lockfiles, others = {}, { members = {}, configs = {} } = {}) {
-  const found = [];
+export function problems(
+  manifests,
+  lockfiles,
+  others = {},
+  { members = {}, configs = {}, refused = [] } = {},
+) {
+  const found = [...refused];
   const pin = { rev: undefined, version: undefined };
   const all = { ...manifests, ...others, ...members };
   const docs = Object.fromEntries(Object.entries(all).map(([path, text]) => [path, toml(text)]));
   const folders = new Set(Object.keys(all).map(folderOf));
-  const names = new Set(
-    Object.values(docs).flatMap(({ pairs }) =>
-      pairs
-        .filter(({ path, value }) => path.join(".") === "package.name" && value.plain)
-        .map(({ value }) => value.text),
-    ),
-  );
+  const roots = Object.keys({ ...manifests, ...others });
   for (const [path, doc] of Object.entries(docs)) {
     found.push(...doc.refused.map((refusal) => `${path} ${refusal}`));
     const pins = Object.hasOwn(manifests, path);
@@ -1008,7 +1189,8 @@ export function problems(manifests, lockfiles, others = {}, { members = {}, conf
   }
   for (const [path, text] of Object.entries(lockfiles)) {
     found.push(...layoutProblems(path, text));
-    found.push(...lockProblems(path, text, pin, names));
+    const reached = reachedFrom(manifestIn(folderOf(path)), docs, roots);
+    found.push(...lockProblems(path, text, pin, reached));
   }
   return found;
 }
@@ -1038,29 +1220,30 @@ export function configPaths(manifests) {
 }
 
 /**
- * The manifests of the members the root manifest at `root` lists (`[workspace] members`), as
- * cargo expands them: a folder, or every folder with a manifest in `<folder>/*`. Throws on a
- * pattern it can't expand, so no member goes unread.
+ * The manifests of the members the root manifest at `root` (its text, `text`) lists in
+ * `workspace.members`, in every form TOML writes it, as cargo expands them: a folder, or every
+ * folder with a manifest in `<folder>/*`; `base` is the repository's root on disk. Returns them
+ * as `paths`, from the repository's root, and what it refuses as `refused`, one line each.
+ * Throws on a pattern it can't expand, so no member goes unread.
  */
-function memberManifests(root, text) {
-  const listed = toml(text).pairs.find(({ path }) => path.join(".") === "workspace.members");
-  if (listed === undefined) {
-    return [];
-  }
-  if (listed.value.kind !== "array") {
-    throw new Error(`${root}: workspace.members isn't an array`);
-  }
-  return listed.value.items.flatMap((item) => {
+export function memberManifests(root, text, base = ".") {
+  const listed = under(toml(text), ["workspace", "members"]).flatMap(({ path, value }) => {
+    if (path.length !== 2 || value.kind !== "array") {
+      throw new Error(`${root}: workspace.members isn't an array`);
+    }
+    return value.items;
+  });
+  const paths = listed.flatMap((item) => {
     if (item.kind !== "string" || !item.plain) {
       throw new Error(`${root}: a member isn't a string the script reads`);
     }
     const pattern = resolved(folderOf(root), item.text);
     if (pattern?.endsWith("/*") && !/[*?[\]]/.test(pattern.slice(0, -2))) {
       const parent = pattern.slice(0, -2);
-      return readdirSync(parent, { withFileTypes: true })
+      return readdirSync(join(base, parent), { withFileTypes: true })
         .filter((entry) => entry.isDirectory())
         .map((entry) => `${parent}/${entry.name}/Cargo.toml`)
-        .filter((path) => existsSync(path))
+        .filter((path) => existsSync(join(base, path)))
         .sort();
     }
     if (pattern === undefined || /[*?[\]]/.test(pattern)) {
@@ -1068,21 +1251,32 @@ function memberManifests(root, text) {
     }
     return [`${pattern}/Cargo.toml`];
   });
+  return { paths, refused: [] };
 }
 
-/** Reads the repository's own files, from its root, as `problems()` takes them. */
-export function repository() {
+/**
+ * Reads the repository's own files as `problems()` takes them, from its root on disk (`base`,
+ * the working folder by default).
+ */
+export function repository(base = ".") {
   const read = (paths) =>
-    Object.fromEntries(paths.map((path) => [path, readFileSync(path, "utf8")]));
+    Object.fromEntries(paths.map((path) => [path, readFileSync(join(base, path), "utf8")]));
   const roots = [...MANIFESTS, ...ALSO_PATCHED];
-  const members = roots
-    .flatMap((root) => memberManifests(root, readFileSync(root, "utf8")))
-    .filter((path) => !roots.includes(path));
-  const configs = configPaths([...roots, ...members]).filter((path) => existsSync(path));
+  const listed = roots.map((root) =>
+    memberManifests(root, readFileSync(join(base, root), "utf8"), base),
+  );
+  const members = listed.flatMap(({ paths }) => paths).filter((path) => !roots.includes(path));
+  const configs = configPaths([...roots, ...members]).filter((path) =>
+    existsSync(join(base, path)),
+  );
   return [
     read(MANIFESTS),
     read(LOCKFILES),
     read(ALSO_PATCHED),
-    { members: read(members), configs: read(configs) },
+    {
+      members: read(members),
+      configs: read(configs),
+      refused: listed.flatMap(({ refused }) => refused),
+    },
   ];
 }

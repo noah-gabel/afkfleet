@@ -1,8 +1,18 @@
 // One azalea everywhere, the one patch beside it, and nothing else from outside crates.io
 // (scripts/azalea-pin.mjs; Plan.md P17.3, P17.4, ADR-0055, Z2).
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, it } from "node:test";
 
 import {
   ALSO_PATCHED,
@@ -10,6 +20,7 @@ import {
   configPaths,
   LOCKFILES,
   MANIFESTS,
+  memberManifests,
   packages,
   problems,
   repository,
@@ -17,6 +28,37 @@ import {
   SIMDNBT_GIT,
   SIMDNBT_VERSION,
 } from "./azalea-pin.mjs";
+
+/** The temporary folders made so far, removed after each test. */
+const made = [];
+
+afterEach(() => {
+  for (const dir of made.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A new folder in the OS's temporary folder, removed after the test. */
+function temporary() {
+  const dir = mkdtempSync(join(tmpdir(), "afkfleet-pin-"));
+  made.push(dir);
+  return dir;
+}
+
+/** Writes `files`, each a path from `dir` to its text, into `dir`, and returns `dir`. */
+function write(dir, files) {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  return dir;
+}
+
+/** A copy of every file `repository()` reads, in a folder of its own, for a case to change. */
+function copyRepository() {
+  const [manifests, lockfiles, others, { members, configs }] = repository();
+  return write(temporary(), { ...manifests, ...lockfiles, ...others, ...members, ...configs });
+}
 
 const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index";
 const REV = "0123456789abcdef0123456789abcdef01234567";
@@ -54,13 +96,14 @@ function lock(...entries) {
 }
 
 /**
- * A workspace's root manifest, which is a package too, `ours`, whose azalea and
- * azalea-language are these inline tables' insides, with `patch` after them.
+ * A workspace's root manifest, which is a package too, `ours` at the version GOOD locks, whose
+ * azalea and azalea-language are these inline tables' insides, with `patch` after them.
  */
 function manifest(azalea, language = azalea, patch = PATCH) {
   return [
     "[package]",
     'name = "ours"',
+    'version = "0.1.0"',
     "",
     "[workspace.dependencies]",
     "# azalea: exact pin",
@@ -95,6 +138,16 @@ const GOOD = lock(...PACKAGES);
 
 /** A member's manifest at X, in MANIFEST's workspace. */
 const X = "a/crates/x/Cargo.toml";
+
+/** What a lockfile's package from a path is when no package its workspace reaches has its name. */
+const UNREACHED =
+  "comes from a path but is neither a member of its workspace nor a path dependency of one, by the manifests the script read";
+/** Why a key outside the list may not stand in a dependency's entry. */
+const KEYS =
+  "a dependency's entry may hold version, features, default-features, optional, workspace, path and package alone, and git and rev in azalea's pin";
+/** Why a manifest may not hold cargo-features. */
+const FEATURES =
+  "turns on manifest keys of cargo's nightly that this check doesn't read (a dependency's base moves where its path leads)";
 
 /** A member's manifest: a package named `name`, whose [dependencies] are these lines. */
 function member(name, ...dependencies) {
@@ -506,16 +559,275 @@ describe("problems() in a lockfile's sources", () => {
   it("refuses a package from a path that is no member of the workspaces, a patched one among them", () => {
     // `[patch.crates-io] serde = { path = "vendor/serde" }` locks serde without a source.
     assert.deepEqual(inLock(lock(...PACKAGES, ["serde", "1.0.230", undefined])), [
-      "a/Cargo.lock: serde 1.0.230 comes from a path but is no member of the three workspaces",
+      `a/Cargo.lock: serde 1.0.230 ${UNREACHED}`,
     ]);
   });
 
   it("takes a member from a path, by the name its own manifest gives it", () => {
-    const lockfile = lock(...PACKAGES, ["helper", "0.1.0", undefined]);
+    // member() names no version, which cargo takes as 0.0.0.
+    const lockfile = lock(...PACKAGES, ["helper", "0.0.0", undefined]);
     assert.deepEqual(around({ members: { [X]: member("helper") }, lockfile }), []);
     assert.deepEqual(around({ members: { [X]: member("other") }, lockfile }), [
-      "a/Cargo.lock: helper 0.1.0 comes from a path but is no member of the three workspaces",
+      `a/Cargo.lock: helper 0.0.0 ${UNREACHED}`,
     ]);
+  });
+});
+
+describe("problems() in a lockfile's packages from a path", () => {
+  /** A second workspace's root, its lockfile and a member's manifest. */
+  const W = "w/Cargo.toml";
+  const W_LOCK = "w/Cargo.lock";
+  const WX = "w/crates/x/Cargo.toml";
+
+  /**
+   * The problems of MANIFEST's workspace beside a second one, W, whose root is `root` with the
+   * patch after it, whose lockfile holds azalea and these packages, and these members' manifests.
+   */
+  function inW(root, members, ...entries) {
+    return problems(
+      { "a/Cargo.toml": MANIFEST },
+      { "a/Cargo.lock": GOOD, [W_LOCK]: lock(["azalea", "1.2.3+mc9.9", PINNED], ...entries) },
+      { [W]: `${root}\n\n${PATCH}` },
+      { members },
+    );
+  }
+
+  /** What W's lockfile says of x at `version` when its manifest gives `expected`. */
+  const otherVersion = (version, expected) =>
+    `${W_LOCK}: x ${version} comes from a path, but its manifest ${WX} gives version ${expected}`;
+
+  it("takes a member by the name and the version its manifest gives, in every form", () => {
+    for (const text of [
+      '[package]\nname = "x"\nversion = "1.0.0"',
+      'package.name = "x"\npackage.version = "1.0.0"',
+      'package = { name = "x", version = "1.0.0" }',
+      'package = {\n  name = "x",\n  version = "1.0.0",\n}',
+      "[package]\n\"name\" = 'x'\n'version' = \"1.0.0\"",
+    ]) {
+      assert.deepEqual(inW("[workspace]", { [WX]: text }, ["x", "1.0.0", undefined]), [], text);
+      assert.deepEqual(
+        inW("[workspace]", { [WX]: text }, ["x", "1.0.1", undefined]),
+        [otherVersion("1.0.1", "1.0.0")],
+        text,
+      );
+    }
+  });
+
+  it("takes a version from the workspace's package table, in every form of both", () => {
+    for (const root of [
+      '[workspace]\n\n[workspace.package]\nversion = "1.0.0"',
+      '[workspace]\npackage.version = "1.0.0"',
+      'workspace.package.version = "1.0.0"',
+      'workspace = { package = { version = "1.0.0" } }',
+      '[workspace]\npackage = { version = "1.0.0", edition = "2024" }',
+    ]) {
+      for (const text of [
+        '[package]\nname = "x"\nversion.workspace = true',
+        '[package]\nname = "x"\nversion = { workspace = true }',
+        '[package]\nname = "x"\n\n[package.version]\nworkspace = true',
+        'package = { name = "x", version.workspace = true }',
+        'package.version.workspace = true\npackage.name = "x"',
+      ]) {
+        const at = `${root}\n---\n${text}`;
+        assert.deepEqual(inW(root, { [WX]: text }, ["x", "1.0.0", undefined]), [], at);
+        assert.deepEqual(
+          inW(root, { [WX]: text }, ["x", "0.3.0", undefined]),
+          [otherVersion("0.3.0", "1.0.0")],
+          at,
+        );
+      }
+    }
+  });
+
+  it("takes 0.0.0 where a manifest gives no version, as cargo does", () => {
+    const text = '[package]\nname = "x"';
+    assert.deepEqual(inW("[workspace]", { [WX]: text }, ["x", "0.0.0", undefined]), []);
+    assert.deepEqual(inW("[workspace]", { [WX]: text }, ["x", "1.0.0", undefined]), [
+      otherVersion("1.0.0", "0.0.0"),
+    ]);
+  });
+
+  it("refuses a version the script can't read: inherited from a root that gives none, or with an escape", () => {
+    for (const [root, text] of [
+      ["[workspace]", '[package]\nname = "x"\nversion.workspace = true'],
+      ["[workspace]", '[package]\nname = "x"\nversion = "1.0\\u002e0"'],
+      [
+        '[workspace.package]\nversion = "1.0\\u002e0"',
+        '[package]\nname = "x"\nversion.workspace = true',
+      ],
+      ["[workspace]", '[package]\nname = "x"\nversion = { workspace = false }'],
+    ]) {
+      assert.deepEqual(
+        inW(root, { [WX]: text }, ["x", "1.0.0", undefined]),
+        [
+          `${W_LOCK}: x 1.0.0 comes from a path, but its manifest ${WX} gives no version the script reads`,
+        ],
+        `${root}\n---\n${text}`,
+      );
+    }
+  });
+
+  it("refuses a name borrowed from another workspace's member", () => {
+    assert.deepEqual(
+      inW("[workspace]", { [X]: member("helper") }, ["helper", "0.0.0", undefined]),
+      [`${W_LOCK}: helper 0.0.0 ${UNREACHED}`],
+    );
+  });
+
+  it("refuses a package from a path that the lockfile lists twice, at one version or two", () => {
+    const text = '[package]\nname = "x"\nversion = "1.0.0"';
+    const twice = `${W_LOCK}: x comes from a path 2 times: a workspace holds one package of each name`;
+    assert.deepEqual(
+      inW("[workspace]", { [WX]: text }, ["x", "1.0.0", undefined], ["x", "1.0.0", undefined]),
+      [twice],
+    );
+    assert.deepEqual(
+      inW("[workspace]", { [WX]: text }, ["x", "1.0.0", undefined], ["x", "2.0.0", undefined]),
+      [otherVersion("2.0.0", "1.0.0"), twice],
+    );
+  });
+
+  it("refuses a name two packages the workspace reaches share", () => {
+    const members = { [WX]: member("x"), "w/crates/y/Cargo.toml": member("x") };
+    assert.deepEqual(inW("[workspace]", members, ["x", "0.0.0", undefined]), [
+      `${W_LOCK}: x names two packages its workspace reaches, ${WX} and w/crates/y/Cargo.toml`,
+    ]);
+  });
+
+  it("takes the path dependencies its packages reach, by a path or from their workspace's table, as fuzz/ takes the root's crates", () => {
+    const pinning = MANIFEST.replace(
+      'tokio = "1.0.0"',
+      'y = { path = "crates/y" }\ntokio = "1.0.0"',
+    );
+    const members = {
+      [X]: member("x", "y.workspace = true"),
+      "a/crates/y/Cargo.toml": member("y", 'z = { path = "../z" }'),
+      "a/crates/z/Cargo.toml": member("z"),
+      "a/crates/unused/Cargo.toml": member("unused"),
+    };
+    const root =
+      '[package]\nname = "w"\n\n[workspace]\n\n[dependencies]\nx = { path = "../a/crates/x" }';
+    const reached = ["w", "x", "y", "z"].map((name) => [name, "0.0.0", undefined]);
+    const inWorkspace = (...entries) =>
+      problems(
+        { "a/Cargo.toml": pinning },
+        {
+          "a/Cargo.lock": GOOD,
+          [W_LOCK]: lock(["azalea", "1.2.3+mc9.9", PINNED], ...reached, ...entries),
+        },
+        { [W]: `${root}\n\n${PATCH}` },
+        { members },
+      );
+    assert.deepEqual(inWorkspace(), []);
+    assert.deepEqual(inWorkspace(["unused", "0.0.0", undefined]), [
+      `${W_LOCK}: unused 0.0.0 ${UNREACHED}`,
+    ]);
+  });
+});
+
+describe("problems() in the sixth review's text", () => {
+  const SPIKE = "spikes/toolchain-check/Cargo.toml";
+  const SPIKE_LOCK = "spikes/toolchain-check/Cargo.lock";
+  const EXTRA = "spikes/toolchain-check/extra/Cargo.toml";
+  /** The reviewer's two lock entries: the unread member, named fleet-core, and a fleet-mc it depends on. */
+  const ENTRIES = [
+    "[[package]]",
+    'name = "fleet-core"',
+    'version = "9.9.9"',
+    "dependencies = [",
+    ' "fleet-mc",',
+    "]",
+    "",
+    "[[package]]",
+    'name = "fleet-mc"',
+    'version = "0.3.0"',
+  ].join("\n");
+
+  /** The spike's manifest with its empty `[workspace]` replaced by the reviewer's line, above `[package]`. */
+  function inline(text) {
+    assert.match(text, /^\[workspace\]\n/m);
+    return `workspace = { members = ["extra"] }\n${text.replace(/^\[workspace\]\n/m, "")}`;
+  }
+
+  /** The problems of a copy of the repository with the reviewer's spike, `extra` and `lockfile`'s text after the spike's. */
+  function changed(extra, entries = "") {
+    const dir = copyRepository();
+    write(dir, {
+      [SPIKE]: inline(readFileSync(join(dir, SPIKE), "utf8")),
+      [EXTRA]: extra,
+      [SPIKE_LOCK]: `${readFileSync(join(dir, SPIKE_LOCK), "utf8")}\n${entries}\n`,
+    });
+    return problems(...repository(dir));
+  }
+
+  it("reads the member an inline workspace lists, and refuses what it holds: the text word for word", () => {
+    const extra =
+      '[package]\nname = "fleet-core"\nversion = "9.9.9"\n\n[dependencies]\nfleet-mc = { path = "/opt/elsewhere/fleet-mc" }\n';
+    assert.deepEqual(changed(extra, ENTRIES), [
+      `${EXTRA}: fleet-mc names path = "/opt/elsewhere/fleet-mc", which leads to no member of the three workspaces`,
+      `${SPIKE_LOCK}: fleet-mc 0.3.0 ${UNREACHED}`,
+    ]);
+  });
+
+  it("reads the fifth round's cargo-features and base in that member", () => {
+    const extra = [
+      'cargo-features = ["path-bases"]',
+      "",
+      "[package]",
+      'name = "extra"',
+      "",
+      "[dependencies]",
+      'proto2 = { base = "workspace", path = "../../../crates/fleet-proto", package = "fleet-proto" }',
+    ].join("\n");
+    assert.deepEqual(changed(extra), [
+      `${EXTRA}: cargo-features may not stand in a manifest: it ${FEATURES}`,
+      `${EXTRA}: proto2 names base: ${KEYS}`,
+    ]);
+  });
+
+  it("refuses the two lock entries alone, by names the spike's workspace doesn't hold", () => {
+    const [manifests, lockfiles, others, rest] = repository();
+    const entries = { ...lockfiles, [SPIKE_LOCK]: `${lockfiles[SPIKE_LOCK]}\n${ENTRIES}\n` };
+    assert.deepEqual(problems(manifests, entries, others, rest), [
+      `${SPIKE_LOCK}: fleet-core 9.9.9 ${UNREACHED}`,
+      `${SPIKE_LOCK}: fleet-mc 0.3.0 ${UNREACHED}`,
+    ]);
+  });
+});
+
+describe("memberManifests()", () => {
+  /** What memberManifests() reads of a workspace w/ with members crates/x and extra, and `root` as its manifest. */
+  function listed(root) {
+    const dir = write(temporary(), {
+      "w/crates/x/Cargo.toml": member("x"),
+      "w/extra/Cargo.toml": member("extra"),
+    });
+    return memberManifests("w/Cargo.toml", root, dir);
+  }
+
+  it("reads the members a workspace lists in every form TOML writes", () => {
+    const list = '["crates/*", "extra"]';
+    for (const root of [
+      `[workspace]\nmembers = ${list}`,
+      `[workspace]\nresolver = "3"\nmembers = ${list}\nexclude = ["spikes"]`,
+      `workspace.members = ${list}\n\n[package]\nname = "w"`,
+      `workspace = { members = ${list} }\n\n[package]\nname = "w"`,
+      'workspace = { resolver = "3", members = [\n  "crates/*",\n  "extra",\n] }',
+      `"workspace".'members' = ${list}`,
+      `[package]\nname = "w"\n\n[workspace]\n"members" = ${list}`,
+    ]) {
+      assert.deepEqual(
+        listed(root),
+        { paths: ["w/crates/x/Cargo.toml", "w/extra/Cargo.toml"], refused: [] },
+        root,
+      );
+    }
+  });
+
+  it("finds none where a workspace lists none", () => {
+    for (const root of ["[workspace]", "workspace = {}", '[package]\nname = "w"']) {
+      assert.deepEqual(listed(root), { paths: [], refused: [] }, root);
+    }
   });
 });
 
@@ -727,11 +1039,6 @@ describe("problems() in the members' dependencies", () => {
 });
 
 describe("problems() in what moves where a manifest's sources come from", () => {
-  /** Why a key outside the list may not stand in a dependency's entry. */
-  const KEYS =
-    "a dependency's entry may hold version, features, default-features, optional, workspace, path and package alone, and git and rev in azalea's pin";
-  const FEATURES =
-    "turns on manifest keys of cargo's nightly that this check doesn't read (a dependency's base moves where its path leads)";
   const WORKSPACE =
     "names another workspace's root, whose dependencies, patches and lockfile this check doesn't read";
   /** What a manifest here says when it takes an azalea crate other than from the workspace. */
