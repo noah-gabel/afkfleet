@@ -685,6 +685,13 @@ export const SCRIPT_API: ScriptApi = {
           "level": 2
         },
         {
+          "name": "shift_click_all",
+          "kind": "method",
+          "signature": "shift_click_all(slot, per_tick)",
+          "summary": "Shift and a double click: moves the slot's stack and every stack like it in its part of the screen, at most 36, as one action with one fate; per_tick of 1 to 36 moves a game tick, or all at once without it. A chest, a barrel, a dispenser, a dropper or a hopper. API level 3.",
+          "level": 3
+        },
+        {
           "name": "swap",
           "kind": "method",
           "signature": "swap(slot, n)",

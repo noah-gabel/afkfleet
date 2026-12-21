@@ -15,11 +15,12 @@ export type ScriptCheck = {
 problem?: FieldError, 
 /**
  * The script API level the server would stamp the text with: the
- * lowest that runs it, 1 or 2; 0 with a problem (Plan.md P16.15).
+ * lowest that runs it, from 1 to the newest; 0 with a problem (Plan.md
+ * P16.15, P17.25).
  */
 level: number, 
 /**
- * Why it needs level 2, each once: none at level 1. Declared signs,
+ * Why it needs its level, each once: none at level 1. Declared signs,
  * which aren't in the text, need level 2 too; the editor adds them.
  */
 needs: Array<ScriptNeed>, };

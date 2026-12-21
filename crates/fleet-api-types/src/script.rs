@@ -1576,7 +1576,7 @@ mod tests {
     fn a_body_reads_as_fleet_cores_script_at_the_newest_level_for_the_server_to_lower() {
         let script = request(balance()).script().unwrap();
 
-        assert_eq!(script.api(), ScriptApiLevel::V2);
+        assert_eq!(script.api(), ScriptApiLevel::NEWEST);
         assert_eq!(script.leash().blocks(), 8);
         assert_eq!(
             script
@@ -1695,10 +1695,10 @@ mod tests {
     }
 
     #[test]
-    fn a_bodys_signs_are_its_scripts_at_level_2() {
+    fn a_bodys_signs_are_its_scripts_at_the_newest_level() {
         let script = request(signed()).script().unwrap();
 
-        assert_eq!(script.api(), ScriptApiLevel::V2);
+        assert_eq!(script.api(), ScriptApiLevel::NEWEST);
         let sign = script.sign("price").unwrap();
         assert_eq!(sign.lines(), ["{price}", "for sale", "by {who}"]);
         assert_eq!(sign.values().len(), 2);
@@ -1844,7 +1844,7 @@ mod tests {
 
         let shown = ModeScript::of(&script, true);
 
-        assert_eq!(shown.api, 2);
+        assert_eq!(shown.api, ScriptApiLevel::NEWEST.get());
         assert!(shown.any_time_chat);
         assert_eq!(shown.source.as_str(), balance()["source"]);
         assert_eq!(
