@@ -1,7 +1,8 @@
 //! [`ReqwestMicrosoftAuth`]: the [`MicrosoftAuthProvider`] over Microsoft's,
 //! Xbox Live's and Minecraft's HTTP APIs (Plan.md P9.3, ADR-0018).
 //!
-//! It sends every request itself, with the protocol of azalea-auth 0.16.0:
+//! It sends every request itself, with the protocol of azalea-auth 0.16.0
+//! (its requests are the same at azalea's pinned commit: ADR-0055, Z8):
 //! its client ID, scope, form fields, JSON bodies and headers. azalea-auth
 //! itself isn't used:
 //! - it checks no status, so `invalid_grant`, a 429, an Xbox refusal and a

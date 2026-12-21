@@ -28,7 +28,7 @@ yanked = "deny"
 # holds none of the crates below (justfile, `deny`).
 unused-ignored-advisory = "deny"
 # azalea 0.17.0 brought none of its own: the eighteen it needed until 0.16.0 (hickory's and
-# rsa's) went with the Minecraft 26.4 bump (ADR-0012, ADR-0055).
+# rsa's) went with the Minecraft 26.4.1 bump (ADR-0012, ADR-0055).
 ignore = [
     # chrono's notice, decided under ADR-0025 (ADR-0038): unmaintained, not vulnerable.
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45, the workspace's time type and azalea-auth's and azalea-client's: its maintainer filed it as unmaintained on 2026-11-17, with no vulnerability and no patched version. Remove once neither the workspace nor azalea depends on chrono; a vulnerability in chrono is a new advisory and fails the check again (ADR-0038)" },
