@@ -1,6 +1,6 @@
 # 0003. azalea and a pinned nightly toolchain
 
-- **Status:** Accepted
+- **Status:** Accepted; its Decision is superseded by [ADR-0055](0055-minecraft-26-3-and-where-azalea-comes-from.md) (Minecraft 26.4.1, 2026-12-21), and the notes below say where. Its bump procedure lives in [`docs/releasing.md`](../releasing.md#the-minecraft-version-bump).
 - **Date:** 2026-10-05
 - **Related:** Plan.md §1 (assumptions), §5, task P0.2; ADR-0008 (azalea integration, P1.10)
 
