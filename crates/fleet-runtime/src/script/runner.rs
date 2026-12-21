@@ -12,6 +12,7 @@ use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat};
 use fleet_core::id::BotId;
 use fleet_core::mc::{Guards, MenuCommand, MenuError, MenuView, SessionError, SessionHandle};
 use fleet_core::mode::{GameAction, ModeDefinition};
+use fleet_core::script::menu::MenuAction;
 use fleet_core::script::{
     ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Leash, Observed, Position, Refusal,
     Script, SendId, Snapshot, Stopwatch, candidate_line,
@@ -205,6 +206,8 @@ pub(crate) struct ScriptRunner<'a, S> {
 struct Awaiting {
     /// The slot it clicked, if it clicked one.
     slot: Option<u16>,
+    /// Whether it was a batch of shift-clicks.
+    batch: bool,
     /// When it went out, or when the session stopped answering its send.
     since: DateTime<Utc>,
 }
@@ -587,9 +590,11 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 }
                 let outcome = ClickOutcome::from(result);
                 if let Err(reason) = outcome.answer {
+                    let batch = self.awaiting.is_some_and(|awaiting| awaiting.batch);
                     self.log(ScriptLog::Menu {
                         asked: Asked::Click,
                         slot: outcome.slot,
+                        batch,
                         reason,
                         sent: true,
                     });
@@ -711,6 +716,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             self.log(ScriptLog::Menu {
                 asked: Asked::Click,
                 slot: awaiting.slot,
+                batch: awaiting.batch,
                 reason: Refusal::Unanswered,
                 sent: true,
             });
@@ -979,6 +985,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             MenuCommand::Close(_) | MenuCommand::OpenInventory => (Asked::Screen, None),
             MenuCommand::AnswerSign { .. } => (Asked::Sign, None),
         };
+        let batch = matches!(&command, MenuCommand::Act(MenuAction::ShiftBatch(_)));
         let action = asked == Asked::Click;
         // The command holds a sign's text, which is the script's own: only
         // at `debug`, like chat.
@@ -992,6 +999,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 if action {
                     self.awaiting = Some(Awaiting {
                         slot,
+                        batch,
                         since: self.clock.now(),
                     });
                 }
@@ -1018,12 +1026,14 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 if action {
                     self.awaiting = Some(Awaiting {
                         slot,
+                        batch,
                         since: self.clock.now(),
                     });
                 } else {
                     self.log(ScriptLog::Menu {
                         asked,
                         slot,
+                        batch,
                         reason: Refusal::Unanswered,
                         sent: true,
                     });
@@ -1040,6 +1050,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         self.log(ScriptLog::Menu {
             asked,
             slot,
+            batch,
             reason,
             sent: false,
         });
