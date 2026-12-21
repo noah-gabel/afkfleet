@@ -323,6 +323,8 @@ These crates are in the Plan.md §5 registry already; these are new uses, approv
 - **The user's real-account check** (group E):
   - It's a `manual_` test in its own nextest profile, run by a `just` recipe.
   - It reads `secrets/p1.8-account.txt`, which the user creates with the archived spike's `fetch-token`. The AI never reads it.
+
+    > Note (2026-12-20, Minecraft 26.4.1; ADR-0055): `fetch-token` is a binary of the gate crate now (`spikes/toolchain-check/src/bin/fetch-token.rs`), built from the pinned azalea and a lockfile the checks read: `cargo run --locked --manifest-path spikes/toolchain-check/Cargo.toml --bin fetch-token` (`docs/development.md`). The archived spike's builds azalea 0.16.0 and is no longer the one to run; "the README" below is `docs/development.md`'s section on the real-account check.
   - It joins the online-mode container and sends signed chat.
   - No error message ever includes the file's contents, format errors included; they name only the line number and the expected key.
 - **A `slow-tests` CI workflow** comes in group E: weekly and on demand, ubuntu, not a required check.

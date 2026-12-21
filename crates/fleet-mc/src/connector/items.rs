@@ -4,8 +4,9 @@
 //! azalea 0.17.0 keeps every item's default components (what makes an
 //! item food, a tool or a glider) in one table, which it parses from
 //! 1.29 MB of JSON at its first use, behind a `LazyLock`. That first use
-//! would be the first item a bot holds, on its host thread, while every
-//! other bot of that thread waits. So the connector starts loading it
+//! would be the first item a bot holds, on that bot's own host thread,
+//! while every other bot that reads the table then waits behind it. So
+//! the connector starts loading it
 //! ([`table`]) on a thread of its own, `fleet-mc-items`: off the host
 //! threads, off the runtime's threads, once for the process. A session's
 //! driver waits for it before anything else, within its connect deadline,

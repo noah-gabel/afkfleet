@@ -16,12 +16,12 @@ name: afkfleet-dev
 
 services:
   minecraft:
-    # Pinned tag and digest. Bump it deliberately (ADR-0003).
+    # Pinned tag and digest. Bump it deliberately (ADR-0055, docs/releasing.md).
     image: itzg/minecraft-server:2026.9.2-java25@sha256:de5d1b1a83eba576f6c8a688fac2a3523ce457724cdebc8ea48d7818b74cdf6e
     environment:
       EULA: "TRUE"
       TYPE: VANILLA
-      # Must match the Minecraft version of the pinned azalea (ADR-0003).
+      # Must match the Minecraft version of the pinned azalea (ADR-0055).
       VERSION: "26.4.1"
       ONLINE_MODE: "FALSE"
       ENFORCE_SECURE_PROFILE: "FALSE"
