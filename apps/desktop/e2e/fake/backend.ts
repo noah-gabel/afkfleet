@@ -194,8 +194,8 @@ export const COMMANDS = [
 export type Command = (typeof COMMANDS)[number];
 
 /**
- * What makes a text need level 2, as the fake guesses it from names alone (Plan.md P16.15): the real
- * check is the compiler's, at the lowest level that runs the text.
+ * What makes a text need level 2 or 3, as the fake guesses it from names alone (Plan.md P16.15,
+ * P17.25): the real check is the compiler's, at the lowest level that runs the text.
  */
 function needsOf(source: string): ScriptNeed[] {
   const found: [ScriptNeed, RegExp][] = [
@@ -203,8 +203,17 @@ function needsOf(source: string): ScriptNeed[] {
     ["signs", /\bsign\./],
     ["clock", /\bclock\./],
     ["bot_name", /\bbot\.name\b/],
+    ["shift_click_all", /\bshift_click_all\b/],
   ];
   return found.filter(([, pattern]) => pattern.test(source)).map(([need]) => need);
+}
+
+/** The level a text with `needs` runs at, `signs` declared beside it: 3 for a batch of shift-clicks. */
+function levelOf(needs: readonly ScriptNeed[], signs: number): number {
+  if (needs.includes("shift_click_all")) {
+    return 3;
+  }
+  return signs > 0 || needs.length > 0 ? 2 : 1;
 }
 
 /**
@@ -231,7 +240,7 @@ function checkedScript(source: string): ScriptCheck {
     }
   }
   const needs = needsOf(source);
-  return { level: needs.length === 0 ? 1 : 2, needs };
+  return { level: levelOf(needs, 0), needs };
 }
 
 /** The conversion story's steps and the real converter's answer for them (converted.json). */
@@ -416,12 +425,13 @@ interface StoredMode {
 
 /**
  * A scripted body as an editor of its mode reads it (ADR-0044, E6), at the level the server would
- * stamp: 2 when it declares signs or its text needs it (Plan.md P16.15).
+ * stamp: 3 when its text names a batch of shift-clicks, 2 when it declares signs or its text needs
+ * level 2 (Plan.md P16.15, P17.25).
  */
 function shownScript(body: ModeScriptRequest): ModeScript {
   const signs = body.signs ?? [];
   return {
-    api: signs.length > 0 || needsOf(body.source).length > 0 ? 2 : 1,
+    api: levelOf(needsOf(body.source), signs.length),
     source: body.source,
     leash: body.leash,
     tool_guard: body.tool_guard,
