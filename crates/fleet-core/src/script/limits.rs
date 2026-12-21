@@ -88,6 +88,18 @@ pub const MAX_HOLD_FOR: Duration = Duration::from_mins(10);
 /// packet limiter takes; vanilla has no limit.
 pub const CLICK_INTERVAL: Duration = Duration::from_millis(50);
 
+/// How long the next action a screen answers waits for each move of a batch
+/// of shift-clicks before it, never less than [`CLICK_INTERVAL`] (ADR-0058,
+/// S6; R2 amended).
+///
+/// A batch is one click under the click limit, but up to 36 packets. Paper's
+/// packet limiter kicks a player above 500 packets a second over 7 seconds;
+/// R2's limit kept a script at 40. A script that moved 36 stacks back and
+/// forth at every round trip would send up to 740 a second. With this wait
+/// it sends at most 36 moves and a barrier every 180 ms, about 205 packets a
+/// second beside the bot's own 40 or so: half of what the limiter takes.
+pub const BATCH_MOVE_WAIT: Duration = Duration::from_millis(5);
+
 /// The longest line a script writes into its log, in characters.
 pub const LOG_LINE_CHARS: usize = 200;
 /// The most lines a script writes into its log in a minute.
@@ -128,6 +140,24 @@ mod tests {
         assert_eq!((LOG_LINE_CHARS, LOG_LINES_PER_MINUTE), (200, 20));
         assert_eq!(MIN_HOLD_FOR, Duration::from_millis(50));
         assert_eq!(MAX_HOLD_FOR, Duration::from_millis(600_000));
+        assert_eq!(BATCH_MOVE_WAIT, Duration::from_millis(5));
+    }
+
+    /// ADR-0058, S6: batches of 36 sent as fast as the click limit lets
+    /// them stay at half of Paper's packet limit, the bot's own packets
+    /// beside them.
+    #[test]
+    fn batches_as_fast_as_the_limit_lets_them_stay_at_half_of_papers_packet_limit() {
+        const PAPERS_LIMIT: u128 = 500;
+        const THE_BOTS_OWN: u128 = 40;
+        let wait = BATCH_MOVE_WAIT * 36;
+        // 36 moves and a barrier each wait.
+        let per_second = 37 * 1000 / wait.as_millis();
+
+        assert_eq!(wait, Duration::from_millis(180));
+        assert_eq!(per_second, 205);
+        assert!(per_second + THE_BOTS_OWN <= PAPERS_LIMIT / 2);
+        assert!(BATCH_MOVE_WAIT * 10 == CLICK_INTERVAL, "ten moves wait a click's interval");
     }
 
     #[test]

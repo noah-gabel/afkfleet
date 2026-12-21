@@ -107,8 +107,10 @@ pub struct TooSoon {
 /// clock that went backwards, nothing is allowed early.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ActionLimiter {
-    /// When each kind last happened; at most one entry a kind.
-    last: Vec<(Limited, DateTime<Utc>)>,
+    /// When each kind last happened, and how long the next one of the kind
+    /// waits from then: its minimum, or more after a batch of shift-clicks
+    /// (ADR-0058, S6). At most one entry a kind.
+    last: Vec<(Limited, DateTime<Utc>, Duration)>,
 }
 
 impl ActionLimiter {
@@ -125,12 +127,12 @@ impl ActionLimiter {
     /// # Errors
     /// [`TooSoon`], with how long to wait.
     pub fn check(&self, what: Limited, now: DateTime<Utc>) -> Result<(), TooSoon> {
-        let Some((_, last)) = self.last.iter().find(|(kind, _)| *kind == what) else {
+        let Some((_, last, then)) = self.last.iter().find(|(kind, _, _)| *kind == what) else {
             return Ok(());
         };
         // `elapsed` is zero for a clock that went backwards: the whole
-        // minimum is still to wait.
-        match what.minimum().checked_sub(time::elapsed(*last, now)) {
+        // wait is still to come.
+        match then.checked_sub(time::elapsed(*last, now)) {
             Some(wait) if !wait.is_zero() => Err(TooSoon { wait }),
             _ => Ok(()),
         }
@@ -143,10 +145,26 @@ impl ActionLimiter {
     /// [`TooSoon`], with how long to wait; nothing is recorded, so being
     /// refused never pushes the next allowed time on.
     pub fn try_act(&mut self, what: Limited, now: DateTime<Utc>) -> Result<(), TooSoon> {
+        self.try_act_waiting(what, now, Duration::ZERO)
+    }
+
+    /// [`try_act`](Self::try_act) for an action after which the next one of
+    /// its kind waits `wait`, if that's longer than the kind's minimum: a
+    /// batch of shift-clicks, whose size sets the wait (ADR-0058, S6).
+    ///
+    /// # Errors
+    /// [`TooSoon`], with how long to wait; nothing is recorded.
+    pub fn try_act_waiting(
+        &mut self,
+        what: Limited,
+        now: DateTime<Utc>,
+        wait: Duration,
+    ) -> Result<(), TooSoon> {
         self.check(what, now)?;
-        match self.last.iter_mut().find(|(kind, _)| *kind == what) {
-            Some((_, last)) => *last = now,
-            None => self.last.push((what, now)),
+        let then = what.minimum().max(wait);
+        match self.last.iter_mut().find(|(kind, _, _)| *kind == what) {
+            Some((_, last, next)) => (*last, *next) = (now, then),
+            None => self.last.push((what, now, then)),
         }
         Ok(())
     }
@@ -249,6 +267,59 @@ mod tests {
         assert_eq!(limiter.try_act(Limited::Click, at(100)), Ok(()));
         assert_eq!(Limited::Click.minimum(), limits::CLICK_INTERVAL);
         assert_eq!(limits::CLICK_INTERVAL, limits::MIN_HOLD_FOR);
+    }
+
+    /// ADR-0058, S6: a batch is one click, and the next click waits for its
+    /// size, never less than a tick.
+    #[rstest]
+    #[case::a_full_inventory(180, 180)]
+    #[case::eleven_moves(55, 55)]
+    #[case::fewer_than_a_tick(20, 50)]
+    #[case::none(0, 50)]
+    fn after_a_batch_the_next_click_waits_for_its_size(
+        #[case] wait: u64,
+        #[case] waited: u64,
+    ) {
+        let mut limiter = ActionLimiter::new();
+
+        assert_eq!(
+            limiter.try_act_waiting(Limited::Click, at(1_000), ms(wait)),
+            Ok(())
+        );
+
+        assert_eq!(
+            limiter.check(Limited::Click, at(1_000 + waited - 1)),
+            Err(TooSoon { wait: ms(1) })
+        );
+        assert_eq!(limiter.try_act(Limited::Click, at(1_000 + waited)), Ok(()));
+        // The click after it waits a click's own time again.
+        assert_eq!(
+            limiter.check(Limited::Click, at(1_000 + waited + 49)),
+            Err(TooSoon { wait: ms(1) })
+        );
+        assert_eq!(limiter.check(Limited::Click, at(1_000 + waited + 50)), Ok(()));
+    }
+
+    #[test]
+    fn a_batch_waits_its_turn_as_a_click_and_a_refused_one_records_nothing() {
+        let mut limiter = ActionLimiter::new();
+        limiter.try_act(Limited::Click, at(0)).unwrap();
+
+        assert_eq!(
+            limiter.try_act_waiting(Limited::Click, at(10), ms(180)),
+            Err(TooSoon { wait: ms(40) })
+        );
+        assert_eq!(limiter.try_act(Limited::Click, at(50)), Ok(()));
+        assert_eq!(
+            limiter.try_act_waiting(Limited::Click, at(100), ms(180)),
+            Ok(())
+        );
+        // Another kind isn't held by it.
+        assert_eq!(limiter.try_act(Limited::Hotbar, at(101)), Ok(()));
+        assert_eq!(
+            limiter.try_act(Limited::Click, at(279)),
+            Err(TooSoon { wait: ms(1) })
+        );
     }
 
     #[test]
@@ -388,38 +459,49 @@ mod tests {
             Just(Limited::Mount),
             Just(Limited::Dismount),
             Just(Limited::PlainChat),
+            Just(Limited::Click),
         ]
     }
 
     proptest! {
         /// Whatever a script asks for, at whatever times, with a clock that
-        /// may jump either way: two actions of one kind that were allowed
-        /// are never closer than that kind's minimum.
+        /// may jump either way, batches among them: two actions of one kind
+        /// that were allowed are never closer than that kind's minimum, or
+        /// the longer wait a batch before set (ADR-0058, S6).
         #[test]
         fn no_sequence_makes_two_actions_of_a_kind_closer_than_its_minimum(
-            asks in proptest::collection::vec((any_limited(), 0_u64..40_000), 0..200),
+            asks in proptest::collection::vec(
+                (any_limited(), 0_u64..40_000, proptest::option::of(0_u64..200)),
+                0..200,
+            ),
             backwards in proptest::collection::vec(any::<bool>(), 200),
         ) {
             let mut limiter = ActionLimiter::new();
-            let mut allowed: Vec<(Limited, DateTime<Utc>)> = Vec::new();
+            let mut allowed: Vec<(Limited, DateTime<Utc>, Duration)> = Vec::new();
             let mut now = 100_000_u64;
-            for ((what, step), back) in asks.into_iter().zip(backwards) {
+            for ((what, step, batch), back) in asks.into_iter().zip(backwards) {
                 now = if back { now.saturating_sub(step) } else { now + step / 20 };
                 let checked = limiter.check(what, at(now));
-                let taken = limiter.try_act(what, at(now));
+                let wait = batch.map_or(Duration::ZERO, ms);
+                let taken = match batch {
+                    Some(_) => limiter.try_act_waiting(what, at(now), wait),
+                    None => limiter.try_act(what, at(now)),
+                };
                 prop_assert_eq!(checked, taken);
                 if taken.is_ok() {
-                    if let Some((_, last)) = allowed.iter().rev().find(|(kind, _)| *kind == what) {
+                    if let Some((_, last, then)) =
+                        allowed.iter().rev().find(|(kind, _, _)| *kind == what)
+                    {
                         prop_assert!(
-                            time::elapsed(*last, at(now)) >= what.minimum(),
+                            time::elapsed(*last, at(now)) >= *then,
                             "{what:?}: {last} then {}", at(now)
                         );
                     }
-                    allowed.push((what, at(now)));
+                    allowed.push((what, at(now), what.minimum().max(wait)));
                 }
             }
             // One entry a kind at most, however long the bot runs.
-            prop_assert!(limiter.last.len() <= Key::ALL.len() + 9);
+            prop_assert!(limiter.last.len() <= Key::ALL.len() + 10);
         }
     }
 }
