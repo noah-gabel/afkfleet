@@ -330,7 +330,11 @@ async fn a_stored_scripted_mode_of_an_unknown_level_is_corrupt(
     _pool: SqlitePoolOptions,
     options: SqliteConnectOptions,
 ) {
-    let newer = r#"{"script":{"api":3,"source":"fn on_join(first) {}","leash":8,"tool_guard":2,"block_guard":[],"messages":[],"patterns":[]}}"#;
+    let newer = r#"{"script":{"api":255,"source":"fn on_join(first) {}","leash":8,"tool_guard":2,"block_guard":[],"messages":[],"patterns":[]}}"#;
+    assert!(
+        fleet_core::script::ScriptApiLevel::try_from(255).is_err(),
+        "the case needs a level no release knows"
+    );
     let db = database(options).await;
     add_owner(db.write_pool()).await;
     Row {
