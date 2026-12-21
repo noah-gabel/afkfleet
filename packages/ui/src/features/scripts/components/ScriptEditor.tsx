@@ -112,7 +112,7 @@ function Level({
   ];
   return (
     <p className="text-sm text-muted-foreground" data-testid="script-level">
-      {levelLine(signs ? 2 : level, reasons)}
+      {levelLine(signs ? Math.max(level, 2) : level, reasons)}
     </p>
   );
 }

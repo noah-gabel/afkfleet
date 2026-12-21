@@ -499,11 +499,27 @@ function nameOf(notice: Notice): string {
 // --- A bot's script (Plan.md P15.26; ADR-0036, D13; ADR-0044, E9, E10; ADR-0045) --------------
 
 /** Under a bot whose every live agent is too old for its scripted mode (ADR-0036, D13). */
-export const AGENT_TOO_OLD =
+const AGENT_TOO_OLD =
   "Its mode is a script, and every agent online runs a version too old for it. Update an agent.";
-/** The same for a mode at script API level 2, which only this release's agents run (P16.15). */
-export const AGENT_TOO_OLD_LEVEL_2 =
-  "Its mode uses script API level 2 (screens, signs, the clock or the bot's name), and every agent online runs a version from before it. Update an agent to this release.";
+/** What each script API level above 1 brought, as the bot page names it (P16.15, P17.25). */
+const LEVEL_BROUGHT: Readonly<Record<number, string>> = {
+  2: "screens, signs, the clock or the bot's name",
+  3: "a batch of shift-clicks",
+};
+/**
+ * What a bot says while every agent online is too old for its mode at script API level `level`:
+ * above level 1 it names the mode's level, which only agents of the release that brought it or a
+ * newer one run, and what that level brought when this app knows it (a newer server may stamp a
+ * level this app doesn't).
+ */
+export function agentTooOld(level: number): string {
+  if (level < 2) {
+    return AGENT_TOO_OLD;
+  }
+  const brought = LEVEL_BROUGHT[level];
+  const what = brought === undefined ? "" : ` (${brought})`;
+  return `Its mode uses script API level ${level}${what}, and every agent online runs a version from before it. Update an agent.`;
+}
 /** The script's card. */
 export const SCRIPT_HEADING = "Script";
 /** Before its script said anything: nothing of it is stored, only the live events carry it. */

@@ -1838,6 +1838,21 @@ mod tests {
         );
     }
 
+    /// A mode stamped at a level this release doesn't know reads as its
+    /// number: an older app shows a newer server's mode, and says its
+    /// level, rather than failing to read the list (Plan.md P17.25).
+    #[test]
+    fn an_answer_at_a_level_this_release_doesnt_know_reads_as_its_number() {
+        let script = request(balance()).script().unwrap();
+        let mut answer = serde_json::to_value(ModeScript::of(&script, true)).unwrap();
+        answer["api"] = json!(9);
+
+        let read: ModeScript = serde_json::from_value(answer).unwrap();
+
+        assert_eq!(read.api, 9);
+        assert_eq!(read.source.as_str(), balance()["source"]);
+    }
+
     #[test]
     fn an_answer_shows_the_body_whole_to_whoever_may_edit_it() {
         let script = request(balance()).script().unwrap();

@@ -117,7 +117,7 @@ describe("ScriptEditor", () => {
   it("names each reason a script needs level 2, and declared signs as one more", async () => {
     const { unmount } = renderEditor({}, async () => ({ level: 2, needs: ["menus", "clock"] }));
     expect((await screen.findByTestId("script-level", {}, { timeout: 3000 })).textContent).toBe(
-      "Script API level 2 (uses screens and the inventory, uses the clock): only agents of this release or newer run it. A bot on an older agent waits until its agent is updated.",
+      "Script API level 2 (uses screens and the inventory, uses the clock): an agent of a release from before level 2 doesn't run it, and a bot on one waits until its agent is updated.",
     );
     unmount();
 
@@ -127,6 +127,25 @@ describe("ScriptEditor", () => {
     }));
     expect((await screen.findByTestId("script-level", {}, { timeout: 3000 })).textContent).toMatch(
       /^Script API level 2 \(declares signs\): /,
+    );
+  });
+
+  it("names level 3 and its batch of shift-clicks (P17.25)", async () => {
+    renderEditor({}, async () => ({ level: 3, needs: ["menus", "shift_click_all"] }));
+
+    expect((await screen.findByTestId("script-level", {}, { timeout: 3000 })).textContent).toBe(
+      "Script API level 3 (uses screens and the inventory, moves every stack like a slot's in one batch): an agent of a release from before level 3 doesn't run it, and a bot on one waits until its agent is updated.",
+    );
+  });
+
+  it("keeps a level-3 script at level 3 when the mode declares signs", async () => {
+    renderEditor({ declared: { signs: ["price"], messages: [], replies: [] } }, async () => ({
+      level: 3,
+      needs: ["menus", "shift_click_all"],
+    }));
+
+    expect((await screen.findByTestId("script-level", {}, { timeout: 3000 })).textContent).toMatch(
+      /^Script API level 3 \(uses screens and the inventory, moves every stack like a slot's in one batch, declares signs\): /,
     );
   });
 

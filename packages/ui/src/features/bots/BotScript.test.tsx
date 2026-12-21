@@ -157,8 +157,13 @@ describe("a bot's script on its screen (P15.26)", () => {
   });
 });
 
-describe("a bot whose mode needs script API level 2 (P16.15)", () => {
-  it("says its agent needs this release, and why the mode needs it", async () => {
+describe("a bot whose mode needs a newer script API level (P16.15, P17.25)", () => {
+  it.each([
+    [2, " (screens, signs, the clock or the bot's name)"],
+    [3, " (a batch of shift-clicks)"],
+    // A level a newer server stamps, which this app doesn't know.
+    [4, ""],
+  ])("says its agent needs level %i, and what the level brought", async (level, uses) => {
     const lister = SCRIPT_API.examples.find((one) => one.id === "auction_lister")?.script;
     const watch = fakeWatch();
     const shown = bot(1, {
@@ -168,7 +173,12 @@ describe("a bot whose mode needs script API level 2 (P16.15)", () => {
     await atBot(ID, {
       bot: async () => shown,
       modes: async () => ({
-        items: [mode(1, { name: "Lister", ...(lister === undefined ? {} : { script: lister }) })],
+        items: [
+          mode(1, {
+            name: "Lister",
+            ...(lister === undefined ? {} : { script: { ...lister, api: level } }),
+          }),
+        ],
       }),
       watchEvents: watch.handler,
     });
@@ -176,7 +186,7 @@ describe("a bot whose mode needs script API level 2 (P16.15)", () => {
 
     expect(
       screen.getByText(
-        "Its mode uses script API level 2 (screens, signs, the clock or the bot's name), and every agent online runs a version from before it. Update an agent to this release.",
+        `Its mode uses script API level ${level}${uses}, and every agent online runs a version from before it. Update an agent.`,
       ),
     ).toBeTruthy();
   });
