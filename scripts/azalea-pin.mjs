@@ -14,10 +14,13 @@
 //   where it's named by `git` from azalea's own repository with a `rev` of all 40 hex digits
 //   and an exact `version`, the same commit and version in both, and no branch, tag, path,
 //   `registry` or `registry-index` beside them;
-// - in any manifest: a top-level `cargo-features`, whatever it lists (it turns on manifest keys
-//   of cargo's nightly, such as a dependency's `base`, which joins its `path` to another
-//   folder), and a `workspace` in `[package]` (or `[project]`), which names another workspace's
-//   root;
+// - in any manifest, in every form (a table, dotted keys, an inline table, a quoted key): a
+//   top-level `cargo-features`, whatever it lists (it turns on manifest keys of cargo's
+//   nightly, such as a dependency's `base`, which joins its `path` to another folder);
+//   `[project]`, whatever it holds (cargo's older name for `[package]`, which cargo reads where
+//   no `[package]` stands); and a `workspace` in `[package]`, which names another workspace's
+//   root; in a member's manifest, a `workspace` (it makes the member a workspace's root of its
+//   own, whose members and lockfile the script doesn't read);
 // - in any manifest, in every dependency table (`[target.<cfg>]`'s and `[workspace]`'s too)
 //   and in every form (a version, an inline table, a table of its own, dotted keys): a key
 //   outside its list, known to cargo or not (`version`, `features`, `default-features`,
@@ -134,8 +137,13 @@ const KEY_UNKNOWN = `a dependency's entry may hold ${DEPENDENCY_KEYS.slice(0, -1
 const FEATURES_REFUSED =
   "turns on manifest keys of cargo's nightly that this check doesn't read (a dependency's base moves where its path leads)";
 
-/** The tables a package's own settings stand in: `[project]` is cargo's older name. */
-const PACKAGE_TABLES = ["package", "project"];
+/** Why a manifest may not hold `[project]`. */
+const PROJECT_REFUSED =
+  "is cargo's older name for [package], which cargo reads where no [package] stands and ignores beside one, and this check reads [package] alone";
+
+/** Why a member's manifest may not hold a `workspace`. */
+const MEMBER_WORKSPACE_REFUSED =
+  "makes the member a workspace's root of its own, whose members and lockfile this check doesn't read";
 
 /** Why a package may not name its workspace. */
 const WORKSPACE_REFUSED =
@@ -821,32 +829,45 @@ function dependencyProblems(path, doc, folders, pins) {
 }
 
 /**
- * What may not stand in the parsed manifest at `path` outside its dependencies and patches: a
- * top-level `cargo-features`, as a key or a table, whatever it lists; and a `workspace` in
- * `[package]` or `[project]`, in any form.
+ * The top-level key `key` of the parsed document `doc` as it's written, in every form: each
+ * table header under it (`[key]`, `[key.x]`, `[[key]]`), and each key/value pair under it
+ * that stands under no such header (`key = …`, `key.x = …`, `"key" = …`).
  */
-function manifestProblems(path, doc) {
+function topLevel(doc, key) {
+  const holds = (keys) => keys?.[0] === key;
+  return [
+    ...doc.headers.filter((header) => holds(header.path)),
+    ...doc.pairs.filter((pair) => holds(pair.path) && !holds(pair.header?.path)),
+  ].map(({ written }) => written);
+}
+
+/**
+ * What may not stand in the parsed manifest at `path` outside its dependencies and patches, in
+ * every form: a top-level `cargo-features`, whatever it lists; `[project]`, whatever it holds;
+ * a `workspace` in `[package]`; and, where `member` says the manifest is a member's, a
+ * `workspace` at its top.
+ */
+function manifestProblems(path, doc, member) {
   const found = [];
-  const features = (keys) => keys?.[0] === "cargo-features";
-  const refused = (written) =>
-    `${path}: ${written} may not stand in a manifest: it ${FEATURES_REFUSED}`;
-  for (const header of doc.headers) {
-    if (features(header.path)) {
-      found.push(refused(header.written));
-    }
+  const refused = (written, why) => `${path}: ${written} may not stand in a manifest: it ${why}`;
+  for (const written of topLevel(doc, "cargo-features")) {
+    found.push(refused(written, FEATURES_REFUSED));
   }
-  for (const pair of doc.pairs) {
-    if (features(pair.path) && !features(pair.header?.path)) {
-      found.push(refused(pair.written));
-    }
+  for (const written of topLevel(doc, "project")) {
+    found.push(refused(written, PROJECT_REFUSED));
   }
-  const named = new Set(
-    [...doc.headers, ...flattened(doc.pairs)]
-      .filter(({ path: keys }) => PACKAGE_TABLES.includes(keys[0]) && keys[1] === "workspace")
-      .map(({ path: keys }) => keys[0]),
+  const named = [...doc.headers, ...flattened(doc.pairs)].some(
+    ({ path: keys }) => keys[0] === "package" && keys[1] === "workspace",
   );
-  for (const table of named) {
-    found.push(`${path}: ${table}.workspace may not stand in a manifest: it ${WORKSPACE_REFUSED}`);
+  if (named) {
+    found.push(refused("package.workspace", WORKSPACE_REFUSED));
+  }
+  if (member) {
+    for (const written of topLevel(doc, "workspace")) {
+      found.push(
+        `${path}: ${written} may not stand in a member's manifest: it ${MEMBER_WORKSPACE_REFUSED}`,
+      );
+    }
   }
   return found;
 }
@@ -1182,7 +1203,8 @@ export function problems(
       }
       required = named.some(({ git }) => git === AZALEA_GIT);
     }
-    found.push(...manifestProblems(path, doc));
+    const member = Object.hasOwn(members, path) && !roots.includes(path);
+    found.push(...manifestProblems(path, doc, member));
     found.push(...dependencyProblems(path, doc, folders, pins));
     found.push(...patchProblems(path, doc, required));
   }

@@ -1190,7 +1190,6 @@ describe("problems() in what moves where a manifest's sources come from", () => 
       `[target.'cfg(windows)'.dependencies]\nhelper = { ${base} }`,
       `[target.'cfg(unix)'.dev-dependencies]\nhelper = { ${base} }`,
       `[target.x86_64-pc-windows-msvc.build-dependencies]\nhelper = { ${base} }`,
-      `[workspace.dependencies]\nhelper = { ${base} }`,
       `[target."cfg(windows)".dependencies.helper]\n${base}`,
       `[dependencies.helper]\n${base}`,
       `[dependencies]\nhelper.${base}`,
@@ -1204,6 +1203,10 @@ describe("problems() in what moves where a manifest's sources come from", () => 
         text,
       );
     }
+    const root = MANIFEST.replace('tokio = "1.0.0"', `helper = { ${base} }\ntokio = "1.0.0"`);
+    assert.deepEqual(problems({ "a/Cargo.toml": root }, { "a/Cargo.lock": GOOD }), [
+      `a/Cargo.toml: helper names base: ${KEYS}`,
+    ]);
   });
 
   it("refuses every key outside the list, known to cargo or not, rev, branch and tag outside azalea's pin among them", () => {
@@ -1262,7 +1265,6 @@ describe("problems() in what moves where a manifest's sources come from", () => 
       ['[package]\nname = "x"\nworkspace = "../../.."', "package"],
       ['package.workspace = "../../.."\npackage.name = "x"', "package"],
       ['package = { name = "x", workspace = "../../.." }', "package"],
-      ['[project]\nname = "x"\nworkspace = "../../.."', "project"],
     ]) {
       assert.deepEqual(
         around({ members: { [X]: text } }),
@@ -1275,6 +1277,116 @@ describe("problems() in what moves where a manifest's sources come from", () => 
   it("takes a member's settings from its workspace, as every member here does", () => {
     const inherits = '[package]\nname = "x"\nedition.workspace = true\n\n[lints]\nworkspace = true';
     assert.deepEqual(around({ members: { [X]: inherits } }), []);
+  });
+});
+
+describe("problems() in a manifest's other key paths, in every form TOML writes them", () => {
+  const PROJECT =
+    "is cargo's older name for [package], which cargo reads where no [package] stands and ignores beside one, and this check reads [package] alone";
+  const MEMBER_WORKSPACE =
+    "makes the member a workspace's root of its own, whose members and lockfile this check doesn't read";
+  /** A second workspace's root, which carries the patch and names no azalea. */
+  const W = "w/Cargo.toml";
+
+  it("refuses [project] in every form, whatever it holds, in a member and in a root", () => {
+    for (const [text, written] of [
+      ['[project]\nname = "x"', "[project]"],
+      ['[project]\nname = "x"\nworkspace = "../../.."', "[project]"],
+      ['project.name = "x"', "project.name"],
+      ['project = { name = "x" }', "project"],
+      ['"project".name = "x"', '"project".name'],
+      ['[package]\nname = "x"\n\n[project]\nname = "y"', "[project]"],
+      ["[project.metadata]\nx = 1", "[project.metadata]"],
+    ]) {
+      assert.deepEqual(
+        around({ members: { [X]: text } }),
+        [`${X}: ${written} may not stand in a manifest: it ${PROJECT}`],
+        text,
+      );
+    }
+    const root = `[project]\nname = "z"\n\n${MANIFEST}`;
+    assert.deepEqual(problems({ "a/Cargo.toml": root }, { "a/Cargo.lock": GOOD }), [
+      `a/Cargo.toml: [project] may not stand in a manifest: it ${PROJECT}`,
+    ]);
+  });
+
+  it("refuses a workspace in a member's manifest, in every form", () => {
+    for (const [text, written] of [
+      ["[workspace]", "[workspace]"],
+      ['[workspace]\nmembers = ["sub"]', "[workspace]"],
+      ['workspace.members = ["sub"]', "workspace.members"],
+      ['workspace = { members = ["sub"] }', "workspace"],
+      ["workspace = {}", "workspace"],
+      ['[workspace.dependencies]\nhelper = "1.0.0"', "[workspace.dependencies]"],
+      ['"workspace".resolver = "3"', '"workspace".resolver'],
+    ]) {
+      assert.deepEqual(
+        around({ members: { [X]: `${text}\n\n${member("x")}` } }),
+        [`${X}: ${written} may not stand in a member's manifest: it ${MEMBER_WORKSPACE}`],
+        text,
+      );
+    }
+  });
+
+  it("reads [workspace.dependencies] in every form", () => {
+    const git = 'git = "https://example.com/helper"';
+    for (const text of [
+      `[workspace.dependencies]\nhelper = { ${git} }`,
+      `[workspace.dependencies.helper]\n${git}`,
+      `[workspace]\ndependencies.helper.${git}`,
+      `[workspace]\ndependencies = { helper = { ${git} } }`,
+      `workspace.dependencies.helper.${git}`,
+      `workspace = { dependencies = { helper = { ${git} } } }`,
+      `workspace = { dependencies = {\n  helper = {\n    ${git},\n  },\n} }`,
+    ]) {
+      assert.deepEqual(
+        problems(
+          { "a/Cargo.toml": MANIFEST },
+          { "a/Cargo.lock": GOOD },
+          { [W]: `${text}\n\n${PATCH}` },
+        ),
+        [`${W}: helper names git: nothing but azalea comes from git`],
+        text,
+      );
+    }
+  });
+
+  it("refuses cargo-features in every form", () => {
+    for (const [text, written] of [
+      ['"cargo-features" = ["path-bases"]', '"cargo-features"'],
+      ["'cargo-features' = []", "'cargo-features'"],
+      ["cargo-features.x = 1", "cargo-features.x"],
+      ['[cargo-features]\nx = "path-bases"', "[cargo-features]"],
+    ]) {
+      assert.deepEqual(
+        around({ members: { [X]: `${text}\n\n${member("x")}` } }),
+        [`${X}: ${written} may not stand in a manifest: it ${FEATURES}`],
+        text,
+      );
+    }
+  });
+
+  it("refuses every [patch] and [replace] but the one table, in every other form, the allowed patch's too", () => {
+    const allowed = `"${SIMDNBT_GIT}"`;
+    const missing = "a/Cargo.toml: patches no simdnbt";
+    for (const [text, written] of [
+      ['patch = { crates-io = { serde = { path = "vendor/serde" } } }', "patch"],
+      ['replace = { "serde:1.0.230" = { path = "vendor/serde" } }', "replace"],
+      ['replace."serde:1.0.230".path = "vendor/serde"', 'replace."serde:1.0.230".path'],
+      [`patch.${allowed}.simdnbt = "=${SIMDNBT_VERSION}"`, `patch.${allowed}.simdnbt`],
+      [`patch = { ${allowed} = { simdnbt = "=${SIMDNBT_VERSION}" } }`, "patch"],
+      [`[patch]\n${allowed} = { simdnbt = "=${SIMDNBT_VERSION}" }`, "[patch]"],
+      [`[patch.${allowed}.simdnbt]\nversion = "=${SIMDNBT_VERSION}"`, `[patch.${allowed}.simdnbt]`],
+      [`[[patch.${allowed}]]\nsimdnbt = "=${SIMDNBT_VERSION}"`, `[[patch.${allowed}]]`],
+    ]) {
+      const top = !text.startsWith("[");
+      const changed = top ? `${text}\n${manifest(SPEC, SPEC, "")}` : manifest(SPEC, SPEC, text);
+      assert.deepEqual(
+        problems({ "a/Cargo.toml": changed }, { "a/Cargo.lock": GOOD }),
+        [`a/Cargo.toml: ${written} isn't the one patch allowed`, missing],
+        text,
+      );
+    }
   });
 });
 
