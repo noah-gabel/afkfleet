@@ -280,7 +280,10 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
                 .map_err(|_| SessionError::NotInWorld)?;
             look(client, turned(current, Direction { yaw, pitch }))
         }
-        // This only queues a message for the next tick.
+        // This only queues a message for the next tick, where azalea puts
+        // the jump down for that one tick, wherever the bot is. In the air
+        // it starts no glide: that's judged at azalea's glide check, in the
+        // tick itself (`riding::glide`, P17.20).
         GameAction::Jump => {
             client.jump();
             Ok(())

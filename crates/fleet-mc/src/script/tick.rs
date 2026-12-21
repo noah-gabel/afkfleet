@@ -39,7 +39,10 @@
 //! not lava, and the jump reaches azalea at once there, so it swims the bot
 //! up. So a bot in lava whose jump is down counts as on the ground for that
 //! check alone, as a passenger does (`riding::glide`), and its jump still
-//! swims it up. **A script sees the key as it pressed it:** its own picture of
+//! swims it up. In the air is one rule ([`in_the_air`], the riding
+//! module's): a step mode's jump, which reaches azalea at once, is judged
+//! by it too, right at azalea's glide check (P17.20). **A script sees the
+//! key as it pressed it:** its own picture of
 //! what's held, and the snapshot's, don't change. If the bot glides anyway
 //! (a glide the server started), the leash lets go of the right button
 //! with the movement keys, so no firework carries it on.
@@ -64,7 +67,7 @@ use tracing::debug;
 use super::held::Held;
 use super::{Arriving, GettingOut, Guarded, Placement, Reports};
 use crate::actions;
-use crate::riding::Riding;
+use crate::riding::{Riding, in_the_air};
 
 /// The bot's feet as fleet-core holds a position; `None` for one that
 /// isn't made of numbers, which nothing can be judged by.
@@ -195,26 +198,14 @@ pub(super) fn apply_keys(mut bots: Query<Keyed, With<LocalEntity>>) {
             state.trying_to_sprint = keys.sprint;
             state.trying_to_crouch = keys.crouch;
         }
-        // Down already, it stays down: a jump held from the ground.
+        // Down already, it stays down: a jump held from the ground. In the
+        // air is the riding module's rule, which judges a step mode's jump
+        // at azalea's glide check too.
         let jump = held.key_state().jump && (**jumping || !in_the_air(physics, climbable));
         if **jumping != jump {
             **jumping = jump;
         }
     }
-}
-
-/// Whether the bot is in the air, where a new jump can start a glide: not
-/// on the ground, not in water or lava, not on a climbable. A bot without
-/// azalea's physics is none: azalea moves no such bot. In lava a jump
-/// swims the bot up, and azalea's glide check is held off for it
-/// (`riding::glide`). Powder snow counts as air, though a jump down lifts a
-/// bot whose feet are in it: there a new jump waits for the ground (see the
-/// module's docs).
-#[must_use]
-fn in_the_air(physics: Option<&Physics>, climbable: Option<&OnClimbable>) -> bool {
-    physics.is_some_and(|physics| {
-        !(physics.on_ground() || physics.is_in_water() || physics.is_in_lava())
-    }) && !climbable.is_some_and(|climbing| **climbing)
 }
 
 /// Ends the taps: the game tick that saw them is over.

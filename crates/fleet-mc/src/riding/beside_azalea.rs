@@ -470,7 +470,7 @@ fn azaleas_writer_gives_back_a_vanilla_servers_flags() {
     );
 }
 
-// --- No glide from a seat ---
+// --- No glide from a seat, nor from a jump in the air ---
 
 /// The chest slot of the player's inventory menu.
 const CHEST: usize = 6;
@@ -513,15 +513,28 @@ fn glides_after(scene: &mut Scene, ticks: usize) -> (bool, usize) {
     (gliding, started)
 }
 
-/// What the test below holds still: a bot on foot in the air with an elytra
-/// on starts a glide when its jump key goes down, as a player does, and the
-/// riding plugin leaves that to azalea.
+/// What the tests below hold still: azalea alone starts a glide for a bot
+/// on foot in the air with an elytra on when its jump key goes down, as a
+/// player's client does. Until P17.20 the riding plugin left that to
+/// azalea; the next test holds that it no longer does.
 #[test]
-fn a_bot_on_foot_in_the_air_starts_a_glide() {
-    let mut scene = Scene::new();
+fn azalea_alone_starts_a_glide_for_a_bot_on_foot_in_the_air() {
+    let mut scene = Scene::azalea_alone();
     wears_an_elytra_and_jumps(&mut scene);
 
     assert_eq!(glides_after(&mut scene, 5), (true, 1));
+}
+
+/// A jump that goes down in the air reaches azalea when a step mode jumps
+/// (its `Client::jump`), and a glide reads no key. The riding plugin holds
+/// azalea's glide check off for it, as for a passenger, by the rule a
+/// script's jump is held back by (`glide::in_the_air`; P17.20).
+#[test]
+fn a_bot_on_foot_in_the_air_starts_no_glide_with_an_elytra_on_and_the_jump_key_down() {
+    let mut scene = Scene::new();
+    wears_an_elytra_and_jumps(&mut scene);
+
+    assert_eq!(glides_after(&mut scene, 5), (false, 0));
 }
 
 /// What fleet-mc's glide guard is for: azalea alone, without the riding

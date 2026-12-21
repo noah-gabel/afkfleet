@@ -665,6 +665,290 @@ mod tests {
         assert_eq!(sent, []);
     }
 
+    // --- No glide from a step mode's jump (P17.20) ---
+
+    use azalea::app::Main;
+    use azalea::core::position::ChunkPos;
+    use azalea::entity::metadata::PlayerMetadataBundle;
+    use azalea::local_player::WorldHolder;
+    use azalea::physics::ai_step;
+    use azalea::physics::fluids::update_swimming;
+    use azalea::physics::travel::travel;
+    use azalea::registry::builtin::BlockKind;
+    use azalea::registry::holder::Registries;
+    use azalea::world::{Chunk, PartialWorld, Worlds};
+
+    /// What the blocks around a step mode's bot are, at x 0, z 0: what
+    /// azalea's own physics find it on, in or above. The bot stands at y 70.
+    #[derive(Debug, Clone, Copy)]
+    enum Around {
+        /// Stone under its feet.
+        Stone,
+        /// Nothing: it falls.
+        Nothing,
+        /// Water from y 66 to 73, no floor: it floats.
+        Water,
+        /// Lava from y 66 to 73, no floor.
+        Lava,
+        /// Nothing, while the server has it as a passenger of a minecart the
+        /// bot doesn't know yet, so no seat holds it: it falls.
+        NothingWhileRiding,
+    }
+
+    /// Game ticks the bot spends where it is before its step mode jumps,
+    /// so azalea's physics have found its footing.
+    const SETTLE: usize = 3;
+    /// Game ticks from the jump's on: a step mode's shortest interval, 250
+    /// ms, is 5 of them.
+    const FROM_THE_JUMP: usize = 6;
+
+    /// What a step mode's `Jump` did in the session's real App, from the
+    /// jump's game tick on.
+    #[derive(Debug)]
+    struct StepJump {
+        /// Whether the bot glided after each game tick.
+        gliding: Vec<bool>,
+        /// The player commands it sent.
+        commands: Vec<s_player_command::Action>,
+        /// The jump flag of each input packet it sent: what the server
+        /// heard of its jump key.
+        jump_keys: Vec<bool>,
+        /// The bot's upward velocity right before and right after azalea's
+        /// `ai_step` in the jump's tick. A jump from the ground makes it 0.42,
+        /// a swim adds 0.04, and in the air `ai_step` leaves it alone.
+        velocity: [f64; 2],
+    }
+
+    impl StepJump {
+        /// What azalea's `ai_step` added to the bot's upward velocity.
+        fn rose(&self) -> f64 {
+            self.velocity[1] - self.velocity[0]
+        }
+    }
+
+    /// The upward velocity of a jump from the ground: vanilla's 0.42, an
+    /// `f32` in azalea.
+    const JUMP: f64 = 0.42_f32 as f64;
+    /// What a swim up adds to it: vanilla's 0.04, an `f32` in azalea.
+    const SWIM: f64 = 0.04_f32 as f64;
+
+    /// What a test keeps of what the session's App did.
+    type Kept<T> = Arc<Mutex<Vec<T>>>;
+
+    /// Records, on `app`, every game packet the bot sends into `sent`, and
+    /// the bot's upward velocity right before and right after azalea's
+    /// `ai_step`, which jumps and swims, into `velocities`.
+    fn record(app: &mut App, sent: Kept<ServerboundGamePacket>, velocities: &Kept<f64>) {
+        app.add_observer(move |packet: On<SendGamePacketEvent>| {
+            sent.lock().unwrap().push(packet.event().packet.clone());
+        });
+        let (before, after) = (Arc::clone(velocities), Arc::clone(velocities));
+        app.add_systems(
+            GameTick,
+            (
+                (move |bots: Query<&Physics, With<LocalEntity>>| {
+                    before
+                        .lock()
+                        .unwrap()
+                        .extend(bots.iter().map(|physics| physics.velocity.y));
+                })
+                .after(update_swimming)
+                .before(ai_step),
+                (move |bots: Query<&Physics, With<LocalEntity>>| {
+                    after
+                        .lock()
+                        .unwrap()
+                        .extend(bots.iter().map(|physics| physics.velocity.y));
+                })
+                .after(ai_step)
+                .before(travel),
+            ),
+        );
+    }
+
+    /// Puts the blocks `around` names into the session's overworld, and a
+    /// bot with an elytra on at x 0.5, y 70, z 0.5: what azalea's glide
+    /// start reads of a joined bot, with no glide yet, nothing sent since,
+    /// no flying and no effect. Returns the bot, and what keeps its world
+    /// and its one chunk alive: azalea's `Worlds` and shared chunks hold
+    /// them only weakly.
+    fn a_bot_with_an_elytra_on(app: &mut App, around: Around) -> (Entity, Box<dyn core::any::Any>) {
+        let overworld = WorldName::new("minecraft:overworld");
+        let world = app.world_mut().resource_mut::<Worlds>().get_or_insert(
+            overworld.clone(),
+            384,
+            -64,
+            &Registries::default(),
+        );
+        let mut held = PartialWorld::default();
+        held.chunks.set(
+            &ChunkPos::new(0, 0),
+            Some(Chunk::default()),
+            &mut world.write().chunks,
+        );
+        let (block, from, to) = match around {
+            Around::Stone => (BlockKind::Stone, 69, 69),
+            Around::Water => (BlockKind::Water, 66, 73),
+            Around::Lava => (BlockKind::Lava, 66, 73),
+            Around::Nothing | Around::NothingWhileRiding => (BlockKind::Air, 69, 69),
+        };
+        for y in from..=to {
+            assert!(
+                held.chunks
+                    .set_block_state(BlockPos::new(0, y, 0), block.into(), &world.read().chunks)
+                    .is_some()
+            );
+        }
+        let mut inventory = Inventory::default();
+        *inventory.inventory_menu.slot_mut(CHEST).unwrap() = ItemStack::new(ItemKind::Elytra, 1);
+        let bot = app
+            .world_mut()
+            .spawn((
+                EntityBundle::new(
+                    uuid::Uuid::nil(),
+                    MinecraftEntityId(1),
+                    Vec3::new(0.5, 70.0, 0.5),
+                    EntityKind::Player,
+                    overworld,
+                ),
+                // A player's metadata: what azalea's physics read of it
+                // (sprinting, swimming, its pose, no glide yet), and the
+                // marker azalea's `insert_bot` gives its `Bot` for, which
+                // its `JumpEvent` needs.
+                PlayerMetadataBundle::default(),
+                LocalEntity,
+                HasClientLoaded,
+                ClientMovementState::default(),
+                LastSentInput::default(),
+                PlayerAbilities::default(),
+                inventory,
+            ))
+            .id();
+        app.world_mut()
+            .entity_mut(bot)
+            .insert(WorldHolder::new(bot, Arc::clone(&world)));
+        if matches!(around, Around::NothingWhileRiding) {
+            app.world_mut()
+                .entity_mut(bot)
+                .insert(crate::riding::Riding {
+                    vehicle: MinecraftEntityId(2),
+                });
+        }
+        (bot, Box::new((world, held)))
+    }
+
+    /// A step mode's `Jump` for a bot with an elytra on, where `around`
+    /// puts it: the action through [`actions::perform`] on the session's
+    /// real App, which writes azalea's `JumpEvent`; then frames as azalea's
+    /// runner runs them, `Main` and a game tick each, with azalea's own
+    /// physics on a chunk of real blocks.
+    fn a_step_modes_jump_with_an_elytra_on(around: Around) -> StepJump {
+        let sent = Kept::default();
+        let velocities = Kept::default();
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), |app| {
+            record(app, Arc::clone(&sent), &velocities);
+        });
+        let (bot, _world) = a_bot_with_an_elytra_on(&mut app, around);
+        let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
+        let frame = || {
+            let mut world = ecs.write();
+            world.run_schedule(Main);
+            world.run_schedule(GameTick);
+        };
+        for _ in 0..SETTLE {
+            frame();
+        }
+        sent.lock().unwrap().clear();
+        velocities.lock().unwrap().clear();
+        let client = Client::new(bot, Arc::clone(&ecs));
+
+        assert_eq!(actions::perform(&client, GameAction::Jump), Ok(()));
+        let mut gliding = Vec::new();
+        for _ in 0..FROM_THE_JUMP {
+            frame();
+            gliding.push(**ecs.read().get::<FallFlying>(bot).unwrap());
+        }
+
+        let sent = sent.lock().unwrap();
+        let velocities = velocities.lock().unwrap();
+        StepJump {
+            gliding,
+            commands: sent
+                .iter()
+                .filter_map(|packet| match packet {
+                    ServerboundGamePacket::PlayerCommand(command) => Some(command.action),
+                    _ => None,
+                })
+                .collect(),
+            jump_keys: sent
+                .iter()
+                .filter_map(|packet| match packet {
+                    ServerboundGamePacket::PlayerInput(input) => Some(input.jump),
+                    _ => None,
+                })
+                .collect(),
+            velocity: [velocities[0], velocities[1]],
+        }
+    }
+
+    /// The case of the review (P17.20, round 5): a step mode that jumps
+    /// every 250 ms, its bot wearing an elytra, jumps a second time while
+    /// still in the air. azalea 0.17.0 starts a glide at a jump that goes
+    /// down in the air, and a glide reads no key: the bot would fly along
+    /// its look, away from its spot, and a step mode has no leash. The jump
+    /// does what it did before the bump: nothing azalea's physics show, and
+    /// the server hears the key go down and up again. No glide starts, over
+    /// every tick that follows.
+    #[test]
+    fn a_step_modes_jump_in_the_air_starts_no_glide() {
+        let jump = a_step_modes_jump_with_an_elytra_on(Around::Nothing);
+
+        assert_eq!(jump.gliding, [false; FROM_THE_JUMP], "{jump:?}");
+        assert_eq!(jump.commands, [], "{jump:?}");
+        assert_eq!(jump.jump_keys, [true, false], "{jump:?}");
+        assert_eq!(jump.rose(), 0.0, "{jump:?}");
+    }
+
+    /// On stone the same jump jumps, as before: azalea's `ai_step` gives
+    /// the bot a jump's upward velocity, and no glide starts.
+    #[test]
+    fn a_step_modes_jump_on_the_ground_jumps_and_starts_no_glide() {
+        let jump = a_step_modes_jump_with_an_elytra_on(Around::Stone);
+
+        assert_eq!(jump.gliding, [false; FROM_THE_JUMP], "{jump:?}");
+        assert_eq!(jump.commands, [], "{jump:?}");
+        assert_eq!(jump.jump_keys, [true, false], "{jump:?}");
+        assert_eq!(jump.velocity[1], JUMP, "{jump:?}");
+    }
+
+    /// In water, and in lava, the jump swims the bot up, as before: azalea
+    /// leaves a bot in water out of its glide check, and fleet-mc holds the
+    /// check off for one in lava whose jump is down (`riding::glide`).
+    #[rstest::rstest]
+    #[case::water(Around::Water)]
+    #[case::lava(Around::Lava)]
+    fn a_step_modes_jump_in_a_fluid_swims_up_and_starts_no_glide(#[case] around: Around) {
+        let jump = a_step_modes_jump_with_an_elytra_on(around);
+
+        assert_eq!(jump.gliding, [false; FROM_THE_JUMP], "{jump:?}");
+        assert_eq!(jump.commands, [], "{jump:?}");
+        assert_eq!(jump.jump_keys, [true, false], "{jump:?}");
+        assert!((jump.rose() - SWIM).abs() < 1e-12, "{jump:?}");
+    }
+
+    /// A passenger's jump reaches azalea, where a script's waits for the
+    /// ground (`script::tick`), and azalea's glide check doesn't ask about
+    /// passengers: fleet-mc holds it off (`riding::glide`). No glide starts.
+    #[test]
+    fn a_step_modes_jump_as_a_passenger_starts_no_glide() {
+        let jump = a_step_modes_jump_with_an_elytra_on(Around::NothingWhileRiding);
+
+        assert_eq!(jump.gliding, [false; FROM_THE_JUMP], "{jump:?}");
+        assert_eq!(jump.commands, [], "{jump:?}");
+        assert_eq!(jump.jump_keys, [true, false], "{jump:?}");
+    }
+
     // --- The bot's event channel (found in CI on Linux, group D) ---
 
     #[test]

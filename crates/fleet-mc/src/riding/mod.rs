@@ -27,7 +27,9 @@
 //!   doesn't ask about (see [`glide`]). The same hold keeps a bot in lava
 //!   whose jump is down from starting one: azalea's check leaves out water
 //!   but not lava, and no glide starts from a script's keys
-//!   (`script::tick`).
+//!   (`script::tick`). It keeps a bot whose jump is down in the air from
+//!   starting one too, a step mode's jump, by the rule `script::tick` holds
+//!   a script's back by ([`in_the_air`]).
 //!
 //! **A teleport's flags, and [azalea-rs/azalea#412].** The release 0.17.0
 //! read a teleport's relative flags from other bits than a vanilla server
@@ -109,6 +111,7 @@ use azalea::ecs as bevy_ecs;
 use tracing::debug;
 
 pub(crate) use self::enter::mount;
+pub(crate) use self::glide::in_the_air;
 pub(crate) use self::passengers::Passengers;
 use self::pick::Seated;
 
@@ -200,8 +203,9 @@ impl Plugin for RidingPlugin {
         // then what azalea's mining reads. The seat is kept after azalea's
         // physics, its attack (which slows a sprinting bot) and its
         // sprinting packet, in azalea's own order, and before its position
-        // packet. A passenger's glide, and one from a jump in lava, are held
-        // off right around azalea's glide check, inside its physics.
+        // packet. A passenger's glide, and one from a jump in lava or in the
+        // air, are held off right around azalea's glide check, inside its
+        // physics.
         app.add_message::<ReceiveGamePacketEvent>()
             .init_resource::<glide::HeldUp>()
             // The bot has its index of who sits where from the moment
