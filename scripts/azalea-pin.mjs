@@ -4,7 +4,12 @@
 // root lists in `workspace.members` (in every form TOML writes it: under `[workspace]`, by
 // dotted keys, in an inline table), their three lockfiles, and cargo's configuration
 // (`.cargo/config.toml` and `.cargo/config`) in each manifest's folder and every folder above
-// it, up to the repository's root. It refuses:
+// it, up to the repository's root. Every key path it looks for it reads in every form TOML
+// writes one (under a table's header, by dotted keys, in an inline table, by quoted keys), or
+// refuses all its forms but the one it reads. It reads none of `workspace.exclude`, which can
+// only take a member out (it reads every folder a pattern matches, excluded or not, and counts
+// it in that workspace), and `workspace.default-members`, whose every entry cargo holds to be a
+// member. It refuses:
 // - in a root's `workspace.members`: a member whose folder or manifest is a link or lies behind
 //   one (a pattern's folder or a folder it matches, a junction too), since cargo follows a link
 //   and the script reads no member through one; a match of a pattern that is no folder; and a
@@ -29,11 +34,12 @@
 //   dependency other than azalea's that names `git`, `registry` or `registry-index`, a `path`
 //   that leads to anything but a member of the three workspaces, or a `package` that is an
 //   azalea crate under another name;
-// - in any manifest: any `[patch]` or `[replace]`, as a table or a key, but the table
-//   `[patch."<simdnbt's repository>"]` holding `simdnbt` alone, at exactly `=0.11.0` with
-//   nothing beside its version; and that table missing from one of the three roots. azalea's
-//   own manifest names simdnbt by git without a revision, and its crates.io release takes
-//   simdnbt 0.11.0 from crates.io;
+// - in any manifest: any `[patch]` or `[replace]`, in every form, but the table
+//   `[patch."<simdnbt's repository>"]`, by that header alone, holding `simdnbt` alone (as a
+//   version, an inline table or dotted keys), at exactly `=0.11.0` with nothing beside its
+//   version; and that table missing from one of the three roots. azalea's own manifest names
+//   simdnbt by git without a revision, and its crates.io release takes simdnbt 0.11.0 from
+//   crates.io;
 // - in any lockfile: a line not in the form cargo writes, by its number (cargo's two comment
 //   lines at its top, `version = N` before the first table, `[[package]]`, `[[patch.unused]]`,
 //   `name`, `version`, `source` and `checksum` as strings of printable ASCII without a quote or
@@ -1174,8 +1180,10 @@ function reachedFrom(root, docs, roots) {
 /**
  * What's wrong, one line each; empty when nothing is. Each argument maps a path from the
  * repository's root to a file's text: `manifests`, the two that pin azalea; `lockfiles`, the
- * three workspaces'; `others`, the roots that carry the patch but name no azalea (fuzz/'s);
- * `members`, every member's manifest the roots list; `configs`, cargo's configuration files.
+ * three workspaces', each its workspace's whose root manifest stands in its folder; `others`,
+ * the roots that carry the patch but name no azalea (fuzz/'s); `members`, every member's
+ * manifest the roots list; `configs`, cargo's configuration files. `refused` holds what
+ * reading the members refused (`memberManifests()`), which comes first.
  */
 export function problems(
   manifests,
