@@ -9,8 +9,15 @@
 //   where it's named by `git` from azalea's own repository with a `rev` of all 40 hex digits
 //   and an exact `version`, the same commit and version in both, and no branch, tag, path,
 //   `registry` or `registry-index` beside them;
+// - in any manifest: a top-level `cargo-features`, whatever it lists (it turns on manifest keys
+//   of cargo's nightly, such as a dependency's `base`, which joins its `path` to another
+//   folder), and a `workspace` in `[package]` (or `[project]`), which names another workspace's
+//   root;
 // - in any manifest, in every dependency table (`[target.<cfg>]`'s and `[workspace]`'s too)
-//   and in every form (a version, an inline table, a table of its own, dotted keys): a
+//   and in every form (a version, an inline table, a table of its own, dotted keys): a key
+//   outside its list, known to cargo or not (`version`, `features`, `default-features`,
+//   `workspace` and `path`, which the repository's manifests use; `optional` and `package`,
+//   which it reads for azalea's crates; and `git` and `rev` in azalea's pin alone); a
 //   dependency other than azalea's that names `git`, `registry` or `registry-index`, a `path`
 //   that leads to anything but a member of the three workspaces, or a `package` that is an
 //   azalea crate under another name;
@@ -36,8 +43,10 @@
 // - in the manifests and the configuration: a key with an escape, and in a dependency's entry
 //   or `[env]` a string with one or a multi-line string, since it decodes no escape and so
 //   can't read them as cargo does; and any TOML it can't read, from the line it stops at.
-// Out of its reach: cargo's environment (`CARGO_*`), `--config` on its command line, and
-// configuration outside the repository (in a folder above it, or in CARGO_HOME).
+// Out of its reach: cargo's environment (`CARGO_*`), `--config` on its command line,
+// configuration outside the repository (in a folder above it, or in CARGO_HOME), and the files
+// a package's own code names: a target's `path` and `build` in its manifest, as `#[path]` and
+// `include!` in its sources.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 /** azalea's own repository: never a fork (ADR-0055). */
@@ -76,6 +85,51 @@ const DEPENDENCY_TABLES = [
 
 /** What may stand beside `workspace = true` in an azalea crate's entry. */
 const INHERITED = ["workspace", "features", "optional"];
+
+/**
+ * The keys a dependency's entry may hold, in every dependency table: what the repository's
+ * manifests use, and `optional` and `package`, which the script reads for azalea's crates.
+ * Every other key is refused, known to cargo or not: its nightly reads more, such as a `base`,
+ * which joins the entry's `path` to another folder.
+ */
+const DEPENDENCY_KEYS = [
+  "version",
+  "features",
+  "default-features",
+  "optional",
+  "workspace",
+  "path",
+  "package",
+];
+
+/** The keys azalea's pin holds beside those, in the two manifests that pin it. */
+const PIN_KEYS = ["git", "rev"];
+
+/**
+ * The keys outside those lists that another check refuses with a reason of its own, so the list
+ * doesn't refuse them twice, by the kind of entry: azalea's pin (`requirementProblems()`),
+ * another azalea crate's entry (which may only come from the workspace), and any other
+ * dependency (which comes from crates.io or a member).
+ */
+const REFUSED_ELSEWHERE = {
+  pin: ["branch", "tag", "registry", "registry-index"],
+  azalea: ["git", "rev", "branch", "tag", "registry", "registry-index"],
+  other: ["git", "registry", "registry-index"],
+};
+
+/** Why a key outside the list may not stand in a dependency's entry. */
+const KEY_UNKNOWN = `a dependency's entry may hold ${DEPENDENCY_KEYS.slice(0, -1).join(", ")} and ${DEPENDENCY_KEYS.at(-1)} alone, and ${PIN_KEYS.join(" and ")} in azalea's pin`;
+
+/** Why a manifest may not hold `cargo-features`. */
+const FEATURES_REFUSED =
+  "turns on manifest keys of cargo's nightly that this check doesn't read (a dependency's base moves where its path leads)";
+
+/** The tables a package's own settings stand in: `[project]` is cargo's older name. */
+const PACKAGE_TABLES = ["package", "project"];
+
+/** Why a package may not name its workspace. */
+const WORKSPACE_REFUSED =
+  "names another workspace's root, whose dependencies, patches and lockfile this check doesn't read";
 
 /**
  * The one table cargo's configuration may hold here: what the repository's holds today, and
@@ -425,21 +479,25 @@ function dependencyDepth(path) {
 /**
  * The dependencies a manifest names, in every dependency table and every form: each with its
  * key (`name`), its `fields` by their dotted key below it (a bare string is its `version`),
- * and whether its entry is neither a string nor a table (`odd`).
+ * the keys its entry holds (`keys`, the first part of each, by a header too), and whether its
+ * entry is neither a string nor a table (`odd`).
  */
 function dependencies(doc) {
   const found = new Map();
   const entry = (path, depth) => {
     const id = JSON.stringify(path.slice(0, depth + 1));
     if (!found.has(id)) {
-      found.set(id, { name: path[depth], fields: {}, odd: false });
+      found.set(id, { name: path[depth], fields: {}, keys: new Set(), odd: false });
     }
     return found.get(id);
   };
   for (const { path } of doc.headers) {
     const depth = dependencyDepth(path);
     if (depth > 0 && path.length > depth) {
-      entry(path, depth);
+      const dependency = entry(path, depth);
+      if (path.length > depth + 1) {
+        dependency.keys.add(path[depth + 1]);
+      }
     }
   }
   for (const { path, value } of flattened(doc.pairs)) {
@@ -450,6 +508,7 @@ function dependencies(doc) {
     const dependency = entry(path, depth);
     if (path.length > depth + 1) {
       dependency.fields[path.slice(depth + 1).join(".")] = value;
+      dependency.keys.add(path[depth + 1]);
     } else if (value.kind === "string") {
       dependency.fields.version = value;
     } else if (value.kind !== "table") {
@@ -566,13 +625,13 @@ function resolved(folder, target) {
 }
 
 /**
- * What's wrong with the dependencies of the parsed manifest at `path` but azalea's pin itself:
- * `folders` are the three workspaces' members' folders; `pins`, whether this manifest pins
- * azalea itself.
+ * What's wrong with the dependencies of the parsed manifest at `path` but azalea's pin itself,
+ * a key outside the list first: `folders` are the three workspaces' members' folders; `pins`,
+ * whether this manifest pins azalea itself.
  */
 function dependencyProblems(path, doc, folders, pins) {
   const found = [];
-  for (const { name, fields, odd } of dependencies(doc)) {
+  for (const { name, fields, keys, odd } of dependencies(doc)) {
     if (odd) {
       found.push(`${path}: ${name} is neither a version nor a table`);
       continue;
@@ -589,10 +648,22 @@ function dependencyProblems(path, doc, folders, pins) {
       continue;
     }
     const renamed = textOf(fields.package);
+    const azalea = isAzalea(name) || isAzalea(renamed);
+    const pinned = azalea && pins && !inherits(fields);
+    const allowed = pinned ? [...DEPENDENCY_KEYS, ...PIN_KEYS] : DEPENDENCY_KEYS;
+    let kind = "other";
+    if (azalea) {
+      kind = pinned ? "pin" : "azalea";
+    }
+    for (const key of keys) {
+      if (!allowed.includes(key) && !REFUSED_ELSEWHERE[kind].includes(key)) {
+        found.push(`${path}: ${name} names ${keyPart(key)}: ${KEY_UNKNOWN}`);
+      }
+    }
     if (isAzalea(renamed) && renamed !== name) {
       found.push(`${path}: ${name} is ${renamed} under another name`);
     }
-    if (isAzalea(name) || isAzalea(renamed)) {
+    if (azalea) {
       const inherited =
         inherits(fields) && Object.keys(fields).every((key) => INHERITED.includes(key));
       if (!inherited && (!pins || inherits(fields))) {
@@ -619,6 +690,37 @@ function dependencyProblems(path, doc, folders, pins) {
         );
       }
     }
+  }
+  return found;
+}
+
+/**
+ * What may not stand in the parsed manifest at `path` outside its dependencies and patches: a
+ * top-level `cargo-features`, as a key or a table, whatever it lists; and a `workspace` in
+ * `[package]` or `[project]`, in any form.
+ */
+function manifestProblems(path, doc) {
+  const found = [];
+  const features = (keys) => keys?.[0] === "cargo-features";
+  const refused = (written) =>
+    `${path}: ${written} may not stand in a manifest: it ${FEATURES_REFUSED}`;
+  for (const header of doc.headers) {
+    if (features(header.path)) {
+      found.push(refused(header.written));
+    }
+  }
+  for (const pair of doc.pairs) {
+    if (features(pair.path) && !features(pair.header?.path)) {
+      found.push(refused(pair.written));
+    }
+  }
+  const named = new Set(
+    [...doc.headers, ...flattened(doc.pairs)]
+      .filter(({ path: keys }) => PACKAGE_TABLES.includes(keys[0]) && keys[1] === "workspace")
+      .map(({ path: keys }) => keys[0]),
+  );
+  for (const table of named) {
+    found.push(`${path}: ${table}.workspace may not stand in a manifest: it ${WORKSPACE_REFUSED}`);
   }
   return found;
 }
@@ -895,6 +997,7 @@ export function problems(manifests, lockfiles, others = {}, { members = {}, conf
       }
       required = named.some(({ git }) => git === AZALEA_GIT);
     }
+    found.push(...manifestProblems(path, doc));
     found.push(...dependencyProblems(path, doc, folders, pins));
     found.push(...patchProblems(path, doc, required));
   }

@@ -726,6 +726,158 @@ describe("problems() in the members' dependencies", () => {
   });
 });
 
+describe("problems() in what moves where a manifest's sources come from", () => {
+  /** Why a key outside the list may not stand in a dependency's entry. */
+  const KEYS =
+    "a dependency's entry may hold version, features, default-features, optional, workspace, path and package alone, and git and rev in azalea's pin";
+  const FEATURES =
+    "turns on manifest keys of cargo's nightly that this check doesn't read (a dependency's base moves where its path leads)";
+  const WORKSPACE =
+    "names another workspace's root, whose dependencies, patches and lockfile this check doesn't read";
+  /** What a manifest here says when it takes an azalea crate other than from the workspace. */
+  const own = (name) =>
+    `${name} is an azalea crate: here it may only come from the workspace (workspace = true)`;
+
+  it("refuses the fifth review's text word for word: a path joined to the workspace's root by its base", () => {
+    const [manifests, lockfiles, others, { members, configs }] = repository();
+    const mc = "crates/fleet-mc/Cargo.toml";
+    assert.match(members[mc], /^\[dependencies\]$/m);
+    const changed = `cargo-features = ["path-bases"]\n${members[mc].replace(
+      /^\[dependencies\]$/m,
+      '[dependencies]\nproto2 = { base = "workspace", path = "../fleet-proto", package = "fleet-proto" }',
+    )}`;
+    assert.deepEqual(
+      problems(manifests, lockfiles, others, { members: { ...members, [mc]: changed }, configs }),
+      [
+        `${mc}: cargo-features may not stand in a manifest: it ${FEATURES}`,
+        `${mc}: proto2 names base: ${KEYS}`,
+      ],
+    );
+  });
+
+  it("refuses cargo-features alone, whatever it lists, in every manifest it reads", () => {
+    for (const features of ['["path-bases"]', "[]", '["public-dependency", "metabuild"]']) {
+      const line = `cargo-features = ${features}`;
+      assert.deepEqual(
+        around({ members: { [X]: `${line}\n\n${member("x")}` } }),
+        [`${X}: cargo-features may not stand in a manifest: it ${FEATURES}`],
+        line,
+      );
+      assert.deepEqual(
+        problems(
+          { "a/Cargo.toml": `${line}\n${MANIFEST}` },
+          { "a/Cargo.lock": GOOD },
+          { "f/Cargo.toml": `${line}\n${fuzz()}` },
+        ),
+        [
+          `a/Cargo.toml: cargo-features may not stand in a manifest: it ${FEATURES}`,
+          `f/Cargo.toml: cargo-features may not stand in a manifest: it ${FEATURES}`,
+        ],
+        line,
+      );
+    }
+    assert.deepEqual(around({ members: { [X]: `[cargo-features]\n\n${member("x")}` } }), [
+      `${X}: [cargo-features] may not stand in a manifest: it ${FEATURES}`,
+    ]);
+  });
+
+  it("refuses a key outside the list in every table and every form a manifest names a dependency", () => {
+    const base = 'base = "workspace"';
+    for (const text of [
+      `[dependencies]\nhelper = { ${base} }`,
+      `[dev-dependencies]\nhelper = { ${base} }`,
+      `[build-dependencies]\nhelper = { ${base} }`,
+      `[target.'cfg(windows)'.dependencies]\nhelper = { ${base} }`,
+      `[target.'cfg(unix)'.dev-dependencies]\nhelper = { ${base} }`,
+      `[target.x86_64-pc-windows-msvc.build-dependencies]\nhelper = { ${base} }`,
+      `[workspace.dependencies]\nhelper = { ${base} }`,
+      `[target."cfg(windows)".dependencies.helper]\n${base}`,
+      `[dependencies.helper]\n${base}`,
+      `[dependencies]\nhelper.${base}`,
+      `dependencies.helper.${base}`,
+      `dependencies = { helper = { ${base} } }`,
+      `[dependencies]\nhelper = {\n  ${base},\n}`,
+    ]) {
+      assert.deepEqual(
+        around({ members: { [X]: `${text}\n\n[package]\nname = "x"` } }),
+        [`${X}: helper names base: ${KEYS}`],
+        text,
+      );
+    }
+  });
+
+  it("refuses every key outside the list, known to cargo or not, rev, branch and tag outside azalea's pin among them", () => {
+    for (const [key, value] of [
+      ["base", '"workspace"'],
+      ["public", "true"],
+      ["artifact", '"bin"'],
+      ["lib", "true"],
+      ["target", '"x86_64-pc-windows-msvc"'],
+      ["rev", `"${REV}"`],
+      ["branch", '"main"'],
+      ["tag", '"v1.0.0"'],
+      ["future", "true"],
+      ["'base'", '"workspace"'],
+    ]) {
+      const line = `helper = { version = "1.0.0", ${key} = ${value} }`;
+      assert.deepEqual(
+        around({ members: { [X]: member("x", line) } }),
+        [`${X}: helper names ${key.replaceAll("'", "")}: ${KEYS}`],
+        line,
+      );
+    }
+  });
+
+  it("refuses a key outside the list in azalea's pin and beside an inherited azalea", () => {
+    assert.deepEqual(inManifest(`${SPEC}, base = "workspace"`), [
+      `a/Cargo.toml: azalea names base: ${KEYS}`,
+    ]);
+    const inherited = member("x", 'azalea = { workspace = true, base = "workspace" }');
+    assert.deepEqual(around({ members: { [X]: inherited } }), [
+      `${X}: azalea names base: ${KEYS}`,
+      `${X}: ${own("azalea")}`,
+    ]);
+  });
+
+  it("takes every key on the list, git and rev in azalea's pin", () => {
+    const line =
+      'helper = { version = "1.0.0", features = ["a"], default-features = false, optional = true, package = "helper2" }';
+    const members = {
+      [X]: member("x", line, 'y = { path = "../y" }', "z.workspace = true"),
+      "a/crates/y/Cargo.toml": member("y"),
+    };
+    assert.deepEqual(around({ members }), []);
+    assert.deepEqual(inManifest(`${SPEC}, features = ["online-mode"], optional = true`), []);
+  });
+
+  it("refuses a key outside [patch]'s own list, as it has since the second round", () => {
+    assert.deepEqual(
+      inPatch(`${HEADER}\nsimdnbt = { version = "=${SIMDNBT_VERSION}", base = "workspace" }`),
+      ["a/Cargo.toml: simdnbt's patch names base: only a version from crates.io may stand there"],
+    );
+  });
+
+  it("refuses a package's workspace, which names another workspace's root, in every form", () => {
+    for (const [text, table] of [
+      ['[package]\nname = "x"\nworkspace = "../../.."', "package"],
+      ['package.workspace = "../../.."\npackage.name = "x"', "package"],
+      ['package = { name = "x", workspace = "../../.." }', "package"],
+      ['[project]\nname = "x"\nworkspace = "../../.."', "project"],
+    ]) {
+      assert.deepEqual(
+        around({ members: { [X]: text } }),
+        [`${X}: ${table}.workspace may not stand in a manifest: it ${WORKSPACE}`],
+        text,
+      );
+    }
+  });
+
+  it("takes a member's settings from its workspace, as every member here does", () => {
+    const inherits = '[package]\nname = "x"\nedition.workspace = true\n\n[lints]\nworkspace = true';
+    assert.deepEqual(around({ members: { [X]: inherits } }), []);
+  });
+});
+
 describe("problems() in a key or a string with an escape", () => {
   it("reads a quoted part of a table's name as cargo does, so a quoted patch is one", () => {
     // Refused before the reader was rewritten too: its keyParts read quoted parts.
