@@ -352,7 +352,7 @@ A script is never faster than a step mode. The limits sit below the script, so n
 | `chat.send` of plain chat | Once every 30 s |
 | `chat.send` of a declared command | As fast as the bot's own chat rate allows, the server's setting that also paces what's typed in the app |
 | A click, a screen's button, a trade, an anvil's name, a sign's answer | Once a game tick (50 ms), one at a time: the next after the last one's fate (Part 2) |
-| A batch of shift-clicks (`menu.shift_click_all`) | One click. After a batch of n moves, the next click waits n × 5 ms, never less than 50 ms: 180 ms after 36 |
+| A batch of shift-clicks (`menu.shift_click_all`) | One click. After a batch of n moves, the next click waits (n + 1) × 5 ms, never less than 50 ms: 185 ms after 36 |
 | `menu.close()`, `inventory.open()` | Never limited |
 
 A script itself is limited too:
@@ -684,10 +684,10 @@ A hook sees the screen as it was when the hook started. Between that moment and 
 - **Which stacks:** the clicked slot first, then every other slot of the same part (the screen's own slots, or the bot's 36) that holds the same item with the same components, whatever its count, by slot number. At most 36 moves: the clicked slot and the first 35 others.
 - **On a server's own screen it shift-clicks every like item there.** A plugin's screen that shows the same button several times (the same item, name and lore) gets a click on each of them; choose the slot as carefully as a click's.
 - **Which screens:** a chest, a barrel, a dispenser, a dropper and a hopper, which is also what a plugin builds its screens from. On any other screen, and on a slot that holds nothing, it answers `bad_value`. A full destination is not refused: the moves go out, and the server leaves what doesn't fit where it is.
-- **One action.** It counts as one click, waits for the last action's fate as any click does (`click_pending`), and gets one `on_click(result)`, with the clicked slot. The check right before sending covers every slot of the batch: if one changed since the hook saw it, the answer is `slot_changed` and nothing is sent.
-- **`menu.shift_click_all(slot, per_tick)`** sends at most `per_tick` moves a game tick, 1 to 36 (anything else is `bad_value`), for a server whose plugin takes a set number of clicks a tick. Without it they all go out at once, as the double click's do. A group goes out no sooner than 50 ms after the one before: 36 stacks at 10 a tick are four groups and take at least 150 ms.
+- **One action.** It counts as one click, waits for the last action's fate as any click does (`click_pending`), and gets one `on_click(result)`, with the clicked slot. The check right before sending covers every slot of the batch: if one changed since the hook saw it, the answer is `slot_changed` and nothing is sent. A slot read in an earlier hook answers as it does for `menu.shift_click`: `screen_changed` or `slot_changed` come first.
+- **`menu.shift_click_all(slot, per_tick)`** sends at most `per_tick` moves a game tick, 1 to 36 (anything else is `bad_value`), for a server whose plugin takes a set number of clicks a tick. Without it they all go out at once, as the double click's do. The first group goes out at once, and each later one at a game tick, no sooner than 50 ms after the one before: 36 stacks at 10 a tick are four groups and take at least 150 ms.
 - **While a paced batch is on its way,** `menu.pending` is true and the script's hooks run as always. A screen that closes or is replaced ends the batch: nothing more is sent, and its fate is `replaced`. A stack that is gone when its turn comes is passed over.
-- **After a batch of n moves the next click waits n × 5 ms,** never less than a game tick (`too_soon`): 180 ms after 36.
+- **After a batch of n moves the next click waits (n + 1) × 5 ms,** never less than a game tick (`too_soon`): 185 ms after 36.
 - **Its fate is one for the whole batch.** On a server whose plugin answers every click by putting things back and then moves the items itself, it reads `rejected` whatever happened, as a click's does there. Judge it by the screen.
 
 ### What becomes of a click

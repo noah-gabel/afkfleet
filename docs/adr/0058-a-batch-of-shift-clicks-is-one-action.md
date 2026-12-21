@@ -27,13 +27,14 @@ A client-side sell macro does the same, paced: a set number of stacks a game tic
 - **The comparison is the click guard's** (the whole item but its count: its ID and every component the server sent). A stack whose components compare apart is left out, so the batch holds fewer slots than vanilla's in the rare case where two different patches mean the same components, never more.
 
 ### S3. The guard and the prediction
-- **The guard at the moment of sending** is a click's (M3), over every slot of the batch: the same screen, the same state and cursor, and each slot holding what the hook saw. One slot changed refuses the whole batch (`slot_changed`); nothing is sent.
+- **The guard at the moment of sending** is a click's (M3), over every slot of the batch: the same screen, the same state and cursor, and each slot holding what the hook saw. One slot changed refuses the whole batch (`slot_changed`); nothing is sent. A batch's first moves leave in the job that ran the guard, so nothing comes between the two; a later group's slots are read again (S5).
 - **Each move is predicted on the screen the one before it left,** as vanilla's client does it: move 2's packet carries the slots move 2 changes, on top of move 1's prediction. The packets of one group carry the state ID the window has when the group goes out.
 - **A batch is sure only if every move of it is.** A move whose prediction compared an item past a limit makes the batch unsure, and a correction of it reads `unclear` (ADR-0052). To the gate, every slot of the screen is one the batch predicted: any correction of its window before the barrier's reply is a correction of the batch.
 
 ### S4. `per_tick`: pacing
 - **`menu.shift_click_all(n, per_tick)`** sends at most `per_tick` moves a game tick, 1 to 36 (the user's range; anything else is `bad_value`). Without it the whole batch goes out at once, which is vanilla's double-click.
-- **A batch that fits one group goes out in the job that sends it,** with its barrier, as a click does. **A batch of several groups goes out on the client's game ticks, one group a tick, from the next tick on, and never two groups within 50 ms of each other** (decided here; the 50 ms are in "As built"); the barrier follows the last group. 36 stacks at `per_tick` 10 are four groups, at least 150 ms from the first to the last.
+- **A batch that fits one group goes out in the job that sends it,** with its barrier, as a click does. **Of a batch of several groups the first goes out in that job too, and the others on the client's game ticks, one group a tick, never two groups of one batch within 50 ms of each other** (decided here; the 50 ms are in "As built"); the barrier follows the last group. 36 stacks at `per_tick` 10 are four groups, at least 150 ms from the first to the last.
+- **The 50 ms are between the groups of one batch, not between two batches.** Between two batches lie the first one's fate and the click limit (S6), as between two clicks; a script that wants more time between them sets a timer.
 - **What it adds:** a server or a plugin that takes a set number of clicks a tick. Vanilla has no such limit; a plugin may, and a client-side sell macro's setting for it is a number a player has already found for that server.
 - **`unanswered` is counted from the barrier,** not from the first group: a batch of 36 groups would otherwise lose 1.75 of its 5 seconds, or more.
 - **A batch is bounded by its groups, not by ticks:** at most 36 of them.
@@ -45,8 +46,8 @@ A client-side sell macro does the same, paced: a set number of stacks a game tic
 - **One barrier a batch, always:** after the last move sent, whichever way the batch ended.
 
 ### S6. The click limit (R2, amended; decided here)
-- **A batch is one click, and the next click waits for its size:** after a batch of *n* moves, nothing a screen answers goes out for *n* × 5 ms, and never less than the 50 ms after any click. 36 moves are 180 ms.
-- **Why:** R2 sized the limit so that no script reaches Paper's packet limiter (a kick above 500 packets a second over 7 seconds). One click a tick was 40 packets a second. A script that moved 36 stacks back and forth with every round trip would send up to 740. With the wait it sends at most 36 moves and a barrier each 180 ms, about 205 packets a second beside the bot's own 40 or so: half of what the limiter takes.
+- **A batch is one click, and the next click waits for its size:** after a batch of *n* moves, nothing a screen answers goes out for (*n* + 1) × 5 ms, 5 ms for each packet of it, its barrier among them, and never less than the 50 ms after any click. 36 moves are 185 ms.
+- **Why:** R2 sized the limit so that no script reaches Paper's packet limiter (a kick above 500 packets a second over 7 seconds). One click a tick was 40 packets a second. A script that moved 36 stacks back and forth with every round trip would send up to 740. With the wait, batches of any size send at most 200 packets a second beside the bot's own 40 or so: half of what the limiter takes.
 - **What it costs a script:** nothing it would notice. A batch's fate takes a round trip, and a paced batch is already spread over more ticks than its wait.
 
 ### S7. API level 3
@@ -56,19 +57,27 @@ A client-side sell macro does the same, paced: a set number of stacks a game tic
 - **A stored script keeps its level.** One stamped level 2 that names `shift_click_all` (saved through a server from before level 3) stays at 2 and stops where it calls it, with "this needs script API level 3; this mode's is 2".
 
 ## As built (P17.25, 2026-12-21)
-- **Why a group waits 50 ms by the clock, and not only for a tick** (`GROUP_INTERVAL` in fleet-mc). azalea runs its updates about 60 times a second and a game tick at the first update more than 50 ms after the last tick was due, and it moves that due time on by 50 ms, not to now (`run_schedule_loop`, read at the pinned commit). So ticks keep 20 a second on average, and two of them can be one update apart: on this project's Windows PC the gaps alternated at about 31 and 62 ms. Two groups 31 ms apart can reach a server inside one of its ticks, which is what `per_tick` is there to prevent. With the wait, a group goes out at every tick where ticks are 50 ms apart, and at about every second one where they alternate.
-- **What the Paper harness showed** (`slow_trading::batches`, five runs in a row):
-  - 36 stacks at `per_tick` 10 arrived as groups of 10, 10, 10 and 6, 55 to 98 ms apart.
+- **Why a group waits 50 ms by the clock, and not only for a tick** (`GROUP_INTERVAL` in fleet-mc). azalea runs its updates about 60 times a second and a game tick at the first update more than 50 ms after the last tick was due, and it moves that due time on by 50 ms, not to now (`run_schedule_loop`, read at the pinned commit). So ticks keep 20 a second on average, and two of them can be one update apart: on this project's Windows PC the gaps alternated at about 31 and 62 ms. Two groups 31 ms apart can reach a server inside one of its ticks, which is what `per_tick` is there to prevent. With the wait, a group goes out at every tick where ticks are 50 ms apart, and at about every second one where they alternate. It holds between the groups of one batch; the first group goes out in the job, whenever that runs.
+- **What the Paper harness showed** (`slow_trading::batches`, five runs in a row, after the review's changes below):
+  - 36 stacks at `per_tick` 10 arrived as groups of 10, 10, 10 and 6, 50 to 102 ms apart, the moves of a group within half a millisecond.
   - Paper read 36 moves that arrived within 3 ms across two of its ticks, and now and then split a group of 10 across two (1 and 9, 6 and 4). No server tick handled more than 10.
   - Every packet of every batch carried the window's current state ID, and the harness never corrected one.
-- **S6, measured.** With the wait, batches of 36 back and forth as fast as the limiter allowed came to 145 to 169 moves a second, at most 1,296 in any 7 seconds. With the wait set to 0 for one run, 417 moves a second went out for 15 seconds, and Paper did not kick the bot. So S6's bound is a margin from Paper's own numbers, not a limit seen on the harness, and the live case asserts the bound (the most moves in any 7 seconds), not a kick.
+- **S6, measured.** With the wait, batches of 36 back and forth as fast as the limiter allowed came to 147 to 163 moves a second, at most 1,224 in any 7 seconds, where the bound the live case asserts is 1,440. With the wait set to 0 for one run, 417 moves a second went out for 15 seconds, and Paper did not kick the bot. So S6's bound is a margin from Paper's own numbers, not a limit seen on the harness, and the live case asserts the bound (the most moves in any 7 seconds), not a kick.
 - **Decided while building** (ADR-0025):
   - `per_tick` is read as every whole number of the API is (2.5 is 2); below 1, above 36 or not a number is `bad_value`.
   - A batch whose later moves were all passed over still sends its barrier, and only that.
   - A batch asked for while a close of the bot's is on its way is refused `screen_changed`: the screen is going, and nothing was sent that a barrier would be owed for.
-  - Whether a slot still holds an item like the clicked stack, between two groups, is the click guard's comparison within a budget shared by the whole batch.
+  - Whether a slot still holds an item like the clicked stack, between two groups, is the click guard's comparison, within one read's budget a group. A group is predicted on one copy of the screen, and each slot's data is made once a group.
   - `Misuse::NeedsLevel2` became `Misuse::NeedsLevel { level, has }`, one misuse for every level.
   - The app's texts about levels name the level and no longer "this release", which stopped telling the last release's agent apart once there was a level 3.
+- **After the review** (two reviewers in panes, reading only; no fault, and these changes from what they noted):
+  - **A paced batch's first group goes out in the job that lets the batch out.** Before, it waited for the next game tick, where no guard ran.
+  - **No batch's moves can go out without its barrier.** The gate counts the barrier of a batch of one group with the action, as a click's. Only a batch of several groups owes one until its last group (`ClickGate::owes_batch_barrier`), and fleet-mc sends no move of a kept batch the gate owes none for.
+  - **S6's wait counts the barrier.** With *n* × 5 ms, batches of 10 came to 220 packets a second.
+  - **The batch's game tick has a declared place** (`pace`): before azalea's systems that read the inventory in the tick, and before fleet-mc's own that read the held item. It ran there before, by a sync point Bevy adds.
+  - **A slot read in an earlier hook answers for a batch as for a shift-click of it** (`screen_changed`, `slot_changed`), before what only a batch is refused for.
+  - **The pacing's tests hold the menus' clock still** (fleet-core's `Stopwatch`), and the live paced case tells the groups by the three longest waits between two moves.
+  - **The runner waits 10 s for a fate** (`FATE_PATIENCE`). A paced batch's fate comes within about 7 s of its send where game ticks run on time. Where the runner's wait ends first, the script hears `unanswered`, then `click_pending` for each action until the batch's own fate came, which is dropped.
 - **This release's app with a server of the last release (v0.3.0):** the app's own check says level 3, the old server stamps the script 2 (to it the call is a member it looks up only when the line runs) and sends it to its agents, where the script stops at the call. Nothing is sent. The server is updated before the app, as for every release.
 - **An app of the last release (v0.3.0) with a level-3 mode** reads and saves it (the server stamps it 3 again), but shows its level-2 texts for it: its own check knows no level 3. That can't be put right in an app already released; updating the app does.
 

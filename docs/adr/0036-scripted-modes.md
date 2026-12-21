@@ -528,7 +528,7 @@ fleet-mc's slow scenarios (`crates/fleet-mc/tests/minecraft/menus.rs`, [ADR-0049
 
 > **Note (P17.25, 2026-12-21; [ADR-0058](0058-a-batch-of-shift-clicks-is-one-action.md)):** a batch of shift-clicks (`menu.shift_click_all`) is one action under R1 and one click under R2.
 > - **R1 holds as written:** one action pending, one barrier behind the batch's last move, one fate.
-> - **R2 gains one rule** (S6): after a batch of *n* moves the next click waits *n* × 5 ms, never less than the 50 ms after any click. A script that sends batches of 36 as fast as it may comes to about 205 packets a second beside the bot's own 40 or so.
+> - **R2 gains one rule** (S6): after a batch of *n* moves the next click waits (*n* + 1) × 5 ms, never less than the 50 ms after any click. A script that sends batches as fast as it may comes to at most 200 packets a second beside the bot's own 40 or so.
 
 ## Amendment: the user's additions at group B's start (2026-11-25)
 The user added three more things when group B started, for it and the groups after it to build. Each is recorded at its tasks in Plan.md. What they leave open is decided here under ADR-0025, or where it's built, in that group's ADR.
