@@ -20,7 +20,8 @@
 
 use std::{
     ffi::OsString,
-    fmt, fs, io,
+    fmt, fs,
+    io::{self, Write as _},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -60,7 +61,8 @@ fn account_file(name: &str, uuid: &impl fmt::Display, token: &str) -> String {
     format!("name={name}\nuuid={uuid}\ntoken={token}\n")
 }
 
-/// Writes `text` to `path`, creating its folder first; a file already there is replaced.
+/// Writes `text` to `path`, creating its folder first; a file already there is replaced. On
+/// Unix the file is the user's alone before anything is written into it ([`create`]).
 fn write_account(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path
         .parent()
@@ -68,7 +70,31 @@ fn write_account(path: &Path, text: &str) -> io::Result<()> {
     {
         fs::create_dir_all(folder)?;
     }
-    fs::write(path, text)
+    create(path)?.write_all(text.as_bytes())
+}
+
+/// `path`, created or emptied, to be written. On Unix it's created with mode `0o600`, and a
+/// file already there is set to it, so the token isn't readable by every local user under
+/// the usual umask.
+#[cfg(unix)]
+fn create(path: &Path) -> io::Result<fs::File> {
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    Ok(file)
+}
+
+/// `path`, created or emptied, to be written. Elsewhere than on Unix it takes what the OS
+/// gives a new file: on Windows, its folder's access list.
+#[cfg(not(unix))]
+fn create(path: &Path) -> io::Result<fs::File> {
+    fs::File::create(path)
 }
 
 /// The step of the sign-in that failed.
@@ -276,6 +302,49 @@ mod tests {
         let written = fs::read_to_string(&path).ok();
         let removed = fs::remove_dir_all(&folder);
         assert_eq!(written.as_deref(), Some(text.as_str()));
+        removed.expect("the test's folder removed");
+    }
+
+    /// On Unix the file is the user's alone: a new one is created so, and one already there,
+    /// readable by every user, is set so before anything is written into it. CI's `gate` job
+    /// runs it, on Linux.
+    #[cfg(unix)]
+    #[test]
+    fn on_unix_the_file_is_the_users_alone_whether_new_or_already_there() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let folder = std::env::temp_dir().join(format!("fetch-token-mode-test-{}", process::id()));
+        let new = folder.join("nested").join("account.txt");
+        let old = folder.join("old.txt");
+        let mode = |path: &Path| {
+            fs::metadata(path)
+                .map(|metadata| metadata.permissions().mode() & 0o777)
+                .ok()
+        };
+        let made = fs::create_dir_all(&folder)
+            .and_then(|()| fs::write(&old, "old\n"))
+            .and_then(|()| fs::set_permissions(&old, fs::Permissions::from_mode(0o644)));
+        let was = mode(&old);
+
+        let opened = create(&old).map(drop);
+        let before_writing = mode(&old);
+        let wrote_new = write_account(&new, "new\n");
+        let wrote_old = write_account(&old, "replaced\n");
+        let modes = (mode(&new), mode(&old));
+        let texts = (fs::read_to_string(&new).ok(), fs::read_to_string(&old).ok());
+        let removed = fs::remove_dir_all(&folder);
+
+        made.expect("the older file, readable by every user");
+        assert_eq!(was, Some(0o644));
+        opened.expect("the older file opened");
+        assert_eq!(before_writing, Some(0o600), "nothing written yet");
+        wrote_new.expect("the new file written");
+        wrote_old.expect("the older file replaced");
+        assert_eq!(modes, (Some(0o600), Some(0o600)));
+        assert_eq!(
+            texts,
+            (Some("new\n".to_owned()), Some("replaced\n".to_owned()))
+        );
         removed.expect("the test's folder removed");
     }
 }
