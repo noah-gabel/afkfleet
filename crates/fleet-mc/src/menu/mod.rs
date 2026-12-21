@@ -883,8 +883,9 @@ pub(super) fn let_go_now(world: &mut World, bot: Entity) {
 
 /// A game tick of every bot's batch spread over ticks ([`send::pace`]):
 /// azalea's copy as its group predicts it, and the group and its barrier
-/// sent at the end of the tick, in the order the gate counted them.
-fn pace(
+/// sent at the end of the tick, in the order the gate counted them. The
+/// script's systems that read the held item declare their place after it.
+pub(crate) fn pace(
     mut commands: Commands,
     mut bots: Query<(Entity, &mut Menus, &mut Inventory), With<LocalEntity>>,
 ) {

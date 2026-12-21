@@ -556,23 +556,13 @@ mod tests {
         pairs.into_inner()
     }
 
-    /// Every system of the game tick has its place among azalea's by a
-    /// declaration, never by a sync point Bevy happened to add. Two of
-    /// fleet-mc's own are left out: the script's `guard_mining` and
-    /// `hold_right` read the held item, and `menu`'s `pace` runs before
-    /// them only through such a sync point, which
-    /// `no_schedule_runs_systems_in_an_undeclared_order` holds.
+    /// Every system of the game tick has its place among azalea's and among
+    /// fleet-mc's own by a declaration, never by a sync point Bevy happened
+    /// to add: the script's `guard_mining` and `hold_right` read the held
+    /// item after `menu`'s `pace` moved a batch's group.
     #[test]
     fn no_place_among_azaleas_systems_hangs_on_a_sync_point_bevy_adds() {
-        let pairs: Vec<String> = undeclared_pairs()
-            .into_iter()
-            .filter(|pair| {
-                let own = pair.contains("guard_mining") || pair.contains("hold_right");
-                !(own && pair.contains("pace"))
-            })
-            .collect();
-
-        assert_eq!(pairs, Vec::<String>::new());
+        assert_eq!(undeclared_pairs(), Vec::<String>::new());
     }
 
     /// Where a probe stands in the game tick.
