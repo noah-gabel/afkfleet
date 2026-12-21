@@ -9,11 +9,11 @@ use rstest::rstest;
 
 use super::support::{draft, script_of};
 
-/// `source` as a draft at level 2: what the server builds from a request
-/// before it knows the level a script needs.
+/// `source` as a draft at the newest level: what the server builds from a
+/// request before it knows the level a script needs.
 fn newest(source: &str) -> ScriptDraft {
     ScriptDraft {
-        api: ScriptApiLevel::V2.get(),
+        api: ScriptApiLevel::NEWEST.get(),
         ..draft(source)
     }
 }
@@ -38,6 +38,12 @@ fn stamped(source: &str) -> (ScriptApiLevel, Vec<LevelReason>) {
 #[case::bot_name_in_a_comment("fn on_join(first) {\n  // bot.name\n  log.info(\"x\");\n}")]
 #[case::a_function_of_its_own_named_menu(
     "fn menu() { 1 }\nfn on_join(first) {\n  log.info(`${menu()}`);\n}"
+)]
+#[case::shift_click_all_in_a_text(
+    "fn on_join(first) {\n  log.info(\"menu.shift_click_all(1)\");\n}"
+)]
+#[case::shift_click_all_in_a_comment(
+    "fn on_join(first) {\n  // menu.shift_click_all(1)\n  log.info(\"x\");\n}"
 )]
 fn a_script_without_level_2s_names_is_stamped_at_level_1_with_no_reason(#[case] source: &str) {
     assert_eq!(
@@ -72,6 +78,98 @@ fn a_script_that_uses_level_2_is_stamped_at_level_2_with_each_reason_once(
     );
 }
 
+/// S7: `menu.shift_click_all` is level 3's one addition, found in the text
+/// as `bot.name` is: Rhai looks a member up when the line runs, so a compile
+/// at level 2 would take it. Any word of its name counts: a menu under
+/// another name or a call as a function is found too, and a script's own
+/// of that name only costs it the level.
+#[rstest]
+#[case::a_batch(
+    "fn on_menu_open() {\n  menu.shift_click_all(27);\n}",
+    &[LevelReason::Menus, LevelReason::ShiftClickAll]
+)]
+#[case::paced(
+    "fn on_menu_open() {\n  menu.shift_click_all(27, 10);\n}",
+    &[LevelReason::Menus, LevelReason::ShiftClickAll]
+)]
+#[case::on_a_question_mark(
+    "fn on_join(first) {\n  menu?.shift_click_all(27);\n}",
+    &[LevelReason::Menus, LevelReason::ShiftClickAll]
+)]
+#[case::in_a_template(
+    "fn on_join(first) {\n  log.info(`${menu.shift_click_all(27).ok}`);\n}",
+    &[LevelReason::Menus, LevelReason::ShiftClickAll]
+)]
+#[case::a_menu_under_another_name(
+    "fn on_menu_open() {\n  let m = menu;\n  m.shift_click_all(27);\n}",
+    &[LevelReason::Menus, LevelReason::ShiftClickAll]
+)]
+#[case::called_as_a_function(
+    "fn on_menu_open() {\n  shift_click_all(menu, 27);\n}",
+    &[LevelReason::Menus, LevelReason::ShiftClickAll]
+)]
+#[case::a_function_of_its_own_of_that_name(
+    "fn shift_click_all(slot) { slot }\nfn on_join(first) {\n  log.info(`${shift_click_all(1)}`);\n}",
+    &[LevelReason::ShiftClickAll]
+)]
+#[case::a_member_of_its_own_of_that_name(
+    "fn on_join(first) {\n  let x = #{ shift_click_all: 1 };\n  log.info(`${x.shift_click_all}`);\n}",
+    &[LevelReason::ShiftClickAll]
+)]
+#[case::with_level_2s_others(
+    "fn on_join(first) {\n  log.info(bot.name);\n  menu.shift_click_all(27);\n}\nfn on_sign_open() {}",
+    &[LevelReason::Menus, LevelReason::Signs, LevelReason::BotName, LevelReason::ShiftClickAll]
+)]
+fn a_script_that_names_shift_click_all_is_stamped_at_level_3_with_its_reason(
+    #[case] source: &str,
+    #[case] reasons: &[LevelReason],
+) {
+    assert_eq!(
+        stamped(source),
+        (ScriptApiLevel::V3, reasons.to_vec()),
+        "{source}"
+    );
+}
+
+/// A script stamped level 2 before level 3 existed keeps its level, and a
+/// reason of a newer level's isn't its: the call stops it where it runs.
+#[test]
+fn a_level_2_script_that_names_shift_click_all_stays_at_level_2_without_its_reason() {
+    let leveled = compile_lowest(&script_of(ScriptDraft {
+        api: ScriptApiLevel::V2.get(),
+        ..draft("fn on_menu_open() {\n  menu.shift_click_all(27);\n}")
+    }))
+    .unwrap();
+
+    assert_eq!(leveled.program.script().api(), ScriptApiLevel::V2);
+    assert_eq!(leveled.reasons, [LevelReason::Menus]);
+}
+
+#[test]
+fn a_script_that_needs_level_3_and_names_an_object_as_its_own_is_refused_at_level_3() {
+    let error = compile_lowest(&script_of(newest(
+        "fn on_join(first) {\n  let clock = 1;\n  menu.shift_click_all(27);\n}",
+    )))
+    .unwrap_err();
+
+    assert_eq!(
+        error.kind,
+        CompileErrorKind::ReservedName {
+            name: "clock".to_owned()
+        }
+    );
+}
+
+#[rstest]
+#[case(LevelReason::Menus, ScriptApiLevel::V2)]
+#[case(LevelReason::Signs, ScriptApiLevel::V2)]
+#[case(LevelReason::Clock, ScriptApiLevel::V2)]
+#[case(LevelReason::BotName, ScriptApiLevel::V2)]
+#[case(LevelReason::ShiftClickAll, ScriptApiLevel::V3)]
+fn a_reason_belongs_to_a_level(#[case] reason: LevelReason, #[case] level: ScriptApiLevel) {
+    assert_eq!(reason.level(), level);
+}
+
 #[test]
 fn declared_signs_need_level_2_whatever_the_text_uses() {
     let mut draft = newest("fn on_join(first) {\n}");
@@ -92,7 +190,7 @@ fn declared_signs_need_level_2_whatever_the_text_uses() {
 fn every_example_is_stamped_at_its_own_level() {
     for example in EXAMPLES {
         let leveled = compile_lowest(&script_of(ScriptDraft {
-            api: ScriptApiLevel::V2.get(),
+            api: ScriptApiLevel::NEWEST.get(),
             ..example.draft()
         }))
         .unwrap();
@@ -175,6 +273,7 @@ fn a_script_that_needs_level_2_and_names_an_object_as_its_own_is_refused_at_leve
 #[case(LevelReason::Signs, "signs")]
 #[case(LevelReason::Clock, "clock")]
 #[case(LevelReason::BotName, "bot_name")]
+#[case(LevelReason::ShiftClickAll, "shift_click_all")]
 fn a_reason_has_a_fixed_name(#[case] reason: LevelReason, #[case] name: &str) {
     assert_eq!(reason.as_str(), name);
     assert!(LevelReason::ALL.contains(&reason));

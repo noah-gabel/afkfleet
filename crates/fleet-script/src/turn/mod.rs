@@ -31,7 +31,7 @@ use crate::timers::{TimerError, Timers};
 
 mod menu;
 
-pub(crate) use menu::{ItemView, Target, kept_lore, number_key};
+pub(crate) use menu::{ItemView, Pace, Target, kept_lore, number_key};
 
 /// The one kind of vehicle a bot gets into: fleet-mc keeps a bot's seat
 /// only in a minecart (ADR-0026).

@@ -8,8 +8,8 @@ use core::time::Duration;
 use fleet_core::mc::MenuCommand;
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::menu::{
-    BotInventory, ClickGate, ClickKind, Item, ItemData, MenuAction, MenuRefusal, Screen, ScreenId,
-    ScreenKind, SignAnswer, SignDesk, SignDraft, SignSide, StateId, TradeOffer, WindowId,
+    BotInventory, ClickGate, ClickKind, Item, ItemData, MenuAction, MenuRefusal, PerTick, Screen,
+    ScreenId, ScreenKind, SignAnswer, SignDesk, SignDraft, SignSide, StateId, TradeOffer, WindowId,
 };
 use fleet_core::script::{
     BlockPosition, ClickOutcome, Hook, HookEvent, Input, Key, MessageDraft, MouseButton, Refusal,
@@ -190,7 +190,253 @@ fn bot_name_is_the_accounts_at_level_2_and_stops_a_level_1_script() {
     assert_eq!(world.log, ["AfkBot1"]);
     assert_eq!(
         stopped_for(&ran.outcome),
-        Some(&ScriptErrorKind::Misuse(Misuse::NeedsLevel2))
+        Some(&ScriptErrorKind::Misuse(Misuse::NeedsLevel {
+            level: 2,
+            has: 1
+        }))
+    );
+    assert_eq!(
+        Misuse::NeedsLevel { level: 2, has: 1 }.to_string(),
+        "this needs script API level 2; this mode's is 1"
+    );
+}
+
+// --- A batch of shift-clicks, API level 3 (Plan.md P17.25; ADR-0058) ---
+
+/// A level-3 instance of `source`.
+fn instance_3(source: &str) -> Instance {
+    let draft = ScriptDraft {
+        api: 3,
+        ..draft(source)
+    };
+    Instance::new(program_of(draft), 7, still())
+}
+
+/// A chest of three rows whose bot's slots 27 and 40 hold 64 cobblestone,
+/// 28 twelve, 29 dirt; `full` fills all 36 of them with cobblestone.
+fn sell_chest(gate: &mut ClickGate, full: bool) -> Screen {
+    let mut items: Vec<Option<Item>> = vec![None; 63];
+    if full {
+        for slot in items.iter_mut().skip(27) {
+            *slot = Some(item("minecraft:cobblestone", 64));
+        }
+    } else {
+        items[27] = Some(item("minecraft:cobblestone", 64));
+        items[28] = Some(item("minecraft:cobblestone", 12));
+        items[29] = Some(item("minecraft:dirt", 64));
+        items[40] = Some(item("minecraft:cobblestone", 64));
+    }
+    open(gate, ScreenKind::Generic9x3, 1, items)
+}
+
+/// The batches among `actions`: their slots and their moves a tick.
+fn batches(actions: &[Action]) -> Vec<(Vec<u16>, Option<u8>)> {
+    menu_actions(actions)
+        .into_iter()
+        .filter_map(|command| match command {
+            MenuCommand::Act(MenuAction::ShiftBatch(batch)) => {
+                Some((batch.slots().collect(), batch.per_tick().map(PerTick::get)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// S1, S2: one batch of the clicked slot and every stack like it, one
+/// fate, and nothing else onto the screen meanwhile.
+#[test]
+fn shift_click_all_sends_one_batch_of_every_stack_like_the_clicked_one_and_waits_for_its_fate() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+    let source = r"fn on_menu_open() {
+  let first = menu.shift_click_all(28);
+  let second = menu.shift_click_all(27, 10);
+  log.info(`${first.ok} ${second.ok} ${second.reason} ${menu.pending}`);
+}
+fn on_click(result) {
+  log.info(`${result.ok} ${result.reason} ${result.slot} ${menu.pending}`);
+}";
+    let mut instance = instance_3(source);
+
+    let ran = world.run(&mut instance, &HookEvent::MenuOpen);
+    world.now = time::add(world.now, Duration::from_millis(100));
+    world.run(
+        &mut instance,
+        &HookEvent::Click(ClickOutcome {
+            slot: Some(28),
+            answer: Ok(()),
+        }),
+    );
+
+    assert_eq!(batches(&ran.actions), [(vec![28, 27, 40], None)]);
+    assert_eq!(
+        world.log,
+        ["true false click_pending true", "true  28 false"]
+    );
+}
+
+#[rstest::rstest]
+#[case::one("1", 1)]
+#[case::ten("10", 10)]
+#[case::the_most("36", 36)]
+#[case::a_fraction_as_any_whole_number_of_the_api("2.5", 2)]
+fn per_tick_is_how_many_moves_go_out_a_tick(#[case] per_tick: &str, #[case] sent: u8) {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+    let mut instance = instance_3(&format!(
+        "fn on_menu_open() {{ log.info(menu.shift_click_all(27, {per_tick}).ok); }}\nfn on_click(result) {{}}"
+    ));
+
+    let ran = world.run(&mut instance, &HookEvent::MenuOpen);
+
+    assert_eq!(batches(&ran.actions), [(vec![27, 28, 40], Some(sent))]);
+    assert_eq!(world.log, ["true"]);
+}
+
+/// S4: a `per_tick` outside 1 to 36, or no number, is a value the script
+/// gave wrong: `bad_value`, never a script error, as for a click's slot.
+#[rstest::rstest]
+#[case::none_a_tick("0")]
+#[case::past_the_most("37")]
+#[case::below_none("-1")]
+#[case::a_text("\"ten\"")]
+#[case::a_fraction_below_one("0.5")]
+#[case::nothing("()")]
+fn a_per_tick_outside_1_to_36_is_a_bad_value_and_sends_nothing(#[case] per_tick: &str) {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+    let mut instance = instance_3(&format!(
+        "fn on_menu_open() {{ log.info(menu.shift_click_all(27, {per_tick}).reason); }}\nfn on_click(result) {{}}"
+    ));
+
+    let ran = world.run(&mut instance, &HookEvent::MenuOpen);
+
+    assert_eq!(batches(&ran.actions), []);
+    assert_eq!(stopped_for(&ran.outcome), None);
+    assert_eq!(world.log, ["bad_value"]);
+}
+
+/// S2: nothing to move, a slot the screen lacks, no slot, and every screen
+/// but a chest's, a dispenser's and a hopper's are `bad_value`; no screen
+/// is `no_menu`, as for a shift-click.
+#[test]
+fn a_batch_with_nothing_to_move_or_on_another_screen_is_refused_as_a_shift_click_would_be() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    let mut instance = instance_3(
+        "fn on_join(first) { log.info(menu.shift_click_all(27).reason); }\nfn on_menu_open() { log.info(`${menu.shift_click_all(30).reason} ${menu.shift_click_all(99).reason} ${menu.shift_click_all(\"x\").reason}`); }\nfn on_menu_update() { log.info(menu.shift_click_all(10).reason); }\nfn on_click(result) {}",
+    );
+    world.run(&mut instance, &HookEvent::Join { first: true });
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+    let opened = world.run(&mut instance, &HookEvent::MenuOpen);
+    let mut table: Vec<Option<Item>> = vec![None; 46];
+    table[10] = Some(item("minecraft:stick", 5));
+    table[11] = Some(item("minecraft:stick", 5));
+    world.menu.screen = Some(open(&mut gate, ScreenKind::Crafting, 1, table));
+    let crafting = world.run(&mut instance, &HookEvent::MenuUpdate);
+
+    assert_eq!(batches(&opened.actions), []);
+    assert_eq!(batches(&crafting.actions), []);
+    assert_eq!(
+        world.log,
+        ["no_menu", "bad_value bad_value bad_value", "bad_value"]
+    );
+}
+
+/// S6: a batch is one click, and the next click waits five milliseconds a
+/// move of it, and never less than a tick.
+#[test]
+fn after_a_batch_of_36_the_next_click_waits_180_ms() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.screen = Some(sell_chest(&mut gate, true));
+    let source = r"fn on_menu_open() { log.info(menu.shift_click_all(27).ok); }
+fn on_click(result) { log.info(menu.shift_click(28).reason); }
+fn on_menu_update() { log.info(menu.shift_click(28).reason); }";
+    let mut instance = instance_3(source);
+
+    let ran = world.run(&mut instance, &HookEvent::MenuOpen);
+    world.now = time::add(world.now, Duration::from_millis(179));
+    let early = world.run(
+        &mut instance,
+        &HookEvent::Click(ClickOutcome {
+            slot: Some(27),
+            answer: Ok(()),
+        }),
+    );
+    world.now = time::add(world.now, Duration::from_millis(1));
+    let after = world.run(&mut instance, &HookEvent::MenuUpdate);
+
+    assert_eq!(
+        batches(&ran.actions).first().map(|(slots, _)| slots.len()),
+        Some(36)
+    );
+    assert_eq!(clicks(&early.actions), []);
+    assert_eq!(clicks(&after.actions), [(28, ClickKind::Shift)]);
+    assert_eq!(world.log, ["true", "too_soon", ""]);
+}
+
+/// A slot a hook read is batched only where this hook sees the same, as it
+/// is clicked.
+#[test]
+fn a_slot_read_on_another_screen_is_batched_nowhere() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+    let source = r"fn on_menu_open() { state.chosen = menu.slot(27); }
+fn on_timer(name) { log.info(`${menu.shift_click_all(state.chosen).reason}`); }
+fn on_click(result) {}";
+    let mut instance = instance_3(source);
+    world.run(&mut instance, &HookEvent::MenuOpen);
+    let first = world.run(
+        &mut instance,
+        &HookEvent::Timer(crate::support::timer("sell")),
+    );
+    world.now = time::add(world.now, Duration::from_millis(100));
+    world.run(
+        &mut instance,
+        &HookEvent::Click(ClickOutcome {
+            slot: Some(27),
+            answer: Ok(()),
+        }),
+    );
+
+    // The same items on a new screen in the same window.
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+    world.now = time::add(world.now, Duration::from_millis(100));
+    let elsewhere = world.run(
+        &mut instance,
+        &HookEvent::Timer(crate::support::timer("sell")),
+    );
+
+    assert_eq!(batches(&first.actions), [(vec![27, 28, 40], None)]);
+    assert_eq!(batches(&elsewhere.actions), []);
+    assert_eq!(world.log, ["", "screen_changed"]);
+}
+
+/// S7: `shift_click_all` is level 3's: a script of an older level that
+/// calls it stops there, with the level it needs.
+#[test]
+fn shift_click_all_stops_a_script_below_level_3_with_the_level() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+    let mut two = instance_2("fn on_menu_open() { menu.shift_click_all(27); }");
+    let mut with_per_tick = instance_2("fn on_menu_open() { menu.shift_click_all(27, 10); }");
+
+    let ran = world.run(&mut two, &HookEvent::MenuOpen);
+    let paced = world.run(&mut with_per_tick, &HookEvent::MenuOpen);
+
+    let needs = ScriptErrorKind::Misuse(Misuse::NeedsLevel { level: 3, has: 2 });
+    assert_eq!(stopped_for(&ran.outcome), Some(&needs));
+    assert_eq!(stopped_for(&paced.outcome), Some(&needs));
+    assert_eq!(batches(&ran.actions), []);
+    assert_eq!(
+        Misuse::NeedsLevel { level: 3, has: 2 }.to_string(),
+        "this needs script API level 3; this mode's is 2"
     );
 }
 

@@ -14,7 +14,9 @@ use crate::scan::{Scanned, scan};
 
 /// The engine a level-1 script is compiled with.
 static COMPILER_1: LazyLock<Engine> = LazyLock::new(|| engine::compiler(ScriptApiLevel::V1));
-/// The engine a level-2 script is compiled with.
+/// The engine a script of level 2 or 3 is compiled with: level 3 adds a
+/// member, `menu.shift_click_all`, and no name a compile sees (ADR-0058,
+/// S7).
 static COMPILER_2: LazyLock<Engine> = LazyLock::new(|| engine::compiler(ScriptApiLevel::V2));
 
 /// The engine a script at `level` is compiled with.
@@ -159,13 +161,22 @@ pub enum LevelReason {
     Clock,
     /// `bot.name`.
     BotName,
+    /// `menu.shift_click_all`: a batch of shift-clicks, level 3's
+    /// (ADR-0058, S7).
+    ShiftClickAll,
 }
 
 impl LevelReason {
     /// Every reason, in the order a script's are listed.
-    pub const ALL: [Self; 4] = [Self::Menus, Self::Signs, Self::Clock, Self::BotName];
+    pub const ALL: [Self; 5] = [
+        Self::Menus,
+        Self::Signs,
+        Self::Clock,
+        Self::BotName,
+        Self::ShiftClickAll,
+    ];
 
-    /// Its name: `menus`, `signs`, `clock`, `bot_name`.
+    /// Its name: `menus`, `signs`, `clock`, `bot_name`, `shift_click_all`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -173,6 +184,16 @@ impl LevelReason {
             Self::Signs => "signs",
             Self::Clock => "clock",
             Self::BotName => "bot_name",
+            Self::ShiftClickAll => "shift_click_all",
+        }
+    }
+
+    /// The level that what it names came with.
+    #[must_use]
+    pub const fn level(self) -> ScriptApiLevel {
+        match self {
+            Self::Menus | Self::Signs | Self::Clock | Self::BotName => ScriptApiLevel::V2,
+            Self::ShiftClickAll => ScriptApiLevel::V3,
         }
     }
 }
@@ -190,54 +211,62 @@ pub struct Leveled {
 
 /// Compiles `script` at the lowest API level, at or below its own, that
 /// runs it, and says why it needs that level (Plan.md P16.15; ADR-0052,
-/// G1): what the server stamps a mode with at save, and what the app's
-/// check shows while a script is typed.
+/// G1; ADR-0058, S7): what the server stamps a mode with at save, and what
+/// the app's check shows while a script is typed.
 ///
-/// A script of level 2 is tried at level 1 first, unless it declares signs
-/// or reads `bot.name`, which no compile finds: Rhai looks a member up when
-/// the line runs, so a level-1 script that reads it would stop there. A
-/// compile at level 1 that finds a name of level 2's (`NeedsLevel`) is
-/// done again at level 2; any other problem is the script's at level 1,
-/// found first in the text. At level 1 a name of level 2's is the
-/// script's own (`let menu = 1`), so such a script stays at level 1.
+/// A script is tried at level 1, then 2, then its own, from the lowest
+/// that what no compile finds allows: Rhai looks a member up when the line
+/// runs, so a script of a lower level that reads it would stop there.
+/// Declared signs and `bot.name` need level 2, `shift_click_all` level 3.
+/// A compile that finds a name of a newer level's (`NeedsLevel`) is done
+/// again at the next; any other problem is the script's at the level it
+/// was found at, found first in the text. At a lower level a newer level's
+/// name is the script's own (`let menu = 1`), so such a script stays there.
 ///
 /// # Errors
 /// As [`compile`]'s, at the level the script is compiled at.
 pub fn compile_lowest(script: &Script) -> Result<Leveled, CompileError> {
     let scanned = scan(script.source().as_str());
     let declares_signs = !script.signs().is_empty();
-    if script.api() > ScriptApiLevel::V1 && !declares_signs && scanned.newer.bot_name.is_none() {
+    let floor = if scanned.newer.shift_click_all.is_some() {
+        ScriptApiLevel::V3
+    } else if declares_signs || scanned.newer.bot_name.is_some() {
+        ScriptApiLevel::V2
+    } else {
+        ScriptApiLevel::V1
+    };
+    let lower_levels = [ScriptApiLevel::V1, ScriptApiLevel::V2]
+        .into_iter()
+        .filter(|level| *level >= floor && *level < script.api());
+    for level in lower_levels {
         let lower = ScriptDraft {
-            api: ScriptApiLevel::V1.get(),
+            api: level.get(),
             ..ScriptDraft::from(script.clone())
         };
-        // Without signs, a script of level 2 is one of level 1 too.
-        if let Ok(lower) = Script::try_from(lower) {
-            match compile(&lower) {
-                Ok(program) => {
-                    return Ok(Leveled {
-                        program,
-                        reasons: Vec::new(),
-                    });
-                }
-                Err(error) if !matches!(error.kind, CompileErrorKind::NeedsLevel { .. }) => {
-                    return Err(error);
-                }
-                Err(_) => {}
+        // Only declared signs keep a script from a lower level, and the
+        // floor already passed over the levels without them.
+        let Ok(lower) = Script::try_from(lower) else {
+            continue;
+        };
+        match compile(&lower) {
+            Ok(program) => return Ok(leveled(program, &scanned, declares_signs)),
+            Err(error) if !matches!(error.kind, CompileErrorKind::NeedsLevel { .. }) => {
+                return Err(error);
             }
+            Err(_) => {}
         }
     }
-    let program = compile(script)?;
-    let reasons = if program.script().api() > ScriptApiLevel::V1 {
-        reasons(&program, &scanned, declares_signs)
-    } else {
-        Vec::new()
-    };
-    Ok(Leveled { program, reasons })
+    compile(script).map(|program| leveled(program, &scanned, declares_signs))
 }
 
-/// Why `program`, compiled at level 2, needs it: what `scanned` found of
-/// level 2's names, its hooks, and its declared signs.
+/// `program` with why it needs its level: none at level 1.
+fn leveled(program: Program, scanned: &Scanned, declares_signs: bool) -> Leveled {
+    let reasons = reasons(&program, scanned, declares_signs);
+    Leveled { program, reasons }
+}
+
+/// Why `program` needs its level: what `scanned` found of a newer level's
+/// names up to the program's, its hooks, and its declared signs.
 fn reasons(program: &Program, scanned: &Scanned, declares_signs: bool) -> Vec<LevelReason> {
     let names = |objects: &[&str]| {
         scanned
@@ -262,7 +291,9 @@ fn reasons(program: &Program, scanned: &Scanned, declares_signs: bool) -> Vec<Le
             LevelReason::Signs => declares_signs || names(&["sign"]) || hooks(&[Hook::SignOpen]),
             LevelReason::Clock => names(&["clock"]),
             LevelReason::BotName => scanned.newer.bot_name.is_some(),
+            LevelReason::ShiftClickAll => scanned.newer.shift_click_all.is_some(),
         })
+        .filter(|reason| reason.level() <= program.script().api())
         .collect()
 }
 

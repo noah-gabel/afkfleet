@@ -638,6 +638,7 @@ for n in menu.slots {
 | `menu.click(slot)` | A left click on a slot: its number, or a slot a hook read. Its fate comes in on_click. |
 | `menu.right_click(slot)` | A right click on a slot. |
 | `menu.shift_click(slot)` | Shift and a left click: moves the stack to the other part of the screen. |
+| `menu.shift_click_all(slot, per_tick)` | Shift and a double click: moves the slot's stack and every stack like it in its part of the screen, at most 36, as one action with one fate; per_tick of 1 to 36 moves a game tick, or all at once without it. A chest, a barrel, a dispenser, a dropper or a hopper. API level 3. |
 | `menu.swap(slot, n)` | Number key n over a slot: swaps it with hotbar slot n, 1 to 9. |
 | `menu.drop(slot)` | Q over a slot: drops one item. |
 | `menu.drop_stack(slot)` | Ctrl+Q over a slot: drops the stack. |
