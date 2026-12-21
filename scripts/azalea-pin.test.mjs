@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -828,6 +829,98 @@ describe("memberManifests()", () => {
     for (const root of ["[workspace]", "workspace = {}", '[package]\nname = "w"']) {
       assert.deepEqual(listed(root), { paths: [], refused: [] }, root);
     }
+  });
+});
+
+describe("memberManifests() where a member isn't a plain folder with a manifest", () => {
+  /** What memberManifests() says of `members` in a workspace w/ that `files` and `links` make. */
+  function members(list, files, links = {}) {
+    const dir = write(temporary(), files);
+    for (const [link, target] of Object.entries(links)) {
+      symlinkSync(join(dir, target), join(dir, link), "junction");
+    }
+    return memberManifests("w/Cargo.toml", `[workspace]\nmembers = ${list}`, dir);
+  }
+
+  /** What the script says of a member behind the link at `link`. */
+  const behind = (member, link) =>
+    `w/Cargo.toml: the member ${member} lies behind a link, ${link}: the script reads no member through one, and cargo follows it`;
+
+  const CRATE_X = { "w/crates/x/Cargo.toml": member("x") };
+  const ELSEWHERE = { "w/elsewhere/zz/Cargo.toml": member("zz") };
+
+  it("refuses a folder a pattern matches that is a link, which cargo takes as a member", () => {
+    assert.deepEqual(
+      members('["crates/*"]', { ...CRATE_X, ...ELSEWHERE }, { "w/crates/zz": "w/elsewhere/zz" }),
+      { paths: ["w/crates/x/Cargo.toml"], refused: [behind("crates/*", "w/crates/zz")] },
+    );
+  });
+
+  it("refuses a listed member whose folder is a link, or lies in one", () => {
+    assert.deepEqual(members('["zz"]', ELSEWHERE, { "w/zz": "w/elsewhere/zz" }), {
+      paths: [],
+      refused: [behind("zz", "w/zz")],
+    });
+    assert.deepEqual(members('["crates/zz"]', ELSEWHERE, { "w/crates": "w/elsewhere" }), {
+      paths: [],
+      refused: [behind("crates/zz", "w/crates")],
+    });
+  });
+
+  it("refuses a pattern whose folder is a link", () => {
+    assert.deepEqual(members('["crates/*"]', ELSEWHERE, { "w/crates": "w/elsewhere" }), {
+      paths: [],
+      refused: [behind("crates/*", "w/crates")],
+    });
+  });
+
+  it("refuses a member whose manifest is a link", (context) => {
+    const dir = write(temporary(), { ...CRATE_X, "w/elsewhere/Cargo.toml": member("zz") });
+    mkdirSync(join(dir, "w/crates/zz"));
+    try {
+      symlinkSync(join(dir, "w/elsewhere/Cargo.toml"), join(dir, "w/crates/zz/Cargo.toml"));
+    } catch {
+      context.diagnostic("no symbolic links to a file here: the case is CI's");
+      return;
+    }
+    for (const list of ['["crates/*"]', '["crates/zz"]']) {
+      const member = list === '["crates/*"]' ? "crates/*" : "crates/zz";
+      assert.deepEqual(
+        memberManifests("w/Cargo.toml", `[workspace]\nmembers = ${list}`, dir).refused,
+        [behind(member, "w/crates/zz/Cargo.toml")],
+        list,
+      );
+    }
+  });
+
+  it("refuses what a pattern matches that is no folder, and a member without a manifest", () => {
+    const files = {
+      ...CRATE_X,
+      "w/crates/README.md": "# crates\n",
+      "w/crates/empty/src/lib.rs": "",
+    };
+    assert.deepEqual(members('["crates/*"]', files), {
+      paths: ["w/crates/x/Cargo.toml"],
+      refused: [
+        "w/Cargo.toml: the member crates/* matches w/crates/README.md, which is no folder: a member's pattern may match folders alone",
+        "w/Cargo.toml: the member crates/* has no manifest at w/crates/empty/Cargo.toml, which cargo refuses too",
+      ],
+    });
+    assert.deepEqual(members('["gone"]', CRATE_X), {
+      paths: [],
+      refused: [
+        "w/Cargo.toml: the member gone has no manifest at w/gone/Cargo.toml, which cargo refuses too",
+      ],
+    });
+  });
+
+  it("refuses the third finding's link in the repository: crates/zz -> ../spikes/zz", () => {
+    const dir = copyRepository();
+    write(dir, { "spikes/zz/Cargo.toml": member("zz") });
+    symlinkSync(join(dir, "spikes/zz"), join(dir, "crates/zz"), "junction");
+    assert.deepEqual(problems(...repository(dir)), [
+      "Cargo.toml: the member crates/* lies behind a link, crates/zz: the script reads no member through one, and cargo follows it",
+    ]);
   });
 });
 

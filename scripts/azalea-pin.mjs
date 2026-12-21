@@ -5,6 +5,10 @@
 // dotted keys, in an inline table), their three lockfiles, and cargo's configuration
 // (`.cargo/config.toml` and `.cargo/config`) in each manifest's folder and every folder above
 // it, up to the repository's root. It refuses:
+// - in a root's `workspace.members`: a member whose folder or manifest is a link or lies behind
+//   one (a pattern's folder or a folder it matches, a junction too), since cargo follows a link
+//   and the script reads no member through one; a match of a pattern that is no folder; and a
+//   member without its manifest, which cargo refuses too;
 // - in any manifest: an azalea crate named other than by `workspace = true` (with `features`
 //   or `optional` beside it), but in the two that pin azalea, the root's and the spike's,
 //   where it's named by `git` from azalea's own repository with a `rev` of all 40 hex digits
@@ -52,7 +56,7 @@
 // configuration outside the repository (in a folder above it, or in CARGO_HOME), and the files
 // a package's own code names: a target's `path` and `build` in its manifest, as `#[path]` and
 // `include!` in its sources.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** azalea's own repository: never a fork (ADR-0055). */
@@ -1233,25 +1237,79 @@ export function memberManifests(root, text, base = ".") {
     }
     return value.items;
   });
-  const paths = listed.flatMap((item) => {
+  const paths = [];
+  const refused = [];
+  for (const item of listed) {
     if (item.kind !== "string" || !item.plain) {
       throw new Error(`${root}: a member isn't a string the script reads`);
     }
+    const member = `${root}: the member ${item.text}`;
+    const behind = (link) =>
+      `${member} lies behind a link, ${link}: the script reads no member through one, and cargo follows it`;
     const pattern = resolved(folderOf(root), item.text);
+    const folders = [];
     if (pattern?.endsWith("/*") && !/[*?[\]]/.test(pattern.slice(0, -2))) {
       const parent = pattern.slice(0, -2);
-      return readdirSync(join(base, parent), { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => `${parent}/${entry.name}/Cargo.toml`)
-        .filter((path) => existsSync(join(base, path)))
-        .sort();
-    }
-    if (pattern === undefined || /[*?[\]]/.test(pattern)) {
+      const link = linkOn(base, parent);
+      if (link !== undefined) {
+        refused.push(behind(link));
+        continue;
+      }
+      const entries = readdirSync(join(base, parent), { withFileTypes: true });
+      for (const entry of entries.sort(byName)) {
+        const at = `${parent}/${entry.name}`;
+        if (entry.isSymbolicLink()) {
+          refused.push(behind(at));
+        } else if (entry.isDirectory()) {
+          folders.push(at);
+        } else {
+          refused.push(
+            `${member} matches ${at}, which is no folder: a member's pattern may match folders alone`,
+          );
+        }
+      }
+    } else if (pattern === undefined || /[*?[\]]/.test(pattern)) {
       throw new Error(`${root}: the member ${item.text} isn't a pattern the script expands`);
+    } else {
+      folders.push(pattern);
     }
-    return [`${pattern}/Cargo.toml`];
-  });
-  return { paths, refused: [] };
+    for (const folder of folders) {
+      const manifest = manifestIn(folder);
+      const link = linkOn(base, manifest);
+      if (link !== undefined) {
+        refused.push(behind(link));
+      } else if (lstatSync(join(base, manifest), { throwIfNoEntry: false })?.isFile()) {
+        paths.push(manifest);
+      } else {
+        refused.push(`${member} has no manifest at ${manifest}, which cargo refuses too`);
+      }
+    }
+  }
+  return { paths, refused };
+}
+
+/** Orders folder entries by their names, as `Array.prototype.sort` orders strings. */
+function byName(a, b) {
+  if (a.name === b.name) {
+    return 0;
+  }
+  return a.name < b.name ? -1 : 1;
+}
+
+/**
+ * The first folder or file on the way from the repository's root (`base` on disk) to `path`,
+ * itself included, that is a link (a junction on Windows too), from the root; undefined where
+ * none is.
+ */
+function linkOn(base, path) {
+  const parts = path.split("/");
+  for (let end = 1; end <= parts.length; end++) {
+    const at = parts.slice(0, end).join("/");
+    if (lstatSync(join(base, at), { throwIfNoEntry: false })?.isSymbolicLink()) {
+      return at;
+    }
+  }
+  return undefined;
 }
 
 /**
