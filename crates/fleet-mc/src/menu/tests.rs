@@ -1564,6 +1564,67 @@ fn a_screens_own_actions_go_out_with_their_barrier(
     }
 }
 
+/// Shows the open screen as a screen of `kind`, the same opening: what no
+/// server can do, since a screen's kind comes with its opening.
+fn shown_as(scene: &mut Scene, kind: ScreenKind) {
+    let mut menus = scene
+        .app
+        .world_mut()
+        .get_mut::<super::Menus>(scene.bot)
+        .unwrap();
+    menus.screen.as_mut().expect("a screen is open").kind = kind;
+}
+
+/// An action onto a screen that shows no slot is refused as a value that
+/// screen doesn't take, before the gate itself counts anything: nothing is
+/// pending, no barrier is counted, so the next action goes out and the one
+/// reply after it is its fate. fleet-core's constructors make no action for
+/// such a screen, and the gate's own guard lets a button or a name out onto
+/// any kind, so the action is made on its own screen, which is then shown
+/// as one that shows no slot.
+#[rstest]
+#[case::a_button_on_a_jukebox(MenuKind::Enchantment, ScreenKind::Jukebox, |screen: &Screen| MenuAction::Button(ButtonPress::on(screen, 1).unwrap()))]
+#[case::a_name_on_a_lectern(MenuKind::Anvil, ScreenKind::Lectern, |screen: &Screen| MenuAction::Rename(Rename::on(screen, (&"Sword".parse::<fleet_core::chat::ChatMessage>().unwrap()).try_into().unwrap()).unwrap()))]
+fn an_action_onto_a_screen_that_shows_no_slot_is_refused_and_never_counted(
+    #[case] kind: MenuKind,
+    #[case] unshown: ScreenKind,
+    #[case] action: fn(&Screen) -> MenuAction,
+) {
+    let mut scene = Scene::new();
+    scene.opens(3, kind, "Table");
+    let screen = scene.screen();
+    let action = action(&screen);
+    scene.events();
+    scene.sent();
+    shown_as(&mut scene, unshown);
+
+    let refused = scene.command(MenuCommand::Act(action.clone()));
+    let sent_refused = scene.sent();
+    shown_as(&mut scene, screen.kind());
+    let again = scene.command(MenuCommand::Act(action));
+    let sent_again = scene.sent();
+    scene.stats();
+    let clicked: Vec<_> = scene
+        .events()
+        .into_iter()
+        .filter(|event| matches!(event, SessionEvent::Clicked(_)))
+        .collect();
+
+    assert_eq!(refused, Err(MenuError::Refused(MenuRefusal::BadValue)));
+    assert_eq!(sent_refused, []);
+    assert_eq!(again, Ok(()), "the refused action is pending");
+    click_and_barrier(&sent_again);
+    assert_eq!(
+        clicked,
+        [SessionEvent::Clicked(ClickResult {
+            screen: screen.id(),
+            slot: None,
+            fate: ClickFate::Ok
+        })],
+        "the reply answered a barrier counted for the refused action"
+    );
+}
+
 #[test]
 fn a_trade_goes_out_by_its_place_with_its_barrier() {
     let mut scene = Scene::new();

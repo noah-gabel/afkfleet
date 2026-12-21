@@ -34,9 +34,16 @@
 //! `rejected` (ADR-0052). So does one whose prediction compared an item
 //! with data that isn't its components' own, past a limit (`canon`).
 //!
+//! **The plan comes before the gate itself counts the action:** nothing is
+//! pending and no barrier counted for an action that isn't sent, or the
+//! gate's count would run one ahead of the server's replies.
+//!
 //! **A screen that shows no slot (a jukebox's, a lectern's) takes no
-//! click:** nothing is
-//! planned for it, and the gate refuses the action.
+//! action.** fleet-core makes none for one (`Click::on` finds no slot there,
+//! and a button, a trade and a name are each for kinds of their own), and
+//! the gate doesn't know such a screen: its guard lets a button or a name
+//! out onto any kind. One that came all the same is refused by the plan, as
+//! `bad_value`.
 //!
 //! [`ClickGate::send`]: fleet_core::script::menu::ClickGate::send
 //! [`ClickGate::send_unsure`]: fleet_core::script::menu::ClickGate::send_unsure
@@ -135,35 +142,22 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
     // Its refusals depend on its state, the action and the screen alone, so
     // the gate itself lets out below what its copy let out here.
     menus.gate.clone().send(action, now.as_ref(), &[], at)?;
-    // Nothing is planned on a screen whose slots aren't shown (a
-    // jukebox's, a lectern's): azalea's copy of it isn't laid out as the
-    // server's, and
-    // no action is ever made for it, so the gate refuses what comes.
-    let planned = match &now {
-        Some(screen) if screen.kind().shows_slots() => {
-            Some(plan(action, screen, inventory, &abilities)?)
-        }
-        _ => None,
-    };
-    let predicted = planned
-        .as_ref()
-        .map_or(&[][..], |planned| planned.predicted.as_slice());
-    let sure = planned.as_ref().is_none_or(|planned| planned.sure);
+    // Then the plan, before the gate itself counts anything: every refusal
+    // after the gate's `send` would leave an action pending and a barrier
+    // counted that never went out. Its copy let the action out, so a screen
+    // is open; `NoMenu` is what the copy says of none.
+    let screen = now.as_ref().ok_or(MenuRefusal::NoMenu)?;
+    let planned = plan(action, screen, inventory, &abilities)?;
     let gate = &mut world
         .get_mut::<Menus>(bot)
         .ok_or(SessionError::NotInWorld)?
         .into_inner()
         .gate;
-    if sure {
-        gate.send(action, now.as_ref(), predicted, at)?;
+    if planned.sure {
+        gate.send(action, Some(screen), &planned.predicted, at)?;
     } else {
-        gate.send_unsure(action, now.as_ref(), predicted, at)?;
+        gate.send_unsure(action, Some(screen), &planned.predicted, at)?;
     }
-    // The gate let it out, so there is a screen that shows its slots and a
-    // plan; this keeps the function total without a panic.
-    let Some(planned) = planned else {
-        return Err(SessionError::NotInWorld.into());
-    };
     debug!(kind = action_kind(action), slot = ?action.slot(), "an action onto the screen");
     world.trigger(SendGamePacketEvent::new(bot, planned.packet));
     world.trigger(SendGamePacketEvent::new(bot, barrier()));
@@ -195,18 +189,29 @@ const fn action_kind(action: &MenuAction) -> &'static str {
 
 /// What `action` sends onto `screen`, and for a click, azalea's copy as
 /// predicted.
+///
+/// A screen that shows no slot (a jukebox's, a lectern's) takes no action:
+/// [`MenuRefusal::BadValue`], what the hook reads of a screen of the wrong
+/// kind for what was asked. azalea's copy of it isn't laid out as the
+/// server's, and the gate doesn't know it: its guard lets a button or a
+/// name out onto a screen of any kind. None comes today, since fleet-core
+/// makes none for such a screen: `Click::on` finds no slot there, and a
+/// button, a trade and a name are each for kinds of their own.
 fn plan(
     action: &MenuAction,
     screen: &Screen,
     inventory: &Inventory,
     abilities: &PlayerAbilities,
 ) -> Result<Planned, MenuRefusal> {
+    if !screen.kind().shows_slots() {
+        return Err(MenuRefusal::BadValue);
+    }
     let window = screen.id().window().get();
     Ok(match action {
         MenuAction::Click(click) => {
             let operation = operation(click.kind(), click.slot());
-            // The gate let the click out, so `screen` has the slots it
-            // touches; azalea's copy has as many slots as fleet-core counts
+            // The gate's copy let the click out, so `screen` has the slots
+            // it touches; azalea's copy has as many slots as fleet-core counts
             // for every screen that shows them (`menu`'s tests), so this
             // refuses only a click the two counted apart.
             let (after, sure) = predict(
