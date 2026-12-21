@@ -323,9 +323,12 @@ export const WORDS_HINT = "Separated by spaces.";
 
 /** The declared signs (API level 2; ADR-0036, M16). */
 export const SIGNS_HEADING = "Signs";
-/** Under the signs' heading: what a sign is for, and its level. */
+/**
+ * Under the signs' heading: what a sign is for, and its level, named as a level, never a release, so
+ * it stays true as releases come (P17.25).
+ */
 export const SIGNS_HINT =
-  'What the script may write on a sign the server opens, by its key: sign.write("key", #{ name: value }). Up to four lines; a line may start with a value, or be empty. Needs agents of this release or newer.';
+  'What the script may write on a sign the server opens, by its key: sign.write("key", #{ name: value }). Up to four lines; a line may start with a value, or be empty. Needs script API level 2, which an agent of a release from before it doesn\'t run.';
 /** The button that adds a sign. */
 export const ADD_SIGN = "Add sign";
 /** A sign's group, from 1. */

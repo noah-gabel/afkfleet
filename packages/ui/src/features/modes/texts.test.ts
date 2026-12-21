@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ModeOwnership } from "../../generated/ModeOwnership";
 import type { ModeVisibility } from "../../generated/ModeVisibility";
-import { CAP_REACHED, copyName, visibilityText, whoseText } from "./texts";
+import { CAP_REACHED, copyName, SIGNS_HINT, visibilityText, whoseText } from "./texts";
 
 describe("whoseText", () => {
   const OWNER = { id: "01900000-0000-7000-8000-000000000001", username: "afkadmin" };
@@ -46,6 +46,14 @@ describe("copyName", () => {
 
   it("leaves no double space where it cut after a space", () => {
     expect(copyName(`${"x".repeat(26)} yyyyy`)).toBe(`${"x".repeat(26)} copy`);
+  });
+});
+
+describe("the signs' hint", () => {
+  it("names the level signs came with, never a release, so it stays true as releases come (P17.25)", () => {
+    expect(SIGNS_HINT).toBe(
+      'What the script may write on a sign the server opens, by its key: sign.write("key", #{ name: value }). Up to four lines; a line may start with a value, or be empty. Needs script API level 2, which an agent of a release from before it doesn\'t run.',
+    );
   });
 });
 

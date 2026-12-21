@@ -578,11 +578,14 @@ export const SIGHT_LOOK = "Look";
 export const SIGHT_LOOK_AGAIN = "Look again";
 /** While its agent is asked. */
 export const SIGHT_ASKING = "Asking its agent…";
-/** Why it can't be said what the bot sees. */
+/**
+ * Why it can't be said what the bot sees. An agent shows it from script API level 2 on, and the
+ * text names that level, never a release, so it stays true as releases come (P17.25).
+ */
 export const SIGHT_UNSEEN = {
   offline: "It isn't in a world, so there's nothing to see.",
   agent_too_old:
-    "Its agent runs a version from before this release, which can't show what a bot sees. Update the agent to this release.",
+    "Its agent runs a version from before script API level 2, which can't show what a bot sees. Update the agent.",
   no_answer: "Its agent didn't answer within 5 seconds. Try again.",
 } as const;
 /** An answer this version doesn't know. */
