@@ -2985,6 +2985,13 @@ What would be left to do:
   > - two tests that couldn't fail through azalea, comments untrue at the pin, and the records the round listed.
   >
   > Answered in the pull request, not changed: the close rule's end when a statistics reply is lost for good; azalea's `error` line for a packet it can't read; a fork's commit under azalea's address.
+  > Note (P17.20, round 4, 2026-12-20 and 2026-12-21): four reviewers on `41a8db7b..6777b2e7` found no fault that a server or a script can reach today in our own code. Fixed from it:
+  > - **the gate counts an action only once it will be sent:** `menu/send.rs` plans before the gate itself takes the action, where a refusal after it would have left a barrier counted that never went out (no action reaches that refusal today: fleet-core makes none for a screen that shows no slot);
+  > - **the app's list of screens whose slots aren't read** is held to fleet-core's by a test (fleet-api-types' `tests/sight.rs`);
+  > - **`fetch-token` writes its file for the user alone on Unix** (mode 0600, set before the token is written);
+  > - the records the round listed (ADR-0042, ADR-0050, ADR-0051, ADR-0055, the release guide, the threat model) and two tests' docs.
+  >
+  > The threat model's accepted risk in azalea's text decoding no longer describes azalea 0.16's mechanism: it says the risk was read again at the pinned commit and stands, as a privately reported azalea issue that can stall a bot, and its two lines on azalea's packet size check say only what that check covers (the user's decision, 2026-12-21).
 - [ ] **P17.21** **The pull request and CI:** one pull request. The Stack workflow runs on it (the production images on the new toolchain, every proxy path, the runbook's operations); the Slow tests workflow is started on the branch. After every push one investigator per red job, each in a pane of its own, in a worktree at the pushed commit, writing nothing but its report; the orchestrator decides the fix, a coder makes it.
 - [ ] **P17.22** **The user's checks** (ADR-0055, Z8). **Only the user runs these; no session and no subagent does, and none is worked around:**
   - `just test-ms-account`: the Microsoft adapter against the user's own account (azalea-auth's requests are unchanged, read at both versions; only how it parses the answers changed);
