@@ -2999,6 +2999,14 @@ What would be left to do:
   > - the records the round listed (ADR-0042, ADR-0050, ADR-0051, ADR-0055, the release guide, the threat model) and two tests' docs.
   >
   > The threat model's accepted risk in azalea's text decoding no longer describes azalea 0.16's mechanism: it says the risk was read again at the pinned commit and stands, as a privately reported azalea issue that can stall a bot, and its two lines on azalea's packet size check say only what that check covers (the user's decision, 2026-12-21).
+  > Note (P17.20, round 5, 2026-12-21): four reviewers on `41a8db7b..2522905e`. Fixed from it:
+  > - **a step mode's jump in the air could start an elytra glide** (ours, new with the bump: azalea 0.17.0 has elytra physics, and `GameAction::Jump` went to azalea unguarded): a mode that jumps every 250 ms jumped again in the air and flew off its spot. `riding/glide.rs` holds azalea's glide check off for any jump that is down in the air, by the rule a script's jump is held back by; red first on the real path;
+  > - **the pin script took a path that leads outside the repository** through nightly cargo's `base` key: it now refuses `cargo-features` and a package's `workspace` key and holds a dependency's keys to a list;
+  > - **the agent keeps azalea-registry's lines at `error`:** azalea warns once for every tag a server sends that vanilla doesn't have, as a server with a data pack does at every join (ADR-0014's note; the user's decision);
+  > - **two proofs that didn't reach what they named:** a test now holds the executor `build_app` itself gives its schedules (the three older ones passed with the multi-threaded executor in its place), and the item table's tests bound their own waits;
+  > - the records the round listed (ADR-0011's chat kinds, ADR-0055's `pattern` argument and the Paper harness's move, the bump guide's pins).
+  >
+  > Answered in the pull request, not changed: `fetch-token` keeps the token in a plain `String` (azalea-auth hands it over as one, and the tool is the user's alone), and the gate crate has no lint job of its own.
 - [ ] **P17.21** **The pull request and CI:** one pull request. The Stack workflow runs on it (the production images on the new toolchain, every proxy path, the runbook's operations); the Slow tests workflow is started on the branch. After every push one investigator per red job, each in a pane of its own, in a worktree at the pushed commit, writing nothing but its report; the orchestrator decides the fix, a coder makes it.
 - [ ] **P17.22** **The user's checks** (ADR-0055, Z8). **Only the user runs these; no session and no subagent does, and none is worked around:**
   - `just test-ms-account`: the Microsoft adapter against the user's own account (azalea-auth's requests are unchanged, read at both versions; only how it parses the answers changed);
