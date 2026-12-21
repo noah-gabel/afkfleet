@@ -258,9 +258,11 @@ pub struct ShiftBatch {
     seen: Seen,
     /// The slot clicked.
     slot: u16,
-    /// Each slot it moves, the clicked one first, with what the hook saw in
-    /// it.
-    moves: Vec<(u16, Item)>,
+    /// What the hook saw in it.
+    clicked: Item,
+    /// Every other slot it moves, by slot number, with what the hook saw in
+    /// it: at most [`ShiftBatch::MAX_MOVES`] − 1.
+    others: Vec<(u16, Item)>,
     per_tick: Option<PerTick>,
 }
 
@@ -288,19 +290,24 @@ impl ShiftBatch {
         // bot's 36, which come right after them on every screen that takes
         // a batch. A move never changes another slot of its own part.
         let own = kind.own_slots();
-        let part = if slot < own { 0..own } else { own..kind.slots() };
-        let others = part.filter(|other| *other != slot).filter_map(|other| {
-            let held = screen.slot(other)?.item()?;
-            held.is_like(clicked).then(|| (other, held.clone()))
-        });
-        let moves = core::iter::once((slot, clicked.clone()))
-            .chain(others)
-            .take(Self::MAX_MOVES)
+        let part = if slot < own {
+            0..own
+        } else {
+            own..kind.slots()
+        };
+        let others = part
+            .filter(|other| *other != slot)
+            .filter_map(|other| {
+                let held = screen.slot(other)?.item()?;
+                held.is_like(clicked).then(|| (other, held.clone()))
+            })
+            .take(Self::MAX_MOVES - 1)
             .collect();
         Ok(Self {
             seen: Seen::of(screen),
             slot,
-            moves,
+            clicked: clicked.clone(),
+            others,
             per_tick,
         })
     }
@@ -311,15 +318,28 @@ impl ShiftBatch {
         self.slot
     }
 
+    /// What the hook saw in the clicked slot: a move goes out only onto a
+    /// slot that holds an item [like](Item::is_like) it (ADR-0058, S5).
+    #[must_use]
+    pub const fn clicked(&self) -> &Item {
+        &self.clicked
+    }
+
     /// The slots it moves, in order: the clicked one first.
     pub fn slots(&self) -> impl Iterator<Item = u16> {
-        self.moves.iter().map(|(slot, _)| *slot)
+        self.seen_in().map(|(slot, _)| slot)
+    }
+
+    /// Each slot it moves, in order, with what the hook saw in it.
+    fn seen_in(&self) -> impl Iterator<Item = (u16, &Item)> {
+        core::iter::once((self.slot, &self.clicked))
+            .chain(self.others.iter().map(|(slot, item)| (*slot, item)))
     }
 
     /// How many moves it has, from 1 to [`ShiftBatch::MAX_MOVES`].
     #[must_use]
     pub fn moves(&self) -> usize {
-        self.moves.len()
+        1 + self.others.len()
     }
 
     /// How many moves go out in one game tick; `None` for all at once.
@@ -331,9 +351,10 @@ impl ShiftBatch {
     /// How many moves go out together: `per_tick`, or all of them.
     #[must_use]
     pub fn group(&self) -> usize {
+        let moves = self.moves();
         self.per_tick
-            .map_or(self.moves.len(), |per_tick| usize::from(per_tick.get()))
-            .min(self.moves.len())
+            .map_or(moves, |per_tick| usize::from(per_tick.get()))
+            .min(moves)
     }
 
     /// How long the next action a screen answers waits after this batch:
@@ -344,7 +365,7 @@ impl ShiftBatch {
     #[must_use]
     pub fn wait_after(&self) -> core::time::Duration {
         // At most `MAX_MOVES`, so the product is a few hundred milliseconds.
-        let moves = u32::try_from(self.moves.len()).unwrap_or(u32::MAX);
+        let moves = u32::try_from(self.moves()).unwrap_or(u32::MAX);
         limits::BATCH_MOVE_WAIT
             .saturating_mul(moves)
             .max(limits::CLICK_INTERVAL)
@@ -517,8 +538,9 @@ pub enum MenuAction {
     Trade(TradeChoice),
     /// The anvil's name set.
     Rename(Rename),
-    /// A batch of shift-clicks, vanilla's shift + double-click (ADR-0058).
-    ShiftBatch(ShiftBatch),
+    /// A batch of shift-clicks, vanilla's shift + double-click (ADR-0058);
+    /// boxed, so an action is no larger for it.
+    ShiftBatch(Box<ShiftBatch>),
 }
 
 impl MenuAction {
@@ -543,8 +565,8 @@ impl MenuAction {
             Self::Click(Click { seen, .. })
             | Self::Button(ButtonPress { seen, .. })
             | Self::Trade(TradeChoice { seen, .. })
-            | Self::Rename(Rename { seen, .. })
-            | Self::ShiftBatch(ShiftBatch { seen, .. }) => seen,
+            | Self::Rename(Rename { seen, .. }) => seen,
+            Self::ShiftBatch(batch) => &batch.seen,
         }
     }
 
@@ -581,9 +603,8 @@ impl MenuAction {
                 // Every slot of the batch, each with the whole item the hook
                 // saw in it, its count too (ADR-0058, S3).
                 let as_seen = batch
-                    .moves
-                    .iter()
-                    .all(|(slot, seen)| now.slot(*slot).and_then(Slot::item) == Some(seen));
+                    .seen_in()
+                    .all(|(slot, seen)| now.slot(slot).and_then(Slot::item) == Some(seen));
                 if !as_seen {
                     return Err(MenuRefusal::SlotChanged);
                 }
@@ -955,12 +976,13 @@ pub(crate) mod tests {
         let screen = sell_chest(&[
             (CHEST_PLAYER, slime(64)),
             (CHEST_PLAYER + 3, slime(12)),
-            (CHEST_PLAYER + 5, slime(64)),
+            (CHEST_PLAYER + 5, slime(63)),
             (CHEST_PLAYER + 30, slime(1)),
         ]);
 
         let batch = ShiftBatch::on(&screen, CHEST_PLAYER + 5, None).unwrap();
 
+        assert_eq!(batch.clicked(), &slime(63), "what the hook saw there");
         assert_eq!(
             batch_slots(&batch),
             [
@@ -974,7 +996,7 @@ pub(crate) mod tests {
         assert_eq!(batch.moves(), 4);
         assert_eq!(batch.per_tick(), None);
         assert_eq!(batch.group(), 4, "all at once");
-        let action = MenuAction::ShiftBatch(batch);
+        let action = MenuAction::ShiftBatch(Box::new(batch));
         assert_eq!(action.slot(), Some(CHEST_PLAYER + 5));
         assert_eq!(action.screen(), screen_id(1, 1));
         assert_eq!(action.guard(Some(&screen)), Ok(()));
@@ -1084,7 +1106,8 @@ pub(crate) mod tests {
             (CHEST_PLAYER + 2, slime(5)),
         ];
         let seen = sell_chest(&filled);
-        let action = MenuAction::ShiftBatch(ShiftBatch::on(&seen, CHEST_PLAYER, None).unwrap());
+        let action =
+            MenuAction::ShiftBatch(Box::new(ShiftBatch::on(&seen, CHEST_PLAYER, None).unwrap()));
         let mut fewer = filled.clone();
         fewer[2].1 = slime(4);
         let mut emptied = filled.to_vec();
@@ -1113,10 +1136,7 @@ pub(crate) mod tests {
             "a later slot emptied"
         );
         assert_eq!(action.guard(Some(&sell_chest(&elsewhere))), Ok(()));
-        assert_eq!(
-            action.guard(Some(&newer)),
-            Err(MenuRefusal::ContentChanged)
-        );
+        assert_eq!(action.guard(Some(&newer)), Err(MenuRefusal::ContentChanged));
         assert_eq!(action.guard(None), Err(MenuRefusal::NoMenu));
     }
 
@@ -1203,7 +1223,11 @@ pub(crate) mod tests {
             return None;
         }
         let own = kind.own_slots();
-        let part = if slot < own { 0..own } else { own..kind.slots() };
+        let part = if slot < own {
+            0..own
+        } else {
+            own..kind.slots()
+        };
         let others = part.filter(|other| {
             *other != slot
                 && screen

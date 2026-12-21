@@ -157,7 +157,10 @@ mod tests {
         assert_eq!(wait, Duration::from_millis(180));
         assert_eq!(per_second, 205);
         assert!(per_second + THE_BOTS_OWN <= PAPERS_LIMIT / 2);
-        assert!(BATCH_MOVE_WAIT * 10 == CLICK_INTERVAL, "ten moves wait a click's interval");
+        assert!(
+            BATCH_MOVE_WAIT * 10 == CLICK_INTERVAL,
+            "ten moves wait a click's interval"
+        );
     }
 
     #[test]

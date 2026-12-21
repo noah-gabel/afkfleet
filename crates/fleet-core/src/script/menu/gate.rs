@@ -1092,14 +1092,23 @@ mod tests {
                 .contains(&slot)
                 .then(|| item("slime_block", 64))
         });
-        Screen::new(id, StateId::new(1), ScreenKind::Generic9x3, "Sell", items, None)
+        Screen::new(
+            id,
+            StateId::new(1),
+            ScreenKind::Generic9x3,
+            "Sell",
+            items,
+            None,
+        )
     }
 
     /// A batch from the bot's first slot of `screen`, `per_tick` moves a
     /// tick or all at once.
     fn batch(screen: &Screen, per_tick: Option<i64>) -> MenuAction {
         let per_tick = per_tick.map(|n| PerTick::try_from(n).unwrap());
-        MenuAction::ShiftBatch(ShiftBatch::on(screen, CHEST_PLAYER, per_tick).unwrap())
+        MenuAction::ShiftBatch(Box::new(
+            ShiftBatch::on(screen, CHEST_PLAYER, per_tick).unwrap(),
+        ))
     }
 
     #[test]
@@ -1113,7 +1122,10 @@ mod tests {
         assert!(gate.is_pending());
         // Its moves go out over ticks; no other action goes out meanwhile,
         // and a reply nobody asked for answers nothing.
-        assert_eq!(click(&mut gate, &screen, 50), Err(MenuRefusal::ClickPending));
+        assert_eq!(
+            click(&mut gate, &screen, 50),
+            Err(MenuRefusal::ClickPending)
+        );
         assert_eq!(gate.barrier_answered(), None, "no barrier is out yet");
         assert!(gate.is_pending());
         assert!(gate.end_batch(at(200), true));
@@ -1201,11 +1213,11 @@ mod tests {
         assert!(gate.end_batch(at(1_800), true));
         assert_eq!(gate.expire(at(6_799)), None);
 
+        assert_eq!(fate(gate.expire(at(6_800))), Some(ClickFate::Unanswered));
         assert_eq!(
-            fate(gate.expire(at(6_800))),
-            Some(ClickFate::Unanswered)
+            click(&mut gate, &screen, 6_900),
+            Err(MenuRefusal::Unanswered)
         );
-        assert_eq!(click(&mut gate, &screen, 6_900), Err(MenuRefusal::Unanswered));
     }
 
     #[test]
@@ -1674,7 +1686,11 @@ mod tests {
             };
             let screen = sell_chest(open, 3);
             let action = batch(&screen, paced.then_some(1));
-            if self.gate.send(&action, Some(&screen), &[], at(self.ms)).is_err() {
+            if self
+                .gate
+                .send(&action, Some(&screen), &[], at(self.ms))
+                .is_err()
+            {
                 return;
             }
             let n = self.landed.len();

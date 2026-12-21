@@ -276,10 +276,7 @@ mod tests {
     #[case::eleven_moves(55, 55)]
     #[case::fewer_than_a_tick(20, 50)]
     #[case::none(0, 50)]
-    fn after_a_batch_the_next_click_waits_for_its_size(
-        #[case] wait: u64,
-        #[case] waited: u64,
-    ) {
+    fn after_a_batch_the_next_click_waits_for_its_size(#[case] wait: u64, #[case] waited: u64) {
         let mut limiter = ActionLimiter::new();
 
         assert_eq!(
@@ -297,7 +294,10 @@ mod tests {
             limiter.check(Limited::Click, at(1_000 + waited + 49)),
             Err(TooSoon { wait: ms(1) })
         );
-        assert_eq!(limiter.check(Limited::Click, at(1_000 + waited + 50)), Ok(()));
+        assert_eq!(
+            limiter.check(Limited::Click, at(1_000 + waited + 50)),
+            Ok(())
+        );
     }
 
     #[test]
