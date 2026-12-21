@@ -1172,7 +1172,7 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_of_several_groups_is_one_pending_action_whose_barrier_counts_when_it_goes_out() {
+    fn a_batch_is_one_pending_action_whose_barrier_counts_when_it_goes_out() {
         let (mut gate, screen) = open_sell_chest(36);
 
         assert_eq!(

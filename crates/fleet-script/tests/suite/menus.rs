@@ -321,9 +321,9 @@ fn a_per_tick_outside_1_to_36_is_a_bad_value_and_sends_nothing(#[case] per_tick:
 
 /// S2: nothing to move, a slot the screen lacks, no slot, and every screen
 /// but a chest's, a dispenser's and a hopper's are `bad_value`; no screen
-/// is `no_menu`, as for a shift-click.
+/// is `no_menu`.
 #[test]
-fn a_batch_with_nothing_to_move_or_on_another_screen_is_refused_as_a_shift_click_would_be() {
+fn a_batch_of_nothing_or_on_a_screen_that_takes_none_is_a_bad_value_and_without_a_screen_no_menu() {
     let mut gate = ClickGate::new();
     let mut world = World::new();
     let mut instance = instance_3(
@@ -519,6 +519,74 @@ fn shift_click_all_stops_a_script_below_level_3_with_the_level() {
         Misuse::NeedsLevel { level: 3, has: 2 }.to_string(),
         "this needs script API level 3; this mode's is 2"
     );
+}
+
+/// A script whose hook makes `call` on its third line and logs its answer.
+fn makes_on_line_3(call: &str) -> String {
+    format!(
+        "fn on_menu_open() {{\n  log.info(\"before\");\n  let answer = {call};\n  log.info(answer.ok);\n}}\nfn on_click(result) {{}}"
+    )
+}
+
+/// The lexer that stamps a script's level doesn't see a name in a text
+/// (`levels`' test of it), so a function pointer reaches the batch at any
+/// level: the call is judged where it's made.
+#[rstest::rstest]
+#[case::called("Fn(\"shift_click_all\").call(menu, 27)")]
+#[case::called_as_a_function("call(Fn(\"shift_click_all\"), menu, 27)")]
+#[case::curried("Fn(\"shift_click_all\").curry(menu).call(27)")]
+#[case::with_per_tick("Fn(\"shift_click_all\").call(menu, 27, 36)")]
+fn a_function_pointer_of_shift_click_all_stops_a_script_below_level_3_where_it_calls(
+    #[case] call: &str,
+) {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+
+    let ran = world.run(
+        &mut instance_2(&makes_on_line_3(call)),
+        &HookEvent::MenuOpen,
+    );
+
+    let Outcome::Stopped(error) = &ran.outcome else {
+        panic!("not stopped: {:?}", ran.outcome);
+    };
+    assert_eq!(
+        error.kind,
+        ScriptErrorKind::Misuse(Misuse::NeedsLevel { level: 3, has: 2 })
+    );
+    assert_eq!(error.at.map(|at| at.line), Some(3));
+    // Nothing onto the screen: a stopped script only closes it.
+    assert!(
+        menu_actions(&ran.actions)
+            .iter()
+            .all(|command| matches!(command, MenuCommand::Close(_))),
+        "{:?}",
+        ran.actions
+    );
+}
+
+#[rstest::rstest]
+#[case::called("Fn(\"shift_click_all\").call(menu, 27)", None)]
+#[case::called_as_a_function("call(Fn(\"shift_click_all\"), menu, 27)", None)]
+#[case::curried("Fn(\"shift_click_all\").curry(menu).call(27)", None)]
+#[case::with_per_tick("Fn(\"shift_click_all\").call(menu, 27, 2)", Some(2))]
+fn a_function_pointer_of_shift_click_all_sends_its_batch_at_level_3(
+    #[case] call: &str,
+    #[case] per_tick: Option<u8>,
+) {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.screen = Some(sell_chest(&mut gate, false));
+
+    let ran = world.run(
+        &mut instance_3(&makes_on_line_3(call)),
+        &HookEvent::MenuOpen,
+    );
+
+    assert_eq!(stopped_for(&ran.outcome), None);
+    assert_eq!(batches(&ran.actions), [(vec![27, 28, 40], per_tick)]);
+    assert_eq!(world.log, ["before", "true"]);
 }
 
 #[test]

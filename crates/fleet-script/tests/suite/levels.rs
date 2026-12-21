@@ -116,6 +116,18 @@ fn a_script_that_uses_level_2_is_stamped_at_level_2_with_each_reason_once(
     "fn on_join(first) {\n  let x = #{ shift_click_all: 1 };\n  log.info(`${x.shift_click_all}`);\n}",
     &[LevelReason::ShiftClickAll]
 )]
+#[case::a_map_key_alone(
+    "fn on_join(first) {\n  let x = #{ shift_click_all: 1 };\n  log.info(`${x.len()}`);\n}",
+    &[LevelReason::ShiftClickAll]
+)]
+#[case::a_property_alone(
+    "fn on_join(first) {\n  state.shift_click_all = true;\n}",
+    &[LevelReason::ShiftClickAll]
+)]
+#[case::a_variable_of_its_own_of_that_name(
+    "fn on_join(first) {\n  let shift_click_all = 1;\n  log.info(`${shift_click_all}`);\n}",
+    &[LevelReason::ShiftClickAll]
+)]
 #[case::with_level_2s_others(
     "fn on_join(first) {\n  log.info(bot.name);\n  menu.shift_click_all(27);\n}\nfn on_sign_open() {}",
     &[LevelReason::Menus, LevelReason::Signs, LevelReason::BotName, LevelReason::ShiftClickAll]
@@ -127,6 +139,23 @@ fn a_script_that_names_shift_click_all_is_stamped_at_level_3_with_its_reason(
     assert_eq!(
         stamped(source),
         (ScriptApiLevel::V3, reasons.to_vec()),
+        "{source}"
+    );
+}
+
+/// In a text the name is no word of the script's, so a function pointer of
+/// it gets past the lexer: the script is stamped as the rest of it needs,
+/// and stops where it makes the call (`menus`' test of it).
+#[rstest]
+#[case::called("fn on_menu_open() {\n  Fn(\"shift_click_all\").call(menu, 27);\n}")]
+#[case::called_as_a_function("fn on_menu_open() {\n  call(Fn(\"shift_click_all\"), menu, 27);\n}")]
+#[case::curried("fn on_menu_open() {\n  Fn(\"shift_click_all\").curry(menu).call(27);\n}")]
+fn a_function_pointer_of_shift_click_all_is_stamped_as_the_rest_of_the_script(
+    #[case] source: &str,
+) {
+    assert_eq!(
+        stamped(source),
+        (ScriptApiLevel::V2, vec![LevelReason::Menus]),
         "{source}"
     );
 }
@@ -160,6 +189,29 @@ fn a_script_that_needs_level_3_and_names_an_object_as_its_own_is_refused_at_leve
     );
 }
 
+/// The other price of a `shift_click_all` of the script's own: at level 3
+/// a newer object's name is no longer the script's to use (ADR-0058, S7).
+#[rstest]
+#[case::a_function("fn shift_click_all(slot) { slot }\nfn on_join(first) {\n  let menu = 3;\n}")]
+#[case::a_property("fn on_join(first) {\n  state.shift_click_all = true;\n  let menu = 3;\n}")]
+#[case::a_map_key("fn on_join(first) {\n  let x = #{ shift_click_all: 1 };\n  let menu = 3;\n}")]
+fn a_script_with_a_shift_click_all_of_its_own_and_an_objects_name_as_its_own_is_refused(
+    #[case] source: &str,
+) {
+    let without = source.replace("shift_click_all", "sell_all");
+    assert_eq!(stamped(&without).0, ScriptApiLevel::V1, "{without}");
+
+    let error = compile_lowest(&script_of(newest(source))).unwrap_err();
+
+    assert_eq!(
+        error.kind,
+        CompileErrorKind::ReservedName {
+            name: "menu".to_owned()
+        },
+        "{source}"
+    );
+}
+
 #[rstest]
 #[case(LevelReason::Menus, ScriptApiLevel::V2)]
 #[case(LevelReason::Signs, ScriptApiLevel::V2)]
@@ -184,6 +236,31 @@ fn declared_signs_need_level_2_whatever_the_text_uses() {
     assert_eq!(leveled.program.script().api(), ScriptApiLevel::V2);
     assert_eq!(leveled.program.script().signs().len(), 1);
     assert_eq!(leveled.reasons, [LevelReason::Signs]);
+}
+
+/// Declared signs alone would stop at level 2; beside a batch both are why
+/// the script is level 3's, though its text names no sign.
+#[test]
+fn declared_signs_with_a_batch_need_level_3_for_both_reasons() {
+    let mut draft = newest("fn on_menu_open() {\n  menu.shift_click_all(27);\n}");
+    draft.signs = vec![SignDraft {
+        key: "note".to_owned(),
+        lines: vec!["afk".to_owned()],
+        values: Vec::new(),
+    }];
+
+    let leveled = compile_lowest(&script_of(draft)).unwrap();
+
+    assert_eq!(leveled.program.script().api(), ScriptApiLevel::V3);
+    assert_eq!(leveled.program.script().signs().len(), 1);
+    assert_eq!(
+        leveled.reasons,
+        [
+            LevelReason::Menus,
+            LevelReason::Signs,
+            LevelReason::ShiftClickAll
+        ]
+    );
 }
 
 #[test]

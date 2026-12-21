@@ -162,7 +162,7 @@ mod tests {
     /// lets them stay at half of Paper's packet limit, each batch's barrier
     /// and the bot's own packets counted.
     #[test]
-    fn batches_of_any_size_as_fast_as_the_limit_lets_them_stay_at_half_of_papers_packet_limit() {
+    fn batches_as_fast_as_the_limit_lets_them_stay_at_half_of_papers_packet_limit() {
         const PAPERS_LIMIT: u128 = 500;
         const THE_BOTS_OWN: u128 = 40;
 
