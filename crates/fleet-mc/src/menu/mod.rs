@@ -72,7 +72,7 @@ mod send;
 #[cfg(test)]
 mod tests;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use azalea::app::{App, Plugin, Update};
 use azalea::core::tick::GameTick;
@@ -106,12 +106,22 @@ use fleet_core::script::menu::{
     ClickGate, Opening, Screen, ScreenId, ScreenKind, SignDesk, SignSide, StateId, TradeOffer,
     WindowId,
 };
-use fleet_core::script::{Input, MouseButton};
+use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
 pub(crate) use self::read::view;
 pub(crate) use self::send::command;
 use crate::events::{BridgeControl, MenuReport, render_within};
+
+/// The OS's monotonic clock, from the moment a bot's [`Menus`] are made.
+#[derive(Debug)]
+struct Monotonic(Instant);
+
+impl Stopwatch for Monotonic {
+    fn elapsed(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
 
 /// On the bot: its screens, its clicks and its sign editor.
 #[derive(Component, Debug)]
@@ -124,9 +134,10 @@ pub(crate) struct Menus {
     inventory_state: StateId,
     /// What fleet-mc keeps of the open screen beside the gate.
     screen: Option<Open>,
-    /// What an action's time is told from: a monotonic clock, so a
-    /// clock set back never makes an action unanswered early or late.
-    epoch: Instant,
+    /// What an action's wait and a batch's pace are measured by: a monotonic
+    /// clock, so a clock set back never makes an action unanswered early or
+    /// late. A test hands in one that moves only as it says.
+    clock: Box<dyn Stopwatch>,
     /// The session's bridge, for the events.
     reports: BridgeControl,
     /// The bot's 36 slots as the server last gave them, where azalea's copy
@@ -230,7 +241,7 @@ impl Menus {
             desk: SignDesk::new(),
             inventory_state: StateId::new(0),
             screen: None,
-            epoch: Instant::now(),
+            clock: Box::new(Monotonic(Instant::now())),
             reports,
             kept: None,
             closing_too: None,
@@ -273,7 +284,7 @@ impl Menus {
 
     /// Now, on the clock the gate's waits are measured by.
     fn now(&self) -> DateTime<Utc> {
-        fleet_core::time::add(DateTime::<Utc>::UNIX_EPOCH, self.epoch.elapsed())
+        fleet_core::time::add(DateTime::<Utc>::UNIX_EPOCH, self.clock.elapsed())
     }
 
     /// The open screen's window, if it's one the server opened.

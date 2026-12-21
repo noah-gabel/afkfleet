@@ -44,6 +44,7 @@ use fleet_core::script::menu::{
     Rename, Screen, ScreenKind, ShiftBatch, SignAnswer, SignRefusal, SignSide, TradeChoice,
 };
 use fleet_core::script::{Input, Key, MouseButton};
+use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
 
 use super::MenuPlugin;
@@ -62,10 +63,12 @@ const HOTBAR_1: u16 = 36;
 
 /// An App with azalea's inventory plugin, fleet-mc's script and menu
 /// plugins, the session's real bridge with `Joined` read, and a bot that
-/// records every packet it sends.
+/// records every packet it sends. Its menus' clock stands still but for
+/// [`Scene::wait`], so no wait depends on how fast the machine is.
 struct Scene {
     app: App,
     bot: Entity,
+    clock: ManualStopwatch,
     _sink: EventSink,
     events: McEvents,
     /// Keeps the bot's world alive: azalea's `Worlds` holds it only weakly.
@@ -108,9 +111,12 @@ impl Scene {
             seen.lock().unwrap().push(packet.event().packet.clone());
         });
         app.update();
+        let clock = ManualStopwatch::standing();
+        app.world_mut().get_mut::<super::Menus>(bot).unwrap().clock = Box::new(clock.clone());
         let mut scene = Self {
             app,
             bot,
+            clock,
             _sink: sink,
             events,
             _world: Box::new(world),
@@ -242,14 +248,9 @@ impl Scene {
         self.app.world().get::<Held>(self.bot).unwrap().clone()
     }
 
-    /// Moves the menu clock on by `by`, as if that much time had passed.
-    fn wait(&mut self, by: Duration) {
-        let mut menus = self
-            .app
-            .world_mut()
-            .get_mut::<super::Menus>(self.bot)
-            .unwrap();
-        menus.epoch = menus.epoch.checked_sub(by).unwrap();
+    /// Moves the menus' clock on by `by`: nothing else moves it.
+    fn wait(&self, by: Duration) {
+        self.clock.advance(by);
     }
 }
 
