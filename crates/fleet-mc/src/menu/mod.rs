@@ -51,12 +51,13 @@
 //! - **Keys and buttons** (M8): a screen opening lets go of all of them,
 //!   and none goes down while it's open ([`screen_open`]). A sign editor
 //!   holds none back: the server never sees a client's sign screen.
-//! - **A batch of shift-clicks spread over ticks** ([`pace`], every game
-//!   tick; ADR-0058): its next group, at least a tick after the group
-//!   before, and its barrier after its last move. Every way a screen ends
-//!   ends it, its barrier sent then ([`Menus::end_batch`]): the server's
-//!   close, another screen, a sign editor, a death, a world change; the
-//!   bot's own close sends it before the close (`send`).
+//! - **A batch of shift-clicks of several groups** (ADR-0058): its first
+//!   group goes out in the job that lets it out, as a click does (`send`);
+//!   then each game tick ([`pace`]) its next group, at least a tick after
+//!   the group before, and its barrier after its last move. Every way a
+//!   screen ends ends it, its barrier sent then ([`Menus::end_batch`]): the
+//!   server's close, another screen, a sign editor, a death, a world change;
+//!   the bot's own close sends it before the close.
 //! - **Unanswered** ([`expire`], every game tick): an action whose
 //!   barrier had no reply in 5 s.
 //!
@@ -149,12 +150,10 @@ pub(crate) struct Menus {
     /// bot's own close, which the end of the frame closes too
     /// ([`close_too`]).
     closing_too: Option<ClosingToo>,
-    /// A batch of shift-clicks whose moves go out over the game ticks to
-    /// come ([`pace`]); while it's kept, the gate owes its barrier.
+    /// What's left of a batch of shift-clicks after its first group, which
+    /// goes out over the game ticks to come ([`pace`]); while it's kept, the
+    /// gate owes its barrier.
     batch: Option<Box<send::Paced>>,
-    /// When the last group of a batch's moves went out, on [`Menus::now`]'s
-    /// clock: the next goes out at least [`send::GROUP_INTERVAL`] later.
-    last_group: Option<DateTime<Utc>>,
 }
 
 /// A screen the server opened before the reply to the bot's own close, as
@@ -246,7 +245,6 @@ impl Menus {
             kept: None,
             closing_too: None,
             batch: None,
-            last_group: None,
         }
     }
 

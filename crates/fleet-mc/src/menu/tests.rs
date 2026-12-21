@@ -2007,31 +2007,32 @@ fn a_batch_that_fits_one_group_goes_out_at_once_each_move_predicted_on_the_last(
     );
 }
 
-/// S4: 36 stacks at `per_tick` 10 are four groups, one a game tick from
-/// the next tick on, the barrier right behind the last; one fate.
+/// S4: 36 stacks at `per_tick` 10 are four groups: the first in the job
+/// that lets the batch out, then one a game tick, the barrier right behind
+/// the last; one fate.
 #[test]
 fn a_batch_of_several_groups_goes_out_a_group_a_tick_and_its_barrier_after_the_last() {
     let mut scene = Scene::new();
     let screen = full_inventory(&mut scene);
 
     batch(&mut scene, &screen, 54, Some(10)).unwrap();
-    let in_the_job = scene.sent();
+    let in_the_job = moves(&scene.sent());
     let mut groups = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..3 {
+        scene.wait(TICK);
         scene.tick();
         groups.push(moves(&scene.sent()));
-        scene.wait(TICK);
     }
+    scene.wait(TICK);
     scene.tick();
     let after = scene.sent();
     scene.stats();
 
-    assert_eq!(in_the_job, []);
+    assert_eq!(in_the_job, ((54..64).collect(), false));
     assert_eq!(
         groups,
         [
-            ((54..64).collect::<Vec<u16>>(), false),
-            ((64..74).collect(), false),
+            ((64..74).collect::<Vec<u16>>(), false),
             ((74..84).collect(), false),
             ((84..90).collect(), true),
         ]
@@ -2053,25 +2054,138 @@ fn a_batch_of_several_groups_goes_out_a_group_a_tick_and_its_barrier_after_the_l
     );
 }
 
-/// S4: azalea may run a game tick sooner than a tick after the last one;
-/// a group waits for one at least a tick after the group before it.
+/// S4: the first group goes out in the job, whenever the next game tick
+/// comes, and azalea may run a game tick sooner than a tick after the last
+/// one: a later group goes out at the first game tick at least 50 ms after
+/// the group before it.
 #[test]
 fn a_group_never_goes_out_sooner_than_a_tick_after_the_one_before() {
     let mut scene = Scene::new();
     let screen = full_inventory(&mut scene);
     batch(&mut scene, &screen, 54, Some(10)).unwrap();
-    scene.tick();
     let first = moves(&scene.sent());
+    let nearly = TICK.checked_sub(Duration::from_millis(1)).unwrap();
 
-    scene.tick();
-    let too_soon = scene.sent();
+    let mut later = Vec::new();
+    for _ in 0..2 {
+        scene.tick();
+        scene.wait(nearly);
+        scene.tick();
+        let too_soon = scene.sent();
+        scene.wait(Duration::from_millis(1));
+        scene.tick();
+        later.push((too_soon, moves(&scene.sent())));
+    }
+
+    assert_eq!(first, ((54..64).collect(), false));
+    assert_eq!(
+        later,
+        [
+            (vec![], ((64..74).collect::<Vec<u16>>(), false)),
+            (vec![], ((74..84).collect(), false)),
+        ]
+    );
+}
+
+/// S4: the first group is held to what the hook saw, as a click is: it goes
+/// out in the job that lets the batch out, with the state the hook saw, so
+/// nothing the server sends after the job comes between the two.
+#[test]
+fn a_paced_batchs_first_group_goes_out_in_its_job_onto_what_the_hook_saw() {
+    let mut scene = Scene::new();
+    let screen = holding(
+        &mut scene,
+        Some(MenuKind::Generic9x3),
+        &[
+            (27, ItemKind::Cobblestone, 64),
+            (28, ItemKind::Cobblestone, 64),
+            (29, ItemKind::Cobblestone, 64),
+        ],
+    );
+    scene.sent();
+
+    batch(&mut scene, &screen, 27, Some(2)).unwrap();
+    let in_the_job = scene.sent();
+    scene.slot(2, 5, 27, ItemStack::Empty);
     scene.wait(TICK);
     scene.tick();
-    let second = moves(&scene.sent());
+    let later = scene.sent();
 
-    assert_eq!(first.0.len(), 10);
-    assert_eq!(too_soon, []);
-    assert_eq!(second, ((64..74).collect(), false));
+    assert_eq!(moves(&in_the_job), (vec![27, 28], false));
+    let states: Vec<u32> = in_the_job
+        .iter()
+        .filter_map(|packet| match packet {
+            ServerboundGamePacket::ContainerClick(click) => Some(click.state_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(states, [screen.state().get(); 2]);
+    assert_eq!(moves(&later), (vec![29], true));
+}
+
+/// S3: between the hook and the job the server changed a slot the batch
+/// moves: it's refused as a click on that slot is, whether or not it's
+/// spread over ticks, and nothing of it goes out, in the job or later.
+#[rstest]
+#[case::the_clicked_slot_all_at_once(None, 27)]
+#[case::the_clicked_slot_paced(Some(1), 27)]
+#[case::another_of_its_slots_paced(Some(1), 28)]
+fn a_batch_on_a_slot_that_changed_before_its_job_is_refused_and_sends_nothing(
+    #[case] per_tick: Option<i64>,
+    #[case] changed: u16,
+) {
+    let mut scene = Scene::new();
+    let screen = holding(
+        &mut scene,
+        Some(MenuKind::Generic9x3),
+        &[
+            (27, ItemKind::Cobblestone, 64),
+            (28, ItemKind::Cobblestone, 64),
+        ],
+    );
+    scene.sent();
+    scene.events();
+    // In the window's own state: the state alone never tells them apart.
+    scene.slot(2, 1, changed, ItemStack::new(ItemKind::Diamond, 64));
+
+    let refused = batch(&mut scene, &screen, 27, per_tick);
+    let mut sent = scene.sent();
+    for _ in 0..3 {
+        scene.wait(TICK);
+        scene.tick();
+        sent.extend(scene.sent());
+    }
+
+    assert_eq!(refused, Err(MenuError::Refused(MenuRefusal::SlotChanged)));
+    assert_eq!(sent, []);
+    assert_eq!(fates(&mut scene), []);
+}
+
+/// No group goes out that the gate wouldn't count a barrier behind: were a
+/// batch kept whose barrier it no longer owes, its moves would go out with
+/// nothing to decide their fate.
+#[test]
+fn a_kept_batch_whose_barrier_isnt_owed_sends_nothing_more() {
+    let mut scene = Scene::new();
+    let screen = full_inventory(&mut scene);
+    batch(&mut scene, &screen, 54, Some(18)).unwrap();
+    scene.sent();
+    let mut menus = scene
+        .app
+        .world_mut()
+        .get_mut::<super::Menus>(scene.bot)
+        .unwrap();
+    let at = menus.now();
+    assert!(menus.gate.end_batch(at, true), "owed until now");
+
+    let mut sent = Vec::new();
+    for _ in 0..2 {
+        scene.wait(TICK);
+        scene.tick();
+        sent.extend(scene.sent());
+    }
+
+    assert_eq!(sent, []);
 }
 
 /// S5: a correction doesn't stop a batch. Each later move is read again on
@@ -2095,7 +2209,6 @@ fn a_correction_doesnt_stop_a_batch_and_each_later_move_is_read_again() {
     scene.sent();
     scene.events();
     batch(&mut scene, &screen, 27, Some(1)).unwrap();
-    scene.tick();
     let first = moves(&scene.sent());
 
     // The server's sell plugin cancels the move and sends the window again:
@@ -2154,7 +2267,6 @@ fn a_batch_whose_later_moves_are_all_passed_over_ends_with_its_barrier() {
     );
     scene.sent();
     batch(&mut scene, &screen, 27, Some(1)).unwrap();
-    scene.tick();
     scene.sent();
 
     scene.slot(2, 2, 28, ItemStack::Empty);
@@ -2187,7 +2299,6 @@ fn a_screen_that_ends_mid_batch_ends_it_with_its_barrier(#[case] ends: fn(&mut S
     let mut scene = Scene::new();
     let screen = full_inventory(&mut scene);
     batch(&mut scene, &screen, 54, Some(10)).unwrap();
-    scene.tick();
     scene.sent();
     scene.events();
 
@@ -2220,7 +2331,6 @@ fn the_bots_own_close_mid_batch_sends_its_barrier_before_the_close() {
     let mut scene = Scene::new();
     let screen = full_inventory(&mut scene);
     batch(&mut scene, &screen, 54, Some(10)).unwrap();
-    scene.tick();
     scene.sent();
     scene.events();
 
@@ -2272,7 +2382,6 @@ fn nothing_else_goes_out_while_a_batch_is_spread_over_ticks() {
     let mut scene = Scene::new();
     let screen = full_inventory(&mut scene);
     batch(&mut scene, &screen, 54, Some(10)).unwrap();
-    scene.tick();
     scene.sent();
     let now = scene.screen();
 
@@ -2282,10 +2391,11 @@ fn nothing_else_goes_out_while_a_batch_is_spread_over_ticks() {
     assert_eq!(scene.sent(), []);
 }
 
-/// S4: no two groups are closer than a tick, a batch's last and the next
-/// batch's first among them.
+/// S4: the 50 ms are between the groups of one batch. The next batch's
+/// first group goes out in its own job, as a click after a batch does: what
+/// holds the two apart is the click limit and the first one's fate.
 #[test]
-fn a_batchs_first_group_waits_a_tick_after_the_last_group_before_it() {
+fn a_batchs_first_group_goes_out_in_its_job_right_after_another_batchs_last() {
     let mut scene = Scene::new();
     let screen = holding(
         &mut scene,
@@ -2297,49 +2407,55 @@ fn a_batchs_first_group_waits_a_tick_after_the_last_group_before_it() {
             (30, ItemKind::Dirt, 64),
         ],
     );
+    scene.sent();
     batch(&mut scene, &screen, 27, Some(1)).unwrap();
-    scene.tick();
+    scene.sent();
     scene.wait(TICK);
     scene.tick();
+    let last = moves(&scene.sent());
     scene.stats();
-    scene.sent();
     scene.events();
     let now = scene.screen();
 
     batch(&mut scene, &now, 29, Some(1)).unwrap();
-    scene.tick();
-    let too_soon = scene.sent();
-    scene.wait(TICK);
-    scene.tick();
     let first = moves(&scene.sent());
 
-    assert_eq!(too_soon, []);
+    assert_eq!(last, (vec![28], true));
     assert_eq!(first, (vec![29], false));
 }
 
 /// S3: a batch is sure only if every move of it is: one whose move compared
-/// an item past its limit reads `unclear` when corrected.
-#[test]
-fn a_batch_with_a_move_it_cant_be_sure_of_reads_unclear_when_corrected() {
+/// an item past its limit reads `unclear` when corrected, though only its
+/// first group did, or only a later one.
+#[rstest]
+#[case::its_first_group(past_its_limit(ItemKind::Coal, 1), ItemStack::new(ItemKind::Dirt, 64))]
+#[case::a_later_group(ItemStack::new(ItemKind::Dirt, 64), past_its_limit(ItemKind::Coal, 1))]
+fn a_batch_with_a_move_it_cant_be_sure_of_reads_unclear_when_corrected(
+    #[case] at_first: ItemStack,
+    #[case] then: ItemStack,
+) {
     let mut scene = Scene::new();
     let screen = chest_of(
         &mut scene,
         &[
-            (0, past_its_limit(ItemKind::Coal, 1)),
+            (0, at_first),
             (27, ItemStack::new(ItemKind::Coal, 10)),
             (28, ItemStack::new(ItemKind::Coal, 10)),
         ],
     );
+    scene.sent();
     scene.events();
 
     batch(&mut scene, &screen, 27, Some(1)).unwrap();
-    for _ in 0..2 {
-        scene.tick();
-        scene.wait(TICK);
-    }
-    scene.slot(2, 2, 27, ItemStack::new(ItemKind::Coal, 10));
+    let first = moves(&scene.sent());
+    scene.slot(2, 2, 0, then);
+    scene.wait(TICK);
+    scene.tick();
+    let second = moves(&scene.sent());
     scene.stats();
 
+    assert_eq!(first, (vec![27], false));
+    assert_eq!(second, (vec![28], true));
     assert_eq!(
         fates(&mut scene)
             .into_iter()

@@ -41,15 +41,19 @@
 //! **A batch of shift-clicks** (`menu.shift_click_all`; ADR-0058) is one
 //! action of several quick-moves, each predicted on the screen the one
 //! before it left, each with the slots it changes and the window's state,
-//! and one barrier after the last. One that fits a group goes out in the
-//! job that lets it out. One of several groups is kept on the bot
-//! (`Menus::batch`) and goes out a group a game tick from the next tick on
-//! ([`pace`]), never sooner than a tick after the group before: azalea may
-//! run a tick sooner than that. Each move of a later group is read again on
-//! azalea's copy as it is then, and goes out only if its slot still holds an
-//! item like the clicked stack, whatever its count. Every way a screen ends
-//! ends the batch with its barrier (`super::Menus::end_batch`); the bot's
-//! own close sends it before the close.
+//! and one barrier after the last. **Its first group goes out in the job
+//! that lets it out,** onto the screen the gate just compared with what the
+//! hook saw, as a click does. That is all of a batch that fits one group,
+//! and its barrier goes right behind it: the gate counted it when it let the
+//! batch out. What's left of any other is kept on the bot (`Menus::batch`)
+//! and goes out a group a game tick ([`pace`]), never sooner than a tick
+//! after the group before: azalea may run a tick sooner than that. Each move
+//! of a later group is read again on azalea's copy as it is then, and goes
+//! out only if its slot still holds an item like the clicked stack, whatever
+//! its count. The gate owes such a batch's barrier until its last move, and
+//! no group goes out unless it does. Every way a screen ends ends the batch
+//! with its barrier (`super::Menus::end_batch`); the bot's own close sends
+//! it before the close.
 //!
 //! **A screen that shows no slot (a jukebox's, a lectern's) takes no
 //! action.** fleet-core makes none for one (`Click::on` finds no slot there,
@@ -85,6 +89,7 @@ use std::collections::VecDeque;
 
 use azalea::registry::item::ItemStack;
 use azalea::{BlockPos, Client};
+use chrono::{DateTime, Utc};
 use core::time::Duration;
 use fleet_core::mc::{MenuCommand, MenuError, SessionError};
 use fleet_core::script::menu::{
@@ -92,15 +97,16 @@ use fleet_core::script::menu::{
     SignEditor, SignSide, StateId,
 };
 use fleet_core::time;
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::canon::Budget;
 use super::{Menus, Open, quick, read};
 use crate::events::MenuReport;
 
-/// A game tick: no two groups of a batch's moves go out closer than this,
-/// whatever batch they're of (ADR-0058, S4).
-pub(super) const GROUP_INTERVAL: Duration = Duration::from_millis(50);
+/// A game tick: no two groups of one batch's moves go out closer than this
+/// (ADR-0058, S4). What keeps a batch from the action before it is that
+/// action's fate and the click limit, as for a click.
+const GROUP_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Carries `command` out on the host thread, or says why not.
 ///
@@ -139,25 +145,13 @@ struct Planned {
     /// Whether the prediction is what the server does when the action goes
     /// through; when it may not be, a correction of it is `unclear`.
     sure: bool,
-    /// What follows the packets.
-    then: Then,
+    /// What's left of a batch of several groups, kept for the ticks to come.
+    left: Option<Box<Paced>>,
 }
 
-/// What follows an action's packets in the job that lets it out.
-enum Then {
-    /// Its barrier, which the gate counted when it let the action out.
-    Barrier,
-    /// A batch's barrier, which the gate counts when its last move is sent
-    /// ([`ClickGate::end_batch`]).
-    ///
-    /// [`ClickGate::end_batch`]: fleet_core::script::menu::ClickGate::end_batch
-    BatchBarrier,
-    /// Nothing yet: a batch of several groups, kept for the ticks to come.
-    Paced(Box<Paced>),
-}
-
-/// A batch of shift-clicks whose moves go out over game ticks, a group a
-/// tick, kept on the bot between them (ADR-0058, S4, S5). It holds at most
+/// What's left of a batch of shift-clicks of several groups after its first,
+/// kept on the bot: a group goes out a game tick, and the batch's barrier
+/// after the last (ADR-0058, S4, S5). It holds fewer than
 /// [`ShiftBatch::MAX_MOVES`] slots and loses at least one each group.
 #[derive(Debug, Clone)]
 pub(super) struct Paced {
@@ -170,6 +164,8 @@ pub(super) struct Paced {
     left: VecDeque<u16>,
     /// How many moves a group takes.
     per_tick: usize,
+    /// When the group before went out, on the menus' clock.
+    last: DateTime<Utc>,
     /// Whether every move sent so far was predicted as the server does it.
     pub(super) sure: bool,
 }
@@ -233,7 +229,7 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
     // counted that never went out. Its copy let the action out, so a screen
     // is open; `NoMenu` is what the copy says of none.
     let screen = now.as_ref().ok_or(MenuRefusal::NoMenu)?;
-    let planned = plan(action, screen, inventory, &abilities)?;
+    let planned = plan(action, screen, inventory, &abilities, at)?;
     let menus = world
         .get_mut::<Menus>(bot)
         .ok_or(SessionError::NotInWorld)?
@@ -247,19 +243,11 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
             .gate
             .send_unsure(action, Some(screen), &planned.predicted, at)?;
     }
-    // The barrier is counted before anything is sent, and nothing else is
-    // counted until it's sent below.
-    let barrier_behind = match planned.then {
-        Then::Barrier => true,
-        Then::BatchBarrier => {
-            menus.last_group = Some(at);
-            menus.gate.end_batch(at, planned.sure)
-        }
-        Then::Paced(paced) => {
-            menus.batch = Some(paced);
-            false
-        }
-    };
+    // The gate counted the barrier with the action, and nothing else is
+    // counted until it's sent below; or it owes the one of a batch of
+    // several groups until the last of them (`pace`).
+    let barrier_behind = !menus.gate.owes_batch_barrier();
+    menus.batch = planned.left;
     debug!(
         kind = action_kind(action),
         slot = ?action.slot(),
@@ -300,8 +288,8 @@ const fn action_kind(action: &MenuAction) -> &'static str {
     }
 }
 
-/// What `action` sends onto `screen`, and for a click, azalea's copy as
-/// predicted.
+/// What `action` sends onto `screen` now, at `at`, and for a click or a
+/// batch, azalea's copy as predicted.
 ///
 /// A screen that shows no slot (a jukebox's, a lectern's) takes no action:
 /// [`MenuRefusal::BadValue`], what the hook reads of a screen of the wrong
@@ -315,6 +303,7 @@ fn plan(
     screen: &Screen,
     inventory: &Inventory,
     abilities: &PlayerAbilities,
+    at: DateTime<Utc>,
 ) -> Result<Planned, MenuRefusal> {
     if !screen.kind().shows_slots() {
         return Err(MenuRefusal::BadValue);
@@ -353,7 +342,7 @@ fn plan(
                 predicted: changed.into_iter().map(|(slot, _)| slot).collect(),
                 after: Some(after),
                 sure,
-                then: Then::Barrier,
+                left: None,
             }
         }
         MenuAction::Button(press) => one(ServerboundContainerButtonClick {
@@ -369,7 +358,7 @@ fn plan(
             name: rename.name().as_str().to_owned(),
         }
         .into_variant()),
-        MenuAction::ShiftBatch(batch) => plan_batch(batch, screen, inventory, abilities)?,
+        MenuAction::ShiftBatch(batch) => plan_batch(batch, screen, inventory, abilities, at)?,
     })
 }
 
@@ -380,14 +369,14 @@ fn one(packet: ServerboundGamePacket) -> Planned {
         after: None,
         predicted: Vec::new(),
         sure: true,
-        then: Then::Barrier,
+        left: None,
     }
 }
 
-/// A batch onto `screen`: all its moves now if they fit one group, each
-/// predicted on the last; else kept for the ticks to come, the first group
-/// at the next (ADR-0058, S3, S4). The gate counts every slot of the screen
-/// as predicted, so the plan names none.
+/// A batch onto `screen` at `at`: its first group now, each move predicted
+/// on the last, and what's left of one of several groups kept for the ticks
+/// to come (ADR-0058, S3, S4). The gate counts every slot of the screen as
+/// predicted, so the plan names none.
 ///
 /// [`MenuRefusal::BadValue`] when azalea's copy lacks the clicked slot or
 /// nothing would go out, as for a click the two count apart.
@@ -396,27 +385,13 @@ fn plan_batch(
     screen: &Screen,
     inventory: &Inventory,
     abilities: &PlayerAbilities,
+    at: DateTime<Utc>,
 ) -> Result<Planned, MenuRefusal> {
     inventory
         .menu()
         .slot(usize::from(batch.slot()))
         .ok_or(MenuRefusal::BadValue)?;
     let mut left: VecDeque<u16> = batch.slots().collect();
-    if batch.group() < batch.moves() {
-        return Ok(Planned {
-            packets: Vec::new(),
-            after: None,
-            predicted: Vec::new(),
-            sure: true,
-            then: Then::Paced(Box::new(Paced {
-                screen: screen.id(),
-                clicked: batch.clicked().clone(),
-                left,
-                per_tick: batch.group(),
-                sure: true,
-            })),
-        });
-    }
     let onto = Onto {
         kind: screen.kind(),
         window: screen.id().window().get(),
@@ -427,18 +402,31 @@ fn plan_batch(
         onto,
         &mut left,
         batch.clicked(),
-        usize::MAX,
+        batch.group(),
         abilities,
     );
     if group.packets.is_empty() {
         return Err(MenuRefusal::BadValue);
     }
+    // As the gate tells the two apart: it owes the barrier of a batch of
+    // several groups. Were nothing left of one, a game tick would send the
+    // barrier alone.
+    let left = (!batch.fits_one_group()).then(|| {
+        Box::new(Paced {
+            screen: screen.id(),
+            clicked: batch.clicked().clone(),
+            left,
+            per_tick: batch.group(),
+            last: at,
+            sure: group.sure,
+        })
+    });
     Ok(Planned {
         packets: group.packets,
         after: group.after,
         predicted: Vec::new(),
         sure: group.sure,
-        then: Then::BatchBarrier,
+        left,
     })
 }
 
@@ -509,8 +497,8 @@ fn group(
     }
 }
 
-/// A game tick of `menus`' batch spread over ticks, if one is kept: its next
-/// group, once a tick has passed since the last group of moves, onto the
+/// A game tick of `menus`' batch of several groups, if one is kept: its
+/// next group, once a tick has passed since the one before it, onto the
 /// screen as azalea's copy shows it now; and its barrier, which the gate
 /// counts here, after its last move (ADR-0058, S4, S5). `None` when nothing
 /// goes out this tick.
@@ -520,13 +508,17 @@ pub(super) fn pace(
     abilities: &PlayerAbilities,
 ) -> Option<Tick> {
     let at = menus.now();
-    if menus
-        .last_group
-        .is_some_and(|last| time::elapsed(last, at) < GROUP_INTERVAL)
-    {
+    if time::elapsed(menus.batch.as_ref()?.last, at) < GROUP_INTERVAL {
         return None;
     }
     let mut paced = menus.batch.take()?;
+    // A batch is kept from the gate's `send` to its barrier, so the gate
+    // owes it one. If it didn't, nothing would decide what these moves did:
+    // none goes out.
+    if !menus.gate.owes_batch_barrier() {
+        warn!("a batch of shift-clicks was kept with no barrier owed; it's dropped");
+        return None;
+    }
     // Every way a screen ends ends its batch first (`Menus::end_batch`), so
     // the batch's screen is the one open; if it weren't, the batch ends here
     // with its barrier all the same.
@@ -554,9 +546,7 @@ pub(super) fn pace(
         }
     };
     let mut packets = group.packets;
-    if !packets.is_empty() {
-        menus.last_group = Some(at);
-    }
+    paced.last = at;
     paced.sure &= group.sure;
     debug!(
         moves = packets.len(),

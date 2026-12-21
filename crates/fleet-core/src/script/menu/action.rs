@@ -357,6 +357,13 @@ impl ShiftBatch {
             .min(moves)
     }
 
+    /// Whether all its moves go out together, in the job that lets it out;
+    /// one that doesn't goes out a group a game tick (ADR-0058, S4).
+    #[must_use]
+    pub fn fits_one_group(&self) -> bool {
+        self.group() == self.moves()
+    }
+
     /// How long the next action a screen answers waits after this batch:
     /// [`limits::BATCH_MOVE_WAIT`](crate::script::limits::BATCH_MOVE_WAIT) a
     /// move, and never less than a click's
@@ -1188,6 +1195,7 @@ pub(crate) mod tests {
         let batch = ShiftBatch::on(&screen, CHEST_PLAYER, per_tick).unwrap();
 
         assert_eq!(batch.group(), group);
+        assert_eq!(batch.fits_one_group(), group == usize::from(stacks));
         assert_eq!(batch.per_tick(), per_tick);
     }
 

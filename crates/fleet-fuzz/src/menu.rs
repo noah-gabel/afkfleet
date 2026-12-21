@@ -580,15 +580,16 @@ impl Guarded {
 
     /// A batch of shift-clicks of a slot the hook saw, sent onto the screen
     /// as it is now: every slot it moves holds the item the hook saw there
-    /// (ADR-0058, S3). One in one group has its barrier out at once; a
-    /// paced one owes it until its last group or its screen's end (S5).
+    /// (ADR-0058, S3). One in one group is let out with its barrier
+    /// counted; a paced one owes it until its last group or its screen's end
+    /// (S5).
     fn batch(&mut self, bytes: &mut Bytes<'_>) {
         let Some(hook) = &self.seen else { return };
         let per_tick = PerTick::try_from(i64::from(bytes.byte() % 4)).ok();
         let Ok(batch) = ShiftBatch::on(hook, u16::from(bytes.byte() % 8), per_tick) else {
             return;
         };
-        let paced = batch.group() < batch.moves();
+        let paced = !batch.fits_one_group();
         let action = MenuAction::ShiftBatch(Box::new(batch.clone()));
         if self
             .gate
@@ -616,14 +617,12 @@ impl Guarded {
         self.sent += 1;
         self.batches += 1;
         self.pending = true;
-        if paced {
-            self.owed = true;
-        } else {
-            assert!(
-                self.gate.end_batch(self.now, true),
-                "a batch's barrier not counted"
-            );
-        }
+        self.owed = paced;
+        assert_eq!(
+            self.gate.owes_batch_barrier(),
+            paced,
+            "a batch of one group is let out with its barrier, no other is"
+        );
     }
 
     /// A paced batch's barrier goes out: after its last group, or as its
