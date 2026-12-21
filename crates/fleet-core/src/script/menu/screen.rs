@@ -375,6 +375,27 @@ impl ScreenKind {
         !matches!(self, Self::Jukebox | Self::Lectern)
     }
 
+    /// Whether the screen takes a batch of shift-clicks
+    /// ([`ShiftBatch`](super::ShiftBatch)): a chest, a barrel, a dispenser,
+    /// a dropper and a hopper, whose shift-click moves a stack between the
+    /// screen's own slots and the bot's 36 and nowhere else (ADR-0058, S2).
+    /// fleet-mc follows a shift-click on each of them exactly, and none has
+    /// a result slot.
+    #[must_use]
+    pub const fn takes_shift_batches(self) -> bool {
+        matches!(
+            self,
+            Self::Generic9x1
+                | Self::Generic9x2
+                | Self::Generic9x3
+                | Self::Generic9x4
+                | Self::Generic9x5
+                | Self::Generic9x6
+                | Self::Generic3x3
+                | Self::Hopper
+        )
+    }
+
     /// Where slot `index` of this kind of screen is, if it's in a grid: the
     /// screen's own, or the bot's 36.
     fn place_of(self, index: u16) -> Option<Place> {
@@ -790,6 +811,35 @@ pub(crate) mod tests {
         );
         if let Some(grid) = kind.grid() {
             assert_eq!(u16::from(grid.rows) * u16::from(grid.columns), own);
+        }
+    }
+
+    /// ADR-0058, S2: the screens whose shift-click moves between their two
+    /// parts and nowhere else, and none of them makes anything.
+    #[test]
+    fn only_a_chest_a_barrel_a_dispenser_a_dropper_and_a_hopper_take_a_batch() {
+        let taking: Vec<ScreenKind> = ScreenKind::ALL
+            .into_iter()
+            .filter(|kind| kind.takes_shift_batches())
+            .collect();
+
+        assert_eq!(
+            taking,
+            [
+                ScreenKind::Generic9x1,
+                ScreenKind::Generic9x2,
+                ScreenKind::Generic9x3,
+                ScreenKind::Generic9x4,
+                ScreenKind::Generic9x5,
+                ScreenKind::Generic9x6,
+                ScreenKind::Generic3x3,
+                ScreenKind::Hopper,
+            ]
+        );
+        for kind in taking {
+            assert_eq!(kind.result_slot(), None, "{kind:?}");
+            assert!(kind.shows_slots(), "{kind:?}");
+            assert_eq!(kind.player_start(), kind.own_slots(), "{kind:?}");
         }
     }
 

@@ -295,6 +295,35 @@ impl Item {
     pub const fn data(&self) -> &ItemData {
         &self.data
     }
+
+    /// Whether `other` is an item like this one: the whole item but its
+    /// count, as the click guard compares it (ADR-0058, S2). What vanilla's
+    /// shift + double-click gathers: the same kind and components, whatever
+    /// the stack's size.
+    #[must_use]
+    pub fn is_like(&self, other: &Self) -> bool {
+        // Every field but the count, spelled out so a new field is a
+        // compile error here and not a silent difference.
+        let Self {
+            id,
+            count: _,
+            durability,
+            name,
+            lore,
+            potion,
+            enchantments,
+            stored_enchantments,
+            data,
+        } = self;
+        *id == other.id
+            && *durability == other.durability
+            && *name == other.name
+            && *lore == other.lore
+            && *potion == other.potion
+            && *enchantments == other.enchantments
+            && *stored_enchantments == other.stored_enchantments
+            && *data == other.data
+    }
 }
 
 #[cfg(test)]
@@ -491,6 +520,47 @@ pub(crate) mod tests {
         // Everything a script reads is equal; a component it can't read isn't.
         assert_eq!(with_data(&[1, 2, 3]), with_data(&[1, 2, 3]));
         assert_ne!(with_data(&[1, 2, 3]), with_data(&[1, 2, 4]));
+    }
+
+    /// A sell plugin's stack of slime blocks, as one of the bot's stacks
+    /// shows it: named, with lore and its data.
+    fn slime(count: u32) -> Item {
+        Item::new(
+            id("slime_block"),
+            NonZeroU32::new(count).unwrap(),
+            ItemData::new([4, 2]),
+        )
+        .named("Slime Block")
+        .with_lore(["Sells for 12"])
+    }
+
+    #[test]
+    fn an_item_like_another_is_the_whole_item_but_its_count() {
+        assert!(slime(64).is_like(&slime(64)));
+        assert!(slime(64).is_like(&slime(1)));
+        assert!(slime(1).is_like(&slime(64)));
+    }
+
+    #[rstest]
+    #[case::another_kind(Item::new(id("honey_block"), NonZeroU32::MIN, ItemData::new([4, 2])).named("Slime Block").with_lore(["Sells for 12"]))]
+    #[case::other_data(Item::new(id("slime_block"), NonZeroU32::MIN, ItemData::new([4, 3])).named("Slime Block").with_lore(["Sells for 12"]))]
+    #[case::another_name(slime(1).named("Slime"))]
+    #[case::other_lore(slime(1).with_lore(["Sells for 13"]))]
+    #[case::durability(slime(1).with_durability(Some(3)))]
+    #[case::enchantments(slime(1).with_enchantments([("minecraft:mending", 1)]))]
+    #[case::stored_enchantments(slime(1).with_stored_enchantments([("minecraft:mending", 1)]))]
+    fn any_other_difference_makes_another_item(#[case] other: Item) {
+        assert!(!slime(64).is_like(&other));
+        assert!(!other.is_like(&slime(64)));
+    }
+
+    #[test]
+    fn a_potions_kind_tells_two_potions_apart() {
+        let turtle = item("potion", 1).with_potion(Some("minecraft:turtle_master"));
+        let water = item("potion", 3).with_potion(Some("minecraft:water"));
+
+        assert!(!turtle.is_like(&water));
+        assert!(turtle.is_like(&turtle.clone()));
     }
 
     #[test]

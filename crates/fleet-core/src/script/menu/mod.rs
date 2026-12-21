@@ -17,7 +17,8 @@
 //!   the screen's [`ScreenKind`], title and cursor, and which screen and
 //!   state it is ([`ScreenId`], [`StateId`]; M2).
 //! - [`MenuAction`] is what a script does in a screen: a [`Click`], a
-//!   [`ButtonPress`], a [`TradeChoice`] or a [`Rename`]. Its
+//!   [`ButtonPress`], a [`TradeChoice`], a [`Rename`] or a [`ShiftBatch`],
+//!   vanilla's shift + double-click (ADR-0058). Its
 //!   [`guard`](MenuAction::guard) lets it out only onto the screen, state
 //!   and whole items the hook saw (M3), and [`ClickGate`] sends one at a
 //!   time and gives each its [`ClickFate`] (R1).
@@ -33,8 +34,8 @@ mod sign;
 mod text;
 
 pub use action::{
-    AnvilName, AnvilNameError, ButtonPress, Click, ClickKind, MenuAction, MenuRefusal, Rename,
-    TradeChoice,
+    AnvilName, AnvilNameError, ButtonPress, Click, ClickKind, MenuAction, MenuRefusal, PerTick,
+    PerTickError, Rename, ShiftBatch, TradeChoice,
 };
 pub use gate::{ClickFate, ClickGate, ClickResult, Opening};
 pub use item::{Enchantments, Item, ItemData};
