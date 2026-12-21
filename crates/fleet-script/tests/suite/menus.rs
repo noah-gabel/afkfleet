@@ -417,6 +417,87 @@ fn on_click(result) {}";
     assert_eq!(world.log, ["", "screen_changed"]);
 }
 
+/// `screen` as it is after the server changed slot 27 to `stack`.
+fn with_slot_27(screen: &Screen, stack: Option<&Item>) -> Screen {
+    let items = screen
+        .own()
+        .chain(screen.player())
+        .enumerate()
+        .map(|(index, slot)| match index {
+            27 => stack.cloned(),
+            _ => slot.item().cloned(),
+        });
+    Screen::new(
+        screen.id(),
+        StateId::new(2),
+        screen.kind(),
+        "Sell",
+        items.collect::<Vec<_>>(),
+        None,
+    )
+}
+
+/// A furnace, whose slot 27 is the bot's and holds what the chest's did.
+fn furnace(gate: &mut ClickGate) -> Screen {
+    let mut items: Vec<Option<Item>> = vec![None; 39];
+    items[27] = Some(item("minecraft:cobblestone", 64));
+    open(gate, ScreenKind::Furnace, 1, items)
+}
+
+/// For a slot a hook read, a batch is first refused for what a shift-click
+/// of it is, so a script learns that it looked at something else: only then
+/// for what it alone can't do, an empty slot or a screen that takes no
+/// batch.
+#[rstest::rstest]
+#[case::another_screen_that_takes_none(27, |gate: &mut ClickGate, _: &Screen| furnace(gate), ["screen_changed", "screen_changed"])]
+#[case::another_screen_that_lacks_the_slot(40, |gate: &mut ClickGate, _: &Screen| furnace(gate), ["bad_value", "bad_value"])]
+#[case::another_screen_where_its_empty(
+    27,
+    |gate: &mut ClickGate, _: &Screen| open(gate, ScreenKind::Generic9x3, 1, vec![None; 63]),
+    ["screen_changed", "screen_changed"]
+)]
+#[case::its_stack_gone(27, |_: &mut ClickGate, seen: &Screen| with_slot_27(seen, None), ["slot_changed", "slot_changed"])]
+#[case::its_stack_changed(
+    27,
+    |_: &mut ClickGate, seen: &Screen| with_slot_27(seen, Some(&item("minecraft:dirt", 64))),
+    ["slot_changed", "slot_changed"]
+)]
+#[case::fewer_of_its_stack(
+    27,
+    |_: &mut ClickGate, seen: &Screen| with_slot_27(seen, Some(&item("minecraft:cobblestone", 63))),
+    ["slot_changed", "slot_changed"]
+)]
+#[case::read_empty_and_still_empty(30, |_: &mut ClickGate, seen: &Screen| seen.clone(), ["bad_value", ""])]
+fn a_batch_of_a_slot_read_earlier_is_refused_first_as_a_shift_click_of_it(
+    #[case] read: u16,
+    #[case] now: fn(&mut ClickGate, &Screen) -> Screen,
+    #[case] reasons: [&str; 2],
+) {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    let seen = sell_chest(&mut gate, false);
+    world.menu.screen = Some(seen.clone());
+    let mut instance = instance_3(&format!(
+        r"fn on_menu_open() {{ state.chosen = menu.slot({read}); }}
+fn on_timer(name) {{
+  log.info(menu.shift_click_all(state.chosen).reason);
+  log.info(menu.shift_click(state.chosen).reason);
+}}
+fn on_click(result) {{}}"
+    ));
+    world.run(&mut instance, &HookEvent::MenuOpen);
+
+    world.menu.screen = Some(now(&mut gate, &seen));
+    world.now = time::add(world.now, Duration::from_millis(500));
+    let ran = world.run(
+        &mut instance,
+        &HookEvent::Timer(crate::support::timer("sell")),
+    );
+
+    assert_eq!(batches(&ran.actions), []);
+    assert_eq!(world.log, reasons);
+}
+
 /// S7: `shift_click_all` is level 3's: a script of an older level that
 /// calls it stops there, with the level it needs.
 #[test]

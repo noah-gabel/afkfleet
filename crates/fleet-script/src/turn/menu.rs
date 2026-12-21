@@ -254,6 +254,10 @@ impl Turn {
 
     /// [`shift_click_all`](Self::shift_click_all), before its refusal is
     /// noted: the values first, then the bot and the screen, as a click's.
+    /// What a shift-click of `target` is refused for comes before what only
+    /// a batch is: a slot read on another screen, or whose stack changed, is
+    /// `screen_changed` or `slot_changed` though it's empty now or its
+    /// screen takes no batch.
     fn try_shift_click_all(&mut self, target: &Target, pace: Pace) -> Answer {
         let per_tick = match pace {
             Pace::AllAtOnce => None,
@@ -264,8 +268,9 @@ impl Turn {
             return Err(Refusal::BadValue);
         };
         let screen = self.ready()?;
-        let batch = ShiftBatch::on(screen, index, per_tick).map_err(Refusal::from)?;
+        Click::on(screen, ClickKind::Shift, index).map_err(Refusal::from)?;
         seen_as_read(screen, target, index)?;
+        let batch = ShiftBatch::on(screen, index, per_tick).map_err(Refusal::from)?;
         let wait = batch.wait_after();
         self.act_waiting(MenuAction::ShiftBatch(Box::new(batch)), wait)
     }
