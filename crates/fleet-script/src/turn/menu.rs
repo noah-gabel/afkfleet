@@ -198,7 +198,7 @@ impl Turn {
     }
 
     /// [`act`](Self::act), with the next click waiting at least `wait`
-    /// after it: a batch's, its moves' worth (ADR-0058, S6).
+    /// after it: a batch's, by its size (ADR-0058, S6).
     fn act_waiting(&mut self, action: MenuAction, wait: Duration) -> Answer {
         if self.lasting.awaiting {
             return Err(Refusal::ClickPending);

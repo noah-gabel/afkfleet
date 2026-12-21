@@ -52,10 +52,21 @@ const OUTCOMES: usize = 64;
 /// (Plan.md P16.13).
 const UPDATE_EVERY: Duration = Duration::from_millis(50);
 
-/// How long the runner waits for an action's fate when the session took
-/// longer than its own timeout to answer the send: the session's gate gives
-/// every action sent its fate within 5 s, so a fate that hasn't come after
-/// this never will, and the script hears `unanswered` instead.
+/// How long the runner waits for an action's fate, from the moment the
+/// session answered the send or ran out of time to; then the script hears
+/// `unanswered` instead.
+///
+/// The session's gate gives an action its fate within 5 s of its barrier. A
+/// click's barrier goes out with it. A batch's goes out after its last
+/// group, and a group goes out at most once a game tick: with one move a
+/// tick, that's 35 ticks after the send, about 2 s, so its fate comes
+/// within about 7 s.
+///
+/// Only a bot whose game ticks lag sends a batch so slowly that this ends
+/// first. The script then hears `unanswered` for a batch the session still
+/// sends or waits for, and the gate refuses each action after it with
+/// `click_pending` until the batch's own fate comes. That fate is dropped:
+/// the script has had its `on_click`.
 const FATE_PATIENCE: Duration = Duration::from_secs(10);
 
 /// What a mode runner needs beside its own parts to run a script in its
