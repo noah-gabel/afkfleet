@@ -17,6 +17,7 @@ use azalea::ecs::observer::On;
 use azalea::entity::inventory::Inventory;
 use azalea::entity::{LocalEntity, PlayerAbilities};
 use azalea::inventory::Menu;
+use azalea::inventory::operations::ClickType;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent, process_packet};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::c_merchant_offers::{
@@ -39,8 +40,8 @@ use azalea::{BlockPos, Event};
 use fleet_core::mc::{MenuCommand, MenuError, MenuView, SessionEvent};
 use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{
-    ButtonPress, Click, ClickFate, ClickKind, ClickResult, MenuAction, MenuRefusal, Rename, Screen,
-    ScreenKind, SignAnswer, SignRefusal, SignSide, TradeChoice,
+    ButtonPress, Click, ClickFate, ClickKind, ClickResult, MenuAction, MenuRefusal, PerTick,
+    Rename, Screen, ScreenKind, ShiftBatch, SignAnswer, SignRefusal, SignSide, TradeChoice,
 };
 use fleet_core::script::{Input, Key, MouseButton};
 use rstest::rstest;
@@ -1868,6 +1869,483 @@ fn a_corrected_shift_click_is_rejected_only_where_its_prediction_is_exact(
         })
         .collect();
     assert_eq!(fates, [fate]);
+}
+
+// --- A batch of shift-clicks (Plan.md P17.25; ADR-0058) ---
+
+/// A game tick, which a batch's groups are at least apart.
+const TICK: Duration = Duration::from_millis(50);
+
+/// Lets a batch out from `slot` of `screen` the hook saw: `per_tick` moves
+/// a tick, or all at once.
+fn batch(
+    scene: &mut Scene,
+    screen: &Screen,
+    slot: u16,
+    per_tick: Option<i64>,
+) -> Result<(), MenuError> {
+    let per_tick = per_tick.map(|n| PerTick::try_from(n).unwrap());
+    let batch = ShiftBatch::on(screen, slot, per_tick).unwrap();
+    scene.command(MenuCommand::Act(MenuAction::ShiftBatch(Box::new(batch))))
+}
+
+/// The slots `sent`'s quick-moves came from and whether a barrier came
+/// after them, or a failure that shows what was sent instead.
+fn moves(sent: &[ServerboundGamePacket]) -> (Vec<u16>, bool) {
+    let mut slots = Vec::new();
+    let mut barrier = false;
+    for packet in sent {
+        match packet {
+            ServerboundGamePacket::ContainerClick(click)
+                if !barrier
+                    && click.click_type == ClickType::QuickMove
+                    && click.button_num == 0 =>
+            {
+                slots.push(u16::try_from(click.slot_num).unwrap());
+            }
+            ServerboundGamePacket::ClientCommand(command)
+                if !barrier && command.action == ClientCommand::RequestStats =>
+            {
+                barrier = true;
+            }
+            _ => panic!("not quick-moves and a barrier after them: {sent:?}"),
+        }
+    }
+    (slots, barrier)
+}
+
+/// The fates the session reported since the last read of its events.
+fn fates(scene: &mut Scene) -> Vec<ClickResult> {
+    scene
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::Clicked(result) => Some(result),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A chest of six rows in window 2, empty, and the bot's 36 slots each
+/// holding 64 cobblestone: a full inventory of one item.
+fn full_inventory(scene: &mut Scene) -> Screen {
+    let stacks: Vec<Stack> = (54..90)
+        .map(|slot| (slot, ItemKind::Cobblestone, 64))
+        .collect();
+    let screen = holding(scene, Some(MenuKind::Generic9x6), &stacks);
+    scene.sent();
+    scene.events();
+    screen
+}
+
+/// S3, S4: a batch that fits one group goes out in the job that lets it
+/// out, each move predicted on the screen the move before it left, each
+/// packet with the slots its own move changes and the window's state, and
+/// its one barrier behind them; azalea's copy ends as the last prediction.
+#[rstest]
+#[case::all_at_once(None)]
+#[case::per_tick_past_its_size(Some(3))]
+fn a_batch_that_fits_one_group_goes_out_at_once_each_move_predicted_on_the_last(
+    #[case] per_tick: Option<i64>,
+) {
+    let mut scene = Scene::new();
+    let screen = holding(
+        &mut scene,
+        Some(MenuKind::Generic9x3),
+        &[
+            (0, ItemKind::Cobblestone, 60),
+            (27, ItemKind::Cobblestone, 64),
+            (30, ItemKind::Cobblestone, 64),
+            (31, ItemKind::Dirt, 1),
+            (40, ItemKind::Cobblestone, 64),
+        ],
+    );
+    scene.sent();
+    scene.events();
+
+    batch(&mut scene, &screen, 27, per_tick).unwrap();
+    let sent = scene.sent();
+    scene.tick();
+    let after = scene.sent();
+    scene.stats();
+
+    assert_eq!(moves(&sent), (vec![27, 30, 40], true));
+    let changed: Vec<Vec<u16>> = sent
+        .iter()
+        .filter_map(|packet| match packet {
+            ServerboundGamePacket::ContainerClick(click) => {
+                assert_eq!(click.state_id, 1);
+                assert_eq!(click.container_id, 2);
+                assert!(click.carried_item.0.is_none(), "nothing on the cursor");
+                let mut slots: Vec<u16> = click.changed_slots.keys().copied().collect();
+                slots.sort_unstable();
+                Some(slots)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changed, [vec![0, 1, 27], vec![1, 2, 30], vec![2, 3, 40]]);
+    assert_eq!(after, [], "nothing is left for a tick");
+    assert_eq!(
+        held_in(&scene),
+        [
+            (0, ItemKind::Cobblestone, 64),
+            (1, ItemKind::Cobblestone, 64),
+            (2, ItemKind::Cobblestone, 64),
+            (3, ItemKind::Cobblestone, 60),
+            (31, ItemKind::Dirt, 1),
+        ]
+    );
+    assert_eq!(
+        fates(&mut scene),
+        [ClickResult {
+            screen: screen.id(),
+            slot: Some(27),
+            fate: ClickFate::Ok
+        }]
+    );
+}
+
+/// S4: 36 stacks at `per_tick` 10 are four groups, one a game tick from
+/// the next tick on, the barrier right behind the last; one fate.
+#[test]
+fn a_batch_of_several_groups_goes_out_a_group_a_tick_and_its_barrier_after_the_last() {
+    let mut scene = Scene::new();
+    let screen = full_inventory(&mut scene);
+
+    batch(&mut scene, &screen, 54, Some(10)).unwrap();
+    let in_the_job = scene.sent();
+    let mut groups = Vec::new();
+    for _ in 0..4 {
+        scene.tick();
+        groups.push(moves(&scene.sent()));
+        scene.wait(TICK);
+    }
+    scene.tick();
+    let after = scene.sent();
+    scene.stats();
+
+    assert_eq!(in_the_job, []);
+    assert_eq!(
+        groups,
+        [
+            ((54..64).collect::<Vec<u16>>(), false),
+            ((64..74).collect(), false),
+            ((74..84).collect(), false),
+            ((84..90).collect(), true),
+        ]
+    );
+    assert_eq!(after, []);
+    assert_eq!(
+        held_in(&scene),
+        (0..36)
+            .map(|slot| (slot, ItemKind::Cobblestone, 64))
+            .collect::<Vec<Stack>>()
+    );
+    assert_eq!(
+        fates(&mut scene),
+        [ClickResult {
+            screen: screen.id(),
+            slot: Some(54),
+            fate: ClickFate::Ok
+        }]
+    );
+}
+
+/// S4: azalea may run a game tick sooner than a tick after the last one;
+/// a group waits for one at least a tick after the group before it.
+#[test]
+fn a_group_never_goes_out_sooner_than_a_tick_after_the_one_before() {
+    let mut scene = Scene::new();
+    let screen = full_inventory(&mut scene);
+    batch(&mut scene, &screen, 54, Some(10)).unwrap();
+    scene.tick();
+    let first = moves(&scene.sent());
+
+    scene.tick();
+    let too_soon = scene.sent();
+    scene.wait(TICK);
+    scene.tick();
+    let second = moves(&scene.sent());
+
+    assert_eq!(first.0.len(), 10);
+    assert_eq!(too_soon, []);
+    assert_eq!(second, ((64..74).collect(), false));
+}
+
+/// S5: a correction doesn't stop a batch. Each later move is read again on
+/// the screen as it is then: it goes out, with the window's state then,
+/// only if its slot still holds an item like the clicked stack, whatever
+/// its count; a slot that doesn't is passed over and takes no move of the
+/// group's.
+#[test]
+fn a_correction_doesnt_stop_a_batch_and_each_later_move_is_read_again() {
+    let mut scene = Scene::new();
+    let screen = holding(
+        &mut scene,
+        Some(MenuKind::Generic9x3),
+        &[
+            (27, ItemKind::Cobblestone, 64),
+            (28, ItemKind::Cobblestone, 64),
+            (29, ItemKind::Cobblestone, 64),
+            (30, ItemKind::Cobblestone, 64),
+        ],
+    );
+    scene.sent();
+    scene.events();
+    batch(&mut scene, &screen, 27, Some(1)).unwrap();
+    scene.tick();
+    let first = moves(&scene.sent());
+
+    // The server's sell plugin cancels the move and sends the window again:
+    // the stack is back, slot 29 holds dirt now and slot 30 ten cobblestone.
+    let mut corrected = vec![ItemStack::Empty; 63];
+    corrected[27] = ItemStack::new(ItemKind::Cobblestone, 64);
+    corrected[28] = ItemStack::new(ItemKind::Cobblestone, 64);
+    corrected[29] = ItemStack::new(ItemKind::Dirt, 64);
+    corrected[30] = ItemStack::new(ItemKind::Cobblestone, 10);
+    scene.content(2, 7, corrected, ItemStack::Empty);
+    scene.wait(TICK);
+    scene.tick();
+    let second = scene.sent();
+    scene.wait(TICK);
+    scene.tick();
+    let third = moves(&scene.sent());
+    scene.stats();
+
+    assert_eq!(first, (vec![27], false));
+    assert_eq!(moves(&second), (vec![28], false));
+    assert!(
+        matches!(second.as_slice(), [ServerboundGamePacket::ContainerClick(click)] if click.state_id == 7),
+        "{second:?}"
+    );
+    assert_eq!(third, (vec![30], true), "29 is passed over");
+    assert_eq!(
+        held_in(&scene),
+        [
+            (0, ItemKind::Cobblestone, 64),
+            (1, ItemKind::Cobblestone, 10),
+            (27, ItemKind::Cobblestone, 64),
+            (29, ItemKind::Dirt, 64),
+        ]
+    );
+    assert_eq!(
+        fates(&mut scene)
+            .into_iter()
+            .map(|result| result.fate)
+            .collect::<Vec<_>>(),
+        [ClickFate::Rejected]
+    );
+}
+
+/// S5: a batch whose every later move was passed over sends its barrier
+/// alone, and nothing after it.
+#[test]
+fn a_batch_whose_later_moves_are_all_passed_over_ends_with_its_barrier() {
+    let mut scene = Scene::new();
+    let screen = holding(
+        &mut scene,
+        Some(MenuKind::Generic9x3),
+        &[
+            (27, ItemKind::Cobblestone, 64),
+            (28, ItemKind::Cobblestone, 64),
+        ],
+    );
+    scene.sent();
+    batch(&mut scene, &screen, 27, Some(1)).unwrap();
+    scene.tick();
+    scene.sent();
+
+    scene.slot(2, 2, 28, ItemStack::Empty);
+    scene.wait(TICK);
+    scene.tick();
+    let last = scene.sent();
+    scene.wait(TICK);
+    scene.tick();
+    let after = scene.sent();
+
+    assert_eq!(moves(&last), (vec![], true));
+    assert_eq!(after, []);
+}
+
+/// S5: every way a screen ends ends a batch spread over ticks: nothing more
+/// of it goes out but its one barrier, and its fate is `replaced`.
+#[rstest]
+#[case::the_server_closes_it(Scene::closes)]
+#[case::another_screen_opens(|scene: &mut Scene| scene.opens(OTHER, MenuKind::Generic9x1, "Confirm"))]
+#[case::a_sign_editor_opens(|scene: &mut Scene| sign_editor(scene, true))]
+#[case::the_bot_dies(|scene: &mut Scene| {
+    scene.app.world_mut().write_message(azalea::packet::game::DeathEvent {
+        entity: scene.bot,
+        packet: None,
+    });
+    scene.app.update();
+})]
+#[case::the_world_changes(|scene: &mut Scene| scene.reads_only(crate::testing::respawn()))]
+fn a_screen_that_ends_mid_batch_ends_it_with_its_barrier(#[case] ends: fn(&mut Scene)) {
+    let mut scene = Scene::new();
+    let screen = full_inventory(&mut scene);
+    batch(&mut scene, &screen, 54, Some(10)).unwrap();
+    scene.tick();
+    scene.sent();
+    scene.events();
+
+    ends(&mut scene);
+    let at_the_end = scene.sent();
+    for _ in 0..4 {
+        scene.wait(TICK);
+        scene.tick();
+    }
+    let after = scene.sent();
+    scene.stats();
+
+    assert_eq!(moves(&at_the_end), (vec![], true), "the barrier alone");
+    assert_eq!(after, []);
+    assert_eq!(
+        fates(&mut scene),
+        [ClickResult {
+            screen: screen.id(),
+            slot: Some(54),
+            fate: ClickFate::Replaced
+        }]
+    );
+}
+
+/// S5: the bot's own close ends a batch spread over ticks: its barrier goes
+/// out first, then the close and the close's barrier, so the replies count
+/// in the order the gate counted them.
+#[test]
+fn the_bots_own_close_mid_batch_sends_its_barrier_before_the_close() {
+    let mut scene = Scene::new();
+    let screen = full_inventory(&mut scene);
+    batch(&mut scene, &screen, 54, Some(10)).unwrap();
+    scene.tick();
+    scene.sent();
+    scene.events();
+
+    scene.command(MenuCommand::Close(screen.id())).unwrap();
+    let sent = scene.sent();
+    let closed = scene.events();
+    scene.wait(TICK);
+    scene.tick();
+    let after = scene.sent();
+    scene.stats();
+    let batchs = fates(&mut scene);
+    scene.stats();
+    let after_the_closes_reply = scene.events();
+
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [
+                ServerboundGamePacket::ClientCommand(first),
+                ServerboundGamePacket::ContainerClose(close),
+                ServerboundGamePacket::ClientCommand(second),
+            ] if first.action == ClientCommand::RequestStats
+                && close.container_id == 2
+                && second.action == ClientCommand::RequestStats
+        ),
+        "{sent:?}"
+    );
+    assert_eq!(closed, [SessionEvent::MenuClosed(screen.id())]);
+    assert_eq!(after, []);
+    assert_eq!(
+        batchs,
+        [ClickResult {
+            screen: screen.id(),
+            slot: Some(54),
+            fate: ClickFate::Replaced
+        }]
+    );
+    assert_eq!(
+        after_the_closes_reply,
+        [],
+        "the close's reply answers nothing"
+    );
+}
+
+/// S1: a batch is one action: nothing else goes out onto the screen while
+/// it's spread over ticks.
+#[test]
+fn nothing_else_goes_out_while_a_batch_is_spread_over_ticks() {
+    let mut scene = Scene::new();
+    let screen = full_inventory(&mut scene);
+    batch(&mut scene, &screen, 54, Some(10)).unwrap();
+    scene.tick();
+    scene.sent();
+    let now = scene.screen();
+
+    let clicked = scene.click(&now, ClickKind::Left, 0);
+
+    assert_eq!(clicked, Err(MenuError::Refused(MenuRefusal::ClickPending)));
+    assert_eq!(scene.sent(), []);
+}
+
+/// S4: no two groups are closer than a tick, a batch's last and the next
+/// batch's first among them.
+#[test]
+fn a_batchs_first_group_waits_a_tick_after_the_last_group_before_it() {
+    let mut scene = Scene::new();
+    let screen = holding(
+        &mut scene,
+        Some(MenuKind::Generic9x3),
+        &[
+            (27, ItemKind::Cobblestone, 64),
+            (28, ItemKind::Cobblestone, 64),
+            (29, ItemKind::Dirt, 64),
+            (30, ItemKind::Dirt, 64),
+        ],
+    );
+    batch(&mut scene, &screen, 27, Some(1)).unwrap();
+    scene.tick();
+    scene.wait(TICK);
+    scene.tick();
+    scene.stats();
+    scene.sent();
+    scene.events();
+    let now = scene.screen();
+
+    batch(&mut scene, &now, 29, Some(1)).unwrap();
+    scene.tick();
+    let too_soon = scene.sent();
+    scene.wait(TICK);
+    scene.tick();
+    let first = moves(&scene.sent());
+
+    assert_eq!(too_soon, []);
+    assert_eq!(first, (vec![29], false));
+}
+
+/// S3: a batch is sure only if every move of it is: one whose move compared
+/// an item past its limit reads `unclear` when corrected.
+#[test]
+fn a_batch_with_a_move_it_cant_be_sure_of_reads_unclear_when_corrected() {
+    let mut scene = Scene::new();
+    let screen = chest_of(
+        &mut scene,
+        &[
+            (0, past_its_limit(ItemKind::Coal, 1)),
+            (27, ItemStack::new(ItemKind::Coal, 10)),
+            (28, ItemStack::new(ItemKind::Coal, 10)),
+        ],
+    );
+    scene.events();
+
+    batch(&mut scene, &screen, 27, Some(1)).unwrap();
+    for _ in 0..2 {
+        scene.tick();
+        scene.wait(TICK);
+    }
+    scene.slot(2, 2, 27, ItemStack::new(ItemKind::Coal, 10));
+    scene.stats();
+
+    assert_eq!(
+        fates(&mut scene)
+            .into_iter()
+            .map(|result| result.fate)
+            .collect::<Vec<_>>(),
+        [ClickFate::Unclear]
+    );
 }
 
 // --- Sign editors (Plan.md P16.10; ADR-0036, M16) ---

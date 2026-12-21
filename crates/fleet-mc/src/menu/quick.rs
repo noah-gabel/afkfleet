@@ -39,7 +39,8 @@
 //! out unsure: a correction of them is `unclear` (ADR-0052).
 //!
 //! An item's data is made at most once a click, for the clicked slot and
-//! each slot it's compared with, from one read's budget (`canon`). A
+//! each slot it's compared with, from one read's budget (`canon`); the
+//! moves of one group of a batch share one read's budget (ADR-0058). A
 //! comparison with data that isn't an item's own (past a limit) moves
 //! nothing onto that stack, and the click goes out unsure: the server may
 //! have merged them (Plan.md P17.20).
@@ -115,10 +116,10 @@ struct Datas {
 }
 
 impl Datas {
-    fn new(menu: &Menu) -> Self {
+    fn new(menu: &Menu, budget: Budget) -> Self {
         Self {
             slots: vec![None; menu.len()],
-            budget: Budget::read(),
+            budget,
             sure: true,
         }
     }
@@ -157,17 +158,38 @@ impl Datas {
     }
 }
 
+/// [`quick_move_within`] with a read's budget of its own.
+#[cfg(test)]
+pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> Option<bool> {
+    quick_move_within(kind, menu, slot, &mut Budget::read())
+}
+
 /// A shift-click on `slot` of a `kind` screen, as vanilla moves it, done on
 /// `menu`: whether it's sure, or `None`, with `menu` untouched, when
 /// fleet-mc can't follow it exactly (a result slot, or a screen this module
-/// doesn't name).
-pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> Option<bool> {
+/// doesn't name). The items' data is paid for from what's left of
+/// `budget`: a click's own read's, or the one a group of a batch's moves
+/// shares.
+pub(super) fn quick_move_within(
+    kind: ScreenKind,
+    menu: &mut Menu,
+    slot: usize,
+    budget: &mut Budget,
+) -> Option<bool> {
     if !follows(kind, slot) || menu.slot(slot).is_none() {
         return None;
     }
-    let mut datas = Datas::new(menu);
+    let mut datas = Datas::new(menu, *budget);
+    let sure = move_all(kind, menu, slot, &mut datas);
+    *budget = datas.budget;
+    Some(sure)
+}
+
+/// The rounds of a shift-click on `slot`, which holds a stack or nothing,
+/// with the click's `datas`: whether it's sure.
+fn move_all(kind: ScreenKind, menu: &mut Menu, slot: usize, datas: &mut Datas) -> bool {
     let Some(ItemStack::Present(clicked)) = menu.slot(slot).cloned() else {
-        return Some(true);
+        return true;
     };
     let data = datas.of(slot, &clicked);
     // A round fills one slot or more, or ends the click; a screen has
@@ -178,7 +200,7 @@ pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> Opti
         };
         let moved = runs(kind, menu, slot, &clicked)
             .into_iter()
-            .any(|run| move_into(kind, menu, slot, run, (&mut datas, &data)));
+            .any(|run| move_into(kind, menu, slot, run, (&mut *datas, &data)));
         let same = menu
             .slot(slot)
             .is_some_and(|now| now.as_present().is_some_and(|now| now.kind == clicked.kind));
@@ -186,7 +208,7 @@ pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> Opti
             break;
         }
     }
-    Some(datas.sure)
+    datas.sure
 }
 
 /// Whether fleet-mc follows a shift-click on `slot` of a `kind` screen

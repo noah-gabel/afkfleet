@@ -51,6 +51,12 @@
 //! - **Keys and buttons** (M8): a screen opening lets go of all of them,
 //!   and none goes down while it's open ([`screen_open`]). A sign editor
 //!   holds none back: the server never sees a client's sign screen.
+//! - **A batch of shift-clicks spread over ticks** ([`pace`], every game
+//!   tick; ADR-0058): its next group, at least a tick after the group
+//!   before, and its barrier after its last move. Every way a screen ends
+//!   ends it, its barrier sent then ([`Menus::end_batch`]): the server's
+//!   close, another screen, a sign editor, a death, a world change; the
+//!   bot's own close sends it before the close (`send`).
 //! - **Unanswered** ([`expire`], every game tick): an action whose
 //!   barrier had no reply in 5 s.
 //!
@@ -84,8 +90,8 @@ use azalea::ecs::query::With;
 use azalea::ecs::schedule::IntoScheduleConfigs as _;
 use azalea::ecs::system::{Commands, Query};
 use azalea::ecs::world::World;
-use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
+use azalea::entity::{LocalEntity, PlayerAbilities};
 use azalea::inventory::{Menu, Player};
 use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
@@ -132,6 +138,12 @@ pub(crate) struct Menus {
     /// bot's own close, which the end of the frame closes too
     /// ([`close_too`]).
     closing_too: Option<ClosingToo>,
+    /// A batch of shift-clicks whose moves go out over the game ticks to
+    /// come ([`pace`]); while it's kept, the gate owes its barrier.
+    batch: Option<Box<send::Paced>>,
+    /// When the last group of a batch's moves went out, on [`Menus::now`]'s
+    /// clock: the next goes out at least [`send::GROUP_INTERVAL`] later.
+    last_group: Option<DateTime<Utc>>,
 }
 
 /// A screen the server opened before the reply to the bot's own close, as
@@ -222,6 +234,24 @@ impl Menus {
             reports,
             kept: None,
             closing_too: None,
+            batch: None,
+            last_group: None,
+        }
+    }
+
+    /// Ends a batch spread over ticks, if one is kept: nothing more of it
+    /// goes out but its barrier, which the gate counts here and `commands`
+    /// sends, ahead of anything counted after it (ADR-0058, S5).
+    fn end_batch(&mut self, commands: &mut Commands, bot: Entity) {
+        let Some(paced) = self.batch.take() else {
+            return;
+        };
+        let at = self.now();
+        if self.gate.end_batch(at, paced.sure) {
+            debug!("a batch ended with its screen");
+            commands.queue(move |world: &mut World| {
+                world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
+            });
         }
     }
 
@@ -276,7 +306,18 @@ impl Menus {
     /// ([`Opening::CloseToo`]): that close may have closed it on the
     /// server. Then it's never reported, nothing is open, and the frame's
     /// end closes it too ([`close_too`]); `None` says so.
-    fn opened(&mut self, window: WindowId, kind: ScreenKind, title: String) -> Option<ScreenId> {
+    ///
+    /// A batch spread over ticks ends first, its barrier queued on
+    /// `commands`.
+    fn opened(
+        &mut self,
+        window: WindowId,
+        kind: ScreenKind,
+        title: String,
+        commands: &mut Commands,
+        bot: Entity,
+    ) -> Option<ScreenId> {
+        self.end_batch(commands, bot);
         self.desk.ended();
         if let Some(old) = self.screen.take() {
             self.reports.menu(MenuReport::Closed(old.id));
@@ -303,9 +344,11 @@ impl Menus {
     }
 
     /// The open screen is gone: the server closed it, a sign editor took
-    /// its place, or the bot died or changed worlds. Returns whether one
-    /// was open.
-    fn gone(&mut self) -> bool {
+    /// its place, or the bot died or changed worlds. A batch spread over
+    /// ticks ends first, its barrier queued on `commands`. Returns whether a
+    /// screen was open.
+    fn gone(&mut self, commands: &mut Commands, bot: Entity) -> bool {
+        self.end_batch(commands, bot);
         self.gate.closed();
         match self.screen.take() {
             Some(old) => {
@@ -525,7 +568,7 @@ impl Plugin for MenuPlugin {
                     .chain()
                     .before(azalea::pathfinder::path_found_listener),
             )
-            .add_systems(GameTick, expire);
+            .add_systems(GameTick, (pace, expire).chain());
     }
 }
 
@@ -546,7 +589,10 @@ fn read_packets(
                 let kind = read::screen_kind(open.menu_type);
                 let title = render_within(&open.title, read::TITLE_CHARS).text;
                 let window = WindowId::new(open.container_id);
-                if menus.opened(window, kind, title).is_none() {
+                if menus
+                    .opened(window, kind, title, &mut commands, bot)
+                    .is_none()
+                {
                     debug!(
                         window = window.get(),
                         "a screen opened before the reply to the bot's own close: closed too"
@@ -587,12 +633,12 @@ fn read_packets(
             }
             // azalea closes its own copy, whatever the window.
             ClientboundGamePacket::ContainerClose(_) => {
-                menus.gone();
+                menus.gone(&mut commands, bot);
             }
             ClientboundGamePacket::OpenSignEditor(sign) => {
                 // A vanilla client's sign screen takes the screen's place
                 // (ADR-0050, B7): closed on the client, with nothing sent.
-                if menus.gone() {
+                if menus.gone(&mut commands, bot) {
                     commands.trigger(ClientsideCloseContainerEvent { entity: bot });
                 }
                 let side = match sign.slot {
@@ -769,7 +815,7 @@ fn deaths(
 /// A death or a world change: the screen and the editor end, and azalea's
 /// copy of the screen with them.
 fn ended(menus: &mut Menus, commands: &mut Commands, bot: Entity) {
-    if menus.gone() {
+    if menus.gone(commands, bot) {
         commands.trigger(ClientsideCloseContainerEvent { entity: bot });
     }
     menus.desk.ended();
@@ -800,6 +846,36 @@ pub(super) fn let_go_now(world: &mut World, bot: Entity) {
     }
     if let Ok(mut entity) = world.get_entity_mut(bot) {
         entity.remove::<crate::script::GettingOut>();
+    }
+}
+
+/// A game tick of every bot's batch spread over ticks ([`send::pace`]):
+/// azalea's copy as its group predicts it, and the group and its barrier
+/// sent at the end of the tick, in the order the gate counted them.
+fn pace(
+    mut commands: Commands,
+    mut bots: Query<
+        (Entity, &mut Menus, &mut Inventory, Option<&PlayerAbilities>),
+        With<LocalEntity>,
+    >,
+) {
+    for (bot, mut menus, mut inventory, abilities) in &mut bots {
+        // Read first: a bot without a batch isn't marked changed.
+        if menus.batch.is_none() {
+            continue;
+        }
+        let abilities = abilities.cloned().unwrap_or_default();
+        let Some(tick) = send::pace(&mut menus, &inventory, &abilities) else {
+            continue;
+        };
+        if let Some(after) = tick.after {
+            *inventory = after;
+        }
+        commands.queue(move |world: &mut World| {
+            for packet in tick.packets {
+                world.trigger(SendGamePacketEvent::new(bot, packet));
+            }
+        });
     }
 }
 
