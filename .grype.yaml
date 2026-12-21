@@ -1,5 +1,6 @@
 # Grype's configuration for `just image-scan` (the weekly Audit), read from the repository's root.
-# Each ignore names one finding in Caddy's pinned image that our setup can't reach, pinned to the
+# Each ignore names one finding in Caddy's pinned image that our setup can't reach, or, where its
+# reason starts with REACHABLE, one the user accepted until Caddy's next release; each is pinned to the
 # package's exact version, so it stops matching as soon as a Caddy image updates that package and
 # any finding in another version still fails the scan (ADR-0024; ADR-0022, U12). Remove an entry
 # once the pinned Caddy image no longer holds that version.
@@ -154,3 +155,105 @@ ignore:
       name: libssl3
       version: 3.5.9-r0
       type: apk
+  - vulnerability: GO-2026-7052
+    reason: "Go 1.27.3's net/http in Caddy 2.11.9: a backend that returns a very large number of trailers makes the proxy's server spend CPU on deduplicating them. The only backend our Caddyfile proxies to is our own server, which sends no trailers, and a client can't add trailers to a response (ADR-0024)."
+    package:
+      name: stdlib
+      version: go1.27.3
+      type: go-module
+  - vulnerability: GO-2026-7037
+    reason: "Go 1.27.3's media type parsing in Caddy 2.11.9: a Content-Type or Content-Disposition header with many unused continuation parameters makes the parser allocate. Caddy's own code parses a media type in two places: a response's Content-Type from the backend (reverse_proxy's flush interval), which our own server sets itself and never takes from a request, and the admin API's config load, which our Caddyfile turns off. Nothing in our Caddyfile parses a form or a multipart body: reverse_proxy passes bodies on as they are (ADR-0024)."
+    package:
+      name: stdlib
+      version: go1.27.3
+      type: go-module
+  - vulnerability: GO-2026-7038
+    reason: "Go 1.27.3's encoding/json in Caddy 2.11.9: decoding a crafted document builds a large number of error values. Caddy's own code decodes JSON from its configuration, from the admin API, which our Caddyfile turns off, and in modules our Caddyfile doesn't use (templates, a CEL matcher, its own ACME server); its certificate library decodes its own storage and the replies of the one certificate authority the Caddyfile names. Nothing in our Caddyfile decodes a request's or a response's body (ADR-0024)."
+    package:
+      name: stdlib
+      version: go1.27.3
+      type: go-module
+  - vulnerability: CVE-2026-124747
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: wget overflows a heap buffer when it resumes an FTP download and the server reports a file smaller than the resume offset. probe runs busybox wget without -c against plain http:// addresses inside the fleet network, and files has no network and runs no wget. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-124747
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: wget overflows a heap buffer when it resumes an FTP download and the server reports a file smaller than the resume offset. probe runs busybox wget without -c against plain http:// addresses inside the fleet network, and files has no network and runs no wget. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-124747
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: wget overflows a heap buffer when it resumes an FTP download and the server reports a file smaller than the resume offset. probe runs busybox wget without -c against plain http:// addresses inside the fleet network, and files has no network and runs no wget. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: ssl_client
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38754
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: ash reads past a region in ifsbreakup() while it splits a crafted expansion into words. The only shell of ours in that image is files, running our own deploy/files.sh, mounted read-only: the words it splits are its own two fixed lists of file names, and the stamp and the backup's name an operator gives are checked and used quoted. probe runs no shell. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38754
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: ash reads past a region in ifsbreakup() while it splits a crafted expansion into words. The only shell of ours in that image is files, running our own deploy/files.sh, mounted read-only: the words it splits are its own two fixed lists of file names, and the stamp and the backup's name an operator gives are checked and used quoted. probe runs no shell. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38754
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: ash reads past a region in ifsbreakup() while it splits a crafted expansion into words. The only shell of ours in that image is files, running our own deploy/files.sh, mounted read-only: the words it splits are its own two fixed lists of file names, and the stamp and the backup's name an operator gives are checked and used quoted. probe runs no shell. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: ssl_client
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38755
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: ash overflows in evaluating a crafted script (the report its record cites: shell functions that call themselves without end). The only script run in that image is our own deploy/files.sh, mounted read-only, which has no function that calls itself. probe runs no shell. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38755
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: ash overflows in evaluating a crafted script (the report its record cites: shell functions that call themselves without end). The only script run in that image is our own deploy/files.sh, mounted read-only, which has no function that calls itself. probe runs no shell. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38755
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: ash overflows in evaluating a crafted script (the report its record cites: shell functions that call themselves without end). The only script run in that image is our own deploy/files.sh, mounted read-only, which has no function that calls itself. probe runs no shell. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: ssl_client
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38753
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: awk's sub() uses freed memory on a crafted awk script. Nothing of ours runs awk: deploy/files.sh doesn't call it, and probe runs busybox wget. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38753
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: awk's sub() uses freed memory on a crafted awk script. Nothing of ours runs awk: deploy/files.sh doesn't call it, and probe runs busybox wget. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-38753
+    reason: "Alpine's busybox 1.37.0-r31 in Caddy's image: awk's sub() uses freed memory on a crafted awk script. Nothing of ours runs awk: deploy/files.sh doesn't call it, and probe runs busybox wget. Caddy itself is a static Go binary. Grype matches the finding to every package built from busybox's source (ADR-0024)."
+    package:
+      name: ssl_client
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: GO-2026-7051
+    reason: "REACHABLE, and accepted by the user on 2026-12-21: golang.org/x/net v0.60.0's idna in Caddy 2.11.9 spends CPU on converting a long, invalid host name, and a network client can make our own Caddy convert a name it chose. It costs CPU inside Caddy's own limit (compose.caddy.yaml's cpus), so the app's requests can be slowed while someone keeps at it; bots, agents and the server aren't touched, and nothing is read or changed. No Caddy image has the fix: it is on Caddy's master (x/net 0.64.0), not in a release. Remove with the next Caddy release (ADR-0024; the threat model's accepted risks)."
+    package:
+      name: golang.org/x/net
+      version: v0.60.0
+      type: go-module
+  - vulnerability: GO-2026-7051
+    reason: "Go 1.27.3's net/http in Caddy 2.11.9: its client spends CPU on converting a long, invalid host name. Caddy's client side sends requests to two places: our own server, under the host name the site's route matched, and the certificate authority the Caddyfile names. The same finding's golang.org/x/net half is the entry above, which is reachable (ADR-0024)."
+    package:
+      name: stdlib
+      version: go1.27.3
+      type: go-module
