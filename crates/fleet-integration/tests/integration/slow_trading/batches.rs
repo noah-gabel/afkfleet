@@ -17,7 +17,7 @@
 //!   with other components, stay where they are (S2).
 //! - **Back and forth:** batches of 36 sent as often as the click limit lets
 //!   them, for 15 seconds, never get the bot kicked, and never pass the rate
-//!   S6 promises (at most 36 moves a 180 ms).
+//!   S6 promises (at most 36 moves a 185 ms).
 
 use core::time::Duration;
 use fleet_core::id::ModeId;
@@ -355,10 +355,10 @@ const _: () = assert!(fits(BACK_AND_FORTH_STEPS));
 /// Paper's packet limiter's window (its defaults: a kick above 500 packets
 /// a second over 7 seconds; ADR-0058, S6).
 const LIMITER_WINDOW: Duration = Duration::from_secs(7);
-/// The most moves S6 lets into the limiter's window: 36 each 180 ms, and up
+/// The most moves S6 lets into the limiter's window: 36 each 185 ms, and up
 /// to three batches more where a batch's job and its packets' way to the
 /// server shift it by a frame.
-const MOST_MOVES_A_WINDOW: usize = (7_000 / 180 + 3) * 36;
+const MOST_MOVES_A_WINDOW: usize = (7_000 / 185 + 3) * 36;
 
 #[tokio::test]
 async fn slow_batches_of_36_back_and_forth_as_fast_as_the_click_limit_allows_never_get_the_bot_kicked()

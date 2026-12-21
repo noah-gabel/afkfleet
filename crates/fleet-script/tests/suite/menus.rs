@@ -347,9 +347,9 @@ fn a_batch_with_nothing_to_move_or_on_another_screen_is_refused_as_a_shift_click
 }
 
 /// S6: a batch is one click, and the next click waits five milliseconds a
-/// move of it, and never less than a tick.
+/// packet of it, its barrier among them, and never less than a tick.
 #[test]
-fn after_a_batch_of_36_the_next_click_waits_180_ms() {
+fn after_a_batch_of_36_the_next_click_waits_185_ms() {
     let mut gate = ClickGate::new();
     let mut world = World::new();
     world.menu.screen = Some(sell_chest(&mut gate, true));
@@ -359,7 +359,7 @@ fn on_menu_update() { log.info(menu.shift_click(28).reason); }";
     let mut instance = instance_3(source);
 
     let ran = world.run(&mut instance, &HookEvent::MenuOpen);
-    world.now = time::add(world.now, Duration::from_millis(179));
+    world.now = time::add(world.now, Duration::from_millis(184));
     let early = world.run(
         &mut instance,
         &HookEvent::Click(ClickOutcome {

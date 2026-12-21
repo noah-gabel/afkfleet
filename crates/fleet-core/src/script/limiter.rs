@@ -272,8 +272,8 @@ mod tests {
     /// ADR-0058, S6: a batch is one click, and the next click waits for its
     /// size, never less than a tick.
     #[rstest]
-    #[case::a_full_inventory(180, 180)]
-    #[case::eleven_moves(55, 55)]
+    #[case::a_full_inventory(185, 185)]
+    #[case::ten_moves(55, 55)]
     #[case::fewer_than_a_tick(20, 50)]
     #[case::none(0, 50)]
     fn after_a_batch_the_next_click_waits_for_its_size(#[case] wait: u64, #[case] waited: u64) {
@@ -306,18 +306,18 @@ mod tests {
         limiter.try_act(Limited::Click, at(0)).unwrap();
 
         assert_eq!(
-            limiter.try_act_waiting(Limited::Click, at(10), ms(180)),
+            limiter.try_act_waiting(Limited::Click, at(10), ms(185)),
             Err(TooSoon { wait: ms(40) })
         );
         assert_eq!(limiter.try_act(Limited::Click, at(50)), Ok(()));
         assert_eq!(
-            limiter.try_act_waiting(Limited::Click, at(100), ms(180)),
+            limiter.try_act_waiting(Limited::Click, at(100), ms(185)),
             Ok(())
         );
         // Another kind isn't held by it.
         assert_eq!(limiter.try_act(Limited::Hotbar, at(101)), Ok(()));
         assert_eq!(
-            limiter.try_act(Limited::Click, at(279)),
+            limiter.try_act(Limited::Click, at(284)),
             Err(TooSoon { wait: ms(1) })
         );
     }

@@ -364,18 +364,11 @@ impl ShiftBatch {
         self.group() == self.moves()
     }
 
-    /// How long the next action a screen answers waits after this batch:
-    /// [`limits::BATCH_MOVE_WAIT`](crate::script::limits::BATCH_MOVE_WAIT) a
-    /// move, and never less than a click's
-    /// [`CLICK_INTERVAL`](crate::script::limits::CLICK_INTERVAL) (ADR-0058,
-    /// S6).
+    /// How long the next action a screen answers waits after this batch
+    /// ([`limits::wait_after_batch`]; ADR-0058, S6).
     #[must_use]
     pub fn wait_after(&self) -> core::time::Duration {
-        // At most `MAX_MOVES`, so the product is a few hundred milliseconds.
-        let moves = u32::try_from(self.moves()).unwrap_or(u32::MAX);
-        limits::BATCH_MOVE_WAIT
-            .saturating_mul(moves)
-            .max(limits::CLICK_INTERVAL)
+        limits::wait_after_batch(self.moves())
     }
 }
 
@@ -1201,10 +1194,10 @@ pub(crate) mod tests {
 
     #[rstest]
     #[case::one_move(1, 50)]
-    #[case::ten_moves(10, 50)]
-    #[case::eleven_moves(11, 55)]
-    #[case::a_full_inventory(36, 180)]
-    fn after_a_batch_the_next_click_waits_five_ms_a_move_and_at_least_a_tick(
+    #[case::nine_moves(9, 50)]
+    #[case::ten_moves(10, 55)]
+    #[case::a_full_inventory(36, 185)]
+    fn after_a_batch_the_next_click_waits_five_ms_a_packet_and_at_least_a_tick(
         #[case] stacks: u16,
         #[case] millis: u64,
     ) {
