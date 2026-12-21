@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use fleet_testkit::docker::{Finished, finish};
 
 use super::super::checks::{stamp_in, tar_files};
+use super::super::holders;
 use super::super::stack::{QUICK, Root, SERVER_CONFIG, SLOW, Setup, Stack};
 
 /// The keys' copy, as `keys-backup` left it.
@@ -61,9 +62,21 @@ fn docker_with_stdin(dir: &Path, args: &[&str], stdin: &[u8]) -> Finished {
 impl Stack {
     /// `sh setup.sh check`: it reads and changes nothing, so Steps mode has
     /// nothing to do.
+    ///
+    /// A port it finds taken fails the test, with what holds it (P17.21).
+    /// For an operator, a taken port is one of `check`'s answers (it says
+    /// which proxy path fits). Here it isn't: no test's stack publishes host
+    /// port 80 or 443, nothing else on CI's throwaway runner may hold them,
+    /// and the Caddy smoke test needs both free later in the same job.
     pub(crate) fn check(&mut self) {
         if self.setup == Setup::Script {
             let out = self.setup_sh_ok(&["check"], Root::No);
+            let holders = holders::of_taken(&out);
+            assert!(
+                holders.is_none(),
+                "setup.sh [\"check\"] found a host port taken:\n{out}\n{}",
+                holders.unwrap_or_default()
+            );
             assert!(out.contains("is installed here"), "{out}");
         }
     }
