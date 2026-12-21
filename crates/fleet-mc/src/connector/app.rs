@@ -288,6 +288,45 @@ mod tests {
         assert_eq!(*ran.lock().unwrap(), every);
     }
 
+    /// Where each of an App's schedules ran a system: its label and the
+    /// thread.
+    type Threads = Arc<Mutex<HashSet<(InternedScheduleLabel, std::thread::ThreadId)>>>;
+
+    /// The tests above hand `build_app_on` an executor of their own, so they
+    /// show that every schedule gets whatever executor it's handed. This
+    /// one holds the executor `build_app` itself gives: every system of
+    /// every schedule runs on the thread that runs the schedule, the App's
+    /// own (ADR-0008 §3). Bevy 0.20 has no getter for a schedule's executor,
+    /// so a probe in each schedule says where it ran: Bevy's multi-threaded
+    /// executor (this build has its `multi_threaded` feature) runs a system
+    /// on its process-wide pool, which every session's App would share.
+    #[test]
+    fn build_apps_own_executor_runs_every_schedule_on_the_apps_own_thread() {
+        let threads = Threads::default();
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), |app| {
+            for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+                let label = schedule.label();
+                let threads = Arc::clone(&threads);
+                schedule.add_systems(move || {
+                    threads
+                        .lock()
+                        .unwrap()
+                        .insert((label, std::thread::current().id()));
+                });
+            }
+        });
+
+        let every = run_every_schedule(&mut app);
+
+        let here = std::thread::current().id();
+        assert_ne!(every.len(), 0);
+        assert_eq!(
+            *threads.lock().unwrap(),
+            every.iter().map(|&label| (label, here)).collect()
+        );
+    }
+
     /// The labels of the schedules `world` holds.
     fn labels(world: &bevy_ecs::world::World) -> HashSet<InternedScheduleLabel> {
         world
