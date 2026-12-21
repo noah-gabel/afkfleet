@@ -2937,8 +2937,13 @@ mod tests {
 
     /// Bot `n`'s spec on a scripted mode of Phase 15's level.
     fn scripted_spec(n: u8) -> BotSpec {
+        scripted_spec_at(n, 1)
+    }
+
+    /// [`scripted_spec`] at script API level `api`.
+    fn scripted_spec_at(n: u8, api: u8) -> BotSpec {
         let script = fleet_core::script::Script::try_from(fleet_core::script::ScriptDraft {
-            api: 1,
+            api,
             source: "fn on_join(first) {}".to_owned(),
             leash: 8,
             tool_guard: 2,
@@ -3079,6 +3084,27 @@ mod tests {
         step.mode = fleet_core::mode::ModeDefinition::afk();
         assert_eq!(registry.send(agent(1), ServerMessage::Update(step)), Ok(()));
         assert!(older.try_recv().is_ok());
+    }
+
+    /// A mode of level 3 (a batch of shift-clicks) reaches only a stream
+    /// whose hello says level 3: a level-2 agent would end its stream at
+    /// the mode (Plan.md P17.25; ADR-0058, S7).
+    #[test]
+    fn a_level_3_mode_goes_only_to_a_stream_at_level_3() {
+        let (registry, _) = registry();
+        let (lease, mut level_2) = live_at(&registry, 2);
+        settle(&registry, &lease, &[]);
+        let _reconcile = level_2.try_recv().unwrap();
+
+        let refused = registry.send(agent(1), ServerMessage::Update(scripted_spec_at(1, 3)));
+        drop(lease);
+        let (_lease, mut level_3) = live_at(&registry, 3);
+        let sent = registry.send(agent(1), ServerMessage::Update(scripted_spec_at(1, 3)));
+
+        assert_eq!(refused, Err(SendError::AgentTooOld));
+        assert!(level_2.try_recv().is_err());
+        assert_eq!(sent, Ok(()));
+        assert!(level_3.try_recv().is_ok());
     }
 
     #[test]

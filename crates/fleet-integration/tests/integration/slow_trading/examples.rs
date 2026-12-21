@@ -21,13 +21,13 @@ use core::time::Duration;
 use std::rc::Rc;
 
 use crate::harness::agent::Agent;
-use crate::harness::paper::{KICKED_BY_AN_OPERATOR, Paper, Record, items, of_kind, unasked};
+use crate::harness::paper::{KICKED_BY_AN_OPERATOR, Paper, Record, items, of_kind};
 use crate::harness::world::World;
 use crate::slow_scripts::{entries, example, until_logged};
 
 use super::{
-    NAME, OTHER, agent, but_the_joins_answers, fits, give, harness, kick, on_paper, rcon,
-    scripted_bot, state, the_other_player, until_records, world,
+    NAME, OTHER, agent, fits, give, harness, kick, on_paper, quiet, rcon, scripted_bot, state,
+    the_other_player, until_records, world,
 };
 
 /// A Turtle Master potion of each strength, in the game's syntax.
@@ -77,20 +77,6 @@ fn told(records: &[Record]) -> String {
             "
 ",
         )
-}
-
-/// Asserts Paper's log holds no disconnect and no warning about either
-/// player but what the case caused itself, and the server's own warnings
-/// at an answer to a join's teleport ([`but_the_joins_answers`]).
-async fn quiet(paper: &Paper, caused: &[&str]) {
-    let log = paper
-        .log(Duration::from_secs(20))
-        .await
-        .unwrap_or_else(|why| panic!("{why}"));
-    assert_eq!(
-        unasked(&but_the_joins_answers(&log), &[NAME, OTHER], caused),
-        Vec::<String>::new()
-    );
 }
 
 // --- The sell macro ---

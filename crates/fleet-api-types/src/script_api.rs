@@ -43,7 +43,7 @@ pub struct ScriptApiObject {
     pub summary: String,
     /// Its members.
     pub members: Vec<ScriptApiMember>,
-    /// The script API level it came with: 1 or 2.
+    /// The script API level it came with, from 1 to the newest.
     pub level: u8,
 }
 
@@ -91,7 +91,7 @@ pub struct ScriptApiMember {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub answers: Option<String>,
-    /// The script API level it came with: 1 or 2.
+    /// The script API level it came with, from 1 to the newest.
     pub level: u8,
 }
 
@@ -268,10 +268,10 @@ mod tests {
     }
 
     /// The server stamps the level a script needs (Plan.md P16.15), so the
-    /// editor offers level 2, saying which name came with it, and knows the
-    /// maps a script reads as values, never as names it uses.
+    /// editor offers the newest level, saying which name came with which,
+    /// and knows the maps a script reads as values, never as names it uses.
     #[test]
-    fn level_2_is_offered_with_each_names_level_and_its_maps_as_values() {
+    fn the_newest_level_is_offered_with_each_names_level_and_its_maps_as_values() {
         let api = ScriptApi::describe().unwrap();
         let object = |name: &str| {
             api.objects
@@ -312,6 +312,12 @@ mod tests {
             .find(|member| member.name == "slot")
             .unwrap();
         assert_eq!(slot.answers.as_deref(), Some("slot"));
+        let batch = object("menu")
+            .members
+            .iter()
+            .find(|member| member.name == "shift_click_all")
+            .unwrap();
+        assert_eq!(batch.level, 3);
         assert!(
             object("hooks")
                 .members

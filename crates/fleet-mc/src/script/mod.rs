@@ -163,7 +163,8 @@ impl Plugin for ScriptPlugin {
             // physics, hold-to-mine and what's queued before azalea's
             // mining, the next use before azalea sends the tick's use.
             // Among themselves they run in one fixed order, since each
-            // reads or writes what's held.
+            // reads or writes what's held. The two that read the held item
+            // read it after a batch's group moved it (`menu::pace`).
             .add_systems(
                 GameTick,
                 (
@@ -172,8 +173,12 @@ impl Plugin for ScriptPlugin {
                         tick::leash,
                         tick::getting_out,
                         tick::apply_keys,
-                        mouse::guard_mining.before(MiningSystems),
-                        mouse::hold_right.before(handle_start_use_item_queued),
+                        mouse::guard_mining
+                            .after(crate::menu::pace)
+                            .before(MiningSystems),
+                        mouse::hold_right
+                            .after(crate::menu::pace)
+                            .before(handle_start_use_item_queued),
                     )
                         .chain()
                         .before(PhysicsSystems),

@@ -15,6 +15,7 @@ mod killed_mid_stream;
 mod mode_edit;
 mod on_respawn;
 mod outage;
+mod script_level;
 mod server_restart;
 mod silent_connection;
 mod waiting_agent;

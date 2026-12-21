@@ -43,7 +43,7 @@ pub(crate) struct Binding {
     pub(crate) at: SourcePosition,
 }
 
-/// What of API level 2's a text names.
+/// What of a newer API level's a text names: level 2's and level 3's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Newer {
     /// The level-2 objects it names as objects, each once, in the order
@@ -51,6 +51,12 @@ pub(crate) struct Newer {
     pub(crate) objects: Vec<&'static str>,
     /// Where `bot.name` is first read.
     pub(crate) bot_name: Option<SourcePosition>,
+    /// Where `shift_click_all` is first named, as anything: level 3's one
+    /// addition (ADR-0058, S7). Any word of that name counts, so a menu
+    /// passed on under another name (`let m = menu; m.shift_click_all(…)`)
+    /// or called as a function (`shift_click_all(menu, …)`) is found too;
+    /// a script's own of that name only costs it the level.
+    pub(crate) shift_click_all: Option<SourcePosition>,
 }
 
 /// What a scan found.
@@ -64,7 +70,7 @@ pub(crate) struct Scanned {
     pub(crate) outside: Option<SourcePosition>,
     /// The first raw string, wherever it is.
     pub(crate) raw_string: Option<SourcePosition>,
-    /// What of API level 2's it names.
+    /// What of a newer API level's it names.
     pub(crate) newer: Newer,
 }
 
@@ -246,8 +252,8 @@ impl Lexer<'_> {
 }
 
 impl Lexer<'_> {
-    /// Notes what of API level 2's `next` and the tokens before it name;
-    /// `None` is the text's end.
+    /// Notes what of a newer API level's `next` and the tokens before it
+    /// name; `None` is the text's end.
     fn note(&mut self, next: Option<&(Token, SourcePosition)>) {
         if let Some(object) = self.pending.take() {
             // A call of a function of the script's own, or a map's key.
@@ -272,6 +278,9 @@ impl Lexer<'_> {
                 if of_bot {
                     self.newer.bot_name = Some(*at);
                 }
+            }
+            if word == "shift_click_all" && self.newer.shift_click_all.is_none() {
+                self.newer.shift_click_all = Some(*at);
             }
             let named = !after_dot && !is(last, "fn");
             if named {

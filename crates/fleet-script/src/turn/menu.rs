@@ -9,13 +9,15 @@
 //! session refuses there, and every action's fate, the script hears in
 //! `on_click`.
 
+use core::time::Duration;
+
 use fleet_core::mc::{MenuCommand, MenuView};
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::menu::{
-    AnvilName, ButtonPress, Click, ClickKind, Item, MenuAction, Rename, Screen, SignAnswer,
-    TradeChoice,
+    AnvilName, ButtonPress, Click, ClickKind, Item, MenuAction, PerTick, Rename, Screen,
+    ShiftBatch, SignAnswer, TradeChoice,
 };
-use fleet_core::script::{Limited, Refusal, limits};
+use fleet_core::script::{Limited, Refusal, ScriptApiLevel, limits};
 
 use super::{Answer, Turn, Value, given};
 use crate::action::{Action, Asked};
@@ -117,6 +119,39 @@ impl Target {
     }
 }
 
+/// Whether slot `index` of `screen` is what the hook clicking it means: a
+/// slot read in a hook only where this one sees the same item on the same
+/// opening (`screen_changed`, `slot_changed`); a number anywhere.
+fn seen_as_read(screen: &Screen, target: &Target, index: u16) -> Answer {
+    if let Target::Read {
+        screen: read_on,
+        item,
+        ..
+    } = target
+    {
+        if *read_on != Some(screen.id().opening()) {
+            return Err(Refusal::ScreenChanged);
+        }
+        let now = screen.slot(index).and_then(|slot| slot.item());
+        if now.map(ItemView::of) != *item {
+            return Err(Refusal::SlotChanged);
+        }
+    }
+    Ok(())
+}
+
+/// How many moves of a batch go out a game tick, as a script gives it
+/// (ADR-0058, S4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pace {
+    /// None given: all at once.
+    AllAtOnce,
+    /// A number from 1 to 36.
+    PerTick(PerTick),
+    /// Anything else: `bad_value`.
+    Bad,
+}
+
 impl Turn {
     /// The screen this hook sees as open: none once it closed it.
     pub(crate) fn screen(&self) -> Option<&Screen> {
@@ -159,10 +194,18 @@ impl Turn {
     /// waits for its fate: it waits for its own from now. What's wrong with
     /// the action itself is said before this (`bad_value`).
     fn act(&mut self, action: MenuAction) -> Answer {
+        self.act_waiting(action, Duration::ZERO)
+    }
+
+    /// [`act`](Self::act), with the next click waiting at least `wait`
+    /// after it: a batch's, by its size (ADR-0058, S6).
+    fn act_waiting(&mut self, action: MenuAction, wait: Duration) -> Answer {
         if self.lasting.awaiting {
             return Err(Refusal::ClickPending);
         }
-        self.limit(Limited::Click)?;
+        self.limiter
+            .try_act_waiting(Limited::Click, self.now, wait)
+            .map_err(|_| Refusal::TooSoon)?;
         self.actions.push(Action::Menu(MenuCommand::Act(action)));
         self.lasting.awaiting = true;
         Ok(())
@@ -181,21 +224,55 @@ impl Turn {
         };
         let screen = self.ready()?;
         let click = Click::on(screen, kind, index).map_err(Refusal::from)?;
-        if let Target::Read {
-            screen: read_on,
-            item,
-            ..
-        } = target
-        {
-            if *read_on != Some(screen.id().opening()) {
-                return Err(Refusal::ScreenChanged);
-            }
-            let now = screen.slot(index).and_then(|slot| slot.item());
-            if now.map(ItemView::of) != *item {
-                return Err(Refusal::SlotChanged);
-            }
-        }
+        seen_as_read(screen, target, index)?;
         self.act(MenuAction::Click(click))
+    }
+
+    /// Shift + double-clicks `target`: a batch of shift-clicks of it and of
+    /// every stack like it, `pace` moves a game tick, answered as a
+    /// shift-click is (ADR-0058, S1, S4). It's level 3's: a script of an
+    /// older level stops (S7).
+    ///
+    /// # Errors
+    ///
+    /// [`Misuse::NeedsLevel`] below level 3.
+    pub(crate) fn shift_click_all(
+        &mut self,
+        target: &Target,
+        pace: Pace,
+    ) -> Result<Answer, Misuse> {
+        let level = self.level();
+        if level < ScriptApiLevel::V3 {
+            return Err(Misuse::NeedsLevel {
+                level: ScriptApiLevel::V3.get(),
+                has: level.get(),
+            });
+        }
+        let answer = self.try_shift_click_all(target, pace);
+        Ok(self.noted(Asked::Click, answer))
+    }
+
+    /// [`shift_click_all`](Self::shift_click_all), before its refusal is
+    /// noted: the values first, then the bot and the screen, as a click's.
+    /// What a shift-click of `target` is refused for comes before what only
+    /// a batch is: a slot read on another screen, or whose stack changed, is
+    /// `screen_changed` or `slot_changed` though it's empty now or its
+    /// screen takes no batch.
+    fn try_shift_click_all(&mut self, target: &Target, pace: Pace) -> Answer {
+        let per_tick = match pace {
+            Pace::AllAtOnce => None,
+            Pace::PerTick(per_tick) => Some(per_tick),
+            Pace::Bad => return Err(Refusal::BadValue),
+        };
+        let Some(index) = target.index() else {
+            return Err(Refusal::BadValue);
+        };
+        let screen = self.ready()?;
+        Click::on(screen, ClickKind::Shift, index).map_err(Refusal::from)?;
+        seen_as_read(screen, target, index)?;
+        let batch = ShiftBatch::on(screen, index, per_tick).map_err(Refusal::from)?;
+        let wait = batch.wait_after();
+        self.act_waiting(MenuAction::ShiftBatch(Box::new(batch)), wait)
     }
 
     /// Presses the screen's button `button`; `None` for a number that is

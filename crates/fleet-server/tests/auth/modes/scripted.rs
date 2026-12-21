@@ -851,6 +851,10 @@ async fn a_declared_command_off_the_allowlist_is_pointed_to_the_twin(
 /// A script that opens the auction house's menu: level 2.
 const MENUS: &str = "fn on_menu_open() {\n    menu.close();\n}\n";
 
+/// A script that moves every stack like slot 27's in one batch: level 3's
+/// (Plan.md P17.25; ADR-0058, S7).
+const BATCH: &str = "fn on_menu_open() {\n    menu.shift_click_all(27);\n}\n";
+
 /// A scripted body with `source` and a sign whose first line is its price
 /// alone: as this app sends it, `signs` always there.
 fn signed_body(name: &str, source: &str) -> Value {
@@ -881,7 +885,8 @@ async fn stored_script(setup: &Setup, id: ModeId) -> Script {
 /// The server compiles a script at the lowest level that runs it and
 /// stamps that one: a farm stays at level 1, so an agent of the last
 /// release still runs it; a script that uses menus or declares a sign is
-/// level 2 (Plan.md P16.15).
+/// level 2 (Plan.md P16.15), and one that names `shift_click_all` level 3
+/// (P17.25).
 #[sqlx::test(migrations = false)]
 async fn a_script_is_stamped_at_save_with_the_lowest_level_that_runs_it(
     _pool: SqlitePoolOptions,
@@ -911,8 +916,15 @@ async fn a_script_is_stamped_at_save_with_the_lowest_level_that_runs_it(
             Some(signed_body("Signed", SOURCE)),
         )
         .await;
+    let batch = setup
+        .post(
+            MODES,
+            Some(&admin.token),
+            Some(scripted_body("Batch", "private", BATCH)),
+        )
+        .await;
 
-    for (seen, level) in [(&farm, 1), (&menus, 2), (&signed, 2)] {
+    for (seen, level) in [(&farm, 1), (&menus, 2), (&signed, 2), (&batch, 3)] {
         assert_eq!(seen.status, 201, "{}", seen.text);
         assert_eq!(seen.body["script"]["api"], level, "{}", seen.text);
         let id: ModeId = seen.body["id"].as_str().unwrap().parse().unwrap();
@@ -1022,4 +1034,44 @@ async fn a_level_2_mode_is_409_for_a_bot_on_an_agent_of_the_last_release_and_a_l
     );
     assert_eq!(kept, ModePreset::Afk.id());
     assert_eq!(taken.status, 200, "{}", taken.text);
+}
+
+/// A level-3 mode never goes to a bot whose agent runs level 2, as this
+/// release's before P17.25 does: 409 `agent_too_old`. On a level-3 agent
+/// it goes (Plan.md P17.25; ADR-0058, S7).
+#[sqlx::test(migrations = false)]
+async fn a_level_3_mode_is_409_for_a_bot_on_a_level_2_agent_and_goes_on_a_level_3_one(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = scripted_setup(options, Compiler::fleet_script()).await;
+    let admin = setup.person(2, "admin", Role::Admin).await;
+    let batch = setup
+        .post(
+            MODES,
+            Some(&admin.token),
+            Some(scripted_body("Batch", "private", BATCH)),
+        )
+        .await;
+    let batch: ModeId = batch.body["id"].as_str().unwrap().parse().unwrap();
+    let (_, older) = setup.bot_of(admin.id, 1).await;
+    let (_, newer) = setup.bot_of(admin.id, 2).await;
+    setup.assigned(older, 1, None).await;
+    setup.assigned(newer, 2, None).await;
+    let _level_2 = setup.holding_at(1, 2, &[older]);
+    let _level_3 = setup.holding_at(2, 3, &[newer]);
+
+    let refused = setup.set_mode(older, batch, &admin).await;
+    let kept = setup.mode_of(older).await;
+    let taken = setup.set_mode(newer, batch, &admin).await;
+
+    assert_eq!(
+        (refused.status, refused.code()),
+        (409, "agent_too_old"),
+        "{}",
+        refused.text
+    );
+    assert_eq!(kept, ModePreset::Afk.id());
+    assert_eq!(taken.status, 200, "{}", taken.text);
+    assert_eq!(setup.mode_of(newer).await, batch);
 }

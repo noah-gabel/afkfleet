@@ -1882,6 +1882,47 @@ mod menus {
         );
     }
 
+    /// A batch of shift-clicks (level 3) goes out as one action, and its
+    /// fate's line names it a batch (Plan.md P17.25; ADR-0058).
+    #[tokio::test(start_paused = true)]
+    async fn a_batch_goes_out_as_one_action_and_its_fates_line_names_it_a_batch() {
+        let source = "fn on_menu_open() { menu.shift_click_all(0); }\nfn on_click(result) { log.info(`${result.ok} ${result.reason} ${result.slot}`); }";
+        let (mut harness, controller) = online(ScriptDraft {
+            api: 3,
+            ..draft(source)
+        })
+        .await;
+        let mut gate = ClickGate::new();
+        let screen = chest(&mut gate);
+        controller.show(showing(&screen));
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(ms(10)).await;
+        let sent = menu_commands(&controller);
+        let _ = logged(&mut harness);
+
+        emit(
+            &controller,
+            SessionEvent::Clicked(ClickResult {
+                screen: screen.id(),
+                slot: Some(0),
+                fate: ClickFate::Rejected,
+            }),
+        );
+        pass(ms(10)).await;
+
+        assert!(matches!(
+            sent.as_slice(),
+            [MenuCommand::Act(MenuAction::ShiftBatch(batch))] if batch.slot() == 0
+        ));
+        assert_eq!(
+            texts(&mut harness),
+            [
+                "a batch of shift-clicks from slot 0 was put back by the server (rejected)",
+                "false rejected 0"
+            ]
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_click_the_session_doesnt_send_is_heard_in_on_click_and_written_into_the_log() {
         let source = "fn on_menu_open() { menu.click(0); }\nfn on_click(result) { log.info(`${result.reason} ${menu.pending}`); menu.click(0); }";

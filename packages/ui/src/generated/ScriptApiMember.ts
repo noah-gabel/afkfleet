@@ -32,6 +32,6 @@ object?: string,
  */
 answers?: string, 
 /**
- * The script API level it came with: 1 or 2.
+ * The script API level it came with, from 1 to the newest.
  */
 level: number, };

@@ -88,6 +88,31 @@ pub const MAX_HOLD_FOR: Duration = Duration::from_mins(10);
 /// packet limiter takes; vanilla has no limit.
 pub const CLICK_INTERVAL: Duration = Duration::from_millis(50);
 
+/// How long the next action a screen answers waits for each packet of a
+/// batch of shift-clicks before it, its moves and its barrier alike, never
+/// less than [`CLICK_INTERVAL`] ([`wait_after_batch`]; ADR-0058, S6; R2
+/// amended).
+///
+/// A batch is one click under the click limit, but up to 36 packets. Paper's
+/// packet limiter kicks a player above 500 packets a second over 7 seconds;
+/// R2's limit kept a script at 40. A script that moved 36 stacks back and
+/// forth at every round trip would send up to 740 a second. With this wait
+/// its batches send at most 200 packets a second, whatever their size,
+/// beside the bot's own 40 or so: half of what the limiter takes.
+pub const BATCH_PACKET_WAIT: Duration = Duration::from_millis(5);
+
+/// How long the next action a screen answers waits after a batch of `moves`
+/// shift-clicks: [`BATCH_PACKET_WAIT`] for each move and for the barrier
+/// behind them, and never less than [`CLICK_INTERVAL`] (ADR-0058, S6). A
+/// full batch of 36 waits 185 ms.
+#[must_use]
+pub fn wait_after_batch(moves: usize) -> Duration {
+    let packets = u32::try_from(moves).unwrap_or(u32::MAX).saturating_add(1);
+    BATCH_PACKET_WAIT
+        .saturating_mul(packets)
+        .max(CLICK_INTERVAL)
+}
+
 /// The longest line a script writes into its log, in characters.
 pub const LOG_LINE_CHARS: usize = 200;
 /// The most lines a script writes into its log in a minute.
@@ -97,6 +122,8 @@ pub const LOG_LINES_PER_MINUTE: u32 = 20;
 mod tests {
     use super::*;
     use crate::mode::ModeDefinition;
+    use crate::script::menu::ShiftBatch;
+    use rstest::rstest;
 
     /// The numbers of ADR-0036's table and of the reference
     /// (docs/scripting.md, "Limits"): a change here changes both.
@@ -128,6 +155,40 @@ mod tests {
         assert_eq!((LOG_LINE_CHARS, LOG_LINES_PER_MINUTE), (200, 20));
         assert_eq!(MIN_HOLD_FOR, Duration::from_millis(50));
         assert_eq!(MAX_HOLD_FOR, Duration::from_millis(600_000));
+        assert_eq!(BATCH_PACKET_WAIT, Duration::from_millis(5));
+    }
+
+    /// ADR-0058, S6: batches of any size sent as fast as the click limit
+    /// lets them stay at half of Paper's packet limit, each batch's barrier
+    /// and the bot's own packets counted.
+    #[test]
+    fn batches_as_fast_as_the_limit_lets_them_stay_at_half_of_papers_packet_limit() {
+        const PAPERS_LIMIT: u128 = 500;
+        const THE_BOTS_OWN: u128 = 40;
+
+        let per_second: Vec<u128> = (1..=ShiftBatch::MAX_MOVES)
+            .map(|moves| {
+                let packets = u128::try_from(moves).unwrap() + 1;
+                (packets * 1000).div_ceil(wait_after_batch(moves).as_millis())
+            })
+            .collect();
+
+        let most = per_second.iter().max().unwrap();
+        assert!(
+            most + THE_BOTS_OWN <= PAPERS_LIMIT / 2,
+            "{most} beside the bot's own: {per_second:?}"
+        );
+    }
+
+    /// ADR-0058, S6: five milliseconds a packet of the batch, its barrier
+    /// among them, and never less than a click's own interval.
+    #[rstest]
+    #[case::one_move(1, 50)]
+    #[case::the_last_that_waits_a_clicks_interval(9, 50)]
+    #[case::ten_moves(10, 55)]
+    #[case::a_full_inventory(36, 185)]
+    fn a_batchs_wait_counts_its_barrier(#[case] moves: usize, #[case] millis: u64) {
+        assert_eq!(wait_after_batch(moves), Duration::from_millis(millis));
     }
 
     #[test]

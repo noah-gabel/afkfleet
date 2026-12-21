@@ -345,16 +345,18 @@ pub struct ScriptCheck {
     #[ts(optional)]
     pub problem: Option<FieldError>,
     /// The script API level the server would stamp the text with: the
-    /// lowest that runs it, 1 or 2; 0 with a problem (Plan.md P16.15).
+    /// lowest that runs it, from 1 to the newest; 0 with a problem (Plan.md
+    /// P16.15, P17.25).
     pub level: u8,
-    /// Why it needs level 2, each once: none at level 1. Declared signs,
+    /// Why it needs its level, each once: none at level 1. Declared signs,
     /// which aren't in the text, need level 2 too; the editor adds them.
     pub needs: Vec<ScriptNeed>,
 }
 
-/// Why a script needs script API level 2: what of level 2's it uses
-/// (Plan.md P16.15; ADR-0052, G1). The editor says it in words beside the
-/// level, so an author knows the mode needs agents that run it.
+/// Why a script needs a script API level above 1: what of a newer level's
+/// it uses (Plan.md P16.15, P17.25; ADR-0052, G1; ADR-0058, S7). The editor
+/// says it in words beside the level, so an author knows the mode needs
+/// agents that run it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ScriptNeed {
@@ -366,6 +368,8 @@ pub enum ScriptNeed {
     Clock,
     /// `bot.name`.
     BotName,
+    /// `menu.shift_click_all`: level 3's.
+    ShiftClickAll,
 }
 
 impl From<fleet_script::LevelReason> for ScriptNeed {
@@ -375,6 +379,7 @@ impl From<fleet_script::LevelReason> for ScriptNeed {
             fleet_script::LevelReason::Signs => Self::Signs,
             fleet_script::LevelReason::Clock => Self::Clock,
             fleet_script::LevelReason::BotName => Self::BotName,
+            fleet_script::LevelReason::ShiftClickAll => Self::ShiftClickAll,
         }
     }
 }
@@ -715,6 +720,16 @@ mod tests {
             serde_json::from_value::<ScriptCheckRequest>(json!({ "source": "", "api": 1 }))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn every_reason_a_script_needs_its_level_is_a_need_of_the_same_name() {
+        for reason in fleet_script::LevelReason::ALL {
+            assert_eq!(
+                serde_json::to_value(ScriptNeed::from(reason)).unwrap(),
+                json!(reason.as_str())
+            );
+        }
     }
 
     #[test]

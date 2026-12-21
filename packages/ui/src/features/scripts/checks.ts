@@ -36,9 +36,9 @@ export type CheckStatus =
   | {
       readonly kind: "done";
       readonly marks: readonly Mark[];
-      /** The level the server would stamp the text with, 1 or 2; 0 with a problem. */
+      /** The level the server would stamp the text with, from 1 to the newest; 0 with a problem. */
       readonly level: number;
-      /** Why the text needs level 2 (Plan.md P16.15). */
+      /** Why the text needs its level (Plan.md P16.15, P17.25). */
       readonly needs: readonly ScriptNeed[];
     }
   | { readonly kind: "failed"; readonly reason: string; readonly marks: readonly Mark[] };

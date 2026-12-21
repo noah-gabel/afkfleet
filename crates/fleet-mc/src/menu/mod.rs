@@ -51,6 +51,15 @@
 //! - **Keys and buttons** (M8): a screen opening lets go of all of them,
 //!   and none goes down while it's open ([`screen_open`]). A sign editor
 //!   holds none back: the server never sees a client's sign screen.
+//! - **A batch of shift-clicks of several groups** (ADR-0058): its first
+//!   group goes out in the job that lets it out, as a click does (`send`);
+//!   then each game tick ([`pace`]) its next group, at least a tick after
+//!   the group before, and its barrier after its last move. It runs before
+//!   azalea's systems that read the inventory in the tick (`connector::app`
+//!   pins the order). Every way a screen ends ends it, its barrier sent then
+//!   ([`Menus::end_batch`]): the server's close, another screen, a sign
+//!   editor, a death, a world change; the bot's own close sends it before
+//!   the close.
 //! - **Unanswered** ([`expire`], every game tick): an action whose
 //!   barrier had no reply in 5 s.
 //!
@@ -66,13 +75,14 @@ mod send;
 #[cfg(test)]
 mod tests;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use azalea::app::{App, Plugin, Update};
 use azalea::core::tick::GameTick;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
-use azalea::client_inventory::ClientsideCloseContainerEvent;
+use azalea::client_inventory::equipment_effects::collect_equipment_changes;
+use azalea::client_inventory::{ClientsideCloseContainerEvent, ensure_has_sent_carried_item};
 use azalea::ecs as bevy_ecs;
 use azalea::ecs::change_detection::{DetectChanges as _, Mut};
 use azalea::ecs::component::Component;
@@ -86,8 +96,11 @@ use azalea::ecs::system::{Commands, Query};
 use azalea::ecs::world::World;
 use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
+use azalea::interact::handle_start_use_item_queued;
 use azalea::inventory::{Menu, Player};
+use azalea::mining::MiningSystems;
 use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent};
+use azalea::physics::PhysicsSystems;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
@@ -100,12 +113,24 @@ use fleet_core::script::menu::{
     ClickGate, Opening, Screen, ScreenId, ScreenKind, SignDesk, SignSide, StateId, TradeOffer,
     WindowId,
 };
-use fleet_core::script::{Input, MouseButton};
+use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
 pub(crate) use self::read::view;
 pub(crate) use self::send::command;
+#[cfg(test)]
+pub(crate) use self::send::perform;
 use crate::events::{BridgeControl, MenuReport, render_within};
+
+/// The OS's monotonic clock, from the moment a bot's [`Menus`] are made.
+#[derive(Debug)]
+struct Monotonic(Instant);
+
+impl Stopwatch for Monotonic {
+    fn elapsed(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
 
 /// On the bot: its screens, its clicks and its sign editor.
 #[derive(Component, Debug)]
@@ -118,9 +143,10 @@ pub(crate) struct Menus {
     inventory_state: StateId,
     /// What fleet-mc keeps of the open screen beside the gate.
     screen: Option<Open>,
-    /// What an action's time is told from: a monotonic clock, so a
-    /// clock set back never makes an action unanswered early or late.
-    epoch: Instant,
+    /// What an action's wait and a batch's pace are measured by: a monotonic
+    /// clock, so a clock set back never makes an action unanswered early or
+    /// late. A test hands in one that moves only as it says.
+    clock: Box<dyn Stopwatch>,
     /// The session's bridge, for the events.
     reports: BridgeControl,
     /// The bot's 36 slots as the server last gave them, where azalea's copy
@@ -132,6 +158,10 @@ pub(crate) struct Menus {
     /// bot's own close, which the end of the frame closes too
     /// ([`close_too`]).
     closing_too: Option<ClosingToo>,
+    /// What's left of a batch of shift-clicks after its first group, which
+    /// goes out over the game ticks to come ([`pace`]); while it's kept, the
+    /// gate owes its barrier.
+    batch: Option<Box<send::Paced>>,
 }
 
 /// A screen the server opened before the reply to the bot's own close, as
@@ -218,10 +248,27 @@ impl Menus {
             desk: SignDesk::new(),
             inventory_state: StateId::new(0),
             screen: None,
-            epoch: Instant::now(),
+            clock: Box::new(Monotonic(Instant::now())),
             reports,
             kept: None,
             closing_too: None,
+            batch: None,
+        }
+    }
+
+    /// Ends a batch spread over ticks, if one is kept: nothing more of it
+    /// goes out but its barrier, which the gate counts here and `commands`
+    /// sends, ahead of anything counted after it (ADR-0058, S5).
+    fn end_batch(&mut self, commands: &mut Commands, bot: Entity) {
+        let Some(paced) = self.batch.take() else {
+            return;
+        };
+        let at = self.now();
+        if self.gate.end_batch(at, paced.sure) {
+            debug!("a batch ended with its screen");
+            commands.queue(move |world: &mut World| {
+                world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
+            });
         }
     }
 
@@ -243,7 +290,7 @@ impl Menus {
 
     /// Now, on the clock the gate's waits are measured by.
     fn now(&self) -> DateTime<Utc> {
-        fleet_core::time::add(DateTime::<Utc>::UNIX_EPOCH, self.epoch.elapsed())
+        fleet_core::time::add(DateTime::<Utc>::UNIX_EPOCH, self.clock.elapsed())
     }
 
     /// The open screen's window, if it's one the server opened.
@@ -276,7 +323,18 @@ impl Menus {
     /// ([`Opening::CloseToo`]): that close may have closed it on the
     /// server. Then it's never reported, nothing is open, and the frame's
     /// end closes it too ([`close_too`]); `None` says so.
-    fn opened(&mut self, window: WindowId, kind: ScreenKind, title: String) -> Option<ScreenId> {
+    ///
+    /// A batch spread over ticks ends first, its barrier queued on
+    /// `commands`.
+    fn opened(
+        &mut self,
+        window: WindowId,
+        kind: ScreenKind,
+        title: String,
+        commands: &mut Commands,
+        bot: Entity,
+    ) -> Option<ScreenId> {
+        self.end_batch(commands, bot);
         self.desk.ended();
         if let Some(old) = self.screen.take() {
             self.reports.menu(MenuReport::Closed(old.id));
@@ -303,9 +361,11 @@ impl Menus {
     }
 
     /// The open screen is gone: the server closed it, a sign editor took
-    /// its place, or the bot died or changed worlds. Returns whether one
-    /// was open.
-    fn gone(&mut self) -> bool {
+    /// its place, or the bot died or changed worlds. A batch spread over
+    /// ticks ends first, its barrier queued on `commands`. Returns whether a
+    /// screen was open.
+    fn gone(&mut self, commands: &mut Commands, bot: Entity) -> bool {
+        self.end_batch(commands, bot);
         self.gate.closed();
         match self.screen.take() {
             Some(old) => {
@@ -525,7 +585,22 @@ impl Plugin for MenuPlugin {
                     .chain()
                     .before(azalea::pathfinder::path_found_listener),
             )
-            .add_systems(GameTick, expire);
+            // A batch's later group goes out as its first did, in a job
+            // before the tick: so ahead of everything in the tick that reads
+            // the inventory, which then reads it as the group left it, and
+            // of what the tick sends. That's azalea's mining (the held
+            // tool), its use of the held item, its physics (a worn elytra),
+            // the held slot it sends and what the equipment changes.
+            .add_systems(
+                GameTick,
+                (pace, expire)
+                    .chain()
+                    .before(MiningSystems)
+                    .before(handle_start_use_item_queued)
+                    .before(PhysicsSystems)
+                    .before(ensure_has_sent_carried_item)
+                    .before(collect_equipment_changes),
+            );
     }
 }
 
@@ -546,7 +621,10 @@ fn read_packets(
                 let kind = read::screen_kind(open.menu_type);
                 let title = render_within(&open.title, read::TITLE_CHARS).text;
                 let window = WindowId::new(open.container_id);
-                if menus.opened(window, kind, title).is_none() {
+                if menus
+                    .opened(window, kind, title, &mut commands, bot)
+                    .is_none()
+                {
                     debug!(
                         window = window.get(),
                         "a screen opened before the reply to the bot's own close: closed too"
@@ -587,12 +665,12 @@ fn read_packets(
             }
             // azalea closes its own copy, whatever the window.
             ClientboundGamePacket::ContainerClose(_) => {
-                menus.gone();
+                menus.gone(&mut commands, bot);
             }
             ClientboundGamePacket::OpenSignEditor(sign) => {
                 // A vanilla client's sign screen takes the screen's place
                 // (ADR-0050, B7): closed on the client, with nothing sent.
-                if menus.gone() {
+                if menus.gone(&mut commands, bot) {
                     commands.trigger(ClientsideCloseContainerEvent { entity: bot });
                 }
                 let side = match sign.slot {
@@ -769,7 +847,7 @@ fn deaths(
 /// A death or a world change: the screen and the editor end, and azalea's
 /// copy of the screen with them.
 fn ended(menus: &mut Menus, commands: &mut Commands, bot: Entity) {
-    if menus.gone() {
+    if menus.gone(commands, bot) {
         commands.trigger(ClientsideCloseContainerEvent { entity: bot });
     }
     menus.desk.ended();
@@ -803,6 +881,33 @@ pub(super) fn let_go_now(world: &mut World, bot: Entity) {
     }
 }
 
+/// A game tick of every bot's batch spread over ticks ([`send::pace`]):
+/// azalea's copy as its group predicts it, and the group and its barrier
+/// sent at the end of the tick, in the order the gate counted them. The
+/// script's systems that read the held item declare their place after it.
+pub(crate) fn pace(
+    mut commands: Commands,
+    mut bots: Query<(Entity, &mut Menus, &mut Inventory), With<LocalEntity>>,
+) {
+    for (bot, mut menus, mut inventory) in &mut bots {
+        // Read first: a bot without a batch isn't marked changed.
+        if menus.batch.is_none() {
+            continue;
+        }
+        let Some(tick) = send::pace(&mut menus, &inventory) else {
+            continue;
+        };
+        if let Some(after) = tick.after {
+            *inventory = after;
+        }
+        commands.queue(move |world: &mut World| {
+            for packet in tick.packets {
+                world.trigger(SendGamePacketEvent::new(bot, packet));
+            }
+        });
+    }
+}
+
 /// An action whose barrier had no reply in time is unanswered.
 fn expire(mut bots: Query<&mut Menus, With<LocalEntity>>) {
     for mut menus in &mut bots {
@@ -814,6 +919,15 @@ fn expire(mut bots: Query<&mut Menus, With<LocalEntity>>) {
             debug!(slot = ?result.slot, "a click had no answer in time");
             menus.reports.menu(MenuReport::Clicked(result));
         }
+    }
+}
+
+/// From now on `clock` measures `bot`'s waits and a batch's pace: a test's
+/// stands still but for what the test says.
+#[cfg(test)]
+pub(crate) fn set_clock(world: &mut World, bot: Entity, clock: impl Stopwatch + 'static) {
+    if let Some(mut menus) = world.get_mut::<Menus>(bot) {
+        menus.clock = Box::new(clock);
     }
 }
 

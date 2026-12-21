@@ -209,6 +209,9 @@ pub enum ScriptLog {
         asked: Asked,
         /// The slot a click clicked; `None` for anything else.
         slot: Option<u16>,
+        /// Whether it was a batch of shift-clicks (ADR-0058), whose slot
+        /// is the one clicked first.
+        batch: bool,
         /// Why it wasn't sent, or what came instead of what was predicted.
         reason: Refusal,
         /// Whether it went out: a fate is of something sent.
@@ -288,10 +291,14 @@ impl ScriptLog {
             Self::Menu {
                 asked,
                 slot,
+                batch,
                 reason,
                 sent,
             } => {
                 let what = match (asked, slot) {
+                    (Asked::Click, Some(slot)) if *batch => {
+                        format!("a batch of shift-clicks from slot {slot}")
+                    }
                     (Asked::Click, Some(slot)) => format!("a click on slot {slot}"),
                     (Asked::Click, None) => "a screen's button, trade or name".to_owned(),
                     (Asked::Sign, _) => "the sign's answer".to_owned(),
@@ -588,10 +595,46 @@ mod tests {
         ScriptLog::Menu {
             asked,
             slot,
+            batch: false,
             reason,
             sent,
         }
         .report()
+    }
+
+    /// A batch of shift-clicks says it was one, from the slot clicked
+    /// first (Plan.md P17.25; ADR-0058).
+    #[rstest::rstest]
+    #[case::rejected(
+        Refusal::Rejected,
+        true,
+        "a batch of shift-clicks from slot 27 was put back by the server (rejected)"
+    )]
+    #[case::unclear(
+        Refusal::Unclear,
+        true,
+        "a batch of shift-clicks from slot 27 may have worked: the script checks the next screen (unclear)"
+    )]
+    #[case::not_sent(
+        Refusal::ScreenChanged,
+        false,
+        "a batch of shift-clicks from slot 27 wasn't sent: another screen is open than the one the hook saw, or than the one the slot was read on (screen_changed)"
+    )]
+    fn a_batchs_line_names_it_and_its_first_slot(
+        #[case] reason: Refusal,
+        #[case] sent: bool,
+        #[case] text: &str,
+    ) {
+        let line = ScriptLog::Menu {
+            asked: Asked::Click,
+            slot: Some(27),
+            batch: true,
+            reason,
+            sent,
+        }
+        .report();
+
+        assert_eq!((line.kind, line.text.as_str()), (LogKind::Click, text));
     }
 
     #[rstest::rstest]

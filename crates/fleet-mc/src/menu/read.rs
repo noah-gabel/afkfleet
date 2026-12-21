@@ -33,7 +33,9 @@ use azalea::registry::builtin::MenuKind;
 use azalea::registry::data::Enchantment;
 use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData, components};
 use fleet_core::mc::MenuView;
-use fleet_core::script::menu::{BotInventory, Item, Lore, Screen, ScreenKind, TradeOffer};
+use fleet_core::script::menu::{
+    BotInventory, Item, ItemData, Lore, Screen, ScreenKind, TradeOffer,
+};
 
 use super::Menus;
 use super::canon::{self, Budget};
@@ -191,6 +193,16 @@ pub(super) fn item(stack: &ItemStack) -> Option<Item> {
 /// The item in a slot as a script reads it; `None` for an empty slot.
 /// Its data is paid from `budget`, its read's.
 pub(super) fn item_within(stack: &ItemStack, budget: &mut Budget) -> Option<Item> {
+    item_with(stack, |stack| {
+        canon::data_within(&stack.component_patch, budget).data
+    })
+}
+
+/// [`item_within`] whose data `data` gives: made now, or made already.
+pub(super) fn item_with(
+    stack: &ItemStack,
+    data: impl FnOnce(&ItemStackData) -> ItemData,
+) -> Option<Item> {
     let stack = stack.as_present()?;
     let count = NonZeroU32::new(u32::try_from(stack.count).ok()?)?;
     // azalea's own name of a kind it knows: always an identifier.
@@ -225,17 +237,13 @@ pub(super) fn item_within(stack: &ItemStack, budget: &mut Budget) -> Option<Item
         .get_component::<components::StoredEnchantments>()
         .map_or_default(|stored| named(stored.enchantments.iter()));
     Some(
-        Item::new(
-            id,
-            count,
-            canon::data_within(&stack.component_patch, budget).data,
-        )
-        .with_durability(uses_left(stack))
-        .named(&name)
-        .with_lore(lore)
-        .with_potion(potion.as_deref())
-        .with_enchantments(stored_refs(&enchantments))
-        .with_stored_enchantments(stored_refs(&stored)),
+        Item::new(id, count, data(stack))
+            .with_durability(uses_left(stack))
+            .named(&name)
+            .with_lore(lore)
+            .with_potion(potion.as_deref())
+            .with_enchantments(stored_refs(&enchantments))
+            .with_stored_enchantments(stored_refs(&stored)),
     )
 }
 

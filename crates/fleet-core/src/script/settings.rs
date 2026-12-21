@@ -231,7 +231,8 @@ pub struct ScriptApiLevelError {
 ///
 /// A script needs an agent at its level or above, so the server never
 /// sends a scripted mode to an agent below it. Phase 15's API is level 1;
-/// Phase 16's inventory and menus make it 2. A level this version doesn't
+/// Phase 16's inventory and menus make it 2, and a batch of shift-clicks
+/// 3 (ADR-0058). A level this version doesn't
 /// know is refused: a stored mode from a newer version fails to load
 /// instead of running in part (ADR-0010).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -245,8 +246,11 @@ impl ScriptApiLevel {
     /// Phase 16's: the inventory, screens, clicks, signs, the bot's name and
     /// the time of day (ADR-0036, D13; Plan.md P16.12, P16.21).
     pub const V2: Self = Self(2);
+    /// Phase 17's: a batch of shift-clicks, `menu.shift_click_all`
+    /// (ADR-0058, S7; Plan.md P17.25).
+    pub const V3: Self = Self(3);
     /// The newest level this version knows.
-    pub const NEWEST: Self = Self::V2;
+    pub const NEWEST: Self = Self::V3;
 
     /// The level's number.
     #[must_use]
@@ -879,21 +883,33 @@ mod tests {
     }
 
     #[test]
-    fn phase_15s_api_is_level_1_phase_16s_level_2_and_no_other_is_known() {
+    fn phase_15s_api_is_level_1_phase_16s_level_2_a_batch_level_3_and_no_other_is_known() {
         assert_eq!(ScriptApiLevel::try_from(1), Ok(ScriptApiLevel::V1));
         assert_eq!(ScriptApiLevel::try_from(2), Ok(ScriptApiLevel::V2));
-        assert_eq!(ScriptApiLevel::NEWEST, ScriptApiLevel::V2);
+        assert_eq!(ScriptApiLevel::try_from(3), Ok(ScriptApiLevel::V3));
+        assert_eq!(ScriptApiLevel::NEWEST, ScriptApiLevel::V3);
         assert!(ScriptApiLevel::V1 < ScriptApiLevel::V2);
-        for level in [0, 3, 255] {
+        assert!(ScriptApiLevel::V2 < ScriptApiLevel::V3);
+        for level in [0, 4, 255] {
             assert_eq!(
                 ScriptApiLevel::try_from(level),
                 Err(ScriptApiLevelError { level })
             );
         }
         assert_eq!(
-            ScriptApiLevelError { level: 3 }.to_string(),
-            "script API level 3 isn't known here; the newest is 2"
+            ScriptApiLevelError { level: 4 }.to_string(),
+            "script API level 4 isn't known here; the newest is 3"
         );
+    }
+
+    #[rstest]
+    #[case::an_agent_from_before_scripts(0, false)]
+    #[case::a_phase_15_agent(1, false)]
+    #[case::an_agent_of_the_last_release(2, false)]
+    #[case::an_agent_at_the_level(3, true)]
+    #[case::a_newer_agent(4, true)]
+    fn a_level_3_script_runs_only_on_a_level_3_agent(#[case] agent: u32, #[case] runs: bool) {
+        assert_eq!(ScriptApiLevel::V3.runs_on(agent), runs);
     }
 
     #[rstest]
@@ -921,7 +937,8 @@ mod tests {
         assert_eq!(serde_json::to_string(&ScriptApiLevel::V1).unwrap(), "1");
         assert!(serde_json::from_str::<LeashRadius>("0").is_err());
         assert!(serde_json::from_str::<ToolGuard>("101").is_err());
-        assert!(serde_json::from_str::<ScriptApiLevel>("3").is_err());
+        assert!(serde_json::from_str::<ScriptApiLevel>("4").is_err());
+        assert_eq!(serde_json::to_string(&ScriptApiLevel::V3).unwrap(), "3");
         assert!(serde_json::from_str::<LeashRadius>("-1").is_err());
     }
 
@@ -1134,8 +1151,8 @@ mod tests {
 
     #[rstest]
     #[case::an_unknown_level(
-        ScriptDraft { api: 3, ..draft_of("") },
-        ScriptError::Api(ScriptApiLevelError { level: 3 })
+        ScriptDraft { api: 4, ..draft_of("") },
+        ScriptError::Api(ScriptApiLevelError { level: 4 })
     )]
     #[case::a_source_that_isnt_one(
         draft_of("a\u{7}"),
@@ -1304,7 +1321,7 @@ mod tests {
         r#"{"api":1,"source":"","leash":8,"tool_guard":2,"block_guard":[],"messages":[]}"#
     )]
     #[case::a_newer_level(
-        r#"{"api":3,"source":"","leash":8,"tool_guard":2,"block_guard":[],"messages":[],"patterns":[]}"#
+        r#"{"api":4,"source":"","leash":8,"tool_guard":2,"block_guard":[],"messages":[],"patterns":[]}"#
     )]
     #[case::signs_that_are_no_list(
         r#"{"api":2,"source":"","leash":8,"tool_guard":2,"block_guard":[],"messages":[],"patterns":[],"signs":{}}"#

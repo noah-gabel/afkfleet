@@ -5,9 +5,10 @@
 use core::fmt;
 
 use super::item::Item;
-use super::screen::{Screen, ScreenId, ScreenKind, StateId, TradeOffer};
+use super::screen::{Screen, ScreenId, ScreenKind, Slot, StateId, TradeOffer};
 use crate::chat::ChatMessage;
 use crate::mode::HotbarSlot;
+use crate::script::limits;
 use crate::text;
 
 /// How a slot is clicked, as a vanilla client clicks it (ADR-0036, D4).
@@ -200,6 +201,177 @@ impl Click {
     }
 }
 
+/// Why a number isn't a [`PerTick`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{given} moves a tick; a batch takes {min} to {max}", min = PerTick::MIN.get(), max = PerTick::MAX.get())]
+pub struct PerTickError {
+    /// The number asked for.
+    pub given: i64,
+}
+
+/// How many moves of a [`ShiftBatch`] go out in one game tick: 1 to 36,
+/// the user's range (ADR-0058, S4). A batch without one goes out at once,
+/// as vanilla's shift + double-click does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PerTick(u8);
+
+impl PerTick {
+    /// The fewest: one move a tick.
+    pub const MIN: Self = Self(1);
+    /// The most: as many as a batch has.
+    pub const MAX: Self = Self(36);
+
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl TryFrom<i64> for PerTick {
+    type Error = PerTickError;
+
+    /// A script's number as moves a tick.
+    ///
+    /// # Errors
+    /// [`PerTickError`] outside [`PerTick::MIN`] to [`PerTick::MAX`].
+    fn try_from(given: i64) -> Result<Self, PerTickError> {
+        u8::try_from(given)
+            .ok()
+            .filter(|n| (Self::MIN.0..=Self::MAX.0).contains(n))
+            .map(Self)
+            .ok_or(PerTickError { given })
+    }
+}
+
+/// Vanilla's shift + double-click: the clicked slot quick-moved, then every
+/// other slot of the same part of the screen that holds an item like it,
+/// each as a shift-click of its own, with one barrier and one fate for all
+/// of them (ADR-0058, S1, S2).
+///
+/// It's made from the screen the hook saw and carries each slot with what
+/// the hook saw in it: the clicked slot first, the others by slot number,
+/// at most [`ShiftBatch::MAX_MOVES`]. It's offered only on the screens that
+/// [take a batch](ScreenKind::takes_shift_batches).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShiftBatch {
+    seen: Seen,
+    /// The slot clicked.
+    slot: u16,
+    /// What the hook saw in it.
+    clicked: Item,
+    /// Every other slot it moves, by slot number, with what the hook saw in
+    /// it: at most [`ShiftBatch::MAX_MOVES`] − 1.
+    others: Vec<(u16, Item)>,
+    per_tick: Option<PerTick>,
+}
+
+impl ShiftBatch {
+    /// The most moves a batch has: the user's bound, as many as the bot's
+    /// own slots (ADR-0058, S2).
+    pub const MAX_MOVES: usize = 36;
+
+    /// A shift + double-click on `slot` of `screen`, as the hook sees it,
+    /// `per_tick` moves a game tick, or all at once without it.
+    ///
+    /// # Errors
+    /// [`MenuRefusal::BadValue`] if the screen doesn't take a batch, has no
+    /// such slot, or the slot is empty: nothing to move.
+    pub fn on(screen: &Screen, slot: u16, per_tick: Option<PerTick>) -> Result<Self, MenuRefusal> {
+        let kind = screen.kind();
+        if !kind.takes_shift_batches() {
+            return Err(MenuRefusal::BadValue);
+        }
+        let clicked = screen
+            .slot(slot)
+            .and_then(Slot::item)
+            .ok_or(MenuRefusal::BadValue)?;
+        // The part of the screen the slot is in: the screen's own, or the
+        // bot's 36, which come right after them on every screen that takes
+        // a batch. A move never changes another slot of its own part.
+        let own = kind.own_slots();
+        let part = if slot < own {
+            0..own
+        } else {
+            own..kind.slots()
+        };
+        let others = part
+            .filter(|other| *other != slot)
+            .filter_map(|other| {
+                let held = screen.slot(other)?.item()?;
+                held.is_like(clicked).then(|| (other, held.clone()))
+            })
+            .take(Self::MAX_MOVES - 1)
+            .collect();
+        Ok(Self {
+            seen: Seen::of(screen),
+            slot,
+            clicked: clicked.clone(),
+            others,
+            per_tick,
+        })
+    }
+
+    /// The slot clicked.
+    #[must_use]
+    pub const fn slot(&self) -> u16 {
+        self.slot
+    }
+
+    /// What the hook saw in the clicked slot: a move goes out only onto a
+    /// slot that holds an item [like](Item::is_like) it (ADR-0058, S5).
+    #[must_use]
+    pub const fn clicked(&self) -> &Item {
+        &self.clicked
+    }
+
+    /// The slots it moves, in order: the clicked one first.
+    pub fn slots(&self) -> impl Iterator<Item = u16> {
+        self.seen_in().map(|(slot, _)| slot)
+    }
+
+    /// Each slot it moves, in order, with what the hook saw in it.
+    fn seen_in(&self) -> impl Iterator<Item = (u16, &Item)> {
+        core::iter::once((self.slot, &self.clicked))
+            .chain(self.others.iter().map(|(slot, item)| (*slot, item)))
+    }
+
+    /// How many moves it has, from 1 to [`ShiftBatch::MAX_MOVES`].
+    #[must_use]
+    pub fn moves(&self) -> usize {
+        1 + self.others.len()
+    }
+
+    /// How many moves go out in one game tick; `None` for all at once.
+    #[must_use]
+    pub const fn per_tick(&self) -> Option<PerTick> {
+        self.per_tick
+    }
+
+    /// How many moves go out together: `per_tick`, or all of them.
+    #[must_use]
+    pub fn group(&self) -> usize {
+        let moves = self.moves();
+        self.per_tick
+            .map_or(moves, |per_tick| usize::from(per_tick.get()))
+            .min(moves)
+    }
+
+    /// Whether all its moves go out together, in the job that lets it out;
+    /// one that doesn't goes out a group a game tick (ADR-0058, S4).
+    #[must_use]
+    pub fn fits_one_group(&self) -> bool {
+        self.group() == self.moves()
+    }
+
+    /// How long the next action a screen answers waits after this batch
+    /// ([`limits::wait_after_batch`]; ADR-0058, S6).
+    #[must_use]
+    pub fn wait_after(&self) -> core::time::Duration {
+        limits::wait_after_batch(self.moves())
+    }
+}
+
 /// A screen's own button: an enchantment on an enchanting table, a recipe
 /// on a stonecutter, a pattern on a loom (ADR-0036, M7).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,6 +538,9 @@ pub enum MenuAction {
     Trade(TradeChoice),
     /// The anvil's name set.
     Rename(Rename),
+    /// A batch of shift-clicks, vanilla's shift + double-click (ADR-0058);
+    /// boxed, so an action is no larger for it.
+    ShiftBatch(Box<ShiftBatch>),
 }
 
 impl MenuAction {
@@ -380,6 +555,7 @@ impl MenuAction {
     pub const fn slot(&self) -> Option<u16> {
         match self {
             Self::Click(click) => Some(click.slot),
+            Self::ShiftBatch(batch) => Some(batch.slot),
             Self::Button(_) | Self::Trade(_) | Self::Rename(_) => None,
         }
     }
@@ -390,6 +566,7 @@ impl MenuAction {
             | Self::Button(ButtonPress { seen, .. })
             | Self::Trade(TradeChoice { seen, .. })
             | Self::Rename(Rename { seen, .. }) => seen,
+            Self::ShiftBatch(batch) => &batch.seen,
         }
     }
 
@@ -404,7 +581,8 @@ impl MenuAction {
     ///    cursor, and for a trade the same trade at its place
     ///    ([`MenuRefusal::ContentChanged`]);
     /// 4. every slot a click touches holds the whole item the hook saw, or
-    ///    is empty as it was ([`MenuRefusal::SlotChanged`]).
+    ///    is empty as it was, and every slot of a batch holds the whole item
+    ///    the hook saw there ([`MenuRefusal::SlotChanged`]; ADR-0058, S3).
     ///
     /// # Errors
     /// The first check that fails, as its [`MenuRefusal`].
@@ -417,6 +595,16 @@ impl MenuAction {
                 let as_seen = click.touched.iter().all(|(slot, seen)| {
                     now.slot(*slot).map(|now| now.item()) == Some(seen.as_ref())
                 });
+                if !as_seen {
+                    return Err(MenuRefusal::SlotChanged);
+                }
+            }
+            Self::ShiftBatch(batch) => {
+                // Every slot of the batch, each with the whole item the hook
+                // saw in it, its count too (ADR-0058, S3).
+                let as_seen = batch
+                    .seen_in()
+                    .all(|(slot, seen)| now.slot(slot).and_then(Slot::item) == Some(seen));
                 if !as_seen {
                     return Err(MenuRefusal::SlotChanged);
                 }
@@ -748,6 +936,349 @@ pub(crate) mod tests {
         assert_eq!(reason.as_str(), text);
         assert_eq!(reason.to_string(), text);
         assert!(MenuRefusal::ALL.contains(&reason));
+    }
+
+    // --- A batch of shift-clicks (Plan.md P17.25; ADR-0058, S1 to S3) ---
+
+    /// Where the bot's own 36 slots start in a chest of three rows.
+    const CHEST_PLAYER: u16 = 27;
+
+    /// A stack of `count` slime blocks, as a sell plugin's chest shows them.
+    fn slime(count: u32) -> Item {
+        Item::new(
+            item("slime_block", 1).id().clone(),
+            NonZeroU32::new(count).unwrap(),
+            ItemData::new([4, 2]),
+        )
+    }
+
+    /// A screen of `kind` whose slots `filled` hold what's given, the rest
+    /// empty, as opening 1 of window 1 at state 5.
+    fn screen_with(kind: ScreenKind, filled: &[(u16, Item)]) -> Screen {
+        let mut items: Vec<Option<Item>> = vec![None; usize::from(kind.slots())];
+        for (slot, item) in filled {
+            items[usize::from(*slot)] = Some(item.clone());
+        }
+        Screen::new(screen_id(1, 1), StateId::new(5), kind, "Sell", items, None)
+    }
+
+    /// A chest of three rows with `filled`.
+    fn sell_chest(filled: &[(u16, Item)]) -> Screen {
+        screen_with(ScreenKind::Generic9x3, filled)
+    }
+
+    fn batch_slots(batch: &ShiftBatch) -> Vec<u16> {
+        batch.slots().collect()
+    }
+
+    #[test]
+    fn a_batch_moves_the_clicked_slot_first_then_every_stack_like_it_by_slot_number() {
+        let screen = sell_chest(&[
+            (CHEST_PLAYER, slime(64)),
+            (CHEST_PLAYER + 3, slime(12)),
+            (CHEST_PLAYER + 5, slime(63)),
+            (CHEST_PLAYER + 30, slime(1)),
+        ]);
+
+        let batch = ShiftBatch::on(&screen, CHEST_PLAYER + 5, None).unwrap();
+
+        assert_eq!(batch.clicked(), &slime(63), "what the hook saw there");
+        assert_eq!(
+            batch_slots(&batch),
+            [
+                CHEST_PLAYER + 5,
+                CHEST_PLAYER,
+                CHEST_PLAYER + 3,
+                CHEST_PLAYER + 30
+            ]
+        );
+        assert_eq!(batch.slot(), CHEST_PLAYER + 5);
+        assert_eq!(batch.moves(), 4);
+        assert_eq!(batch.per_tick(), None);
+        assert_eq!(batch.group(), 4, "all at once");
+        let action = MenuAction::ShiftBatch(Box::new(batch));
+        assert_eq!(action.slot(), Some(CHEST_PLAYER + 5));
+        assert_eq!(action.screen(), screen_id(1, 1));
+        assert_eq!(action.guard(Some(&screen)), Ok(()));
+    }
+
+    #[test]
+    fn a_batch_takes_only_the_part_of_the_screen_it_was_clicked_in() {
+        let screen = sell_chest(&[
+            (0, slime(64)),
+            (26, slime(3)),
+            (CHEST_PLAYER, slime(64)),
+            (CHEST_PLAYER + 35, slime(64)),
+        ]);
+
+        let from_the_chest = ShiftBatch::on(&screen, 26, None).unwrap();
+        let from_the_bot = ShiftBatch::on(&screen, CHEST_PLAYER + 35, None).unwrap();
+
+        assert_eq!(batch_slots(&from_the_chest), [26, 0]);
+        assert_eq!(
+            batch_slots(&from_the_bot),
+            [CHEST_PLAYER + 35, CHEST_PLAYER]
+        );
+    }
+
+    #[test]
+    fn stacks_of_other_items_and_of_the_same_item_with_other_components_stay() {
+        let other_data = Item::new(
+            slime(1).id().clone(),
+            NonZeroU32::new(64).unwrap(),
+            ItemData::new([4, 3]),
+        );
+        let screen = sell_chest(&[
+            (CHEST_PLAYER, slime(64)),
+            (CHEST_PLAYER + 1, item("honey_block", 64)),
+            (CHEST_PLAYER + 2, other_data),
+            (CHEST_PLAYER + 3, slime(64).named("Slime")),
+            (CHEST_PLAYER + 4, slime(64).with_lore(["Bound"])),
+            (CHEST_PLAYER + 5, slime(7)),
+        ]);
+
+        let batch = ShiftBatch::on(&screen, CHEST_PLAYER, None).unwrap();
+
+        assert_eq!(batch_slots(&batch), [CHEST_PLAYER, CHEST_PLAYER + 5]);
+    }
+
+    #[test]
+    fn a_batch_holds_the_clicked_slot_and_the_first_35_others() {
+        let double = screen_with(
+            ScreenKind::Generic9x6,
+            &(0..54).map(|slot| (slot, slime(64))).collect::<Vec<_>>(),
+        );
+
+        let batch = ShiftBatch::on(&double, 10, None).unwrap();
+
+        let expected: Vec<u16> = [10].into_iter().chain(0..10).chain(11..36).collect();
+        assert_eq!(batch_slots(&batch), expected);
+        assert_eq!(batch.moves(), ShiftBatch::MAX_MOVES);
+    }
+
+    #[test]
+    fn a_batch_goes_out_whatever_room_the_other_part_has() {
+        // The chest is full: a single shift-click would go out too, and the
+        // server leaves the stacks where they are (ADR-0058, S2).
+        let full: Vec<(u16, Item)> = (0..27)
+            .map(|slot| (slot, item("stone", 64)))
+            .chain([(CHEST_PLAYER, slime(64)), (CHEST_PLAYER + 1, slime(64))])
+            .collect();
+
+        let batch = ShiftBatch::on(&sell_chest(&full), CHEST_PLAYER, None).unwrap();
+
+        assert_eq!(batch_slots(&batch), [CHEST_PLAYER, CHEST_PLAYER + 1]);
+    }
+
+    #[rstest]
+    #[case::an_empty_slot(CHEST_PLAYER + 1)]
+    #[case::past_the_last(63)]
+    #[case::far_past(u16::MAX)]
+    fn nothing_to_move_or_a_slot_the_screen_lacks_is_a_bad_value(#[case] slot: u16) {
+        let screen = sell_chest(&[(CHEST_PLAYER, slime(64))]);
+
+        assert_eq!(
+            ShiftBatch::on(&screen, slot, None),
+            Err(MenuRefusal::BadValue)
+        );
+    }
+
+    #[test]
+    fn a_batch_is_offered_only_on_a_screen_that_takes_one() {
+        for kind in ScreenKind::ALL {
+            let screen = screen_with(kind, &[(kind.player_start(), slime(64))]);
+
+            let batch = ShiftBatch::on(&screen, kind.player_start(), None);
+
+            if kind.takes_shift_batches() {
+                assert!(batch.is_ok(), "{kind:?}");
+            } else {
+                assert_eq!(batch, Err(MenuRefusal::BadValue), "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_batch_goes_out_only_if_every_slot_holds_what_the_hook_saw() {
+        let filled = [
+            (CHEST_PLAYER, slime(64)),
+            (CHEST_PLAYER + 1, slime(64)),
+            (CHEST_PLAYER + 2, slime(5)),
+        ];
+        let seen = sell_chest(&filled);
+        let action =
+            MenuAction::ShiftBatch(Box::new(ShiftBatch::on(&seen, CHEST_PLAYER, None).unwrap()));
+        let mut fewer = filled.clone();
+        fewer[2].1 = slime(4);
+        let mut emptied = filled.to_vec();
+        emptied.pop();
+        // A slot outside the batch isn't judged.
+        let mut elsewhere = filled.to_vec();
+        elsewhere.push((CHEST_PLAYER + 9, item("stone", 1)));
+        let newer = Screen::new(
+            seen.id(),
+            StateId::new(6),
+            ScreenKind::Generic9x3,
+            "Sell",
+            (0..63).map(|slot| seen.slot(slot).and_then(Slot::item).cloned()),
+            None,
+        );
+
+        assert_eq!(action.guard(Some(&seen)), Ok(()));
+        assert_eq!(
+            action.guard(Some(&sell_chest(&fewer))),
+            Err(MenuRefusal::SlotChanged),
+            "a later slot's count"
+        );
+        assert_eq!(
+            action.guard(Some(&sell_chest(&emptied))),
+            Err(MenuRefusal::SlotChanged),
+            "a later slot emptied"
+        );
+        assert_eq!(action.guard(Some(&sell_chest(&elsewhere))), Ok(()));
+        assert_eq!(action.guard(Some(&newer)), Err(MenuRefusal::ContentChanged));
+        assert_eq!(action.guard(None), Err(MenuRefusal::NoMenu));
+    }
+
+    #[rstest]
+    #[case::one(1, Some(1))]
+    #[case::ten(10, Some(10))]
+    #[case::the_most(36, Some(36))]
+    #[case::none(0, None)]
+    #[case::past_the_most(37, None)]
+    #[case::below(-1, None)]
+    #[case::far_past(i64::MAX, None)]
+    #[case::far_below(i64::MIN, None)]
+    fn per_tick_is_1_to_36(#[case] given: i64, #[case] taken: Option<u8>) {
+        let per_tick = PerTick::try_from(given);
+
+        assert_eq!(per_tick.ok().map(PerTick::get), taken);
+        if taken.is_none() {
+            assert_eq!(per_tick, Err(PerTickError { given }));
+        }
+    }
+
+    #[test]
+    fn per_tick_says_what_it_takes() {
+        assert_eq!(
+            PerTickError { given: 37 }.to_string(),
+            "37 moves a tick; a batch takes 1 to 36"
+        );
+        assert_eq!((PerTick::MIN.get(), PerTick::MAX.get()), (1, 36));
+        assert_eq!(usize::from(PerTick::MAX.get()), ShiftBatch::MAX_MOVES);
+    }
+
+    #[rstest]
+    #[case::all_at_once(36, None, 36)]
+    #[case::ten_a_tick(36, Some(10), 10)]
+    #[case::more_a_tick_than_it_has(3, Some(10), 3)]
+    #[case::one_a_tick(5, Some(1), 1)]
+    fn a_batch_goes_out_in_groups_of_per_tick(
+        #[case] stacks: u16,
+        #[case] per_tick: Option<i64>,
+        #[case] group: usize,
+    ) {
+        let screen = sell_chest(
+            &(0..stacks)
+                .map(|n| (CHEST_PLAYER + n, slime(64)))
+                .collect::<Vec<_>>(),
+        );
+        let per_tick = per_tick.map(|n| PerTick::try_from(n).unwrap());
+
+        let batch = ShiftBatch::on(&screen, CHEST_PLAYER, per_tick).unwrap();
+
+        assert_eq!(batch.group(), group);
+        assert_eq!(batch.fits_one_group(), group == usize::from(stacks));
+        assert_eq!(batch.per_tick(), per_tick);
+    }
+
+    #[rstest]
+    #[case::one_move(1, 50)]
+    #[case::nine_moves(9, 50)]
+    #[case::ten_moves(10, 55)]
+    #[case::a_full_inventory(36, 185)]
+    fn after_a_batch_the_next_click_waits_five_ms_a_packet_and_at_least_a_tick(
+        #[case] stacks: u16,
+        #[case] millis: u64,
+    ) {
+        let screen = sell_chest(
+            &(0..stacks)
+                .map(|n| (CHEST_PLAYER + n, slime(64)))
+                .collect::<Vec<_>>(),
+        );
+
+        let batch = ShiftBatch::on(&screen, CHEST_PLAYER, None).unwrap();
+
+        assert_eq!(
+            batch.wait_after(),
+            core::time::Duration::from_millis(millis)
+        );
+    }
+
+    /// The slots vanilla's shift + double-click moves, narrowed as S2 says:
+    /// the model a batch is held to.
+    fn vanillas(screen: &Screen, slot: u16) -> Option<Vec<u16>> {
+        let kind = screen.kind();
+        let clicked = screen.slot(slot)?.item()?;
+        if !kind.takes_shift_batches() {
+            return None;
+        }
+        let own = kind.own_slots();
+        let part = if slot < own {
+            0..own
+        } else {
+            own..kind.slots()
+        };
+        let others = part.filter(|other| {
+            *other != slot
+                && screen
+                    .slot(*other)
+                    .and_then(Slot::item)
+                    .is_some_and(|item| item.id() == clicked.id() && item.data() == clicked.data())
+        });
+        Some([slot].into_iter().chain(others).take(36).collect())
+    }
+
+    /// A double chest drawn from a small world: slime blocks of two counts
+    /// and two kinds of data, stone, and empty slots.
+    fn any_double_chest() -> impl Strategy<Value = Screen> {
+        let any_stack = prop_oneof![
+            Just(None),
+            Just(Some(slime(64))),
+            Just(Some(slime(3))),
+            Just(Some(Item::new(
+                slime(1).id().clone(),
+                NonZeroU32::MIN,
+                ItemData::new([9])
+            ))),
+            Just(Some(item("stone", 64))),
+        ];
+        proptest::collection::vec(any_stack, 90).prop_map(|items| {
+            Screen::new(
+                screen_id(1, 1),
+                StateId::new(1),
+                ScreenKind::Generic9x6,
+                "",
+                items,
+                None,
+            )
+        })
+    }
+
+    proptest! {
+        /// Whatever a double chest holds and wherever the click is, a batch
+        /// moves exactly vanilla's slots, narrowed as S2 says, or is a bad
+        /// value where there's nothing to move.
+        #[test]
+        fn a_batch_moves_vanillas_slots(screen in any_double_chest(), slot in 0_u16..92) {
+            let batch = ShiftBatch::on(&screen, slot, None);
+
+            if let Some(slots) = vanillas(&screen, slot) {
+                prop_assert_eq!(batch.map(|batch| batch_slots(&batch)), Ok(slots));
+            } else {
+                prop_assert_eq!(batch, Err(MenuRefusal::BadValue));
+            }
+        }
     }
 
     /// A small world of items, so two screens are often alike.

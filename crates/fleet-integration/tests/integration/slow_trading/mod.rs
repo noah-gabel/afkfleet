@@ -12,6 +12,9 @@
 //!   the middle of a click.
 //! - [`closing`]: a screen that opens while the bot's own close is
 //!   unanswered (P17.19).
+//! - [`batches`]: batches of shift-clicks (P17.25, ADR-0058): a full
+//!   inventory at once and paced, what a batch leaves, and batches back
+//!   and forth as fast as the click limit lets them.
 //!
 //! What happened is read from the harness's own records (the plugin's
 //! `harness-…` lines and `harness state`), and what the script said from
@@ -21,6 +24,7 @@
 //! bounded, so a panic or the bound comes back here and the container is
 //! always removed first.
 
+mod batches;
 mod closing;
 mod examples;
 mod ways_out;
@@ -38,7 +42,7 @@ use tokio::task::LocalSet;
 use crate::harness::agent::{Agent, RunOptions};
 use crate::harness::hooks;
 use crate::harness::logs::PATIENCE;
-use crate::harness::paper::{self, Paper, Record, records};
+use crate::harness::paper::{self, Paper, Record, records, unasked};
 use crate::harness::server::ServerOptions;
 use crate::harness::world::World;
 
@@ -277,6 +281,20 @@ pub(crate) async fn scripted_bot(
     world.online(agent, bot, 0).await;
     crate::slow_scripts::started(world, count).await;
     bot
+}
+
+/// Asserts Paper's log holds no disconnect and no warning about either
+/// player but what the case caused itself, and the server's own warnings
+/// at an answer to a join's teleport ([`but_the_joins_answers`]).
+pub(crate) async fn quiet(paper: &Paper, caused: &[&str]) {
+    let log = paper
+        .log(Duration::from_secs(20))
+        .await
+        .unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(
+        unasked(&but_the_joins_answers(&log), &[NAME, OTHER], caused),
+        Vec::<String>::new()
+    );
 }
 
 /// Kicks `player` through RCON, as an operator does: the bot comes back.

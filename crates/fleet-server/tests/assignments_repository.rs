@@ -579,11 +579,15 @@ async fn a_bot_whose_mode_isnt_valid_reads_as_unreadable(
     let setup = Setup::new(options).await;
     let (_, bot) = setup.bot(1, false).await;
     let afk = ModePreset::Afk.id().to_string();
+    assert!(
+        fleet_core::script::ScriptApiLevel::try_from(255).is_err(),
+        "the last case needs a level no release knows"
+    );
 
     for definition in [
         r#"{"steps":[{"action":{"type":"nope"}}]}"#,
         r#"{"steps":[{"action":{"type":"jump"},"schedule":{"type":"on_teleport"},"probability":100}]}"#,
-        r#"{"script":{"api":3,"source":"fn on_join(first) {}","leash":8,"tool_guard":2,"block_guard":[],"messages":[],"patterns":[]}}"#,
+        r#"{"script":{"api":255,"source":"fn on_join(first) {}","leash":8,"tool_guard":2,"block_guard":[],"messages":[],"patterns":[]}}"#,
     ] {
         sqlx::query!(
             "UPDATE modes SET definition_json = ? WHERE id = ?",

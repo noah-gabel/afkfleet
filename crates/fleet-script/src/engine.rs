@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn every_game_object_of_a_level_and_the_state_is_reserved_there() {
-        for level in [ScriptApiLevel::V1, ScriptApiLevel::V2] {
+        for level in [ScriptApiLevel::V1, ScriptApiLevel::V2, ScriptApiLevel::V3] {
             assert!(is_reserved(STATE, level));
             for name in api::OBJECTS {
                 assert!(is_reserved(name, level), "{name}");
@@ -523,6 +523,7 @@ mod tests {
         }
         for name in api::OBJECTS_2 {
             assert!(is_reserved(name, ScriptApiLevel::V2), "{name}");
+            assert!(is_reserved(name, ScriptApiLevel::V3), "{name}");
             assert!(!is_reserved(name, ScriptApiLevel::V1), "{name}");
         }
     }

@@ -20,13 +20,13 @@
 use fleet_core::script::DecimalMark;
 use fleet_core::script::amount::find_amount;
 use fleet_core::script::menu::{
-    BotInventory, ClickKind, Enchantments, Item, Lore, Screen, ScreenId, Slot, TradeOffer,
+    BotInventory, ClickKind, Enchantments, Item, Lore, PerTick, Screen, ScreenId, Slot, TradeOffer,
 };
 use rhai::{Array, Dynamic, EvalAltResult, FuncRegistration, INT, Map, Module};
 
 use super::{Registered, Returns, int, misuse, result, strict, text, values, whole};
 use crate::error::Misuse;
-use crate::turn::{ItemView, SharedTurn, Target, kept_lore, lock, number_key};
+use crate::turn::{ItemView, Pace, SharedTurn, Target, kept_lore, lock, number_key};
 
 /// `inventory`: the bot's own slots.
 #[derive(Debug, Clone)]
@@ -565,6 +565,26 @@ fn register_menu_actions(m: &mut Module, r: &mut Registered) {
                 result(lock(&menu.0).click(&target(&at), Some(kind)))
             });
     }
+    // A batch of shift-clicks (level 3; ADR-0058): all at once, or a number
+    // of moves a game tick.
+    r.push(("menu", "shift_click_all"));
+    FuncRegistration::new("shift_click_all")
+        .in_global_namespace()
+        .with_purity(true)
+        .with_volatility(true)
+        .set_into_module(m, |menu: &mut Menu, at: Dynamic| {
+            strict(lock(&menu.0).shift_click_all(&target(&at), Pace::AllAtOnce))
+        });
+    FuncRegistration::new("shift_click_all")
+        .in_global_namespace()
+        .with_purity(true)
+        .with_volatility(true)
+        .set_into_module(m, |menu: &mut Menu, at: Dynamic, per_tick: Dynamic| {
+            let pace = whole(&per_tick)
+                .and_then(|n| PerTick::try_from(n).ok())
+                .map_or(Pace::Bad, Pace::PerTick);
+            strict(lock(&menu.0).shift_click_all(&target(&at), pace))
+        });
     method!(
         m,
         r,

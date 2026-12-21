@@ -511,6 +511,180 @@ mod tests {
         );
     }
 
+    // --- A batch of shift-clicks before the tick's readers of the inventory
+    // (Plan.md P17.25; ADR-0058, S4) ---
+
+    use azalea::FormattedText;
+    use azalea::interact::handle_start_use_item_queued;
+    use azalea::mining::handle_mining_queued;
+    use azalea::packet::game::{ReceiveGamePacketEvent, process_packet};
+    use azalea::protocol::packets::game::{
+        ClientboundContainerSetContent, ClientboundGamePacket, ClientboundOpenScreen,
+    };
+    use azalea::registry::builtin::MenuKind;
+    use fleet_core::mc::MenuCommand;
+    use fleet_core::script::menu::{MenuAction, PerTick, ShiftBatch};
+    use fleet_testkit::stopwatch::ManualStopwatch;
+
+    /// The pairs of the game tick's systems that touch the same data in an
+    /// order nobody declared, by their names, once Bevy adds no sync point
+    /// of its own: it puts one behind a system with commands, and what runs
+    /// before and after that one looks ordered, until either side has no
+    /// commands any more.
+    fn undeclared_pairs() -> Vec<String> {
+        fleet_testkit::log_capture::install().unwrap();
+        let mut app = app();
+        let mut schedules = app.world_mut().resource_mut::<Schedules>();
+        let tick = schedules.get_mut(GameTick).unwrap();
+        let mut settings = tick.get_build_settings();
+        settings.auto_insert_apply_deferred = false;
+        tick.set_build_settings(settings);
+
+        app.world_mut().run_schedule(GameTick);
+
+        let pairs = core::cell::RefCell::new(Vec::new());
+        let _ = fleet_testkit::log_capture::find(|line| {
+            if line.contains("indeterminate execution order") {
+                pairs.borrow_mut().extend(
+                    line.lines()
+                        .filter_map(|line| line.strip_prefix(" -- "))
+                        .map(str::to_owned),
+                );
+            }
+            false
+        });
+        pairs.into_inner()
+    }
+
+    /// Every system of the game tick has its place among azalea's and among
+    /// fleet-mc's own by a declaration, never by a sync point Bevy happened
+    /// to add: the script's `guard_mining` and `hold_right` read the held
+    /// item after `menu`'s `pace` moved a batch's group.
+    #[test]
+    fn no_place_among_azaleas_systems_hangs_on_a_sync_point_bevy_adds() {
+        assert_eq!(undeclared_pairs(), Vec::<String>::new());
+    }
+
+    /// Where a probe stands in the game tick.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    enum At {
+        /// In azalea's `MiningSystems`, which reads the held tool.
+        Mining,
+        /// Where azalea's `ensure_has_sent_carried_item` stands, which sends
+        /// the held slot.
+        HeldSlot,
+        /// Where azalea's `collect_equipment_changes` stands, which applies
+        /// what the held and worn items change.
+        Equipment,
+        /// In azalea's `PhysicsSystems`, which read the worn elytra.
+        Physics,
+    }
+
+    /// What a probe saw of a batch's group in its tick: whether the slot it
+    /// moves is empty, and how many packets the bot had sent since.
+    type GroupSeen = Arc<Mutex<Vec<(At, bool, usize)>>>;
+
+    /// A probe at `at`, for a batch whose next group moves slot 28.
+    fn group_probe(
+        at: At,
+        seen: &GroupSeen,
+        sent: &Kept<ServerboundGamePacket>,
+    ) -> impl FnMut(Query<&Inventory, With<LocalEntity>>) + use<> {
+        let (seen, sent) = (Arc::clone(seen), Arc::clone(sent));
+        move |bots: Query<&Inventory, With<LocalEntity>>| {
+            let sent = sent.lock().unwrap().len();
+            for inventory in &bots {
+                let moved = inventory.menu().slot(28_usize).unwrap().is_empty();
+                seen.lock().unwrap().push((at, moved, sent));
+            }
+        }
+    }
+
+    /// A later group of a batch goes out where its first did: before the
+    /// tick, as the job that sent the first ran before one. So in the
+    /// session's real App every system of azalea's that reads the inventory
+    /// in a game tick reads it as the group left it, **in the same tick**,
+    /// and the group and its barrier are out before what those send.
+    #[test]
+    fn a_batchs_group_goes_out_before_azalea_reads_the_inventory_in_the_same_tick() {
+        let seen = GroupSeen::default();
+        let sent = Kept::<ServerboundGamePacket>::default();
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), |app| {
+            app.add_systems(
+                GameTick,
+                (
+                    group_probe(At::Mining, &seen, &sent).in_set(MiningSystems),
+                    group_probe(At::HeldSlot, &seen, &sent).after(handle_mining_queued),
+                    group_probe(At::Equipment, &seen, &sent)
+                        .after(handle_start_use_item_queued)
+                        .before(ai_step),
+                    group_probe(At::Physics, &seen, &sent).in_set(PhysicsSystems),
+                ),
+            );
+            let sent = Arc::clone(&sent);
+            app.add_observer(move |packet: On<SendGamePacketEvent>| {
+                sent.lock().unwrap().push(packet.event().packet.clone());
+            });
+        });
+        let bot = app
+            .world_mut()
+            .spawn((
+                LocalEntity,
+                Inventory::default(),
+                PlayerAbilities::default(),
+            ))
+            .id();
+        let clock = ManualStopwatch::standing();
+        crate::menu::set_clock(app.world_mut(), bot, clock.clone());
+        // A chest of three rows whose first two slots of the bot's hold dirt.
+        let mut items = vec![ItemStack::Empty; 63];
+        items[27..29].fill(ItemStack::new(ItemKind::Dirt, 64));
+        for packet in [
+            ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
+                container_id: 1,
+                menu_type: MenuKind::Generic9x3,
+                title: FormattedText::from("Chest"),
+            }),
+            ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+                container_id: 1,
+                state_id: 1,
+                items,
+                carried_item: ItemStack::Empty,
+            }),
+        ] {
+            process_packet(app.world_mut(), bot, &packet);
+            app.world_mut().write_message(ReceiveGamePacketEvent {
+                entity: bot,
+                packet: Arc::new(packet),
+            });
+        }
+        app.update();
+        let screen = crate::menu::view(app.world(), bot).screen.unwrap();
+        let batch = ShiftBatch::on(&screen, 27, Some(PerTick::MIN)).unwrap();
+        crate::menu::perform(
+            app.world_mut(),
+            bot,
+            MenuCommand::Act(MenuAction::ShiftBatch(Box::new(batch))),
+        )
+        .unwrap();
+        clock.advance(core::time::Duration::from_millis(50));
+        sent.lock().unwrap().clear();
+
+        app.world_mut().run_schedule(GameTick);
+
+        let seen = seen.lock().unwrap();
+        for at in [At::Mining, At::HeldSlot, At::Equipment, At::Physics] {
+            let here: Vec<(bool, usize)> = seen
+                .iter()
+                .filter(|(probe, ..)| *probe == at)
+                .map(|(_, moved, sent)| (*moved, *sent))
+                .collect();
+            // The group's one move, the batch's last, and the barrier.
+            assert_eq!(here, [(true, 2)], "{at:?}");
+        }
+    }
+
     // --- What each direction key gives, the vanilla way round (P17.15) ---
 
     use azalea::entity::{LookDirection, input_vector};

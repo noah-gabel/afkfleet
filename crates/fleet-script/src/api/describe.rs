@@ -54,6 +54,14 @@ impl Member {
         }
     }
 
+    /// The member, as API level 3's.
+    const fn v3(self) -> Self {
+        Self {
+            level: ScriptApiLevel::V3,
+            ..self
+        }
+    }
+
     /// The method, answering a `map` of this API.
     const fn answering(self, map: &'static str) -> Self {
         Self {
@@ -547,6 +555,12 @@ pub const API: &[Object] = &[
             )
             .v2(),
             method(
+                "shift_click_all",
+                "shift_click_all(slot, per_tick)",
+                "Shift and a double click: moves the slot's stack and every stack like it in its part of the screen, at most 36, as one action with one fate; per_tick of 1 to 36 moves a game tick, or all at once without it. A chest, a barrel, a dispenser, a dropper or a hopper. API level 3.",
+            )
+            .v3(),
+            method(
                 "swap",
                 "swap(slot, n)",
                 "Number key n over a slot: swaps it with hotbar slot n, 1 to 9.",
@@ -1034,6 +1048,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn level_3s_one_addition_is_menu_shift_click_all_and_no_object_is_level_3s() {
+        let level_3: Vec<(&str, &str)> = API
+            .iter()
+            .flat_map(|object| {
+                object
+                    .members
+                    .iter()
+                    .filter(|member| member.level == ScriptApiLevel::V3)
+                    .map(|member| (object.name, member.name))
+            })
+            .collect();
+
+        assert_eq!(level_3, [("menu", "shift_click_all")]);
+        assert!(API.iter().all(|object| object.level <= ScriptApiLevel::V2));
     }
 
     #[test]

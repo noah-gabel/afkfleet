@@ -20,7 +20,7 @@ use fleet_core::script::{
     ActionLimiter, BlockPosition, Blocks, BotFacts, Captured, ChatMatch, ChatPattern, ChatPatterns,
     EntityFact, Given, HeldItem, HookEvent, Ident, Identifier, Input, Key, Leash, LeashRadius,
     Limited, LookingAt, MessageDraft, MessageTemplate, MouseButton, PatternDraft, Position, Press,
-    Script, ScriptDraft, Snapshot, Stopwatch, TimerName, limits,
+    Script, ScriptApiLevel, ScriptDraft, Snapshot, Stopwatch, TimerName, limits,
 };
 use fleet_core::time;
 use fleet_script::{
@@ -53,11 +53,11 @@ fn script(source: &str) -> Option<Script> {
     .ok()
 }
 
-/// [`script`] at API level 2, where every member of the API is.
-fn script_2(source: &str) -> Option<Script> {
+/// [`script`] at the newest API level, where every member of the API is.
+fn script_newest(source: &str) -> Option<Script> {
     let declared = EXAMPLES.iter().find(|example| example.id == "balance")?;
     Script::try_from(ScriptDraft {
-        api: 2,
+        api: ScriptApiLevel::NEWEST.get(),
         source: source.to_owned(),
         ..declared.draft()
     })
@@ -673,7 +673,7 @@ fn api_calls(data: &[u8]) -> String {
 pub fn script_api(data: &[u8]) {
     let (calls, rest) = halves(data);
     let source = api_calls(calls);
-    let program = script_2(&source).map(|script| compile(&script));
+    let program = script_newest(&source).map(|script| compile(&script));
     // Whatever the bytes say, the calls are a script that compiles.
     let Some(Ok(program)) = program else {
         assert!(
@@ -866,7 +866,7 @@ mod tests {
             let source = api_calls(data);
 
             assert!(
-                script_2(&source)
+                script_newest(&source)
                     .and_then(|script| compile(&script).ok())
                     .is_some(),
                 "{source}"

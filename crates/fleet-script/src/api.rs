@@ -676,7 +676,11 @@ fn register_bot(m: &mut Module, r: &mut Registered) {
     property!(m, r, "bot", "name", |bot: &mut Bot| -> Returns<String> {
         let turn = lock(&bot.0);
         if turn.level() < ScriptApiLevel::V2 {
-            return Err(misuse(Misuse::NeedsLevel2).into());
+            return Err(misuse(Misuse::NeedsLevel {
+                level: ScriptApiLevel::V2.get(),
+                has: turn.level().get(),
+            })
+            .into());
         }
         Ok(turn.name().to_owned())
     });

@@ -187,7 +187,7 @@ describe("what a bot sees (P16.20)", () => {
     ["offline", "It isn't in a world, so there's nothing to see."],
     [
       "agent_too_old",
-      "Its agent runs a version from before this release, which can't show what a bot sees. Update the agent to this release.",
+      "Its agent runs a version from before script API level 2, which can't show what a bot sees. Update the agent.",
     ],
     ["no_answer", "Its agent didn't answer within 5 seconds. Try again."],
     ["blind", "The server answered with something this app doesn't know (blind). Update the app."],

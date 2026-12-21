@@ -55,20 +55,24 @@ export function problemCount(count: number): string {
 export function couldntCheck(reason: string): string {
   return `Couldn't check the script: ${reason} The server checks it again at save.`;
 }
-/** Why a script needs script API level 2, in words (Plan.md P16.15). */
+/** Why a script needs a script API level above 1, in words (Plan.md P16.15, P17.25). */
 export const NEED_TEXT = {
   menus: "uses screens and the inventory",
   signs: "answers sign editors",
   clock: "uses the clock",
   bot_name: "reads the bot's name",
+  shift_click_all: "moves every stack like a slot's in one batch",
 } as const;
 /** A mode that declares signs needs level 2 whatever its text uses. */
 export const DECLARES_SIGNS = "declares signs";
-/** The level the server would stamp the script with, and why. */
+/**
+ * The level the server would stamp the script with, and why. It names the level, never a release,
+ * so it stays true for every level as releases come.
+ */
 export function levelLine(level: number, reasons: readonly string[]): string {
   return level < 2
     ? "Script API level 1: every agent that runs scripts runs it."
-    : `Script API level 2 (${reasons.join(", ")}): only agents of this release or newer run it. A bot on an older agent waits until its agent is updated.`;
+    : `Script API level ${level} (${reasons.join(", ")}): an agent of a release from before level ${level} doesn't run it, and a bot on one waits until its agent is updated.`;
 }
 
 /** The server's own finding at save. */

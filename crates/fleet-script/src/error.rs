@@ -197,13 +197,25 @@ pub enum Misuse {
     UnknownTimeZone,
     /// A decimal mark that is neither `"."` nor `","`.
     UnknownDecimalMark,
-    /// A member of API level 2 (`bot.name`, `number`) in a level-1 script
-    /// (ADR-0036, D13).
-    NeedsLevel2,
+    /// A member of a newer API level than the mode's: `bot.name` (level 2)
+    /// in a level-1 script, `menu.shift_click_all` (level 3) in one of level
+    /// 1 or 2 (ADR-0036, D13; ADR-0058, S7).
+    NeedsLevel {
+        /// The level the member came with.
+        level: u8,
+        /// The mode's.
+        has: u8,
+    },
 }
 
 impl fmt::Display for Misuse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Self::NeedsLevel { level, has } = self {
+            return write!(
+                f,
+                "this needs script API level {level}; this mode's is {has}"
+            );
+        }
         f.write_str(match self {
             Self::UnknownMessage => "the mode declares no message with this key",
             Self::UnknownPattern => "the mode declares no chat pattern with this key",
@@ -215,7 +227,7 @@ impl fmt::Display for Misuse {
             Self::UnknownSign => "the mode declares no sign with this key",
             Self::UnknownTimeZone => "there is no time zone of this name",
             Self::UnknownDecimalMark => r#"a decimal mark is "." or ",""#,
-            Self::NeedsLevel2 => "this needs script API level 2; this mode's is 1",
+            Self::NeedsLevel { .. } => "",
         })
     }
 }
