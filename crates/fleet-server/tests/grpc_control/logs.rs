@@ -126,8 +126,7 @@ async fn no_log_line_holds_the_peer_a_hellos_name_or_a_certificate(
     // server's side does.
     let peer = fleet_testkit::log_capture::check_absent("127.0.0.1")
         .err()
-        .map(|leak| leak.hits.into_keys().collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|leak| leak.hits.into_keys().collect::<Vec<_>>());
     assert!(
         peer.iter()
             .all(|target| target == "hyper_util::client::legacy::connect::http"),

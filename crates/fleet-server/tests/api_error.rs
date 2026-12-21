@@ -159,7 +159,9 @@ async fn every_variant_answers_with_its_status_headers_and_envelope(
     let seen = send(app(make), Some(test_request_id())).await;
 
     assert_eq!(seen.body["error"]["code"], code);
-    insta::assert_json_snapshot!(code, seen);
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(code, seen);
+    });
 }
 
 #[rstest]

@@ -940,7 +940,7 @@ mod tests {
     }
 
     proptest! {
-        /// The JSON writer agrees with serde_json byte for byte, so the size
+        /// The JSON writer agrees with `serde_json` byte for byte, so the size
         /// it measures is the size stored, and with valid keys no entry is
         /// ever refused: long texts are cut to fit, IDs and times never.
         #[test]

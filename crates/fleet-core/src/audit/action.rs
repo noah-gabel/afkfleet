@@ -1,6 +1,7 @@
 //! [`AuditAction`]: what an audit entry records, as a stable dotted name.
 
 use core::fmt;
+use core::str::FromStr;
 use std::borrow::Cow;
 
 use super::AuditError;
@@ -555,12 +556,21 @@ audit_actions! {
 
 /// For reading rows back. Code that records an entry uses the listed
 /// constants instead.
+impl FromStr for AuditAction {
+    type Err = AuditError;
+
+    fn from_str(text: &str) -> Result<Self, AuditError> {
+        name::check(text, Self::MAX_LEN, Dots::Required)?;
+        Ok(Self(Cow::Owned(text.to_owned())))
+    }
+}
+
+/// The same as [`FromStr`].
 impl TryFrom<&str> for AuditAction {
     type Error = AuditError;
 
     fn try_from(text: &str) -> Result<Self, AuditError> {
-        name::check(text, Self::MAX_LEN, Dots::Required)?;
-        Ok(Self(Cow::Owned(text.to_owned())))
+        text.parse()
     }
 }
 

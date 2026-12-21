@@ -4,7 +4,7 @@
 //! Every vanilla server is an `itzg/minecraft-server` container with the
 //! image and `VERSION` pinned in `deploy/compose.dev.yaml` (the `pins` test
 //! checks that). The Paper harness (Plan.md P16.1, ADR-0049) is the image
-//! `just paper-image` builds from `deploy/docker/paper.Dockerfile`, Paper 26.1.2
+//! `just paper-image` builds from `deploy/docker/paper.Dockerfile`, Paper 26.4.1
 //! with afkfleet's test plugin. Only a server's game port is published, on
 //! `127.0.0.1` and a random port; RCON stays inside the container and is
 //! reached with `rcon-cli`, or the harness's own `rcon`.
@@ -29,7 +29,7 @@ pub(crate) const IMAGE: &str = "itzg/minecraft-server";
 pub(crate) const TAG: &str =
     "2026.9.2-java25@sha256:de5d1b1a83eba576f6c8a688fac2a3523ce457724cdebc8ea48d7818b74cdf6e";
 /// The Minecraft version of the pinned azalea (ADR-0003).
-pub(crate) const VERSION: &str = "26.1";
+pub(crate) const VERSION: &str = "26.4.1";
 
 /// The Paper harness's image, as `just paper-image` builds it; never pulled.
 /// Only the scenarios behind `fault-injection` start it.

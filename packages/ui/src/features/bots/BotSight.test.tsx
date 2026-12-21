@@ -155,6 +155,34 @@ describe("what a bot sees (P16.20)", () => {
     ).toBeTruthy();
   });
 
+  it("says under a jukebox's lists that its slots aren't read, never that they're empty (P17.17)", async () => {
+    const { app, card } = await sight(async () => ({
+      kind: "screen",
+      screen: { kind: "jukebox", title: "Chest", rows: 3, columns: 9, slots: [], player: [] },
+    }));
+
+    await app.user.click(within(card).getByRole("button", { name: "Look" }));
+
+    expect(
+      await within(card).findByText("menu.kind jukebox · 3 rows of 9 · its slots aren't read"),
+    ).toBeTruthy();
+    expect(within(card).getAllByText("Not read on this screen.")).toHaveLength(2);
+    expect(within(card).queryByText("All empty.")).toBeNull();
+  });
+
+  it("says under a lectern's lists that its slots aren't read, never that they're empty (P17.20)", async () => {
+    const { app, card } = await sight(async () => ({
+      kind: "screen",
+      screen: { kind: "lectern", title: "Notes", slots: [], player: [] },
+    }));
+
+    await app.user.click(within(card).getByRole("button", { name: "Look" }));
+
+    expect(await within(card).findByText("menu.kind lectern · its slots aren't read")).toBeTruthy();
+    expect(within(card).getAllByText("Not read on this screen.")).toHaveLength(2);
+    expect(within(card).queryByText("All empty.")).toBeNull();
+  });
+
   it.each([
     ["offline", "It isn't in a world, so there's nothing to see."],
     [

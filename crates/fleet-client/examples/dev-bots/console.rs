@@ -754,8 +754,7 @@ fn chat_line_of(line: &ChatLine) -> String {
     let parsed = line
         .parsed_sender
         .as_ref()
-        .map(|name| format!(" (format: {name})"))
-        .unwrap_or_default();
+        .map_or_default(|name| format!(" (format: {name})"));
     let who = match (&line.sender, &line.sent_by) {
         (Some(sender), _) => format!(" {}", sender.name),
         (None, _) if line.mine => " by you".to_owned(),

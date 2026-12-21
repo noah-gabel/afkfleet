@@ -762,6 +762,43 @@ async fn metadata_a_newer_server_wrote_reads_back_as_text(
     db.close().await;
 }
 
+/// A row's details read back sorted by key, and a value this version doesn't
+/// know with its own keys sorted too, whatever order the row holds them in.
+/// azalea turns on `serde_json`'s `preserve_order` in every build that holds
+/// it, so without the sort the API's list of details would follow the row in
+/// one build and the keys in another (P17.6).
+#[sqlx::test(migrations = false)]
+async fn metadata_reads_back_by_key_whatever_order_the_row_holds(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = connect(options).await;
+    raw_entry(
+        db.write_pool(),
+        "x.y",
+        (None, None),
+        "success",
+        Some(r#"{"zone":"z","shape":{"y":1,"x":[{"b":2,"a":1}]},"attempts":3}"#),
+    )
+    .await
+    .unwrap();
+
+    let entries = db.audit().list(first_page()).await.unwrap();
+
+    assert_eq!(
+        entries[0].metadata.entries(),
+        [
+            ("attempts".to_owned(), RecordedValue::Int(3)),
+            (
+                "shape".to_owned(),
+                RecordedValue::Unrecognized(r#"{"x":[{"a":1,"b":2}],"y":1}"#.to_owned())
+            ),
+            ("zone".to_owned(), RecordedValue::Text("z".to_owned())),
+        ]
+    );
+    db.close().await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn ip_addresses_are_stored_canonically(
     _pool: SqlitePoolOptions,

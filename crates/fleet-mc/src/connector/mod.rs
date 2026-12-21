@@ -7,15 +7,19 @@
 //! - `app` builds the session's Bevy App: azalea's plugins without
 //!   auto-reconnect and auto-respawn, the packet-liveness plugin, and the
 //!   single-threaded executor (ADR-0008 §1, §3).
-//! - `driver` runs on the host thread for the whole session: it resolves the
-//!   address and starts azalea under the connect timeout, feeds the event
-//!   bridge, and tears azalea down (ADR-0008 §1, §5, §10).
+//! - `driver` runs on the host thread for the whole session: it waits for
+//!   azalea's item table, resolves the address and starts azalea under the
+//!   connect timeout, feeds the event bridge, and tears azalea down
+//!   (ADR-0008 §1, §5, §10).
+//! - `items` loads azalea's item table once for the process, on a thread of
+//!   its own, when the first connector is made (P17.15).
 //! - `session` is [`McSession`], the actor's handle: its calls run on the host
 //!   thread, and `disconnect()` closes the bridge, stops the driver and shuts
 //!   the thread down.
 
 mod app;
 mod driver;
+mod items;
 mod session;
 
 use core::fmt;
@@ -33,6 +37,7 @@ use tokio::sync::{oneshot, watch};
 use tracing::warn;
 
 use self::driver::{ClientSlot, Driver, Worlds};
+use self::items::ItemTable;
 pub use self::session::McSession;
 use self::session::Parts;
 use crate::account::account;
@@ -57,6 +62,8 @@ pub struct AzaleaConnector {
     worlds: Arc<Worlds>,
     /// Which resolved addresses its sessions may dial (ADR-0019, S46, S69).
     targets: Arc<TargetPolicy>,
+    /// The process's one load of azalea's item table (`items`).
+    items: ItemTable,
     #[cfg(feature = "fault-injection")]
     hook: Option<AppHook>,
 }
@@ -76,6 +83,9 @@ impl AzaleaConnector {
     /// Its sessions dial only what [`TargetPolicy::default`], the strictest
     /// (no private address, no public one), allows, until [`AzaleaConnector::with_targets`] sets the process's
     /// policy: a connector nobody configured fails closed (ADR-0019, S69).
+    ///
+    /// The process's first connector starts loading azalea's item table on
+    /// a thread of its own; every session waits for it first (P17.15).
     #[must_use]
     pub fn new(config: &McConfig) -> Self {
         Self {
@@ -84,6 +94,7 @@ impl AzaleaConnector {
             counters: Arc::default(),
             worlds: Arc::default(),
             targets: Arc::default(),
+            items: items::table().clone(),
             #[cfg(feature = "fault-injection")]
             hook: None,
         }
@@ -175,6 +186,8 @@ impl AzaleaConnector {
             stop: stop_rx,
             ended: ended_tx,
             app_exit_timeout: self.config.app_exit_timeout,
+            resolve: driver::azalea_resolve,
+            items: self.items.clone(),
             #[cfg(feature = "fault-injection")]
             hook: self.hook.clone(),
         };

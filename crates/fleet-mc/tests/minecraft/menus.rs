@@ -9,9 +9,10 @@
 //! each with the game tick it came in, counted from the hook's start.
 //!
 //! **A click carries the state ID the server last gave its window,** as
-//! fleet-mc's own clicks will (ADR-0036's amendment, R1): azalea 0.16.0 keeps
-//! one state ID for every window and takes it from any window's slot packet,
-//! so on a chest its own is the bot's inventory's, and the server reads every
+//! fleet-mc's own clicks will (ADR-0036's amendment, R1): azalea 0.17.0 keeps
+//! one state ID for every window, takes it only from a slot packet of the
+//! window it has open and never from a whole content, so on a chest that
+//! just opened its own is the bot's inventory's, and the server reads every
 //! click as stale. One click per server keeps azalea's, to show that. The
 //! scenarios print `MEASURE` lines, the numbers the ADR records, and assert
 //! the facts its two rules rest on.
@@ -22,6 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use azalea::BlockPos;
 use azalea::app::{App, Update};
+use azalea::client_inventory::{CloseContainerEvent, ContainerClickEvent};
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::message::{MessageReader, MessageWriter};
@@ -33,7 +35,6 @@ use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
 use azalea::interact::StartUseItemEvent;
 use azalea::inventory::operations::{ClickOperation, PickupClick, QuickMoveClick, SwapClick};
-use azalea::inventory::{CloseContainerEvent, ContainerClickEvent};
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::physics::PhysicsSystems;
 use azalea::protocol::packets::game::s_client_command::{

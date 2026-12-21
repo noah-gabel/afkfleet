@@ -122,7 +122,9 @@ async fn the_owner_shares_an_account_by_name_and_lists_it_audited(
 
     assert_eq!(created.status, 201, "{}", created.text);
     assert_eq!(created.body["user"]["id"], bob.id.to_string());
-    insta::assert_json_snapshot!("grant_created", redacted(created.body.clone()));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("grant_created", redacted(created.body.clone()));
+    });
     assert_eq!(listed.status, 200, "{}", listed.text);
     assert_eq!(listed.body["items"], json!([created.body]));
     assert!(listed.body.get("next").is_none());

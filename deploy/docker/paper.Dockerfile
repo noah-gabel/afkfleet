@@ -1,4 +1,4 @@
-# The Paper harness (Plan.md P16.1, ADR-0049): Paper 26.1.2 with afkfleet's test
+# The Paper harness (Plan.md P16.1, ADR-0049): Paper 26.4.1 with afkfleet's test
 # plugin, for the slow tests of inventories and menus. Test-only: built here by
 # `just paper-image` as afkfleet-paper:test with harness/paper/ as its whole
 # context, never pushed, and nothing that ships holds any of it.
@@ -16,23 +16,30 @@
 # javac against the paper-api jar the launcher extracted. No build tool, no
 # repository, no other dependency.
 #
-# A Minecraft-version bump changes the two jars and their checksums here, and
-# the plugin's api-version, with azalea and the vanilla test server's VERSION
-# (docs/releasing.md).
+# The two jars and their checksums here, and the plugin's api-version, are the
+# bots' Minecraft version's (fleet-mc's `pins` tests hold the names). Which of
+# Paper's builds (the user's rule; ADR-0055, Z6, as changed on 2026-12-20): the
+# newest build on the stable channel that is at least 7 days old, else the
+# newest such build on the beta channel, and, while Paper has only ALPHA builds
+# for the bots' Minecraft version, the newest of those. Once Paper has a beta
+# or a stable build for that version, the harness keeps the build it has until
+# one of them is 7 days old. Pinned: Paper 26.4.1 build 76 of
+# 2026-12-19, channel ALPHA, younger than 7 days: the image is test-only and
+# never ships (ADR-0049's note, docs/releasing.md).
 
 FROM eclipse-temurin@sha256:80f67fb3d6f76e2d817d98a4cc2a9cf05f054d4e6adc5e2144bde671d722e63f AS jdk
 
 # Paper's launcher, then the server it patches together offline.
 FROM jdk AS server
 WORKDIR /paper
-ADD --checksum=sha256:1d70b1dab9cf4a6de615209a536f3a45a2186240253c428213ce2188ab95e5f7 \
-    https://fill-data.papermc.io/v1/objects/1d70b1dab9cf4a6de615209a536f3a45a2186240253c428213ce2188ab95e5f7/paper-26.1.2-74.jar \
+ADD --checksum=sha256:3c4264b84f88bfe7d08fe83af10a83e6798c61a5f02ce4ce66989c68bfe94e61 \
+    https://fill-data.papermc.io/v1/objects/3c4264b84f88bfe7d08fe83af10a83e6798c61a5f02ce4ce66989c68bfe94e61/paper-26.4.1-76.jar \
     paper.jar
 # Where the launcher looks for Mojang's jar first: found with the right SHA-256,
 # it downloads nothing.
-ADD --checksum=sha256:cd47e7c38328f64768fd17af8fcd8b22496b40b63d4ffee81e71ae059fedcb42 \
-    https://piston-data.mojang.com/v1/objects/97ccd4c0ed3f81bbb7bfacddd1090b0c56f9bc51/server.jar \
-    cache/mojang_26.1.2.jar
+ADD --checksum=sha256:ca9ff6a1b27e603d4abb3660eb00884019675471f8cfe99a4f4659d2c79ffa96 \
+    https://piston-data.mojang.com/v1/objects/20079a472e74225dc17f924ae69eb7710b372f58/server.jar \
+    cache/mojang_26.4.1.jar
 RUN --network=none java -Dpaperclip.patchonly=true -jar paper.jar
 
 # The test plugin, against exactly the API the server above runs. Every lint is

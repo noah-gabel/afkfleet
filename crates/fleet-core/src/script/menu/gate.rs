@@ -27,9 +27,11 @@ pub enum ClickFate {
     Unanswered,
     /// A correction came for a click on the screen's result slot
     /// ([`ScreenKind::result_slot`](super::ScreenKind::result_slot)): a
-    /// trade, an anvil's result, a craft; or for a button, a trade or a
+    /// trade, an anvil's result, a craft; for a button, a trade or a
     /// name, which predict no slot, so what the server sends after one is
-    /// its own picture.
+    /// its own picture; or for a shift-click fleet-mc can't follow exactly
+    /// ([`ClickGate::send_unsure`]), which may have moved its items
+    /// elsewhere than predicted.
     /// Taking a result is a transaction the server decides itself (it
     /// repeats a trade while the payment lasts, an anvil asks levels), so
     /// what it did may still be what was asked, once or more. Never read
@@ -77,6 +79,19 @@ pub struct ClickResult {
     pub fate: ClickFate,
 }
 
+/// What the gate makes of a screen the server opened
+/// ([`ClickGate::server_opened`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Opening {
+    /// It's open: the screen the hooks see.
+    Open(ScreenId),
+    /// It came before the reply to a close the bot sent, so that close may
+    /// have closed it on the server, or may not: it isn't open. fleet-mc
+    /// closes it too, with a close for `window` and a barrier behind it,
+    /// which the gate has counted.
+    CloseToo(WindowId),
+}
+
 /// The screen that's open, which clicks the bot has sent onto it, and what
 /// became of them: one click at a time a bot, and each click exactly one
 /// fate (ADR-0036, M4, R1; ADR-0050).
@@ -85,13 +100,24 @@ pub struct ClickResult {
 /// every [`MenuAction`] it sends, on the host thread, and `now` is passed
 /// in (ADR-0010).
 ///
-/// **The barrier.** fleet-mc sends a request behind every action that the
-/// server answers only after everything the action brought: R1's
+/// **The barrier.** fleet-mc sends a request behind every action and every
+/// close that the server answers only after everything before it: R1's
 /// statistics request today. Its reply is
 /// [`barrier_answered`](Self::barrier_answered), whatever the request is,
 /// so the barrier can change without changing this. The server answers barriers in the order
 /// they were sent, so the gate counts them: a late reply to a click that
 /// was already unanswered is that click's, and never answers the next.
+///
+/// **The bot's own close** ([`send_close`](Self::send_close)). A server's
+/// close handler closes whatever screen is open, whichever window the
+/// close names, and a server may open a screen before it reads a close the
+/// bot sent earlier: a command read ahead of it, or a plugin. Then the bot
+/// is told of a screen its own close has closed. So until the reply to the
+/// barrier behind the bot's latest close, however late, a screen the
+/// server opens isn't taken as open ([`server_opened`](Self::server_opened)):
+/// the bot closes it too, with a barrier of its own, and has none open. In
+/// whichever order the server took them, it then has none open either. A
+/// close's barrier never ends in a fate and refuses nothing by itself.
 ///
 /// **What it guarantees:**
 /// - **Never two actions pending:** a second one before the first's fate
@@ -103,6 +129,9 @@ pub struct ClickResult {
 ///   opened again: [`MenuRefusal::Unanswered`].
 /// - **An action goes out only onto what the hook saw:** the click guard
 ///   ([`MenuAction::guard`]) decides it at the moment of sending.
+/// - **No screen is open that the bot's own close may have closed on the
+///   server:** an opening before that close's reply is
+///   [`Opening::CloseToo`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClickGate {
     /// How many screens the session has opened.
@@ -117,6 +146,9 @@ pub struct ClickGate {
     barriers_sent: u64,
     /// How many barriers the server answered.
     barriers_answered: u64,
+    /// The barrier behind the bot's latest close, while it's unanswered:
+    /// until its reply, a screen the server opens isn't taken as open.
+    closing: Option<u64>,
 }
 
 /// What came for a pending action's window before its barrier's reply,
@@ -135,8 +167,9 @@ struct Pending {
     slot: Option<u16>,
     /// The slots azalea predicted it to change.
     predicted: Vec<u16>,
-    /// Whether it clicked the screen's result slot, or predicts no slot.
-    on_result: bool,
+    /// Whether a correction of it is [`ClickFate::Unclear`]: it clicked
+    /// the screen's result slot, predicts no slot, or went out unsure.
+    unclear_if_corrected: bool,
     /// Which barrier is behind it, counted from 1.
     barrier: u64,
     sent: DateTime<Utc>,
@@ -154,9 +187,13 @@ impl ClickGate {
         Self::default()
     }
 
-    /// The server opened a screen in `window`: it's open now, a new screen
-    /// whatever was open before. An action pending on the screen before is
+    /// A screen in `window` is open now, a new screen whatever was open
+    /// before. An action pending on the screen before is
     /// [`ClickFate::Replaced`] at its barrier's reply.
+    ///
+    /// A server's opening reaches the gate through
+    /// [`server_opened`](Self::server_opened), which takes it as open here
+    /// unless a close the bot sent is unanswered.
     pub fn opened(&mut self, window: WindowId) -> ScreenId {
         self.gone();
         // A session opens far fewer than 2^64 screens; saturating keeps
@@ -195,17 +232,58 @@ impl ClickGate {
         self.stuck = None;
     }
 
-    /// The bot closes `seen`, the screen the hook saw, as Esc does. A
-    /// close is never answered and never pending; an action pending on the
-    /// screen is [`ClickFate::Replaced`] at its barrier's reply.
+    /// The bot closes `seen` in the gate: [`send_close`](Self::send_close)
+    /// without the barrier, which only it counts. Nothing outside the gate
+    /// closes without a barrier, so this is the gate's own.
+    fn close(&mut self, seen: ScreenId) -> Result<(), MenuRefusal> {
+        self.is_open(seen)?;
+        self.closed();
+        Ok(())
+    }
+
+    /// The bot closes `seen`, the screen the hook saw, as Esc does, and
+    /// fleet-mc sends the close with a barrier behind it. A close is never
+    /// pending and never gets a fate; an action pending on the screen is
+    /// [`ClickFate::Replaced`] at its barrier's reply. Until the reply to
+    /// this close's barrier, however late, a screen the server opens isn't
+    /// taken as open ([`server_opened`](Self::server_opened)).
     ///
     /// # Errors
     /// [`MenuRefusal::NoMenu`] if no screen is open, and
     /// [`MenuRefusal::ScreenChanged`] if another one is.
-    pub fn close(&mut self, seen: ScreenId) -> Result<(), MenuRefusal> {
-        self.is_open(seen)?;
-        self.closed();
+    pub fn send_close(&mut self, seen: ScreenId) -> Result<(), MenuRefusal> {
+        self.close(seen)?;
+        self.closing = Some(self.next_barrier());
         Ok(())
+    }
+
+    /// The server opened a screen in `window`. It's open
+    /// ([`Opening::Open`]), unless a close the bot sent is unanswered: then
+    /// that close may have closed it on the server, or may not, and the
+    /// bot closes it too ([`Opening::CloseToo`]). The gate counts the
+    /// barrier fleet-mc sends behind that close, has no screen open, and an
+    /// action pending on the screen before is [`ClickFate::Replaced`] at its
+    /// barrier's reply, as at any close.
+    pub fn server_opened(&mut self, window: WindowId) -> Opening {
+        if self.closing.is_none() {
+            return Opening::Open(self.opened(window));
+        }
+        self.closed();
+        self.closing = Some(self.next_barrier());
+        Opening::CloseToo(window)
+    }
+
+    /// Whether a close the bot sent is unanswered: a screen the server
+    /// opens now isn't taken as open.
+    #[must_use]
+    pub const fn closing(&self) -> bool {
+        self.closing.is_some()
+    }
+
+    /// Counts a barrier going out, and returns its number, from 1.
+    fn next_barrier(&mut self) -> u64 {
+        self.barriers_sent = self.barriers_sent.saturating_add(1);
+        self.barriers_sent
     }
 
     /// Whether `seen` is the screen that's open.
@@ -247,6 +325,18 @@ impl ClickGate {
         predicted: &[u16],
         at: DateTime<Utc>,
     ) -> Result<(), MenuRefusal> {
+        self.send_as(action, now, predicted, at, true)
+    }
+
+    /// [`send`](Self::send), whose prediction is sure or not.
+    fn send_as(
+        &mut self,
+        action: &MenuAction,
+        now: Option<&Screen>,
+        predicted: &[u16],
+        at: DateTime<Utc>,
+        sure: bool,
+    ) -> Result<(), MenuRefusal> {
         let seen = action.screen();
         self.is_open(seen)?;
         if self.pending.is_some() {
@@ -265,23 +355,42 @@ impl ClickGate {
             .collect();
         predicted.sort_unstable();
         predicted.dedup();
-        self.barriers_sent = self.barriers_sent.saturating_add(1);
-        // A click on the screen's result slot, or an action that predicts no
-        // slot (a button, a trade, a name): a correction of it doesn't say
-        // the trade, the name or the craft didn't happen (ADR-0052).
-        let on_result = action
-            .slot()
-            .is_none_or(|slot| now.and_then(|now| now.kind().result_slot()) == Some(slot));
+        let barrier = self.next_barrier();
+        // A click on the screen's result slot, an action that predicts no
+        // slot (a button, a trade, a name), or one sent unsure: a correction
+        // of it doesn't say the trade, the name, the craft or the move
+        // didn't happen (ADR-0052).
+        let unclear_if_corrected = !sure
+            || action
+                .slot()
+                .is_none_or(|slot| now.and_then(|now| now.kind().result_slot()) == Some(slot));
         self.pending = Some(Pending {
             screen: seen,
             slot: action.slot(),
             predicted,
-            on_result,
-            barrier: self.barriers_sent,
+            unclear_if_corrected,
+            barrier,
             sent: at,
             came: Came::Nothing,
         });
         Ok(())
+    }
+
+    /// [`send`](Self::send) for an action whose prediction may not be what
+    /// the server does even when the action goes through: a shift-click on
+    /// a screen fleet-mc can't follow exactly. A correction of it is
+    /// [`ClickFate::Unclear`], never [`ClickFate::Rejected`] (ADR-0052).
+    ///
+    /// # Errors
+    /// As [`send`](Self::send).
+    pub fn send_unsure(
+        &mut self,
+        action: &MenuAction,
+        now: Option<&Screen>,
+        predicted: &[u16],
+        at: DateTime<Utc>,
+    ) -> Result<(), MenuRefusal> {
+        self.send_as(action, now, predicted, at, false)
     }
 
     /// The server sent the whole content of `window`.
@@ -311,20 +420,23 @@ impl ClickGate {
     }
 
     /// The server answered a barrier: the oldest one not yet answered.
-    /// If it's the pending action's, its fate is known. A reply when no
-    /// barrier is out answers nothing.
+    /// If it's the pending action's, its fate is known; if it's the one
+    /// behind the bot's latest close, a screen the server opens from now on
+    /// is open. A reply when no barrier is out answers nothing.
     pub fn barrier_answered(&mut self) -> Option<ClickResult> {
         if self.barriers_answered >= self.barriers_sent {
             return None;
         }
         self.barriers_answered += 1;
         let answered = self.barriers_answered;
+        // The server answers in order: by this reply, it has read the close.
+        self.closing.take_if(|closing| *closing <= answered);
         let pending = self
             .pending
             .take_if(|pending| pending.barrier == answered)?;
         let fate = match pending.came {
             Came::Nothing => ClickFate::Ok,
-            Came::Correction if pending.on_result => ClickFate::Unclear,
+            Came::Correction if pending.unclear_if_corrected => ClickFate::Unclear,
             Came::Correction => ClickFate::Rejected,
             Came::Replaced => ClickFate::Replaced,
         };
@@ -524,6 +636,45 @@ mod tests {
         gate.content(CHEST);
 
         assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Rejected));
+    }
+
+    /// A shift-click fleet-mc can't follow exactly goes out unsure: a
+    /// correction of any slot it predicted, or of all of them, may still be
+    /// what it did (Plan.md P17.16).
+    #[rstest]
+    #[case::a_slot(|gate: &mut ClickGate| gate.slot(CHEST, 2))]
+    #[case::the_content(|gate: &mut ClickGate| gate.content(CHEST))]
+    #[case::the_cursor(ClickGate::cursor)]
+    fn a_correction_of_an_action_sent_unsure_is_unclear_never_rejected(
+        #[case] corrects: fn(&mut ClickGate),
+    ) {
+        let (mut gate, screen) = open(ScreenKind::Furnace);
+        let action = MenuAction::Click(Click::on(&screen, ClickKind::Shift, 5).unwrap());
+        gate.send_unsure(&action, Some(&screen), &[2, 5], at(0))
+            .unwrap();
+
+        corrects(&mut gate);
+
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Unclear));
+    }
+
+    #[test]
+    fn an_action_sent_unsure_is_ok_with_nothing_before_its_reply_and_refused_as_any() {
+        let (mut gate, screen) = open(ScreenKind::Furnace);
+        let action = MenuAction::Click(Click::on(&screen, ClickKind::Shift, 5).unwrap());
+
+        gate.send_unsure(&action, Some(&screen), &[5], at(0))
+            .unwrap();
+        let pending = gate.send_unsure(&action, Some(&screen), &[5], at(1));
+        let ok = fate(gate.barrier_answered());
+        gate.closed();
+
+        assert_eq!(pending, Err(MenuRefusal::ClickPending));
+        assert_eq!(ok, Some(ClickFate::Ok));
+        assert_eq!(
+            gate.send_unsure(&action, Some(&screen), &[5], at(2)),
+            Err(MenuRefusal::NoMenu)
+        );
     }
 
     #[test]
@@ -825,6 +976,384 @@ mod tests {
         assert_eq!(fate.as_str(), text);
         assert_eq!(fate.to_string(), text);
         assert!(ClickFate::ALL.contains(&fate));
+    }
+
+    // --- The bot's own close, and a screen that opens before its reply
+    // (Plan.md P17.19; ADR-0036, R1) ---
+
+    /// A second window, a screen's that a command or a plugin opens.
+    const OTHER: WindowId = WindowId::new(2);
+
+    /// A gate whose chest the bot closed: its close and the barrier behind
+    /// it are sent, and no reply came yet.
+    fn closed_by_the_bot() -> ClickGate {
+        let (mut gate, screen) = open_chest();
+        gate.send_close(screen.id()).unwrap();
+        gate
+    }
+
+    /// The bot's own inventory as the hook sees it: a diamond in slot 0.
+    fn inventory(id: ScreenId) -> Screen {
+        Screen::new(
+            id,
+            StateId::new(1),
+            ScreenKind::Inventory,
+            "",
+            [Some(item("diamond", 1))],
+            None,
+        )
+    }
+
+    #[test]
+    fn a_screen_that_opens_before_the_reply_to_the_bots_close_is_never_open() {
+        let mut gate = closed_by_the_bot();
+
+        let opening = gate.server_opened(OTHER);
+
+        assert_eq!(opening, Opening::CloseToo(OTHER));
+        assert_eq!(gate.open(), None);
+        assert!(gate.closing(), "the close it sends too has a barrier");
+    }
+
+    #[test]
+    fn a_screen_that_opens_after_the_reply_to_the_bots_close_is_open() {
+        let mut gate = closed_by_the_bot();
+        assert!(gate.closing());
+
+        // The close's reply: no action's, so no fate.
+        assert_eq!(gate.barrier_answered(), None);
+        let opening = gate.server_opened(OTHER);
+
+        assert!(!gate.closing());
+        let Opening::Open(id) = opening else {
+            panic!("not open: {opening:?}");
+        };
+        assert_eq!(id.window(), OTHER);
+        assert_eq!(gate.open(), Some(id));
+    }
+
+    #[test]
+    fn the_time_lasts_until_the_closes_reply_however_late_it_comes() {
+        let mut gate = closed_by_the_bot();
+
+        // Long past a click's wait: the server may still read the close.
+        assert_eq!(gate.expire(at(600_000)), None);
+        assert!(gate.closing());
+        assert_eq!(gate.server_opened(OTHER), Opening::CloseToo(OTHER));
+        // The late replies: the close's, then the one closed too.
+        assert_eq!(gate.barrier_answered(), None);
+        assert_eq!(gate.barrier_answered(), None);
+
+        assert!(!gate.closing());
+        assert!(matches!(gate.server_opened(OTHER), Opening::Open(_)));
+    }
+
+    #[test]
+    fn a_screen_closed_too_has_a_barrier_of_its_own_and_its_reply_ends_the_time() {
+        let mut gate = closed_by_the_bot();
+        assert_eq!(gate.server_opened(OTHER), Opening::CloseToo(OTHER));
+
+        // The first close's reply: the second close is still out.
+        assert_eq!(gate.barrier_answered(), None);
+        assert!(gate.closing());
+        // Another screen before its reply: closed too, a third barrier.
+        assert_eq!(gate.server_opened(CHEST), Opening::CloseToo(CHEST));
+        assert_eq!(gate.barrier_answered(), None);
+        assert!(gate.closing());
+        assert_eq!(gate.barrier_answered(), None);
+        assert!(!gate.closing());
+
+        // Then a screen is open, and its click's own reply decides it:
+        // every barrier before it was counted out and answered.
+        let Opening::Open(id) = gate.server_opened(OTHER) else {
+            panic!("not open");
+        };
+        let screen = Screen::new(
+            id,
+            StateId::new(1),
+            ScreenKind::Generic9x1,
+            "Chest",
+            [Some(item("diamond", 1))],
+            None,
+        );
+        click(&mut gate, &screen, 0).unwrap();
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Ok));
+    }
+
+    #[test]
+    fn an_action_pending_before_the_bots_close_is_replaced_and_the_closes_reply_answers_nothing() {
+        let (mut gate, screen) = open_chest();
+        click(&mut gate, &screen, 0).unwrap();
+
+        gate.send_close(screen.id()).unwrap();
+
+        assert_eq!(gate.open(), None);
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Replaced));
+        assert!(gate.closing());
+        assert_eq!(gate.barrier_answered(), None);
+        assert!(!gate.closing());
+    }
+
+    #[test]
+    fn an_action_pending_when_a_screen_is_closed_too_is_replaced() {
+        let mut gate = closed_by_the_bot();
+        // The bot opens its inventory and clicks in it while its close is out.
+        let id = gate.open_inventory().unwrap();
+        click(&mut gate, &inventory(id), 0).unwrap();
+
+        assert_eq!(gate.server_opened(OTHER), Opening::CloseToo(OTHER));
+
+        assert_eq!(gate.open(), None, "the inventory went with it");
+        assert_eq!(gate.barrier_answered(), None, "the first close's reply");
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Replaced));
+        assert_eq!(gate.barrier_answered(), None, "the second close's reply");
+        assert!(!gate.closing());
+    }
+
+    #[test]
+    fn two_closes_in_a_row_hold_the_time_until_the_second_ones_reply() {
+        let mut gate = closed_by_the_bot();
+        let inventory = gate.open_inventory().unwrap();
+
+        gate.send_close(inventory).unwrap();
+
+        assert_eq!(gate.barrier_answered(), None);
+        assert!(gate.closing(), "the second close is still out");
+        assert_eq!(gate.server_opened(OTHER), Opening::CloseToo(OTHER));
+        assert_eq!(gate.barrier_answered(), None);
+        assert_eq!(gate.barrier_answered(), None);
+        assert!(!gate.closing());
+    }
+
+    /// A server's close handler closes whatever is open, whichever window
+    /// the close names: a close of the bot's own inventory can close a
+    /// screen the server opened just before it read it.
+    #[test]
+    fn a_close_of_the_bots_own_inventory_holds_the_time_too() {
+        let mut gate = ClickGate::new();
+        let inventory = gate.open_inventory().unwrap();
+
+        gate.send_close(inventory).unwrap();
+
+        assert!(gate.closing());
+        assert_eq!(gate.server_opened(CHEST), Opening::CloseToo(CHEST));
+    }
+
+    #[test]
+    fn a_close_out_refuses_nothing_by_itself_and_never_ends_in_a_fate() {
+        let mut gate = closed_by_the_bot();
+
+        assert_eq!(gate.expire(at(600_000)), None);
+        let id = gate.open_inventory().unwrap();
+        assert_eq!(click(&mut gate, &inventory(id), 600_000), Ok(()));
+        assert_eq!(gate.barrier_answered(), None, "the close's reply");
+        assert_eq!(
+            fate(gate.barrier_answered()),
+            Some(ClickFate::Ok),
+            "the click's own reply"
+        );
+        assert_eq!(gate.send_close(id), Ok(()));
+        assert_eq!(gate.send_close(id), Err(MenuRefusal::NoMenu));
+    }
+
+    #[test]
+    fn the_time_lasts_through_the_end_of_a_screen_and_ends_with_the_session() {
+        let mut gate = closed_by_the_bot();
+
+        // The server's own close, a death or a world change ends a screen,
+        // not a close on its way.
+        gate.closed();
+
+        assert!(gate.closing());
+        assert_eq!(gate.server_opened(OTHER), Opening::CloseToo(OTHER));
+        // The next session's gate has nothing out.
+        let mut next = ClickGate::new();
+        assert!(!next.closing());
+        assert!(matches!(next.server_opened(OTHER), Opening::Open(_)));
+    }
+
+    /// What the bot sends, for the property below.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Up {
+        Close,
+        Barrier,
+        /// A click on `window`, the click sent `n`th.
+        Click(WindowId, usize),
+    }
+
+    /// What the server sends, for the property below.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Down {
+        Open(WindowId),
+        Close,
+        Reply,
+    }
+
+    /// One thing that happens on either side of a connection: the server
+    /// reads the bot's packets in the order they came, and opens or closes
+    /// a screen whenever it likes, as a command it read ahead of them or a
+    /// plugin does.
+    #[derive(Debug, Clone, Copy)]
+    enum Race {
+        ServerOpens,
+        ServerCloses,
+        ServerReads,
+        BotReads,
+        BotCloses,
+        BotOpensInventory,
+        BotClicks,
+        Wait(u64),
+    }
+
+    fn any_race() -> impl Strategy<Value = Race> {
+        prop_oneof![
+            Just(Race::ServerOpens),
+            Just(Race::ServerCloses),
+            Just(Race::ServerReads),
+            Just(Race::ServerReads),
+            Just(Race::BotReads),
+            Just(Race::BotReads),
+            Just(Race::BotCloses),
+            Just(Race::BotOpensInventory),
+            Just(Race::BotClicks),
+            (0_u64..3000).prop_map(Race::Wait),
+        ]
+    }
+
+    /// A bot's gate and the server at the other end.
+    #[derive(Default)]
+    struct Connection {
+        gate: ClickGate,
+        ms: u64,
+        /// The window the server has open; with none, the player's own
+        /// inventory takes its clicks.
+        server: Option<WindowId>,
+        windows: i32,
+        up: std::collections::VecDeque<Up>,
+        down: std::collections::VecDeque<Down>,
+        /// Each click sent: whether the server took it on its window.
+        landed: Vec<Option<bool>>,
+        fates: Vec<ClickResult>,
+    }
+
+    impl Connection {
+        fn record(&mut self, result: Option<ClickResult>) {
+            self.fates.extend(result);
+        }
+
+        fn step(&mut self, race: Race) {
+            match race {
+                Race::ServerOpens => {
+                    self.windows += 1;
+                    let window = WindowId::new(self.windows);
+                    self.server = Some(window);
+                    self.down.push_back(Down::Open(window));
+                }
+                Race::ServerCloses => {
+                    if self.server.take().is_some() {
+                        self.down.push_back(Down::Close);
+                    }
+                }
+                Race::ServerReads => match self.up.pop_front() {
+                    // Whichever window the close names (vanilla 26.4.1).
+                    Some(Up::Close) => self.server = None,
+                    Some(Up::Barrier) => self.down.push_back(Down::Reply),
+                    // A click for another window is dropped without a word.
+                    Some(Up::Click(window, n)) => {
+                        self.landed[n] = Some(self.server.unwrap_or(WindowId::INVENTORY) == window);
+                    }
+                    None => {}
+                },
+                Race::BotReads => match self.down.pop_front() {
+                    Some(Down::Open(window)) => {
+                        if let Opening::CloseToo(window) = self.gate.server_opened(window) {
+                            assert_ne!(window, WindowId::INVENTORY);
+                            self.up.extend([Up::Close, Up::Barrier]);
+                        }
+                    }
+                    Some(Down::Close) => self.gate.closed(),
+                    Some(Down::Reply) => {
+                        let result = self.gate.barrier_answered();
+                        self.record(result);
+                    }
+                    None => {}
+                },
+                Race::BotCloses => {
+                    if let Some(open) = self.gate.open()
+                        && self.gate.send_close(open).is_ok()
+                    {
+                        self.up.extend([Up::Close, Up::Barrier]);
+                    }
+                }
+                Race::BotOpensInventory => {
+                    let _ = self.gate.open_inventory();
+                }
+                Race::BotClicks => {
+                    if let Some(open) = self.gate.open() {
+                        let screen = Screen::new(
+                            open,
+                            StateId::new(0),
+                            ScreenKind::Generic9x1,
+                            "",
+                            [Some(item("diamond", 1))],
+                            None,
+                        );
+                        if click(&mut self.gate, &screen, self.ms).is_ok() {
+                            self.up
+                                .extend([Up::Click(open.window(), self.landed.len()), Up::Barrier]);
+                            self.landed.push(None);
+                        }
+                    }
+                }
+                Race::Wait(ms) => {
+                    self.ms += ms;
+                    let result = self.gate.expire(at(self.ms));
+                    self.record(result);
+                }
+            }
+        }
+
+        /// Everything on its way arrives, both ways.
+        fn settle(&mut self) {
+            while !self.up.is_empty() || !self.down.is_empty() {
+                self.step(Race::ServerReads);
+                self.step(Race::BotReads);
+            }
+            self.step(Race::Wait(5000));
+        }
+    }
+
+    proptest! {
+        /// Whenever the server opens a screen, before the bot's close or
+        /// after it, and whatever it reads of the bot's in between: once
+        /// everything has arrived, the bot has open what the server has
+        /// open (its own inventory being nothing to the server), and a
+        /// click that came back `ok` was taken on the window it was meant
+        /// for.
+        #[test]
+        fn once_everything_arrived_the_bot_has_open_what_the_server_has(
+            races in proptest::collection::vec(any_race(), 1..80),
+        ) {
+            let mut connection = Connection::default();
+            for race in races {
+                connection.step(race);
+            }
+            connection.settle();
+
+            let bots = connection
+                .gate
+                .open()
+                .map(ScreenId::window)
+                .filter(|window| *window != WindowId::INVENTORY);
+            prop_assert_eq!(bots, connection.server);
+            prop_assert!(!connection.gate.closing());
+            prop_assert_eq!(connection.fates.len(), connection.landed.len());
+            for (result, landed) in connection.fates.iter().zip(&connection.landed) {
+                if result.fate == ClickFate::Ok {
+                    prop_assert_eq!(*landed, Some(true), "{:?}", connection.fates);
+                }
+            }
+        }
     }
 
     /// One thing that happens in a session, for the property below.

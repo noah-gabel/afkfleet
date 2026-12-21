@@ -29,7 +29,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "left",
           "kind": "property",
           "signature": "left",
-          "summary": "A: strafe left.",
+          "summary": "A: strafe left, toward +x looking south. Up to v0.3.0 it went right.",
           "object": "input",
           "level": 1
         },
@@ -37,7 +37,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "right",
           "kind": "property",
           "signature": "right",
-          "summary": "D: strafe right.",
+          "summary": "D: strafe right, toward -x looking south. Up to v0.3.0 it went left.",
           "object": "input",
           "level": 1
         },
@@ -45,7 +45,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "jump",
           "kind": "property",
           "signature": "jump",
-          "summary": "Space.",
+          "summary": "Space. Pressed in the air, it waits for the ground, water, lava or a ladder.",
           "object": "input",
           "level": 1
         },
@@ -53,7 +53,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "sneak",
           "kind": "property",
           "signature": "sneak",
-          "summary": "Shift.",
+          "summary": "Shift. In water it sinks the bot.",
           "object": "input",
           "level": 1
         },
@@ -61,7 +61,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "sprint",
           "kind": "property",
           "signature": "sprint",
-          "summary": "Ctrl.",
+          "summary": "Ctrl. Only with food above 6.",
           "object": "input",
           "level": 1
         },
@@ -552,7 +552,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "kind",
           "kind": "property",
           "signature": "kind",
-          "summary": "Its kind: generic_9x3, anvil, merchant, inventory, …; () with none.",
+          "summary": "Its kind: generic_9x3, anvil, merchant, inventory, …; () with none. A jukebox or a lectern shows no slot and takes no click.",
           "level": 2
         },
         {

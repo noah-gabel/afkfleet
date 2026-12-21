@@ -199,16 +199,18 @@ async fn admins_and_the_owner_list_every_agent_with_its_status(
     assert_eq!(rest.body["items"][0]["status"], json!("offline"));
     assert!(rest.body.get("next").is_none(), "{}", rest.text);
     let all = setup.get(AGENTS, Some(&admin.token)).await;
-    insta::assert_json_snapshot!(
-        "agents_page",
-        redacted(
-            &all.body,
-            &[
-                (first.to_string(), "agent-1"),
-                (second.to_string(), "agent-2"),
-            ]
-        )
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "agents_page",
+            redacted(
+                &all.body,
+                &[
+                    (first.to_string(), "agent-1"),
+                    (second.to_string(), "agent-2"),
+                ]
+            )
+        );
+    });
 }
 
 #[sqlx::test(migrations = false)]
@@ -288,10 +290,12 @@ async fn an_admin_disables_an_agent_whose_stream_ends_before_the_answer(
     assert_eq!(ended.try_recv().unwrap(), StreamEnd::Disabled);
     assert_eq!(seen.body["status"], json!("disabled"));
     assert_eq!(seen.body["enabled"], json!(false));
-    insta::assert_json_snapshot!(
-        "agent_disabled",
-        redacted(&seen.body, &[(agent.to_string(), "agent-1")])
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "agent_disabled",
+            redacted(&seen.body, &[(agent.to_string(), "agent-1")])
+        );
+    });
     assert!(!setup.enabled(agent).await);
     let entry = setup.last(&AuditAction::AGENT_DISABLE).await;
     assert_eq!(entry.outcome, AuditOutcome::Success);

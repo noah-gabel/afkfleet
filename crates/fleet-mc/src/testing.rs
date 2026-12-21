@@ -1,34 +1,42 @@
 //! Packets and frames for the unit tests of what a session's App does with
-//! them.
+//! them, a bot's connection to a peer on loopback, which reads what the bot
+//! writes as a server would, and a job run on a host thread.
 
+use core::time::Duration;
+use std::io::{Cursor, Read as _};
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
+use std::thread::{self, JoinHandle};
 
+use azalea::Identifier;
 use azalea::app::App;
+use azalea::bevy_tasks::{IoTaskPool, TaskPool};
+use azalea::buf::Ctx;
+use azalea::connection::RawConnection;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::game_type::{GameMode, OptionalGameType};
 use azalea::core::position::Vec3;
 use azalea::ecs::entity::Entity;
+use azalea::ecs::world::World;
 use azalea::entity::LookDirection;
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::protocol::common::movements::{PositionMoveRotation, RelativeMovements};
-use azalea::protocol::packets::common::CommonPlayerSpawnInfo;
+use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
+use azalea::protocol::connect::{RawReadConnection, RawWriteConnection};
+use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::game::{
     ClientboundGamePacket, ClientboundLogin, ClientboundPlayerPosition, ClientboundRemoveEntities,
     ClientboundRespawn, ClientboundSetPassengers,
 };
-use azalea::registry::DataRegistry as _;
 use azalea::registry::data::DimensionKind;
-use azalea::registry::identifier::Identifier;
 
 /// What a Login and a Respawn say about the world, for `dimension`.
 fn spawn_info(dimension: &str) -> CommonPlayerSpawnInfo {
     CommonPlayerSpawnInfo {
-        dimension_type: DimensionKind::new_raw(0),
+        dimension_type: DimensionKind::Overworld,
         dimension: Identifier::new(dimension),
-        seed: 0,
         game_type: GameMode::Survival,
         previous_game_type: OptionalGameType(None),
-        is_debug: false,
         is_flat: true,
         last_death_location: None,
         portal_cooldown: 0,
@@ -39,7 +47,7 @@ fn spawn_info(dimension: &str) -> CommonPlayerSpawnInfo {
 /// A Login packet for the bot with the server's ID `bot`.
 pub(crate) fn login(bot: MinecraftEntityId) -> ClientboundGamePacket {
     ClientboundGamePacket::Login(ClientboundLogin {
-        player_id: bot,
+        entity_id: bot,
         hardcore: false,
         levels: vec![Identifier::new("minecraft:overworld")],
         max_players: 20,
@@ -50,6 +58,7 @@ pub(crate) fn login(bot: MinecraftEntityId) -> ClientboundGamePacket {
         do_limited_crafting: false,
         common: spawn_info("minecraft:overworld"),
         enforces_secure_chat: false,
+        online_mode: false,
     })
 }
 
@@ -99,4 +108,238 @@ pub(crate) fn receive(app: &mut App, entity: Entity, packet: ClientboundGamePack
         entity,
         packet: Arc::new(packet),
     });
+}
+
+/// A bot's game connection to a peer on loopback, so a test reads what the
+/// bot writes as a server would: each packet whole, in order, unencrypted
+/// and uncompressed.
+///
+/// azalea's writer task runs on its IO pool and writes to a tokio socket,
+/// whose readiness comes from a tokio runtime's driver: the wire keeps one
+/// running on a thread of its own until it's dropped. The peer is a std
+/// socket. Real time, as for every test over a real socket: each read is
+/// bounded by [`Wire::WITHIN`], which only runs out when a test fails.
+pub(crate) struct Wire {
+    peer: TcpStream,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    driver: Option<JoinHandle<()>>,
+}
+
+impl Wire {
+    /// The bound of a read that only runs out when a test fails.
+    const WITHIN: Duration = Duration::from_secs(5);
+    /// A packet nothing sends, which [`Wire::written`] writes last.
+    const MARKER: [u8; 3] = [0x7f, 0xa5, 0x5a];
+    /// More packets than any test writes before the marker.
+    const MOST: usize = 64;
+
+    /// Gives `bot` in `world` a game connection to a new peer.
+    pub(crate) fn connect(world: &mut World, bot: Entity) -> Self {
+        IoTaskPool::get_or_init(TaskPool::new);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(Self::WITHIN)).unwrap();
+        client.set_nonblocking(true).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .unwrap();
+        let client = {
+            let _inside = runtime.enter();
+            tokio::net::TcpStream::from_std(client).unwrap()
+        };
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let driver = thread::spawn(move || {
+            runtime.block_on(async {
+                let _ = stopped.await;
+            });
+        });
+        let (read_stream, write_stream) = client.into_split();
+        world.entity_mut(bot).insert(RawConnection::new(
+            RawReadConnection {
+                read_stream,
+                buffer: Cursor::new(Vec::new()),
+                compression_threshold: None,
+                dec_cipher: None,
+            },
+            RawWriteConnection {
+                write_stream,
+                compression_threshold: None,
+                enc_cipher: None,
+            },
+            ConnectionProtocol::Game,
+        ));
+        Self {
+            peer,
+            stop: Some(stop),
+            driver: Some(driver),
+        }
+    }
+
+    /// The packets `bot` wrote since the last call, each with its ID and
+    /// without its length. The bot writes a marker last, through the same
+    /// connection, and the peer reads up to it: azalea writes in order, so
+    /// nothing written is missed, and nothing more is waited for.
+    pub(crate) fn written(&mut self, world: &mut World, bot: Entity) -> Vec<Vec<u8>> {
+        world
+            .get_mut::<RawConnection>(bot)
+            .unwrap()
+            .net_conn()
+            .unwrap()
+            .write_raw(Ctx::default(), &Self::MARKER)
+            .unwrap();
+        let mut written = Vec::new();
+        for _ in 0..Self::MOST {
+            let packet = self.next_packet();
+            if packet == Self::MARKER {
+                return written;
+            }
+            written.push(packet);
+        }
+        panic!(
+            "more than {} packets before the marker: {written:?}",
+            Self::MOST
+        );
+    }
+
+    /// Stops the runtime that drives the bot's socket: its next write
+    /// fails, and azalea's writer task ends.
+    pub(crate) fn cut(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(driver) = self.driver.take() {
+            driver.join().unwrap();
+        }
+    }
+
+    /// The next packet from the bot: a `VarInt` length, then that many bytes.
+    fn next_packet(&mut self) -> Vec<u8> {
+        let mut length = 0_usize;
+        for shift in (0..35).step_by(7) {
+            let mut byte = [0];
+            self.peer
+                .read_exact(&mut byte)
+                .expect("the bot wrote nothing more within the bound");
+            length |= usize::from(byte[0] & 0x7f) << shift;
+            if byte[0] & 0x80 == 0 {
+                let mut packet = vec![0; length];
+                self.peer
+                    .read_exact(&mut packet)
+                    .expect("the bot's packet ended early");
+                return packet;
+            }
+        }
+        panic!("a length longer than five bytes");
+    }
+}
+
+impl Drop for Wire {
+    fn drop(&mut self) {
+        self.cut();
+    }
+}
+
+/// Runs `job` on a host thread of fleet-mc's own pool, where a session's
+/// packets are read, and returns what it gave. The wait is the job's
+/// timeout, which only runs out when a test fails.
+pub(crate) fn on_a_host_thread<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> T {
+    let pool = crate::host::McHostPool::new(&crate::McConfig {
+        job_timeout: Duration::from_secs(10),
+        ..crate::McConfig::default()
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let host = pool
+            .spawn("018bcfe5-6800-7bab-abab-abababababab".parse().unwrap())
+            .unwrap();
+        let output = host
+            .run(move || async move { job() })
+            .await
+            .expect("the host thread answered within the bound");
+        host.shutdown().await;
+        output
+    })
+}
+
+/// NBT's tag type that ends a compound.
+const END: u8 = 0;
+/// NBT's tag type of a text.
+const STRING: u8 = 8;
+/// NBT's tag type of a list.
+const LIST: u8 = 9;
+/// NBT's tag type of a compound.
+const COMPOUND: u8 = 10;
+
+/// A named entry's header in a compound: its tag type and its name.
+fn entry(bytes: &mut Vec<u8>, tag: u8, name: &str) {
+    bytes.push(tag);
+    bytes.extend_from_slice(&u16::try_from(name.len()).unwrap().to_be_bytes());
+    bytes.extend_from_slice(name.as_bytes());
+}
+
+/// A text entry in a compound.
+fn string(bytes: &mut Vec<u8>, name: &str, value: &str) {
+    entry(bytes, STRING, name);
+    bytes.extend_from_slice(&u16::try_from(value.len()).unwrap().to_be_bytes());
+    bytes.extend_from_slice(value.as_bytes());
+}
+
+/// A list entry in a compound that holds one compound, whose entries
+/// come next.
+fn list_of_one_compound(bytes: &mut Vec<u8>, name: &str) {
+    entry(bytes, LIST, name);
+    bytes.push(COMPOUND);
+    bytes.extend_from_slice(&1_i32.to_be_bytes());
+}
+
+/// How a text holds the next one in a chain.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Nesting {
+    /// `{"text":"x","extra":[next]}`
+    Extra,
+    /// `{"translate":"%s","with":[next]}`, the last `{"translate":"x"}`
+    With,
+    /// `{"text":"x","hover_event":{"action":"show_text","value":next}}`
+    HoverEvent,
+}
+
+/// A text as network NBT whose top component holds `nested` more, each
+/// held by the one before as `nesting` says, written byte by byte as a
+/// server sends it.
+pub(crate) fn text_chain(nesting: Nesting, nested: usize) -> Vec<u8> {
+    let mut bytes = vec![COMPOUND];
+    for _ in 0..nested {
+        match nesting {
+            Nesting::Extra => {
+                string(&mut bytes, "text", "x");
+                list_of_one_compound(&mut bytes, "extra");
+            }
+            Nesting::With => {
+                string(&mut bytes, "translate", "%s");
+                list_of_one_compound(&mut bytes, "with");
+            }
+            Nesting::HoverEvent => {
+                string(&mut bytes, "text", "x");
+                entry(&mut bytes, COMPOUND, "hover_event");
+                string(&mut bytes, "action", "show_text");
+                entry(&mut bytes, COMPOUND, "value");
+            }
+        }
+    }
+    match nesting {
+        Nesting::Extra | Nesting::HoverEvent => string(&mut bytes, "text", "x"),
+        Nesting::With => string(&mut bytes, "translate", "x"),
+    }
+    // Each component closes, and so does each hover event around one.
+    let closes = match nesting {
+        Nesting::Extra | Nesting::With => nested + 1,
+        Nesting::HoverEvent => nested * 2 + 1,
+    };
+    bytes.extend(core::iter::repeat_n(END, closes));
+    bytes
 }

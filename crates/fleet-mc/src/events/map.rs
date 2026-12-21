@@ -1,13 +1,25 @@
 //! Pure mapping from azalea's `Event` to what it means for the session
 //! ([`Mapped`]), before the bridge applies the delivery rules.
+//!
+//! **A kick whose reason azalea can't read never reaches this mapping.**
+//! azalea 0.17.0 can't read some components as vanilla writes them (a
+//! selector without its `separator`, an object with its fields beside
+//! `object`), and a packet it can't read is dropped whole, with an `error`
+//! line of azalea's own ("Error reading packet"). Such a kick ends the
+//! session only once the server closes the connection: azalea then reports
+//! a disconnect without a reason, which is a closed connection here, and
+//! transient, whatever the kick's key was. So a duplicate login whose reason
+//! holds such a component is retried as a transient fault, never held as a
+//! conflict. Vanilla's own duplicate-login kick is its bare key, which
+//! azalea reads.
 
 use std::io;
 
-use azalea::chat::ChatPacket;
+use azalea::client_chat::ChatPacket;
 use azalea::protocol::connect::ConnectionError;
 use azalea::protocol::packets::game::c_player_chat::DirectChatType;
-use azalea::registry::data::{ChatKind as RegistryChatKind, ChatKindKey};
-use azalea::registry::{DataRegistry, Holder};
+use azalea::registry::Holder;
+use azalea::registry::data::ChatKind as RegistryChatKind;
 use azalea::{Event, FormattedText};
 use fleet_core::chat::{ChatKind, IncomingChat, PlayerChatKind};
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
@@ -131,40 +143,48 @@ fn map_chat(packet: &ChatPacket) -> Mapped {
         .map_or(Mapped::Ignored, Mapped::Chat)
 }
 
-/// The kind of a player message, from its chat-type registry id.
+/// The kind of a player message, from its chat type.
 ///
-/// The server assigns the ids. They're read in vanilla's registry order,
-/// which azalea's `ChatKindKey::ALL` follows, so a server whose data packs
-/// reorder chat types can mislabel a kind; the text and the sender don't
-/// depend on it (ADR-0011). Unknown ids and inline chat types count as chat.
+/// azalea reads the server's number for it through the world's own
+/// registry, so the kind is the one the server means whatever order its
+/// data packs give the chat types (ADR-0011). A chat type that isn't
+/// vanilla's, and an inline one, count as chat.
 fn player_kind(chat_type: &Holder<RegistryChatKind, DirectChatType>) -> PlayerChatKind {
     let Holder::Reference(kind) = chat_type else {
         return PlayerChatKind::Chat;
     };
-    let key = usize::try_from(kind.protocol_id())
-        .ok()
-        .and_then(|id| ChatKindKey::ALL.get(id));
-    match key {
-        Some(ChatKindKey::EmoteCommand) => PlayerChatKind::Emote,
-        Some(ChatKindKey::MsgCommandIncoming) => PlayerChatKind::Whisper,
-        Some(ChatKindKey::SayCommand) => PlayerChatKind::Announcement,
-        // Chat, the echo of a whisper the bot sent, team chat, and ids beyond
-        // the vanilla registry.
-        _ => PlayerChatKind::Chat,
+    match kind {
+        RegistryChatKind::EmoteCommand => PlayerChatKind::Emote,
+        RegistryChatKind::MsgCommandIncoming => PlayerChatKind::Whisper,
+        RegistryChatKind::SayCommand => PlayerChatKind::Announcement,
+        // Chat, the echo of a whisper the bot sent, team chat, and a chat
+        // type a data pack added.
+        RegistryChatKind::Chat
+        | RegistryChatKind::MsgCommandOutgoing
+        | RegistryChatKind::TeamMsgCommandIncoming
+        | RegistryChatKind::TeamMsgCommandOutgoing
+        | RegistryChatKind::Other(_) => PlayerChatKind::Chat,
     }
 }
 
-/// A kick reason, or a closed connection when there's none (ADR-0008 §6).
-/// Only a translatable reason has a key; the core classifies by that
-/// top-level key, never by the text. The text is only for display, so the
-/// renderer's budget cutting it off doesn't change the class.
+/// A kick reason, or a closed connection when there's none (ADR-0008 §6):
+/// azalea reports none when the connection closed, a kick it couldn't read
+/// included (the module's docs). Only a translatable reason has a key; the
+/// core classifies by that top-level key, never by the text. The text is
+/// only for display, so the renderer's budget cutting it off doesn't change
+/// the class.
 fn disconnect_reason(reason: Option<&FormattedText>) -> DisconnectReason {
     let Some(reason) = reason else {
         return DisconnectReason::ConnectionClosed;
     };
     let key = match reason {
         FormattedText::Translatable(translatable) => Some(translatable.key.as_str()),
-        FormattedText::Text(_) => None,
+        FormattedText::Text(_)
+        | FormattedText::Keybind(_)
+        | FormattedText::Score(_)
+        | FormattedText::Selector(_)
+        | FormattedText::Nbt(_)
+        | FormattedText::Object(_) => None,
     };
     DisconnectReason::kicked(key, &render(reason).text)
 }
@@ -184,26 +204,35 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    use azalea::buf::{AzBuf as _, AzBufVar as _, BufReadError, Ctx};
     use azalea::core::entity_id::MinecraftEntityId;
     use azalea::core::position::ChunkPos;
+    use azalea::protocol::packets::ProtocolPacket as _;
     use azalea::protocol::packets::game::c_player_chat::{
         ChatTypeBound, ChatTypeDecoration, FilterMask, PackedLastSeenMessages,
         PackedSignedMessageBody,
     };
     use azalea::protocol::packets::game::{
-        ClientboundDisguisedChat, ClientboundPlayerChat, ClientboundPlayerCombatKill,
-        ClientboundSystemChat,
+        ClientboundDisconnect, ClientboundDisguisedChat, ClientboundGamePacket,
+        ClientboundPlayerChat, ClientboundPlayerCombatKill, ClientboundSystemChat,
     };
-    use azalea::protocol::simdnbt::owned::NbtCompound;
+    use azalea::protocol::read::{ReadPacketError, deserialize_packet};
+    use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
+    use azalea::registry::holder::Registries;
     use fleet_core::chat::{ChatKind as FleetChatKind, ChatSender};
     use fleet_core::disconnect::{ConflictKind, DisconnectClass, Kick, PermanentKind};
     use rstest::rstest;
 
     const PLAYER_UUID: &str = "0123e567-89ab-4def-8123-456789abcdef";
 
-    /// A registry chat type with the protocol id `id`.
-    fn kind(id: u32) -> Holder<RegistryChatKind, DirectChatType> {
-        Holder::Reference(RegistryChatKind::new_raw(id))
+    /// A registry chat type.
+    fn kind(kind: RegistryChatKind) -> Holder<RegistryChatKind, DirectChatType> {
+        Holder::Reference(kind)
+    }
+
+    /// A chat type that isn't vanilla's, as a data pack adds one.
+    fn not_vanilla(path: &str) -> RegistryChatKind {
+        RegistryChatKind::Other(Box::new(azalea::Identifier::new(format!("example:{path}"))))
     }
 
     fn bound(
@@ -224,12 +253,17 @@ mod tests {
         }))
     }
 
-    fn player(kind_id: u32, name: &str, signed: &str, unsigned: Option<&str>) -> ChatPacket {
+    fn player(
+        kind_id: RegistryChatKind,
+        name: &str,
+        signed: &str,
+        unsigned: Option<&str>,
+    ) -> ChatPacket {
         player_named(kind_id, FormattedText::from(name), signed, unsigned)
     }
 
     fn player_named(
-        kind_id: u32,
+        kind_id: RegistryChatKind,
         name: FormattedText,
         signed: &str,
         unsigned: Option<&str>,
@@ -309,7 +343,7 @@ mod tests {
 
     #[test]
     fn player_chat_takes_the_sender_from_the_packet() {
-        let chat = chat(&player(0, "AfkBot2", "hello", None));
+        let chat = chat(&player(RegistryChatKind::Chat, "AfkBot2", "hello", None));
 
         assert_eq!(chat.kind(), FleetChatKind::Chat);
         let sender = chat.sender().unwrap();
@@ -320,7 +354,7 @@ mod tests {
     #[test]
     fn player_chat_shows_the_unsigned_content_when_there_is_one() {
         let chat = chat(&player(
-            0,
+            RegistryChatKind::Chat,
             "AfkBot2",
             "signed text",
             Some("server's version"),
@@ -331,21 +365,30 @@ mod tests {
 
     #[test]
     fn player_chat_falls_back_to_the_signed_content() {
-        let chat = chat(&player(0, "AfkBot2", "signed text", None));
+        let chat = chat(&player(
+            RegistryChatKind::Chat,
+            "AfkBot2",
+            "signed text",
+            None,
+        ));
 
         assert_eq!(chat.text(), "signed text");
     }
 
     #[test]
     fn player_chat_text_has_no_chat_type_decoration() {
-        let chat = chat(&player(0, "AfkBot2", "hello", None));
+        let chat = chat(&player(RegistryChatKind::Chat, "AfkBot2", "hello", None));
 
         assert_eq!(chat.text(), "hello");
     }
 
     #[test]
     fn disguised_chat_has_a_sender_without_a_uuid() {
-        let chat = chat(&disguised(kind(4), "Server", "Hello from the console"));
+        let chat = chat(&disguised(
+            kind(RegistryChatKind::SayCommand),
+            "Server",
+            "Hello from the console",
+        ));
 
         assert_eq!(chat.kind(), FleetChatKind::Announcement);
         let sender = chat.sender().unwrap();
@@ -355,20 +398,89 @@ mod tests {
     }
 
     #[rstest]
-    #[case::chat(0, FleetChatKind::Chat)]
-    #[case::emote(1, FleetChatKind::Emote)]
-    #[case::whisper_incoming(2, FleetChatKind::Whisper)]
-    #[case::whisper_echo(3, FleetChatKind::Chat)]
-    #[case::say(4, FleetChatKind::Announcement)]
-    #[case::team_incoming(5, FleetChatKind::Chat)]
-    #[case::team_echo(6, FleetChatKind::Chat)]
-    #[case::unknown(7, FleetChatKind::Chat)]
-    #[case::far_out(999, FleetChatKind::Chat)]
-    fn chat_kinds_follow_the_vanilla_registry_order(
-        #[case] id: u32,
+    #[case::chat(RegistryChatKind::Chat, FleetChatKind::Chat)]
+    #[case::emote(RegistryChatKind::EmoteCommand, FleetChatKind::Emote)]
+    #[case::whisper_incoming(RegistryChatKind::MsgCommandIncoming, FleetChatKind::Whisper)]
+    #[case::whisper_echo(RegistryChatKind::MsgCommandOutgoing, FleetChatKind::Chat)]
+    #[case::say(RegistryChatKind::SayCommand, FleetChatKind::Announcement)]
+    #[case::team_incoming(RegistryChatKind::TeamMsgCommandIncoming, FleetChatKind::Chat)]
+    #[case::team_echo(RegistryChatKind::TeamMsgCommandOutgoing, FleetChatKind::Chat)]
+    #[case::unknown(not_vanilla("unknown"), FleetChatKind::Chat)]
+    #[case::far_out(not_vanilla("far_out"), FleetChatKind::Chat)]
+    fn chat_kinds_map_by_the_chat_types_key(
+        #[case] chat_kind: RegistryChatKind,
         #[case] expected: FleetChatKind,
     ) {
-        assert_eq!(chat(&disguised(kind(id), "AfkBot2", "hi")).kind(), expected);
+        assert_eq!(
+            chat(&disguised(kind(chat_kind), "AfkBot2", "hi")).kind(),
+            expected
+        );
+    }
+
+    /// A server's chat types in another order than vanilla's, as a data
+    /// pack can give them: `say_command` first.
+    fn reordered_chat_types() -> Registries {
+        let mut registries = Registries::default();
+        registries.contents.append(
+            azalea::Identifier::new("minecraft:chat_type"),
+            ["say_command", "chat", "emote_command"]
+                .into_iter()
+                .map(|path| {
+                    (
+                        azalea::Identifier::new(format!("minecraft:{path}")),
+                        Some(NbtCompound::new()),
+                    )
+                })
+                .collect(),
+        );
+        registries
+    }
+
+    /// A disguised chat's bytes whose chat type is the server's number
+    /// `holder` (0 is an inline type, N is the registry's entry N - 1),
+    /// read as azalea reads it, with the world's registries.
+    fn read_disguised(
+        registries: &Registries,
+        holder: u8,
+    ) -> Result<ClientboundDisguisedChat, BufReadError> {
+        let mut bytes = Vec::new();
+        NbtTag::from("hi").write(&mut bytes);
+        bytes.push(holder);
+        NbtTag::from("AfkBot2").write(&mut bytes);
+        // No target name.
+        bytes.push(0);
+        ClientboundDisguisedChat::azalea_read(Ctx::new(registries), &mut io::Cursor::new(&bytes))
+    }
+
+    /// The server's first chat type is `say_command`, where vanilla's is
+    /// `chat`: azalea reads the number through the server's own registry,
+    /// so the kind is the one the server means.
+    #[test]
+    fn a_chat_kind_is_read_through_the_servers_own_registry() {
+        let registries = reordered_chat_types();
+
+        let packet = read_disguised(&registries, 1).unwrap();
+
+        assert_eq!(
+            packet.chat_type.chat_type,
+            kind(RegistryChatKind::SayCommand)
+        );
+        assert_eq!(
+            chat(&ChatPacket::Disguised(Arc::new(packet))).kind(),
+            FleetChatKind::Announcement
+        );
+    }
+
+    /// A number the server's registry doesn't have: azalea can't read the
+    /// packet, so it's dropped whole and never reaches the session.
+    #[test]
+    fn a_chat_kind_the_servers_registry_lacks_makes_the_packet_unreadable() {
+        let registries = reordered_chat_types();
+
+        let read = read_disguised(&registries, 4);
+
+        let error = read.unwrap_err().to_string();
+        assert!(error.contains("isn't in our registry"), "{error}");
     }
 
     #[test]
@@ -391,7 +503,12 @@ mod tests {
 
     #[test]
     fn chat_text_and_sender_are_sanitized() {
-        let chat = chat(&player(0, "Afk\u{7}Bot2", "a§cb\u{202E}c", None));
+        let chat = chat(&player(
+            RegistryChatKind::Chat,
+            "Afk\u{7}Bot2",
+            "a§cb\u{202E}c",
+            None,
+        ));
 
         assert_eq!(chat.text(), "abc");
         assert_eq!(chat.sender().unwrap().name(), "AfkBot2");
@@ -436,6 +553,29 @@ mod tests {
         };
         assert_eq!(kick.key(), None);
         assert_eq!(kick.message(), "You were kicked by a plugin");
+    }
+
+    /// A kick reason whose top level is a kind without text of its own has
+    /// no key, as a plain text has none, so it's transient: the core
+    /// classifies by the key, never by the text, which here comes from the
+    /// siblings.
+    #[rstest]
+    #[case::a_keybind(r#"{"keybind":"key.jump","extra":["You are banned"]}"#)]
+    #[case::a_score(r#"{"score":{"name":"@p","objective":"points"},"extra":["You are banned"]}"#)]
+    #[case::a_selector(r#"{"selector":"@a","separator":", ","extra":["You are banned"]}"#)]
+    #[case::an_nbt_path(r#"{"nbt":"Inventory","entity":"@s","extra":["You are banned"]}"#)]
+    #[case::an_object(
+        r#"{"object":{"object":"atlas","sprite":"block/stone"},"extra":["You are banned"]}"#
+    )]
+    fn a_kick_reason_of_a_kind_without_text_has_no_key_and_is_transient(#[case] json: &str) {
+        let reason = disconnected(&Event::Disconnect(Some(reason(json))));
+
+        assert_eq!(reason.classify(), DisconnectClass::Transient);
+        let DisconnectReason::Kicked(kick) = reason else {
+            panic!("expected a kick");
+        };
+        assert_eq!(kick.key(), None);
+        assert_eq!(kick.message(), "You are banned");
     }
 
     #[test]
@@ -498,7 +638,12 @@ mod tests {
 
     #[test]
     fn nested_sender_name_is_capped_without_truncating_the_text() {
-        let chat = chat(&player_named(0, reason(&nested(12, "x")), "hello", None));
+        let chat = chat(&player_named(
+            RegistryChatKind::Chat,
+            reason(&nested(12, "x")),
+            "hello",
+            None,
+        ));
 
         assert_eq!(
             chat.sender().unwrap().name(),
@@ -533,6 +678,203 @@ mod tests {
                 .starts_with("You are banned from this server.")
         );
         assert!(kick.message().chars().count() <= Kick::MAX_MESSAGE_LEN);
+    }
+
+    // --- Server text as a packet's bytes ---
+
+    /// A compound of `entries`, as NBT.
+    fn compound<const N: usize>(entries: [(&str, NbtTag); N]) -> NbtCompound {
+        let mut compound = NbtCompound::new();
+        for (name, tag) in entries {
+            compound.insert(name, tag);
+        }
+        compound
+    }
+
+    /// A system message's packet body: `content` as network NBT, not an
+    /// action bar.
+    fn system_chat_bytes(content: &NbtTag) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        content.write(&mut bytes);
+        bytes.push(0);
+        bytes
+    }
+
+    /// A system message read from its bytes as azalea reads it.
+    fn read_system_chat(bytes: &[u8]) -> ClientboundSystemChat {
+        ClientboundSystemChat::azalea_read(Ctx::default(), &mut io::Cursor::new(bytes)).unwrap()
+    }
+
+    /// NBT numbers keep their type: a long renders whole, a double is read
+    /// as a float, and a byte is a number, never `true` (azalea 0.16
+    /// rendered a byte 1 as `true`).
+    #[rstest]
+    #[case::a_long(NbtList::Long(vec![i64::MAX]), "9223372036854775807")]
+    #[case::a_double(NbtList::Double(vec![core::f64::consts::PI]), "3.1415927")]
+    #[case::a_byte(NbtList::Byte(vec![1]), "1")]
+    fn a_number_as_an_argument_renders_as_azalea_reads_it(
+        #[case] with: NbtList,
+        #[case] expected: &str,
+    ) {
+        let content = NbtTag::Compound(compound([
+            ("translate", NbtTag::from("t.x")),
+            ("fallback", NbtTag::from("%s")),
+            ("with", NbtTag::List(with)),
+        ]));
+
+        let packet = read_system_chat(&system_chat_bytes(&content));
+
+        assert_eq!(
+            packet.content.to_string(),
+            expected,
+            "azalea-chat renders it the same"
+        );
+        assert_eq!(chat(&ChatPacket::System(Arc::new(packet))).text(), expected);
+    }
+
+    // --- The deepest text, on a host thread (P17.10) ---
+
+    use crate::testing::{Nesting, text_chain};
+
+    /// A system message's bytes as a connection reads them, its ID first,
+    /// whose text is `text` (network NBT): not an action bar.
+    fn system_chat_packet(text: &[u8]) -> Vec<u8> {
+        let chat = ClientboundGamePacket::SystemChat(ClientboundSystemChat {
+            content: FormattedText::default(),
+            overlay: false,
+        });
+        let mut bytes = Vec::new();
+        chat.id()
+            .azalea_write_var(Ctx::default(), &mut bytes)
+            .unwrap();
+        bytes.extend_from_slice(text);
+        bytes.push(0);
+        bytes
+    }
+
+    /// What a session makes of a system message's `bytes` on a host
+    /// thread: read as azalea's connection reads it and mapped, its
+    /// chat's text, or why azalea refused it.
+    fn read_and_mapped_on_a_host_thread(bytes: Vec<u8>) -> Result<String, String> {
+        crate::testing::on_a_host_thread(move || match read_game_packet(&bytes) {
+            Ok(ClientboundGamePacket::SystemChat(packet)) => {
+                Ok(chat(&ChatPacket::System(Arc::new(packet)))
+                    .text()
+                    .to_owned())
+            }
+            Ok(other) => panic!("expected a system message, got {other:?}"),
+            Err(error) => Err(error.to_string()),
+        })
+    }
+
+    /// The deepest text azalea accepts, as a system message: 255
+    /// components below its top one, each held by the one before, in each
+    /// of the three ways a text holds another. It's read and mapped on a
+    /// host thread, as a session reads it, within a bounded wait.
+    #[rstest]
+    #[case::text_in_extra(Nesting::Extra, "x".repeat(256))]
+    #[case::translation_in_with(Nesting::With, "x".to_owned())]
+    #[case::text_in_a_hover_event(Nesting::HoverEvent, "x".to_owned())]
+    fn the_deepest_text_azalea_accepts_is_read_and_mapped_on_a_host_thread(
+        #[case] nesting: Nesting,
+        #[case] text: String,
+    ) {
+        let bytes = system_chat_packet(&text_chain(nesting, 255));
+
+        let read = read_and_mapped_on_a_host_thread(bytes);
+
+        assert_eq!(read, Ok(text));
+    }
+
+    /// One component deeper, azalea's reader refuses the text (NBT's own
+    /// depth limit): the packet is dropped whole, on a host thread, within
+    /// a bounded wait.
+    #[rstest]
+    #[case::text_in_extra(Nesting::Extra)]
+    #[case::translation_in_with(Nesting::With)]
+    #[case::text_in_a_hover_event(Nesting::HoverEvent)]
+    fn text_one_component_deeper_than_azalea_accepts_is_refused_on_a_host_thread(
+        #[case] nesting: Nesting,
+    ) {
+        let bytes = system_chat_packet(&text_chain(nesting, 256));
+
+        let read = read_and_mapped_on_a_host_thread(bytes);
+
+        assert!(read.is_err(), "read: {read:?}");
+    }
+
+    /// The bytes of a Disconnect packet in the game state, its ID first,
+    /// with `reason` as network NBT.
+    fn disconnect_packet_bytes(reason: &NbtTag) -> Vec<u8> {
+        let disconnect = ClientboundGamePacket::Disconnect(ClientboundDisconnect {
+            reason: FormattedText::default(),
+        });
+        let mut bytes = Vec::new();
+        disconnect
+            .id()
+            .azalea_write_var(Ctx::default(), &mut bytes)
+            .unwrap();
+        reason.write(&mut bytes);
+        bytes
+    }
+
+    /// A game packet read from its bytes as azalea's connection reads it.
+    fn read_game_packet(bytes: &[u8]) -> Result<ClientboundGamePacket, Box<ReadPacketError>> {
+        deserialize_packet::<ClientboundGamePacket>(Ctx::default(), &mut io::Cursor::new(bytes))
+    }
+
+    /// A duplicate login's kick whose reason has a selector as a sibling.
+    fn duplicate_login_with_a_selector(selector: NbtCompound) -> NbtTag {
+        NbtTag::Compound(compound([
+            (
+                "translate",
+                NbtTag::from("multiplayer.disconnect.duplicate_login"),
+            ),
+            ("extra", NbtTag::List(NbtList::Compound(vec![selector]))),
+        ]))
+    }
+
+    /// A kick whose reason azalea 0.17.0 can't read, here a selector
+    /// without its `separator`, as vanilla writes one, ends the session as a
+    /// closed connection, which is transient, where the same kick read whole
+    /// is a conflict (the module's docs). Its two halves hold two sides:
+    /// - **The first, azalea's reader:** both kicks are read from their bytes
+    ///   as azalea's connection reads them. azalea drops the one without a
+    ///   `separator` whole, so nothing of it reaches the session, and reads
+    ///   the other, which fleet-mc takes as a duplicate login.
+    /// - **The second, fleet-mc's own mapping alone:** a disconnect without a
+    ///   reason (`Event::Disconnect(None)`) is a closed connection, transient.
+    ///   That the session gets one once the server closes the connection is
+    ///   azalea's, and this half would still pass if azalea stopped reporting
+    ///   a dead connection so: an azalea bump reads it at the pinned commit in
+    ///   `azalea-client/src/plugins/disconnect.rs`,
+    ///   `disconnect_on_connection_dead`, which sends a `DisconnectEvent`
+    ///   without a reason.
+    #[test]
+    fn a_kick_whose_reason_azalea_cant_read_ends_as_a_closed_connection() {
+        let unreadable =
+            duplicate_login_with_a_selector(compound([("selector", NbtTag::from("@a"))]));
+        let readable = duplicate_login_with_a_selector(compound([
+            ("selector", NbtTag::from("@a")),
+            ("separator", NbtTag::from(", ")),
+        ]));
+
+        let dropped = read_game_packet(&disconnect_packet_bytes(&unreadable));
+        let read = read_game_packet(&disconnect_packet_bytes(&readable));
+
+        assert!(dropped.is_err(), "azalea reads it now: {dropped:?}");
+        let Ok(ClientboundGamePacket::Disconnect(kick)) = read else {
+            panic!("expected the readable kick, got {read:?}");
+        };
+        assert_eq!(
+            disconnected(&Event::Disconnect(Some(kick.reason))).classify(),
+            DisconnectClass::Conflict {
+                kind: ConflictKind::DuplicateLogin
+            }
+        );
+        let closed = disconnected(&Event::Disconnect(None));
+        assert_eq!(closed, DisconnectReason::ConnectionClosed);
+        assert_eq!(closed.classify(), DisconnectClass::Transient);
     }
 
     // --- Other events ---

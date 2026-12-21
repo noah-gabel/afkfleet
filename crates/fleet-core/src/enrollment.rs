@@ -13,6 +13,7 @@
 //!   finds it.
 
 use core::fmt;
+use core::str::FromStr;
 
 use chrono::TimeDelta;
 use secrecy::{ExposeSecret as _, SecretString};
@@ -119,10 +120,10 @@ pub fn is_token_shaped(text: &str) -> bool {
         })
 }
 
-impl TryFrom<&str> for EnrollmentBundle {
-    type Error = BundleError;
+impl FromStr for EnrollmentBundle {
+    type Err = BundleError;
 
-    fn try_from(text: &str) -> Result<Self, BundleError> {
+    fn from_str(text: &str) -> Result<Self, BundleError> {
         let len = text.chars().count();
         if len != Self::TEXT_LEN {
             return Err(BundleError::WrongLength { len });
@@ -141,6 +142,15 @@ impl TryFrom<&str> for EnrollmentBundle {
             token: SecretString::from(token),
             ca_fingerprint,
         })
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for EnrollmentBundle {
+    type Error = BundleError;
+
+    fn try_from(text: &str) -> Result<Self, BundleError> {
+        text.parse()
     }
 }
 

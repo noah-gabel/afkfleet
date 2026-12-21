@@ -11,6 +11,8 @@
 //! written back. A test runs every case through both rules, so they can't
 //! drift apart.
 
+use core::str::FromStr;
+
 use reqwest::Url;
 use thiserror::Error;
 
@@ -40,10 +42,10 @@ impl VerifiedLink {
     }
 }
 
-impl TryFrom<&str> for VerifiedLink {
-    type Error = VerifiedLinkError;
+impl FromStr for VerifiedLink {
+    type Err = VerifiedLinkError;
 
-    fn try_from(text: &str) -> Result<Self, VerifiedLinkError> {
+    fn from_str(text: &str) -> Result<Self, VerifiedLinkError> {
         let url = Url::parse(text).map_err(|_| VerifiedLinkError)?;
         let allowed = url.scheme() == "https"
             && url
@@ -60,6 +62,15 @@ impl TryFrom<&str> for VerifiedLink {
         } else {
             Err(VerifiedLinkError)
         }
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for VerifiedLink {
+    type Error = VerifiedLinkError;
+
+    fn try_from(text: &str) -> Result<Self, VerifiedLinkError> {
+        text.parse()
     }
 }
 

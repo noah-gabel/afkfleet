@@ -38,9 +38,9 @@ Where things are:
 4. **Everything else is allowed without asking:** any build, test, Docker under your own project names, package installs, and file changes anywhere in this repository, `CLAUDE.md`, `.claude/` and CI included: the PR shows them. Stay in this repository: library and crate sources are read on docs.rs or the crate's own repository on the web, never from the cargo registry or the toolchain folders.
 5. **One PR per task or group;** the user reviews and merges it. CI is watched after every push (step 8 below).
 6. **Subagents and pane sessions** when they help. Every brief says the helper stays in this repository.
-   - **Ordinary subagents** (the Agent tool), for research and `Explore` searches. Each brief says the subagent is read-only: it creates, edits, moves or deletes no file, and runs no command that writes, installs, builds or changes git state.
+   - **Ordinary subagents** (the Agent tool), for `Explore` searches and a quick look-up. Research that takes a helper of its own runs as a pane session, as a reviewer does. Each brief says the subagent is read-only: it creates, edits, moves or deletes no file, and runs no command that writes, installs, builds or changes git state.
    - **Pane sessions** (ADR-0056), only where the user said so for the task or approved a plan that names them: every **coder**, **reviewer** and **CI investigator** is a Claude Code session of its own in a Herdr pane, where the user can watch it and type to it. Never the Agent tool and never an agent team for these three. **If Herdr isn't reachable, stop and tell the user.** The commands are in ADR-0056, point 3: read it before the first pane.
-     - **You make each one's git worktree yourself,** under `.claude/worktrees/`, at the exact commit, and its pane starts inside it, with `--agent`, the model and the effort, and no flag that loosens permissions.
+     - **You make each one's git worktree yourself,** under `.claude/worktrees/`, at the exact commit, and its pane starts inside it, with `--agent`, the model, the effort and `--permission-mode auto` (or `manual`, where the user should see each step; never `plan`), and no other flag that loosens permissions.
      - **Its brief and its report are files:** `target/brief.md` and `target/report.md` in its worktree. You prompt the pane with one line and wait for it in a background Bash.
      - **A coder** changes only the files its brief lists, and builds, tests and commits in its worktree. **A reviewer or a CI investigator** writes nothing but its report. None of them pushes, changes anything on GitHub, or runs Herdr's commands.
      - **You never answer in a pane:** no keys and no text into one that waits on a permission, trust or plan prompt. It waits for the user; say which pane.
@@ -116,7 +116,7 @@ The full table, with every recipe and how to write one, is in `.claude/rules/com
 
 ## Crate registry: one crate per concern
 **Adding or swapping a dependency is yours to decide:** list it under **Decided myself**, write an ADR, and update Plan.md §5 and the registry in `.claude/rules/dependencies.md`. A new pin is at least 7 days old; a security fix may be newer, noted in the PR.
-- Before using any crate API, **check it on docs.rs for the pinned version**. These crates changed recently: sqlx 0.9, tonic 0.14 (+ `tonic-prost`), rand 0.10, argon2 0.6, chacha20poly1305 0.11, sha2 0.11, reqwest 0.13, keyring v4, azalea, rhai 1.27.
+- Before using any crate API, **check it on docs.rs for the pinned version**; for azalea, while it's pinned by commit (ADR-0055, Z2), in its own repository at that commit. These crates changed recently: sqlx 0.9, tonic 0.14 (+ `tonic-prost`), rand 0.10, argon2 0.6, chacha20poly1305 0.11, sha2 0.11, reqwest 0.13, keyring v4, azalea, rhai 1.27.
 - The registry's tables (every Rust crate and npm package allowed, by concern) and how to declare a dependency are in `.claude/rules/dependencies.md`.
 
 ## Rust rules
@@ -165,7 +165,7 @@ Don't silence lints with `#[allow]`. If an exception is truly needed, use `#[exp
 - **Every network or IO await has a timeout** (`tokio::time::timeout`), or a comment explaining why it doesn't need one.
 - **Channels are always bounded.** No `unbounded_channel`: clippy's `disallowed-methods` bans it. The only exceptions are the two channels azalea's API forces on `fleet-mc`, each marked with an approved `#[expect]` (ADR-0011).
 - **Never hold a `std::sync::Mutex` guard across `.await`.** Prefer message passing to shared locks.
-- **Every spawned task has an owner** (`JoinSet` / `TaskTracker`) and a child `CancellationToken`. No fire-and-forget `tokio::spawn`. There are four approved exceptions, each owned and ended in its own way: fleet-mc's host threads, the bot actor's teardown task, fleet-client's refresh and code-step tasks, and the desktop keychain's blocking calls (ADR-0011, ADR-0013, ADR-0017; the details are in `.claude/rules/rust.md`).
+- **Every spawned task has an owner** (`JoinSet` / `TaskTracker`) and a child `CancellationToken`. No fire-and-forget `tokio::spawn`. There are five approved exceptions, each owned and ended in its own way: fleet-mc's host threads, fleet-mc's one load of azalea's item table, the bot actor's teardown task, fleet-client's refresh and code-step tasks, and the desktop keychain's blocking calls (ADR-0011, ADR-0013, ADR-0017, ADR-0055; the details are in `.claude/rules/rust.md`).
 - **`tokio::select!` branches must be cancel-safe**, or have a comment explaining why it's fine.
 - **Overload is an explicit error.** When a queue is full or a rate limit is hit, return `QueueFull`, `RateLimited` or `429`. Never wait forever.
 

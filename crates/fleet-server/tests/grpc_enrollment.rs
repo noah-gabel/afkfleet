@@ -711,8 +711,7 @@ async fn no_log_line_of_any_target_holds_the_token_its_hash_the_csr_or_the_peer(
     // server's side does.
     let peer = fleet_testkit::log_capture::check_absent("127.0.0.1")
         .err()
-        .map(|leak| leak.hits.into_keys().collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|leak| leak.hits.into_keys().collect::<Vec<_>>());
     assert!(
         peer.iter()
             .all(|target| target == "hyper_util::client::legacy::connect::http"),

@@ -6,31 +6,39 @@ use core::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use azalea::InGameState;
 use azalea::app::{App, Update};
 use azalea::core::direction::Direction as Face;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::hit_result::{BlockHitResult, HitResult};
-use azalea::core::registry_holder::RegistryHolder;
+use azalea::core::position::Vec2;
 use azalea::core::tick::GameTick;
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
+use azalea::ecs::system::RunSystemOnce as _;
 use azalea::entity::dimensions::calculate_dimensions;
 use azalea::entity::indexing::EntityIdIndex;
 use azalea::entity::inventory::Inventory;
+use azalea::entity::metadata::{FallFlying, SleepingPos, Sprinting, Swimming};
 use azalea::entity::{
-    Attributes, HasClientLoaded, Jumping, LocalEntity, LookDirection, Physics, Pose, Position,
+    Attributes, EntityBundle, HasClientLoaded, Jumping, LocalEntity, LookDirection, OnClimbable,
+    Physics, PlayerAbilities, Pose, Position,
 };
 use azalea::interact::StartUseItemQueued;
 use azalea::interact::pick::{HitResultComponent, update_hit_result_component};
-use azalea::inventory::{ItemStack, components};
+use azalea::local_player::WorldHolder;
 use azalea::mining::{LeftClickMine, MineProgress, Mining, MiningQueued};
-use azalea::packet::game::SendGamePacketEvent;
-use azalea::protocol::packets::game::ServerboundGamePacket;
+use azalea::packet::game::{SendGamePacketEvent, handle_outgoing_packets_observer};
+use azalea::protocol::packets::ProtocolPacket as _;
 use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
+use azalea::protocol::packets::game::{ServerboundAttack, ServerboundGamePacket};
 use azalea::registry::builtin::{EntityKind, ItemKind};
+use azalea::registry::holder::Registries;
+use azalea::registry::item::default_components::ALL_DEFAULT_COMPONENTS;
+use azalea::registry::item::{ItemStack, components};
 use azalea::world::{WorldName, Worlds};
-use azalea::{BlockPos, Event, PhysicsState, Vec3, WalkDirection};
+use azalea::{BlockPos, ClientMovementState, Event, Vec3, WalkDirection};
 use fleet_core::mc::{Guards, LetGo, SessionError, SessionEvent};
 use fleet_core::mode::GameAction;
 use fleet_core::script::{BlockGuard, Input, Key, LeashRadius, MouseButton, ToolGuard};
@@ -38,9 +46,10 @@ use rstest::rstest;
 
 use super::held::{Held, RightHold};
 use super::{Arriving, Guarded, Placement, ScriptPlugin, act, guard};
+use crate::actions;
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::riding::Riding;
-use crate::testing::{login, receive, respawn, teleport};
+use crate::testing::{Wire, login, receive, respawn, teleport};
 
 const BOT: MinecraftEntityId = MinecraftEntityId(1);
 /// Where the bot stands: on the block below `y = 64`.
@@ -98,7 +107,7 @@ impl Scene {
         app.add_systems(Update, update_hit_result_component);
         let mut worlds = Worlds::new();
         let overworld = WorldName::new("minecraft:overworld");
-        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &RegistryHolder::default());
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
         app.insert_resource(worlds);
         let dimensions = calculate_dimensions(EntityKind::Player, Pose::Standing);
         let bot = app
@@ -117,12 +126,27 @@ impl Scene {
             ))
             .id();
         app.world_mut().entity_mut(bot).insert((
-            PhysicsState::default(),
+            ClientMovementState::default(),
             Jumping(false),
             Inventory::default(),
             MineProgress::default(),
             azalea::interact::BlockStatePredictionHandler::default(),
+            // azalea makes it only in its bundle of every entity.
+            EntityBundle::new(
+                uuid::Uuid::nil(),
+                BOT,
+                FEET,
+                EntityKind::Player,
+                WorldName::new("minecraft:overworld"),
+            )
+            .on_climbable,
+            FallFlying(false),
         ));
+        // It stands on its block.
+        app.world_mut()
+            .get_mut::<Physics>(bot)
+            .unwrap()
+            .set_on_ground(true);
         let sent = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&sent);
         app.add_observer(move |packet: On<SendGamePacketEvent>| {
@@ -223,7 +247,7 @@ impl Scene {
     /// azalea's key state: where it walks, whether it tries to sprint and
     /// to crouch, and whether it jumps.
     fn keys(&self) -> (WalkDirection, bool, bool, bool) {
-        let state = self.get::<PhysicsState>().unwrap();
+        let state = self.get::<ClientMovementState>().unwrap();
         (
             state.move_direction,
             state.trying_to_sprint,
@@ -275,6 +299,21 @@ impl Scene {
 
     fn guards(&mut self, guards: Guards) {
         assert_eq!(guard(self.app.world_mut(), self.bot, guards), Ok(()));
+    }
+
+    /// Connects the bot to a peer on loopback, in the game state, and lets
+    /// azalea's own observer write what's sent through it, as in a session.
+    fn wired(&mut self) -> Wire {
+        self.app.add_observer(handle_outgoing_packets_observer);
+        let bot = self.bot;
+        self.app.world_mut().entity_mut(bot).insert(InGameState);
+        Wire::connect(self.app.world_mut(), bot)
+    }
+
+    /// Every packet the bot wrote on `wire` since the last call, as the
+    /// server reads it.
+    fn written(&mut self, wire: &mut Wire) -> Vec<Vec<u8>> {
+        wire.written(self.app.world_mut(), self.bot)
     }
 }
 
@@ -384,28 +423,35 @@ fn a_tap_of_a_held_key_leaves_it_down() {
     assert_eq!(scene.keys().0, WalkDirection::Forward);
 }
 
+/// What reaches the server for a key that only taps, once tapped and once
+/// pressed: the player action with 26.4's number. The drops go through
+/// azalea's packet; the swap fleet-mc writes itself, since azalea's number
+/// for it is 26.4's "cancel the use" (P17.11), so nothing of it goes
+/// through azalea.
 #[rstest]
-#[case::drop(Key::Drop, PlayerAction::DropItem)]
-#[case::drop_stack(Key::DropStack, PlayerAction::DropAllItems)]
-#[case::swap(Key::SwapOffhand, PlayerAction::SwapItemWithOffhand)]
+#[case::drop(Key::Drop, 5, Some(PlayerAction::DropItem))]
+#[case::drop_stack(Key::DropStack, 4, Some(PlayerAction::DropAllItems))]
+#[case::swap(Key::SwapOffhand, 8, None)]
 fn a_key_that_only_taps_sends_its_packet_once_pressed_or_tapped(
     #[case] tapped: Key,
-    #[case] action: PlayerAction,
+    #[case] number: u8,
+    #[case] through_azalea: Option<PlayerAction>,
 ) {
     let mut scene = Scene::placed();
+    let mut wire = scene.wired();
 
     scene.tap(key(tapped));
     scene.press(key(tapped));
     scene.ticks(3);
 
-    // As the vanilla client sends them: the origin as the block.
-    assert_eq!(
-        scene.actions_sent(),
-        [
-            Sent::Action(action, BlockPos::default()),
-            Sent::Action(action, BlockPos::default())
-        ]
-    );
+    // As the vanilla client sends them: the player action's packet ID (41),
+    // the action's number, the origin as the block, `Down` as the face and
+    // 0 as the sequence number.
+    let packet = vec![41, number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    assert_eq!(scene.written(&mut wire), [packet.clone(), packet]);
+    let azaleas: Vec<Sent> =
+        through_azalea.map_or_default(|action| vec![Sent::Action(action, BlockPos::default()); 2]);
+    assert_eq!(scene.actions_sent(), azaleas);
     assert!(!scene.held().is_anything_down());
     assert_eq!(scene.keys(), STILL);
 }
@@ -480,7 +526,7 @@ fn releasing_all_also_ends_a_sneak_a_step_mode_left_behind() {
     scene
         .app
         .world_mut()
-        .get_mut::<PhysicsState>(scene.bot)
+        .get_mut::<ClientMovementState>(scene.bot)
         .unwrap()
         .trying_to_crouch = true;
 
@@ -762,6 +808,400 @@ fn a_riding_bot_is_on_its_leash_too() {
 
     assert_eq!(scene.keys().0, WalkDirection::None);
     assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+}
+
+// --- fleet-mc's own attack waits for the game state (P17.15) ---
+
+impl Scene {
+    /// Puts a pig with the server's ID `server_id` under the crosshair.
+    fn a_pig_under_the_crosshair(&mut self, server_id: i32) {
+        let pig = self.entity(EntityKind::Pig, Vec3::new(0.5, 64.0, 2.5), server_id);
+        let bot = self.bot;
+        **self
+            .app
+            .world_mut()
+            .get_mut::<HitResultComponent>(bot)
+            .unwrap() = HitResult::Entity(EntityHitResult {
+            location: Vec3::new(0.5, 64.5, 2.1),
+            entity: pig,
+        });
+    }
+}
+
+/// An attack on the entity under the crosshair is written at once, as
+/// 26.4's attack packet with the entity's server ID.
+#[test]
+fn an_attack_on_the_entity_under_the_crosshair_is_written_at_once() {
+    let mut scene = Scene::placed();
+    let mut wire = scene.wired();
+    scene.a_pig_under_the_crosshair(10);
+    let bot = scene.bot;
+
+    assert_eq!(actions::attack(scene.app.world_mut(), bot), Ok(()));
+
+    let attack = actions::attack_packet(
+        ServerboundGamePacket::Attack(ServerboundAttack {
+            entity_id: MinecraftEntityId(10),
+        })
+        .id(),
+        10,
+    );
+    assert_eq!(scene.written(&mut wire), [attack]);
+}
+
+/// While the server has the bot in the configuration state, the attack is
+/// `NotInWorld` and nothing is written: a game packet there gets the bot
+/// kicked.
+#[test]
+fn an_attack_outside_the_game_state_is_not_in_world_and_writes_nothing() {
+    let mut scene = Scene::placed();
+    let bot = scene.bot;
+    let mut wire = Wire::connect(scene.app.world_mut(), bot);
+    scene.a_pig_under_the_crosshair(10);
+
+    let attacked = actions::attack(scene.app.world_mut(), bot);
+
+    assert_eq!(attacked, Err(SessionError::NotInWorld));
+    assert_eq!(scene.written(&mut wire), Vec::<Vec<u8>>::new());
+}
+
+// --- A bot in the air: no glide from a script's keys (P17.15) ---
+
+/// Where the bot is, as azalea's physics have it.
+#[derive(Debug, Clone, Copy)]
+enum Footing {
+    Ground,
+    Air,
+    Water,
+    Lava,
+    Climbable,
+}
+
+impl Scene {
+    /// Puts the bot `where`, as azalea's physics would find it.
+    fn stands(&mut self, footing: Footing) {
+        let bot = self.bot;
+        let world = self.app.world_mut();
+        let mut physics = world.get_mut::<Physics>(bot).unwrap();
+        physics.set_on_ground(matches!(footing, Footing::Ground));
+        physics.was_touching_water = matches!(footing, Footing::Water);
+        physics.lava_fluid_height = if matches!(footing, Footing::Lava) {
+            0.4
+        } else {
+            0.0
+        };
+        **world.get_mut::<OnClimbable>(bot).unwrap() = matches!(footing, Footing::Climbable);
+    }
+
+    /// Whether azalea's jump is down: what its physics and its glide's
+    /// start read.
+    fn jumping(&self) -> bool {
+        self.keys().3
+    }
+
+    /// Whether the bot glides, as azalea has it.
+    fn gliding(&mut self, gliding: bool) {
+        let bot = self.bot;
+        self.app
+            .world_mut()
+            .entity_mut(bot)
+            .insert(FallFlying(gliding));
+    }
+}
+
+/// azalea starts a glide at a jump key that goes down in the air, with an
+/// elytra on, and a glide reads no key: the leash couldn't end it. So a
+/// jump key a script puts down in the air doesn't reach azalea until the
+/// bot is on the ground again, where it jumps. The script's own picture
+/// of the key is what it pressed.
+#[test]
+fn a_jump_key_that_goes_down_in_the_air_reaches_azalea_once_the_bot_has_landed() {
+    let mut scene = Scene::placed();
+    scene.stands(Footing::Air);
+
+    scene.press(key(Key::Jump));
+    scene.ticks(5);
+    let in_the_air = scene.jumping();
+    let pressed = scene.held().keys.has(Key::Jump);
+    scene.stands(Footing::Ground);
+    scene.tick();
+
+    assert!(!in_the_air, "the jump reached azalea in the air");
+    assert!(pressed, "the script still holds the key");
+    assert!(scene.jumping(), "the jump reaches azalea on the ground");
+    assert_eq!(scene.events(), []);
+}
+
+/// Where a jump does something but glide, the key reaches azalea at once:
+/// a jump from the ground, swimming up in water or lava, climbing.
+#[rstest]
+#[case::on_the_ground(Footing::Ground)]
+#[case::in_water(Footing::Water)]
+#[case::in_lava(Footing::Lava)]
+#[case::on_a_climbable(Footing::Climbable)]
+fn a_jump_key_that_goes_down_where_a_jump_does_something_reaches_azalea_at_once(
+    #[case] footing: Footing,
+) {
+    let mut scene = Scene::placed();
+    scene.stands(footing);
+
+    scene.press(key(Key::Jump));
+    scene.tick();
+
+    assert!(scene.jumping(), "{footing:?}");
+}
+
+/// A jump held from the ground behaves as before: it stays down in the
+/// air, and the bot jumps on each time it lands. azalea starts no glide
+/// from it: its glide needs a jump that is new since the last tick.
+#[test]
+fn a_jump_held_from_the_ground_stays_down_in_the_air() {
+    let mut scene = Scene::placed();
+    scene.press(key(Key::Jump));
+    scene.tick();
+
+    scene.stands(Footing::Air);
+    scene.ticks(5);
+
+    assert!(scene.jumping());
+}
+
+/// Let go of in the air and pressed again, the key is a new one: it waits
+/// for the ground.
+#[test]
+fn a_jump_let_go_of_in_the_air_and_pressed_again_waits_for_the_ground() {
+    let mut scene = Scene::placed();
+    scene.press(key(Key::Jump));
+    scene.tick();
+    scene.stands(Footing::Air);
+    scene.release(key(Key::Jump));
+    scene.tick();
+    let let_go = scene.jumping();
+
+    scene.press(key(Key::Jump));
+    scene.ticks(3);
+    let again = scene.jumping();
+    scene.stands(Footing::Ground);
+    scene.tick();
+
+    assert!(!let_go);
+    assert!(!again, "a new jump reached azalea in the air");
+    assert!(scene.jumping());
+}
+
+/// A tap is over before the bot lands: it never reaches azalea.
+#[test]
+fn a_jump_tapped_in_the_air_never_reaches_azalea() {
+    let mut scene = Scene::placed();
+    scene.stands(Footing::Air);
+
+    scene.tap(key(Key::Jump));
+    scene.tick();
+    let tapped = scene.jumping();
+    scene.tick();
+    scene.stands(Footing::Ground);
+    scene.ticks(2);
+
+    assert!(!tapped);
+    assert!(!scene.jumping());
+    assert!(!scene.held().is_anything_down());
+}
+
+/// A bot that glides anyway (a glide the server started, or one begun
+/// before the script's mode) is beyond its leash: its movement keys go up,
+/// and so does the right button, whose fireworks would carry it on. The
+/// reason the bridge hears names both (P17.17).
+#[test]
+fn a_gliding_bot_beyond_its_leash_lets_go_of_the_right_button_with_the_movement_keys() {
+    let mut scene = Scene::placed();
+    scene.holds(ItemStack::new(ItemKind::FireworkRocket, 3));
+    scene.press(key(Key::Forward));
+    scene.press(RIGHT);
+    scene.gliding(true);
+    scene.move_to(Vec3::new(8.4, 64.0, 0.5));
+    scene.tick();
+    let at_the_edge = scene.held().right.is_some();
+
+    scene.move_to(Vec3::new(9.1, 64.0, 0.5));
+    scene.tick();
+    // The press's own use, still queued, never reached the server.
+    let queued = scene.has::<StartUseItemQueued>();
+    let used = uses_over(&mut scene, 12);
+
+    assert!(at_the_edge);
+    assert_eq!(scene.keys(), STILL);
+    assert_eq!(scene.held().right, None);
+    assert!(!queued);
+    assert_eq!(used, Vec::<usize>::new());
+    assert_eq!(
+        scene.actions_sent(),
+        [Sent::Action(
+            PlayerAction::ReleaseUseItem,
+            BlockPos::default()
+        )]
+    );
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::LeashGliding)]);
+}
+
+/// The right button alone is let go of too, for a gliding bot.
+#[test]
+fn a_gliding_bot_beyond_its_leash_with_only_the_right_button_down_lets_go_of_it() {
+    let mut scene = Scene::placed();
+    scene.press(RIGHT);
+    scene.gliding(true);
+    scene.move_to(Vec3::new(8.4, 64.0, 0.5));
+    scene.tick();
+
+    scene.move_to(Vec3::new(9.1, 64.0, 0.5));
+    scene.tick();
+
+    assert_eq!(scene.held().right, None);
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::LeashGliding)]);
+}
+
+/// A gliding bot with no right button down lets go of its movement keys
+/// alone, and says so as the leash on foot does.
+#[test]
+fn a_gliding_bot_beyond_its_leash_without_the_right_button_reports_the_leash_alone() {
+    let mut scene = Scene::placed();
+    scene.press(key(Key::Forward));
+    scene.gliding(true);
+    scene.move_to(Vec3::new(8.4, 64.0, 0.5));
+    scene.tick();
+
+    scene.move_to(Vec3::new(9.1, 64.0, 0.5));
+    scene.tick();
+
+    assert_eq!(scene.keys(), STILL);
+    assert_eq!(scene.actions_sent(), []);
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+}
+
+/// A bot on foot keeps its right button at the leash's end, as before.
+#[test]
+fn a_bot_on_foot_beyond_its_leash_keeps_the_right_button() {
+    let mut scene = Scene::placed();
+    scene.press(key(Key::Forward));
+    scene.press(RIGHT);
+    scene.move_to(Vec3::new(8.4, 64.0, 0.5));
+    scene.tick();
+
+    scene.move_to(Vec3::new(9.1, 64.0, 0.5));
+    scene.tick();
+
+    assert_eq!(scene.keys(), STILL);
+    assert!(scene.held().right.is_some());
+    assert_eq!(scene.actions_sent(), []);
+    assert_eq!(scene.events(), [SessionEvent::LetGo(LetGo::Leash)]);
+}
+
+// --- Two facts of azalea 0.17.0's tick that the keys meet (P17.15) ---
+
+/// The vertical speed azalea's physics leave a player with after one of
+/// its `ai_step`s in water, falling at 0.1 a tick, `sneaking` or not.
+fn in_water_after_one_step(sneaking: bool) -> f64 {
+    let mut world = azalea::ecs::world::World::new();
+    world.insert_resource(Worlds::new());
+    let bot = world
+        .spawn((
+            EntityBundle::new(
+                uuid::Uuid::nil(),
+                BOT,
+                FEET,
+                EntityKind::Player,
+                WorldName::new("minecraft:overworld"),
+            ),
+            LocalEntity,
+            HasClientLoaded,
+            Sprinting(false),
+            ClientMovementState {
+                trying_to_crouch: sneaking,
+                ..ClientMovementState::default()
+            },
+        ))
+        .id();
+    let mut physics = world.get_mut::<Physics>(bot).unwrap();
+    physics.was_touching_water = true;
+    physics.velocity = Vec3::new(0.0, -0.1, 0.0);
+
+    world.run_system_once(azalea::physics::ai_step).unwrap();
+
+    world.get::<Physics>(bot).unwrap().velocity.y
+}
+
+/// Since Minecraft 26.3, a held sneak key in water sinks the bot: 0.04
+/// blocks a tick faster down, before the water's own drag (ADR-0055).
+/// azalea 0.17.0 does it in its physics' `ai_step`, and a script's sneak
+/// is azalea's `trying_to_crouch`.
+#[test]
+fn a_held_sneak_key_in_water_sinks_the_bot() {
+    let swimming = in_water_after_one_step(false);
+    let sneaking = in_water_after_one_step(true);
+
+    assert!(
+        (swimming - sneaking - f64::from(0.04_f32)).abs() < 1e-12,
+        "sneaking: {sneaking}, not: {swimming}"
+    );
+}
+
+/// Whether a bot that walks forward, with the sprint key down if `sprint`
+/// and `food` food, sprints after one step of azalea's player tick
+/// (`local_player_ai_step`), in a world with no block.
+fn sprints_after_one_step(food: u32, sprint: bool) -> bool {
+    let mut world = azalea::ecs::world::World::new();
+    let mut worlds = Worlds::new();
+    let overworld = WorldName::new("minecraft:overworld");
+    let shared = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
+    world.insert_resource(worlds);
+    let bot = world
+        .spawn((
+            EntityBundle::new(uuid::Uuid::nil(), BOT, FEET, EntityKind::Player, overworld),
+            LocalEntity,
+            HasClientLoaded,
+            PlayerAbilities::default(),
+            Hunger {
+                food,
+                saturation: 5.0,
+            },
+            ClientMovementState {
+                move_direction: WalkDirection::Forward,
+                // What azalea's own `tick_controls` makes of walking
+                // forward, the tick's first step.
+                move_vector: Vec2::new(0.0, 1.0),
+                trying_to_sprint: sprint,
+                ..ClientMovementState::default()
+            },
+            Sprinting(false),
+            Swimming(false),
+            SleepingPos(None),
+            FallFlying(false),
+            Pose::Standing,
+        ))
+        .id();
+    world
+        .entity_mut(bot)
+        .insert(WorldHolder::new(bot, Arc::clone(&shared)));
+
+    world
+        .run_system_once(azalea::movement::local_player_ai_step)
+        .unwrap();
+
+    **world.get::<Sprinting>(bot).unwrap()
+}
+
+/// Since Minecraft 26.3, a sprint needs food above 6 (it was 6 and
+/// above; ADR-0055). azalea 0.17.0's player tick starts a sprint only, and
+/// ends one, by its `Hunger::is_enough_to_sprint`: this runs the tick
+/// itself, so it fails if the tick stops asking, as well as if the
+/// threshold moves.
+#[rstest]
+#[case::starving(0, true, false)]
+#[case::six(6, true, false)]
+#[case::seven(7, true, true)]
+#[case::full(20, true, true)]
+#[case::full_without_the_sprint_key(20, false, false)]
+fn a_sprint_needs_food_above_6(#[case] food: u32, #[case] sprint: bool, #[case] sprints: bool) {
+    assert_eq!(sprints_after_one_step(food, sprint), sprints);
 }
 
 // --- The left button: mining behind its two guards (Plan.md P15.11) ---
@@ -1190,6 +1630,9 @@ fn a_held_right_button_uses_again_every_four_ticks_as_the_vanilla_client_does(
 #[case::a_trident(ItemStack::new(ItemKind::Trident, 1))]
 #[case::a_crossbow(ItemStack::new(ItemKind::Crossbow, 1))]
 #[case::a_spyglass(ItemStack::new(ItemKind::Spyglass, 1))]
+#[case::a_goat_horn(ItemStack::new(ItemKind::GoatHorn, 1))]
+#[case::a_brush(ItemStack::new(ItemKind::Brush, 1))]
+#[case::a_spear(ItemStack::new(ItemKind::IronSpear, 1))]
 fn with_an_item_used_over_time_a_held_right_button_is_one_long_use(#[case] stack: ItemStack) {
     let mut scene = Scene::placed();
     scene.holds(stack);
@@ -1199,6 +1642,115 @@ fn with_an_item_used_over_time_a_held_right_button_is_one_long_use(#[case] stack
 
     assert_eq!(used, [0]);
     assert!(scene.held().right.is_some());
+}
+
+/// Every item of azalea's item table, Minecraft 26.4.1's at azalea's
+/// pinned commit (`d8efbb83a8`), that fleet-mc counts as used over time, by
+/// name: consumables (43), what blocks attacks (the shield) and what is a
+/// kinetic weapon (the seven spears), each found through its component, and
+/// the 23 items `used_over_time` names itself: the bow, the crossbow, the
+/// trident, the spyglass, the goat horn, the brush and the 17 bundles.
+///
+/// An item a new version gives one of those three components, or takes it
+/// from, fails this at the next bump. An item that gets a use duration
+/// some other way, as the 23 have theirs, changes neither side, and
+/// neither does one that loses it: so a bump still reads Minecraft's own
+/// items with a use duration in the version's item classes, by hand, and
+/// changes `used_over_time` and this list together.
+const USED_OVER_TIME: [&str; 74] = [
+    "apple",
+    "baked_potato",
+    "beef",
+    "beetroot",
+    "beetroot_soup",
+    "black_bundle",
+    "blue_bundle",
+    "bow",
+    "bread",
+    "brown_bundle",
+    "brush",
+    "bundle",
+    "carrot",
+    "chicken",
+    "chorus_fruit",
+    "cod",
+    "cooked_beef",
+    "cooked_chicken",
+    "cooked_cod",
+    "cooked_mutton",
+    "cooked_porkchop",
+    "cooked_rabbit",
+    "cooked_salmon",
+    "cookie",
+    "copper_spear",
+    "crossbow",
+    "cyan_bundle",
+    "diamond_spear",
+    "dried_kelp",
+    "enchanted_golden_apple",
+    "glow_berries",
+    "goat_horn",
+    "golden_apple",
+    "golden_carrot",
+    "golden_spear",
+    "gray_bundle",
+    "green_bundle",
+    "honey_bottle",
+    "iron_spear",
+    "light_blue_bundle",
+    "light_gray_bundle",
+    "lime_bundle",
+    "magenta_bundle",
+    "melon_slice",
+    "milk_bucket",
+    "mushroom_stew",
+    "mutton",
+    "netherite_spear",
+    "ominous_bottle",
+    "orange_bundle",
+    "pink_bundle",
+    "poisonous_potato",
+    "porkchop",
+    "potato",
+    "potion",
+    "pufferfish",
+    "pumpkin_pie",
+    "purple_bundle",
+    "rabbit",
+    "rabbit_stew",
+    "red_bundle",
+    "rotten_flesh",
+    "salmon",
+    "shield",
+    "spider_eye",
+    "spyglass",
+    "stone_spear",
+    "suspicious_stew",
+    "sweet_berries",
+    "trident",
+    "tropical_fish",
+    "white_bundle",
+    "wooden_spear",
+    "yellow_bundle",
+];
+
+/// Nothing else in azalea's item table is used over time, as fleet-mc
+/// counts it: the list above is the whole of it.
+#[test]
+fn the_items_used_over_time_are_the_ones_named_and_no_other() {
+    let counted: Vec<String> = ALL_DEFAULT_COMPONENTS
+        .data
+        .keys()
+        .filter(|kind| super::mouse::used_over_time(&ItemStack::new(**kind, 1)))
+        .map(|kind| {
+            let name = kind.to_string();
+            name.strip_prefix("minecraft:").unwrap_or(&name).to_owned()
+        })
+        .collect();
+    let mut counted = counted;
+    counted.sort_unstable();
+
+    assert_eq!(counted, USED_OVER_TIME);
 }
 
 #[test]
@@ -1758,4 +2310,169 @@ fn load_a_snapshots_cost_on_the_host_thread() {
     println!(
         "LOAD snapshot: {each:.1?} a snapshot on the host thread (729 block places, 64 of 200 entities)"
     );
+}
+
+// --- What the reference and the app's templates name, at this version (P17.17) ---
+
+/// Every item, block and entity identifier the script reference, the
+/// examples and the app's templates name is one azalea's registries hold
+/// at the pinned version, so a bump that renames one fails here (Plan.md
+/// P17.17). fleet-mc is the one crate that reaches azalea, and it doesn't
+/// depend on fleet-script: the test reads what a script's author reads,
+/// the reference and the app's copy of the API's description with the
+/// examples the mode editor offers as templates, as `just gen` wrote both
+/// (`just gen-check` holds them equal to fleet-script's own).
+mod identifiers {
+    use std::collections::BTreeSet;
+
+    use azalea::registry::builtin::{BlockKind, EntityKind, ItemKind, Potion};
+    use azalea::registry::data::DimensionKind;
+
+    /// The script reference: its tables, its examples and its prose.
+    const REFERENCE: &str = include_str!("../../../../docs/scripting.md");
+    /// The app's copy of the API's description, the examples among it.
+    const TEMPLATES: &str = include_str!("../../../../packages/ui/src/generated/script-api.ts");
+    /// The namespace a script may leave out.
+    const MINECRAFT: &str = "minecraft:";
+
+    /// The registry an identifier the texts name belongs to.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Registry {
+        Item,
+        Block,
+        Entity,
+        Potion,
+        /// A world's name, as `bot.dimension` reads it: vanilla's worlds
+        /// are named as their dimension types.
+        World,
+    }
+
+    impl Registry {
+        /// Whether azalea's registry holds `id` at this version.
+        fn holds(self, id: &str) -> bool {
+            match self {
+                Self::Item => (0_u32..)
+                    .map_while(ItemKind::from_u32)
+                    .any(|kind| kind.to_str() == id),
+                Self::Block => (0_u32..)
+                    .map_while(BlockKind::from_u32)
+                    .any(|kind| kind.to_str() == id),
+                Self::Entity => (0_u32..)
+                    .map_while(EntityKind::from_u32)
+                    .any(|kind| kind.to_str() == id),
+                Self::Potion => (0_u32..)
+                    .map_while(Potion::from_u32)
+                    .any(|kind| kind.to_str() == id),
+                Self::World => [
+                    DimensionKind::Overworld,
+                    DimensionKind::TheNether,
+                    DimensionKind::TheEnd,
+                ]
+                .into_iter()
+                .any(|kind| kind.into_ident().to_string() == id),
+            }
+        }
+    }
+
+    /// Every identifier the texts name, with its registry. A text that
+    /// names a new one fails the test below until it's listed here.
+    const NAMED: [(&str, Registry); 12] = [
+        ("minecraft:cobblestone", Registry::Block),
+        ("minecraft:diamond", Registry::Item),
+        ("minecraft:emerald", Registry::Item),
+        ("minecraft:iron_pickaxe", Registry::Item),
+        ("minecraft:lime_dye", Registry::Item),
+        ("minecraft:lime_stained_glass_pane", Registry::Item),
+        ("minecraft:long_turtle_master", Registry::Potion),
+        ("minecraft:minecart", Registry::Entity),
+        ("minecraft:overworld", Registry::World),
+        ("minecraft:rotten_flesh", Registry::Item),
+        ("minecraft:strong_turtle_master", Registry::Potion),
+        ("minecraft:turtle_master", Registry::Potion),
+    ];
+
+    /// Whether `c` may stand in an identifier's path.
+    fn in_path(c: char) -> bool {
+        c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | '/')
+    }
+
+    /// Every identifier `text` names: each written with its namespace, and
+    /// the entity kind of each `vehicle.mount("…")`, `world.nearest("…")`
+    /// and `world.nearest_free("…")`, which a script may write without.
+    fn named_in(text: &str, found: &mut BTreeSet<String>) {
+        for (at, _) in text.match_indices(MINECRAFT) {
+            let path: String = text
+                .get(at + MINECRAFT.len()..)
+                .unwrap_or_default()
+                .chars()
+                .take_while(|c| in_path(*c))
+                .collect();
+            if !path.is_empty() {
+                found.insert(format!("{MINECRAFT}{path}"));
+            }
+        }
+        for call in [
+            "vehicle.mount(\"",
+            "world.nearest(\"",
+            "world.nearest_free(\"",
+        ] {
+            for (at, _) in text.match_indices(call) {
+                let kind = text
+                    .get(at + call.len()..)
+                    .unwrap_or_default()
+                    .split('"')
+                    .next()
+                    .unwrap_or_default();
+                found.insert(if kind.contains(':') {
+                    kind.to_owned()
+                } else {
+                    format!("{MINECRAFT}{kind}")
+                });
+            }
+        }
+    }
+
+    /// Every text in `value`, at any depth.
+    fn texts<'a>(value: &'a serde_json::Value, out: &mut Vec<&'a str>) {
+        match value {
+            serde_json::Value::String(text) => out.push(text),
+            serde_json::Value::Array(items) => items.iter().for_each(|item| texts(item, out)),
+            serde_json::Value::Object(map) => map.values().for_each(|item| texts(item, out)),
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+            }
+        }
+    }
+
+    #[test]
+    fn every_identifier_the_reference_and_the_templates_name_is_in_azaleas_registries() {
+        let (_, description) = TEMPLATES
+            .split_once(" = ")
+            .expect("the generated file assigns the description");
+        let description: serde_json::Value =
+            serde_json::from_str(description.trim_end().trim_end_matches(';'))
+                .expect("the description is JSON");
+        let mut strings = Vec::new();
+        texts(&description, &mut strings);
+        let mut found = BTreeSet::new();
+
+        named_in(REFERENCE, &mut found);
+        for text in strings {
+            named_in(text, &mut found);
+        }
+
+        let listed: BTreeSet<String> = NAMED.iter().map(|(id, _)| (*id).to_owned()).collect();
+        assert_eq!(
+            found, listed,
+            "every identifier the texts name is listed in NAMED with its registry, and only those"
+        );
+        let unknown: Vec<&(&str, Registry)> = NAMED
+            .iter()
+            .filter(|(id, registry)| !registry.holds(id))
+            .collect();
+        assert_eq!(
+            unknown,
+            Vec::<&(&str, Registry)>::new(),
+            "named, but not in azalea's registries at this version: renamed or gone"
+        );
+    }
 }

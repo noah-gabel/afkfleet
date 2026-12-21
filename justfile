@@ -38,7 +38,7 @@ default:
 check: fmt-check clippy docs test doctest db-check gen-check testkit-check tauri-check scripts-test ui-check e2e
 
 # Everything CI runs.
-ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check ui-check ui-audit e2e
+ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check gate ui-check ui-audit e2e
 
 # Run nextest for the workspace, or for one crate: `just test fleet-core`.
 test crate="":
@@ -49,17 +49,20 @@ test crate="":
 # test; AFKFLEET_E2E_IMAGE_BUILT tells the compose e2e test that the image is
 # this source's (ADR-0014). `images` builds both production images for the stack's
 # smoke tests, which AFKFLEET_SMOKE_IMAGES_BUILT tells (ADR-0022, S19), and `paper-image`
-# the Paper harness the menu tests start (ADR-0049).
+# the Paper harness the menu tests start (ADR-0049). A failure doesn't end the run:
+# every test has its own containers, and one fault shouldn't hide the others.
 # Slow tests: containers and a real Minecraft server (needs Docker), one at a time.
 test-slow $AFKFLEET_E2E_IMAGE_BUILT="1" $AFKFLEET_SMOKE_IMAGES_BUILT="1": images paper-image
     docker compose --file deploy/compose.dev.yaml pull minecraft
     docker compose --file deploy/compose.dev.yaml build agent
-    cargo nextest run --workspace {{ linux_exclude }} --profile slow --no-tests=warn --features fleet-mc/fault-injection
+    cargo nextest run --workspace {{ linux_exclude }} --profile slow --no-fail-fast --no-tests=warn --features fleet-mc/fault-injection
 
 # The user's real-account check (ADR-0011): a real token from
 # secrets/p1.8-account.txt joins a local online-mode container (needs Docker).
 # It needs the user's real credentials, so only the user runs it; the AI never
-# does. Create the file with the archived spike's fetch-token right before.
+# does. Create the file right before with the gate crate's fetch-token, from the
+# repository's root: cargo run --locked --manifest-path
+# spikes/toolchain-check/Cargo.toml --bin fetch-token (docs/development.md).
 test-real-account:
     cargo nextest run -p fleet-mc --profile manual
 
@@ -111,11 +114,14 @@ cov-desktop:
 cov-desktop:
     @echo "The desktop crate is measured on Windows only: CI runs just cov-desktop in its tauri-build job (ADR-0017)."
 
-# Three passes with the same deny.toml (ADR-0017): the workspace without the desktop
+# Four passes with the same deny.toml (ADR-0017): the workspace without the desktop
 # crate on every target in deny.toml, then the desktop crate alone on Windows, the only
 # platform it ships for. Its Linux GTK3 stack is never built or shipped. A new desktop
 # target joins the second pass. The third is fuzz/, the cargo-fuzz crate with its own
 # lockfile (ADR-0030): its graph holds no dev-dependency, so some ignores match nothing.
+# The fourth is spikes/toolchain-check, the gate `just gate` and CI's gate job build and
+# run (ADR-0055, Z3), with its own lockfile: its graph is azalea's alone, so some ignores
+# match nothing there either.
 # Each pass is `--locked`: a lockfile that isn't up to date fails here instead of being
 # rewritten unseen, so what was checked is what's committed (fuzz/Cargo.lock still named
 # the previous version after a bump; ADR-0035).
@@ -124,6 +130,7 @@ deny:
     cargo deny --locked --exclude {{ desktop }} check
     cargo deny --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc check -A advisory-not-detected
     cargo deny --locked --manifest-path fuzz/Cargo.toml check -A advisory-not-detected
+    cargo deny --locked --manifest-path spikes/toolchain-check/Cargo.toml check -A advisory-not-detected
 
 # Format Rust and frontend code.
 fmt:
@@ -184,7 +191,7 @@ mc-down:
     docker compose --file deploy/compose.dev.yaml down --volumes
 
 # The Paper harness (Plan.md P16.1, ADR-0049): its Dockerfile's pins checked first, then
-# Paper 26.1.2 and the test plugin, every input pinned and the plugin built offline.
+# Paper 26.4.1 and the test plugin, every input pinned and the plugin built offline.
 # Build the Paper harness's image as afkfleet-paper:test (needs Docker; test-only).
 paper-image:
     node scripts/harness-pins.mjs
@@ -634,6 +641,14 @@ doctest:
 test-ci:
     cargo nextest run --workspace {{ linux_exclude }} --profile ci
     cargo test --workspace --exclude {{ desktop }} --doc
+
+# `spikes/toolchain-check` is no member of the workspace, so nothing else builds it. A
+# pin that fails here isn't merged (ADR-0055, Z3). The second line runs the unit tests of
+# the crate's fetch-token, the real-account check's token step: they reach no network.
+# The gate an azalea version passes: the packets and the numbers only azalea can get right.
+gate:
+    cargo test --locked --manifest-path spikes/toolchain-check/Cargo.toml --test gate
+    cargo test --locked --manifest-path spikes/toolchain-check/Cargo.toml --bin fetch-token
 
 # The workspace crates that must also build on stable Rust.
 stable-check:

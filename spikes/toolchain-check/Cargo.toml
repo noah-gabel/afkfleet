@@ -4,8 +4,26 @@ version = "0.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
-description = "Throwaway (P0.2): proves that the pinned nightly compiles the pinned azalea. Re-run it in every Minecraft-version bump."
+description = "Shows that the pinned nightly compiles the pinned azalea, and that this azalea reads and writes the packets only it can get right (ADR-0055, Z3). Run `cargo test` in it first in every Minecraft-version bump. Its `fetch-token` binary is the real-account check's token step, which the user alone runs."
+
+# A workspace of its own, as fuzz/ is, with its own Cargo.lock. The repository's root
+# excludes `spikes`, but cargo then keeps looking upward, so in a git worktree nested inside
+# another checkout it would take that checkout's root for its workspace and refuse to build.
+[workspace]
 
 [dependencies]
-# 0.16.0+mc26.1. Semver ignores the `+mc…` part, hence the exact `=` pin.
-azalea = "=0.16.0"
+# 0.17.0+mc26.4.1: the same commit of azalea's own `main` as the workspace's (ADR-0055, Z2),
+# by `rev` with all 40 hex digits. Semver ignores the `+mc…` part, hence the exact `=`
+# version beside it. The same features as fleet-mc's.
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0", default-features = false, features = ["online-mode"] }
+# For `fetch-token` (src/bin/fetch-token.rs), the real-account check's token step: the HTTP
+# client azalea-auth's calls take, and a runtime to run them on. Both at the versions this
+# lockfile holds through azalea already, with no feature that brings in another package.
+reqwest = { version = "0.13.5", default-features = false }
+tokio = { version = "1.54.1", default-features = false, features = ["rt"] }
+
+# azalea's own manifest names simdnbt by git without a revision; its crates.io release
+# takes simdnbt 0.11.0 from crates.io, and this gives azalea from git that same crate
+# (ADR-0055). No change to azalea's code.
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"

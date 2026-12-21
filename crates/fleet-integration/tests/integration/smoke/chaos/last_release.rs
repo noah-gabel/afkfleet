@@ -8,7 +8,18 @@
 //! release published (`world::LAST_RELEASE_AGENT`, v0.2.1, which runs
 //! script API level 1), pulled once and pinned by its index digest. This
 //! release's own agent is stopped, disabled and released, so its three
-//! bots go to the old agent on their step mode, and run there. Then:
+//! bots go to the old agent on their step mode, and run there.
+//!
+//! Each agent speaks only its own release's Minecraft version, so the stack
+//! runs a server of each under the one name every bot is sent to: this
+//! release's version on the network this release's agent shares, and
+//! `world::LAST_RELEASE_MINECRAFT` on the old agent's own (ADR-0055, Z6).
+//! One old server wouldn't do. It would refuse this release's agent with
+//! `multiplayer.disconnect.incompatible`, a permanent failure a bot keeps
+//! on its next agent (fleet-core's `LastState::sticky`), so the three bots
+//! would reach the old agent Failed and never come online there.
+//!
+//! Then:
 //! - a level-2 mode can't be set on one of them (409 `agent_too_old`,
 //!   nothing changed), and a new bot on it waits for a newer agent and is
 //!   never placed on the old one;

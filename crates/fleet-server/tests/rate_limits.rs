@@ -509,7 +509,9 @@ async fn a_refusal_is_the_error_envelope_with_its_request_id(
     drop(guard);
     assert_refused(&refused, 1);
     assert_eq!(logs.text(), "", "no wiring bug, and the line is at debug");
-    insta::assert_json_snapshot!("per_ip_429", redacted(refused));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("per_ip_429", redacted(refused));
+    });
 }
 
 #[sqlx::test(migrations = false)]

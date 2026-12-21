@@ -423,10 +423,12 @@ async fn each_viewer_sees_a_bot_under_its_accounts_field_rule(
         AgentId::new_v7(at(T0), [1; 10]).unwrap().to_string(),
         "agent",
     ));
-    insta::assert_json_snapshot!(
-        "bot_as_each_viewer_sees_it",
-        redacted(&serde_json::to_value(&seen).unwrap(), &ids)
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "bot_as_each_viewer_sees_it",
+            redacted(&serde_json::to_value(&seen).unwrap(), &ids)
+        );
+    });
 }
 
 /// Each shown state (S41, S54) as the answer's `status` carries it.
@@ -481,7 +483,9 @@ async fn a_bots_status_reads_as_each_shown_state(
         statuses.insert(name, answer.body["status"].clone());
     }
 
-    insta::assert_json_snapshot!("bot_status_per_shown_state", statuses);
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("bot_status_per_shown_state", statuses);
+    });
 }
 
 #[sqlx::test(migrations = false)]
@@ -552,7 +556,9 @@ async fn the_list_holds_exactly_the_bots_the_caller_may_see_newest_first(
         (member.id.to_string(), "member"),
         (friend.id.to_string(), "friend"),
     ];
-    insta::assert_json_snapshot!("bot_page", redacted(&members.body, &page_names));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("bot_page", redacted(&members.body, &page_names));
+    });
 }
 
 #[sqlx::test(migrations = false)]

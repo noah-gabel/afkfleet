@@ -393,8 +393,9 @@ impl Scenario {
                         .filter(|at| *at <= gap.from)
                         .collect();
                     let breaker = breaker_open_until(self.circuit, &earlier, gap.from)
-                        .map(|until| format!("; the breaker may have been open until {until}"))
-                        .unwrap_or_default();
+                        .map_or_default(|until| {
+                            format!("; the breaker may have been open until {until}")
+                        });
                     problems.push(format!("{bot}: {problem}{breaker}"));
                 }
             }

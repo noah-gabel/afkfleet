@@ -287,7 +287,9 @@ async fn dev_mode_serves_the_document_as_json_with_the_security_headers(
     let mut document = answer.json();
     assert_eq!(document["info"]["version"], env!("CARGO_PKG_VERSION"));
     document["info"]["version"] = "[version]".into();
-    insta::assert_json_snapshot!("openapi_document", document);
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("openapi_document", document);
+    });
     db.close().await;
 }
 

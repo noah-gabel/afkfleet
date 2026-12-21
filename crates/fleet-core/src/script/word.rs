@@ -1,6 +1,7 @@
 //! [`Word`] and [`WordList`]: the closed lists of text a declaration holds.
 
 use core::fmt;
+use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
@@ -50,10 +51,10 @@ impl Word {
     }
 }
 
-impl TryFrom<&str> for Word {
-    type Error = WordError;
+impl FromStr for Word {
+    type Err = WordError;
 
-    fn try_from(text: &str) -> Result<Self, WordError> {
+    fn from_str(text: &str) -> Result<Self, WordError> {
         let chars = text.chars().count();
         if chars == 0 {
             return Err(WordError::Empty);
@@ -68,6 +69,15 @@ impl TryFrom<&str> for Word {
             Some(index) => Err(WordError::InvalidChar { index }),
             None => Ok(Self(text.to_owned())),
         }
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for Word {
+    type Error = WordError;
+
+    fn try_from(text: &str) -> Result<Self, WordError> {
+        text.parse()
     }
 }
 

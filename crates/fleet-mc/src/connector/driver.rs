@@ -11,16 +11,18 @@
 use core::any::Any;
 use core::fmt;
 use core::future::{Future, pending};
+use core::pin::Pin;
 use core::time::Duration;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use azalea::Client;
 use azalea::Event;
-use azalea::account::Account;
 use azalea::app::{App, AppExit};
 use azalea::ecs::entity::Entity;
 use azalea::join::{ConnectOpts, StartJoinServerEvent};
+use azalea::protocol::account::Account;
 use azalea::protocol::address::{ResolvedAddr, ServerAddr};
+use azalea::protocol::resolve::ResolveError;
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
 use fleet_core::id::BotId;
 use fleet_core::net::{Range, TargetPolicy};
@@ -32,6 +34,7 @@ use tracing::{Instrument as _, debug, info_span, warn};
 #[cfg(feature = "fault-injection")]
 use super::AppHook;
 use super::app::{build_app, event_channel};
+use super::items::{ItemTable, LoadFailed};
 use crate::account::AuthReports;
 use crate::events::{EventSink, LivenessStamps, Phase, RespawnWatchPlugin, Terminal};
 use crate::signing::SigningPlugin;
@@ -130,8 +133,30 @@ pub(super) struct Driver {
     /// Dropped when the driver ends, which is how the session learns it.
     pub(super) ended: watch::Sender<()>,
     pub(super) app_exit_timeout: Duration,
+    /// How it resolves the server's address: [`azalea_resolve`], or a
+    /// test's.
+    pub(super) resolve: Resolve,
+    /// azalea's item table, which the session waits for first (P17.15).
+    pub(super) items: ItemTable,
     #[cfg(feature = "fault-injection")]
     pub(super) hook: Option<AppHook>,
+}
+
+/// The server's resolved address, or why there is none.
+type Resolved = Result<ResolvedAddr, ResolveError>;
+
+/// A way to resolve a server's address: [`azalea_resolve`], or a test's.
+pub(super) type Resolve = fn(ServerAddr) -> Pin<Box<dyn Future<Output = Resolved>>>;
+
+/// azalea's resolver. It builds its DNS resolver once for the process, at
+/// the first resolve that needs one, and panics if it can't, which our
+/// build has no way to make happen: hickory's only error there is its TLS
+/// setup, which nothing turns on. A panic there would end that session as
+/// crashed and leave its host thread running (P17.11), and every later
+/// resolve that needs the resolver would panic too: a `LazyLock` whose
+/// setup panicked stays poisoned.
+pub(super) fn azalea_resolve(server: ServerAddr) -> Pin<Box<dyn Future<Output = Resolved>>> {
+    Box::pin(ResolvedAddr::new(server))
 }
 
 impl Driver {
@@ -162,6 +187,8 @@ impl Driver {
             mut stop,
             ended,
             app_exit_timeout,
+            resolve: lookup,
+            items,
             #[cfg(feature = "fault-injection")]
             hook,
         } = self;
@@ -170,7 +197,10 @@ impl Driver {
         let _clear = ClearOnDrop(Arc::clone(&slot));
         let deadline = connect_deadline(started, connect_timeout);
         let mut reports = Some(reports);
-        let Some(address) = resolve(&server, deadline, &mut stop, &sink).await else {
+        if !items_loaded(&items, deadline, &mut stop, &sink).await {
+            return;
+        }
+        let Some(address) = resolve(lookup, &server, deadline, &mut stop, &sink).await else {
             return;
         };
         // The socket azalea would dial, checked before anything starts: a
@@ -241,9 +271,34 @@ impl Driver {
     }
 }
 
-/// Resolves `server` before the deadline. A failure is reported to the
-/// bridge, and then there's no address.
+/// Waits for azalea's item table (`items`) before the deadline, so no bot
+/// uses it before it's there. A table that couldn't be loaded ends the
+/// session as crashed, as a session that can't start ends; the deadline
+/// and the stop signal end the wait as any wait before the join.
+async fn items_loaded(
+    items: &ItemTable,
+    deadline: Option<Instant>,
+    stop: &mut oneshot::Receiver<()>,
+    sink: &EventSink,
+) -> bool {
+    match before_join(items.ready(), deadline, stop, &mut None).await {
+        Ok(Ok(())) => true,
+        Ok(Err(LoadFailed)) => {
+            warn!("azalea's item table isn't there, so the session ended as crashed");
+            sink.terminate(Terminal::Disconnected(DisconnectReason::SessionCrashed));
+            false
+        }
+        Err(interrupted) => {
+            end_early(sink, interrupted);
+            false
+        }
+    }
+}
+
+/// Resolves `server` with `lookup` before the deadline. A failure is
+/// reported to the bridge, and then there's no address.
 async fn resolve(
+    lookup: Resolve,
     server: &ServerAddress,
     deadline: Option<Instant>,
     stop: &mut oneshot::Receiver<()>,
@@ -251,14 +306,7 @@ async fn resolve(
 ) -> Option<ResolvedAddr> {
     // A network call; the deadline bounds it. azalea's resolver has no
     // timeout of its own.
-    match before_join(
-        ResolvedAddr::new(server_addr(server)),
-        deadline,
-        stop,
-        &mut None,
-    )
-    .await
-    {
+    match before_join(lookup(server_addr(server)), deadline, stop, &mut None).await {
         Ok(Ok(address)) => Some(address),
         Ok(Err(error)) => {
             debug!(%error, "the server address couldn't be resolved");
@@ -361,7 +409,10 @@ fn connect_deadline(started: std::time::Instant, connect_timeout: Duration) -> O
 }
 
 /// azalea's address for `server`, built from its parts. An IP address goes in
-/// bare (an IPv6 one without brackets), so azalea doesn't look it up.
+/// bare (an IPv6 one without brackets), so azalea asks DNS for no A or AAAA
+/// record of it. On port 25565 azalea still asks for a SRV record first,
+/// `_minecraft._tcp.` and the address, and follows one if it comes; the
+/// target check judges the socket it ends at either way (S46, S69).
 fn server_addr(server: &ServerAddress) -> ServerAddr {
     let host = match server.host() {
         Host::Domain(domain) => domain.clone(),
@@ -531,7 +582,12 @@ mod tests {
     use rstest::rstest;
     use tracing::Level;
 
+    use crate::account::account;
+    use crate::command_tree::MessageCommands;
     use crate::events::{EventCounters, McEvents, bridge};
+    use crate::signing::SigningState;
+    use crate::{McConfig, McHostPool, ShutdownOutcome};
+    use fleet_core::mc::SessionCredentials;
 
     const SECOND: Duration = Duration::from_secs(1);
 
@@ -1092,5 +1148,168 @@ mod tests {
         assert!(slot.get().is_none());
         slot.clear();
         assert_eq!(format!("{slot:?}"), "ClientSlot { set: false }");
+    }
+
+    // --- A resolve that panics (P17.11) ---
+
+    /// How long a step of the host thread may take: real time, on a thread
+    /// of its own.
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    /// A resolve that panics while it runs, as azalea's does when it can't
+    /// build its DNS resolver.
+    fn panicking_resolve(_: ServerAddr) -> Pin<Box<dyn Future<Output = Resolved>>> {
+        Box::pin(core::future::poll_fn(|_| -> Poll<Resolved> {
+            panic!("the DNS resolver can't be built")
+        }))
+    }
+
+    /// A session's driver as `start` builds it, with `resolve` for its
+    /// resolve, and the sender of its stop signal.
+    fn driver(
+        sink: EventSink,
+        worlds: Arc<Worlds>,
+        resolve: Resolve,
+    ) -> (Driver, oneshot::Sender<()>) {
+        let bot_id = "018bcfe5-6800-7bab-abab-abababababab".parse().unwrap();
+        let credentials = SessionCredentials::Offline {
+            username: "AfkBot1".parse().unwrap(),
+        };
+        let (account, reports) = account(credentials, bot_id, PATIENCE);
+        let (stop_tx, stop) = oneshot::channel();
+        let driver = Driver {
+            bot_id,
+            server: "mc.example.com".parse().unwrap(),
+            targets: Arc::new(TargetPolicy::default()),
+            started: std::time::Instant::now(),
+            connect_timeout: PATIENCE,
+            account,
+            reports,
+            sink,
+            stamps: Arc::new(LivenessStamps::new(std::time::Instant::now())),
+            signing: SigningPlugin {
+                online: false,
+                state: Arc::new(watch::channel(SigningState::new(false)).0),
+                commands: Arc::new(watch::channel(MessageCommands::default()).0),
+            },
+            slot: Arc::new(ClientSlot::default()),
+            worlds,
+            stop,
+            ended: watch::channel(()).0,
+            app_exit_timeout: PATIENCE,
+            resolve,
+            items: ItemTable::loaded(),
+            #[cfg(feature = "fault-injection")]
+            hook: None,
+        };
+        (driver, stop_tx)
+    }
+
+    // --- azalea's item table, waited for first (P17.15) ---
+
+    /// A resolve to loopback, which the strictest target policy refuses: a
+    /// session that got as far as its resolve ends as blocked.
+    fn loopback_resolve(server: ServerAddr) -> Pin<Box<dyn Future<Output = Resolved>>> {
+        Box::pin(core::future::ready(Ok(ResolvedAddr {
+            server,
+            socket: "127.0.0.1:25565".parse().unwrap(),
+        })))
+    }
+
+    /// What a session's driver reports with `items` for azalea's item
+    /// table, a connect timeout of a second and a resolve to loopback.
+    async fn reported_with(items: ItemTable) -> Vec<SessionEvent> {
+        let (sink, mut events) = open();
+        let (mut driver, _stop) = driver(sink, Arc::default(), loopback_resolve);
+        driver.items = items;
+        driver.connect_timeout = SECOND;
+
+        driver.run().await;
+
+        drain(&mut events).await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn with_the_item_table_loaded_a_session_goes_on_to_its_resolve() {
+        let reported = reported_with(ItemTable::loaded()).await;
+
+        assert_eq!(
+            reported,
+            [SessionEvent::ConnectionFailed(ConnectFailure::Blocked)]
+        );
+    }
+
+    /// A table that couldn't be loaded ends the session at its start as
+    /// crashed, before its resolve, with one `warn`.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_item_table_ends_the_session_as_crashed_before_its_resolve() {
+        log_capture::install().unwrap();
+
+        let reported = reported_with(ItemTable::failed()).await;
+
+        assert_eq!(
+            reported,
+            [SessionEvent::Disconnected(DisconnectReason::SessionCrashed)]
+        );
+        assert_eq!(
+            log_capture::count_at(
+                "fleet_mc::connector::driver",
+                Level::WARN,
+                "azalea's item table isn't there, so the session ended as crashed"
+            ),
+            1
+        );
+    }
+
+    /// A load that takes longer than the connect timeout times the session
+    /// out at its deadline, as a slow connect does.
+    #[tokio::test(start_paused = true)]
+    async fn an_item_table_still_loading_at_the_connect_deadline_times_the_session_out() {
+        let (items, _loading) = ItemTable::loading();
+
+        let reported = reported_with(items).await;
+
+        assert_eq!(
+            reported,
+            [SessionEvent::ConnectionFailed(ConnectFailure::TimedOut)]
+        );
+    }
+
+    /// azalea's resolver panics if it can't build its DNS resolver, which
+    /// our build has no way to make happen. If it did, that bot's session
+    /// would end as crashed, its host thread would take the next job, and
+    /// no World would be left: the session had none yet. Real time: the
+    /// driver runs on a host thread of its own.
+    #[tokio::test]
+    async fn a_resolve_that_panics_ends_the_session_as_crashed_and_spares_the_thread() {
+        use fleet_core::mc::SessionEvents as _;
+        log_capture::install().unwrap();
+        let pool = McHostPool::new(&McConfig::default());
+        let (sink, mut events) = open();
+        let worlds = Arc::new(Worlds::default());
+        let (driver, _stop) = driver(sink, Arc::clone(&worlds), panicking_resolve);
+        let host = pool.spawn(driver.bot_id).unwrap();
+
+        host.start(move || driver.run()).unwrap();
+        let first = time::timeout(PATIENCE, events.next()).await.unwrap();
+        let after = host.run(|| async { 7 }).await;
+
+        assert_eq!(
+            first,
+            Some(SessionEvent::Disconnected(DisconnectReason::SessionCrashed))
+        );
+        assert_eq!(after, Ok(7), "the host thread takes the next job");
+        assert_eq!(
+            log_capture::count_at(
+                "fleet_mc::host",
+                Level::WARN,
+                "a job on the host thread panicked"
+            ),
+            1
+        );
+        assert_eq!(worlds.live(), 0);
+        assert_eq!(drain(&mut events).await, []);
+        assert_eq!(host.shutdown().await, ShutdownOutcome::Ended);
+        assert_eq!(pool.live_threads(), 0);
     }
 }

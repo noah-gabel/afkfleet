@@ -38,10 +38,14 @@ Every azalea bump (ADR-0003's procedure, step 5):
 - removes the fourteen hickory ignores once azalea uses hickory 0.26.2 or newer (two until 2026-11-11, at hickory-proto ≥ 0.26.1; six until 2026-11-12; eleven until 2026-11-13; the amendments below)
 - updates the license exceptions to the new versions after a review
 
+> Note (2026-12-18, Minecraft 26.4.1; ADR-0055): **every advisory ignore of this ADR is gone,** the three above and the fifteen of the amendments below, eighteen in all. azalea 0.17.0's graph holds `hickory-proto` and `hickory-resolver` 0.26.4 and `rsa` 0.10.0, which none of them matches, so with `unused-ignored-advisory = "deny"` each would have failed `just deny` (ADR-0055, Z7). Its advisory tables are history now. azalea still never decrypts with RSA: it signs chat with it, and the login's key exchange is X25519 (read at the pinned commit). The two license exceptions remain, `minecraft_folder_path@0.1.2` and `socks5-impl@0.10.3`, read again at that version. One exception of azalea's own is new: since it's pinned by git (ADR-0055's amendment of 2026-12-18), `[sources] allow-git` names azalea's repository, with `required-git-spec = "rev"`.
+
 ### Phase 9, group B: azalea-auth only through azalea *(the user's decision, [ADR-0018](0018-microsoft-accounts-and-vault-conventions-and-phase-9-refinements.md))*
 - **A wrapper ban.** `[bans] deny` gains `{ crate = "azalea-auth", wrappers = ["azalea", "azalea-client", "azalea-inventory", "azalea-protocol"] }`: the four crates that depend on azalea-auth in azalea 0.16.0, checked in Cargo.lock. A direct dependency in any member fails `just deny`, shown with a temporary one in fleet-server ("bans FAILED", `error[banned]`). The desktop pass reports the wrapper as unused, like its other not-encountered entries.
 - **RUSTSEC-2023-0071 stays where it was.** fleet-server's Microsoft adapter sends its own requests, so neither azalea-auth nor `rsa` reaches it (`cargo tree -p fleet-server -e normal,build,dev --target all -i rsa` finds nothing). The analysis above still covers fleet-mc and the agent, the only crates that build `rsa`; the server never touches certificates or RSA.
 - **At a bump,** a new azalea crate that depends on azalea-auth is named by cargo-deny, and the wrapper list is updated together with a note in ADR-0018 (ADR-0003's procedure).
+
+  > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): the list has five crates now. `azalea-registry` depends on azalea-auth since azalea's registries are read through its codec, so it joined `azalea`, `azalea-client`, `azalea-inventory` and `azalea-protocol` (ADR-0055, Z7; checked in azalea's own `Cargo.lock` at the pinned commit). No member can name azalea-auth any more than before.
 
 ### 2026-11-11: four more `hickory-proto` advisories *(decided under [ADR-0025](0025-a-simpler-workflow.md))*
 **What happened.** RUSTSEC-2026-0487, 0489, 0490 and 0491 were published against `hickory-proto` before 0.26.2, and `just deny` failed on `main` and on every open pull request. Nothing in the workspace had changed.
@@ -116,6 +120,8 @@ Every azalea bump (ADR-0003's procedure, step 5):
 - **Easier:** azalea builds in the workspace, and `cargo deny` stays strict everywhere else. Each exception carries its reason and its removal trigger in `deny.toml` itself.
 - **Harder:** every azalea bump has to revisit five entries (nine since 2026-11-11, fourteen since 2026-11-12, seventeen since 2026-11-13, twenty since 2026-11-17). A new advisory against `rsa` or `hickory-proto` still fails the build, because the ignores name single advisory IDs.
 - **Accepted risk:** the `rsa` advisory has no fix in sight. The analysis above holds only as long as azalea never decrypts with RSA, so each bump checks that again.
+
+  > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): this risk and the harder point above closed with the bump. No advisory entry is left to revisit, only the two license exceptions, and `rsa` 0.10.0, the version the advisory names as fixed (ADR-0055), is the one azalea 0.17.0 brings.
 
 ## Alternatives considered
 - **Blocking Phase 3 until upstream fixes the advisories.** No `rsa` fix is in sight, so it would stall the project.

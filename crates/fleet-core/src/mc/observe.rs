@@ -53,11 +53,21 @@ pub enum LetGo {
     /// The item the right button was held for, until used, is used up
     /// once: the right button is up.
     ItemUsed,
+    /// As [`Leash`](Self::Leash), for a bot that glides with the right
+    /// button down: every movement key is up, and the right button too. A
+    /// glide reads no key, and a held right button would use a firework
+    /// every 4 ticks (Plan.md P17.15, P17.17).
+    LeashGliding,
 }
 
 impl LetGo {
     /// Every reason, in a fixed order.
-    pub const ALL: [Self; 3] = [Self::Leash, Self::ToolGuard, Self::ItemUsed];
+    pub const ALL: [Self; 4] = [
+        Self::Leash,
+        Self::ToolGuard,
+        Self::ItemUsed,
+        Self::LeashGliding,
+    ];
 
     /// The inputs the session let go of.
     #[must_use]
@@ -68,6 +78,11 @@ impl LetGo {
                 .filter(|key| key.is_movement())
                 .map(Input::Key)
                 .collect(),
+            Self::LeashGliding => {
+                let mut inputs = Self::Leash.inputs();
+                inputs.push(Input::Mouse(MouseButton::Right));
+                inputs
+            }
             Self::ToolGuard => vec![Input::Mouse(MouseButton::Left)],
             Self::ItemUsed => vec![Input::Mouse(MouseButton::Right)],
         }
@@ -91,6 +106,14 @@ mod tests {
             inputs.len(),
             Key::ALL.iter().filter(|key| key.is_movement()).count()
         );
+    }
+
+    #[test]
+    fn the_leash_of_a_gliding_bot_lets_go_of_the_right_button_too() {
+        let mut expected = LetGo::Leash.inputs();
+        expected.push(Input::Mouse(MouseButton::Right));
+
+        assert_eq!(LetGo::LeashGliding.inputs(), expected);
     }
 
     #[test]

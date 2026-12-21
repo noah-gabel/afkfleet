@@ -1,8 +1,14 @@
 //! A scripted mode's inputs on a real server (Plan.md P15.15; ADR-0036,
 //! D9 to D12, D18): walking to the leash's end and back, each way to let
 //! go, sneaking at an edge, a dimension change as the world change, the
-//! mouse with its three guards at a cobblestone generator, the right button's
-//! cadence counted in ticks, and mounting past an occupied minecart.
+//! strafe's direction and a fall with an elytra on that starts no glide,
+//! the mouse with its three guards at a cobblestone generator, the right
+//! button's cadence counted in ticks, mounting past an occupied minecart,
+//! the items used over time that a list names, a release that drops
+//! nothing, and a bundle used over time.
+//!
+//! The checks P17.15 added come last in each scenario, so none of them
+//! stops an older one from running.
 //!
 //! The server is asked through RCON where the bot is and what it did; the
 //! bot's own packets are recorded by a test-only observer, added through
@@ -21,12 +27,14 @@ use azalea::ecs::observer::On;
 use azalea::packet::game::SendGamePacketEvent;
 use azalea::protocol::packets::game::ServerboundGamePacket;
 use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
+use azalea::protocol::packets::game::s_player_command::Action as PlayerCommand;
 use fleet_core::id::BotId;
 use fleet_core::mc::{
     Guards, LetGo, Observation, SessionEvent, SessionEvents as _, SessionHandle as _,
 };
 use fleet_core::mode::GameAction;
 use fleet_core::net::TargetPolicy;
+use fleet_core::script::menu::Slot;
 use fleet_core::script::{Input, Key, LeashRadius, MouseButton, ToolGuard};
 use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession};
 
@@ -388,7 +396,9 @@ const AWAY: Vec3 = Vec3::new(40.5, FEET, -40.5);
 
 /// The bot walks to the end of its leash and no further, walks back and
 /// along it freely, lets go in each way, stops at an edge while it sneaks,
-/// and comes out of a dimension change with nothing held and a new anchor.
+/// and comes out of a dimension change with nothing held and a new anchor;
+/// then it strafes left and right, and falls with an elytra on, its jump
+/// tapped in the air, without a glide.
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_walking_scenario() {
     let mut scene = Scene::start(0).await;
@@ -407,6 +417,8 @@ async fn slow_walking_scenario() {
     each_release_ends_a_walk(&mut scene).await;
     sneaking_stops_at_an_edge(&mut scene).await;
     a_dimension_change_is_a_world_change(&mut scene).await;
+    left_and_right_strafe_the_vanilla_way(&mut scene).await;
+    a_jump_in_the_air_starts_no_glide(&mut scene).await;
 
     within("disconnect", scene.session.disconnect()).await;
 }
@@ -651,6 +663,134 @@ async fn a_dimension_change_is_a_world_change(scene: &mut Scene) {
     assert_eq!(scene.reported().await, NOTHING);
 }
 
+/// The strafe pad's middle: the pad reaches 12 blocks east and west of
+/// it.
+const STRAFE: Vec3 = Vec3::new(0.5, FEET, -19.5);
+
+/// `left` and `right` strafe the vanilla way, at azalea 0.17.0 (0.16.0 had
+/// them swapped): looking south (yaw 0), `left` walks toward +x, east, and
+/// `right` toward −x, each to the leash's end and no further. The input
+/// packet said the keyboard's keys in both versions, so the position is
+/// what's measured (P17.15).
+async fn left_and_right_strafe_the_vanilla_way(scene: &mut Scene) {
+    at_the_start(scene).await;
+    scene
+        .server
+        .eventually(
+            "the strafe pad",
+            &format!("fill -12 {BELOW} -22 12 {BELOW} -18 minecraft:stone"),
+            |output| output.starts_with("Successfully filled"),
+        )
+        .await;
+    for (held, on_the_wire, toward) in [
+        (
+            Key::Left,
+            [false, false, true, false, false, false, false],
+            1.0,
+        ),
+        (
+            Key::Right,
+            [false, false, false, true, false, false, false],
+            -1.0,
+        ),
+    ] {
+        scene.put_at(AWAY, 0.0).await;
+        scene.put_at(STRAFE, 0.0).await;
+        let _ = scene.reported().await;
+
+        scene.press(key(held)).await;
+        ticks_pass(&scene.session, 3).await;
+        let wire = scene.keys_on_the_wire();
+        scene.lets_go(LetGo::Leash).await;
+        let end = scene
+            .stands_still(&format!("at the leash's end, {held:?}"))
+            .await;
+
+        let out = (end.x - STRAFE.x) * toward;
+        assert!(
+            out > 8.0 && out < 9.0,
+            "{held:?}: {end:?}, {out} blocks toward {toward}"
+        );
+        assert!((end.z - STRAFE.z).abs() < 0.05, "{held:?}: {end:?}");
+        assert_eq!(wire, Some(on_the_wire), "{held:?}");
+        assert_eq!(scene.keys_on_the_wire(), Some([false; 7]), "{held:?}");
+        scene.perform(GameAction::ReleaseAll).await;
+    }
+    let _ = scene.reported().await;
+}
+
+/// With an elytra on, azalea starts a glide at a jump key that goes down
+/// in the air, and a glide reads no key, so the leash couldn't end it. A
+/// script's jump tapped twice while the bot falls 30 blocks starts none:
+/// no `StartFallFlying` goes out, the server never has the bot gliding,
+/// counts no jump, and the bot lands where it fell (P17.15).
+async fn a_jump_in_the_air_starts_no_glide(scene: &mut Scene) {
+    let above = Vec3::new(START.x, FEET + 30.0, START.z + 10.0);
+    at_the_start(scene).await;
+    scene
+        .rcon(&[
+            // Resistance V: the fall takes no health.
+            format!("effect give {NAME} minecraft:resistance 60 4 true"),
+            format!("item replace entity {NAME} armor.chest with minecraft:elytra"),
+        ])
+        .await;
+    scene
+        .server
+        .eventually(
+            "the elytra on",
+            &format!("execute if items entity {NAME} armor.chest minecraft:elytra"),
+            |output| output.contains("Test passed"),
+        )
+        .await;
+    let jumps = scene.score("jumps").await;
+    let _ = scene.reported().await;
+    let mark = scene.mark();
+
+    scene
+        .server
+        .rcon(&format!("tp {NAME} {} {} {}", above.x, above.y, above.z))
+        .await;
+    scene.gets("up in the air", |at| at.y > FEET + 20.0).await;
+    // The bot has taken the teleport and falls.
+    ticks_pass(&scene.session, 5).await;
+    scene.perform(GameAction::Tap(key(Key::Jump))).await;
+    ticks_pass(&scene.session, 3).await;
+    scene.perform(GameAction::Tap(key(Key::Jump))).await;
+    ticks_pass(&scene.session, 2).await;
+    let in_the_air = scene.position().await;
+    let gliding = scene
+        .server
+        .rcon(&format!("data get entity {NAME} FallFlying"))
+        .await;
+    let landed = scene.stands_still("landed").await;
+    ticks_pass(&scene.session, 20).await;
+
+    assert!(
+        in_the_air.y > FEET + 5.0,
+        "the taps came after the landing: {in_the_air:?}"
+    );
+    assert!(gliding.trim_end().ends_with("0b"), "{gliding}");
+    let sent = scene.sent_since(mark);
+    assert!(
+        !sent.iter().any(|packet| matches!(
+            packet,
+            ServerboundGamePacket::PlayerCommand(command)
+                if command.action == PlayerCommand::StartFallFlying
+        )),
+        "{sent:?}"
+    );
+    assert!(on_the_ground(above, landed) < 0.5, "{landed:?}");
+    assert!((landed.y - FEET).abs() < 0.001, "{landed:?}");
+    assert_eq!(scene.score("jumps").await, jumps, "a tap in the air jumped");
+    scene
+        .rcon(&[
+            format!("item replace entity {NAME} armor.chest with minecraft:air"),
+            format!("effect clear {NAME}"),
+        ])
+        .await;
+    let _ = scene.reported().await;
+}
+
 // --- The mouse, mounting and a break the server refuses ---
 
 /// The generator's platform: the bot stands at its west side and looks east
@@ -782,7 +922,9 @@ fn actions_on(sent: &[ServerboundGamePacket], kind: PlayerAction, block: (i32, i
 /// The left button mines a cobblestone generator block after block behind
 /// its three guards; the right button uses again every 4 ticks, or once for an
 /// item used over time; mounting passes over a minecart someone sits in;
-/// and a break the server refuses is tried again and again.
+/// a break the server refuses is tried again and again; a goat horn, a brush
+/// and a spear are each one use, held; a release drops nothing; and a
+/// bundle is one use, held.
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_mouse_scenario() {
     // Blocks around the world's spawn are protected from the moment the
@@ -793,6 +935,9 @@ async fn slow_mouse_scenario() {
     the_right_button_keeps_the_vanilla_clients_cadence(&mut scene).await;
     mounting_passes_over_an_occupied_minecart(&mut scene).await;
     a_break_the_server_refuses_is_tried_again(&mut scene).await;
+    the_items_a_list_names_are_one_use_held(&mut scene).await;
+    a_release_drops_nothing(&mut scene).await;
+    a_bundle_is_one_use_held(&mut scene).await;
 
     within("disconnect", scene.session.disconnect()).await;
 }
@@ -1197,4 +1342,225 @@ async fn a_break_the_server_refuses_is_tried_again(scene: &mut Scene) {
     // Nothing else happened: no let-go, and the session is up.
     assert_eq!(scene.reported().await, NOTHING);
     assert_eq!(scene.session.set_guards(Guards::default()).await, Ok(()));
+}
+
+/// The items used over time that no component of 26.4's marks as such
+/// (the goat horn and the brush, on fleet-mc's list) and a spear (its
+/// `kinetic_weapon`): a right button held for 40 ticks uses each once,
+/// where an item that isn't used over time uses again every 4 (P17.15).
+async fn the_items_a_list_names_are_one_use_held(scene: &mut Scene) {
+    // Away from the spawn protection, up at the sky: a use of the item.
+    scene.put_at(AWAY, 0.0).await;
+    scene
+        .perform(GameAction::Look {
+            yaw: 0.0,
+            pitch: -90.0,
+        })
+        .await;
+    scene.server.sees_rotation(NAME, 0.0, -90.0).await;
+    scene.select(4).await;
+    for item in ["goat_horn", "brush", "iron_spear"] {
+        scene
+            .server
+            .rcon(&format!(
+                "item replace entity {NAME} hotbar.4 with minecraft:{item}"
+            ))
+            .await;
+        scene
+            .server
+            .eventually(
+                &format!("the {item} in hand"),
+                &format!("data get entity {NAME} SelectedItem.id"),
+                |output| output.contains(item),
+            )
+            .await;
+        ticks_pass(&scene.session, 3).await;
+        let mark = scene.mark();
+
+        scene.press(RIGHT).await;
+        ticks_pass(&scene.session, 40).await;
+        scene.release(RIGHT).await;
+        ticks_pass(&scene.session, 5).await;
+
+        let sent = scene.sent_since(mark);
+        assert_eq!(uses(&sent), 1, "{item}: {sent:?}");
+    }
+    let _ = scene.reported().await;
+}
+
+/// Letting go of the right button sends 26.4's release, which drops
+/// nothing: with 10 cobblestone in hand, pressed and let go of at the sky,
+/// the bot still holds 10, and no item lies near it (P17.15).
+async fn a_release_drops_nothing(scene: &mut Scene) {
+    scene
+        .server
+        .rcon(&format!(
+            "item replace entity {NAME} hotbar.5 with minecraft:cobblestone 10"
+        ))
+        .await;
+    scene.select(5).await;
+    scene
+        .server
+        .eventually(
+            "10 cobblestone in hand",
+            &format!("data get entity {NAME} SelectedItem.count"),
+            |output| data_floats(output) == [10.0],
+        )
+        .await;
+    let mark = scene.mark();
+
+    scene.press(RIGHT).await;
+    ticks_pass(&scene.session, 5).await;
+    scene.release(RIGHT).await;
+    ticks_pass(&scene.session, 20).await;
+
+    let sent = scene.sent_since(mark);
+    assert!(
+        sent.iter().any(|packet| matches!(
+            packet,
+            ServerboundGamePacket::PlayerAction(action)
+                if action.action == PlayerAction::ReleaseUseItem
+        )),
+        "{sent:?}"
+    );
+    assert_eq!(scene.count_in_hand().await, 10);
+    let dropped = scene
+        .server
+        .rcon(&format!(
+            "execute as {NAME} at @s if entity @e[type=minecraft:item,distance=..5]"
+        ))
+        .await;
+    assert!(!dropped.contains("Test passed"), "{dropped}");
+    assert_eq!(scene.reported().await, NOTHING);
+}
+
+/// A bundle of eight items, each of a kind of its own, so each is a group
+/// a use throws out alone.
+const BUNDLE: &str = "minecraft:bundle[minecraft:bundle_contents=[{id:\"minecraft:stick\"},{id:\"minecraft:dirt\"},{id:\"minecraft:cobblestone\"},{id:\"minecraft:sand\"},{id:\"minecraft:gravel\"},{id:\"minecraft:oak_planks\"},{id:\"minecraft:flint\"},{id:\"minecraft:feather\"}]]";
+/// Where the bundle is: the hotbar's seventh slot, as `inventory.slot`
+/// numbers it.
+const BUNDLE_SLOT: u16 = 42;
+
+impl Scene {
+    /// A full bundle in the bot's hand, as the server has it. Another slot
+    /// is selected while it's filled: that ends a use of the bundle the bot
+    /// held, which would throw the new one's items out at once.
+    async fn a_full_bundle(&self) {
+        self.select(5).await;
+        self.server
+            .rcon(&format!(
+                "item replace entity {NAME} hotbar.6 with {BUNDLE}"
+            ))
+            .await;
+        self.server
+            .eventually(
+                "eight items in the bundle",
+                &format!(
+                    "data get entity {NAME} Inventory[{{Slot:6b}}].components.\"minecraft:bundle_contents\""
+                ),
+                |output| output.matches("id:").count() == 8,
+            )
+            .await;
+        self.select(6).await;
+        ticks_pass(&self.session, 3).await;
+    }
+
+    /// How many items are left in the bundle in the bot's hand, as the
+    /// server has it.
+    async fn left_in_the_bundle(&self) -> usize {
+        self.server
+            .rcon(&format!(
+                "data get entity {NAME} SelectedItem.components.\"minecraft:bundle_contents\""
+            ))
+            .await
+            .matches("id:")
+            .count()
+    }
+
+    /// The game ticks, counted from now over `ticks` of them, after which
+    /// the bundle in the bot's hand had changed, as its snapshots see it.
+    async fn bundle_changes(&self, ticks: usize) -> Vec<usize> {
+        let held = |seen: Observation| {
+            seen.menu
+                .inventory
+                .slot(BUNDLE_SLOT)
+                .and_then(Slot::item)
+                .cloned()
+        };
+        let mut last = held(self.observe().await);
+        let mut changes = Vec::new();
+        for tick in 1..=ticks {
+            ticks_pass(&self.session, 1).await;
+            let now = held(self.observe().await);
+            if now != last {
+                changes.push(tick);
+                last = now;
+            }
+        }
+        changes
+    }
+}
+
+/// A full bundle is used over time, as a vanilla 26.4.1 server uses it
+/// (P17.20): one use throws all its items out, one after another, and
+/// held, the right button uses it again only after it changed, and never
+/// once it's empty, where an item that isn't used over time uses again
+/// every 4 ticks.
+async fn a_bundle_is_one_use_held(scene: &mut Scene) {
+    // The step before leaves the bot on the far pad: the miner's platform
+    // first, so the far pad is a far teleport that moves the leash.
+    scene.put_at(MINER, 0.0).await;
+    scene.put_at(AWAY, 0.0).await;
+    // Ahead and up at the sky: a use of the item, its items thrown away.
+    scene
+        .perform(GameAction::Look {
+            yaw: 0.0,
+            pitch: -30.0,
+        })
+        .await;
+    scene.server.sees_rotation(NAME, 0.0, -30.0).await;
+
+    // One use, the button never let go of.
+    scene.a_full_bundle().await;
+    let mark = scene.mark();
+    scene.perform(GameAction::Tap(RIGHT)).await;
+    let once = scene.bundle_changes(80).await;
+    let once_uses = uses(&scene.sent_since(mark));
+    let once_left = scene.left_in_the_bundle().await;
+    eprintln!(
+        "MEASURE vanilla bundle, one use: {once_uses} use sent, the bundle changed after ticks \
+         {once:?}, {once_left} of 8 left"
+    );
+    assert_eq!((once_uses, once_left), (1, 0), "{once:?}");
+
+    // Held, then held on once it's empty.
+    scene.a_full_bundle().await;
+    let mark = scene.mark();
+    scene.press(RIGHT).await;
+    let held = scene.bundle_changes(60).await;
+    let empty = scene.mark();
+    ticks_pass(&scene.session, 40).await;
+    scene.release(RIGHT).await;
+    ticks_pass(&scene.session, 5).await;
+    let sent = scene.sent_since(mark);
+    let held_left = scene.left_in_the_bundle().await;
+    eprintln!(
+        "MEASURE vanilla bundle, held: {} uses sent, {:?} ticks between them, the bundle changed \
+         after ticks {held:?}, {held_left} of 8 left",
+        uses(&sent),
+        ticks_between_uses(&sent)
+    );
+    assert_eq!(held_left, 0, "{held:?}");
+    assert!(
+        uses(&sent) <= held.len() + 1,
+        "a use at the press and at most one after each change: {} uses, {:?} ticks between them",
+        uses(&sent),
+        ticks_between_uses(&sent)
+    );
+    assert_eq!(
+        uses(&scene.sent_since(empty)),
+        0,
+        "no use of an empty bundle"
+    );
+    assert_eq!(scene.reported().await, NOTHING);
 }

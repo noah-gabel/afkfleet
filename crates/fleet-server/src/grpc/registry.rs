@@ -432,18 +432,16 @@ impl Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         let mut state = lock(&self.shared);
-        let live = if state
+        // The slot is removed only when it's still this lease's.
+        let ours = state
             .slots
             .get(&self.agent)
-            .is_some_and(|slot| slot.generation == self.generation)
-        {
-            state
+            .is_some_and(|slot| slot.generation == self.generation);
+        let live = ours
+            && state
                 .slots
                 .remove(&self.agent)
-                .is_some_and(|slot| matches!(slot.phase, Phase::Live(_)))
-        } else {
-            false
-        };
+                .is_some_and(|slot| matches!(slot.phase, Phase::Live(_)));
         drop(state);
         if live {
             self.shared.reconcile.changed(Change::Ended(self.agent));

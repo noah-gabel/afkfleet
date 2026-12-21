@@ -139,9 +139,13 @@ async fn a_start_answers_201_with_the_code_and_the_flow_reads_waiting(
     let waiting = setup.status(&alice, &flow.to_string()).await;
 
     assert_eq!(started.body["user_code"], USER_CODE);
-    insta::assert_json_snapshot!("link_started", redacted(&started.body));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("link_started", redacted(&started.body));
+    });
     assert_eq!(waiting.status, 200);
-    insta::assert_json_snapshot!("link_waiting", redacted(&waiting.body));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("link_waiting", redacted(&waiting.body));
+    });
     assert!(!waiting.text.contains(USER_CODE), "{}", waiting.text);
 }
 
@@ -167,8 +171,12 @@ async fn the_flow_reads_finishing_then_linked(
     ));
     let linked = setup.status(&alice, &flow.to_string()).await;
 
-    insta::assert_json_snapshot!("link_finishing", redacted(&finishing.body));
-    insta::assert_json_snapshot!("link_linked", redacted(&linked.body));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("link_finishing", redacted(&finishing.body));
+    });
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("link_linked", redacted(&linked.body));
+    });
     assert!(!linked.text.contains(USER_CODE), "{}", linked.text);
 }
 
@@ -191,7 +199,9 @@ async fn a_refused_flow_reads_its_reason(_pool: SqlitePoolOptions, options: Sqli
 
     let refused = setup.status(&alice, &flow.to_string()).await;
 
-    insta::assert_json_snapshot!("link_refused", redacted(&refused.body));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("link_refused", redacted(&refused.body));
+    });
 }
 
 #[sqlx::test(migrations = false)]

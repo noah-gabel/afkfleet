@@ -18,6 +18,8 @@
 //!   block's or an entity's) is a miss.
 //!
 //! Adapted from azalea-client 0.16.0's plugins/interact/pick.rs (MIT).
+//! 0.17.0's is the same but for an import and its comments' line breaks,
+//! and still leaves the own vehicle's branch out.
 //! azalea's notice is in the repository's `THIRD-PARTY-NOTICES.md`.
 
 use azalea::core::aabb::Aabb;
@@ -28,7 +30,7 @@ use azalea::ecs::entity::Entity;
 use azalea::entity::metadata::{ArmorStandMarker, InGround};
 use azalea::entity::{LookDirection, view_vector};
 use azalea::interact::pick::{MaybePickableEntityQuery, pick_block};
-use azalea::physics::collision::entity_collisions::{AabbQuery, get_entities};
+use azalea::physics::collision_impl::entity_collisions::{AabbQuery, get_entities};
 use azalea::world::World;
 
 /// A bot in its seat.

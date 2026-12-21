@@ -1,6 +1,7 @@
 //! [`ScriptSource`]: a script's text, checked before anything reads it.
 
 use core::fmt;
+use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
@@ -55,13 +56,13 @@ impl ScriptSource {
     }
 }
 
-impl TryFrom<&str> for ScriptSource {
-    type Error = ScriptSourceError;
+impl FromStr for ScriptSource {
+    type Err = ScriptSourceError;
 
     /// # Errors
     /// [`ScriptSourceError::TooLong`] first, then
     /// [`ScriptSourceError::ForbiddenChar`] for the first such character.
-    fn try_from(text: &str) -> Result<Self, ScriptSourceError> {
+    fn from_str(text: &str) -> Result<Self, ScriptSourceError> {
         // Counted before anything is copied, so text of any size costs a
         // scan and no memory.
         let bytes = text.len() - text.matches("\r\n").count();
@@ -81,6 +82,17 @@ impl TryFrom<&str> for ScriptSource {
             }
         }
         Ok(Self(text))
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for ScriptSource {
+    type Error = ScriptSourceError;
+
+    /// # Errors
+    /// The errors of [`ScriptSource::from_str`].
+    fn try_from(text: &str) -> Result<Self, ScriptSourceError> {
+        text.parse()
     }
 }
 

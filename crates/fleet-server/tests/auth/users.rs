@@ -136,7 +136,9 @@ async fn an_admin_lists_every_user_newest_first_with_their_facts(
     assert_eq!(seen.status, 200, "{}", seen.text);
     assert_eq!(seen.body["items"].as_array().unwrap().len(), 5);
     assert!(seen.body.get("next").is_none());
-    insta::assert_json_snapshot!("users_page", redacted(&seen.body, &names(&cast)));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("users_page", redacted(&seen.body, &names(&cast)));
+    });
 }
 
 #[sqlx::test(migrations = false)]
@@ -249,7 +251,9 @@ async fn the_owner_promotes_a_member_whose_sessions_all_end(
         .await;
 
     assert_eq!(seen.status, 200, "{}", seen.text);
-    insta::assert_json_snapshot!("user_patched", redacted(&seen.body, &names(&cast)));
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("user_patched", redacted(&seen.body, &names(&cast)));
+    });
     assert_eq!(role(&setup, cast.alice.id).await, Role::Admin);
     assert!(!setup.live(cast.alice.session).await);
     assert!(!setup.live(second_session).await);

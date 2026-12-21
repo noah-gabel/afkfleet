@@ -9,26 +9,56 @@
 //! statistics request right behind it (R1), and azalea's copy of the
 //! inventory as predicted, as a vanilla client shows it.
 //!
-//! **azalea's prediction is put right in three places** (azalea 0.16.0,
-//! read at its release's commit):
+//! **The gate decides before anything is predicted** (Plan.md P17.20): a
+//! copy of it is asked first, with the same screen, so an action it refuses
+//! is refused in the gate's own order and never predicted, and a click it
+//! lets out is on slots the screen has. A server may open another screen
+//! between the hook and the host job; a click on a slot the new screen
+//! lacks is then `screen_changed`, whatever its kind. And no prediction
+//! runs for a slot azalea's copy of the screen lacks: azalea's prediction
+//! of a shift-click reads the clicked slot back with an `unwrap`.
+//!
+//! **azalea's prediction is put right in three places** (azalea 0.17.0,
+//! read at the pinned commit, `d8efbb83a8`; `pins` holds each against
+//! azalea alone):
 //! - a number key swaps with the hotbar slot it names; azalea reads the
 //!   key as a slot of the screen;
 //! - a right click on a stack leaves the half it didn't take; azalea
 //!   leaves the whole stack;
 //! - a stack emptied by a drop is empty; azalea leaves it at count 0.
 //!
+//! **A shift-click is predicted as vanilla moves it** (`quick`), on the
+//! screens fleet-mc can follow exactly. On a result slot and on every other
+//! screen it keeps azalea's prediction and goes out through
+//! [`ClickGate::send_unsure`], so a correction of it reads `unclear`, never
+//! `rejected` (ADR-0052). So does one whose prediction compared an item
+//! with data that isn't its components' own, past a limit (`canon`).
+//!
+//! **The plan comes before the gate itself counts the action:** nothing is
+//! pending and no barrier counted for an action that isn't sent, or the
+//! gate's count would run one ahead of the server's replies.
+//!
+//! **A screen that shows no slot (a jukebox's, a lectern's) takes no
+//! action.** fleet-core makes none for one (`Click::on` finds no slot there,
+//! and a button, a trade and a name are each for kinds of their own), and
+//! the gate doesn't know such a screen: its guard lets a button or a name
+//! out onto any kind. One that came all the same is refused by the plan, as
+//! `bad_value`.
+//!
 //! [`ClickGate::send`]: fleet_core::script::menu::ClickGate::send
+//! [`ClickGate::send_unsure`]: fleet_core::script::menu::ClickGate::send_unsure
 
-use azalea::core::registry_holder::RegistryHolder;
+use azalea::client_inventory::ClientsideCloseContainerEvent;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
 use azalea::entity::PlayerAbilities;
 use azalea::entity::inventory::Inventory;
+use azalea::inventory::Menu;
 use azalea::inventory::operations::{
     ClickOperation, PickupClick, QuickMoveClick, SwapClick, ThrowClick,
 };
-use azalea::inventory::{ClientsideCloseContainerEvent, ItemStack, Menu};
 use azalea::packet::game::SendGamePacketEvent;
+use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::Packet as _;
 use azalea::protocol::packets::game::s_client_command::{
     Action as ClientCommand, ServerboundClientCommand,
@@ -38,6 +68,7 @@ use azalea::protocol::packets::game::{
     ServerboundContainerButtonClick, ServerboundContainerClick, ServerboundContainerClose,
     ServerboundGamePacket, ServerboundRenameItem, ServerboundSelectTrade, ServerboundSignUpdate,
 };
+use azalea::registry::item::ItemStack;
 use azalea::{BlockPos, Client};
 use fleet_core::mc::{MenuCommand, MenuError, SessionError};
 use fleet_core::script::menu::{
@@ -46,7 +77,7 @@ use fleet_core::script::menu::{
 };
 use tracing::debug;
 
-use super::{Menus, Open, read};
+use super::{Menus, Open, quick, read};
 use crate::events::MenuReport;
 
 /// Carries `command` out on the host thread, or says why not.
@@ -82,6 +113,9 @@ struct Planned {
     after: Option<Inventory>,
     /// The slots the prediction changes.
     predicted: Vec<u16>,
+    /// Whether the prediction is what the server does when the action goes
+    /// through; when it may not be, a correction of it is `unclear`.
+    sure: bool,
 }
 
 /// An action onto the open screen: guarded, sent with its barrier, and
@@ -91,38 +125,39 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
         .get::<PlayerAbilities>(bot)
         .cloned()
         .unwrap_or_default();
-    let (now, planned, at) = read::with_registries(world, bot, |registries| {
-        let menus = world.get::<Menus>(bot).ok_or(SessionError::NotInWorld)?;
-        let inventory = world
-            .get::<Inventory>(bot)
-            .ok_or(SessionError::NotInWorld)?;
-        // The fate before it is the actor's to read first: no more than
-        // one is ever unread (ADR-0051).
-        if menus.reports.fate_unread() {
-            return Err(MenuRefusal::ClickPending.into());
-        }
-        let now = read::screen(menus, inventory, registries);
-        let planned = match (&now, registries) {
-            (Some(screen), Some(registries)) => {
-                Some(plan(action, screen, inventory, &abilities, registries)?)
-            }
-            _ => None,
-        };
-        Ok::<_, MenuError>((now, planned, menus.now()))
-    })?;
-    let predicted = planned
-        .as_ref()
-        .map_or(&[][..], |planned| planned.predicted.as_slice());
-    world
+    let menus = world.get::<Menus>(bot).ok_or(SessionError::NotInWorld)?;
+    let inventory = world
+        .get::<Inventory>(bot)
+        .ok_or(SessionError::NotInWorld)?;
+    // The fate before it is the actor's to read first: no more than one is
+    // ever unread (ADR-0051).
+    if menus.reports.fate_unread() {
+        return Err(MenuRefusal::ClickPending.into());
+    }
+    let now = read::screen(menus, inventory);
+    let at = menus.now();
+    // The gate decides first, on a copy of itself and with the screen as it
+    // is now, in its own order of refusals: nothing is predicted for an
+    // action it refuses, and a click it lets out is on slots the screen has.
+    // Its refusals depend on its state, the action and the screen alone, so
+    // the gate itself lets out below what its copy let out here.
+    menus.gate.clone().send(action, now.as_ref(), &[], at)?;
+    // Then the plan, before the gate itself counts anything: every refusal
+    // after the gate's `send` would leave an action pending and a barrier
+    // counted that never went out. Its copy let the action out, so a screen
+    // is open; `NoMenu` is what the copy says of none.
+    let screen = now.as_ref().ok_or(MenuRefusal::NoMenu)?;
+    let planned = plan(action, screen, inventory, &abilities)?;
+    let gate = &mut world
         .get_mut::<Menus>(bot)
         .ok_or(SessionError::NotInWorld)?
-        .gate
-        .send(action, now.as_ref(), predicted, at)?;
-    // The gate let it out, so there is a screen and a plan; this keeps the
-    // function total without a panic.
-    let Some(planned) = planned else {
-        return Err(SessionError::NotInWorld.into());
-    };
+        .into_inner()
+        .gate;
+    if planned.sure {
+        gate.send(action, Some(screen), &planned.predicted, at)?;
+    } else {
+        gate.send_unsure(action, Some(screen), &planned.predicted, at)?;
+    }
     debug!(kind = action_kind(action), slot = ?action.slot(), "an action onto the screen");
     world.trigger(SendGamePacketEvent::new(bot, planned.packet));
     world.trigger(SendGamePacketEvent::new(bot, barrier()));
@@ -134,9 +169,9 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
     Ok(())
 }
 
-/// The statistics request behind every action, which the server answers
-/// after everything the action brought (ADR-0036, R1).
-fn barrier() -> ServerboundClientCommand {
+/// The statistics request behind every action and every close, which the
+/// server answers after everything before it (ADR-0036, R1).
+pub(super) fn barrier() -> ServerboundClientCommand {
     ServerboundClientCommand {
         action: ClientCommand::RequestStats,
     }
@@ -154,18 +189,39 @@ const fn action_kind(action: &MenuAction) -> &'static str {
 
 /// What `action` sends onto `screen`, and for a click, azalea's copy as
 /// predicted.
+///
+/// A screen that shows no slot (a jukebox's, a lectern's) takes no action:
+/// [`MenuRefusal::BadValue`], what the hook reads of a screen of the wrong
+/// kind for what was asked. azalea's copy of it isn't laid out as the
+/// server's, and the gate doesn't know it: its guard lets a button or a
+/// name out onto a screen of any kind. None comes today, since fleet-core
+/// makes none for such a screen: `Click::on` finds no slot there, and a
+/// button, a trade and a name are each for kinds of their own.
 fn plan(
     action: &MenuAction,
     screen: &Screen,
     inventory: &Inventory,
     abilities: &PlayerAbilities,
-    registries: &RegistryHolder,
 ) -> Result<Planned, MenuRefusal> {
+    if !screen.kind().shows_slots() {
+        return Err(MenuRefusal::BadValue);
+    }
     let window = screen.id().window().get();
     Ok(match action {
         MenuAction::Click(click) => {
             let operation = operation(click.kind(), click.slot());
-            let after = predict(inventory, click.kind(), click.slot(), abilities);
+            // The gate's copy let the click out, so `screen` has the slots
+            // it touches; azalea's copy has as many slots as fleet-core counts
+            // for every screen that shows them (`menu`'s tests), so this
+            // refuses only a click the two counted apart.
+            let (after, sure) = predict(
+                inventory,
+                screen.kind(),
+                click.kind(),
+                click.slot(),
+                abilities,
+            )
+            .ok_or(MenuRefusal::BadValue)?;
             let changed = changed(inventory.menu(), after.menu());
             let packet = ServerboundContainerClick {
                 container_id: window,
@@ -175,14 +231,15 @@ fn plan(
                 click_type: operation.click_type(),
                 changed_slots: changed
                     .iter()
-                    .map(|(slot, stack)| (*slot, HashedStack::from_item_stack(stack, registries)))
+                    .map(|(slot, stack)| (*slot, HashedStack::from_item_stack(stack)))
                     .collect(),
-                carried_item: HashedStack::from_item_stack(&after.carried, registries),
+                carried_item: HashedStack::from_item_stack(&after.carried),
             };
             Planned {
                 packet: packet.into_variant(),
                 predicted: changed.into_iter().map(|(slot, _)| slot).collect(),
                 after: Some(after),
+                sure,
             }
         }
         MenuAction::Button(press) => Planned {
@@ -193,6 +250,7 @@ fn plan(
             .into_variant(),
             after: None,
             predicted: Vec::new(),
+            sure: true,
         },
         MenuAction::Trade(choice) => Planned {
             packet: ServerboundSelectTrade {
@@ -201,6 +259,7 @@ fn plan(
             .into_variant(),
             after: None,
             predicted: Vec::new(),
+            sure: true,
         },
         MenuAction::Rename(rename) => Planned {
             packet: ServerboundRenameItem {
@@ -209,6 +268,7 @@ fn plan(
             .into_variant(),
             after: None,
             predicted: Vec::new(),
+            sure: true,
         },
     })
 }
@@ -230,20 +290,44 @@ pub(super) fn operation(kind: ClickKind, slot: u16) -> ClickOperation {
     }
 }
 
-/// azalea's prediction of a click of `kind` on `slot`, on a copy of
-/// `inventory`, put right where it's wrong (see the module docs).
+/// The prediction of a click of `kind` on `slot` of a `screen` screen, on
+/// a copy of `inventory`: azalea's, put right where it's wrong, and a
+/// shift-click as vanilla moves it (see the module docs). The `bool` says
+/// whether it's sure: a shift-click fleet-mc can't follow exactly keeps
+/// azalea's prediction, which may not be what the server does, and one that
+/// compared an item past a limit may have merged where it didn't.
+///
+/// `None`, and nothing predicted, when azalea's copy of the open screen
+/// lacks the slot, or for a number key the hotbar slot it names, whatever
+/// the click's kind: azalea's prediction of a shift-click reads the clicked
+/// slot back with an `unwrap` (`Inventory::simulate_click`).
 pub(super) fn predict(
     inventory: &Inventory,
+    screen: ScreenKind,
     kind: ClickKind,
     slot: u16,
     abilities: &PlayerAbilities,
-) -> Inventory {
-    let mut after = inventory.clone();
+) -> Option<(Inventory, bool)> {
     let index = usize::from(slot);
-    if let ClickKind::NumberKey(key) = kind {
-        let hotbar = after.menu().hotbar_slots_range().start() + usize::from(key.get());
+    let menu = inventory.menu();
+    menu.slot(index)?;
+    let hotbar = match kind {
+        ClickKind::NumberKey(key) => {
+            let hotbar = menu.hotbar_slots_range().start() + usize::from(key.get());
+            menu.slot(hotbar)?;
+            Some(hotbar)
+        }
+        _ => None,
+    };
+    let mut after = inventory.clone();
+    if let Some(hotbar) = hotbar {
         swap(after.menu_mut(), index, hotbar);
-        return after;
+        return Some((after, true));
+    }
+    if kind == ClickKind::Shift
+        && let Some(sure) = quick::quick_move(screen, after.menu_mut(), index)
+    {
+        return Some((after, sure));
     }
     after.simulate_click(&operation(kind, slot), abilities);
     if kind == ClickKind::Right {
@@ -255,7 +339,7 @@ pub(super) fn predict(
         }
     }
     empty_at_zero(&mut after.carried);
-    after
+    Some((after, kind != ClickKind::Shift))
 }
 
 /// Swaps two slots of `menu`, as a number key swaps a slot with the hotbar.
@@ -314,26 +398,34 @@ fn changed(before: &Menu, after: &Menu) -> Vec<(u16, ItemStack)> {
         .collect()
 }
 
-/// The bot closes `seen`, as Esc does: guarded by its screen, never
-/// answered, and an action pending on it is `replaced`.
+/// The bot closes `seen`, as Esc does: guarded by its screen, with the
+/// barrier behind it, never a fate of its own, and an action pending on it
+/// is `replaced`. Until the barrier's reply, a screen the server opens is
+/// closed too (`super::close_too`; ADR-0036, R1).
 fn close(world: &mut World, bot: Entity, seen: ScreenId) -> Result<(), MenuError> {
     {
         let mut menus = world
             .get_mut::<Menus>(bot)
             .ok_or(SessionError::NotInWorld)?;
-        menus.gate.close(seen)?;
+        menus.gate.send_close(seen)?;
         menus.screen = None;
         menus.reports.menu(MenuReport::Closed(seen));
     }
-    // The close for the window the hook saw (0 for the inventory), then
-    // azalea's copy closed as the client closes it.
+    // The close for the window the hook saw (0 for the inventory) and the
+    // barrier behind it, then azalea's copy closed as the client closes it.
     world.trigger(SendGamePacketEvent::new(
         bot,
         ServerboundContainerClose {
             container_id: seen.window().get(),
         },
     ));
+    world.trigger(SendGamePacketEvent::new(bot, barrier()));
     world.trigger(ClientsideCloseContainerEvent { entity: bot });
+    // azalea's close copied the bot's slots back as the last frame put them
+    // right, and no packet has come since: they're no longer kept.
+    if let Some(mut menus) = world.get_mut::<Menus>(bot) {
+        menus.kept = None;
+    }
     Ok(())
 }
 
@@ -374,8 +466,11 @@ fn answer_sign(
     let at = update.at();
     let packet = ServerboundSignUpdate {
         pos: BlockPos::new(at.x, at.y, at.z),
-        is_front_text: update.side() == SignSide::Front,
         lines: update.lines().map(str::to_owned),
+        slot: match update.side() {
+            SignSide::Front => SignTextSlot::Front,
+            SignSide::Back => SignTextSlot::Back,
+        },
     };
     debug!(cancelled = update.cancelled(), "a sign answered");
     world.trigger(SendGamePacketEvent::new(bot, packet));

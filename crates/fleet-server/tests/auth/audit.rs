@@ -277,7 +277,9 @@ async fn each_entry_shows_what_the_log_stores_and_the_servers_own_has_no_actor_i
         item["id"] = json!("[row]");
     }
     page["next"] = json!("[row]");
-    insta::assert_json_snapshot!("audit_page", page);
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("audit_page", page);
+    });
 }
 
 /// Entries naming an invite, an enrollment token and a session that no

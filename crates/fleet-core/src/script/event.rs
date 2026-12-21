@@ -2,6 +2,7 @@
 //! [`Refusal`], why an action wasn't taken (ADR-0036, D4, D6).
 
 use core::fmt;
+use core::str::FromStr;
 
 use super::menu::{ClickFate, ClickResult, MenuRefusal, SignRefusal};
 use super::pattern::ChatMatch;
@@ -195,10 +196,10 @@ impl TimerName {
     }
 }
 
-impl TryFrom<&str> for TimerName {
-    type Error = TimerNameError;
+impl FromStr for TimerName {
+    type Err = TimerNameError;
 
-    fn try_from(text: &str) -> Result<Self, TimerNameError> {
+    fn from_str(text: &str) -> Result<Self, TimerNameError> {
         let chars = text.chars().count();
         if chars == 0 {
             return Err(TimerNameError::Empty);
@@ -210,6 +211,15 @@ impl TryFrom<&str> for TimerName {
             Some(index) => Err(TimerNameError::InvalidChar { index }),
             None => Ok(Self(text.to_owned())),
         }
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for TimerName {
+    type Error = TimerNameError;
+
+    fn try_from(text: &str) -> Result<Self, TimerNameError> {
+        text.parse()
     }
 }
 
@@ -368,9 +378,10 @@ pub enum Refusal {
     /// or did otherwise than predicted (R1).
     Rejected,
     /// The server corrected the screen after a click on a result slot (a
-    /// trade's, an anvil's, a craft's), or after a button, a trade or a
-    /// name, which predict nothing: it may have done what was asked, once or
-    /// more (ADR-0052).
+    /// trade's, an anvil's, a craft's), after a shift-click on a screen
+    /// whose moves fleet-mc can't follow exactly, or after a button, a trade
+    /// or a name, which predict nothing: it may have done what was asked,
+    /// once or more (ADR-0052).
     Unclear,
     /// The screen closed, or another opened, before the click's answer.
     Replaced,
