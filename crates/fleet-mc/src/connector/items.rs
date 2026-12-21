@@ -136,6 +136,21 @@ mod tests {
     use fleet_testkit::log_capture;
     use tracing::Level;
 
+    /// How long a test waits for a load to end: real time, since the load
+    /// runs on a thread of its own. azalea's own table took 147 ms in a
+    /// debug build (P17.20); a test's own load does next to nothing. A wait
+    /// that runs out fails the test instead of holding it until nextest's
+    /// limit.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
+    /// [`ItemTable::ready`], within [`PATIENCE`] of real time. A wait that
+    /// runs out fails the test with `waited_for`.
+    async fn ready_in_time(table: &ItemTable, waited_for: &str) -> Result<(), LoadFailed> {
+        tokio::time::timeout(PATIENCE, table.ready())
+            .await
+            .unwrap_or_else(|_| panic!("{waited_for}: not ready within {PATIENCE:?}"))
+    }
+
     #[tokio::test]
     async fn the_table_loads_on_a_thread_of_its_own() {
         let (name, named) = sync_channel(1);
@@ -143,13 +158,16 @@ mod tests {
         let table = ItemTable::start(move || {
             let _ = name.send(std::thread::current().name().map(str::to_owned));
         });
-        let loaded = table.ready().await;
+        let loaded = ready_in_time(&table, "the load on its own thread").await;
 
         assert_eq!(loaded, Ok(()));
         assert_eq!(named.recv().ok().flatten().as_deref(), Some(THREAD));
     }
 
-    /// A session that asks while the thread is at it waits for it.
+    /// A session that asks while the thread is at it waits for it. The
+    /// first wait is on paused time, which moves on at once while the
+    /// thread is held; the second, once the thread may go on, on real time
+    /// again, which moves on only as the thread does.
     #[tokio::test(start_paused = true)]
     async fn a_session_that_asks_while_it_loads_waits_for_the_load() {
         let (go, gate) = sync_channel::<()>(0);
@@ -159,7 +177,8 @@ mod tests {
 
         let early = tokio::time::timeout(Duration::from_secs(1), table.ready()).await;
         go.send(()).unwrap();
-        let later = table.ready().await;
+        tokio::time::resume();
+        let later = ready_in_time(&table, "the load the session waited for").await;
 
         assert!(early.is_err(), "ready before the load: {early:?}");
         assert_eq!(later, Ok(()));
@@ -173,8 +192,8 @@ mod tests {
         log_capture::install().unwrap();
 
         let table = ItemTable::start(|| panic!("the item table can't be read"));
-        let first = table.ready().await;
-        let again = table.clone().ready().await;
+        let first = ready_in_time(&table, "the load that panics").await;
+        let again = ready_in_time(&table.clone(), "the load that panicked, asked again").await;
 
         assert_eq!(first, Err(LoadFailed));
         assert_eq!(again, Err(LoadFailed));
@@ -215,7 +234,10 @@ mod tests {
         let second = table();
 
         assert!(core::ptr::eq(first, second));
-        assert_eq!(first.ready().await, Ok(()));
+        assert_eq!(
+            ready_in_time(first, "the process's load of azalea's table").await,
+            Ok(())
+        );
         assert!(!ALL_DEFAULT_COMPONENTS.data.is_empty());
     }
 
@@ -226,7 +248,7 @@ mod tests {
     async fn load_azaleas_item_table_on_its_own_thread() {
         let begun = Instant::now();
 
-        let loaded = table().ready().await;
+        let loaded = ready_in_time(table(), "the process's load of azalea's table").await;
         let took = begun.elapsed();
 
         assert_eq!(loaded, Ok(()));
