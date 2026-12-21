@@ -113,7 +113,7 @@ impl Scene {
         });
         app.update();
         let clock = ManualStopwatch::standing();
-        app.world_mut().get_mut::<super::Menus>(bot).unwrap().clock = Box::new(clock.clone());
+        super::set_clock(app.world_mut(), bot, clock.clone());
         let mut scene = Self {
             app,
             bot,

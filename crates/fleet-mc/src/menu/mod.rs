@@ -54,7 +54,9 @@
 //! - **A batch of shift-clicks of several groups** (ADR-0058): its first
 //!   group goes out in the job that lets it out, as a click does (`send`);
 //!   then each game tick ([`pace`]) its next group, at least a tick after
-//!   the group before, and its barrier after its last move. Every way a
+//!   the group before, and its barrier after its last move. It runs before
+//!   azalea's systems that read the inventory in the tick
+//!   (`connector::app` pins the order). Every way a
 //!   screen ends ends it, its barrier sent then ([`Menus::end_batch`]): the
 //!   server's close, another screen, a sign editor, a death, a world change;
 //!   the bot's own close sends it before the close.
@@ -79,7 +81,8 @@ use azalea::app::{App, Plugin, Update};
 use azalea::core::tick::GameTick;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
-use azalea::client_inventory::ClientsideCloseContainerEvent;
+use azalea::client_inventory::equipment_effects::collect_equipment_changes;
+use azalea::client_inventory::{ClientsideCloseContainerEvent, ensure_has_sent_carried_item};
 use azalea::ecs as bevy_ecs;
 use azalea::ecs::change_detection::{DetectChanges as _, Mut};
 use azalea::ecs::component::Component;
@@ -93,8 +96,11 @@ use azalea::ecs::system::{Commands, Query};
 use azalea::ecs::world::World;
 use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
+use azalea::interact::handle_start_use_item_queued;
 use azalea::inventory::{Menu, Player};
+use azalea::mining::MiningSystems;
 use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent};
+use azalea::physics::PhysicsSystems;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
@@ -112,6 +118,8 @@ use tracing::debug;
 
 pub(crate) use self::read::view;
 pub(crate) use self::send::command;
+#[cfg(test)]
+pub(crate) use self::send::perform;
 use crate::events::{BridgeControl, MenuReport, render_within};
 
 /// The OS's monotonic clock, from the moment a bot's [`Menus`] are made.
@@ -577,7 +585,22 @@ impl Plugin for MenuPlugin {
                     .chain()
                     .before(azalea::pathfinder::path_found_listener),
             )
-            .add_systems(GameTick, (pace, expire).chain());
+            // A batch's later group goes out as its first did, in a job
+            // before the tick: so ahead of everything in the tick that reads
+            // the inventory, which then reads it as the group left it, and
+            // of what the tick sends. That's azalea's mining (the held
+            // tool), its use of the held item, its physics (a worn elytra),
+            // the held slot it sends and what the equipment changes.
+            .add_systems(
+                GameTick,
+                (pace, expire)
+                    .chain()
+                    .before(MiningSystems)
+                    .before(handle_start_use_item_queued)
+                    .before(PhysicsSystems)
+                    .before(ensure_has_sent_carried_item)
+                    .before(collect_equipment_changes),
+            );
     }
 }
 
@@ -895,6 +918,15 @@ fn expire(mut bots: Query<&mut Menus, With<LocalEntity>>) {
             debug!(slot = ?result.slot, "a click had no answer in time");
             menus.reports.menu(MenuReport::Clicked(result));
         }
+    }
+}
+
+/// From now on `clock` measures `bot`'s waits and a batch's pace: a test's
+/// stands still but for what the test says.
+#[cfg(test)]
+pub(crate) fn set_clock(world: &mut World, bot: Entity, clock: impl Stopwatch + 'static) {
+    if let Some(mut menus) = world.get_mut::<Menus>(bot) {
+        menus.clock = Box::new(clock);
     }
 }
 

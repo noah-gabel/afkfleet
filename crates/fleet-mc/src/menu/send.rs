@@ -117,7 +117,7 @@ pub(crate) fn command(client: &Client, command: MenuCommand) -> Result<(), MenuE
 }
 
 /// [`command`] for `bot` in `world`.
-pub(super) fn perform(
+pub(crate) fn perform(
     world: &mut World,
     bot: Entity,
     command: MenuCommand,
