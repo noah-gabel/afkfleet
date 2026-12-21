@@ -24,11 +24,12 @@ use azalea::protocol::packets::game::c_merchant_offers::{
     DataComponentExactPredicate, ItemCost, MerchantOffer,
 };
 use azalea::protocol::packets::game::s_client_command::Action as ClientCommand;
+use azalea::protocol::packets::game::s_container_click::HashedStack;
 use azalea::protocol::packets::game::{
     ClientboundAwardStats, ClientboundContainerClose, ClientboundContainerSetContent,
     ClientboundContainerSetSlot, ClientboundGamePacket, ClientboundMerchantOffers,
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetCursorItem,
-    ClientboundSetPlayerInventory, ServerboundGamePacket,
+    ClientboundSetPlayerInventory, ServerboundContainerClick, ServerboundGamePacket,
 };
 use azalea::protocol::simdnbt::Mutf8String;
 use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
@@ -3065,6 +3066,160 @@ fn a_shift_click_makes_each_slots_data_once() {
     assert_eq!(super::canon::made() - before, 1 + 33);
     let count = |slot: usize| menu.slot(slot).unwrap().count();
     assert_eq!([0_usize, 60, 61, 62].map(count), [16; 4]);
+}
+
+/// A chest of six rows in window 2, empty, and the bot's 36 slots each
+/// holding `stack`.
+fn full_of(scene: &mut Scene, stack: &ItemStack) -> Screen {
+    scene.opens(2, MenuKind::Generic9x6, "Chest");
+    let mut stacks = vec![ItemStack::Empty; 90];
+    stacks[54..].fill(stack.clone());
+    scene.content(2, 1, stacks, ItemStack::Empty);
+    scene.sent();
+    scene.screen()
+}
+
+/// The moves of a group are predicted on one copy of the screen, and each
+/// slot's data is made at most once for all of them: once a stack here,
+/// beside the reading of the screen before them.
+#[test]
+fn a_group_of_a_batch_makes_each_slots_data_once() {
+    let mut scene = Scene::new();
+    let screen = full_of(&mut scene, &named(ItemKind::SlimeBlock, 64, "Slime Block"));
+    let before = super::canon::made();
+
+    batch(&mut scene, &screen, 54, None).unwrap();
+
+    assert_eq!(moves(&scene.sent()), ((54..90).collect(), true));
+    assert_eq!(super::canon::made() - before, 36 + 36);
+}
+
+/// The stacks a screen's reading has room for, a group has room for: 36
+/// whose data takes most of a read's budget together all go out.
+#[test]
+fn a_batch_whose_stacks_fit_a_reads_budget_goes_out_whole() {
+    let mut scene = Scene::new();
+    let heavy = with_text(ItemKind::SlimeBlock, 64, super::canon::READ_BYTES / 40);
+    let screen = full_of(&mut scene, &heavy);
+
+    batch(&mut scene, &screen, 54, None).unwrap();
+
+    assert_eq!(moves(&scene.sent()), ((54..90).collect(), true));
+}
+
+/// No move of a batch goes out on azalea's own prediction: `quick` follows
+/// a shift-click from every slot of every screen that takes a batch.
+#[test]
+fn every_screen_that_takes_a_batch_is_followed_from_every_slot() {
+    let mut takes = 0;
+    for kind in (0_u32..).map_while(MenuKind::from_u32) {
+        let screen = super::read::screen_kind(kind);
+        if !screen.takes_shift_batches() {
+            continue;
+        }
+        takes += 1;
+        for slot in 0..Menu::from_kind(kind).len() {
+            let mut menu = Menu::from_kind(kind);
+            *menu.slot_mut(slot).unwrap() = ItemStack::new(ItemKind::Cobblestone, 64);
+
+            let sure = super::quick::quick_move(screen, &mut menu, slot);
+
+            assert_eq!(sure, Some(true), "{kind:?} {slot}");
+        }
+    }
+    assert_eq!(takes, 8);
+}
+
+/// A packet's bytes, as they go out.
+fn bytes_of(packet: &ServerboundContainerClick) -> Vec<u8> {
+    use azalea::buf::AzBuf as _;
+    let mut bytes = Vec::new();
+    packet.azalea_write(vanilla(), &mut bytes).unwrap();
+    bytes
+}
+
+/// A group's packets are, byte for byte, what single shift-clicks send one
+/// after the other, each predicted on the copy the one before it left: the
+/// slots each changes, first to last, and the cursor. Stacks that merge,
+/// stacks that split over two slots, one that fills an empty slot, and
+/// items of the same kind that aren't like each other.
+#[rstest]
+#[case::from_the_bots_slots(9)]
+#[case::from_the_screens_own(0)]
+fn a_groups_packets_are_single_predictions_chained(#[case] slot: u16) {
+    let slime = |count| named(ItemKind::SlimeBlock, count, "Slime Block");
+    let other = |count| named(ItemKind::SlimeBlock, count, "Another");
+    let mut stacks = vec![ItemStack::Empty; 45];
+    for (at, stack) in [
+        (0, slime(60)),
+        (1, other(3)),
+        (2, slime(50)),
+        (3, slime(64)),
+        (4, ItemStack::new(ItemKind::Dirt, 7)),
+        (9, slime(64)),
+        (12, slime(17)),
+        (13, other(9)),
+        (20, slime(1)),
+        (36, slime(40)),
+        (44, slime(64)),
+    ] {
+        stacks[at] = stack;
+    }
+    let mut scene = Scene::new();
+    scene.opens(2, MenuKind::Generic9x1, "Sell");
+    scene.content(2, 6, stacks, ItemStack::new(ItemKind::Emerald, 2));
+    let screen = scene.screen();
+    scene.sent();
+    let mut inventory = scene.inventory();
+    let from: Vec<u16> = ShiftBatch::on(&screen, slot, None)
+        .unwrap()
+        .slots()
+        .collect();
+
+    let mut chained = Vec::new();
+    for slot in &from {
+        let (after, sure) = super::send::predict(
+            &inventory,
+            ScreenKind::Generic9x1,
+            ClickKind::Shift,
+            *slot,
+            &PlayerAbilities::default(),
+        )
+        .unwrap();
+        assert!(sure);
+        let changed_slots = (0_u16..45)
+            .filter(|at| {
+                inventory.menu().slot(usize::from(*at)) != after.menu().slot(usize::from(*at))
+            })
+            .map(|at| {
+                let now = after.menu().slot(usize::from(at)).unwrap();
+                (at, HashedStack::from_item_stack(now))
+            })
+            .collect();
+        chained.push(ServerboundContainerClick {
+            container_id: 2,
+            state_id: 6,
+            slot_num: i16::try_from(*slot).unwrap(),
+            button_num: 0,
+            click_type: ClickType::QuickMove,
+            changed_slots,
+            carried_item: HashedStack::from_item_stack(&after.carried),
+        });
+        inventory = after;
+    }
+    batch(&mut scene, &screen, slot, None).unwrap();
+
+    let sent = scene.sent();
+    assert_eq!(moves(&sent), (from, true));
+    let sent: Vec<Vec<u8>> = sent
+        .iter()
+        .filter_map(|packet| match packet {
+            ServerboundGamePacket::ContainerClick(click) => Some(bytes_of(click)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, chained.iter().map(bytes_of).collect::<Vec<_>>());
+    assert_eq!(scene.inventory().menu().slots(), inventory.menu().slots());
 }
 
 /// A shift-click whose prediction compares the stack with an item past its

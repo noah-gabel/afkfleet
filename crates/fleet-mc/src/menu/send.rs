@@ -40,8 +40,8 @@
 //!
 //! **A batch of shift-clicks** (`menu.shift_click_all`; ADR-0058) is one
 //! action of several quick-moves, each predicted on the screen the one
-//! before it left, each with the slots it changes and the window's state,
-//! and one barrier after the last. **Its first group goes out in the job
+//! before it left (a group of them on one copy of azalea's), each with the
+//! slots it changes and the window's state, and one barrier after the last. **Its first group goes out in the job
 //! that lets it out,** onto the screen the gate just compared with what the
 //! hook saw, as a click does. That is all of a batch that fits one group,
 //! and its barrier goes right behind it: the gate counted it when it let the
@@ -99,8 +99,8 @@ use fleet_core::script::menu::{
 use fleet_core::time;
 use tracing::{debug, warn};
 
-use super::canon::Budget;
-use super::{Menus, Open, quick, read};
+use super::quick::{self, Datas};
+use super::{Menus, Open, read};
 use crate::events::MenuReport;
 
 /// A game tick: no two groups of one batch's moves go out closer than this
@@ -331,15 +331,15 @@ fn plan(
                 slot_num: i16::try_from(click.slot()).map_err(|_| MenuRefusal::BadValue)?,
                 button_num: operation.button_num(),
                 click_type: operation.click_type(),
-                changed_slots: changed
-                    .iter()
-                    .map(|(slot, stack)| (*slot, HashedStack::from_item_stack(stack)))
-                    .collect(),
+                changed_slots: hashed(after.menu(), &changed).collect(),
                 carried_item: HashedStack::from_item_stack(&after.carried),
             };
             Planned {
                 packets: vec![packet.into_variant()],
-                predicted: changed.into_iter().map(|(slot, _)| slot).collect(),
+                predicted: changed
+                    .into_iter()
+                    .filter_map(|slot| u16::try_from(slot).ok())
+                    .collect(),
                 after: Some(after),
                 sure,
                 left: None,
@@ -358,7 +358,7 @@ fn plan(
             name: rename.name().as_str().to_owned(),
         }
         .into_variant()),
-        MenuAction::ShiftBatch(batch) => plan_batch(batch, screen, inventory, abilities, at)?,
+        MenuAction::ShiftBatch(batch) => plan_batch(batch, screen, inventory, at)?,
     })
 }
 
@@ -384,7 +384,6 @@ fn plan_batch(
     batch: &ShiftBatch,
     screen: &Screen,
     inventory: &Inventory,
-    abilities: &PlayerAbilities,
     at: DateTime<Utc>,
 ) -> Result<Planned, MenuRefusal> {
     inventory
@@ -397,14 +396,7 @@ fn plan_batch(
         window: screen.id().window().get(),
         state: screen.state(),
     };
-    let group = group(
-        inventory,
-        onto,
-        &mut left,
-        batch.clicked(),
-        batch.group(),
-        abilities,
-    );
+    let group = group(inventory, onto, &mut left, batch.clicked(), batch.group());
     if group.packets.is_empty() {
         return Err(MenuRefusal::BadValue);
     }
@@ -430,71 +422,74 @@ fn plan_batch(
     })
 }
 
-/// Up to `most` of a batch's moves from the front of `left`, each predicted
-/// on azalea's copy as the one before it left it, each its own quick-move
-/// with the slots it changes (ADR-0058, S3, S5). A slot that no longer holds
-/// an item like `clicked` is passed over and takes none of the group's
-/// moves. The moves' reads and predictions share one read's budget.
+/// Up to `most` of a batch's moves from the front of `left`, each its own
+/// quick-move with the slots it changes (ADR-0058, S3, S5). The group is
+/// predicted on one copy of azalea's, which each move changes in place, so
+/// each is predicted on what the one before it left; and the slots' data is
+/// made once for all of them, from one read's budget. A slot that no longer
+/// holds an item like `clicked` is passed over and takes none of the
+/// group's moves. Every screen that takes a batch is one `quick` follows
+/// from every slot (`menu`'s tests), so none goes out on azalea's own
+/// prediction.
 fn group(
     inventory: &Inventory,
     onto: Onto,
     left: &mut VecDeque<u16>,
     clicked: &Item,
     most: usize,
-    abilities: &PlayerAbilities,
 ) -> Group {
-    let mut budget = Budget::read();
+    let mut after = inventory.clone();
+    let carried = HashedStack::from_item_stack(&after.carried);
+    let mut datas = Datas::new(after.menu());
     let mut packets = Vec::new();
-    let mut last: Option<Inventory> = None;
     let mut sure = true;
-    let operation = |slot| operation(ClickKind::Shift, slot);
     while packets.len() < most
         && let Some(slot) = left.pop_front()
     {
-        let before = last.as_ref().unwrap_or(inventory);
-        let like = before
-            .menu()
-            .slot(usize::from(slot))
-            .and_then(|stack| read::item_within(stack, &mut budget))
+        let at = usize::from(slot);
+        let like = datas
+            .item(after.menu(), at)
             .is_some_and(|item| item.is_like(clicked));
         if !like {
             continue;
         }
-        let Some((after, move_sure)) = predict_within(
-            before,
-            onto.kind,
-            ClickKind::Shift,
-            slot,
-            abilities,
-            &mut budget,
-        ) else {
-            continue;
-        };
+        // Before the move: the copy shows no move that no packet says.
         let Ok(slot_num) = i16::try_from(slot) else {
             continue;
         };
-        let changed = changed(before.menu(), after.menu());
+        let Some(moved) = quick::quick_move_with(onto.kind, after.menu_mut(), at, &mut datas)
+        else {
+            continue;
+        };
+        let operation = operation(ClickKind::Shift, slot);
         let packet = ServerboundContainerClick {
             container_id: onto.window,
             state_id: onto.state.get(),
             slot_num,
-            button_num: operation(slot).button_num(),
-            click_type: operation(slot).click_type(),
-            changed_slots: changed
-                .iter()
-                .map(|(slot, stack)| (*slot, HashedStack::from_item_stack(stack)))
-                .collect(),
-            carried_item: HashedStack::from_item_stack(&after.carried),
+            button_num: operation.button_num(),
+            click_type: operation.click_type(),
+            changed_slots: hashed(after.menu(), &moved.changed).collect(),
+            carried_item: carried.clone(),
         };
         packets.push(packet.into_variant());
-        sure &= move_sure;
-        last = Some(after);
+        sure &= moved.sure;
     }
     Group {
+        after: (!packets.is_empty()).then_some(after),
         packets,
-        after: last,
         sure,
     }
+}
+
+/// Each of `slots` as a click's packet names what `menu` holds there.
+fn hashed(menu: &Menu, slots: &[usize]) -> impl Iterator<Item = (u16, HashedStack)> {
+    slots.iter().filter_map(|slot| {
+        let stack = menu.slot(*slot)?;
+        Some((
+            u16::try_from(*slot).ok()?,
+            HashedStack::from_item_stack(stack),
+        ))
+    })
 }
 
 /// A game tick of `menus`' batch of several groups, if one is kept: its
@@ -502,11 +497,7 @@ fn group(
 /// screen as azalea's copy shows it now; and its barrier, which the gate
 /// counts here, after its last move (ADR-0058, S4, S5). `None` when nothing
 /// goes out this tick.
-pub(super) fn pace(
-    menus: &mut Menus,
-    inventory: &Inventory,
-    abilities: &PlayerAbilities,
-) -> Option<Tick> {
+pub(super) fn pace(menus: &mut Menus, inventory: &Inventory) -> Option<Tick> {
     let at = menus.now();
     if time::elapsed(menus.batch.as_ref()?.last, at) < GROUP_INTERVAL {
         return None;
@@ -529,14 +520,7 @@ pub(super) fn pace(
             state: open.state,
         };
         let per_tick = paced.per_tick;
-        group(
-            inventory,
-            onto,
-            &mut paced.left,
-            &paced.clicked,
-            per_tick,
-            abilities,
-        )
+        group(inventory, onto, &mut paced.left, &paced.clicked, per_tick)
     } else {
         paced.left.clear();
         Group {
@@ -601,26 +585,6 @@ pub(super) fn predict(
     slot: u16,
     abilities: &PlayerAbilities,
 ) -> Option<(Inventory, bool)> {
-    predict_within(
-        inventory,
-        screen,
-        kind,
-        slot,
-        abilities,
-        &mut Budget::read(),
-    )
-}
-
-/// [`predict`], a shift-click paying for the items' data from what's left
-/// of `budget`.
-fn predict_within(
-    inventory: &Inventory,
-    screen: ScreenKind,
-    kind: ClickKind,
-    slot: u16,
-    abilities: &PlayerAbilities,
-    budget: &mut Budget,
-) -> Option<(Inventory, bool)> {
     let index = usize::from(slot);
     let menu = inventory.menu();
     menu.slot(index)?;
@@ -637,10 +601,12 @@ fn predict_within(
         swap(after.menu_mut(), index, hotbar);
         return Some((after, true));
     }
-    if kind == ClickKind::Shift
-        && let Some(sure) = quick::quick_move_within(screen, after.menu_mut(), index, budget)
-    {
-        return Some((after, sure));
+    if kind == ClickKind::Shift {
+        let mut datas = Datas::new(after.menu());
+        let moved = quick::quick_move_with(screen, after.menu_mut(), index, &mut datas);
+        if let Some(moved) = moved {
+            return Some((after, moved.sure));
+        }
     }
     after.simulate_click(&operation(kind, slot), abilities);
     if kind == ClickKind::Right {
@@ -699,15 +665,10 @@ fn empty_at_zero(stack: &mut ItemStack) {
     }
 }
 
-/// The slots `after` changed from `before`, with what each holds now.
-fn changed(before: &Menu, after: &Menu) -> Vec<(u16, ItemStack)> {
-    before
-        .slots()
-        .into_iter()
-        .zip(after.slots())
-        .enumerate()
-        .filter(|(_, (was, now))| was != now)
-        .filter_map(|(at, (_, now))| Some((u16::try_from(at).ok()?, now)))
+/// The slots `after` changed from `before`, first to last.
+fn changed(before: &Menu, after: &Menu) -> Vec<usize> {
+    (0..after.len())
+        .filter(|at| before.slot(*at) != after.slot(*at))
         .collect()
 }
 

@@ -91,8 +91,8 @@ use azalea::ecs::query::With;
 use azalea::ecs::schedule::IntoScheduleConfigs as _;
 use azalea::ecs::system::{Commands, Query};
 use azalea::ecs::world::World;
+use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
-use azalea::entity::{LocalEntity, PlayerAbilities};
 use azalea::inventory::{Menu, Player};
 use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
@@ -863,18 +863,14 @@ pub(super) fn let_go_now(world: &mut World, bot: Entity) {
 /// sent at the end of the tick, in the order the gate counted them.
 fn pace(
     mut commands: Commands,
-    mut bots: Query<
-        (Entity, &mut Menus, &mut Inventory, Option<&PlayerAbilities>),
-        With<LocalEntity>,
-    >,
+    mut bots: Query<(Entity, &mut Menus, &mut Inventory), With<LocalEntity>>,
 ) {
-    for (bot, mut menus, mut inventory, abilities) in &mut bots {
+    for (bot, mut menus, mut inventory) in &mut bots {
         // Read first: a bot without a batch isn't marked changed.
         if menus.batch.is_none() {
             continue;
         }
-        let abilities = abilities.cloned().unwrap_or_default();
-        let Some(tick) = send::pace(&mut menus, &inventory, &abilities) else {
+        let Some(tick) = send::pace(&mut menus, &inventory) else {
             continue;
         };
         if let Some(after) = tick.after {

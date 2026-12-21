@@ -39,8 +39,10 @@
 //! out unsure: a correction of them is `unclear` (ADR-0052).
 //!
 //! An item's data is made at most once a click, for the clicked slot and
-//! each slot it's compared with, from one read's budget (`canon`); the
-//! moves of one group of a batch share one read's budget (ADR-0058). A
+//! each slot it's compared with, from one read's budget ([`Datas`],
+//! `canon`). The moves of one group of a batch are done one after the other
+//! on one menu, so they share one [`Datas`]: each slot's data is made at
+//! most once for all of them, from one read's budget (ADR-0058). A
 //! comparison with data that isn't an item's own (past a limit) moves
 //! nothing onto that stack, and the click goes out unsure: the server may
 //! have merged them (Plan.md P17.20).
@@ -50,9 +52,10 @@ use azalea::registry::item::components::{
     Damage, DataComponentTrait, EquipmentSlot, Equippable, MaxDamage, MaxStackSize, Unbreakable,
 };
 use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData};
-use fleet_core::script::menu::ScreenKind;
+use fleet_core::script::menu::{Item, ScreenKind};
 
 use super::canon::{self, Budget, Made};
+use super::read;
 
 /// The most any slot holds, and the most an item's stack size may be: 99.
 const MOST_A_SLOT_HOLDS: i32 = 99;
@@ -107,26 +110,32 @@ impl Run {
     }
 }
 
-/// Each slot's data, made the first time a click compares it.
-struct Datas {
+/// Each slot's data on one menu, made the first time a shift-click needs
+/// it, all from one read's budget: for one shift-click, or for several done
+/// one after the other on that menu, which nothing else changes meanwhile.
+pub(super) struct Datas {
     slots: Vec<Option<Made>>,
     budget: Budget,
-    /// Every comparison so far was between items' own data.
-    sure: bool,
 }
 
 impl Datas {
-    fn new(menu: &Menu, budget: Budget) -> Self {
+    /// None made yet, with a whole read's budget.
+    pub(super) fn new(menu: &Menu) -> Self {
         Self {
             slots: vec![None; menu.len()],
-            budget,
-            sure: true,
+            budget: Budget::read(),
         }
     }
 
-    /// `stack`'s data, which slot `slot` holds: made once a click. A stack
-    /// only gets smaller, or is the clicked one put down, while it's
-    /// followed.
+    /// The item in slot `slot` of `menu` as a script reads it; `None` for an
+    /// empty slot.
+    pub(super) fn item(&mut self, menu: &Menu, slot: usize) -> Option<Item> {
+        read::item_with(menu.slot(slot)?, |stack| self.of(slot, stack).data)
+    }
+
+    /// `stack`'s data, which slot `slot` holds: made once. While they're
+    /// kept a slot's stack only changes its count, or a clicked one is put
+    /// down in it ([`put`](Self::put)).
     fn of(&mut self, slot: usize, stack: &ItemStackData) -> Made {
         if let Some(Some(made)) = self.slots.get(slot) {
             return made.clone();
@@ -144,54 +153,79 @@ impl Datas {
             *kept = Some(made.clone());
         }
     }
+}
 
-    /// Whether `target`, in slot `slot`, is the item whose data is
-    /// `moving`: never when either isn't an item's own, and then the click
-    /// isn't sure.
-    fn same(&mut self, slot: usize, target: &ItemStackData, moving: &Made) -> bool {
-        let made = self.of(slot, target);
-        if !made.exact || !moving.exact {
-            self.sure = false;
+/// What a shift-click did.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Moved {
+    /// Whether every comparison was between items' own data: the server
+    /// moves it just so.
+    pub(super) sure: bool,
+    /// The slots it changed, first to last.
+    pub(super) changed: Vec<usize>,
+}
+
+/// A shift-click being done.
+struct Moving<'a> {
+    datas: &'a mut Datas,
+    /// The clicked stack's data.
+    data: Made,
+    done: Moved,
+}
+
+impl Moving<'_> {
+    /// Whether `target`, in slot `slot`, is the item that moves: never when
+    /// the data of either isn't an item's own, and then the click isn't
+    /// sure.
+    fn joins(&mut self, slot: usize, target: &ItemStackData) -> bool {
+        let made = self.datas.of(slot, target);
+        if !made.exact || !self.data.exact {
+            self.done.sure = false;
             return false;
         }
-        made.data == moving.data
+        made.data == self.data.data
+    }
+
+    /// Slot `slot` holds something else now, or another count of it.
+    fn wrote(&mut self, slot: usize) {
+        self.done.changed.push(slot);
     }
 }
 
-/// [`quick_move_within`] with a read's budget of its own.
+/// [`quick_move_with`] for a click of its own: whether it's sure.
 #[cfg(test)]
 pub(super) fn quick_move(kind: ScreenKind, menu: &mut Menu, slot: usize) -> Option<bool> {
-    quick_move_within(kind, menu, slot, &mut Budget::read())
+    let mut datas = Datas::new(menu);
+    quick_move_with(kind, menu, slot, &mut datas).map(|moved| moved.sure)
 }
 
 /// A shift-click on `slot` of a `kind` screen, as vanilla moves it, done on
-/// `menu`: whether it's sure, or `None`, with `menu` untouched, when
-/// fleet-mc can't follow it exactly (a result slot, or a screen this module
-/// doesn't name). The items' data is paid for from what's left of
-/// `budget`: a click's own read's, or the one a group of a batch's moves
-/// shares.
-pub(super) fn quick_move_within(
+/// `menu` with the items' data from `datas`: what it did, or `None`, with
+/// `menu` untouched, when fleet-mc can't follow it exactly (a result slot,
+/// or a screen this module doesn't name).
+pub(super) fn quick_move_with(
     kind: ScreenKind,
     menu: &mut Menu,
     slot: usize,
-    budget: &mut Budget,
-) -> Option<bool> {
+    datas: &mut Datas,
+) -> Option<Moved> {
     if !follows(kind, slot) || menu.slot(slot).is_none() {
         return None;
     }
-    let mut datas = Datas::new(menu, *budget);
-    let sure = move_all(kind, menu, slot, &mut datas);
-    *budget = datas.budget;
-    Some(sure)
+    Some(move_all(kind, menu, slot, datas))
 }
 
-/// The rounds of a shift-click on `slot`, which holds a stack or nothing,
-/// with the click's `datas`: whether it's sure.
-fn move_all(kind: ScreenKind, menu: &mut Menu, slot: usize, datas: &mut Datas) -> bool {
-    let Some(ItemStack::Present(clicked)) = menu.slot(slot).cloned() else {
-        return true;
+/// The rounds of a shift-click on `slot`, which holds a stack or nothing.
+fn move_all(kind: ScreenKind, menu: &mut Menu, slot: usize, datas: &mut Datas) -> Moved {
+    let done = Moved {
+        sure: true,
+        changed: Vec::new(),
     };
-    let data = datas.of(slot, &clicked);
+    let Some(ItemStack::Present(clicked)) = menu.slot(slot) else {
+        return done;
+    };
+    let data = datas.of(slot, clicked);
+    let mut moving = Moving { datas, data, done };
     // A round fills one slot or more, or ends the click; a screen has
     // fewer slots than this.
     for _ in 0..=menu.len() {
@@ -200,7 +234,7 @@ fn move_all(kind: ScreenKind, menu: &mut Menu, slot: usize, datas: &mut Datas) -
         };
         let moved = runs(kind, menu, slot, &clicked)
             .into_iter()
-            .any(|run| move_into(kind, menu, slot, run, (&mut *datas, &data)));
+            .any(|run| move_into(kind, menu, slot, run, &mut moving));
         let same = menu
             .slot(slot)
             .is_some_and(|now| now.as_present().is_some_and(|now| now.kind == clicked.kind));
@@ -208,7 +242,10 @@ fn move_all(kind: ScreenKind, menu: &mut Menu, slot: usize, datas: &mut Datas) -
             break;
         }
     }
-    datas.sure
+    let mut done = moving.done;
+    done.changed.sort_unstable();
+    done.changed.dedup();
+    done
 }
 
 /// Whether fleet-mc follows a shift-click on `slot` of a `kind` screen
@@ -303,19 +340,19 @@ fn equipped_at(stack: &ItemStackData) -> Option<usize> {
 
 /// One move of `from`'s stack through `run`, as vanilla's
 /// `moveItemStackTo`: onto every stack of the same item and components up
-/// to what it holds, then into the first empty slot that takes it. `data` is
-/// `from`'s stack's, with the click's `datas`. Returns whether anything
-/// moved.
+/// to what it holds, then into the first empty slot that takes it, noted in
+/// `click`. Returns whether anything moved.
 fn move_into(
     kind: ScreenKind,
     menu: &mut Menu,
     from: usize,
     run: Run,
-    (datas, data): (&mut Datas, &Made),
+    click: &mut Moving<'_>,
 ) -> bool {
     let Some(ItemStack::Present(mut moving)) = menu.slot(from).cloned() else {
         return false;
     };
+    let before = moving.count;
     let mut moved = false;
     if stackable(&moving) {
         for to in run.slots() {
@@ -332,7 +369,7 @@ fn move_into(
             // A full stack, or another item, is passed over before its
             // components are read: that costs as much as the server put into
             // them.
-            if target.count >= most || target.kind != moving.kind || !datas.same(to, target, data) {
+            if target.count >= most || target.kind != moving.kind || !click.joins(to, target) {
                 continue;
             }
             let Some(ItemStack::Present(target)) = menu.slot_mut(to) else {
@@ -341,6 +378,7 @@ fn move_into(
             let taken = most.saturating_sub(target.count).min(moving.count);
             target.count = target.count.saturating_add(taken);
             moving.count = moving.count.saturating_sub(taken);
+            click.wrote(to);
             moved = true;
         }
     }
@@ -356,17 +394,20 @@ fn move_into(
             let mut stack = moving.clone();
             stack.count = placed;
             *slot = ItemStack::Present(stack);
-            datas.put(to, data);
+            click.datas.put(to, &click.data);
             moving.count = moving.count.saturating_sub(placed);
+            click.wrote(to);
             moved = true;
         }
     }
-    if let Some(slot) = menu.slot_mut(from) {
+    let changed = moving.count != before || moving.count <= 0;
+    if changed && let Some(slot) = menu.slot_mut(from) {
         *slot = if moving.count > 0 {
             ItemStack::Present(moving)
         } else {
             ItemStack::Empty
         };
+        click.wrote(from);
     }
     moved
 }
