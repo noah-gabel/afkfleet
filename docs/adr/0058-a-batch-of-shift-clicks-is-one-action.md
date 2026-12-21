@@ -7,7 +7,7 @@
 ## Context
 A script that empties its inventory into a screen shift-clicks one stack a round trip: one click in flight, its barrier behind it, at most one click a game tick (R1, R2). That is two to three ticks a stack, about three seconds for a full inventory.
 
-A person does it faster with vanilla's own gesture. **Shift + double-click** on a stack moves every stack like it: the client sends one quick-move for each matching slot in the same frame and waits for no answer in between (`AbstractContainerScreen`: for every slot of the clicked slot's container that may be picked up, holds an item and can quick-replace the stack clicked first). A vanilla server handles them one after the other, inside one tick if they arrive together; a click that carries an older state ID is still carried out, and the server sends the window's content again afterwards.
+A person does it faster with vanilla's own gesture. **Shift + double-click** on a stack moves every stack like it: the client sends one quick-move for each matching slot in the same frame and waits for no answer in between (`AbstractContainerScreen`: for every slot of the clicked slot's container that may be picked up, holds an item and can quick-replace the stack clicked first). A server handles them in the order they come, within a tick or two; a click that carries an older state ID is still carried out, and the server sends the window's content again afterwards.
 
 A client-side sell macro does the same, paced: a set number of stacks a game tick, one tick between the groups, and the next step only when the screen is full. The user runs one on a server whose sell plugin takes ten stacks a tick; it fills that plugin's screen in about 0.2 s. That plugin answers every click with a correction (it cancels the click and moves the items itself), so the screen, not the answer, says what happened.
 
@@ -33,9 +33,10 @@ A client-side sell macro does the same, paced: a set number of stacks a game tic
 
 ### S4. `per_tick`: pacing
 - **`menu.shift_click_all(n, per_tick)`** sends at most `per_tick` moves a game tick, 1 to 36 (the user's range; anything else is `bad_value`). Without it the whole batch goes out at once, which is vanilla's double-click.
-- **A batch that fits one group goes out in the job that sends it,** with its barrier, as a click does. **A batch of several groups goes out on the client's game ticks, one group a tick, from the next tick on** (decided here), so two groups are never closer than a tick; the barrier follows the last group. 36 stacks at `per_tick` 10 are four ticks.
+- **A batch that fits one group goes out in the job that sends it,** with its barrier, as a click does. **A batch of several groups goes out on the client's game ticks, one group a tick, from the next tick on, and never two groups within 50 ms of each other** (decided here; the 50 ms are in "As built"); the barrier follows the last group. 36 stacks at `per_tick` 10 are four groups, at least 150 ms from the first to the last.
 - **What it adds:** a server or a plugin that takes a set number of clicks a tick. Vanilla has no such limit; a plugin may, and a client-side sell macro's setting for it is a number a player has already found for that server.
-- **`unanswered` is counted from the barrier,** not from the first group: a batch spread over 36 ticks would otherwise lose 1.8 of its 5 seconds.
+- **`unanswered` is counted from the barrier,** not from the first group: a batch of 36 groups would otherwise lose 1.75 of its 5 seconds, or more.
+- **A batch is bounded by its groups, not by ticks:** at most 36 of them.
 
 ### S5. While a batch is spread over ticks
 - **A correction doesn't stop it.** A plugin that answers every click with a correction is the case the pacing is for, and a vanilla client doesn't stop either. Before each move of a later group, the slot is read again on the screen as it is then (what was predicted, with what the server sent since): a move goes out only if its slot still holds an item like the clicked stack, and is predicted from there. A slot that doesn't is passed over.
@@ -50,7 +51,24 @@ A client-side sell macro does the same, paced: a set number of stacks a game tic
 
 ### S7. API level 3
 - **`menu.shift_click_all` is level 3's one addition.** A script that names it is stamped level 3 at save, with its reason, as ADR-0053 stamps level 2; every other script keeps the level it had. The server sends a level-3 mode only to an agent that runs level 3, so an agent of the last release (v0.3.0, level 2) never gets one, and the app says why such a bot waits.
-- **`menu` is a level-2 object and `shift_click_all` a level-3 member of it,** found as `bot.name` is: by the lexer, in the text.
+- **`menu` is a level-2 object and `shift_click_all` a level-3 member of it,** found by the lexer, in the text, as `bot.name` is, but as any word `shift_click_all`, whatever stands before it: a menu passed on under another name is found too. A script's own function of that name costs it level 3, which harms nothing.
+- **A stored script keeps its level.** One stamped level 2 that names `shift_click_all` (saved through a server from before level 3) stays at 2 and stops where it calls it, with "this needs script API level 3; this mode's is 2".
+
+## As built (P17.25, 2026-12-21)
+- **Why a group waits 50 ms by the clock, and not only for a tick** (`GROUP_INTERVAL` in fleet-mc). azalea runs its updates about 60 times a second and a game tick at the first update more than 50 ms after the last tick was due, and it moves that due time on by 50 ms, not to now (`run_schedule_loop`, read at the pinned commit). So ticks keep 20 a second on average, and two of them can be one update apart: on this project's Windows PC the gaps alternated at about 31 and 62 ms. Two groups 31 ms apart can reach a server inside one of its ticks, which is what `per_tick` is there to prevent. With the wait, a group goes out at every tick where ticks are 50 ms apart, and at about every second one where they alternate.
+- **What the Paper harness showed** (`slow_trading::batches`, five runs in a row):
+  - 36 stacks at `per_tick` 10 arrived as groups of 10, 10, 10 and 6, 55 to 98 ms apart.
+  - Paper read 36 moves that arrived within 3 ms across two of its ticks, and now and then split a group of 10 across two (1 and 9, 6 and 4). No server tick handled more than 10.
+  - Every packet of every batch carried the window's current state ID, and the harness never corrected one.
+- **S6, measured.** With the wait, batches of 36 back and forth as fast as the limiter allowed came to 145 to 169 moves a second, at most 1,296 in any 7 seconds. With the wait set to 0 for one run, 417 moves a second went out for 15 seconds, and Paper did not kick the bot. So S6's bound is a margin from Paper's own numbers, not a limit seen on the harness, and the live case asserts the bound (the most moves in any 7 seconds), not a kick.
+- **Decided while building** (ADR-0025):
+  - `per_tick` is read as every whole number of the API is (2.5 is 2); below 1, above 36 or not a number is `bad_value`.
+  - A batch whose later moves were all passed over still sends its barrier, and only that.
+  - A batch asked for while a close of the bot's is on its way is refused `screen_changed`: the screen is going, and nothing was sent that a barrier would be owed for.
+  - Whether a slot still holds an item like the clicked stack, between two groups, is the click guard's comparison within a budget shared by the whole batch.
+  - `Misuse::NeedsLevel2` became `Misuse::NeedsLevel { level, has }`, one misuse for every level.
+  - The app's texts about levels name the level and no longer "this release", which stopped telling the last release's agent apart once there was a level 3.
+- **An app of the last release (v0.3.0) with a level-3 mode** reads and saves it (the server stamps it 3 again), but shows its level-2 texts for it: its own check knows no level 3. That can't be put right in an app already released; updating the app does.
 
 ## Consequences
 - **Easier:** a script fills a screen in a few ticks where it took seconds, with the packets a vanilla client sends for the same gesture.

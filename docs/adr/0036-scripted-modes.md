@@ -325,6 +325,7 @@ A snapshot fleet-mc builds on the host thread right before a hook:
 - **On the wire** `ModeDefinition` gains a `script` field. An agent before Phase 15 would skip it and read a mode with no steps, a mode that does nothing, which is exactly the silent failure to avoid.
 - **So `Hello` gains `script_api`,** the API level an agent runs: absent or 0 before Phase 15, 1 for Phase 15, 2 for Phase 16. **The server never sends a scripted mode to an agent below the level the mode needs.** Setting such a mode on a bot whose agent is too old answers 409 with its own code, a bot isn't placed on such an agent, and the bot's page says its agent must be updated.
 - **A mode records the level it was validated at;** Phase 16's objects make it level 2.
+  > Note (P17.25, 2026-12-21; [ADR-0058](0058-a-batch-of-shift-clicks-is-one-action.md), S7): level 3 is `menu.shift_click_all`. `Hello.script_api` is 3 from the release that carries it, and a level-3 mode goes only to an agent whose hello says 3 or more.
 - **The agent validates again** with its own engine and limits, and refuses per bot (`ModeRefused` with the error and its line), never by ending its stream as ADR-0034's case does.
 
 ### D14. Validation
@@ -524,6 +525,10 @@ fleet-mc's slow scenarios (`crates/fleet-mc/tests/minecraft/menus.rs`, [ADR-0049
 - **`Limited::Click`, a class of its own: one click a game tick (50 ms) a bot, no burst.** That's at most 20 clicks a second, 40 packets with R1's requests, beside the bot's own 40 or so: a sixth of what Paper's limiter takes, where 25 clicks a tick were needed for a kick, and vanilla has no limit. A screen gets at most one click a round trip anyway (R1).
 - **No server dropped a click below its kick,** so the limit is there for the packet limiter and to stay near what a person does, not against lost clicks.
 - **The user's own client** ([ADR-0049](0049-the-paper-harness.md), H5) is optional: if a person's fastest clicking comes out under 20 a second (`just paper-clicks`), the class is lowered to it before group B builds it (P16.7).
+
+> **Note (P17.25, 2026-12-21; [ADR-0058](0058-a-batch-of-shift-clicks-is-one-action.md)):** a batch of shift-clicks (`menu.shift_click_all`) is one action under R1 and one click under R2.
+> - **R1 holds as written:** one action pending, one barrier behind the batch's last move, one fate.
+> - **R2 gains one rule** (S6): after a batch of *n* moves the next click waits *n* × 5 ms, never less than the 50 ms after any click. A script that sends batches of 36 as fast as it may comes to about 205 packets a second beside the bot's own 40 or so.
 
 ## Amendment: the user's additions at group B's start (2026-11-25)
 The user added three more things when group B started, for it and the groups after it to build. Each is recorded at its tasks in Plan.md. What they leave open is decided here under ADR-0025, or where it's built, in that group's ADR.

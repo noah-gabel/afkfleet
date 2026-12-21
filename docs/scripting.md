@@ -1,6 +1,6 @@
 # Scripted modes: the script reference
 
-This is the reference for script authors: Admins and the Owner, who write scripted modes in the app's mode editor. Part 1 is the API of Phase 15, API level 1. Part 2 is Phase 16's, API level 2: the inventory, a server's menus and signs, and the time of day. The design behind it is in [ADR-0036](adr/0036-scripted-modes.md) and [ADR-0037](adr/0037-scripts-read-system-chat.md), and how it was built in ADR-0040 to [ADR-0046](adr/0046-the-stopgaps-way-out-and-phase-15s-check.md).
+This is the reference for script authors: Admins and the Owner, who write scripted modes in the app's mode editor. Part 1 is the API of Phase 15, API level 1. Part 2 is Phase 16's, API level 2: the inventory, a server's menus and signs, and the time of day. API level 3 adds one function to Part 2, `menu.shift_click_all`. The design behind it is in [ADR-0036](adr/0036-scripted-modes.md) and [ADR-0037](adr/0037-scripts-read-system-chat.md), and how it was built in ADR-0040 to [ADR-0046](adr/0046-the-stopgaps-way-out-and-phase-15s-check.md).
 
 **The tables of each object's members, of the hooks and of the reasons are generated** from the one description of the API that the editor's completion and hover read too (`crates/fleet-script/src/api/describe.rs`): `just gen` writes them, and a test holds them equal. Change a member there, never in a table here.
 
@@ -352,6 +352,7 @@ A script is never faster than a step mode. The limits sit below the script, so n
 | `chat.send` of plain chat | Once every 30 s |
 | `chat.send` of a declared command | As fast as the bot's own chat rate allows, the server's setting that also paces what's typed in the app |
 | A click, a screen's button, a trade, an anvil's name, a sign's answer | Once a game tick (50 ms), one at a time: the next after the last one's fate (Part 2) |
+| A batch of shift-clicks (`menu.shift_click_all`) | One click. After a batch of n moves, the next click waits n × 5 ms, never less than 50 ms: 180 ms after 36 |
 | `menu.close()`, `inventory.open()` | Never limited |
 
 A script itself is limited too:
@@ -562,6 +563,8 @@ The recipient is text of the declaration: nothing the server prints can change w
 
 Phase 16 adds to Part 1 and changes nothing in it. **What's here is API level 2:** the objects `inventory`, `menu`, `sign` and `clock`, `bot.name`, and the hooks `on_menu_open`, `on_menu_update`, `on_menu_close`, `on_click` and `on_sign_open`. A script that uses any of them needs agents of this release or later, and the server never sends it to an older one. **The server saves each script at the lowest level that runs it:** a script that uses none of these stays at level 1, so the last release's agents still run it, and declaring a sign needs level 2 whatever the script uses. Under the editor, the app says which level a script is and why. In a level-1 script these names are the script's own, as they always were: `let menu = 3;` still works there, and naming the object `menu` is refused when the mode is saved, with the level it needs.
 
+**API level 3 adds one function, `menu.shift_click_all`** ("A batch of shift-clicks", below). A script that names it is saved at level 3 and needs agents of the release that brought it; everything else here is as at level 2.
+
 A server's menu is a container with another look: a chest-shaped screen where a button is an item with a name and a few lines of lore. So a script reads slots and clicks slots, as a player does. **To see a screen as a script reads it,** open it with the bot and press Look in "What it sees" on the bot's page: each slot with its number, its row and column, and its item's ID, name, lore and components, as text to copy.
 
 ### Slots
@@ -674,6 +677,17 @@ A hook sees the screen as it was when the hook started. Between that moment and 
 **A slot read in an earlier hook** names what the script decided on: `menu.click(slot)` goes out only if this hook sees the same item on the same screen there, and answers `slot_changed` or `screen_changed` otherwise. A slot's number alone clicks whatever this hook sees there.
 
 **One action at a time.** A click, a screen's button, a trade or an anvil's name waits for its fate before the next may go (`click_pending`), and the screen takes at most one a game tick (`too_soon`, see Limits). Closing is never limited and never waits.
+
+### A batch of shift-clicks
+`menu.shift_click_all(slot)` is shift and a double click: it moves the slot's stack and every stack like it in the same part of the screen, with the packets a vanilla client sends when a player double-clicks a stack with shift held. **It is API level 3.**
+
+- **Which stacks:** the clicked slot first, then every other slot of the same part (the screen's own slots, or the bot's 36) that holds the same item with the same components, whatever its count, by slot number. At most 36 moves: the clicked slot and the first 35 others.
+- **Which screens:** a chest, a barrel, a dispenser, a dropper and a hopper, which is also what a plugin builds its screens from. On any other screen, and on a slot that holds nothing, it answers `bad_value`. A full destination is not refused: the moves go out, and the server leaves what doesn't fit where it is.
+- **One action.** It counts as one click, waits for the last action's fate as any click does (`click_pending`), and gets one `on_click(result)`, with the clicked slot. The check right before sending covers every slot of the batch: if one changed since the hook saw it, the answer is `slot_changed` and nothing is sent.
+- **`menu.shift_click_all(slot, per_tick)`** sends at most `per_tick` moves a game tick, 1 to 36 (anything else is `bad_value`), for a server whose plugin takes a set number of clicks a tick. Without it they all go out at once, as the double click's do. A group goes out no sooner than 50 ms after the one before: 36 stacks at 10 a tick are four groups and take at least 150 ms.
+- **While a paced batch is on its way,** `menu.pending` is true and the script's hooks run as always. A screen that closes or is replaced ends the batch: nothing more is sent, and its fate is `replaced`. A stack that is gone when its turn comes is passed over.
+- **After a batch of n moves the next click waits n × 5 ms,** never less than a game tick (`too_soon`): 180 ms after 36.
+- **Its fate is one for the whole batch.** On a server whose plugin answers every click by putting things back and then moves the items itself, it reads `rejected` whatever happened, as a click's does there. Judge it by the screen.
 
 ### What becomes of a click
 Every action a hook was given `ok` for gets exactly one `on_click(result)`: the reason it wasn't sent after all, or its fate. `result.ok` is `true` only for a fate of `ok`.
