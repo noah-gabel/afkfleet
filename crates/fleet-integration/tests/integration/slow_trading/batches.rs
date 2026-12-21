@@ -12,7 +12,8 @@
 //!   screen as one batch, one group, with one fate (S1, S2), and the server
 //!   has nothing to put right.
 //! - **Paced:** at 10 a tick, the moves arrive 10, 10, 10 and 6 together,
-//!   about a tick apart at least (S4).
+//!   the first ten at once and each later group a tick or more after the one
+//!   before (S4).
 //! - **What a batch leaves:** stacks of other items, and of the same item
 //!   with other components, stay where they are (S2).
 //! - **Back and forth:** batches of 36 sent as often as the click limit lets
@@ -181,6 +182,52 @@ fn groups<'a>(moves: &[&'a Record]) -> (Vec<Vec<&'a Record>>, Vec<i64>) {
     (groups, gaps)
 }
 
+/// How long after its first group a batch in four groups must bring its
+/// fourth, at least. The bot sends each group 50 ms after the one before at
+/// least, so the fourth goes out 150 ms after the first; a stall of 50 ms,
+/// of the way there or of the server's network thread, can hold the first
+/// one's arrival back and not the fourth's, which leaves 100. A batch sent
+/// at once brings all its moves within 3 ms or so.
+const FOURTH_AFTER_FIRST_MS: i64 = 100;
+
+/// Where moves that arrived at `arrivals` (in nanoseconds) fall into
+/// `groups` groups: the first move of each. The groups part at the longest
+/// waits between two moves, however long those are: a stall that brings two
+/// groups closer than [`APART`] leaves the wait between them longer than
+/// one inside a group.
+fn starts_of(arrivals: &[i64], groups: usize) -> Vec<usize> {
+    let mut waits: Vec<(i64, usize)> = arrivals
+        .windows(2)
+        .zip(1..)
+        .map(|(pair, next)| (pair[1] - pair[0], next))
+        .collect();
+    waits.sort_unstable_by_key(|(wait, _)| core::cmp::Reverse(*wait));
+    let mut starts: Vec<usize> = core::iter::once(0)
+        .chain(waits.into_iter().map(|(_, next)| next))
+        .take(groups)
+        .collect();
+    starts.sort_unstable();
+    starts
+}
+
+/// Whether moves that arrived at `arrivals` (in nanoseconds) are a full
+/// inventory sent 10 a tick: groups of 10, 10, 10 and 6, spread over ticks;
+/// or why not.
+fn at_10_a_tick(arrivals: &[i64]) -> Result<(), String> {
+    let starts = starts_of(arrivals, 4);
+    if arrivals.len() != 36 || starts != [0, 10, 20, 30] {
+        return Err(format!(
+            "{} moves in groups from {starts:?}",
+            arrivals.len()
+        ));
+    }
+    let span = (arrivals[30] - arrivals[0]) / 1_000_000;
+    if span < FOURTH_AFTER_FIRST_MS {
+        return Err(format!("the fourth group {span} ms after the first"));
+    }
+    Ok(())
+}
+
 /// Asserts every move carried the state the window had when the server
 /// handled it: none was put right, so none changed the state.
 fn each_on_the_windows_state(moves: &[&Record]) {
@@ -223,22 +270,26 @@ async fn slow_a_full_inventory_of_wheat_goes_into_the_sell_screen_as_one_batch_w
 }
 
 #[tokio::test]
-async fn slow_a_batch_at_10_a_tick_reaches_the_server_10_moves_a_tick_in_later_ticks() {
+async fn slow_a_batch_at_10_a_tick_reaches_the_server_10_moves_at_a_time_over_ticks() {
     on_paper(world().await, ONCE_STEPS, |world, paper| async move {
         let (agent, seen) = full_inventory_into_the_sell_screen(&world, &paper, ", 10").await;
         let moved = moves(&seen);
 
-        let (groups, gaps) = groups(&moved);
+        let arrivals: Vec<i64> = moved
+            .iter()
+            .filter_map(|click| click.number("arrived"))
+            .collect();
+        let mut waits: Vec<i64> = arrivals
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]) / 1_000)
+            .collect();
+        waits.sort_unstable_by_key(|wait| core::cmp::Reverse(*wait));
+        waits.truncate(5);
         eprintln!(
-            "PACED server ticks {:?}; ms between groups' arrivals {gaps:?}",
+            "PACED server ticks {:?}; the longest waits between two moves, in µs: {waits:?}",
             runs(&moved, "tick")
         );
-        let sizes: Vec<usize> = groups.iter().map(Vec::len).collect();
-        assert_eq!(sizes, [10, 10, 10, 6], "{gaps:?}");
-        // The bot sends each group 50 ms after the one before at least, so
-        // the four span 150 ms; the way to the server can bring the first
-        // and the last closer (by 17 ms here).
-        assert!(gaps.iter().sum::<i64>() >= 120, "{gaps:?}");
+        assert_eq!(at_10_a_tick(&arrivals), Ok(()), "{arrivals:?}");
         (agent, ())
     })
     .await;
@@ -453,4 +504,62 @@ async fn slow_batches_of_36_back_and_forth_as_fast_as_the_click_limit_allows_nev
         },
     )
     .await;
+}
+
+// --- How a paced batch is told from another, on arrivals of the test's own ---
+
+/// Arrivals of groups of `sizes` moves, `apart` ms after one another, the
+/// moves of one 50 µs apart: what the bot sends, as it leaves.
+fn sent(sizes: &[i64], apart: i64) -> Vec<i64> {
+    sizes
+        .iter()
+        .zip(0..)
+        .flat_map(|(size, group)| (0..*size).map(move |n| group * apart * 1_000_000 + n * 50_000))
+        .collect()
+}
+
+/// `arrivals` with everything that would come in the 50 ms after `from` ms
+/// held up until they're over, then 20 µs apart.
+fn stalled(arrivals: Vec<i64>, from: i64) -> Vec<i64> {
+    let from = from * 1_000_000;
+    let mut ready = from + 50_000_000;
+    arrivals
+        .into_iter()
+        .map(|arrival| {
+            if arrival < from || arrival >= ready {
+                return arrival;
+            }
+            ready += 20_000;
+            ready
+        })
+        .collect()
+}
+
+#[rstest::rstest]
+#[case::as_it_left(sent(&[10, 10, 10, 6], 50))]
+#[case::ticks_that_lag(sent(&[10, 10, 10, 6], 400))]
+#[case::the_first_group_held_up(stalled(sent(&[10, 10, 10, 6], 50), -2))]
+#[case::the_second_held_up(stalled(sent(&[10, 10, 10, 6], 50), 48))]
+#[case::the_third_held_up(stalled(sent(&[10, 10, 10, 6], 50), 98))]
+#[case::the_last_held_up(stalled(sent(&[10, 10, 10, 6], 50), 148))]
+fn a_batch_at_10_a_tick_is_known_though_a_stall_of_50_ms_holds_a_group_up(
+    #[case] arrivals: Vec<i64>,
+) {
+    assert_eq!(at_10_a_tick(&arrivals), Ok(()), "{arrivals:?}");
+}
+
+#[rstest::rstest]
+#[case::all_at_once(sent(&[36], 0), "36 moves in groups from")]
+#[case::all_at_once_behind_a_stall(stalled(sent(&[36], 0), 0), "36 moves in groups from")]
+#[case::groups_of_another_size(sent(&[12, 12, 12], 50), "36 moves in groups from")]
+#[case::a_move_a_tick(sent(&[1; 36], 50), "36 moves in groups from")]
+#[case::a_group_too_few(sent(&[10, 10, 10], 50), "30 moves in groups from")]
+#[case::groups_with_no_tick_between_them(
+    sent(&[10, 10, 10, 6], 5),
+    "the fourth group 15 ms after the first"
+)]
+fn a_batch_sent_otherwise_isnt_one_at_10_a_tick(#[case] arrivals: Vec<i64>, #[case] why: &str) {
+    let refused = at_10_a_tick(&arrivals).unwrap_err();
+
+    assert!(refused.starts_with(why), "{refused}");
 }
