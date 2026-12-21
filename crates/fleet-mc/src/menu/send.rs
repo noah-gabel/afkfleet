@@ -41,19 +41,20 @@
 //! **A batch of shift-clicks** (`menu.shift_click_all`; ADR-0058) is one
 //! action of several quick-moves, each predicted on the screen the one
 //! before it left (a group of them on one copy of azalea's), each with the
-//! slots it changes and the window's state, and one barrier after the last. **Its first group goes out in the job
-//! that lets it out,** onto the screen the gate just compared with what the
-//! hook saw, as a click does. That is all of a batch that fits one group,
-//! and its barrier goes right behind it: the gate counted it when it let the
-//! batch out. What's left of any other is kept on the bot (`Menus::batch`)
-//! and goes out a group a game tick ([`pace`]), never sooner than a tick
-//! after the group before: azalea may run a tick sooner than that. Each move
-//! of a later group is read again on azalea's copy as it is then, and goes
-//! out only if its slot still holds an item like the clicked stack, whatever
-//! its count. The gate owes such a batch's barrier until its last move, and
-//! no group goes out unless it does. Every way a screen ends ends the batch
-//! with its barrier (`super::Menus::end_batch`); the bot's own close sends
-//! it before the close.
+//! slots it changes and the window's state, and one barrier after the last.
+//! **Its first group goes out in the job that lets it out,** onto the screen
+//! the gate just compared with what the hook saw, as a click does. That is
+//! all of a batch that fits one group, and its barrier goes right behind it:
+//! the gate counted it when it let the batch out. What's left of any other
+//! is kept on the bot (`Menus::batch`) and goes out a group a game tick
+//! ([`pace`]), never sooner than a tick after the group before: azalea may
+//! run a tick sooner than that. Each move of a later group is read again on
+//! azalea's copy as it is then, and goes out only if its slot still holds an
+//! item like the clicked stack, whatever its count. The gate owes such a
+//! batch's barrier until its last move, and no group goes out unless it
+//! does. Every way a screen ends ends the batch with its barrier
+//! (`super::Menus::end_batch`); the bot's own close sends it before the
+//! close.
 //!
 //! **A screen that shows no slot (a jukebox's, a lectern's) takes no
 //! action.** fleet-core makes none for one (`Click::on` finds no slot there,

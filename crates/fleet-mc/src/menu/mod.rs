@@ -55,11 +55,11 @@
 //!   group goes out in the job that lets it out, as a click does (`send`);
 //!   then each game tick ([`pace`]) its next group, at least a tick after
 //!   the group before, and its barrier after its last move. It runs before
-//!   azalea's systems that read the inventory in the tick
-//!   (`connector::app` pins the order). Every way a
-//!   screen ends ends it, its barrier sent then ([`Menus::end_batch`]): the
-//!   server's close, another screen, a sign editor, a death, a world change;
-//!   the bot's own close sends it before the close.
+//!   azalea's systems that read the inventory in the tick (`connector::app`
+//!   pins the order). Every way a screen ends ends it, its barrier sent then
+//!   ([`Menus::end_batch`]): the server's close, another screen, a sign
+//!   editor, a death, a world change; the bot's own close sends it before
+//!   the close.
 //! - **Unanswered** ([`expire`], every game tick): an action whose
 //!   barrier had no reply in 5 s.
 //!
