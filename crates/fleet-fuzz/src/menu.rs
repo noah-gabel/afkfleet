@@ -15,8 +15,8 @@ use chrono::{DateTime, Utc};
 use fleet_core::mc::MenuView;
 use fleet_core::script::amount::find_amount;
 use fleet_core::script::menu::{
-    BotInventory, Click, ClickFate, ClickGate, ClickKind, Item, ItemData, Lore, MenuAction, Screen,
-    ScreenKind, StateId, TradeOffer, WindowId,
+    BotInventory, Click, ClickFate, ClickGate, ClickKind, Item, ItemData, Lore, MenuAction,
+    PerTick, Screen, ScreenKind, ShiftBatch, StateId, TradeOffer, WindowId,
 };
 use fleet_core::script::{
     ActionLimiter, BlockPosition, Blocks, BotFacts, DecimalMark, HookEvent, Identifier, Position,
@@ -476,14 +476,20 @@ struct Guarded {
     sent: u32,
     fates: u32,
     pending: bool,
+    /// Whether a paced batch that went out still owes its barrier.
+    owed: bool,
+    /// How many batches went out.
+    batches: u32,
 }
 
 /// The window every screen of the target opens in, as plugins reuse one.
 const WINDOW: WindowId = WindowId::new(1);
 
 impl Guarded {
-    /// A screen opens: a chest or a merchant, four slots of anything.
+    /// A screen opens: a chest or a merchant, four slots of anything. A
+    /// paced batch's barrier goes out first, as the screen it was on ends.
     fn open(&mut self, bytes: &mut Bytes<'_>) {
+        self.end_batch(true);
         let id = self.gate.opened(WINDOW);
         let kind = if bytes.byte().is_multiple_of(2) {
             ScreenKind::Generic9x1
@@ -572,6 +578,62 @@ impl Guarded {
         self.pending = true;
     }
 
+    /// A batch of shift-clicks of a slot the hook saw, sent onto the screen
+    /// as it is now: every slot it moves holds the item the hook saw there
+    /// (ADR-0058, S3). One in one group has its barrier out at once; a
+    /// paced one owes it until its last group or its screen's end (S5).
+    fn batch(&mut self, bytes: &mut Bytes<'_>) {
+        let Some(hook) = &self.seen else { return };
+        let per_tick = PerTick::try_from(i64::from(bytes.byte() % 4)).ok();
+        let Ok(batch) = ShiftBatch::on(hook, u16::from(bytes.byte() % 8), per_tick) else {
+            return;
+        };
+        let paced = batch.group() < batch.moves();
+        let action = MenuAction::ShiftBatch(Box::new(batch.clone()));
+        if self
+            .gate
+            .send(&action, self.screen.as_ref(), &[], self.now)
+            .is_err()
+        {
+            return;
+        }
+        assert!(self.screen.is_some(), "a batch went out onto no screen");
+        let Some(open) = &self.screen else { return };
+        assert!(
+            !self.pending,
+            "a batch went out while another action waited"
+        );
+        assert_eq!(open.id(), hook.id(), "onto another screen");
+        assert_eq!(open.state(), hook.state(), "onto another state");
+        assert_eq!(open.cursor(), hook.cursor(), "with another cursor");
+        for slot in batch.slots() {
+            assert_eq!(
+                open.slot(slot).and_then(|slot| slot.item()),
+                hook.slot(slot).and_then(|slot| slot.item()),
+                "a move onto another item"
+            );
+        }
+        self.sent += 1;
+        self.batches += 1;
+        self.pending = true;
+        if paced {
+            self.owed = true;
+        } else {
+            assert!(
+                self.gate.end_batch(self.now, true),
+                "a batch's barrier not counted"
+            );
+        }
+    }
+
+    /// A paced batch's barrier goes out: after its last group, or as its
+    /// screen or the session ends. It's counted once, and only for a batch.
+    fn end_batch(&mut self, sure: bool) {
+        let counted = self.gate.end_batch(self.now, sure);
+        assert_eq!(counted, self.owed, "a batch's barrier counted wrongly");
+        self.owed = false;
+    }
+
     /// A fate came, at a barrier's reply or after a wait.
     fn fate(&mut self, fate: Option<ClickFate>) {
         if let Some(fate) = fate {
@@ -583,11 +645,12 @@ impl Guarded {
 }
 
 /// The `click_guard` target: any sequence of screens opening and closing,
-/// a server's corrections, what a hook saw, clicks, barrier replies and
-/// waits. **A click goes out only onto the screen, the state, the cursor
-/// and the whole items the hook saw, never while another waits for its
-/// fate, and every click that went out gets exactly one fate**
-/// (ADR-0036, M3, M4, R1; ADR-0050, B5, B6).
+/// a server's corrections, what a hook saw, clicks and batches of
+/// shift-clicks, barrier replies and waits. **A click or a batch goes out
+/// only onto the screen, the state, the cursor and the whole items the hook
+/// saw, never while another waits for its fate, and every one that went
+/// out gets exactly one fate** (ADR-0036, M3, M4, R1; ADR-0050, B5, B6;
+/// ADR-0058, S3, S5).
 ///
 /// # Panics
 /// When a property breaks.
@@ -601,18 +664,25 @@ pub fn click_guard(data: &[u8]) {
         sent: 0,
         fates: 0,
         pending: false,
+        owed: false,
+        batches: 0,
     };
+    guard(&mut session, &mut bytes);
+}
+
+/// [`click_guard`]'s steps on `session`.
+fn guard(session: &mut Guarded, bytes: &mut Bytes<'_>) {
     for _ in 0..400 {
         if !bytes.left() {
             break;
         }
-        match bytes.byte() % 9 {
-            0 => session.open(&mut bytes),
-            1 => session.content(&mut bytes),
+        match bytes.byte() % 11 {
+            0 => session.open(bytes),
+            1 => session.content(bytes),
             2 => session.gate.slot(WINDOW, u16::from(bytes.byte() % 40)),
-            3 => session.cursor(&mut bytes),
+            3 => session.cursor(bytes),
             4 => session.seen.clone_from(&session.screen),
-            5 => session.click(&mut bytes),
+            5 => session.click(bytes),
             6 => {
                 let fate = session.gate.barrier_answered().map(|result| result.fate);
                 session.fate(fate);
@@ -623,14 +693,22 @@ pub fn click_guard(data: &[u8]) {
                 let fate = session.gate.expire(session.now).map(|result| result.fate);
                 session.fate(fate);
             }
+            9 => session.batch(bytes),
+            10 => {
+                let sure = bytes.byte().is_multiple_of(2);
+                session.end_batch(sure);
+            }
             _ => {
+                session.end_batch(true);
                 session.gate.closed();
                 session.screen = None;
             }
         }
         assert!(session.fates <= session.sent, "a fate without a click");
     }
-    // Long enough later every click has had its fate.
+    // The session ends: a batch's barrier goes out. Long enough later
+    // every click has had its fate.
+    session.end_batch(true);
     let later = time::add(session.now, Duration::from_mins(1));
     let fate = session.gate.expire(later).map(|result| result.fate);
     session.fate(fate);
@@ -683,9 +761,29 @@ pub(crate) fn seeds(name: &str) -> Option<Vec<Vec<u8>>> {
             vec![0, 1, 4, 5, 2, 1, 7, 120, 7, 0, 4, 5, 0, 2, 6, 6],
             // A close while a click waits.
             vec![0, 0, 4, 5, 0, 0, 8, 6, 0, 0, 4, 5, 0, 0, 6],
+            batch_seed(false),
+            batch_seed(true),
         ],
         _ => return None,
     })
+}
+
+/// A `click_guard` seed: a chest of three diamonds and a sword opens, the
+/// hook sees it and batches slot 0. All at once it's answered; `paced`,
+/// a move a tick, its screen closes before its last group, and the
+/// barrier goes out with the close (ADR-0058, S5).
+fn batch_seed(paced: bool) -> Vec<u8> {
+    let mut writer = Writer::default();
+    writer.byte(0).byte(0);
+    for known in [1, 1, 5, 1] {
+        writer.item(known, "", &[], "");
+    }
+    writer.byte(4).byte(9).byte(u8::from(paced)).byte(0);
+    if paced {
+        writer.byte(8);
+    }
+    writer.byte(6);
+    writer.0
 }
 
 #[cfg(test)]
@@ -693,6 +791,32 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn a_batch_seed_sends_its_batch_and_hears_its_one_fate() {
+        for paced in [false, true] {
+            let seed = batch_seed(paced);
+            let mut session = Guarded {
+                gate: ClickGate::new(),
+                now: moment(),
+                screen: None,
+                seen: None,
+                sent: 0,
+                fates: 0,
+                pending: false,
+                owed: false,
+                batches: 0,
+            };
+
+            guard(&mut session, &mut Bytes::new(&seed));
+
+            assert_eq!(
+                (session.batches, session.sent, session.fates),
+                (1, 1, 1),
+                "paced: {paced}"
+            );
+        }
+    }
 
     #[test]
     fn the_reader_reads_a_full_page_of_the_harness() {
