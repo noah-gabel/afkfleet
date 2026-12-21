@@ -835,11 +835,21 @@ mod tests {
     }
 
     /// A kick whose reason azalea 0.17.0 can't read, here a selector
-    /// without its `separator`, as vanilla writes one: azalea drops the
-    /// whole packet, so nothing of it reaches the session. The session ends
-    /// once the server closes the connection, as a disconnect without a
-    /// reason: a closed connection, which is transient, where the same kick
-    /// read whole is a conflict (the module's docs).
+    /// without its `separator`, as vanilla writes one, ends the session as a
+    /// closed connection, which is transient, where the same kick read whole
+    /// is a conflict (the module's docs). Its two halves hold two sides:
+    /// - **The first, azalea's reader:** both kicks are read from their bytes
+    ///   as azalea's connection reads them. azalea drops the one without a
+    ///   `separator` whole, so nothing of it reaches the session, and reads
+    ///   the other, which fleet-mc takes as a duplicate login.
+    /// - **The second, fleet-mc's own mapping alone:** a disconnect without a
+    ///   reason (`Event::Disconnect(None)`) is a closed connection, transient.
+    ///   That the session gets one once the server closes the connection is
+    ///   azalea's, and this half would still pass if azalea stopped reporting
+    ///   a dead connection so: an azalea bump reads it at the pinned commit in
+    ///   `azalea-client/src/plugins/disconnect.rs`,
+    ///   `disconnect_on_connection_dead`, which sends a `DisconnectEvent`
+    ///   without a reason.
     #[test]
     fn a_kick_whose_reason_azalea_cant_read_ends_as_a_closed_connection() {
         let unreadable =
