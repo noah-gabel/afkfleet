@@ -59,6 +59,8 @@ azalea 0.16.0 mines through four components: `LeftClickMine` (hold-to-mine is on
 ### G5. The right button
 - **A press uses once and notes the stack in hand.** From the next tick on, the hold uses again **every 4 game ticks**, the vanilla client's delay, unless the item is used over time.
 - **"Used over time" is read off the item:** a `consumable` or a `blocks_attacks` component (azalea knows every item's default components), or one of Minecraft's own items with a use duration: bow, crossbow, trident, spyglass, goat horn, brush. Such an item is one long use, **started again only when the stack in hand changed,** which is how a second piece of food follows the first.
+
+  > Note (2026-12-20, the third review round; Plan.md P17.20): **the 17 bundles are on that list too** (the plain one and the 16 dyed), so it names 23 items. One use of a bundle throws all its items out, one after another (measured on vanilla 26.4.1), so using it again every 4 ticks emptied it no faster and went on using it once it was empty (live: 25 uses in 100 ticks, 18 of them after the last item had left). A held right button on a bundle is now one long use.
 - **Held until used,** the button goes up at that change instead, with a `ReleaseUseItem` and `LetGo::ItemUsed`.
 - **Why not the server's "using item" flag.** A vanilla client asks its own prediction; azalea has none, and the server's flag arrives a round trip later, so on a slow connection a second use would slip out in the fourth tick. The item says the same thing without waiting.
 
@@ -140,7 +142,7 @@ D18 left it to this group. The second login is tested where it's decided: the pa
 - **A press reaches azalea at the next game tick,** up to 50 ms after the action.
 - **A held left button mines whatever the crosshair lands on** (G11), unless the mode lists its blocks (G13), and tries a refused break again and again.
 - **The index of passengers can call a vehicle occupied** whose passenger left without a new list from the server. A script then passes it over until one comes.
-- **The right button's "used over time"** is a list for the six items that say so in no component; a new such item in a Minecraft version would be clicked every 4 ticks until it's added.
+- **The right button's "used over time"** is a list for the items that say so in no component (six at first, 23 with the bundles; the note of 2026-12-20 above); a new such item in a Minecraft version would be clicked every 4 ticks until it's added.
 - **A step mode's `Sneak` and a script's keys don't mix:** the key state is written from `Held` whenever a script's key changes. A mode is steps or a script, never both.
 - **fleet-mc depends on more of azalea's inner workings,** re-checked at every bump (`docs/releasing.md`): the four mining components and `MiningSystems`; `PhysicsState`'s four fields, `Jumping` and `PhysicsSystems`; `StartUseItemQueued` and its handler; `HasClientLoaded` not being removed at a Login; `ItemStack::get_component` answering with an item's default components.
 

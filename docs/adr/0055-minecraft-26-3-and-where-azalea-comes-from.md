@@ -220,7 +220,7 @@ Read at `a253702e25` (0.16.0) and `d3f0ed613c` (`main`) by one subagent an area.
 
 **Events and chat rendering** (ADR-0011).
 - The `Event` enum: **holds**, the same 14 variants.
-- `TranslatableComponent::read` is now `into_text_component`; its template rules are the same character for character, the `%0$s` panic in debug builds included. azalea's own rendering still grows exponentially, so **fleet-mc's bounded renderer stays.**
+- `TranslatableComponent::read` is now `into_text_component`; its template rules are the same character for character, the `%0$s` panic included (an overflow, so in this workspace's release builds too: they keep overflow checks on; ADR-0011). azalea's own rendering still grows exponentially, so **fleet-mc's bounded renderer stays.**
 - **`FormattedText` has five new kinds** (`Keybind`, `Score`, `Selector`, `Nbt`, `Object`). 0.16.0 failed to read a message that held one; now it arrives. fleet-mc writes nothing for the kind itself and renders its siblings, as azalea does. A kick reason whose top level is one of them has no key.
 - **A malformed template:** azalea now renders nothing and loses the siblings; fleet-mc keeps showing the key and the siblings (it drops no server text). That case leaves the "same as azalea" table, with a test of its own.
 - **The chat kind comes from the server's registry,** so fleet-mc's lookup by vanilla's order, and its caveat about data packs that reorder chat types, go. A kind that isn't vanilla's (`Other`) counts as chat.

@@ -35,6 +35,7 @@ This records how group B built them, and what was left to decide.
 
 ### B4. Screens (M2, M18)
 - > Note (2026-12-17, Minecraft 26.4; ADR-0055): 26 kinds. The jukebox's is new, has 27 slots of its own on the server and 1 in azalea 0.17.0, and is the one kind that shows no slot and takes no click (`ScreenKind::shows_slots`).
+- > Note (2026-12-20, the third review round; Plan.md P17.20, ADR-0055): the lectern's is a second one. azalea 0.17.0 lays it out as the book and the bot's 36 slots, and vanilla 26.4.1 sends the book alone (measured: a content of 1 slot), so no slot index of azalea's copy can be trusted there. `shows_slots` is false for both, a script reads `menu.kind == "lectern"` with no slot, and a click on it is refused (`bad_value`). fleet-mc's own list of such screens (`menu::laid_out_otherwise`) is held equal to this one by a test.
 - **`ScreenKind` is azalea 0.16.0's 25 menu kinds and the inventory,** with the own slots azalea's `Menu` lays out. For example, the crafter has 9: azalea leaves out its result slot. A kind added in a Minecraft bump fails fleet-mc's match on azalea's enum, so it can't slip through.
   > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): azalea 0.17.0's 26 kinds and the inventory. For the jukebox `ScreenKind::own_slots` counts the server's 27, not the 1 azalea's `Menu` lays out; for every other kind it's still azalea's count, which a test of fleet-mc's holds (Plan.md P17.16).
 - **`ScreenId` is the window and which opening of the session it is.** A server counts its windows round from 1 to 100, and a plugin may reopen a screen under the old number. Since "a new screen is a new screen" (M2), the guard compares the opening too. Only `ClickGate` mints a `ScreenId`.
@@ -65,6 +66,7 @@ This records how group B built them, and what was left to decide.
   - else `ok`.
 
   `unanswered` comes at `expire` after 5 s. Every action sent gets exactly one fate.
+- > Note (2026-12-20, Plan.md P17.19; ADR-0036's R1 amendment): the bullets below describe a click's barrier. A close sends and counts one too (`ClickGate::send_close`), and until its reply the gate answers a server's opening with "close it too" (`ClickGate::server_opened`, `Opening::CloseToo`). The count is still never reset: one reply lost for good leaves every later click `unanswered` and, after a close, every screen closed too, until the bot reconnects.
 - **The barrier is counted, not named.** The gate counts barriers out and replies back, and the server answers them in order. A late reply belongs to its own, unanswered click and never answers the next, and a reply when no barrier is out answers nothing.
 - **The count is never reset, not even when a screen reopens:** a late reply would then answer the next click early. This trades liveness for safety. A server that never answered the barrier would leave every click `unanswered`, which the log shows; it would never cause a buy that isn't waited for.
 - **After `unanswered`, the screen takes nothing** (`unanswered`) until a screen is opened again. It can still be closed.
