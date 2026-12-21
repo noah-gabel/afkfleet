@@ -16,7 +16,7 @@ import type { BotResponse } from "../../../generated/BotResponse";
 import type { BotScreenItem } from "../../../generated/BotScreenItem";
 import type { BotScreenResponse } from "../../../generated/BotScreenResponse";
 import type { BotScreenSlot } from "../../../generated/BotScreenSlot";
-import { ranges } from "../sight";
+import { ranges, readsSlots } from "../sight";
 import {
   ALL_EMPTY,
   emptySlots,
@@ -33,6 +33,7 @@ import {
   SIGHT_OWN,
   SIGHT_PLAYER,
   SIGHT_UNSEEN,
+  SLOTS_UNREAD,
   screenKindLine,
   sightSign,
   sightUnknown,
@@ -71,16 +72,22 @@ function ItemFields({ item }: { item: BotScreenItem }) {
   );
 }
 
-/** A list of slots: each filled one with its item, the empty ones as ranges after it. */
+/**
+ * A list of slots: each filled one with its item, the empty ones as ranges after it. One a script
+ * doesn't read (a jukebox's or a lectern's) says so, never that it's empty.
+ */
 function Slots({
   label,
   slots,
   grid,
+  read = true,
 }: {
   label: string;
   slots: readonly BotScreenSlot[];
   /** Whether `menu.at(row, column)` names these slots: a screen's own grid. */
   grid: boolean;
+  /** Whether a script reads these slots: not a jukebox's or a lectern's. */
+  read?: boolean;
 }) {
   const labelId = useId();
   const filled = slots.filter((slot) => slot.item !== undefined);
@@ -91,7 +98,7 @@ function Slots({
         {label}
       </h3>
       {filled.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{ALL_EMPTY}</p>
+        <p className="text-sm text-muted-foreground">{read ? ALL_EMPTY : SLOTS_UNREAD}</p>
       ) : (
         <ol aria-labelledby={labelId} className="flex flex-col gap-2">
           {filled.map((slot) => (
@@ -140,8 +147,13 @@ function Answer({ answer }: { answer: BotScreenResponse }) {
               <ItemFields item={view.cursor} />
             </div>
           )}
-          <Slots label={SIGHT_OWN} slots={view.slots} grid />
-          <Slots label={SIGHT_PLAYER} slots={view.player} grid={false} />
+          <Slots label={SIGHT_OWN} slots={view.slots} grid read={readsSlots(view.kind)} />
+          <Slots
+            label={SIGHT_PLAYER}
+            slots={view.player}
+            grid={false}
+            read={readsSlots(view.kind)}
+          />
         </div>
       );
     }

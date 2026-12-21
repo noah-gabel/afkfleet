@@ -1,4 +1,4 @@
-# 0049. The Paper harness: Paper 26.1.2 and a test plugin, every input pinned, the plugin built offline
+# 0049. The Paper harness: Paper and a test plugin, every input pinned, the plugin built offline
 
 - **Status:** Accepted. Decided under ADR-0025; the supply chain is the user's reviewer's note (ADR-0036, M9)
 - **Date:** 2026-11-25
@@ -12,6 +12,14 @@ Phase 16 lets scripts read inventories and click in menus. Its sell macro and au
 ### H1. Paper 26.1.2, which speaks 26.1's protocol
 **Paper has no build for 26.1 itself,** only for 26.1.1 and 26.1.2 (PaperMC's download API, 2026-11-25). All three are protocol 775 (PrismarineJS's `protocolVersions.json`), azalea 0.16.0's, so a bot of the pinned azalea joins 26.1.2 as it joins 26.1. **Pinned: Paper 26.1.2, build 74** (2026-07-06, channel STABLE), the last build of 26.1.2. A Minecraft-version bump changes it with azalea, the nightly and the vanilla server's `VERSION` (`docs/releasing.md`).
 
+> Note (2026-12-18, Minecraft 26.4.1; ADR-0055): **the harness is still Paper 26.1.2, protocol 775, and a bot of the pinned azalea can't join it:** azalea speaks 26.4.1, protocol 779, since the bump. The harness no longer moves in the same step as azalea. It moves once Paper has a build of the bots' version that the user's rule allows: the newest on the stable channel that is at least 7 days old, else the newest such build on the beta channel, never one on `ALPHA` (ADR-0055, Z6; Plan.md P17.8, which waits for one). Until then the cases that start it can't pass against the pin: the `menus` and `screens` scenarios on Paper, the live sign answer among them, fleet-integration's `slow_trading`, its `ways_out` cases included, and `just long-run`.
+>
+> Note (2026-12-20; ADR-0055, Z6 as changed that day): the user allowed an `ALPHA` build while Paper has nothing else for the bots' version, so the harness moves to Paper 26.4.1 in Phase 17 after all (Plan.md P17.8). The rule for which build is ADR-0055's.
+>
+> Note (2026-12-20, P17.8 done): **the harness is Paper 26.4.1, build 76 on the `ALPHA` channel (2026-12-19)**, the newest build when Paper's API was read, with Mojang's 26.4.1 server jar, both by SHA-256; the JDK image stays (26.4.1 asks for Java 25). The build was a day old: no build of 26.4.1 is 7 days old, and the image is test-only. **The plugin needed no change:** it compiles against 26.4.1's paper-api with every lint an error, and its reflection finds what it read before. Its `api-version` is `26.4`. Two things differ on 26.4.1:
+> - **`white-list=false` is set in the harness's `server.properties`:** vanilla 26.4.1's own default turns the whitelist on, where 26.1.2's left it off, so "every other setting is Paper's default" has this one exception.
+> - **A join can bring `<player> moved too quickly!` warnings at the player's own spawn.** 26.4's answer to a teleport carries the position, and the server checks it as a move from a baseline it only sets at the connection's first tick; an answer read within the join's tick is measured from the origin. The server then teleports the player to where it already is. The live tests' warning checks leave out exactly those lines (that player, after its login, at exactly its login's coordinates) and nothing else.
+
 ### H2. Every input pinned, and checked before it's used
 `deploy/docker/paper.Dockerfile`, built with `harness/paper/` as its whole context:
 
@@ -23,6 +31,8 @@ Phase 16 lets scripts read inventories and click in menus. Its sell macro and au
 | Paper's 104 libraries, `paper-api` among them | 66 are inside Paper's jar, the rest inside Mojang's: both pinned above | The two checksums; Paper's launcher also checks each against the SHA-256 its jar lists (`META-INF/libraries.list`) |
 | The plugin's toolchain | `javac` and `jar` of the JDK image above | The image's digest |
 | The plugin's one dependency, `paper-api` 26.1.2 build 74 | It's the library Paper's launcher extracted from the pinned jar | As above |
+
+> Note (2026-12-20, Phase 17): the table names the inputs as they were decided, for 26.1.2. Today's are Paper 26.4.1 build 76 and Mojang's 26.4.1 server jar (H1's notes); `deploy/docker/paper.Dockerfile` is the one place each is named, and how each is pinned and checked is unchanged.
 
 - **Nothing after the two downloads reaches the network.** Paper's launcher patches the server and extracts its libraries with `RUN --network=none` (it finds Mojang's jar where it looks first, with the right SHA-256, and downloads nothing), and the plugin compiles with `RUN --network=none`: had either needed a download, the build would have failed.
 - **No build tool,** so no wrapper and no repository: the plugin is four Java files and a `plugin.yml`, compiled by `javac --release 25` with every lint an error but `classfile` (paper-api's classes name JetBrains' annotations, which aren't among the server's libraries and which nothing needs at run time) and packed by `jar` with a fixed date.

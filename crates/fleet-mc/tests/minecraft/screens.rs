@@ -18,10 +18,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use azalea::BlockPos;
 use azalea::app::{App, Update};
 use azalea::ecs::message::MessageReader;
 use azalea::ecs::observer::On;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
+use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{ClientboundGamePacket, ServerboundGamePacket};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
@@ -31,10 +33,11 @@ use fleet_core::mc::{
 use fleet_core::mode::GameAction;
 use fleet_core::net::TargetPolicy;
 use fleet_core::script::menu::{
-    AnvilName, ButtonPress, Click, ClickFate, ClickKind, MenuAction, MenuRefusal, Rename, Screen,
-    ScreenKind, Slot, TradeChoice,
+    AnvilName, BotInventory, ButtonPress, Click, ClickFate, ClickKind, MenuAction, MenuRefusal,
+    Rename, Screen, ScreenKind, SignAnswer, SignDraft, SignSide, SignTemplate, SignText, Slot,
+    TradeChoice,
 };
-use fleet_core::script::{Input, Key, Position};
+use fleet_core::script::{Given, Input, Key, Position, ValueDraft, ValueKind};
 use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession};
 
 use crate::checks::ticks_pass;
@@ -51,6 +54,12 @@ struct Wire {
     /// The state the server last gave each window, from its content and
     /// slot packets.
     states: HashMap<i32, u32>,
+    /// How many slots the server's last whole content of each window had.
+    contents: HashMap<i32, usize>,
+    /// Every slot of the bot's own the server sent on its own, in order:
+    /// `(0, slot)` of window 0, `(-2, slot)` of the inventory as a
+    /// `SetPlayerInventory` numbers it.
+    bots_slots: Vec<(i32, u32)>,
     keep_alives: u64,
     stats_replies: u64,
 }
@@ -82,9 +91,17 @@ fn record(
                     match &*received.packet {
                         ClientboundGamePacket::ContainerSetContent(content) => {
                             wire.states.insert(content.container_id, content.state_id);
+                            wire.contents
+                                .insert(content.container_id, content.items.len());
                         }
                         ClientboundGamePacket::ContainerSetSlot(slot) if slot.container_id >= 0 => {
                             wire.states.insert(slot.container_id, slot.state_id);
+                            if slot.container_id == 0 {
+                                wire.bots_slots.push((0, u32::from(slot.slot)));
+                            }
+                        }
+                        ClientboundGamePacket::SetPlayerInventory(slot) => {
+                            wire.bots_slots.push((-2, slot.slot));
                         }
                         ClientboundGamePacket::KeepAlive(_) => wire.keep_alives += 1,
                         ClientboundGamePacket::AwardStats(_) => wire.stats_replies += 1,
@@ -363,6 +380,7 @@ async fn slow_screens_on_vanilla() {
     a_villagers_trade(&mut bench).await;
     an_anvils_name(&mut bench).await;
     an_enchanting_tables_button(&mut bench).await;
+    a_shift_click_onto_a_partial_stack(&mut bench).await;
 
     within("disconnect", bench.session.disconnect()).await;
 }
@@ -793,8 +811,225 @@ async fn an_enchanting_tables_button(bench: &mut Bench) {
     );
 }
 
+/// A shift-click onto a stack of the same item, from a chest into the bot
+/// and back: fleet-mc predicts it as vanilla moves it, so its fate is `ok`,
+/// and the chest opened again shows the server's own counts (Plan.md
+/// P17.16; ADR-0052). Ender pearls stack to 16.
+async fn a_shift_click_onto_a_partial_stack(bench: &mut Bench) {
+    bench.rcon(&format!("clear {NAME}")).await;
+    // The bot's `inventory.20` is window 0's slot 29 and a chest's 47.
+    bench
+        .rcon(&format!(
+            "item replace entity {NAME} inventory.20 with minecraft:ender_pearl 10"
+        ))
+        .await;
+    bench
+        .rcon(&format!(
+            "setblock {} {} {} minecraft:air",
+            CHEST.0, CHEST.1, CHEST.2
+        ))
+        .await;
+    bench
+        .rcon(&format!(
+            "setblock {} {} {} minecraft:chest{{Items:[{{Slot:0b,id:\"minecraft:ender_pearl\",count:16}},{{Slot:5b,id:\"minecraft:ender_pearl\",count:12}}]}}",
+            CHEST.0, CHEST.1, CHEST.2
+        ))
+        .await;
+    bench
+        .until_menu("the pearls in the inventory", |menu| {
+            menu.inventory
+                .slot(29)
+                .and_then(Slot::item)
+                .is_some_and(|item| item.id().as_str() == "minecraft:ender_pearl")
+        })
+        .await;
+
+    // Into the bot: onto its 10 up to 16, the other 10 into its last
+    // empty slot, the hotbar's ninth.
+    let chest = open_chest(bench).await;
+    let before = pearls(&chest);
+    let into_the_bot = bench.click(&chest, ClickKind::Shift, 0).await;
+    let predicted = pearls(&bench.observe().await.menu.screen.unwrap());
+    bench.close().await;
+    let again = open_chest(bench).await;
+    let confirmed = pearls(&again);
+
+    assert_eq!(before, [(0, 16), (5, 12), (47, 10)]);
+    assert_eq!(into_the_bot, ClickFate::Ok);
+    assert_eq!(predicted, [(5, 12), (47, 16), (62, 10)]);
+    assert_eq!(confirmed, predicted, "the server's counts");
+
+    // Back into the chest: onto its 12 up to 16, the other 6 into its
+    // first empty slot.
+    let into_the_chest = bench.click(&again, ClickKind::Shift, 62).await;
+    let predicted = pearls(&bench.observe().await.menu.screen.unwrap());
+    bench.close().await;
+    let confirmed = pearls(&open_chest(bench).await);
+
+    assert_eq!(into_the_chest, ClickFate::Ok);
+    assert_eq!(predicted, [(0, 6), (5, 16), (47, 16)]);
+    assert_eq!(confirmed, predicted, "the server's counts");
+    bench.close().await;
+}
+
+/// Where `screen` holds ender pearls, and how many, first slot first.
+fn pearls(screen: &Screen) -> Vec<(u16, u32)> {
+    screen
+        .own()
+        .chain(screen.player())
+        .filter_map(|slot| {
+            slot.item()
+                .filter(|item| item.id().as_str() == "minecraft:ender_pearl")
+                .map(|item| (slot.index(), item.count().get()))
+        })
+        .collect()
+}
+
+// --- A lectern's screen on the vanilla test server (P17.20) ---
+
+/// The lectern south of the bot, with a written book on it.
+const LECTERN: (i32, i32, i32) = (0, FEET, 2);
+
+/// The bot's own items before the lectern opens: a slot of its inventory,
+/// as `inventory.slot` numbers it, and what it holds. The hand, the
+/// hotbar's first slot, stays empty.
+const ITEMS: [(u16, &str, u32); 2] = [(9, "minecraft:cobblestone", 7), (38, "minecraft:dirt", 5)];
+/// What the server gives the bot while the lectern is open: a slot of its
+/// inventory, not of its hotbar.
+const GIVEN: (u16, &str, u32) = (14, "minecraft:stick", 2);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_a_lecterns_screen_on_vanilla() {
+    let mut bench = Bench::new(Server::start(Mode::Offline).await, "vanilla").await;
+
+    a_lecterns_screen(&mut bench).await;
+
+    within("disconnect", bench.session.disconnect()).await;
+}
+
+/// Whether `inventory`'s slot holds `count` of `id`.
+fn holds(inventory: &BotInventory, (slot, id, count): (u16, &str, u32)) -> bool {
+    inventory
+        .slot(slot)
+        .and_then(Slot::item)
+        .is_some_and(|item| item.id().as_str() == id && item.count().get() == count)
+}
+
+async fn open_lectern(bench: &Bench) -> Screen {
+    let (x, _, z) = LECTERN;
+    bench
+        .use_at(
+            f64::from(x) + 0.5,
+            f64::from(FEET) + 0.5,
+            f64::from(z) + 0.5,
+        )
+        .await;
+    bench.screen("Lectern").await
+}
+
+/// The bot's own slots once a screen closed, `how`: every item it had
+/// before, at each of the next 20 game ticks, and then `given` too, if
+/// the server gave it while the screen was open.
+async fn keeps_its_slots(bench: &Bench, how: &str, given: Option<(u16, &str, u32)>) {
+    for tick in 0..20 {
+        let inventory = bench.observe().await.menu.inventory;
+        let lost: Vec<_> = (ITEMS.iter())
+            .filter(|item| !holds(&inventory, **item))
+            .collect();
+        assert!(
+            lost.is_empty(),
+            "{how}: {tick} game ticks after the close, the bot's inventory lacks {lost:?}: {inventory:#?}"
+        );
+        ticks_pass(&bench.session, 1).await;
+    }
+    if let Some(given) = given {
+        bench
+            .until_menu(&format!("{how}: what the server gave"), |menu| {
+                holds(&menu.inventory, given)
+            })
+            .await;
+    }
+}
+
+/// A lectern's screen on vanilla 26.4.1, as a vanilla client gets it: how
+/// many slots the server's window has, what the bot's screen shows of it,
+/// and the bot's own slots after the bot's close and after the server's.
+async fn a_lecterns_screen(bench: &mut Bench) {
+    for (slot, place) in [(ITEMS[0], "inventory.0"), (ITEMS[1], "hotbar.2")] {
+        let (_, id, count) = slot;
+        bench
+            .rcon(&format!(
+                "item replace entity {NAME} {place} with {id} {count}"
+            ))
+            .await;
+    }
+    let (x, y, z) = LECTERN;
+    let placed = bench
+        .rcon(&format!(
+            "setblock {x} {y} {z} minecraft:lectern[has_book=true]{{Book:{{id:\"minecraft:written_book\",count:1,components:{{\"minecraft:written_book_content\":{{title:\"Notes\",author:\"afkfleet\",pages:[\"One page\"]}}}}}}}}"
+        ))
+        .await;
+    assert!(placed.contains("Changed the block"), "{placed}");
+    bench
+        .until_menu("the bot's items", |menu| {
+            ITEMS.iter().all(|item| holds(&menu.inventory, *item))
+        })
+        .await;
+
+    // The bot's close, after the server gave it an item.
+    let opened = open_lectern(bench).await;
+    let window = opened.id().window().get();
+    let content = lock(&bench.wire).contents.get(&window).copied();
+    let shown = opened.own().chain(opened.player()).count();
+    let before = lock(&bench.wire).bots_slots.len();
+    let (_, id, count) = GIVEN;
+    bench
+        .rcon(&format!(
+            "item replace entity {NAME} inventory.5 with {id} {count}"
+        ))
+        .await;
+    ticks_pass(&bench.session, 10).await;
+    let while_open = lock(&bench.wire).bots_slots.split_off(before);
+    eprintln!(
+        "MEASURE vanilla lectern: the server's window has {content:?} slots; the bot's screen \
+         shows {shown}; the bot's slots the server sent while it was open: {while_open:?}"
+    );
+    bench.close().await;
+    bench
+        .until_menu("the bot's close", |menu| menu.screen.is_none())
+        .await;
+    keeps_its_slots(bench, "the bot's close", Some(GIVEN)).await;
+    let after = lock(&bench.wire).bots_slots.split_off(before);
+    eprintln!(
+        "MEASURE vanilla lectern: the bot's slots the server sent after the close: {after:?}"
+    );
+
+    // The server's close: the bot is out of the lectern's reach.
+    open_lectern(bench).await;
+    bench.put(0.5, 14.5, -90.0).await;
+    bench
+        .until_menu("the server's close", |menu| menu.screen.is_none())
+        .await;
+    keeps_its_slots(bench, "the server's close", None).await;
+    bench.put(0.5, 0.5, -90.0).await;
+
+    // What the bot's screen showed of it.
+    assert_eq!(opened.kind(), ScreenKind::Lectern);
+    assert_eq!(
+        content,
+        Some(1),
+        "the server's window has the book's slot alone"
+    );
+    assert_eq!(shown, 0, "a lectern's screen shows no slot");
+    assert!(
+        Click::on(&opened, ClickKind::Left, 0).is_err(),
+        "and takes no click"
+    );
+}
+
 // --- The Paper harness: the four fates, a new screen, the user's server's
-// auction flow and a sign nobody answers (P16.9 to P16.11) ---
+// auction flow, a sign answered and a sign nobody answers (P16.9 to P16.11,
+// P17.16) ---
 
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_screens_on_paper() {
@@ -804,6 +1039,7 @@ async fn slow_screens_on_paper() {
     the_four_fates_on_paper(&mut bench).await;
     a_new_screen_between_the_hook_and_its_click(&mut bench).await;
     the_users_auction_flow(&mut bench).await;
+    a_price_on_a_sign(&mut bench).await;
     a_sign_nobody_answers(&mut bench).await;
 
     let log = bench.server.log().await;
@@ -1123,6 +1359,105 @@ async fn the_potion_is_listed(bench: &Bench) {
             .any(|slot| slot.item().and_then(|item| item.potion()).is_some()),
         "the potion was listed"
     );
+}
+
+/// The first sign a bot answers on a live server: the harness opens an
+/// editor on a sign's front, the bot writes a price on its first line, and
+/// the plugin's own record has the lines it wrote. On the wire the answer
+/// names the sign and the side the editor opened (Plan.md P17.16; ADR-0036,
+/// M16). The record names no side: the harness opens fronts alone.
+async fn a_price_on_a_sign(bench: &mut Bench) {
+    let logged = bench
+        .server
+        .log()
+        .await
+        .matches("harness-sign player=")
+        .count();
+    bench.rcon(&format!("harness sign {NAME}")).await;
+    let SessionEvent::SignOpened(editor) =
+        wait_for(&mut bench.events, "the sign editor", |event| {
+            matches!(event, SessionEvent::SignOpened(_))
+        })
+        .await
+    else {
+        unreachable!("wait_for found an editor");
+    };
+    let opened = bench.server.log().await;
+    let at = opened
+        .lines()
+        .rev()
+        .find_map(|line| {
+            let (_, after) = line.split_once(&format!("harness-sign-open player={NAME} at="))?;
+            let at = after.split_whitespace().next()?;
+            let mut parts = at.split(',').map(|part| part.parse::<i32>().unwrap());
+            Some((parts.next()?, parts.next()?, parts.next()?))
+        })
+        .expect("the harness logged where the sign is");
+
+    let answered = bench
+        .menu(MenuCommand::AnswerSign {
+            editor,
+            answer: SignAnswer::Write(price_sign(1_499)),
+        })
+        .await;
+    let record = within("the plugin's record of the sign", async {
+        loop {
+            let log = bench.server.log().await;
+            if let Some(line) = log
+                .lines()
+                .filter(|line| line.contains("harness-sign player="))
+                .nth(logged)
+            {
+                return line.to_owned();
+            }
+            ticks_pass(&bench.session, 5).await;
+        }
+    })
+    .await;
+    let update = lock(&bench.wire)
+        .sent
+        .iter()
+        .rev()
+        .find_map(|packet| match packet {
+            ServerboundGamePacket::SignUpdate(update) => Some(update.clone()),
+            _ => None,
+        })
+        .expect("the answer went out");
+
+    assert_eq!(editor.side(), SignSide::Front);
+    assert_eq!(
+        (editor.at().x, editor.at().y, editor.at().z),
+        at,
+        "the editor's sign is the harness's"
+    );
+    assert_eq!(answered, Ok(()));
+    assert!(
+        record.contains(&format!("harness-sign player={NAME} lines=[1499, , , ]")),
+        "{record}"
+    );
+    assert_eq!(update.pos, BlockPos::new(at.0, at.1, at.2));
+    assert_eq!(update.slot, SignTextSlot::Front);
+    assert_eq!(update.lines, ["1499", "", "", ""]);
+    assert_eq!(bench.observe().await.menu.sign, None, "answered once");
+}
+
+/// A sign whose first line is `price`, as a script's declared sign renders
+/// it.
+fn price_sign(price: i64) -> SignText {
+    SignTemplate::try_from(SignDraft {
+        key: "price".to_owned(),
+        lines: vec!["{price}".to_owned()],
+        values: vec![ValueDraft {
+            name: "price".to_owned(),
+            kind: ValueKind::Integer {
+                min: 1,
+                max: 1_000_000,
+            },
+        }],
+    })
+    .unwrap()
+    .render(&[("price", Given::Integer(price))])
+    .unwrap()
 }
 
 /// A sign editor the script doesn't answer is never answered: not while it

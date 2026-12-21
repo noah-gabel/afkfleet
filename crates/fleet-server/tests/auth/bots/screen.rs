@@ -206,7 +206,9 @@ async fn a_bot_on_an_agent_at_level_2_shows_what_its_agent_says_it_sees(
     );
 
     assert_eq!(seen.status, 200, "{}", seen.text);
-    insta::assert_json_snapshot!("bot_screen_seen", seen.body);
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("bot_screen_seen", seen.body);
+    });
 }
 
 /// Each look spends the caller's own limit, once they may see the bot: a

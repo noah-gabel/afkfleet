@@ -132,7 +132,9 @@ async fn each_viewer_sees_an_account_with_their_level_and_the_owner_only_from_ma
         redacted(admin_with_view.body),
     );
 
-    insta::assert_json_snapshot!("account_as_each_viewer_sees_it", seen);
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("account_as_each_viewer_sees_it", seen);
+    });
 }
 
 #[sqlx::test(migrations = false)]

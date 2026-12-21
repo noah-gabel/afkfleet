@@ -304,8 +304,7 @@ pub(crate) fn unasked(log: &str, players: &[&str], caused: &[&str]) -> Vec<Strin
 pub(crate) fn items(state: &Record) -> BTreeMap<String, u32> {
     state
         .get("items")
-        .map(|items| items.trim_start_matches('{').trim_end_matches('}'))
-        .unwrap_or_default()
+        .map_or_default(|items| items.trim_start_matches('{').trim_end_matches('}'))
         .split(", ")
         .filter_map(|entry| {
             let (key, count) = entry.rsplit_once('=')?;

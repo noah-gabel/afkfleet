@@ -36,7 +36,7 @@ pub use action::{
     AnvilName, AnvilNameError, ButtonPress, Click, ClickKind, MenuAction, MenuRefusal, Rename,
     TradeChoice,
 };
-pub use gate::{ClickFate, ClickGate, ClickResult};
+pub use gate::{ClickFate, ClickGate, ClickResult, Opening};
 pub use item::{Enchantments, Item, ItemData};
 pub use screen::{
     BotInventory, Grid, Place, Screen, ScreenId, ScreenKind, Slot, StateId, TradeOffer, WindowId,

@@ -43,8 +43,12 @@ fn on_stop() {
 
 fn on_timer(name) {
     if name == "open" {
-        if !menu.open && state.phase != "confirmed" && !chat.send("auction").ok {
-            timer.after(1000, "open");
+        // Until a screen opens, it asks again: a command can bring none,
+        // and a screen that opens before the reply to the bot's own close
+        // is closed too, never heard of.
+        if !menu.open && state.phase != "confirmed" {
+            let wait = if chat.send("auction").ok { 3000 } else { 1000 };
+            timer.after(wait, "open");
         }
     } else if name == "step" {
         step();

@@ -26,10 +26,10 @@ use core::pin::Pin;
 use core::time::Duration;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use azalea::account::{Account, AccountTrait};
 use azalea::auth::AuthError;
 use azalea::auth::certs::Certificates;
 use azalea::auth::sessionserver::{self, ClientSessionServerError, SessionServerJoinOpts};
+use azalea::protocol::account::{Account, AccountTrait};
 use fleet_core::disconnect::{AccountRestriction, DisconnectReason, SessionServerFailure};
 use fleet_core::id::BotId;
 use fleet_core::mc::SessionCredentials;
@@ -186,17 +186,13 @@ impl AccountTrait for TokenAccount {
     /// server-issued token, and reports a failure to the session.
     fn join<'a>(
         &'a self,
-        public_key: &'a [u8],
-        private_key: &'a [u8; 16],
-        server_id: &'a str,
+        digest: &'a str,
         proxy: Option<reqwest::Proxy>,
     ) -> BoxFuture<'a, Result<(), ClientSessionServerError>> {
         Box::pin(self.finish_join(sessionserver::join(SessionServerJoinOpts {
             access_token: self.token.expose_secret(),
-            public_key,
-            private_key,
             uuid: &self.uuid,
-            server_id,
+            digest,
             proxy,
         })))
     }
@@ -215,8 +211,11 @@ fn join_failure(error: &ClientSessionServerError) -> DisconnectReason {
         ClientSessionServerError::MultiplayerDisabled => {
             restricted(AccountRestriction::MultiplayerDisabled)
         }
+        // A 403 whose body isn't JSON came back as an `HttpError` before
+        // azalea 0.17.0, so it's classified as one.
         ClientSessionServerError::AuthServersUnreachable
-        | ClientSessionServerError::HttpError(_) => {
+        | ClientSessionServerError::HttpError(_)
+        | ClientSessionServerError::Json(_) => {
             session_server_failed(SessionServerFailure::Unreachable)
         }
         ClientSessionServerError::RateLimited => {
@@ -239,6 +238,7 @@ fn label(error: &ClientSessionServerError) -> &'static str {
         ClientSessionServerError::MultiplayerDisabled => "multiplayer_disabled",
         ClientSessionServerError::AuthServersUnreachable => "auth_servers_unreachable",
         ClientSessionServerError::HttpError(_) => "http_error",
+        ClientSessionServerError::Json(_) => "json",
         ClientSessionServerError::RateLimited => "rate_limited",
         ClientSessionServerError::Unknown(_) => "unknown",
         ClientSessionServerError::UnexpectedResponse { .. } => "unexpected_response",
@@ -351,6 +351,12 @@ mod tests {
         ClientSessionServerError::HttpError(reqwest::Proxy::http("http://[::1").unwrap_err())
     }
 
+    /// A real `serde_json::Error`, as azalea returns it for a 403 whose body
+    /// isn't JSON.
+    fn json_error() -> ClientSessionServerError {
+        ClientSessionServerError::Json(serde_json::from_str::<()>("x").unwrap_err())
+    }
+
     /// One error of every kind azalea's session-server call returns.
     fn every_error() -> Vec<ClientSessionServerError> {
         vec![
@@ -360,6 +366,7 @@ mod tests {
             ClientSessionServerError::MultiplayerDisabled,
             ClientSessionServerError::AuthServersUnreachable,
             http_error(),
+            json_error(),
             ClientSessionServerError::RateLimited,
             ClientSessionServerError::Unknown("SomethingNewException".to_owned()),
             ClientSessionServerError::UnexpectedResponse {
@@ -471,6 +478,7 @@ mod tests {
         session_server_failed(SessionServerFailure::Unreachable)
     )]
     #[case::http_error(http_error(), session_server_failed(SessionServerFailure::Unreachable))]
+    #[case::json(json_error(), session_server_failed(SessionServerFailure::Unreachable))]
     #[case::rate_limited(
         ClientSessionServerError::RateLimited,
         session_server_failed(SessionServerFailure::RateLimited)

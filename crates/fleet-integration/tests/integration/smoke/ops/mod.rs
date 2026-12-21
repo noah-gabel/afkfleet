@@ -6,8 +6,9 @@
 //!
 //! - **A restore after a crash** (`afkfleet-ops-crash`, the host path): the
 //!   install with the backups' folder left to `sudo sh setup.sh init`, the
-//!   Owner, `check`, `update`; a write, a backup, another write; `database
-//!   check` beside the server; the server killed, and `database check` of
+//!   Owner, `check` (on CI, with host ports 80 and 443 free, or the failure
+//!   names what holds them), `update`; a write, a backup, another write;
+//!   `database check` beside the server; the server killed, and `database check` of
 //!   what the kill left; `restore` moves the database and its `-wal` aside, never
 //!   opened, and ends stopped; `files put-back` undoes it, and a second
 //!   `restore` does it again; the start it prints brings back the first

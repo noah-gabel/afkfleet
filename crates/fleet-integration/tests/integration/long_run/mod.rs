@@ -14,8 +14,10 @@
 //! [`trades::count`] counts from the harness's own records: double buys,
 //! silent misses and clicks onto another screen must all be none, and
 //! Paper's log holds no kick or warning about either player but the one
-//! the part caused. Each part prints its counts as `LONG` lines, the last
-//! of them how long the buyer's hooks took (ADR-0057).
+//! the part caused, and the server's own warnings at an answer to a join's
+//! teleport ([`but_the_joins_answers`]). Each part prints its counts as
+//! `LONG` lines, the last of them how long the buyer's hooks took
+//! (ADR-0057).
 
 use core::time::Duration;
 use std::rc::Rc;
@@ -26,12 +28,13 @@ use fleet_core::script::{LeashRadius, MessageDraft, ScriptDraft, ToolGuard};
 use crate::harness::agent::Agent;
 use crate::harness::hooks;
 use crate::harness::logs::PATIENCE;
-use crate::harness::paper::{KICKED_BY_AN_OPERATOR, Paper, unasked};
+use crate::harness::paper::{KICKED_BY_AN_OPERATOR, Paper, Record, unasked};
 use crate::harness::trades::{self, Trades};
 use crate::harness::world::World;
 use crate::slow_scripts::{entries, request};
 use crate::slow_trading::{
-    NAME, OTHER, agent, fits, harness, kick, on_paper, rcon, scripted_bot, the_other_player, world,
+    NAME, OTHER, agent, but_the_joins_answers, fits, harness, kick, on_paper, rcon, scripted_bot,
+    the_other_player, world,
 };
 
 /// The buyer's script; see the file.
@@ -289,6 +292,23 @@ async fn clicks_reached(world: &World, count: usize) {
     .await;
 }
 
+/// How many screens the bot closed too (Plan.md P17.19; ADR-0036, R1), as
+/// the harness saw them: a close of the bot's right after another of its
+/// own, with nothing opened or closed between, which the server read when
+/// the first had closed the screen it opened before reading it.
+fn closed_too(records: &[Record]) -> usize {
+    let bots_close =
+        |record: &&Record| record.kind == "close" && record.get("reason") == Some("PLAYER");
+    let screens: Vec<&Record> = records
+        .iter()
+        .filter(|record| record.of(NAME) && (record.kind == "open" || record.kind == "close"))
+        .collect();
+    screens
+        .windows(2)
+        .filter(|pair| matches!(pair, [first, second] if bots_close(first) && bots_close(second)))
+        .count()
+}
+
 /// The part's counts and what it did, as `LONG` lines.
 fn report(part: usize, trades: &Trades, faults: &Faults, took: Duration) -> Vec<String> {
     let list = |counts: &std::collections::BTreeMap<String, usize>| {
@@ -399,6 +419,10 @@ async fn part(world: Rc<World>, paper: Rc<Paper>, number: usize) -> (Agent, ()) 
     for line in report(number, &trades, &faults, took) {
         eprintln!("{line}");
     }
+    eprintln!(
+        "LONG part {number}: screens the bot closed too (P17.19), as the harness saw them: {}",
+        closed_too(&records)
+    );
     // How near the buyer's hooks came to their time (ADR-0057).
     if let Some(times) = hooks::hook_times(&agent_lines) {
         eprintln!("LONG part {number}: {times}");
@@ -412,7 +436,11 @@ async fn part(world: Rc<World>, paper: Rc<Paper>, number: usize) -> (Agent, ()) 
         "clicks onto another screen"
     );
     assert_eq!(
-        unasked(&log, &[NAME, OTHER], &[KICKED_BY_AN_OPERATOR]),
+        unasked(
+            &but_the_joins_answers(&log),
+            &[NAME, OTHER],
+            &[KICKED_BY_AN_OPERATOR]
+        ),
         Vec::<String>::new()
     );
     assert!(trades.asked >= CLICKS, "{}", trades.asked);

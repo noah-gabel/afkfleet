@@ -33,6 +33,7 @@
 
 mod chaos;
 mod checks;
+mod holders;
 mod ops;
 mod stack;
 

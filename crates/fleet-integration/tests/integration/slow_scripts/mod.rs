@@ -165,12 +165,11 @@ fn numbers(output: &str) -> Vec<f64> {
     output
         .rsplit_once('[')
         .and_then(|(_, list)| list.split_once(']'))
-        .map(|(list, _)| {
+        .map_or_default(|(list, _)| {
             list.split(',')
                 .filter_map(|number| number.trim().trim_end_matches(['d', 'f']).parse().ok())
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Where `name`'s feet are, as the server has it.

@@ -99,6 +99,19 @@ fn chest(slots: Vec<wire::SeenSlot>) -> wire::Seen {
     }
 }
 
+/// A jukebox's screen, new in 26.4, as an agent would send it.
+fn jukebox(slots: Vec<wire::SeenSlot>) -> wire::Seen {
+    wire::Seen {
+        screen: Some(wire::SeenScreen {
+            kind: "jukebox".to_owned(),
+            title: "Chest".to_owned(),
+            slots,
+            cursor: Some(wire_item("minecraft:stone")),
+        }),
+        ..wire::Seen::default()
+    }
+}
+
 fn refusal(message: wire::AgentMessage) -> ConvertError {
     read(message).unwrap_err()
 }
@@ -306,6 +319,46 @@ fn a_sign_editor_crosses_with_its_place_and_side() {
     assert_eq!(sign.side, fleet_core::script::menu::SignSide::Back);
 }
 
+/// A jukebox's screen crosses with its kind, its title and its cursor,
+/// and no slot: fleet-mc reads none of it (Plan.md P17.16).
+#[test]
+fn a_jukebox_crosses_with_its_kind_and_title_and_no_slot() {
+    let stone = Item::new(
+        Identifier::try_from("minecraft:stone").unwrap(),
+        NonZeroU32::MIN,
+        ItemData::new(Vec::new()),
+    );
+    let shown = Screen::shown(
+        ScreenKind::Jukebox,
+        "Chest",
+        (1..=63).map(|n| Some(item("minecraft:music_disc_cat", n))),
+        Some(stone),
+    );
+    let message = answer(Seen {
+        inventory: BotInventory::new([]),
+        screen: Some(shown.clone()),
+        sign: None,
+    });
+
+    let wire = wire::AgentMessage::try_from(message.clone()).unwrap();
+    let Some(wire::agent_message::Msg::Screen(sent)) = &wire.msg else {
+        panic!("not a screen answer: {wire:?}");
+    };
+    let Some(wire::screen_answer::Answer::Seen(sent)) = &sent.answer else {
+        panic!("not what a bot sees: {sent:?}");
+    };
+
+    assert_eq!(
+        sent.screen.as_ref().map(|screen| screen.slots.len()),
+        Some(0)
+    );
+    assert_eq!(read(wire), Ok(message));
+    assert_eq!(
+        seen_of(read(wire_answer(jukebox(Vec::new())))).screen,
+        Some(shown)
+    );
+}
+
 #[test]
 fn an_answer_an_agent_never_makes_is_refused_with_its_field() {
     let cases: Vec<(wire::Seen, &str, Problem)> = vec![
@@ -353,6 +406,11 @@ fn an_answer_an_agent_never_makes_is_refused_with_its_field() {
             },
             "SeenScreen.kind",
             Problem::Unknown,
+        ),
+        (
+            jukebox(vec![wire_slot(0, "minecraft:music_disc_cat")]),
+            "SeenScreen.slots",
+            Problem::TooMany { count: 1, max: 0 },
         ),
         (
             chest(vec![wire_slot(1, "Not An Id")]),

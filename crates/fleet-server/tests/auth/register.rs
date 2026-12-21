@@ -115,10 +115,12 @@ async fn an_invite_registers_a_user_who_then_sets_up_2fa_at_login(
 
     assert_eq!(seen.status, 201, "{}", seen.text);
     let carol = user_named(&setup, "carol").await.unwrap();
-    insta::assert_json_snapshot!(
-        "registered",
-        redacted(&seen.body, &[(carol.to_string(), "carol")])
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "registered",
+            redacted(&seen.body, &[(carol.to_string(), "carol")])
+        );
+    });
     assert!(seen.body.get("access_token").is_none());
     let login = setup.login("carol", NEW_PASSWORD).await;
     assert_eq!(login.status, 200, "{}", login.text);
@@ -333,7 +335,9 @@ async fn a_weak_password_is_refused_with_its_hints(
     );
     assert!(fields.iter().all(|field| field["path"] == "password"));
     assert!(!seen.text.contains("password1234"));
-    insta::assert_json_snapshot!("register_weak", seen.body_without_request_id());
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("register_weak", seen.body_without_request_id());
+    });
     assert_eq!(used_by(&setup, invite).await, None);
     assert_eq!(user_named(&setup, "carol").await, None);
 }

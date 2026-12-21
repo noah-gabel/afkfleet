@@ -162,8 +162,7 @@ impl Proxy {
             .lock()
             .unwrap()
             .as_mut()
-            .map(core::mem::take)
-            .unwrap_or_default()
+            .map_or_default(core::mem::take)
     }
 
     /// The open connections close.

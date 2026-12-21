@@ -300,10 +300,12 @@ async fn an_admins_scripted_mode_is_201_with_its_script_and_audited_by_its_body(
     assert_eq!(owners.status, 201, "{}", owners.text);
     assert_eq!(steps.status, 201, "{}", steps.text);
     let id = seen.body["id"].as_str().unwrap().to_owned();
-    insta::assert_json_snapshot!(
-        "scripted_mode_created",
-        redacted(&seen.body, &[(id.clone(), "the mode")])
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "scripted_mode_created",
+            redacted(&seen.body, &[(id.clone(), "the mode")])
+        );
+    });
     assert_eq!(watched.calls(), 2, "one compile a scripted mode");
     let entries = setup.entries_of(&AuditAction::MODE_CREATE).await;
     let bodies: Vec<_> = entries.iter().map(metadata).collect();

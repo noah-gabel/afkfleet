@@ -4,11 +4,27 @@
 //! every argument of a translation, so a translation that repeats its
 //! argument, nested a few levels deep, grows exponentially: a 507-byte system
 //! message renders to 16.7 million characters. This renderer follows the same
-//! template rules as azalea-chat 0.16's `TranslatableComponent::read`, but it
-//! walks the text by reference, with an explicit stack instead of recursion,
-//! and stops at [`MAX_CHARS`] characters or [`MAX_STEPS`] steps, whichever
-//! comes first (ADR-0011). Every azalea bump re-checks it against azalea-chat
-//! (ADR-0003).
+//! template rules as azalea-chat 0.17's
+//! `TranslatableComponent::into_text_component`, but it walks the text by
+//! reference, with an explicit stack instead of recursion, and stops at
+//! [`MAX_CHARS`] characters or [`MAX_STEPS`] steps, whichever comes first
+//! (ADR-0011). Every azalea bump re-checks it against azalea-chat (ADR-0003).
+//!
+//! **One rule is fleet-mc's own:** a malformed template (a `%` and a digit
+//! without `$s`) shows the translation's key, then its siblings. azalea 0.16
+//! did the same; azalea 0.17 renders nothing for the whole translation, its
+//! siblings included. fleet-mc keeps the key, so one bad placeholder in a
+//! server's text doesn't make a kick reason or a message empty: the key
+//! still says what it was, and the siblings, which the template never
+//! touched, keep their text. The rest of the text is rendered as azalea
+//! renders it.
+//!
+//! The kinds that carry no text of their own (keybind, score, selector, nbt,
+//! object) render nothing for themselves and keep their siblings, as azalea
+//! renders them. A number as an argument renders as azalea 0.17 reads it: an
+//! integer whole, a double narrowed to a float (`3.141592653589793` shows
+//! `3.1415927`, `1e300` shows `inf`), and an NBT byte as a number (`1`,
+//! where azalea 0.16 showed `true`).
 //!
 //! A step is a component visited, an argument substituted (whatever it
 //! renders to) or a character written. Every character of a template is
@@ -19,7 +35,7 @@ use core::ops::ControlFlow;
 use core::str::Chars;
 
 use azalea::FormattedText;
-use azalea_chat::translatable_component::{PrimitiveOrComponent, TranslatableComponent};
+use azalea::chat::component::translatable::{PrimitiveOrComponent, TranslatableComponent};
 
 /// The most characters a rendering writes.
 pub(crate) const MAX_CHARS: usize = 4_096;
@@ -103,7 +119,7 @@ struct Template<'a> {
     /// The argument the next `%s` takes; `%N$s` leaves it alone.
     next_arg: usize,
     /// Where the translation's output began, so a malformed template can be
-    /// replaced by its key, as azalea does.
+    /// replaced by its key (the module's docs).
     start_len: usize,
     start_chars: usize,
 }
@@ -202,6 +218,13 @@ impl Renderer {
                 )));
                 ControlFlow::Continue(())
             }
+            // azalea writes nothing for these kinds themselves; their
+            // siblings are on the stack already.
+            FormattedText::Keybind(_)
+            | FormattedText::Score(_)
+            | FormattedText::Selector(_)
+            | FormattedText::Nbt(_)
+            | FormattedText::Object(_) => ControlFlow::Continue(()),
         }
     }
 
@@ -211,7 +234,8 @@ impl Renderer {
     /// The rules are azalea-chat's: `%%` is `%`; `%s` is the next argument;
     /// `%N$s` is argument N (one digit); a missing argument is empty; any
     /// other `%` is written as it is. A `%` and a digit without `$s` makes the
-    /// template invalid, and the translation shows its key instead.
+    /// template invalid, and the translation shows its key instead: fleet-mc's
+    /// own rule, where azalea 0.17 shows nothing (the module's docs).
     fn template<'a>(
         &mut self,
         mut template: Template<'a>,
@@ -267,8 +291,8 @@ impl Renderer {
         ControlFlow::Continue(())
     }
 
-    /// Replaces what a malformed template wrote with its key, as azalea's
-    /// `read` fails and the translation renders as its key.
+    /// Replaces what a malformed template wrote with its key. The siblings
+    /// are on the stack already, so they follow (the module's docs).
     fn write_key(&mut self, template: &Template<'_>) -> ControlFlow<()> {
         self.out.truncate(template.start_len);
         self.chars = template.start_chars;
@@ -392,10 +416,6 @@ mod tests {
     #[case::unknown_key_without_fallback(r#"{"translate":"no.such.key"}"#, "no.such.key")]
     #[case::missing_args(r#"{"translate":"t.x","fallback":"[%s][%3$s]"}"#, "[][]")]
     #[case::other_percent_signs(r#"{"translate":"t.x","fallback":"50% off %d %"}"#, "50% off %d %")]
-    #[case::malformed_template_shows_the_key(
-        r#"{"translate":"t.x","fallback":"before %s %1x","with":["arg"],"extra":["!"]}"#,
-        "t.x!"
-    )]
     #[case::text_siblings(r#"{"text":"a","extra":["b",{"text":"c","extra":["d"]}]}"#, "abcd")]
     #[case::translation_siblings(
         r#"{"translate":"t.x","fallback":"%s!","with":["x"],"extra":["y",{"translate":"t.y","fallback":"z"}]}"#,
@@ -404,6 +424,42 @@ mod tests {
     #[case::primitives(
         r#"{"translate":"t.x","fallback":"%s %s %s","with":[7,true,2.5]}"#,
         "7 true 2.5"
+    )]
+    #[case::a_keybind_keeps_its_siblings(
+        r#"{"keybind":"key.jump","extra":["a",{"text":"b"}]}"#,
+        "ab"
+    )]
+    #[case::a_score_keeps_its_siblings(
+        r#"{"score":{"name":"@p","objective":"points"},"extra":["a"]}"#,
+        "a"
+    )]
+    #[case::a_selector_keeps_its_siblings(
+        r#"{"selector":"@a","separator":", ","extra":["a"]}"#,
+        "a"
+    )]
+    #[case::an_nbt_path_keeps_its_siblings(
+        r#"{"nbt":"Inventory","entity":"@s","extra":["a"]}"#,
+        "a"
+    )]
+    #[case::an_object_keeps_its_siblings(
+        r#"{"object":{"object":"atlas","sprite":"block/stone"},"extra":["a"]}"#,
+        "a"
+    )]
+    #[case::a_new_kind_as_an_argument(
+        r#"{"translate":"t.x","fallback":"[%s]","with":[{"keybind":"k","extra":["k"]}]}"#,
+        "[k]"
+    )]
+    #[case::long_integers(
+        r#"{"translate":"t.x","fallback":"%s|%s|%s","with":[9007199254740993,-9223372036854775808,65536]}"#,
+        "9007199254740993|-9223372036854775808|65536"
+    )]
+    #[case::a_double_is_read_as_a_float(
+        r#"{"translate":"t.x","fallback":"%s","with":[3.141592653589793]}"#,
+        "3.1415927"
+    )]
+    #[case::a_double_past_a_float_is_infinite(
+        r#"{"translate":"t.x","fallback":"%s","with":[1e300]}"#,
+        "inf"
     )]
     fn renders_like_azalea_chat(#[case] json: &str, #[case] expected: &str) {
         let text = text(json);
@@ -417,5 +473,36 @@ mod tests {
             text.to_string(),
             "azalea-chat renders it the same"
         );
+    }
+
+    /// A `%` and a digit without `$s` makes a template malformed: fleet-mc
+    /// shows its key and keeps its siblings, where azalea 0.17 renders
+    /// nothing for the whole translation (the module's docs). The one case
+    /// that leaves the fidelity table.
+    #[test]
+    fn a_malformed_template_shows_its_key_where_azalea_shows_nothing() {
+        let text =
+            text(r#"{"translate":"t.x","fallback":"before %s %1x","with":["arg"],"extra":["!"]}"#);
+
+        let rendered = render(&text);
+
+        assert_eq!(rendered.text, "t.x!");
+        assert!(!rendered.stopped);
+        assert_eq!(text.to_string(), "", "azalea-chat renders nothing");
+    }
+
+    /// Two of the new kinds as vanilla writes them, which azalea 0.17.0
+    /// can't read: a selector without its optional `separator`, and an
+    /// object with its fields beside `object` instead of inside it. A
+    /// packet that holds one is dropped whole. Once azalea reads them, this
+    /// fails, and the kinds join the fidelity table as vanilla writes them.
+    #[rstest]
+    #[case::a_selector_without_a_separator(r#"{"selector":"@a","extra":["a"]}"#)]
+    #[case::an_atlas_object(r#"{"object":"atlas","sprite":"block/stone","extra":["a"]}"#)]
+    #[case::a_player_object(r#"{"object":"player","player":"AfkBot1"}"#)]
+    fn azalea_cant_read_these_kinds_as_vanilla_writes_them(#[case] json: &str) {
+        let read = serde_json::from_str::<FormattedText>(json);
+
+        assert!(read.is_err(), "azalea reads it now: {read:?}");
     }
 }

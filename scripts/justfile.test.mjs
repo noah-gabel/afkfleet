@@ -75,7 +75,7 @@ describe("the deny recipe", () => {
   it("runs every pass with --locked, so a stale lockfile fails instead of being rewritten", () => {
     const passes = recipeBody("deny", readJustfile());
 
-    assert.equal(passes.length, 3);
+    assert.equal(passes.length, 4);
     for (const pass of passes) {
       assert.match(pass, /^cargo deny --locked /);
     }

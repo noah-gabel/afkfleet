@@ -13,7 +13,9 @@ use azalea::auto_respawn::AutoRespawnPlugin;
 use azalea::bot::DefaultBotPlugins;
 use azalea::ecs::lifecycle::Add;
 use azalea::ecs::observer::On;
-use azalea::ecs::schedule::{ExecutorKind, Schedules};
+use azalea::ecs::schedule::{
+    InternedScheduleLabel, Schedules, SingleThreadedExecutor, SystemExecutor,
+};
 use azalea::ecs::system::Commands;
 use azalea::entity::LocalEntity;
 use azalea::events::LocalPlayerEvents;
@@ -50,6 +52,22 @@ pub(super) fn build_app(
     respawns: RespawnWatchPlugin,
     extra: impl FnOnce(&mut App),
 ) -> App {
+    build_app_on(stamps, events, signing, respawns, extra, |_| {
+        SingleThreadedExecutor::new()
+    })
+}
+
+/// [`build_app`], with `executor` making each schedule's executor from the
+/// schedule's label: Bevy has no getter for a schedule's executor, so the
+/// tests hand in one that records what it ran.
+fn build_app_on<E: SystemExecutor + 'static>(
+    stamps: Arc<LivenessStamps>,
+    events: mpsc::UnboundedSender<Event>,
+    signing: SigningPlugin,
+    respawns: RespawnWatchPlugin,
+    extra: impl FnOnce(&mut App),
+    executor: impl Fn(InternedScheduleLabel) -> E,
+) -> App {
     // A scripted mode's inputs, its leash and its guards (ADR-0036); the
     // same bridge hears of its placements as of its respawns.
     let script = ScriptPlugin(respawns.0.clone());
@@ -73,7 +91,7 @@ pub(super) fn build_app(
     ));
     give_events_to_the_bot(&mut app, events);
     extra(&mut app);
-    single_threaded(&mut app);
+    single_threaded(&mut app, executor);
     app
 }
 
@@ -89,7 +107,7 @@ pub(super) fn build_app(
 fn give_events_to_the_bot(app: &mut App, events: mpsc::UnboundedSender<Event>) {
     let events = Mutex::new(Some(events));
     app.add_observer(
-        move |spawned: On<Add, LocalEntity>, mut commands: Commands| {
+        move |spawned: On<Add<LocalEntity>>, mut commands: Commands| {
             let sender = events.lock().unwrap_or_else(PoisonError::into_inner).take();
             if let Some(sender) = sender {
                 commands
@@ -104,11 +122,16 @@ fn give_events_to_the_bot(app: &mut App, events: mpsc::UnboundedSender<Event>) {
 
 /// Runs every schedule on the App's own thread (ADR-0008 §3): with Bevy's
 /// multi-threaded executor, every App shares a process-wide pool, so one hung
-/// session would freeze them all.
-fn single_threaded(app: &mut App) {
+/// session would freeze them all. `executor` makes a single-threaded one for
+/// each schedule, whatever it had before.
+fn single_threaded<E: SystemExecutor + 'static>(
+    app: &mut App,
+    executor: impl Fn(InternedScheduleLabel) -> E,
+) {
     let mut schedules = app.world_mut().resource_mut::<Schedules>();
     for (_, schedule) in schedules.iter_mut() {
-        schedule.set_executor_kind(ExecutorKind::SingleThreaded);
+        let label = schedule.label();
+        schedule.set_executor(executor(label));
     }
 }
 
@@ -164,44 +187,174 @@ mod tests {
         )
     }
 
-    /// Every schedule's executor kind.
-    fn executors(app: &App) -> Vec<ExecutorKind> {
-        app.world()
+    // --- Every schedule single-threaded (ADR-0008 §3) ---
+
+    use std::collections::HashSet;
+
+    use azalea::ecs as bevy_ecs;
+    use azalea::ecs::error::{BevyError, ErrorContext};
+    use azalea::ecs::schedule::{
+        FixedBitSet, MultiThreadedExecutor, Schedule, ScheduleLabel, SystemSchedule,
+    };
+
+    /// The labels of the schedules a [`Recorded`] ran.
+    type Ran = Arc<Mutex<HashSet<InternedScheduleLabel>>>;
+
+    /// Bevy's single-threaded executor, which notes each run of its
+    /// schedule: Bevy has no getter for a schedule's executor, so a schedule
+    /// that ran through this one had it.
+    struct Recorded {
+        label: InternedScheduleLabel,
+        ran: Ran,
+        inner: SingleThreadedExecutor,
+    }
+
+    impl SystemExecutor for Recorded {
+        fn init(&mut self, schedule: &SystemSchedule) {
+            self.inner.init(schedule);
+        }
+
+        fn run(
+            &mut self,
+            schedule: &mut SystemSchedule,
+            world: &mut bevy_ecs::world::World,
+            skip_systems: Option<&FixedBitSet>,
+            error_handler: fn(BevyError, ErrorContext),
+        ) {
+            self.ran.lock().unwrap().insert(self.label);
+            self.inner.run(schedule, world, skip_systems, error_handler);
+        }
+
+        fn set_apply_final_deferred(&mut self, value: bool) {
+            self.inner.set_apply_final_deferred(value);
+        }
+    }
+
+    /// A session's App whose schedules get a [`Recorded`] executor each,
+    /// and what those ran.
+    fn recorded_app(extra: impl FnOnce(&mut App)) -> (App, Ran) {
+        let ran = Ran::default();
+        let (events, _) = event_channel();
+        let app = build_app_on(stamps(), events, signing(), respawns(), extra, |label| {
+            Recorded {
+                label,
+                ran: Arc::clone(&ran),
+                inner: SingleThreadedExecutor::new(),
+            }
+        });
+        (app, ran)
+    }
+
+    /// Runs each of the App's schedules once, and returns their labels.
+    fn run_every_schedule(app: &mut App) -> HashSet<InternedScheduleLabel> {
+        let labels: HashSet<_> = app
+            .world()
             .resource::<Schedules>()
             .iter()
-            .map(|(_, schedule)| schedule.get_executor_kind())
-            .collect()
+            .map(|(_, schedule)| schedule.label())
+            .collect();
+        for &label in &labels {
+            app.world_mut().run_schedule(label);
+        }
+        labels
     }
+
+    /// A schedule that `extra` adds, with Bevy's default executor.
+    #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+    struct AddedLater;
 
     #[test]
     fn every_schedule_runs_single_threaded() {
-        let app = app();
+        let (mut app, ran) = recorded_app(|_| {});
 
-        let executors = executors(&app);
+        let every = run_every_schedule(&mut app);
 
-        assert_ne!(executors.len(), 0);
-        assert!(
-            executors
-                .iter()
-                .all(|kind| *kind == ExecutorKind::SingleThreaded),
-            "{executors:?}"
-        );
+        assert_ne!(every.len(), 0);
+        assert_eq!(*ran.lock().unwrap(), every);
     }
 
     #[test]
     fn what_extra_adds_runs_single_threaded_too() {
-        let (events, _) = event_channel();
-        let app = build_app(stamps(), events, signing(), respawns(), |app| {
+        let (mut app, ran) = recorded_app(|app| {
             for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
-                schedule.set_executor_kind(ExecutorKind::MultiThreaded);
+                schedule.set_executor(MultiThreadedExecutor::new());
+            }
+            app.add_schedule(Schedule::new(AddedLater));
+        });
+
+        let every = run_every_schedule(&mut app);
+
+        assert!(every.contains(&AddedLater.intern()));
+        assert_eq!(*ran.lock().unwrap(), every);
+    }
+
+    /// Where each of an App's schedules ran a system: its label and the
+    /// thread.
+    type Threads = Arc<Mutex<HashSet<(InternedScheduleLabel, std::thread::ThreadId)>>>;
+
+    /// The tests above hand `build_app_on` an executor of their own, so they
+    /// show that every schedule gets whatever executor it's handed. This
+    /// one holds the executor `build_app` itself gives: every system of
+    /// every schedule runs on the thread that runs the schedule, the App's
+    /// own (ADR-0008 §3). Bevy 0.20 has no getter for a schedule's executor,
+    /// so a probe in each schedule says where it ran: Bevy's multi-threaded
+    /// executor (this build has its `multi_threaded` feature) runs a system
+    /// on its process-wide pool, which every session's App would share.
+    #[test]
+    fn build_apps_own_executor_runs_every_schedule_on_the_apps_own_thread() {
+        let threads = Threads::default();
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), |app| {
+            for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+                let label = schedule.label();
+                let threads = Arc::clone(&threads);
+                schedule.add_systems(move || {
+                    threads
+                        .lock()
+                        .unwrap()
+                        .insert((label, std::thread::current().id()));
+                });
             }
         });
 
-        assert!(
-            executors(&app)
-                .iter()
-                .all(|kind| *kind == ExecutorKind::SingleThreaded)
+        let every = run_every_schedule(&mut app);
+
+        let here = std::thread::current().id();
+        assert_ne!(every.len(), 0);
+        assert_eq!(
+            *threads.lock().unwrap(),
+            every.iter().map(|&label| (label, here)).collect()
         );
+    }
+
+    /// The labels of the schedules `world` holds.
+    fn labels(world: &bevy_ecs::world::World) -> HashSet<InternedScheduleLabel> {
+        world
+            .resource::<Schedules>()
+            .iter()
+            .map(|(_, schedule)| schedule.label())
+            .collect()
+    }
+
+    /// azalea's `start_ecs_runner` finishes and cleans up the plugins after
+    /// `build_app` set every schedule's executor (P17.11): a schedule a
+    /// plugin added then would run on Bevy's default executor. None does:
+    /// once the runner is set up, the World holds the same schedules, and
+    /// each still runs on the executor `build_app` gave it.
+    #[test]
+    fn finishing_the_plugins_at_the_runners_start_adds_no_schedule() {
+        let (mut app, ran) = recorded_app(|_| {});
+        let built = labels(app.world());
+
+        let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
+        let mut world = ecs.write();
+        let started = labels(&world);
+        for &label in &started {
+            world.run_schedule(label);
+        }
+
+        assert_eq!(started, built);
+        assert_eq!(*ran.lock().unwrap(), started);
     }
 
     #[test]
@@ -251,7 +404,7 @@ mod tests {
     use azalea::entity::{Jumping, Position};
     use azalea::mining::{MineProgress, Mining, MiningQueued, MiningSystems};
     use azalea::physics::PhysicsSystems;
-    use azalea::{BlockPos, PhysicsState, Vec3, WalkDirection};
+    use azalea::{BlockPos, ClientMovementState, Vec3, WalkDirection};
     use fleet_core::mode::GameAction;
     use fleet_core::script::{Input, Key, MouseButton};
 
@@ -279,7 +432,7 @@ mod tests {
             app.add_systems(
                 GameTick,
                 (
-                    (move |bots: Query<&PhysicsState, With<LocalEntity>>| {
+                    (move |bots: Query<&ClientMovementState, With<LocalEntity>>| {
                         let mut probed = in_physics.lock().unwrap();
                         probed
                             .walking
@@ -301,9 +454,9 @@ mod tests {
             .spawn((
                 LocalEntity,
                 Position::new(Vec3::new(9.5, 64.0, 0.5)),
-                PhysicsState {
+                ClientMovementState {
                     move_direction: WalkDirection::Forward,
-                    ..PhysicsState::default()
+                    ..ClientMovementState::default()
                 },
                 Jumping(false),
                 Inventory::default(),
@@ -356,6 +509,483 @@ mod tests {
                 mining: vec![(false, false)],
             }
         );
+    }
+
+    // --- What each direction key gives, the vanilla way round (P17.15) ---
+
+    use azalea::entity::{LookDirection, input_vector};
+
+    /// What azalea's own movement makes of a direction key a script holds,
+    /// for a bot that looks along yaw 0 (south, +z), as the acceleration of
+    /// its first game tick on the ground. azalea's `tick_controls` turns
+    /// the key state into a move vector in the session's real App; azalea's
+    /// `local_player_ai_step` scales that by 0.98 (`modify_input`), and its
+    /// `input_vector` turns it by the look, at 0.1, a player's speed on the
+    /// ground.
+    fn first_step(held: Key) -> Vec3 {
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), |_| {});
+        let bot = app
+            .world_mut()
+            .spawn((
+                LocalEntity,
+                Position::new(Vec3::new(0.5, 64.0, 0.5)),
+                ClientMovementState::default(),
+                Jumping(false),
+                Inventory::default(),
+            ))
+            .id();
+        assert_eq!(
+            script::act(app.world_mut(), bot, GameAction::Press(Input::Key(held))),
+            Ok(())
+        );
+
+        app.world_mut().run_schedule(GameTick);
+
+        let moving = app
+            .world()
+            .get::<ClientMovementState>(bot)
+            .unwrap()
+            .move_vector;
+        input_vector(
+            LookDirection::new(0.0, 0.0),
+            0.1,
+            Vec3::new(f64::from(moving.x) * 0.98, 0.0, f64::from(moving.y) * 0.98),
+        )
+    }
+
+    /// azalea 0.16.0 had left and right swapped, so a bot holding `left`
+    /// walked right; 0.17.0 has them the vanilla way round (its changelog),
+    /// and so does fleet-mc's key state. Looking south (yaw 0), `left`
+    /// leads toward +x (east) and `right` toward −x, 0.098 blocks in the
+    /// first tick on the ground. The input packet's flags said the
+    /// keyboard's keys in both versions: only where the bot goes changed,
+    /// which `slow_walking_scenario`'s strafe measures on a real server.
+    #[rstest::rstest]
+    #[case::forward(Key::Forward, Vec3::new(0.0, 0.0, 0.098))]
+    #[case::back(Key::Back, Vec3::new(0.0, 0.0, -0.098))]
+    #[case::left_toward_plus_x(Key::Left, Vec3::new(0.098, 0.0, 0.0))]
+    #[case::right_toward_minus_x(Key::Right, Vec3::new(-0.098, 0.0, 0.0))]
+    fn at_yaw_0_each_direction_key_leads_where_a_vanilla_clients_does(
+        #[case] held: Key,
+        #[case] toward: Vec3,
+    ) {
+        let step = first_step(held);
+
+        assert!(
+            step.distance_squared_to(toward) < 1e-12,
+            "{held:?} leads to {step:?}, not {toward:?}"
+        );
+    }
+
+    // --- No glide from a script's jump (P17.15) ---
+
+    use azalea::core::entity_id::MinecraftEntityId;
+    use azalea::entity::metadata::FallFlying;
+    use azalea::entity::{EntityBundle, Physics, PlayerAbilities};
+    use azalea::movement::LastSentInput;
+    use azalea::protocol::packets::game::{ServerboundGamePacket, s_player_command};
+    use azalea::registry::builtin::{EntityKind, ItemKind};
+    use azalea::registry::item::ItemStack;
+    use azalea::registry::item::components::EquipmentSlot;
+    use azalea::world::WorldName;
+
+    /// The chest's armour slot in a player's inventory menu.
+    const CHEST: usize = 6;
+
+    /// Where the bot is, as azalea's physics have it.
+    #[derive(Debug, Clone, Copy)]
+    enum Footing {
+        Ground,
+        Air,
+        /// Off the ground, in lava.
+        Lava,
+    }
+
+    /// What azalea did in one game tick of the session's real App, for a
+    /// bot with an elytra on whose script pressed its jump key where
+    /// `footing` says: whether it glides and whether its jump is down, and
+    /// the player commands it sent. Everything azalea's glide start reads
+    /// is there, as azalea gives a joined bot: no glide yet, nothing sent
+    /// since, no flying, no effect, no climbable, out of the water.
+    fn a_jump_with_an_elytra_on(footing: Footing) -> (bool, bool, Vec<s_player_command::Action>) {
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&commands);
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), move |app| {
+            app.add_observer(move |packet: On<SendGamePacketEvent>| {
+                if let ServerboundGamePacket::PlayerCommand(command) = &packet.event().packet {
+                    seen.lock().unwrap().push(command.action);
+                }
+            });
+        });
+        let mut inventory = Inventory::default();
+        *inventory.inventory_menu.slot_mut(CHEST).unwrap() = ItemStack::new(ItemKind::Elytra, 1);
+        assert!(
+            inventory
+                .get_equipment(EquipmentSlot::Chest)
+                .is_some_and(|worn| worn.kind() == ItemKind::Elytra)
+        );
+        let bot = app
+            .world_mut()
+            .spawn((
+                EntityBundle::new(
+                    uuid::Uuid::nil(),
+                    MinecraftEntityId(1),
+                    Vec3::new(0.5, 94.0, 0.5),
+                    EntityKind::Player,
+                    WorldName::new("minecraft:overworld"),
+                ),
+                LocalEntity,
+                HasClientLoaded,
+                ClientMovementState::default(),
+                LastSentInput::default(),
+                FallFlying(false),
+                PlayerAbilities::default(),
+                inventory,
+            ))
+            .id();
+        let mut physics = app.world_mut().get_mut::<Physics>(bot).unwrap();
+        physics.set_on_ground(matches!(footing, Footing::Ground));
+        if matches!(footing, Footing::Lava) {
+            physics.lava_fluid_height = 0.4;
+        }
+        assert_eq!(
+            script::act(
+                app.world_mut(),
+                bot,
+                GameAction::Press(Input::Key(Key::Jump))
+            ),
+            Ok(())
+        );
+
+        app.world_mut().run_schedule(GameTick);
+
+        let gliding = **app.world().get::<FallFlying>(bot).unwrap();
+        let jumping = **app.world().get::<Jumping>(bot).unwrap();
+        let sent = commands.lock().unwrap().clone();
+        (gliding, jumping, sent)
+    }
+
+    /// azalea starts a glide at a jump key that goes down in the air with
+    /// an elytra on, and a glide reads no key, so the leash couldn't end
+    /// it. A script's jump pressed in the air starts none: azalea's glide
+    /// start, in its own system set, sees no jump, and nothing is sent.
+    #[test]
+    fn a_scripts_jump_pressed_in_the_air_starts_no_glide() {
+        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(Footing::Air);
+
+        assert!(!gliding, "azalea started a glide");
+        assert!(!jumping);
+        assert_eq!(sent, []);
+    }
+
+    /// The same press on the ground is a jump, as before; azalea's glide
+    /// needs the bot in the air.
+    #[test]
+    fn a_scripts_jump_pressed_on_the_ground_jumps_and_starts_no_glide() {
+        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(Footing::Ground);
+
+        assert!(!gliding);
+        assert!(jumping);
+        assert_eq!(sent, []);
+    }
+
+    /// In lava the press reaches azalea at once, so the jump swims the bot
+    /// up; azalea's glide check leaves out a bot in water but not one in
+    /// lava, and it's held off there (`riding::glide`). The bot jumps,
+    /// starts no glide, and nothing is sent for one.
+    #[test]
+    fn a_scripts_jump_pressed_in_lava_jumps_and_starts_no_glide() {
+        let (gliding, jumping, sent) = a_jump_with_an_elytra_on(Footing::Lava);
+
+        assert!(!gliding, "azalea started a glide");
+        assert!(jumping, "the jump didn't reach azalea");
+        assert_eq!(sent, []);
+    }
+
+    // --- No glide from a step mode's jump (P17.20) ---
+
+    use azalea::app::Main;
+    use azalea::core::position::ChunkPos;
+    use azalea::entity::metadata::PlayerMetadataBundle;
+    use azalea::local_player::WorldHolder;
+    use azalea::physics::ai_step;
+    use azalea::physics::fluids::update_swimming;
+    use azalea::physics::travel::travel;
+    use azalea::registry::builtin::BlockKind;
+    use azalea::registry::holder::Registries;
+    use azalea::world::{Chunk, PartialWorld, Worlds};
+
+    /// What the blocks around a step mode's bot are, at x 0, z 0: what
+    /// azalea's own physics find it on, in or above. The bot stands at y 70.
+    #[derive(Debug, Clone, Copy)]
+    enum Around {
+        /// Stone under its feet.
+        Stone,
+        /// Nothing: it falls.
+        Nothing,
+        /// Water from y 66 to 73, no floor: it floats.
+        Water,
+        /// Lava from y 66 to 73, no floor.
+        Lava,
+        /// Nothing, while the server has it as a passenger of a minecart the
+        /// bot doesn't know yet, so no seat holds it: it falls.
+        NothingWhileRiding,
+    }
+
+    /// Game ticks the bot spends where it is before its step mode jumps,
+    /// so azalea's physics have found its footing.
+    const SETTLE: usize = 3;
+    /// Game ticks from the jump's on: a step mode's shortest interval, 250
+    /// ms, is 5 of them.
+    const FROM_THE_JUMP: usize = 6;
+
+    /// What a step mode's `Jump` did in the session's real App, from the
+    /// jump's game tick on.
+    #[derive(Debug)]
+    struct StepJump {
+        /// Whether the bot glided after each game tick.
+        gliding: Vec<bool>,
+        /// The player commands it sent.
+        commands: Vec<s_player_command::Action>,
+        /// The jump flag of each input packet it sent: what the server
+        /// heard of its jump key.
+        jump_keys: Vec<bool>,
+        /// The bot's upward velocity right before and right after azalea's
+        /// `ai_step` in the jump's tick. A jump from the ground makes it 0.42,
+        /// a swim adds 0.04, and in the air `ai_step` leaves it alone.
+        velocity: [f64; 2],
+    }
+
+    impl StepJump {
+        /// What azalea's `ai_step` added to the bot's upward velocity.
+        fn rose(&self) -> f64 {
+            self.velocity[1] - self.velocity[0]
+        }
+    }
+
+    /// The upward velocity of a jump from the ground: vanilla's 0.42, an
+    /// `f32` in azalea.
+    const JUMP: f64 = 0.42_f32 as f64;
+    /// What a swim up adds to it: vanilla's 0.04, an `f32` in azalea.
+    const SWIM: f64 = 0.04_f32 as f64;
+
+    /// What a test keeps of what the session's App did.
+    type Kept<T> = Arc<Mutex<Vec<T>>>;
+
+    /// Records, on `app`, every game packet the bot sends into `sent`, and
+    /// the bot's upward velocity right before and right after azalea's
+    /// `ai_step`, which jumps and swims, into `velocities`.
+    fn record(app: &mut App, sent: Kept<ServerboundGamePacket>, velocities: &Kept<f64>) {
+        app.add_observer(move |packet: On<SendGamePacketEvent>| {
+            sent.lock().unwrap().push(packet.event().packet.clone());
+        });
+        let (before, after) = (Arc::clone(velocities), Arc::clone(velocities));
+        app.add_systems(
+            GameTick,
+            (
+                (move |bots: Query<&Physics, With<LocalEntity>>| {
+                    before
+                        .lock()
+                        .unwrap()
+                        .extend(bots.iter().map(|physics| physics.velocity.y));
+                })
+                .after(update_swimming)
+                .before(ai_step),
+                (move |bots: Query<&Physics, With<LocalEntity>>| {
+                    after
+                        .lock()
+                        .unwrap()
+                        .extend(bots.iter().map(|physics| physics.velocity.y));
+                })
+                .after(ai_step)
+                .before(travel),
+            ),
+        );
+    }
+
+    /// Puts the blocks `around` names into the session's overworld, and a
+    /// bot with an elytra on at x 0.5, y 70, z 0.5: what azalea's glide
+    /// start reads of a joined bot, with no glide yet, nothing sent since,
+    /// no flying and no effect. Returns the bot, and what keeps its world
+    /// and its one chunk alive: azalea's `Worlds` and shared chunks hold
+    /// them only weakly.
+    fn a_bot_with_an_elytra_on(app: &mut App, around: Around) -> (Entity, Box<dyn core::any::Any>) {
+        let overworld = WorldName::new("minecraft:overworld");
+        let world = app.world_mut().resource_mut::<Worlds>().get_or_insert(
+            overworld.clone(),
+            384,
+            -64,
+            &Registries::default(),
+        );
+        let mut held = PartialWorld::default();
+        held.chunks.set(
+            &ChunkPos::new(0, 0),
+            Some(Chunk::default()),
+            &mut world.write().chunks,
+        );
+        let (block, from, to) = match around {
+            Around::Stone => (BlockKind::Stone, 69, 69),
+            Around::Water => (BlockKind::Water, 66, 73),
+            Around::Lava => (BlockKind::Lava, 66, 73),
+            Around::Nothing | Around::NothingWhileRiding => (BlockKind::Air, 69, 69),
+        };
+        for y in from..=to {
+            assert!(
+                held.chunks
+                    .set_block_state(BlockPos::new(0, y, 0), block.into(), &world.read().chunks)
+                    .is_some()
+            );
+        }
+        let mut inventory = Inventory::default();
+        *inventory.inventory_menu.slot_mut(CHEST).unwrap() = ItemStack::new(ItemKind::Elytra, 1);
+        let bot = app
+            .world_mut()
+            .spawn((
+                EntityBundle::new(
+                    uuid::Uuid::nil(),
+                    MinecraftEntityId(1),
+                    Vec3::new(0.5, 70.0, 0.5),
+                    EntityKind::Player,
+                    overworld,
+                ),
+                // A player's metadata: what azalea's physics read of it
+                // (sprinting, swimming, its pose, no glide yet), and the
+                // marker azalea's `insert_bot` gives its `Bot` for, which
+                // its `JumpEvent` needs.
+                PlayerMetadataBundle::default(),
+                LocalEntity,
+                HasClientLoaded,
+                ClientMovementState::default(),
+                LastSentInput::default(),
+                PlayerAbilities::default(),
+                inventory,
+            ))
+            .id();
+        app.world_mut()
+            .entity_mut(bot)
+            .insert(WorldHolder::new(bot, Arc::clone(&world)));
+        if matches!(around, Around::NothingWhileRiding) {
+            app.world_mut()
+                .entity_mut(bot)
+                .insert(crate::riding::Riding {
+                    vehicle: MinecraftEntityId(2),
+                });
+        }
+        (bot, Box::new((world, held)))
+    }
+
+    /// A step mode's `Jump` for a bot with an elytra on, where `around`
+    /// puts it: the action through [`actions::perform`] on the session's
+    /// real App, which writes azalea's `JumpEvent`; then frames as azalea's
+    /// runner runs them, `Main` and a game tick each, with azalea's own
+    /// physics on a chunk of real blocks.
+    fn a_step_modes_jump_with_an_elytra_on(around: Around) -> StepJump {
+        let sent = Kept::default();
+        let velocities = Kept::default();
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), |app| {
+            record(app, Arc::clone(&sent), &velocities);
+        });
+        let (bot, _world) = a_bot_with_an_elytra_on(&mut app, around);
+        let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
+        let frame = || {
+            let mut world = ecs.write();
+            world.run_schedule(Main);
+            world.run_schedule(GameTick);
+        };
+        for _ in 0..SETTLE {
+            frame();
+        }
+        sent.lock().unwrap().clear();
+        velocities.lock().unwrap().clear();
+        let client = Client::new(bot, Arc::clone(&ecs));
+
+        assert_eq!(actions::perform(&client, GameAction::Jump), Ok(()));
+        let mut gliding = Vec::new();
+        for _ in 0..FROM_THE_JUMP {
+            frame();
+            gliding.push(**ecs.read().get::<FallFlying>(bot).unwrap());
+        }
+
+        let sent = sent.lock().unwrap();
+        let velocities = velocities.lock().unwrap();
+        StepJump {
+            gliding,
+            commands: sent
+                .iter()
+                .filter_map(|packet| match packet {
+                    ServerboundGamePacket::PlayerCommand(command) => Some(command.action),
+                    _ => None,
+                })
+                .collect(),
+            jump_keys: sent
+                .iter()
+                .filter_map(|packet| match packet {
+                    ServerboundGamePacket::PlayerInput(input) => Some(input.jump),
+                    _ => None,
+                })
+                .collect(),
+            velocity: [velocities[0], velocities[1]],
+        }
+    }
+
+    /// The case of the review (P17.20, round 5): a step mode that jumps
+    /// every 250 ms, its bot wearing an elytra, jumps a second time while
+    /// still in the air. azalea 0.17.0 starts a glide at a jump that goes
+    /// down in the air, and a glide reads no key: the bot would fly along
+    /// its look, away from its spot, and a step mode has no leash. The jump
+    /// does what it did before the bump: nothing azalea's physics show, and
+    /// the server hears the key go down and up again. No glide starts, over
+    /// every tick that follows.
+    #[test]
+    fn a_step_modes_jump_in_the_air_starts_no_glide() {
+        let jump = a_step_modes_jump_with_an_elytra_on(Around::Nothing);
+
+        assert_eq!(jump.gliding, [false; FROM_THE_JUMP], "{jump:?}");
+        assert_eq!(jump.commands, [], "{jump:?}");
+        assert_eq!(jump.jump_keys, [true, false], "{jump:?}");
+        assert_eq!(jump.rose(), 0.0, "{jump:?}");
+    }
+
+    /// On stone the same jump jumps, as before: azalea's `ai_step` gives
+    /// the bot a jump's upward velocity, and no glide starts.
+    #[test]
+    fn a_step_modes_jump_on_the_ground_jumps_and_starts_no_glide() {
+        let jump = a_step_modes_jump_with_an_elytra_on(Around::Stone);
+
+        assert_eq!(jump.gliding, [false; FROM_THE_JUMP], "{jump:?}");
+        assert_eq!(jump.commands, [], "{jump:?}");
+        assert_eq!(jump.jump_keys, [true, false], "{jump:?}");
+        assert_eq!(jump.velocity[1], JUMP, "{jump:?}");
+    }
+
+    /// In water, and in lava, the jump swims the bot up, as before: azalea
+    /// leaves a bot in water out of its glide check, and fleet-mc holds the
+    /// check off for one in lava whose jump is down (`riding::glide`).
+    #[rstest::rstest]
+    #[case::water(Around::Water)]
+    #[case::lava(Around::Lava)]
+    fn a_step_modes_jump_in_a_fluid_swims_up_and_starts_no_glide(#[case] around: Around) {
+        let jump = a_step_modes_jump_with_an_elytra_on(around);
+
+        assert_eq!(jump.gliding, [false; FROM_THE_JUMP], "{jump:?}");
+        assert_eq!(jump.commands, [], "{jump:?}");
+        assert_eq!(jump.jump_keys, [true, false], "{jump:?}");
+        assert!((jump.rose() - SWIM).abs() < 1e-12, "{jump:?}");
+    }
+
+    /// A passenger's jump reaches azalea, where a script's waits for the
+    /// ground (`script::tick`), and azalea's glide check doesn't ask about
+    /// passengers: fleet-mc holds it off (`riding::glide`). No glide starts.
+    #[test]
+    fn a_step_modes_jump_as_a_passenger_starts_no_glide() {
+        let jump = a_step_modes_jump_with_an_elytra_on(Around::NothingWhileRiding);
+
+        assert_eq!(jump.gliding, [false; FROM_THE_JUMP], "{jump:?}");
+        assert_eq!(jump.commands, [], "{jump:?}");
+        assert_eq!(jump.jump_keys, [true, false], "{jump:?}");
     }
 
     // --- The bot's event channel (found in CI on Linux, group D) ---
@@ -413,6 +1043,65 @@ mod tests {
                 .any(|event| matches!(event, Event::ConnectionFailed(_))),
             "{sent:?}"
         );
+    }
+
+    // --- A swing is 26.4's `ServerboundPunch` (P17.11) ---
+
+    use azalea::Client;
+    use azalea::buf::Ctx;
+    use azalea::packet::game::SendGamePacketEvent;
+    use azalea::protocol::write::serialize_packet;
+
+    /// The bytes of 26.4's `ServerboundPunch`: its packet ID alone.
+    const PUNCH: [u8; 1] = [0x2e];
+
+    /// The bytes of every game packet the session's real App sends for
+    /// `act`, through azalea's own observers, with a bot as azalea spawns it
+    /// and the World as azalea's runner holds it. azalea's swing observer
+    /// sends through `Commands`, which the World applies at its next flush:
+    /// in a session, the runner's next schedule run.
+    fn sent_while(act: impl FnOnce(&Client)) -> Vec<Vec<u8>> {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&sent);
+        let (events, _) = event_channel();
+        let mut app = build_app(stamps(), events, signing(), respawns(), move |app| {
+            app.add_observer(move |packet: On<SendGamePacketEvent>| {
+                let bytes = serialize_packet(Ctx::default(), &packet.event().packet).unwrap();
+                seen.lock().unwrap().push(bytes.into_vec());
+            });
+        });
+        let bot = app.world_mut().spawn(LocalEntity).id();
+        let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
+
+        let client = Client::new(bot, ecs);
+
+        act(&client);
+        client.ecs.write().flush();
+
+        sent.lock().unwrap().clone()
+    }
+
+    /// The `afk` preset's swing (ADR-0010) reaches a 26.4 server as a
+    /// `ServerboundPunch`, and as nothing else.
+    #[test]
+    fn a_swing_sends_26_4s_punch_and_nothing_else() {
+        let sent = sent_while(|client| {
+            assert_eq!(actions::perform(client, GameAction::SwingArm), Ok(()));
+        });
+
+        assert_eq!(sent, [PUNCH]);
+    }
+
+    /// A script's left click with nothing under the crosshair is a
+    /// `ServerboundPunch`, and nothing else.
+    #[test]
+    fn a_scripts_left_click_on_air_sends_26_4s_punch_and_nothing_else() {
+        let sent = sent_while(|client| {
+            let click = GameAction::Tap(Input::Mouse(MouseButton::Left));
+            assert_eq!(script::perform(client, click), Ok(()));
+        });
+
+        assert_eq!(sent, [PUNCH]);
     }
 
     // --- A `Dead` re-inserted in the Respawn's frame (ADR-0020, S27) ---

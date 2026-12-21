@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc fa912ebf0a0cce88a85d484105033d9662b191480bd016bee7b54541e4f517d0 # shrinks to races = [BotOpensInventory, BotCloses, ServerOpens]

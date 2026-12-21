@@ -20,6 +20,7 @@ import type { SessionServerFailure } from "../../generated/SessionServerFailure"
 import type { UnplacedReason } from "../../generated/UnplacedReason";
 import { formatDuration } from "../../lib/duration";
 import { formatClock, formatClockSeconds, formatDate, sameDay } from "../../lib/time";
+import { readsSlots } from "./sight";
 
 /** Home's heading. */
 export const BOTS_HEADING = "Bots";
@@ -572,12 +573,14 @@ export const SIGHT_UNSEEN = {
 export function sightUnknown(kind: string): string {
   return `The server answered with something this app doesn't know (${kind}). Update the app.`;
 }
-/** A screen's kind and grid, as a script reads them. */
+/** A screen's kind and grid, as a script reads them; a jukebox's or a lectern's slots
+ * aren't read, so its lists are empty though its slots may not be (P17.16, P17.20). */
 export function screenKindLine(kind: string, rows?: number, columns?: number): string {
-  if (rows === undefined || columns === undefined) {
-    return `menu.kind ${kind}`;
-  }
-  return `menu.kind ${kind} · ${rows} ${rows === 1 ? "row" : "rows"} of ${columns}`;
+  const line =
+    rows === undefined || columns === undefined
+      ? `menu.kind ${kind}`
+      : `menu.kind ${kind} · ${rows} ${rows === 1 ? "row" : "rows"} of ${columns}`;
+  return readsSlots(kind) ? line : `${line} · its slots aren't read`;
 }
 /** The lists of slots. */
 export const SIGHT_OWN = "Its slots (menu.slots)";
@@ -603,6 +606,9 @@ export function emptySlots(ranges: string): string {
 }
 /** A list of slots with nothing in them. */
 export const ALL_EMPTY = "All empty.";
+/** A list of slots a script doesn't read: a jukebox's or a lectern's, empty though its slots may
+ * not be (P17.16, P17.20). The kind line above it names the screen. */
+export const SLOTS_UNREAD = "Not read on this screen.";
 /** An item's identifier and count. */
 export function itemLine(id: string, count: number): string {
   return `${id} × ${count}`;

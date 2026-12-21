@@ -37,6 +37,9 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the testin
   - **Handler tests:** use `tower::ServiceExt::oneshot`.
   - **Full-stack tests:** run `fleet-client` against an in-process server on `127.0.0.1:0`.
 
+## JSON snapshots
+- **A snapshot of a `serde_json::Value`** (a response body) runs inside `insta::with_settings!({ sort_maps => true }, { … })`. azalea turns on `serde_json`'s `preserve_order` in every build that holds it, so a `Value`'s key order depends on the build, never on the body (P17.6). For the same reason, code whose output a user, a stored row or the wire sees never relies on the order of a `serde_json::Map`.
+
 ## Screenshot baselines
 - **Reading them before an update** (the user's choice, ADR-0020, U125): a PR that adds, changes or deletes baselines lists every one in its body by row and theme. Before `just shots-update`'s result is committed, the AI reads every new or changed PNG with its diff when there are at most 20. When more change at once, it reads both themes of one row per screen plus every new or deleted one, and lists the rest in the PR as changed but not read. It reads them itself, with no subagents, and screenshots are never uploaded as a CI artifact (`actions/upload-artifact` is approved for the release workflow alone; ADR-0022, U31).
 - The tolerance is none: `threshold: 0`, no `maxDiffPixels` (S131). A row that differs between this PC and CI stops the work and goes to the user.

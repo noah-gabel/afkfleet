@@ -358,10 +358,17 @@ pub fn menu_snapshot(data: &[u8]) {
     let Some(screen) = &view.screen else { return };
 
     let slots = screen.kind().slots();
-    assert!(
-        (0..slots).all(|slot| screen.slot(slot).is_some()),
-        "a slot missing"
-    );
+    if screen.kind().shows_slots() {
+        assert!(
+            (0..slots).all(|slot| screen.slot(slot).is_some()),
+            "a slot missing"
+        );
+    } else {
+        assert!(
+            (0..slots).all(|slot| screen.slot(slot).is_none()),
+            "a slot of a kind that shows none"
+        );
+    }
     assert!(screen.slot(slots).is_none(), "a slot past the kind's");
     assert!(
         screen.title().as_str().chars().count() <= Screen::MAX_TITLE,

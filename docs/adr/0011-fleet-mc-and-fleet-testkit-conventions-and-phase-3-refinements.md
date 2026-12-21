@@ -50,6 +50,8 @@ The `deny.toml` entries land in group B, together with azalea, because cargo-den
 
 *(group B)* With azalea in the workspace, `cargo deny check` reported exactly these five items. [ADR-0012](0012-azalea-advisory-and-license-exceptions.md) records the entries; the license exceptions are pinned to the crate versions.
 
+> Note (2026-12-18, Minecraft 26.4.1; ADR-0055): the table's three advisories are no longer ignored. azalea 0.17.0 brings `hickory-proto` 0.26.4 and `rsa` 0.10.0, which none of them matches, so the `rsa` ignore and the hickory ones went with the bump, with the fifteen hickory ignores added since (ADR-0012's note). The two license exceptions stay, `socks5-impl`'s at 0.10.3.
+
 ### Dependencies
 These crates are in the Plan.md §5 registry already; these are new uses, approved by the user:
 - **fleet-mc:** `uuid` and `reqwest` (no features). They're needed only to name `Uuid` and `reqwest::Proxy` in azalea's `AccountTrait`.
@@ -57,6 +59,7 @@ These crates are in the Plan.md §5 registry already; these are new uses, approv
 - **fleet-testkit:** `tokio` (`sync`, `time`), for its channels and its paused-time liveness stamps.
 - **`tokio-util`** (Phase 3's "Introduces" line) is added only if a task really needs it.
 - **fleet-mc** *(group B review)*: `azalea-chat` and `azalea-language`, `=0.16.0` like azalea, which already depends on both, so the graph doesn't change. They're used only by the bounded renderer (P3.5): azalea doesn't re-export azalea-chat's `PrimitiveOrComponent`, the type of a translation's arguments, and the renderer looks up translation templates itself.
+  > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): `azalea-chat` is no dependency of fleet-mc's any more: azalea re-exports it whole as `azalea::chat`, `PrimitiveOrComponent` included. `azalea-language` stays, pinned at `=0.17.0` from the same commit of azalea's as azalea itself, since nothing re-exports it (ADR-0055, Z2).
 - **fleet-mc, dev** *(group C, the user's approval)*: `log` 0.4.34, already in the graph through azalea and reqwest. The log capture's own test emits a `log` record to prove that records from `log`-based crates (reqwest, rustls) reach the capture.
 - *(group C)* fleet-mc also uses `secrecy`, which §5 already lists for it. The workspace entry of `reqwest` fixes the `rustls` feature, per the root manifest's TLS rule; azalea-auth already enables it, so fleet-mc's build doesn't change, and fleet-mc enables no features of its own.
 - *(group D, the user's decision)* **The log capture moves to fleet-testkit** (`fleet_testkit::log_capture`), so fleet-mc's slow tests can reach it and P9's server redaction test can reuse it. fleet-testkit gains `tracing` and `tracing-subscriber`, and `log` as a dev-dependency. fleet-mc drops `tracing-subscriber` and `log` and dev-depends on fleet-testkit. As testkit library code the capture doesn't panic: `install()` and `check_absent()` return errors, and a `SecretLeak` names only targets and counts.
@@ -80,6 +83,8 @@ These crates are in the Plan.md §5 registry already; these are new uses, approv
   - `azalea::account::Account::{microsoft, microsoft_with_opts, microsoft_with_custom_client_id_and_scope, with_microsoft_access_token, with_microsoft_access_token_and_custom_client_id_and_scope}`
 
   A temporary probe referenced all 13, and clippy flagged each one; `azalea::auth::sessionserver::join` and `Account::offline` stayed allowed. The probe wasn't committed. `check_ownership` and `get_profile` take a Minecraft token, not a Microsoft one, so they aren't banned.
+
+  > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): **the 0.17.0 list has 14 paths.** `Account` lives in `azalea::protocol::account` now, so its five constructors are banned there, and azalea's new `azalea::auth::cache::remove_account_in_cache` joins the cache functions (Plan.md P17.9). fleet-mc's `clippy.toml` also bans azalea's own direction setters, `WalkDirection::set_*`, and the type `DirectionStates`, whose conversion loses "backward" (ADR-0042; P17.15). Still no `allow-invalid`.
 - **The azalea-auth rule, clarified.** fleet-mc uses only `azalea::auth::sessionserver` and `azalea::auth::certs`, through azalea's re-export, with no direct dependency on `azalea-auth`. Microsoft flows are fleet-server's alone.
 
 ### Test kit (P3.1)
@@ -231,6 +236,8 @@ These crates are in the Plan.md §5 registry already; these are new uses, approv
   - Chat is logged only at `debug`, as a `?` field.
 - **Refined in group B** (the user's decisions):
   - **Chat kinds.** A chat type's registry id is assigned by the server. fleet-mc reads it in vanilla's order, which azalea's `ChatKindKey::ALL` follows: 1 is an emote, 2 an incoming whisper, 4 `/say`. Everything else is `chat`, including the echo of a whisper the bot sent, team chat, unknown ids and inline (`Direct`) chat types. Resolving the id against the registry the server actually sent would need the session's ECS in the mapping. So a server whose data packs reorder chat types can mislabel a kind. That's a known limit; the text and the sender don't depend on it.
+
+    > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): **the kind now comes from the server's own registry, and the limit is gone.** azalea 0.17.0 hands a chat type over as the world's registry resolved it, so `events/map.rs` reads the type's identity, whatever order a server's data packs give the chat types: an emote, an incoming whisper and `/say` stay what they are, and a type that isn't vanilla's counts as `chat`. The lookup by vanilla's order is no longer in the code.
   - **Chat senders are server-attributed, not verified** *(corrected in the group B review)*. azalea 0.16 never verifies chat signatures, and fleet-mc shows a `Player` packet's `unsigned_content` when there is one. So a sender's name, a `Player` packet's UUID and the text are all only what the server claims. No permission or trigger decision may rely on a chat sender. A feature that needs one must verify the message signature and use the signed body, in an ADR of its own.
   - **System messages** keep their whole sanitized text, and their sender is never guessed.
   - **Action-bar messages** have their own counter, `ignored_action_bar`, apart from `dropped_chat`, and they log nothing. Some servers send several a second, and `dropped_chat` should stay a signal of overload.
@@ -316,6 +323,8 @@ These crates are in the Plan.md §5 registry already; these are new uses, approv
 - **The user's real-account check** (group E):
   - It's a `manual_` test in its own nextest profile, run by a `just` recipe.
   - It reads `secrets/p1.8-account.txt`, which the user creates with the archived spike's `fetch-token`. The AI never reads it.
+
+    > Note (2026-12-20, Minecraft 26.4.1; ADR-0055): `fetch-token` is a binary of the gate crate now (`spikes/toolchain-check/src/bin/fetch-token.rs`), built from the pinned azalea and a lockfile the checks read: `cargo run --locked --manifest-path spikes/toolchain-check/Cargo.toml --bin fetch-token` (`docs/development.md`). The archived spike's builds azalea 0.16.0 and is no longer the one to run; "the README" below is `docs/development.md`'s section on the real-account check.
   - It joins the online-mode container and sends signed chat.
   - No error message ever includes the file's contents, format errors included; they name only the line number and the expected key.
 - **A `slow-tests` CI workflow** comes in group E: weekly and on demand, ubuntu, not a required check.
@@ -393,6 +402,7 @@ They aren't config keys yet: a fleet-mc config struct holds them, and P5 adds ke
   - **P5.2** and **P9.3** cap `azalea_auth` at `info` *(group C)*.
   - **P12.2's** memory limit on the agent container also bounds the World a hostile server can grow *(group E, threat model)*.
   - **Every azalea bump** re-checks the three ignored advisories and removes the hickory ones once azalea uses hickory ≥ 0.26.1.
+    > Note (2026-12-18, Minecraft 26.4.1; ADR-0055): done. The bump to azalea 0.17.0 removed every advisory ignore azalea had needed, the `rsa` one included (ADR-0012's note); a bump now re-checks only the two license exceptions.
 - **Flagged, not decided** (group B, the user's request):
   - **A per-server chat format (P4.1, P11.9).** Some servers send player chat through a plugin, as system messages like `[CLAN] Name : message`. A per-server chat format, next to the per-server conflict texts, could extract the sender from such messages for display.
     - *Decided in [ADR-0013](0013-fleet-runtime-conventions-and-phase-4-refinements.md): deferred to the server side (P11.9), so it stays out of the bot's spec and the agent. Scheduled in [ADR-0020](0020-bot-operations-and-phase-11-refinements.md) (S66): Phase 11's group H4, after the per-server conflict texts; a parsed sender goes in a field of its own, never in `sender`. Moved to group H7 at H4's planning: templates with `{sender}` and bounded `{any}` (S80), parsed when a line is read into `ChatLine.parsed_sender` (S79).*

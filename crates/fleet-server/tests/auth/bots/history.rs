@@ -479,10 +479,12 @@ async fn each_viewer_sees_the_page_under_its_field_rules(
         "theowner",
         "an Admin sees who sent it by role"
     );
-    insta::assert_json_snapshot!(
-        "chat_history_as_each_viewer_sees_it",
-        redacted(&serde_json::to_value(&seen).unwrap(), &viewers.names())
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "chat_history_as_each_viewer_sees_it",
+            redacted(&serde_json::to_value(&seen).unwrap(), &viewers.names())
+        );
+    });
 }
 
 /// The canary: an argument planted in a mode's and a user's command never

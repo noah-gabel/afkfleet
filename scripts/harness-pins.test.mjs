@@ -31,7 +31,7 @@ describe("the harness's Dockerfile", () => {
     const text = readFileSync(DOCKERFILE, "utf8");
     const adds = instructions(text).filter((line) => line.startsWith("ADD "));
     assert.equal(adds.length, 2);
-    assert.match(adds[0], /fill-data\.papermc\.io\/.*paper-26\.1\.2-74\.jar/);
+    assert.match(adds[0], /fill-data\.papermc\.io\/.*paper-26\.4\.1-76\.jar/);
     assert.match(adds[1], /piston-data\.mojang\.com\/.*server\.jar/);
     const javac = instructions(text).find((line) => line.includes("javac"));
     assert.match(javac, /^RUN --network=none /);

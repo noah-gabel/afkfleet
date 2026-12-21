@@ -1,6 +1,8 @@
 //! [`AuditTarget`]: what an audit entry touched, and [`RecordedTarget`], how
 //! a stored target reads back.
 
+use core::str::FromStr;
+
 use uuid::Uuid;
 
 use super::AuditError;
@@ -99,12 +101,21 @@ impl TargetKind {
     }
 }
 
+impl FromStr for TargetKind {
+    type Err = AuditError;
+
+    fn from_str(text: &str) -> Result<Self, AuditError> {
+        name::check(text, Self::MAX_LEN, Dots::Forbidden)?;
+        Ok(Self(text.to_owned()))
+    }
+}
+
+/// The same as [`FromStr`].
 impl TryFrom<&str> for TargetKind {
     type Error = AuditError;
 
     fn try_from(text: &str) -> Result<Self, AuditError> {
-        name::check(text, Self::MAX_LEN, Dots::Forbidden)?;
-        Ok(Self(text.to_owned()))
+        text.parse()
     }
 }
 

@@ -23,6 +23,7 @@
 //! tests' fake share one rule; no reqwest type appears in the port's API.
 
 use core::fmt;
+use core::str::FromStr;
 use core::time::Duration;
 
 use async_trait::async_trait;
@@ -139,10 +140,10 @@ impl UserCode {
     }
 }
 
-impl TryFrom<&str> for UserCode {
-    type Error = UserCodeError;
+impl FromStr for UserCode {
+    type Err = UserCodeError;
 
-    fn try_from(text: &str) -> Result<Self, UserCodeError> {
+    fn from_str(text: &str) -> Result<Self, UserCodeError> {
         let shaped = (Self::MIN_LEN..=Self::MAX_LEN).contains(&text.len())
             && text
                 .bytes()
@@ -152,6 +153,15 @@ impl TryFrom<&str> for UserCode {
         } else {
             Err(UserCodeError)
         }
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for UserCode {
+    type Error = UserCodeError;
+
+    fn try_from(text: &str) -> Result<Self, UserCodeError> {
+        text.parse()
     }
 }
 
@@ -191,10 +201,10 @@ impl VerificationUri {
     }
 }
 
-impl TryFrom<&str> for VerificationUri {
-    type Error = VerificationUriError;
+impl FromStr for VerificationUri {
+    type Err = VerificationUriError;
 
-    fn try_from(text: &str) -> Result<Self, VerificationUriError> {
+    fn from_str(text: &str) -> Result<Self, VerificationUriError> {
         let url = reqwest::Url::parse(text).map_err(|_| VerificationUriError)?;
         let allowed = url.scheme() == "https"
             && url
@@ -211,6 +221,15 @@ impl TryFrom<&str> for VerificationUri {
         } else {
             Err(VerificationUriError)
         }
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for VerificationUri {
+    type Error = VerificationUriError;
+
+    fn try_from(text: &str) -> Result<Self, VerificationUriError> {
+        text.parse()
     }
 }
 
@@ -281,10 +300,10 @@ impl OAuthCode {
     }
 }
 
-impl TryFrom<&str> for OAuthCode {
-    type Error = OAuthCodeError;
+impl FromStr for OAuthCode {
+    type Err = OAuthCodeError;
 
-    fn try_from(text: &str) -> Result<Self, OAuthCodeError> {
+    fn from_str(text: &str) -> Result<Self, OAuthCodeError> {
         let shaped = (1..=Self::MAX_LEN).contains(&text.len())
             && text
                 .bytes()
@@ -294,6 +313,15 @@ impl TryFrom<&str> for OAuthCode {
         } else {
             Err(OAuthCodeError)
         }
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for OAuthCode {
+    type Error = OAuthCodeError;
+
+    fn try_from(text: &str) -> Result<Self, OAuthCodeError> {
+        text.parse()
     }
 }
 

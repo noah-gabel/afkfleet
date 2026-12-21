@@ -19,7 +19,6 @@ fault-injection = []
 
 [dependencies]
 azalea = { workspace = true, features = ["online-mode"] }
-azalea-chat.workspace = true
 azalea-language.workspace = true
 # Only to name the time fleet-core's click gate takes, read from a monotonic
 # clock; no `clock` feature (ADR-0010, ADR-0051).

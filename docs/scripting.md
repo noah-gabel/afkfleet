@@ -117,7 +117,7 @@ if !mouse.left.tap().ok {
 | `sign_changed` | Another sign editor is open than the one the hook saw. |
 | `sign_answered` | The sign editor was answered already. |
 | `rejected` | The server corrected the screen: it put things back or did otherwise. A plugin's button answers so though it acted; judge by the screen that follows. |
-| `unclear` | The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a button, a trade or a name: it may have done it, once or more. Judge by the screen. |
+| `unclear` | The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name: it may have done it, once or more. Judge by the screen. |
 | `replaced` | The screen closed, or another opened, before the answer: the server may have done it. |
 <!-- end of generated table -->
 
@@ -131,11 +131,11 @@ The keys of a vanilla keyboard.
 |---|---|
 | `keys.forward` | W: walk forward. |
 | `keys.back` | S: walk back. |
-| `keys.left` | A: strafe left. |
-| `keys.right` | D: strafe right. |
-| `keys.jump` | Space. |
-| `keys.sneak` | Shift. |
-| `keys.sprint` | Ctrl. |
+| `keys.left` | A: strafe left, toward +x looking south. Up to v0.3.0 it went right. |
+| `keys.right` | D: strafe right, toward -x looking south. Up to v0.3.0 it went left. |
+| `keys.jump` | Space. Pressed in the air, it waits for the ground, water, lava or a ladder. |
+| `keys.sneak` | Shift. In water it sinks the bot. |
+| `keys.sprint` | Ctrl. Only with food above 6. |
 | `keys.drop` | Q: drops one of the held item. Tap only. |
 | `keys.drop_stack` | Ctrl+Q: drops the held stack. Tap only. |
 | `keys.swap_offhand` | F: swaps the held item with the offhand's. Tap only. |
@@ -163,7 +163,13 @@ keys.sprint.hold_for(3000);
 keys.forward.hold_for(3000);
 ```
 
-**The leash.** A bot walks at most a set number of blocks from where it was put: where it joined, respawned, changed worlds or was teleported by the server. At the end of the leash, a direction key that would take it further, by where it looks, is released and returns `leashed`; walking back and along the edge works. The radius is a setting of the mode (8 blocks unless changed), not of the script, and a script can't move the anchor.
+**The keys move the bot as a vanilla client's do:**
+- **`left` and `right`** strafe to the left and to the right of where the bot looks: looking south (yaw 0), `left` goes toward +x. **Up to v0.3.0 they were swapped,** so a script written then that strafes moves the other way now.
+- **`jump`** pressed in the air waits until the bot is on the ground, in water or lava, or on a ladder, and jumps, swims up or climbs there; held from the ground, it stays down and the bot jumps again each time it lands. Inside powder snow a jump waits for the snow's floor, then lifts the bot while it's held. A script's jump never starts an elytra glide. `keys.jump.held` says it's down all the same, waiting or not.
+- **`sneak`** held in water sinks the bot.
+- **`sprint`** sprints only while the bot's food is above 6, as a player's does.
+
+**The leash.** A bot walks at most a set number of blocks from where it was put: where it joined, respawned, changed worlds or was teleported by the server. At the end of the leash, a direction key that would take it further, by where it looks, is released and returns `leashed`; walking back and along the edge works. A bot that glides there (a glide the server started) has its right button let go of as well, so no firework carries it on: `mouse.right.held` turns `false`. The radius is a setting of the mode (8 blocks unless changed), not of the script, and a script can't move the anchor.
 
 ### `mouse`
 
@@ -186,7 +192,7 @@ Each button is an input, with the same methods and `held` as a key.
 
 **Right button**
 - `tap()` uses the held item, or the block or entity the bot looks at.
-- `hold()` keeps the button down. With an item that's used over time (a bow, a shield, food) it's one long use. With anything else it clicks again every 4 ticks, as the vanilla client does.
+- `hold()` keeps the button down. With an item that's used over time (a bow, a shield, food, a spear, a bundle) it's one long use. With anything else it clicks again every 4 ticks, as the vanilla client does.
 - `hold_until_used()` holds until the item is used up once (one piece of food eaten, one potion drunk) and then lets go by itself.
 
 ### `look`
@@ -613,7 +619,7 @@ for n in menu.slots {
 |---|---|
 | `menu.open` | Whether a screen is open. |
 | `menu.screen` | Which screen it is: a number new at every opening, or () with none. |
-| `menu.kind` | Its kind: generic_9x3, anvil, merchant, inventory, …; () with none. |
+| `menu.kind` | Its kind: generic_9x3, anvil, merchant, inventory, …; () with none. A jukebox or a lectern shows no slot and takes no click. |
 | `menu.title` | Its title, as plain text. |
 | `menu.rows` | A grid's rows; () for a screen that isn't one. |
 | `menu.columns` | A grid's columns; () for a screen that isn't one. |
@@ -643,6 +649,7 @@ for n in menu.slots {
 
 - **Slots are the screen's own numbers:** a chest's own first, from 0, then the bot's 36, the hotbar last. A grid has rows and columns from 0 at the top left: the chests, the 3-by-3 screens, the shulker box and the hopper; `menu.at(menu.rows - 1, 4)` is the middle of the bottom row. Any other screen has neither.
 - **A screen opens** when the script sends a declared command, right-clicks a block or an entity, or calls `inventory.open()`, and the server answers with one. **A new screen is a new screen,** whatever its title: `menu.screen` is new at every opening.
+- **A screen that opens just after your script closed one may be closed again before your script hears of it.** A close names no screen the server checks, so until the server has answered the close, the bot can't tell whether it closed the new screen, and closes that one too. Your script sees no screen. A command can always bring none, so a script that asks for a screen asks again when none comes; closing a screen and sending the next command from `on_menu_close` or a short timer, not in the same hook, keeps the two apart.
 - **While a screen is open, nothing else of the player's moves:** keys, buttons, looks, the hotbar and vehicles answer `screen_open`, as a vanilla player's hands are on the screen. A release is never refused.
 - **A screen that opens lets go of every key and button,** as in a vanilla client, and the script hears it as a let-go: `held` is `false` again. A script that defines `on_menu_open` handles the screen itself, and holds again what it wants once the screen has closed (`on_menu_close`). **A script that doesn't define it, at level 1 or 2, has a server's screen closed at once and what it held pressed again,** past the same limits as any press, so a farm that holds a button from `on_join` farms on. A press the limits refuse then stays up, and the script's log says so. The bot's own inventory is only opened by a script, and never closed for it.
 - **A merchant's trades** are read one by one: `menu.trades` is how many, `menu.trade(n)` one, as a flat map.
@@ -661,7 +668,7 @@ A hook sees the screen as it was when the hook started. Between that moment and 
 
 - a screen is open (`no_menu`), and it's the screen the hook saw (`screen_changed`);
 - its content hasn't changed since the hook saw it: its state, its cursor, a trade at its place (`content_changed`);
-- every slot the click touches still holds the whole item the hook saw: its ID, count, name, lore and every component (`slot_changed`).
+- every slot the click touches still holds the whole item the hook saw: its ID, count, name, lore and every component (`slot_changed`). An item whose components are larger than a bot compares (far beyond ordinary items; a shulker box full of fully written books is one) never counts as the same item twice: a click on it answers `slot_changed`, and a shift-click that would stack onto it can end `unclear`. Its name, lore and the rest read as ever.
 
 **A slot read in an earlier hook** names what the script decided on: `menu.click(slot)` goes out only if this hook sees the same item on the same screen there, and answers `slot_changed` or `screen_changed` otherwise. A slot's number alone clicks whatever this hook sees there.
 
@@ -674,7 +681,7 @@ Every action a hook was given `ok` for gets exactly one `on_click(result)`: the 
 |---|---|
 | (none) | Nothing: the server did what a vanilla client predicts |
 | `rejected` | The server corrected the screen: it put things back, or did otherwise. **A plugin's buttons answer so though they acted:** a plugin cancels the click on its own button and puts the item back, then does its work |
-| `unclear` | The server corrected the screen after a click on a result slot (a trade's, an anvil's, a craft's) or after a screen's button, a trade or a name: it may have done what was asked, once or more. A shift-click on a villager's result trades as long as the payment lasts, and an anvil asks the levels the server decides |
+| `unclear` | The server corrected the screen after a click on a result slot (a trade's, an anvil's, a craft's), after a shift-click on a screen whose moves the bot can't follow exactly, or after a screen's button, a trade or a name: it may have done what was asked, once or more. A shift-click on a villager's result trades as long as the payment lasts, and an anvil asks the levels the server decides. The bot follows a shift-click on the chests, the barrel, the dispenser, the dropper, the hopper, the inventory, the crafting table and a merchant; on any other screen (a furnace, a shulker box, an anvil, a brewing stand, …) a corrected one is `unclear` |
 | `replaced` | The screen closed, or another opened, before the answer: the server may have done it |
 | `unanswered` | No answer came within 5 seconds: the server may have done it. The screen takes no click until it's opened again; close it and open it anew |
 | `screen_changed`, `slot_changed`, … | It wasn't sent after all: the screen changed between the hook and the moment of sending |
@@ -683,7 +690,7 @@ Every action a hook was given `ok` for gets exactly one `on_click(result)`: the 
 
 **Every click that wasn't sent, came back other than `ok` or got no answer is a line in the script's log,** written by the runtime, and so is every click a hook was refused: the click limit bounds them, so none is ever dropped. The app labels them "Click": what was clicked, what came of it in words, and the name `on_click` reads, as in "a click on slot 13 may have worked: the script checks the next screen (unclear)".
 
-**What a server can notice.** After every click the bot asks the server for its statistics, as a vanilla client's statistics screen does: the server's answer to that request is how the runtime knows the click was handled. A vanilla client never asks for statistics while a container is open, so a server's anti-cheat could notice it. Whether that matters is yours to weigh per server; try a new server with one bot first.
+**What a server can notice.** After every click and every close the bot asks the server for its statistics, as a vanilla client's statistics screen does: the server's answer to that request is how the runtime knows the click or the close was handled. A vanilla client never asks for statistics while a container is open, so a server's anti-cheat could notice it. Whether that matters is yours to weigh per server; try a new server with one bot first.
 
 ### Signs
 <!-- generated table: sign -->

@@ -2,6 +2,7 @@
 //! P11.11; ADR-0020, U110, S127).
 
 use core::fmt;
+use core::str::FromStr;
 
 use super::username::Username;
 
@@ -71,10 +72,10 @@ impl fmt::Debug for UsernamePrefix {
     }
 }
 
-impl TryFrom<&str> for UsernamePrefix {
-    type Error = UsernamePrefixError;
+impl FromStr for UsernamePrefix {
+    type Err = UsernamePrefixError;
 
-    fn try_from(text: &str) -> Result<Self, UsernamePrefixError> {
+    fn from_str(text: &str) -> Result<Self, UsernamePrefixError> {
         let len = text.chars().count();
         if !(Self::MIN_LEN..=Self::MAX_LEN).contains(&len) {
             return Err(UsernamePrefixError::InvalidLength { len });
@@ -89,6 +90,15 @@ impl TryFrom<&str> for UsernamePrefix {
             return Err(UsernamePrefixError::InvalidStart);
         }
         Ok(Self(text.to_ascii_lowercase()))
+    }
+}
+
+/// The same as [`FromStr`].
+impl TryFrom<&str> for UsernamePrefix {
+    type Error = UsernamePrefixError;
+
+    fn try_from(text: &str) -> Result<Self, UsernamePrefixError> {
+        text.parse()
     }
 }
 

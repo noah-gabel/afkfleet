@@ -367,10 +367,12 @@ async fn an_admin_creates_lists_edits_and_deletes_a_servers_settings(
         .await;
     assert_eq!(created.status, 201, "{}", created.text);
     let id = created_id(&created);
-    insta::assert_json_snapshot!(
-        "server_settings_created",
-        redacted(&created.body, &[(id.to_string(), "the settings")])
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "server_settings_created",
+            redacted(&created.body, &[(id.to_string(), "the settings")])
+        );
+    });
     assert_eq!(setup.hints.take(), [Change::Store]);
 
     let listed = setup.list_settings(&admin, "").await;
@@ -391,10 +393,12 @@ async fn an_admin_creates_lists_edits_and_deletes_a_servers_settings(
         )
         .await;
     assert_eq!(edited.status, 200, "{}", edited.text);
-    insta::assert_json_snapshot!(
-        "server_settings_edited",
-        redacted(&edited.body, &[(id.to_string(), "the settings")])
-    );
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!(
+            "server_settings_edited",
+            redacted(&edited.body, &[(id.to_string(), "the settings")])
+        );
+    });
     assert_eq!(setup.hints.take(), [Change::Store]);
 
     let deleted = setup.delete_settings(&admin, id).await;
