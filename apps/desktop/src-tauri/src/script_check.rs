@@ -206,6 +206,24 @@ mod tests {
         assert_eq!((farm.level, farm.needs), (1, Vec::new()));
     }
 
+    /// A batch of shift-clicks is level 3's, and says so beside level 2's
+    /// screens (Plan.md P17.25; ADR-0058, S7).
+    #[test]
+    fn a_script_that_needs_level_3_is_told_so_with_why() {
+        let batch = check(
+            "fn on_menu_open() {
+    menu.shift_click_all(27, 10);
+}
+",
+        );
+
+        assert_eq!(batch.problem, None);
+        assert_eq!(
+            (batch.level, batch.needs),
+            (3, vec![ScriptNeed::Menus, ScriptNeed::ShiftClickAll])
+        );
+    }
+
     #[test]
     fn a_script_with_a_problem_says_no_level() {
         let checked = check(
