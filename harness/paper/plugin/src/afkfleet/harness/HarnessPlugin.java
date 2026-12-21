@@ -54,7 +54,8 @@ import org.bukkit.plugin.java.JavaPlugin;
  * and for the live tests (Plan.md P16.17, P16.18) {@code harness-consume}, {@code harness-gone},
  * {@code harness-drop}, {@code harness-snipe}, {@code harness-intrude}, {@code harness-stalled} and {@code
  * harness-kickon}, {@code harness-ignored} for a click packet no handler got. A click's line says
- * the window and state the server had, the state its packet carried and the listing it met.
+ * the window and state the server had, the state its packet carried, when the network read its
+ * packet ({@code arrived=}, the same clock as {@code nanos=}) and the listing it met.
  */
 public final class HarnessPlugin extends JavaPlugin implements Listener {
     private final Market market = new Market();
@@ -92,36 +93,41 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
 
     /**
      * Each player's click packets as the server read them off the network, before it handled any:
-     * window, the state the packet carried, slot. Written on the network's thread, read on the main
-     * one.
+     * window, the state the packet carried, slot, and when it was read ({@link System#nanoTime}).
+     * Written on the network's thread, read on the main one.
      */
-    private final Map<UUID, Queue<int[]>> clickPackets = new ConcurrentHashMap<>();
+    private final Map<UUID, Queue<long[]>> clickPackets = new ConcurrentHashMap<>();
 
     /**
      * Before every handler: the window and state the server has for the clicker's open screen,
-     * the state the click's own packet carried ({@code sent=}), and the listing the clicked slot
-     * holds, so the click's line says what the click met and what it was sent onto, not what a
-     * handler made of it (Plan.md P16.18). A packet read before it whose window the server no longer
-     * had open reached no handler: it's logged as {@code harness-ignored}.
+     * the state the click's own packet carried ({@code sent=}), when the network read that packet
+     * ({@code arrived=}), and the listing the clicked slot holds, so the click's line says what the
+     * click met and what it was sent onto, not what a handler made of it (Plan.md P16.18). The
+     * arrival tells a batch's groups of moves apart, which the server's tick doesn't: a group can be
+     * handled across two ticks, and two groups in one when the server lags (Plan.md P17.25). A
+     * packet read before it whose window the server no longer had open reached no handler: it's
+     * logged as {@code harness-ignored}.
      */
     @EventHandler(priority = EventPriority.LOWEST)
     public void meetClick(InventoryClickEvent event) {
         HumanEntity clicker = event.getWhoClicked();
         int[] now = windowAndStateOf(clicker);
         String sent = "?";
-        Queue<int[]> packets = clickPackets.get(clicker.getUniqueId());
+        String arrived = "?";
+        Queue<long[]> packets = clickPackets.get(clicker.getUniqueId());
         if (packets != null && now != null) {
-            for (int[] packet = packets.poll(); packet != null; packet = packets.poll()) {
+            for (long[] packet = packets.poll(); packet != null; packet = packets.poll()) {
                 if (packet[0] == now[0] && packet[2] == event.getRawSlot()) {
-                    sent = Integer.toString(packet[1]);
+                    sent = Long.toString(packet[1]);
+                    arrived = Long.toString(packet[3]);
                     break;
                 }
                 log("harness-ignored player=" + clicker.getName() + " window=" + packet[0] + " sent="
-                        + packet[1] + " raw=" + packet[2]);
+                        + packet[1] + " raw=" + packet[2] + " arrived=" + packet[3]);
             }
         }
-        metAtClick.put(clicker.getUniqueId(),
-                windowAndState(clicker) + " sent=" + sent + " listing=" + menus.listingAt(event));
+        metAtClick.put(clicker.getUniqueId(), windowAndState(clicker) + " sent=" + sent + " arrived="
+                + arrived + " listing=" + menus.listingAt(event));
     }
 
     /**
@@ -134,7 +140,7 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void watchClicks(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        Queue<int[]> packets = new ConcurrentLinkedQueue<>();
+        Queue<long[]> packets = new ConcurrentLinkedQueue<>();
         clickPackets.put(player.getUniqueId(), packets);
         try {
             Object handle = player.getClass().getMethod("getHandle").invoke(player);
@@ -152,19 +158,19 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
         clickPackets.remove(event.getPlayer().getUniqueId());
     }
 
-    /** Notes each container click packet's window, state and slot as the network reads it. */
+    /** Notes each container click packet's window, state, slot and the moment the network reads it. */
     private static final class ClickReader extends ChannelInboundHandlerAdapter {
-        private final Queue<int[]> packets;
+        private final Queue<long[]> packets;
 
-        ClickReader(Queue<int[]> packets) {
+        ClickReader(Queue<long[]> packets) {
             this.packets = packets;
         }
 
         @Override
         public void channelRead(ChannelHandlerContext context, Object message) throws Exception {
             if (message.getClass().getSimpleName().equals("ServerboundContainerClickPacket")) {
-                packets.add(new int[] {accessor(message, "containerId"), accessor(message, "stateId"),
-                    accessor(message, "slotNum")});
+                packets.add(new long[] {accessor(message, "containerId"), accessor(message, "stateId"),
+                    accessor(message, "slotNum"), System.nanoTime()});
             }
             super.channelRead(context, message);
         }
