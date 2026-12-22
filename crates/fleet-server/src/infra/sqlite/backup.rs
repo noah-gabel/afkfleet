@@ -3,9 +3,9 @@
 //!
 //! [`write()`] makes one backup named for its second
 //! ([`BackupName`]):
-//! 1. it creates the temporary dot file, empty, never over an existing one,
-//!    and `0600` on Unix, so SQLite fills a file only the server's user can
-//!    read;
+//! 1. it creates the temporary dot file, empty, never over an existing one
+//!    (that one is another writer's, and stays), and `0600` on Unix, so
+//!    SQLite fills a file only the server's user can read;
 //! 2. `VACUUM INTO` it from a connection of its own that opens the database
 //!    read-only ([`PoolRole::Backup`]): the copy takes only a read lock, never
 //!    the one write connection, and holds no freed page's old text;
@@ -163,6 +163,14 @@ pub enum BackupError {
         /// The existing file.
         file: PathBuf,
     },
+    /// Another writer's temporary file of that name is there: `serve`'s
+    /// schedule and the `backup` command share the folder. It's never taken
+    /// over or removed.
+    #[error("a backup of that second is being written: {} exists", file.display())]
+    Underway {
+        /// The other writer's temporary file.
+        file: PathBuf,
+    },
     /// The database couldn't be opened, or `VACUUM INTO` failed.
     #[error("couldn't copy the database into {}", file.display())]
     Copy {
@@ -314,8 +322,9 @@ async fn real(path: &Path) -> Result<PathBuf, BackupError> {
 /// docs. `stop` or `bound` end the copy.
 ///
 /// # Errors
-/// [`BackupError::NotUtf8`]; [`BackupError::Io`] for the temporary file,
-/// the sync, the link or the folder; [`BackupError::Copy`] or
+/// [`BackupError::NotUtf8`]; [`BackupError::Underway`] when the temporary
+/// file of that name exists, which is then left as it is; [`BackupError::Io`]
+/// for the temporary file, the sync, the link or the folder; [`BackupError::Copy`] or
 /// [`BackupError::Stopped`] for the copy; [`BackupError::Schema`] or
 /// [`BackupError::Check`] for the check; [`BackupError::Taken`] when a
 /// backup of that name exists. Nothing is left but on a crash.
@@ -384,21 +393,26 @@ async fn fill_and_publish(
 }
 
 /// Creates the empty temporary file, never over an existing one, `0600` on
-/// Unix; SQLite fills an empty file in place, so it keeps the mode.
+/// Unix; SQLite fills an empty file in place, so it keeps the mode. One that
+/// exists is another writer's ([`BackupError::Underway`]).
 async fn create_partial(partial: &Path) -> Result<(), BackupError> {
     let mut options = tokio::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
-    options
-        .open(partial)
-        .await
-        .map(drop)
-        .map_err(|source| BackupError::Io {
-            action: "create",
-            file: partial.to_owned(),
-            source,
-        })
+    options.open(partial).await.map(drop).map_err(|source| {
+        if source.kind() == io::ErrorKind::AlreadyExists {
+            BackupError::Underway {
+                file: partial.to_owned(),
+            }
+        } else {
+            BackupError::Io {
+                action: "create",
+                file: partial.to_owned(),
+                source,
+            }
+        }
+    })
 }
 
 /// `VACUUM INTO` `target` from a read-only connection of its own, ended by
