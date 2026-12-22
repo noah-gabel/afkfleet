@@ -11,7 +11,7 @@ Report it privately through GitHub's private vulnerability reporting instead:
 You'll get an answer in the advisory thread. Once a fix is released, the advisory is published, with credit to you if you want it.
 
 ## Supported versions
-afkfleet is pre-release software. Only the latest commit on `main` receives security fixes.
+Security fixes go into `main` and ship with the next release. Older releases get none: update to the latest one.
 
 ## Scope
 In scope: everything in this repository, meaning the server, the agent, the desktop app and the deployment files.

@@ -250,6 +250,54 @@ describe("README's status line (docs/releasing.md, Each release, step 1)", () =>
   });
 });
 
+/** The guides that open with a table of contents, from the repository's root. */
+const WITH_CONTENTS = [
+  "README.md",
+  "docs/development.md",
+  "docs/runbook.md",
+  "docs/scripting.md",
+  "docs/using-the-app.md",
+];
+
+describe("a guide's table of contents", () => {
+  for (const guide of WITH_CONTENTS) {
+    it(`${guide} lists every section after it, in their order`, () => {
+      const markdown = readFileSync(join(ROOT, guide), "utf8");
+      const all = headings(markdown);
+      const at = all.findIndex((h) => h.level === 2 && h.text === "Contents");
+      assert.notEqual(at, -1, `${guide} has no "## Contents"`);
+      const after = all
+        .slice(at + 1)
+        .filter((h) => h.level === 2)
+        .map((h) => `#${h.slug}`);
+      const listed = links(sections(markdown).get("contents").text).map(({ target }) => target);
+
+      assert.deepEqual(
+        listed.filter((target) => after.includes(target)),
+        after,
+      );
+      assert.deepEqual(
+        all.slice(0, at).filter((h) => h.level === 2),
+        [],
+        "the contents come before every other section",
+      );
+    });
+  }
+});
+
+describe("README's current version", () => {
+  it("names the Minecraft version the dev stack's server runs", () => {
+    const compose = readFileSync(join(ROOT, "deploy/compose.dev.yaml"), "utf8");
+    const version = /^\s*VERSION: "([^"]+)"$/m.exec(compose)?.[1];
+    assert.ok(version, "deploy/compose.dev.yaml has no VERSION");
+    const section = sections(readFileSync(join(ROOT, "README.md"), "utf8")).get("current-version");
+
+    assert.ok(section, 'README has no "Current version" section');
+    assert.ok(section.text.includes(`Java Edition **${version}**`), section.text);
+    assert.ok(section.text.includes("**Status:**"), section.text);
+  });
+});
+
 describe("the guides' links", () => {
   for (const guide of GUIDES) {
     it(`${guide} links only to files and sections that exist`, () => {

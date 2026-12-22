@@ -12,6 +12,38 @@ A scripted mode is a mode whose behaviour is a small program instead of a list o
 
 **A scripted mode runs only on an agent that runs scripts:** an agent of this release or later. The server never sends one to an older agent; a bot whose agent is older waits, and its page says the agent must be updated.
 
+## Contents
+- [Three things to know](#three-things-to-know)
+- [Part 1: the API of Phase 15](#part-1-the-api-of-phase-15)
+  - [Hooks](#hooks)
+  - [State](#state)
+  - [Results](#results)
+  - [`keys`](#keys)
+  - [`mouse`](#mouse)
+  - [`look`](#look)
+  - [`hotbar`](#hotbar)
+  - [`vehicle`](#vehicle)
+  - [`chat`](#chat)
+  - [`timer`](#timer)
+  - [`random` and `log`](#random-and-log)
+  - [`bot`: read-only](#bot-read-only)
+  - [`world`: read-only](#world-read-only)
+  - [Limits](#limits)
+  - [Errors](#errors)
+  - [Converting a step mode](#converting-a-step-mode)
+  - [Examples](#examples)
+- [Part 2: inventory, menus, signs and the time of day (Phase 16)](#part-2-inventory-menus-signs-and-the-time-of-day-phase-16)
+  - [Slots](#slots)
+  - [`inventory`](#inventory)
+  - [`menu`](#menu)
+  - [Hooks](#hooks-1)
+  - [A click never lands on the wrong thing](#a-click-never-lands-on-the-wrong-thing)
+  - [A batch of shift-clicks](#a-batch-of-shift-clicks)
+  - [What becomes of a click](#what-becomes-of-a-click)
+  - [Signs](#signs)
+  - [The time of day](#the-time-of-day)
+  - [Examples](#examples-1)
+
 ## Three things to know
 1. **Hooks.** The script defines functions the runtime calls when something happens: the bot joined, it died, a timer is due, the server answered a command. A hook runs to its end at once; there is no `wait()`. To do something later, set a timer or hold a key for a time.
 2. **One state object.** `state` holds whatever the script wants to remember between hooks: counters, flags, the step it's at.
