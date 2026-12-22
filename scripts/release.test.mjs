@@ -58,10 +58,14 @@ function sink() {
 /**
  * main() in `dir` with `env`. Each call is answered by the first of `answers` whose `when` is its
  * whole command line or a prefix of it ending at a space, and, when the answer says `anonymous`,
- * whose environment sets DOCKER_CONFIG (or doesn't); by default it succeeds with no output.
+ * whose environment sets DOCKER_CONFIG (or doesn't); by default it succeeds with no output. An
+ * answer with `times` answers that many calls and then no more. Each pause the script asks for is
+ * recorded, in milliseconds, and takes no time.
  */
 function run(dir, args, answers = [], env = {}) {
   const calls = [];
+  const waits = [];
+  const used = new Map();
   const out = sink();
   const err = sink();
   const code = main(args, {
@@ -75,6 +79,7 @@ function run(dir, args, answers = [], env = {}) {
     out,
     err,
     now: () => new Date("2026-11-07T12:34:56.789Z"),
+    wait: (ms) => waits.push(ms),
     run: (command, commandArgs, options = {}) => {
       const line = [command, ...commandArgs].join(" ");
       const anonymous = options.env?.DOCKER_CONFIG !== undefined;
@@ -83,8 +88,10 @@ function run(dir, args, answers = [], env = {}) {
         answers.find(
           (answer) =>
             (line === answer.when || line.startsWith(`${answer.when} `)) &&
-            (answer.anonymous === undefined || answer.anonymous === anonymous),
+            (answer.anonymous === undefined || answer.anonymous === anonymous) &&
+            (answer.times === undefined || (used.get(answer) ?? 0) < answer.times),
         ) ?? {};
+      used.set(found, (used.get(found) ?? 0) + 1);
       return { status: found.status ?? 0, stdout: found.stdout ?? "", stderr: found.stderr ?? "" };
     },
   });
@@ -93,6 +100,7 @@ function run(dir, args, answers = [], env = {}) {
     out: out.text(),
     err: err.text(),
     calls: calls.map((call) => call.line),
+    waits,
     anonymous: calls.filter((call) => call.anonymous).map((call) => call.line),
     outputs: readFileSync(path.join(dir, "outputs"), "utf8"),
   };
@@ -465,6 +473,100 @@ describe("release push", () => {
     for (const result of [exists, unknown]) {
       assert.equal(result.code, 1);
       assert.ok(!result.calls.some((call) => call.startsWith("docker push")));
+    }
+  });
+
+  /** docker push's own lines for a push the registry ended with `unknown blob`. */
+  const unknownBlob = {
+    when: "docker push ghcr.io/owner/afkfleet-agent:0.2.0-arm64",
+    status: 1,
+    stdout:
+      "The push refers to repository [ghcr.io/owner/afkfleet-agent]\n1a2b3c: Preparing\n1a2b3c: Mounted from owner/afkfleet-server\n",
+    stderr: "unknown blob\n",
+  };
+  const AGENT = "ghcr.io/owner/afkfleet-agent:0.2.0-arm64";
+
+  it("tries a failed push again after a pause, while its tag is still absent, and logs what docker said", () => {
+    const images = recorded(folder());
+    const out = folder();
+
+    const result = run(
+      images,
+      ["push", "arm64", images, out],
+      [{ ...unknownBlob, times: 1 }, notFound, ...present, ...pushed],
+      RELEASE_ENV,
+    );
+
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(
+      result.calls.filter((call) => call.endsWith(AGENT) && !call.includes("RepoDigests")),
+      [
+        `docker buildx imagetools inspect ${AGENT}`,
+        `docker tag ${ID["afkfleet-agent"]} ${AGENT}`,
+        `docker push ${AGENT}`,
+        `docker buildx imagetools inspect ${AGENT}`,
+        `docker push ${AGENT}`,
+      ],
+    );
+    assert.deepEqual(result.waits, [10_000]);
+    assert.match(
+      result.out,
+      /push 1 of 3 of ghcr\.io\/owner\/afkfleet-agent:0\.2\.0-arm64 failed: unknown blob/,
+    );
+    assert.match(result.out, /Mounted from owner\/afkfleet-server/);
+    assert.equal(
+      readFileSync(path.join(out, "digests-arm64.txt"), "utf8"),
+      `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=${DIGEST(2)}\n`,
+    );
+  });
+
+  it("gives up after three failed pushes of one image, with the last error, and writes no digests", () => {
+    const out = folder();
+
+    const result = run(
+      folder(),
+      ["push", "arm64", recorded(folder()), out],
+      [unknownBlob, notFound, ...present, ...pushed],
+      RELEASE_ENV,
+    );
+
+    assert.equal(result.code, 1);
+    assert.equal(result.calls.filter((call) => call === `docker push ${AGENT}`).length, 3);
+    assert.deepEqual(result.waits, [10_000, 10_000]);
+    assert.match(
+      result.err,
+      /pushing ghcr\.io\/owner\/afkfleet-agent:0\.2\.0-arm64 failed 3 times, at last: unknown blob/,
+    );
+    assert.match(result.out, /push 3 of 3 of /);
+    assert.throws(() => readFileSync(path.join(out, "digests-arm64.txt")));
+  });
+
+  it("never pushes again over a tag a failed push left, or one it can't check", () => {
+    const left = run(
+      folder(),
+      ["push", "arm64", recorded(folder()), folder()],
+      [unknownBlob, { ...notFound, times: 2 }, ...present, ...pushed],
+      RELEASE_ENV,
+    );
+    const unknown = run(
+      folder(),
+      ["push", "arm64", recorded(folder()), folder()],
+      [
+        unknownBlob,
+        { ...notFound, times: 2 },
+        { when: "docker buildx imagetools inspect", status: 1, stderr: "connection reset\n" },
+        ...present,
+        ...pushed,
+      ],
+      RELEASE_ENV,
+    );
+
+    assert.match(left.err, /failed \(unknown blob\), and its tag exists now/);
+    assert.match(unknown.err, /can't be checked/);
+    for (const result of [left, unknown]) {
+      assert.equal(result.code, 1);
+      assert.equal(result.calls.filter((call) => call === `docker push ${AGENT}`).length, 1);
+      assert.deepEqual(result.waits, []);
     }
   });
 
