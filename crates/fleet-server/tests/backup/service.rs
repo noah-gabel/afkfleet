@@ -3,9 +3,11 @@
 
 use core::time::Duration;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use chrono::{DateTime, Utc};
 use fleet_core::backup::BackupPolicy;
+use fleet_core::system::Clock;
 use fleet_server::app::backup::BackupService;
 use fleet_server::config::BackupConfig;
 use fleet_server::infra::sqlite::DatabaseOptions;
@@ -224,6 +226,177 @@ async fn two_processes_never_prune_each_others_newer_backup() {
     assert_eq!(
         names(&setup.backups),
         ["afkfleet-backup-20270116T080005Z.db"]
+    );
+}
+
+/// A clock that reads each of its times once, in order, and then keeps the
+/// last: what a backup sees that waits for the next second.
+#[derive(Debug)]
+struct Readings(Mutex<Vec<DateTime<Utc>>>);
+
+impl Readings {
+    fn of(times: &[&str]) -> Arc<Self> {
+        let mut readings: Vec<_> = times.iter().map(|time| at(time)).collect();
+        readings.reverse();
+        Arc::new(Self(Mutex::new(readings)))
+    }
+}
+
+impl Clock for Readings {
+    fn now(&self) -> DateTime<Utc> {
+        let mut readings = self.0.lock().unwrap();
+        if readings.len() > 1 {
+            readings.pop().unwrap()
+        } else {
+            *readings.last().unwrap()
+        }
+    }
+}
+
+fn service_at(setup: &Setup, clock: Arc<dyn Clock>) -> BackupService {
+    BackupService::new(
+        clock,
+        setup.database.clone(),
+        BackupConfig {
+            dir: setup.backups.clone(),
+            policy: BackupPolicy::try_new(24, 14).unwrap(),
+        },
+        Vec::new(),
+        DatabaseOptions::default(),
+    )
+}
+
+/// How long a backup that waits for the next second may take here: the
+/// tests' clocks leave it 10 ms to wait.
+const A_WAIT: Duration = Duration::from_secs(30);
+
+/// `serve`'s schedule and the `backup` command share the folder, and a name
+/// holds one second: the one that comes second in it waits for the next.
+#[tokio::test]
+async fn a_backup_whose_second_is_taken_is_written_at_the_next_second() {
+    let setup = setup().await;
+    let first = Arc::new(ManualClock::new(at("2027-01-15T08:00:42.100Z")));
+    service(&setup, &first, 14)
+        .take(&CancellationToken::new())
+        .await
+        .unwrap();
+    let earlier = std::fs::read(setup.backups.join("afkfleet-backup-20270115T080042Z.db")).unwrap();
+    let clock = Readings::of(&["2027-01-15T08:00:42.990Z", "2027-01-15T08:00:43.000Z"]);
+
+    let taken = tokio::time::timeout(
+        A_WAIT,
+        service_at(&setup, clock).take(&CancellationToken::new()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(
+        taken.written.file,
+        setup.backups.join("afkfleet-backup-20270115T080043Z.db")
+    );
+    assert_eq!(
+        names(&setup.backups),
+        [
+            "afkfleet-backup-20270115T080042Z.db",
+            "afkfleet-backup-20270115T080043Z.db",
+        ]
+    );
+    assert_eq!(
+        std::fs::read(setup.backups.join("afkfleet-backup-20270115T080042Z.db")).unwrap(),
+        earlier
+    );
+}
+
+/// The other writer hasn't finished yet: its temporary file is there.
+#[tokio::test]
+async fn a_backup_whose_second_is_being_written_is_written_at_the_next_second() {
+    let setup = setup().await;
+    let partial = setup
+        .backups
+        .join(".afkfleet-backup-20270115T080042Z.db.partial");
+    std::fs::write(&partial, "another writer's").unwrap();
+    let clock = Readings::of(&["2027-01-15T08:00:42.990Z", "2027-01-15T08:00:43.000Z"]);
+
+    let taken = tokio::time::timeout(
+        A_WAIT,
+        service_at(&setup, clock).take(&CancellationToken::new()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(
+        taken.written.file,
+        setup.backups.join("afkfleet-backup-20270115T080043Z.db")
+    );
+    assert_eq!(
+        std::fs::read_to_string(&partial).unwrap(),
+        "another writer's"
+    );
+}
+
+/// One wait, never a loop: a second name that is taken too is the error.
+#[tokio::test]
+async fn a_backup_whose_next_second_is_taken_too_is_refused() {
+    let setup = setup().await;
+    for second in ["42", "43"] {
+        let file = setup
+            .backups
+            .join(format!("afkfleet-backup-20270115T0800{second}Z.db"));
+        std::fs::write(file, "an earlier backup").unwrap();
+    }
+    let clock = Readings::of(&["2027-01-15T08:00:42.990Z", "2027-01-15T08:00:43.000Z"]);
+
+    let result = tokio::time::timeout(
+        A_WAIT,
+        service_at(&setup, clock).take(&CancellationToken::new()),
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        matches!(
+            &result,
+            Err(BackupError::Taken { file })
+                if *file == setup.backups.join("afkfleet-backup-20270115T080043Z.db")
+        ),
+        "{result:?}"
+    );
+    assert_eq!(
+        names(&setup.backups),
+        [
+            "afkfleet-backup-20270115T080042Z.db",
+            "afkfleet-backup-20270115T080043Z.db",
+        ]
+    );
+}
+
+/// A clock that reads no later second after the wait (it was set back, or
+/// stood still) names no new backup: the first refusal is the answer, and no
+/// backup is named for a second before the one that was asked for.
+#[tokio::test]
+async fn a_backup_whose_second_is_taken_and_whose_clock_went_back_is_refused() {
+    let setup = setup().await;
+    let file = setup.backups.join("afkfleet-backup-20270115T080042Z.db");
+    std::fs::write(&file, "an earlier backup").unwrap();
+    let clock = Readings::of(&["2027-01-15T08:00:42.990Z", "2027-01-15T08:00:41.500Z"]);
+
+    let result = tokio::time::timeout(
+        A_WAIT,
+        service_at(&setup, clock).take(&CancellationToken::new()),
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        matches!(&result, Err(BackupError::Taken { file: taken }) if *taken == file),
+        "{result:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "an earlier backup");
+    assert_eq!(
+        names(&setup.backups),
+        ["afkfleet-backup-20270115T080042Z.db"]
     );
 }
 

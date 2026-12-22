@@ -14,6 +14,11 @@
 //!   written by [`backup::write()`], then pruned to `backup_keep` finished
 //!   backups, never the new one, with leftover temporary files a day old. A
 //!   failed prune leaves the new backup and is tried again with the next.
+//! - **Two in one second:** `serve`'s schedule and the `backup` command share
+//!   the folder, and a name holds one second. The one that finds its second's
+//!   name there, finished or being written, waits for the clock's next second
+//!   and writes that one, once; it never replaces, and never reports, the
+//!   other's.
 //!
 //! A backup writes no audit entry: `VACUUM INTO` writes nothing to the
 //! database (S6). Its `info` line holds the file's name, its size, how long
@@ -194,22 +199,18 @@ impl BackupService {
     /// Takes one backup now and prunes after it; see the module docs.
     /// `stop` or [`BACKUP_BOUND`] end it.
     ///
+    /// A second whose name is there already, another writer's, is waited
+    /// out once: the backup is then the next second's.
+    ///
     /// # Errors
     /// [`BackupError::Unnamed`] when the clock can't name it, or
-    /// [`backup::write()`]'s errors; nothing is pruned then.
+    /// [`backup::write()`]'s errors: [`BackupError::Taken`] and
+    /// [`BackupError::Underway`] only when the next second's name is there
+    /// too, or the clock didn't reach a next second. Nothing is pruned then.
     pub async fn take(&self, stop: &CancellationToken) -> Result<Taken, BackupError> {
-        let now = self.clock.now();
-        let name = BackupName::at(now).ok_or(BackupError::Unnamed)?;
         let started = Instant::now();
-        let written = backup::write(
-            &self.database,
-            &self.config.dir,
-            name,
-            stop,
-            BACKUP_BOUND,
-            &self.options,
-        )
-        .await?;
+        let (now, written) = self.write_once_free(stop).await?;
+        let name = written.name;
         let took = started.elapsed();
         let duration_ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
         let (pruned, prune_failed) = match self.prune(name, now).await {
@@ -237,6 +238,53 @@ impl BackupService {
         })
     }
 
+    /// Writes the backup named for the clock's second; when that name is
+    /// another writer's, the one for the clock's next second, once. The time
+    /// it was named at, and the backup.
+    async fn write_once_free(
+        &self,
+        stop: &CancellationToken,
+    ) -> Result<(DateTime<chrono::Utc>, Written), BackupError> {
+        let now = self.clock.now();
+        let name = BackupName::at(now).ok_or(BackupError::Unnamed)?;
+        let refused = match self.write(name, stop).await {
+            Err(refused @ (BackupError::Taken { .. } | BackupError::Underway { .. })) => refused,
+            other => return other.map(|written| (now, written)),
+        };
+        info!(
+            file = %name.file_name(),
+            "a backup of this second is there already; this one waits for the next second"
+        );
+        // No stop is awaited beside it: the wait is a second at most, and the
+        // write after it looks at the stop before its first step.
+        tokio::time::sleep(rest_of_the_second(now)).await;
+        let later = self.clock.now();
+        let next = BackupName::at(later).ok_or(BackupError::Unnamed)?;
+        if next <= name {
+            // The clock stood still or was set back: no new name to write.
+            return Err(refused);
+        }
+        let written = self.write(next, stop).await?;
+        Ok((later, written))
+    }
+
+    /// One backup of that name, by [`backup::write()`].
+    async fn write(
+        &self,
+        name: BackupName,
+        stop: &CancellationToken,
+    ) -> Result<Written, BackupError> {
+        backup::write(
+            &self.database,
+            &self.config.dir,
+            name,
+            stop,
+            BACKUP_BOUND,
+            &self.options,
+        )
+        .await
+    }
+
     /// Removes every finished backup past `backup_keep` but `written`, and
     /// the temporary files a day old; how many finished ones went.
     async fn prune(
@@ -253,6 +301,13 @@ impl BackupService {
         backup::remove(&self.config.dir, &gone).await?;
         Ok(gone.finished.len())
     }
+}
+
+/// How long the clock's second still lasts at `now`: a millisecond at least,
+/// a second at most.
+fn rest_of_the_second(now: DateTime<chrono::Utc>) -> Duration {
+    let passed = u64::from(now.timestamp_subsec_millis());
+    Duration::from_millis(1000_u64.saturating_sub(passed).max(1))
 }
 
 /// The leftover temporary files of `names` pruning removes at `now`: those

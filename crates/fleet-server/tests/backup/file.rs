@@ -95,6 +95,40 @@ async fn a_backup_never_replaces_one_of_its_name() {
     );
 }
 
+/// Another writer's temporary file of that second: `serve`'s schedule and
+/// the `backup` command share the folder. It's never taken over or removed.
+#[tokio::test]
+async fn a_backup_being_written_under_its_name_is_left_alone() {
+    let setup = setup().await;
+    let partial = setup
+        .backups
+        .join(".afkfleet-backup-20270115T080000Z.db.partial");
+    std::fs::write(&partial, "another writer's").unwrap();
+
+    let result = write(
+        &setup.database,
+        &setup.backups,
+        name("2027-01-15T08:00:00Z"),
+        &CancellationToken::new(),
+        BOUND,
+        &DatabaseOptions::default(),
+    )
+    .await;
+
+    assert!(
+        matches!(&result, Err(BackupError::Underway { file }) if *file == partial),
+        "{result:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&partial).unwrap(),
+        "another writer's"
+    );
+    assert_eq!(
+        names(&setup.backups),
+        [".afkfleet-backup-20270115T080000Z.db.partial"]
+    );
+}
+
 #[tokio::test]
 async fn a_stopped_backup_leaves_nothing() {
     let setup = setup().await;
