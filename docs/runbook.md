@@ -1,5 +1,37 @@
 # The afkfleet runbook
 
+## Contents
+- [About this guide](#about-this-guide)
+- [What afkfleet adds to a host](#what-afkfleet-adds-to-a-host)
+- [Before you start](#before-you-start)
+- [The host](#the-host)
+  - [The firewall](#the-firewall)
+  - [A domain that follows the host's address](#a-domain-that-follows-the-hosts-address)
+  - [Time](#time)
+  - [The disk](#the-disk)
+- [Choosing a proxy path](#choosing-a-proxy-path)
+  - [An existing proxy's duties](#an-existing-proxys-duties)
+- [Installing](#installing)
+- [First login and inviting friends](#first-login-and-inviting-friends)
+- [Settings](#settings)
+- [Updating](#updating)
+- [Backups](#backups)
+- [Keeping backups off the host](#keeping-backups-off-the-host)
+- [The keys' copy](#the-keys-copy)
+- [Restoring a backup](#restoring-a-backup)
+  - [On a new host](#on-a-new-host)
+- [Metrics](#metrics)
+- [Agents on other hosts](#agents-on-other-hosts)
+- [An agent next to a local Minecraft server](#an-agent-next-to-a-local-minecraft-server)
+- [Agents' certificates](#agents-certificates)
+- [Renewing the server certificate](#renewing-the-server-certificate)
+- [Rotating the vault key](#rotating-the-vault-key)
+- [After a crash or a full disk](#after-a-crash-or-a-full-disk)
+- [When a service won't start or keeps restarting](#when-a-service-wont-start-or-keeps-restarting)
+- [Bots that don't come online](#bots-that-dont-come-online)
+- [Incident response](#incident-response)
+- [Uninstalling](#uninstalling)
+
 ## About this guide
 
 How to run afkfleet on a Linux host with Docker, beside whatever else the host runs, from the install to the uninstall. It names no hosting provider: where a step depends on yours, it says so in general terms.

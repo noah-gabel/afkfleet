@@ -4,6 +4,19 @@ For contributors: how afkfleet is built, how to run it on your PC, the reference
 
 Every change goes through a pull request; nobody commits to `main`.
 
+## Contents
+- [Architecture](#architecture)
+- [Prerequisites (Windows 11)](#prerequisites-windows-11)
+- [Quickstart](#quickstart)
+  - [Running the agent](#running-the-agent)
+  - [Running the agent in Docker](#running-the-agent-in-docker)
+  - [Running the server](#running-the-server)
+  - [Running it all with Docker Compose](#running-it-all-with-docker-compose)
+  - [Metrics](#metrics)
+- [Development](#development)
+- [The manual checks](#the-manual-checks)
+- [Phase 11's definition of done](#phase-11s-definition-of-done)
+
 ## Architecture
 | Component | Technology | Role |
 |---|---|---|
