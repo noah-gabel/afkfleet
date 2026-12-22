@@ -1,7 +1,11 @@
 // The e2e specs' fixtures (Plan.md P8.9, ADR-0017).
 // - `fakeBackend(context)`: a fresh FakeBackend, answering the page's commands through MSW
-//   on Playwright's routing (@msw/playwright). Assets and the page itself pass through to
-//   `vite preview`.
+//   on Playwright's routing (@msw/playwright). Assets and the page itself pass on to the
+//   context's own route.
+// - Every context answers its origin's requests from the e2e build on disk (dist-e2e/,
+//   e2e/served.ts), with the release CSP (e2e/csp.ts), inside the browser's routing: no server
+//   runs and no request of a spec opens a connection, so none can fail as the Windows runner's
+//   did three times (`net::ERR_NO_BUFFER_SPACE`). A request the build doesn't answer is a 404.
 // - The guards, on every browser spec: an init script records every CSP violation, then
 //   freezes `Object.prototype` as Tauri's `freezePrototype` does. At the end the page must
 //   hold no `<style>` element, no adopted stylesheet and no stylesheet from another origin,
@@ -18,6 +22,10 @@
 // - `unanswered(page)`: the commands the page sent that have no answer yet, but those the fake
 //   keeps open on purpose. A shot and a change to the fake behind the app's back wait until
 //   there is none (specs/steps.ts's `idle`), so neither depends on how fast a read was answered.
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { defineNetworkFixture } from "@msw/playwright";
 import {
   type BrowserContext,
@@ -29,9 +37,11 @@ import {
 
 import { IPC_PATH } from "./app/fetchInvoke";
 import { BASE_URL } from "./base";
+import { e2eCsp } from "./csp";
 import { consoleError } from "./errors";
 import { FakeBackend } from "./fake/backend";
 import { handlers } from "./fake/handlers";
+import { answer, DOCUMENT } from "./served";
 import { NOW, SHOTS_PROJECT } from "./shots";
 
 /** Whether this test runs in the screenshots' project, which shoots rather than measures. */
@@ -104,6 +114,45 @@ export async function fakeBackend(context: BrowserContext): Promise<FakeBackend>
   return backend;
 }
 
+/** The e2e build, which `just e2e` makes before the specs run. */
+const BUILD = fileURLToPath(new URL("../dist-e2e", import.meta.url));
+
+/** The header every answer carries, as the app's own pages carry the release CSP. */
+const CSP: string = e2eCsp(
+  (
+    JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8")) as {
+      app: { security: { csp: string } };
+    }
+  ).app.security.csp,
+);
+
+function isFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+/**
+ * Answers every request of `context`'s pages to their own origin from the e2e build on disk;
+ * see the file's header. A route added later (the fake backend's) is asked first.
+ */
+export async function serveTheBuild(context: BrowserContext): Promise<void> {
+  if (!isFile(join(BUILD, DOCUMENT))) {
+    throw new Error(`${BUILD} holds no ${DOCUMENT}: build the e2e bundle first (just e2e)`);
+  }
+  await context.route(
+    (url) => url.origin === BASE_URL,
+    async (route) => {
+      const request = route.request();
+      const found = answer(BUILD, request.method(), request.url(), isFile);
+      const headers = { "content-security-policy": CSP };
+      if (found.status === 200) {
+        await route.fulfill({ path: found.file, headers });
+      } else {
+        await route.fulfill({ status: 404, headers, contentType: "text/plain", body: "" });
+      }
+    },
+  );
+}
+
 /** What the guards find on the page at the end. */
 interface Found {
   readonly violations: readonly string[];
@@ -116,8 +165,12 @@ interface Found {
   readonly strayAdopted: number;
 }
 
-/** The specs' `test`, with the guards on every page. */
+/** The specs' `test`: every context serves the build, with the guards on every page. */
 export const test = base.extend<{ guards: undefined }>({
+  context: async ({ context }, use) => {
+    await serveTheBuild(context);
+    await use(context);
+  },
   guards: [
     async ({ page }, use) => {
       const errors: string[] = [];

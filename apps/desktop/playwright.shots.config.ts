@@ -60,11 +60,5 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    // Not `pnpm exec`, which would check the image's install again and can't write it.
-    command: "node_modules/.bin/vite preview --config vite.e2e.config.ts",
-    url: BASE_URL,
-    reuseExistingServer: false,
-    timeout: 60_000,
-  },
+  // No server: the pages are answered from the image's dist-e2e/ (e2e/fixtures.ts).
 });

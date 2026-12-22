@@ -591,8 +591,9 @@ ui-test:
 # The shipped bundles are built as they ship (the desktop app's frontend, packages/ui's web
 # entry) into target/e2e/, then the e2e bundle; the guard checks the e2e build reached
 # neither (scripts/e2e-bundle-guard.mjs), then Playwright runs the specs in the installed
-# Edge against `vite preview` of the e2e bundle, under the release CSP (Plan.md P8.9,
-# ADR-0017). Edge must be installed; nothing is downloaded.
+# Edge under the release CSP, its pages answered from the e2e bundle on disk inside the
+# browser's routing, with no server (Plan.md P8.9, ADR-0017). Edge must be installed; nothing
+# is downloaded.
 # End-to-end tests (Playwright, Edge) against the e2e build.
 e2e:
     pnpm --filter @afkfleet/desktop exec vite build --outDir ../../target/e2e/shipped-desktop --emptyOutDir

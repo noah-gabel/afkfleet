@@ -1,10 +1,9 @@
 // The e2e build's CSP (Plan.md P8.9): the release CSP of tauri.conf.json with only
-// `connect-src` changed, and what `vite preview` really serves.
+// `connect-src` changed, and what the page is really served with (e2e/fixtures.ts).
 import { readFileSync } from "node:fs";
 
-import { expect, test } from "@playwright/test";
-
 import { directives, e2eCsp } from "../csp";
+import { expect, fakeBackend, test } from "../fixtures";
 
 /** The release CSP, as tauri.conf.json holds it. */
 const RELEASE: string = JSON.parse(
@@ -22,8 +21,13 @@ test("is the release CSP with only connect-src 'self'", () => {
   expect(release.size).toBeGreaterThan(0);
 });
 
-test("is what the preview serves with the page", async ({ request }) => {
-  const page = await request.get("/");
+test("is what the page is served with, on every route of the app", async ({ context, page }) => {
+  await fakeBackend(context);
 
-  expect(page.headers()["content-security-policy"]).toBe(e2eCsp(RELEASE));
+  for (const path of ["/", "/a/route/of/the/app"]) {
+    const served = await page.goto(path);
+
+    expect(served?.status(), path).toBe(200);
+    expect(served?.headers()["content-security-policy"], path).toBe(e2eCsp(RELEASE));
+  }
 });
