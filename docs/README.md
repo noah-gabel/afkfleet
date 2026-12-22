@@ -75,3 +75,4 @@ Each architecture decision record (ADR) holds one decision with its context, its
 - [0056. Coders, reviewers and CI investigators: sessions in Herdr panes, each in a worktree of its own](adr/0056-coders-in-worktrees.md) (proposed with Phase 17's plan)
 - [0057. The script engine is optimized in test builds, and the live cases say how long their hooks took](adr/0057-the-script-engine-optimized-in-test-builds.md)
 - [0058. A batch of shift-clicks is one action: `menu.shift_click_all`](adr/0058-a-batch-of-shift-clicks-is-one-action.md)
+- [0059. A push the registry fails is tried again; v0.4.0 is never released](adr/0059-a-push-the-registry-fails-is-tried-again.md)

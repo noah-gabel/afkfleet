@@ -23,7 +23,9 @@
 //
 // push: each recorded image must be loaded, and each tag `ghcr.io/<owner>/afkfleet-*:X.Y.Z-<arch>`
 // must not exist yet: nothing is ever overwritten. Then it tags each image by its ID, pushes it,
-// and records its digest in `<digests>/digests-<arch>.txt`.
+// and records its digest in `<digests>/digests-<arch>.txt`. A push the registry fails is tried
+// up to three times, ten seconds apart, and only while its tag is still absent; each failure is
+// logged with docker's own last lines (ADR-0059).
 //
 // merge: from both digests files, each index `X.Y.Z` is made with `docker buildx imagetools
 // create` from the digests themselves (`name@sha256:…`), never from the per-architecture tags.
@@ -62,6 +64,12 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const OWNER = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
 const CREATED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const LABEL = "org.opencontainers.image";
+/** How often one image's push is tried (ADR-0059). */
+const PUSH_ATTEMPTS = 3;
+/** The pause before a push is tried again, in milliseconds. */
+const PUSH_PAUSE_MS = 10_000;
+/** How many of docker's last lines a failed push leaves in the log. */
+const PUSH_LOG_LINES = 40;
 
 /** The installer's file name for `version`: app-installer.mjs's, which a test holds equal. */
 export function installerName(version) {
@@ -129,6 +137,11 @@ function runCommand(command, args, options = {}) {
   };
 }
 
+/** Blocks for `ms` milliseconds: the steps are synchronous, and nothing else runs meanwhile. */
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 /** The steps' shared context. */
 function context(io) {
   const { env, out } = io;
@@ -149,7 +162,16 @@ function context(io) {
     }
     appendFileSync(file, pairs.map(([name, value]) => `${name}=${value}\n`).join(""));
   };
-  return { env, out, run, must, output, root: io.root, now: io.now ?? (() => new Date()) };
+  return {
+    env,
+    out,
+    run,
+    must,
+    output,
+    root: io.root,
+    now: io.now ?? (() => new Date()),
+    wait: io.wait ?? pause,
+  };
 }
 
 /** The repository owner, lowercased as GHCR names it. */
@@ -379,6 +401,34 @@ function load(ctx, args) {
   }
 }
 
+/**
+ * Pushes `reference`, at most PUSH_ATTEMPTS times (ADR-0059). A failed push is logged with
+ * docker's own last lines, and tried again after a pause only while the tag is still absent: a
+ * tag that exists, or one that can't be checked, is never pushed over.
+ */
+function pushImage(ctx, reference) {
+  for (let attempt = 1; ; attempt += 1) {
+    const result = ctx.run("docker", ["push", reference]);
+    if (result.status === 0) {
+      return;
+    }
+    const why = result.stderr.trim() || `exit ${result.status}`;
+    const said = result.stdout.trimEnd().split("\n").slice(-PUSH_LOG_LINES).join("\n");
+    ctx.out.write(
+      `push ${attempt} of ${PUSH_ATTEMPTS} of ${reference} failed: ${why}\n${said === "" ? "" : `${said}\n`}`,
+    );
+    if (attempt === PUSH_ATTEMPTS) {
+      throw new Refusal(`pushing ${reference} failed ${PUSH_ATTEMPTS} times, at last: ${why}`);
+    }
+    if (exists(ctx, reference)) {
+      throw new Refusal(
+        `pushing ${reference} failed (${why}), and its tag exists now: a release never overwrites a tag`,
+      );
+    }
+    ctx.wait(PUSH_PAUSE_MS);
+  }
+}
+
 function push(ctx, args) {
   const [arch, imagesDir, outDir] = architectureAnd(args, "push", [
     "the folder of the loaded images",
@@ -408,7 +458,7 @@ function push(ctx, args) {
   const lines = [];
   for (const image of IMAGES) {
     ctx.must("docker", ["tag", ids.get(image), remote(image)], `tagging ${remote(image)}`);
-    ctx.must("docker", ["push", remote(image)], `pushing ${remote(image)}`);
+    pushImage(ctx, remote(image));
     const repoDigests =
       json(
         ctx.must(

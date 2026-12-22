@@ -24,7 +24,8 @@
 //!   nothing changed), and a new bot on it waits for a newer agent and is
 //!   never placed on the old one;
 //! - what a bot of the old agent sees is its inventory, which the old
-//!   agent answers itself, and the waiting bot's is `offline`;
+//!   agent answers itself once the bot is placed in its world, and the
+//!   waiting bot's is `offline`;
 //! - a level-2 mode and a level-1 mode can be set, and their bots run them
 //!   there.
 //!
@@ -64,6 +65,10 @@ const SCREENS: &str = "fn on_menu_open() {\n    menu.close();\n}\n";
 /// How long the server may take to say what a bot sees: its own bound
 /// (fleet-server's `SCREEN_WAIT`).
 const SCREEN_BOUND: Duration = Duration::from_secs(5);
+/// How often the server is asked what one bot sees before the test gives
+/// up: with the test's other read, inside the twelve reads a minute the
+/// server allows one user.
+const SIGHT_ASKS: u32 = 10;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn slow_smoke_an_agent_of_the_last_release_is_sent_no_level_3_and_refuses_nothing() {
@@ -112,7 +117,7 @@ async fn slow_smoke_an_agent_of_the_last_release_is_sent_no_level_3_and_refuses_
     );
 
     // What it sees is a question the old agent reads, and answers.
-    assert_eq!(seen(&chaos, first).await, BotScreenKind::Inventory);
+    sees_its_inventory(&chaos, first).await;
 
     // A new bot on the level-3 mode waits for a newer agent, and the old
     // one never gets it; what it sees is that it isn't in a world.
@@ -183,6 +188,31 @@ async fn seen(chaos: &Chaos, bot: BotId) -> BotScreenKind {
         .expect("the server answers within its bound")
         .unwrap();
     answer.kind.known().expect("a kind this release knows")
+}
+
+/// Waits until the old agent says `bot` sees its inventory. A bot is
+/// reported online once it has joined, a moment before its server has
+/// placed it in the world, and until then its agent answers that it sees
+/// nothing (`offline`). Only an agent that reads the question ever answers
+/// `inventory`, and any other answer fails at once.
+async fn sees_its_inventory(chaos: &Chaos, bot: BotId) {
+    let mut asks = 0_u32;
+    until(
+        &chaos.stack.compose,
+        "server",
+        "the old agent saying its bot sees its inventory",
+        async || {
+            asks += 1;
+            let saw = seen(chaos, bot).await;
+            assert!(
+                saw == BotScreenKind::Inventory
+                    || (saw == BotScreenKind::Offline && asks < SIGHT_ASKS),
+                "ask {asks} of {SIGHT_ASKS}: the old agent's bot sees {saw:?}"
+            );
+            (saw == BotScreenKind::Inventory).then_some(())
+        },
+    )
+    .await;
 }
 
 /// Stops this release's agent, as its host would be stopped for an update,
