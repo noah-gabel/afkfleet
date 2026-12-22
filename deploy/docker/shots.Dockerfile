@@ -27,7 +27,7 @@ COPY packages/ui/package.json ./packages/ui/
 COPY apps/desktop/package.json ./apps/desktop/
 RUN pnpm install --frozen-lockfile
 
-# The sources, then the e2e bundle that `vite preview` serves. The mounts' folders belong to the
+# The sources, then the e2e bundle the specs' pages are answered from (e2e/fixtures.ts). The mounts' folders belong to the
 # image's own user, and Vite's folder for its bundled config takes any user, as /tmp does: on Linux
 # the container runs as the host's user.
 COPY tsconfig.base.json ./
