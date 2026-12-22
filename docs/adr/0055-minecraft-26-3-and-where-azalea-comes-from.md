@@ -316,7 +316,7 @@ Never run or worked around by the AI or a subagent:
 - This ADR's Decision replaces ADR-0003's (which gets "Superseded by 0055" for its Decision; its bump procedure already lives in the guide).
 - **The guide** (`docs/releasing.md`) is brought up to date in the bump's pull request: where azalea may come from (Z1's outcome), Z2 and Z3 if it's git, a new bullet for menus, clicks and signs, the packets fleet-mc writes itself with their byte tests, the Paper harness, the last release's agent, azalea's log targets that `scripts/dod-log-check.mjs`, `deploy/dev/stack-checks.json` and `scripts/demo-agent.mjs` name, the paths in fleet-mc's `clippy.toml`, and every claim Z5 found changed.
 - ADR-0012's table, ADR-0018's note, ADR-0026's sentence on the teleport's answer, ADR-0049's Paper version, ADR-0051's C5; the threat model's rows for azalea's dependencies and the parser; README's status line; `docs/development.md`; the runbook; `THIRD-PARTY-NOTICES.md` (the adapted `pick.rs`); Plan.md §5; `.claude/rules/`.
-- **Released as v0.4.0,** by the guide's "Each release": what operators must run changes (servers on 26.3), and scripts strafe the other way. `updates_from` stays: a host's files and volumes are untouched.
+- **Released as v0.4.1** (v0.4.0's tag was never released: the registry failed one of its pushes, [ADR-0059](0059-a-push-the-registry-fails-is-tried-again.md)), by the guide's "Each release": what operators must run changes (servers on 26.3), and scripts strafe the other way. `updates_from` stays: a host's files and volumes are untouched.
 
 ## Consequences
 - **Easier:** bots join 26.3 servers without a translation plugin; eighteen ignores and their upkeep are gone; a server's chat types and enchantments are named by the server's own registry.
