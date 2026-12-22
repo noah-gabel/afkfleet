@@ -126,7 +126,7 @@ const BACKUPS_CAP: &str = "16m";
 /// The agent of the last release, which every agent of this one must
 /// stand beside until it's updated (Plan.md P15.29): the image the release
 /// published, pinned by its index digest.
-pub(crate) const LAST_RELEASE_AGENT: &str = "ghcr.io/noah-gabel/afkfleet-agent:0.2.1@sha256:1978a000e3cc3b3585dec2719ae0f9fdb228a4304c4c121d8e485454295c6ce3";
+pub(crate) const LAST_RELEASE_AGENT: &str = "ghcr.io/noah-gabel/afkfleet-agent:0.3.0@sha256:1c7cf7be2be73f9079e1305ce3b51fac6dd969c06be2e5b74aa6123eb46c5714";
 
 /// The Minecraft version [`LAST_RELEASE_AGENT`] speaks (its azalea's), which
 /// its stack runs for it beside this release's [`VERSION`]. The two move
