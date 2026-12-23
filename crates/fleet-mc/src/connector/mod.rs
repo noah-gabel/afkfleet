@@ -142,6 +142,13 @@ impl AzaleaConnector {
         self.counters.ignored_action_bar()
     }
 
+    /// Returns how many packets the sessions got that azalea couldn't read,
+    /// and so left out (ADR-0062). It only counts up.
+    #[must_use]
+    pub fn unread_packets(&self) -> u64 {
+        self.counters.unread().total()
+    }
+
     /// Starts a session: its host thread, its driver and its handles.
     fn start(&self, params: ConnectParams) -> Result<(McSession, McEvents), ConnectError> {
         // The connect timeout runs from here (ADR-0011).

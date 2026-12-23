@@ -36,6 +36,8 @@
 //! What it rests on is held by the tests below with azalea's own reader and
 //! real bytes: an azalea bump that moves or rewords the line fails them.
 
+mod log;
+
 use core::cell::RefCell;
 use core::fmt::{self, Write as _};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -54,6 +56,8 @@ use tracing::level_filters::LevelFilter;
 use tracing::subscriber::Interest;
 use tracing::{Event, Level, Metadata, Subscriber, span};
 
+pub(crate) use self::log::{UnreadLog, UnreadLogPlugin};
+
 /// The target of the lines of azalea's reader.
 const READER: &str = "azalea_client::plugins::connection";
 
@@ -61,8 +65,8 @@ const READER: &str = "azalea_client::plugins::connection";
 /// both its ends.
 const MOST_PLACES: usize = 256;
 
-/// The most names counted in one frame, more than azalea declares packets;
-/// any more would be counted without a name.
+/// The most names counted at once, more than azalea declares packets; any
+/// more would be counted without a name.
 const MOST_NAMES: usize = 256;
 
 /// The name of a packet, or `None` when azalea couldn't tell which it was.
@@ -328,7 +332,7 @@ struct Hearing {
 impl Hearing {
     /// A packet was lost here. `placed` says whether its place matters.
     fn lost(&mut self, name: Option<&str>, placed: bool) {
-        self.count(name);
+        add(&mut self.counts, name, 1);
         if !placed {
             return;
         }
@@ -343,18 +347,6 @@ impl Hearing {
         self.crowded |= self.places.len() >= MOST_PLACES;
         if !self.crowded || !self.places.iter().any(|(_, lost)| lost.as_deref() == name) {
             self.places.push((self.read, name.map(Into::into)));
-        }
-    }
-
-    fn count(&mut self, name: Option<&str>) {
-        if let Some((_, count)) =
-            (self.counts.iter_mut()).find(|(counted, _)| counted.as_deref() == name)
-        {
-            *count = count.saturating_add(1);
-        } else if name.is_none() || self.counts.len() < MOST_NAMES {
-            self.counts.push((name.map(Into::into), 1));
-        } else {
-            self.count(None);
         }
     }
 
@@ -379,6 +371,17 @@ impl Hearing {
             places,
             counts: self.counts,
         }
+    }
+}
+
+/// Counts `more` packets of `name`, past [`MOST_NAMES`] without one.
+fn add(counts: &mut Vec<(Name, u32)>, name: Option<&str>, more: u32) {
+    if let Some((_, count)) = (counts.iter_mut()).find(|(counted, _)| counted.as_deref() == name) {
+        *count = count.saturating_add(more);
+    } else if name.is_none() || counts.len() < MOST_NAMES {
+        counts.push((name.map(Into::into), more));
+    } else {
+        add(counts, None, more);
     }
 }
 
@@ -507,7 +510,7 @@ mod tests {
         })
     }
 
-    fn team() -> ClientboundGamePacket {
+    pub(super) fn team() -> ClientboundGamePacket {
         ClientboundGamePacket::SetPlayerTeam(ClientboundSetPlayerTeam {
             name: "hud".into(),
             method: c_set_player_team::Method::Change(Parameters {
@@ -523,7 +526,7 @@ mod tests {
     }
 
     /// `packet` with a text azalea can't read.
-    fn unread(packet: &ClientboundGamePacket) -> Vec<u8> {
+    pub(super) fn unread(packet: &ClientboundGamePacket) -> Vec<u8> {
         sent_with(packet, &Written::DarkShadow.nbt())
     }
 
@@ -537,13 +540,13 @@ mod tests {
 
     /// An App with azalea's own reader and the plugin, and a bot whose
     /// packets the test hands azalea as bytes.
-    struct Reader {
-        app: App,
+    pub(super) struct Reader {
+        pub(super) app: App,
         bot: Entity,
     }
 
     impl Reader {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             Self::in_phase(ConnectionProtocol::Game)
         }
 
@@ -558,7 +561,7 @@ mod tests {
         }
 
         /// A frame in which the server's `packets` came.
-        fn frame(&mut self, packets: impl IntoIterator<Item = Vec<u8>>) -> Unread {
+        pub(super) fn frame(&mut self, packets: impl IntoIterator<Item = Vec<u8>>) -> Unread {
             self.app
                 .world_mut()
                 .get_mut::<RawConnection>(self.bot)

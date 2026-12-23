@@ -28,7 +28,7 @@ use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
 use crate::script::ScriptPlugin;
 use crate::signing::SigningPlugin;
-use crate::unread::UnreadPlugin;
+use crate::unread::{UnreadLogPlugin, UnreadPlugin};
 
 /// The channel azalea's `LocalPlayerEvents` sends a session's events on. The
 /// session loop drains it into the bounded bridge at once.
@@ -75,6 +75,7 @@ fn build_app_on<E: SystemExecutor + 'static>(
     // Its screens, clicks and sign editors (ADR-0036, ADR-0050, ADR-0051).
     let menus = MenuPlugin(respawns.0.clone());
     let kicks = UnreadKickPlugin(respawns.0.clone());
+    let unread_log = UnreadLogPlugin(respawns.0.clone());
     let mut app = App::new();
     app.add_plugins((
         DefaultPlugins,
@@ -91,6 +92,7 @@ fn build_app_on<E: SystemExecutor + 'static>(
             placed: menu::placed,
         },
         kicks,
+        unread_log,
         // What azalea lacks for a bot in a minecart (ADR-0026).
         RidingPlugin,
         script,
@@ -380,6 +382,7 @@ mod tests {
         assert!(app.is_plugin_added::<PacketLivenessPlugin>());
         assert!(app.is_plugin_added::<UnreadPlugin>());
         assert!(app.is_plugin_added::<UnreadKickPlugin>());
+        assert!(app.is_plugin_added::<UnreadLogPlugin>());
     }
 
     /// Bevy warns, at a schedule's first run, about every pair of systems

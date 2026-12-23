@@ -43,6 +43,8 @@ const ABANDONED_THREADS: &str = "afkfleet_mc_abandoned_threads_total";
 const DROPPED_CHAT: &str = "afkfleet_mc_dropped_chat_total";
 /// Action-bar messages that were ignored.
 const IGNORED_ACTION_BAR: &str = "afkfleet_mc_ignored_action_bar_total";
+/// Packets azalea couldn't read.
+const UNREAD_PACKETS: &str = "afkfleet_mc_unread_packets_total";
 /// Running host threads.
 const HOST_THREADS: &str = "afkfleet_mc_host_threads";
 /// Tracked Minecraft worlds.
@@ -72,6 +74,9 @@ pub struct HostSample {
     pub dropped_chat: u64,
     /// Action-bar messages that were ignored; it only counts up.
     pub ignored_action_bar: u64,
+    /// Packets from the servers that azalea couldn't read, and so left out;
+    /// it only counts up.
+    pub unread_packets: u64,
 }
 
 /// Where the agent reads the Minecraft adapter's numbers: fleet-mc's
@@ -89,6 +94,7 @@ impl HostDiagnostics for AzaleaConnector {
             worlds: self.live_worlds(),
             dropped_chat: self.dropped_chat(),
             ignored_action_bar: self.ignored_action_bar(),
+            unread_packets: self.unread_packets(),
         }
     }
 }
@@ -336,6 +342,10 @@ mod tests {
             "{render}"
         );
         assert!(
+            render.contains("# HELP afkfleet_mc_unread_packets_total Packets from the Minecraft servers that azalea couldn't read, and so left out."),
+            "{render}"
+        );
+        assert!(
             render.contains("# TYPE afkfleet_mc_abandoned_threads_total counter"),
             "{render}"
         );
@@ -363,6 +373,7 @@ mod tests {
             worlds: 3,
             dropped_chat: 17,
             ignored_action_bar: 9,
+            unread_packets: 21,
         };
 
         metrics::with_local_recorder(&recorder, || {
@@ -376,6 +387,7 @@ mod tests {
         assert_eq!(value(&render, WORLDS).as_deref(), Some("3"));
         assert_eq!(value(&render, DROPPED_CHAT).as_deref(), Some("17"));
         assert_eq!(value(&render, IGNORED_ACTION_BAR).as_deref(), Some("9"));
+        assert_eq!(value(&render, UNREAD_PACKETS).as_deref(), Some("21"));
     }
 
     #[test]

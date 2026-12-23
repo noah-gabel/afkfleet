@@ -155,14 +155,16 @@ mod tests {
     }
 
     /// The targets every case is checked for, in this order: azalea-registry's
-    /// is the one its tag warnings log under.
-    const TARGETS: [&str; 6] = [
+    /// is the one its tag warnings log under, and the last is its packet
+    /// reader's.
+    const TARGETS: [&str; 7] = [
         "fleet_agent",
         "azalea_client::disconnect",
         "azalea_protocol",
         "azalea_auth",
         "azalea_auth::certs",
         "azalea_registry::holder::tags",
+        "azalea_client::plugins::connection",
     ];
 
     fn probe_all() {
@@ -172,6 +174,7 @@ mod tests {
         probe!("azalea_auth");
         probe!("azalea_auth::certs");
         probe!("azalea_registry::holder::tags");
+        probe!("azalea_client::plugins::connection");
     }
 
     fn config(filter: &str) -> LogConfig {
@@ -184,7 +187,7 @@ mod tests {
     /// Runs `emit` under the agent's layer with `filter`, and returns the
     /// most verbose level that got through for each probe target (`OFF` for
     /// none).
-    fn most_verbose(filter: &str, emit: impl FnOnce()) -> [LevelFilter; 6] {
+    fn most_verbose(filter: &str, emit: impl FnOnce()) -> [LevelFilter; 7] {
         let capture = LogBuffer::default();
         let subscriber =
             tracing_subscriber::registry().with(layer(&config(filter), false, capture.clone()));
@@ -211,65 +214,91 @@ mod tests {
     const TRACE: LevelFilter = LevelFilter::TRACE;
 
     #[rstest]
-    #[case::default("info", [INFO, WARN, WARN, WARN, WARN, ERROR], false)]
-    #[case::broad_debug("debug", [DEBUG, WARN, WARN, WARN, WARN, ERROR], false)]
-    #[case::named_azalea("debug,azalea=info", [DEBUG, INFO, INFO, INFO, INFO, ERROR], true)]
-    #[case::below_warn("error", [ERROR, ERROR, ERROR, ERROR, ERROR, ERROR], false)]
-    #[case::one_azalea_crate("azalea_client=debug", [OFF, DEBUG, OFF, OFF, OFF, OFF], true)]
-    #[case::auth_trace("azalea_auth=trace", [OFF, OFF, OFF, INFO, INFO, OFF], true)]
+    #[case::default("info", [INFO, WARN, WARN, WARN, WARN, ERROR, OFF], false)]
+    #[case::broad_debug("debug", [DEBUG, WARN, WARN, WARN, WARN, ERROR, OFF], false)]
+    #[case::named_azalea("debug,azalea=info", [DEBUG, INFO, INFO, INFO, INFO, ERROR, OFF], true)]
+    #[case::below_warn("error", [ERROR, ERROR, ERROR, ERROR, ERROR, ERROR, OFF], false)]
+    #[case::one_azalea_crate("azalea_client=debug", [OFF, DEBUG, OFF, OFF, OFF, OFF, OFF], true)]
+    #[case::auth_trace("azalea_auth=trace", [OFF, OFF, OFF, INFO, INFO, OFF, OFF], true)]
     #[case::certs_trace(
         "info,azalea_auth::certs=trace",
-        [INFO, WARN, WARN, WARN, INFO, ERROR],
+        [INFO, WARN, WARN, WARN, INFO, ERROR, OFF],
         true
     )]
-    #[case::azalea_off("azalea=off", [OFF, OFF, OFF, OFF, OFF, OFF], false)]
-    #[case::everything_off("off", [OFF, OFF, OFF, OFF, OFF, OFF], false)]
-    #[case::span_only_outside("[mc_session]=debug", [OFF, OFF, OFF, OFF, OFF, OFF], false)]
+    #[case::azalea_off("azalea=off", [OFF, OFF, OFF, OFF, OFF, OFF, OFF], false)]
+    #[case::everything_off("off", [OFF, OFF, OFF, OFF, OFF, OFF, OFF], false)]
+    #[case::span_only_outside("[mc_session]=debug", [OFF, OFF, OFF, OFF, OFF, OFF, OFF], false)]
     #[case::azalea_span_outside(
         "info,azalea[x]=debug",
-        [INFO, WARN, WARN, WARN, WARN, ERROR],
+        [INFO, WARN, WARN, WARN, WARN, ERROR, OFF],
         true
     )]
-    #[case::registry_global_trace("trace", [TRACE, WARN, WARN, WARN, WARN, ERROR], false)]
+    #[case::registry_global_trace("trace", [TRACE, WARN, WARN, WARN, WARN, ERROR, OFF], false)]
     #[case::registry_plain_azalea(
         "trace,azalea=trace",
-        [TRACE, TRACE, TRACE, INFO, INFO, ERROR],
+        [TRACE, TRACE, TRACE, INFO, INFO, ERROR, OFF],
         true
     )]
     #[case::registry_other_crate(
         "info,azalea_client=debug",
-        [INFO, DEBUG, WARN, WARN, WARN, ERROR],
+        [INFO, DEBUG, WARN, WARN, WARN, ERROR, OFF],
         true
     )]
     #[case::registry_span_outside(
         "info,azalea_registry[x]=debug",
-        [INFO, WARN, WARN, WARN, WARN, ERROR],
+        [INFO, WARN, WARN, WARN, WARN, ERROR, OFF],
         true
     )]
     #[case::registry_named(
         "info,azalea_registry=debug",
-        [INFO, WARN, WARN, WARN, WARN, DEBUG],
+        [INFO, WARN, WARN, WARN, WARN, DEBUG, OFF],
         true
     )]
     #[case::registry_module_named(
         "info,azalea_registry::holder=info",
-        [INFO, WARN, WARN, WARN, WARN, INFO],
+        [INFO, WARN, WARN, WARN, WARN, INFO, OFF],
         true
     )]
     #[case::registry_target_named(
         "info,azalea_registry::holder::tags=debug",
-        [INFO, WARN, WARN, WARN, WARN, DEBUG],
+        [INFO, WARN, WARN, WARN, WARN, DEBUG, OFF],
         true
     )]
     #[case::registry_to_warn(
         "info,azalea_registry=warn",
-        [INFO, WARN, WARN, WARN, WARN, WARN],
+        [INFO, WARN, WARN, WARN, WARN, WARN, OFF],
         false
     )]
-    #[case::registry_off("info,azalea_registry=off", [INFO, WARN, WARN, WARN, WARN, OFF], false)]
+    #[case::registry_off("info,azalea_registry=off", [INFO, WARN, WARN, WARN, WARN, OFF, OFF], false)]
+    // Its packet reader's lines, which fleet-mc counts instead (ADR-0062).
+    #[case::reader_plain_azalea_error(
+        "info,azalea=error",
+        [INFO, ERROR, ERROR, ERROR, ERROR, ERROR, OFF],
+        false
+    )]
+    #[case::reader_other_module(
+        "info,azalea_client::plugins=error",
+        [INFO, WARN, WARN, WARN, WARN, ERROR, OFF],
+        false
+    )]
+    #[case::reader_span_outside(
+        "info,azalea_client::plugins::connection[x]=error",
+        [INFO, WARN, WARN, WARN, WARN, ERROR, OFF],
+        false
+    )]
+    #[case::reader_named(
+        "info,azalea_client::plugins::connection=error",
+        [INFO, WARN, WARN, WARN, WARN, ERROR, ERROR],
+        false
+    )]
+    #[case::reader_named_for_its_traces(
+        "info,azalea_client::plugins::connection=trace",
+        [INFO, WARN, WARN, WARN, WARN, ERROR, TRACE],
+        true
+    )]
     fn azaleas_rules_hold_for_every_filter(
         #[case] filter: &str,
-        #[case] expected: [LevelFilter; 6],
+        #[case] expected: [LevelFilter; 7],
         #[case] lifts: bool,
     ) {
         assert_eq!(most_verbose(filter, probe_all), expected, "{filter}");
@@ -288,7 +317,7 @@ mod tests {
             probe_all();
         });
 
-        assert_eq!(inside, [DEBUG, WARN, WARN, WARN, WARN, ERROR]);
+        assert_eq!(inside, [DEBUG, WARN, WARN, WARN, WARN, ERROR, OFF]);
     }
 
     #[test]
@@ -302,7 +331,7 @@ mod tests {
             probe_all();
         });
 
-        assert_eq!(inside, [DEBUG, DEBUG, DEBUG, INFO, INFO, ERROR]);
+        assert_eq!(inside, [DEBUG, DEBUG, DEBUG, INFO, INFO, ERROR, OFF]);
     }
 
     #[test]
@@ -318,7 +347,7 @@ mod tests {
             probe_all();
         });
 
-        assert_eq!(inside, [DEBUG, WARN, WARN, WARN, WARN, ERROR]);
+        assert_eq!(inside, [DEBUG, WARN, WARN, WARN, WARN, ERROR, OFF]);
     }
 
     /// A field whose `Debug` counts how often it's formatted.

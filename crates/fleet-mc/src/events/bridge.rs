@@ -20,6 +20,7 @@ use tracing::{debug, warn};
 
 use super::liveness::LivenessStamps;
 use super::map::{Mapped, Terminal, map_event};
+use crate::unread::UnreadLog;
 
 /// How soon after a kick azalea couldn't read the connection closes: a server
 /// closes it with the packet, and anything later is an end of its own
@@ -33,6 +34,7 @@ const KICK_CLOSES_WITHIN: Duration = Duration::from_secs(10);
 pub(crate) struct EventCounters {
     dropped_chat: AtomicU64,
     ignored_action_bar: AtomicU64,
+    unread: UnreadLog,
 }
 
 impl EventCounters {
@@ -44,6 +46,11 @@ impl EventCounters {
     /// Action-bar messages, which are status displays and never delivered.
     pub(crate) fn ignored_action_bar(&self) -> u64 {
         self.ignored_action_bar.load(Ordering::Relaxed)
+    }
+
+    /// The packets azalea couldn't read (ADR-0062).
+    pub(crate) const fn unread(&self) -> &UnreadLog {
+        &self.unread
     }
 }
 
@@ -675,6 +682,17 @@ impl BridgeControl {
     /// Where the session is, as far as its events go.
     pub(crate) fn phase(&self) -> Phase {
         self.shared.phase()
+    }
+
+    /// The session's bot.
+    pub(crate) fn bot_id(&self) -> BotId {
+        self.shared.bot_id
+    }
+
+    /// Where the packets azalea couldn't read are counted for the log and
+    /// the metrics (ADR-0062).
+    pub(crate) fn unread_log(&self) -> &UnreadLog {
+        self.shared.counters.unread()
     }
 
     /// The session asked the server to respawn the bot; `loaded` says
