@@ -1248,6 +1248,10 @@
   --choice-hover: color-mix(in oklab, var(--sheet) 84%, var(--foreground));
   --state-on: var(--card);
 }
+/* On that lighter ground a field's line needs a little more to reach 3:1. */
+.dark [data-look="2"] .surface-sheet .border-input {
+  border-color: color-mix(in oklab, var(--input) 90%, var(--foreground));
+}
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
 @media (prefers-color-scheme: dark) {

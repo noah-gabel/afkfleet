@@ -38,16 +38,21 @@ export const app = (page) => page.locator('[data-slot="app-window"]');
 export const named = (page, name) =>
   app(page).locator(`[data-name="${name}"]`).filter({ visible: true });
 
-/** Presses the buttons `steps` name, one after the other, each in the sheet that's on top. */
+/** Presses the buttons `steps` name, one after the other, each in the sheet that's on top. A step can also do it itself. */
 export async function walkTo(page, steps, pause = 450) {
   for (const step of steps) {
+    if (typeof step === "function") {
+      await step(page);
+      await page.waitForTimeout(pause);
+      continue;
+    }
     const sheets = app(page).locator('[role="dialog"]:not([data-ghost] *)');
     const many = await sheets.count();
     await (many > 0 ? sheets.nth(many - 1) : app(page))
       .getByRole("button", { name: step })
       .filter({ visible: true })
       .first()
-      .click({ timeout: 30_000 });
+      .click({ timeout: 8_000 });
     await page.waitForTimeout(pause);
   }
 }

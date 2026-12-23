@@ -419,7 +419,7 @@ function Line({
     >
       <div className="flex items-start gap-2.5">
         <Icon aria-hidden className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
-        <div className={cx("min-w-0 flex-1", !line.on && "opacity-70")}>
+        <div className={cx("min-w-0 flex-1", !line.on && "text-muted-foreground")}>
           {locked ? (
             <p className="leading-7">{lineWords(line)}</p>
           ) : (

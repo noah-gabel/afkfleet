@@ -200,11 +200,8 @@ function Stack({ item, own }: { item: Item; own: boolean }) {
   );
 }
 
-/** How many, in the slot's corner. Over a whole picture a number needs an edge of its own. */
-const COUNT = cx(
-  "absolute right-0.5 bottom-0 font-mono font-semibold",
-  HAS_TEXTURES && "text-rimmed",
-);
+/** How many, in the slot's corner. Over a picture, a drawing too, a number needs an edge of its own. */
+const COUNT = "absolute right-0.5 bottom-0 font-mono font-semibold text-rimmed";
 
 /**
  * One slot standing alone, as the picture of something: the same as the grid's, in the grid's size or
