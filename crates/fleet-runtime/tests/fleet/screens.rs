@@ -861,6 +861,90 @@ async fn a_press_that_went_out_behind_an_open_screen_is_made_again() {
     );
 }
 
+// --- A press and the news of a screen that's gone pass each other ---
+
+/// A bot whose hook has just sent the presses of `holds` and waits for the
+/// session's answer to the first; its log says later whether it holds any.
+async fn pressing(
+    holds: &str,
+    delays: impl FnOnce(&SessionController),
+) -> (Harness, SessionController) {
+    let source = format!(
+        "fn on_join(first) {{ timer.after(2100, \"press\"); timer.after(9000, \"look\"); }}\nfn on_timer(name) {{ if name == \"press\" {{ {holds} }} else {{ log.info(`${{keys.forward.held || mouse.right.held}}`); }} }}"
+    );
+    let (harness, controller) = farming(&source).await;
+    delays(&controller);
+    // The timer is due 100 ms from now, less the join's own.
+    pass(ms(99 + 10)).await;
+    (harness, controller)
+}
+
+/// The button is down when the screen opens, and the news that the screen is
+/// gone is there before the session's answer to the press. A press's place
+/// among the openings is the one it was sent with, never the one its answer
+/// finds: this one was let go of, so it's made again.
+#[tokio::test(start_paused = true)]
+async fn a_screen_between_a_press_and_its_answer_let_go_of_that_press() {
+    let (mut harness, controller) = pressing("mouse.right.hold();", |controller| {
+        controller.delay_performed(ms(50));
+    })
+    .await;
+    let when_it_opens = controller.held();
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    controller.close_screen();
+    pass(ms(10)).await;
+    let before_the_answer = controller.held();
+    controller.delay_performed(Duration::ZERO);
+    pass(secs(60)).await;
+
+    assert_eq!((when_it_opens, before_the_answer), (vec![RIGHT], vec![]));
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(controller.presses(), [(RIGHT, PressOutcome::WentDown); 2]);
+    assert_eq!(lines(&mut harness), ["true"]);
+}
+
+/// The crossing case: the press is on its way while the screen opens and
+/// closes, so it goes down after it, though it was sent before anybody knew.
+/// Nobody can tell that from the case above. So it's made again, once more
+/// than needed, or, where it can't be, released as soon as the opening is
+/// heard: nothing stays down that the script reads as up.
+#[rstest::rstest]
+#[case::made_again_at_once("mouse.right.hold();", RIGHT, 600, true, true, &[PressOutcome::WentDown, PressOutcome::WasDown])]
+#[case::too_soon_to_press("mouse.right.hold();", RIGHT, 20, false, true, &[PressOutcome::WentDown; 2])]
+#[case::a_hold_for_that_is_nearly_over("keys.forward.hold_for(60);", FORWARD, 20, false, false, &[PressOutcome::WentDown])]
+#[tokio::test(start_paused = true)]
+async fn a_press_that_crosses_a_screen_is_made_again_or_released(
+    #[case] holds: &str,
+    #[case] input: Input,
+    #[case] on_its_way: u64,
+    #[case] at_once: bool,
+    #[case] in_the_end: bool,
+    #[case] outcomes: &[PressOutcome],
+) {
+    let (mut harness, controller) = pressing(holds, |controller| {
+        controller.delay_perform(ms(on_its_way));
+    })
+    .await;
+    let when_it_opens = controller.presses();
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    controller.close_screen();
+    pass(ms(5)).await;
+    controller.delay_perform(Duration::ZERO);
+    pass(ms(on_its_way - 10 - 5 + 1)).await;
+    let once_its_heard = controller.held();
+    pass(secs(60)).await;
+
+    let down = |is_down: bool| if is_down { vec![input] } else { vec![] };
+    assert_eq!(when_it_opens, [], "it's still on its way");
+    assert_eq!(once_its_heard, down(at_once));
+    assert_eq!(controller.held(), down(in_the_end));
+    let presses: Vec<_> = outcomes.iter().map(|outcome| (input, *outcome)).collect();
+    assert_eq!(controller.presses(), presses);
+    assert_eq!(lines(&mut harness), [in_the_end.to_string()]);
+}
+
 // --- A script with `on_menu_open`, where no other test above has it (N1, N2, N4) ---
 
 /// What it writes: whether a screen is open in each hook.
