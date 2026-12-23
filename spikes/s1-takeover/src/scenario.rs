@@ -1,0 +1,418 @@
+//! The brief's four steps, run against the Paper harness with the stand-in as the client.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use azalea::Client;
+use azalea::block::BlockState;
+use azalea::client_inventory::{CloseContainerEvent, ContainerClickEvent};
+use azalea::core::entity_id::MinecraftEntityId;
+use azalea::core::position::{BlockPos, ChunkPos, Vec3};
+use azalea::entity::inventory::Inventory;
+use azalea::entity::metadata::Health;
+use azalea::entity::{EntityUuid, HasClientLoaded, Position};
+use azalea::inventory::operations::{ClickOperation, PickupClick, QuickMoveClick};
+use azalea::local_player::WorldHolder;
+use azalea::physics::client_movement::WalkDirection;
+use azalea::registry::item::ItemStack;
+use tokio::time::sleep;
+
+use crate::hub::{Gate, Hub, Way};
+use crate::standin::StandIn;
+use crate::{BOT, bot, rcon};
+
+pub struct Report {
+    failed: Vec<String>,
+}
+
+impl Report {
+    fn check(&mut self, what: &str, good: bool, seen: impl std::fmt::Display) {
+        println!("  {} {what}: {seen}", if good { "PASS" } else { "FAIL" });
+        if !good {
+            self.failed.push(what.to_owned());
+        }
+    }
+}
+
+async fn wait(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let until = Instant::now() + limit;
+    while Instant::now() < until {
+        if done() {
+            return true;
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
+    done()
+}
+
+const S5: Duration = Duration::from_secs(5);
+
+fn loaded(client: &Client) -> bool {
+    client.component::<HasClientLoaded>().is_ok()
+}
+
+pub fn position(client: &Client) -> Vec3 {
+    **client.component::<Position>().unwrap()
+}
+
+fn near(a: Vec3, b: [f64; 3], within: f64) -> bool {
+    a.distance_to(Vec3::new(b[0], b[1], b[2])) <= within
+}
+
+fn open_menu(client: &Client) -> Option<(i32, Vec<ItemStack>)> {
+    let inventory = client.component::<Inventory>().unwrap();
+    inventory.container_menu.as_ref().map(|menu| (inventory.id, menu.slots().into()))
+}
+
+fn own_slots(client: &Client) -> Vec<ItemStack> {
+    client.component::<Inventory>().unwrap().inventory_menu.slots().into()
+}
+
+fn show(items: &[ItemStack]) -> String {
+    items.iter().enumerate().filter(|(_, item)| !item.is_empty())
+        .map(|(slot, item)| format!("{slot}:{:?}x{}", item.kind(), item.count()))
+        .collect::<Vec<_>>().join(" ")
+}
+
+fn click(client: &Client, window_id: i32, operation: ClickOperation) {
+    let entity = client.entity;
+    client.ecs.write().trigger(ContainerClickEvent { entity, window_id, operation });
+}
+
+fn close(client: &Client, id: i32) {
+    let entity = client.entity;
+    client.ecs.write().trigger(CloseContainerEvent { entity, id });
+}
+
+fn block(client: &Client, pos: BlockPos) -> Option<BlockState> {
+    client.component::<WorldHolder>().unwrap().shared.read().get_block_state(pos)
+}
+
+/// Every block the bot holds, against the stand-in's: how many are the same, how many differ,
+/// how many chunks the stand-in lacks.
+fn compare_chunks(bot: &Client, other: &Client) -> (usize, usize, usize, usize) {
+    let (mut chunks, mut missing, mut same, mut different) = (0, 0, 0, 0);
+    let ours = bot.component::<WorldHolder>().unwrap().clone();
+    let theirs = other.component::<WorldHolder>().unwrap().clone();
+    let partial = ours.partial.read();
+    for (index, chunk) in partial.chunks.chunks().enumerate() {
+        let Some(chunk) = chunk else { continue };
+        chunks += 1;
+        let pos: ChunkPos = partial.chunks.chunk_pos_from_index(index);
+        let Some(other) = theirs.shared.read().chunks.get(&pos) else {
+            missing += 1;
+            continue;
+        };
+        let (chunk, other) = (chunk.read(), other.read());
+        for (a, b) in chunk.sections.iter().zip(other.sections.iter()) {
+            for i in 0..4096 {
+                if a.states.get_at_index(i) == b.states.get_at_index(i) {
+                    same += 1;
+                } else {
+                    different += 1;
+                }
+            }
+        }
+    }
+    (chunks, missing, same, different)
+}
+
+fn entities(client: &Client) -> usize {
+    let mut ecs = client.ecs.write();
+    ecs.query::<(&MinecraftEntityId, &EntityUuid)>().iter(&ecs).count()
+}
+
+fn teleports(hub: &Hub) -> u32 {
+    hub.with(|h| h.tally.server_sent.get("player_position").copied().unwrap_or(0))
+}
+
+/// Things in the world a rebuilt join may lose.
+fn furnish(at: [f64; 3]) {
+    let (x, y, z) = (at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
+    for command in [
+        format!("setblock {} {y} {z} minecraft:oak_sign{{front_text:{{messages:[\"S1\",\"takeover\",\"\",\"\"]}}}}", x - 3),
+        format!("setblock {} {y} {} minecraft:chest", x - 3, z + 1),
+        format!("setblock {} {y} {} minecraft:torch", x - 3, z + 2),
+        format!("summon minecraft:armor_stand {} {y} {} {{CustomName:\"Stand\",CustomNameVisible:1b}}", x - 4, z),
+        format!("summon minecraft:item {} {y} {} {{Item:{{id:\"minecraft:emerald\",count:1}},PickupDelay:32767,Age:-32768}}", x - 4, z + 2),
+        "scoreboard objectives add spike dummy \"Spike\"".to_owned(),
+        "scoreboard objectives setdisplay sidebar spike".to_owned(),
+        format!("scoreboard players set {BOT} spike 7"),
+        "team add spike".to_owned(),
+        format!("team join spike {BOT}"),
+        "team modify spike prefix \"[S1] \"".to_owned(),
+        "bossbar add s1:bar \"Spike\"".to_owned(),
+        format!("bossbar set s1:bar players {BOT}"),
+        format!("effect give {BOT} minecraft:speed 600 0"),
+        format!("experience add {BOT} 40 points"),
+        format!("clear {BOT}"),
+        format!("give {BOT} minecraft:dirt 16"),
+        format!("give {BOT} minecraft:diamond 3"),
+        format!("give {BOT} minecraft:diamond_pickaxe[enchantments={{efficiency:3}}] 1"),
+    ] {
+        println!("  rcon> {command}\n        {}", rcon::run(&command));
+    }
+}
+
+async fn join(report: &mut Report, hub: &Hub, bot: &Client, name: &str) -> StandIn {
+    let visitor = StandIn::join(name).await;
+    let ok = wait(Duration::from_secs(20), || loaded(&visitor.client)).await;
+    report.check("the stand-in is in play and says its world is loaded", ok, ok);
+    // One moment for the resync's answer.
+    sleep(Duration::from_millis(400)).await;
+    {
+        let tap = visitor.direct.tap.lock().unwrap();
+        let since = |at: Option<Instant>| at.map_or(-1, |at| (at - visitor.direct.since).as_millis() as i64);
+        println!("  time from the connection: login {} ms, last chunk {} ms, world loaded {} ms",
+            since(tap.login_at), since(tap.chunks_at), since(tap.loaded_at));
+        let failed: u32 = tap.failed.values().sum();
+        report.check("every packet decodes to its last byte", failed == 0, format!("{failed} failed {:?}", tap.failed));
+        if let Some(reason) = &tap.disconnect {
+            report.check("not disconnected", false, reason);
+        }
+    }
+    let join = hub.with(|h| h.join.clone());
+    println!("  the join: {} packets, {} bytes, {} compressed, built in {} us", join.packets, join.raw_bytes,
+        join.wire_bytes, join.build_us);
+    println!("  by packet (count, compressed bytes): {:?}", join.by_name);
+    if !ok {
+        return visitor;
+    }
+
+    let ids = (*bot.component::<MinecraftEntityId>().unwrap(), *visitor.client.component::<MinecraftEntityId>().unwrap());
+    report.check("the same entity ID", ids.0 == ids.1, format!("{} and {}", ids.0.0, ids.1.0));
+    let server = rcon::position(BOT).unwrap();
+    let here = position(&visitor.client);
+    report.check("the same position as the server's", near(here, server, 0.1), format!("{here:?} and {server:?}"));
+    let health = (**bot.component::<Health>().unwrap(), **visitor.client.component::<Health>().unwrap());
+    report.check("the same health", health.0 == health.1, format!("{health:?}"));
+    let (ours, theirs) = (own_slots(bot), own_slots(&visitor.client));
+    report.check("the same inventory", ours == theirs, format!("bot [{}] client [{}]", show(&ours), show(&theirs)));
+    let (chunks, missing, same, different) = compare_chunks(bot, &visitor.client);
+    report.check("the same chunks", missing == 0 && different == 0 && chunks > 0,
+        format!("{chunks} chunks, {missing} missing, {same} blocks the same, {different} different"));
+    let count = (entities(bot), entities(&visitor.client));
+    report.check("the same number of entities", count.0 == count.1, format!("{count:?}"));
+    visitor
+}
+
+async fn play(report: &mut Report, hub: &Hub, bot: &Client, visitor: &StandIn) {
+    let client = &visitor.client;
+    // Walk.
+    let before = position(client);
+    client.set_direction(0., 0.);
+    client.walk(WalkDirection::Forward);
+    sleep(Duration::from_millis(1200)).await;
+    client.walk(WalkDirection::None);
+    sleep(Duration::from_millis(600)).await;
+    let (after, server) = (position(client), rcon::position(BOT).unwrap());
+    report.check("the client walked", before.distance_to(after) > 2., format!("{:.2} blocks", before.distance_to(after)));
+    report.check("the server has the bot there", near(after, server, 0.05), format!("{after:?} and {server:?}"));
+    let follows = position(bot);
+    report.check("azalea's bot followed", near(follows, server, 0.05), format!("{follows:?}"));
+
+    // Break a block: the ground one step ahead.
+    let feet = after.to_block_pos_floor();
+    let ground = BlockPos::new(feet.x, feet.y - 1, feet.z + 2);
+    let was = block(client, ground);
+    client.start_mining(ground);
+    let gone = wait(S5, || block(bot, ground).is_some_and(|state| state.is_air())).await;
+    sleep(Duration::from_millis(300)).await;
+    let word = rcon::run(&format!("execute if block {} {} {} minecraft:air", ground.x, ground.y, ground.z));
+    report.check("the client broke a block", gone && word.contains("passed"), format!("{was:?} is now {:?}, server: {word}", block(client, ground)));
+
+    // Place one: the dirt, on the ground beside the hole.
+    let dirt = own_slots(client).iter().position(|item| format!("{:?}", item.kind()) == "Dirt").unwrap();
+    client.set_selected_hotbar_slot((dirt - 36) as u8);
+    sleep(Duration::from_millis(200)).await;
+    let base = BlockPos::new(feet.x + 2, feet.y - 1, feet.z);
+    client.block_interact(base);
+    let on = base.up(1);
+    let placed = wait(S5, || block(bot, on).is_some_and(|state| !state.is_air())).await;
+    sleep(Duration::from_millis(300)).await;
+    let word = rcon::run(&format!("execute if block {} {} {} minecraft:dirt", on.x, on.y, on.z));
+    report.check("the client placed a block", placed && word.contains("passed"), format!("{:?}, server: {word}", block(client, on)));
+    let slot = bot.component::<Inventory>().unwrap().selected_hotbar_slot;
+    report.check("azalea's bot holds the client's slot", usize::from(slot) == dirt - 36, slot);
+
+    // A chest menu of the plugin, and an item moved in it.
+    client.chat("/sell");
+    let open = wait(S5, || open_menu(client).is_some_and(|(_, slots)| slots.iter().any(|s| !s.is_empty()))).await;
+    report.check("the client's command opened a menu", open, format!("{:?}", open_menu(client).map(|m| (m.0, m.1.len()))));
+    if let Some((id, slots)) = open_menu(client) {
+        let diamonds = slots.iter().position(|item| format!("{:?}", item.kind()) == "Diamond").unwrap();
+        click(client, id, QuickMoveClick::Left { slot: diamonds as u16 }.into());
+        sleep(Duration::from_millis(700)).await;
+        println!("  the client's menu: {}", show(&open_menu(client).unwrap().1));
+        println!("  azalea's menu:     {}", show(&open_menu(bot).map(|m| m.1).unwrap_or_default()));
+        println!("  rcon> harness state {BOT}\n        {}", rcon::run(&format!("harness state {BOT}")));
+        close(client, id);
+        sleep(Duration::from_millis(700)).await;
+    }
+    let word = rcon::run(&format!("data get entity {BOT} Inventory"));
+    println!("  the server's inventory: {word}");
+    println!("  the client's inventory: {}", show(&own_slots(client)));
+    println!("  azalea's inventory:     {}", show(&own_slots(bot)));
+
+    // Chat.
+    client.chat("hello from the takeover");
+    let heard = wait(S5, || visitor.direct.tap.lock().unwrap().chat.iter().any(|line| line.contains("hello from the takeover"))).await;
+    report.check("the client's chat line came back from the server", heard,
+        format!("{:?}", visitor.direct.tap.lock().unwrap().chat));
+    client.chat("/balance");
+    sleep(Duration::from_millis(700)).await;
+    println!("  after /balance: {:?}", visitor.direct.tap.lock().unwrap().chat.last());
+    let _ = hub;
+}
+
+async fn hand_back(report: &mut Report, hub: &Hub, bot: &Client, visitor: StandIn) {
+    let corrections = teleports(hub);
+    // The client goes in the middle of a step, a key down.
+    visitor.client.set_direction(90., 0.);
+    visitor.client.walk(WalkDirection::Forward);
+    sleep(Duration::from_millis(500)).await;
+    visitor.leave();
+    let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
+    sleep(Duration::from_millis(700)).await;
+    let (server, here) = (rcon::position(BOT).unwrap(), position(bot));
+    report.check("the bot has the session again", free, free);
+    report.check("the bot is where the client left it", near(here, server, 0.05), format!("{here:?} and {server:?}"));
+    bot::set_walking(bot, true);
+    sleep(Duration::from_secs(4)).await;
+    let (server, here) = (rcon::position(BOT), position(bot));
+    report.check("the bot walks on", server.is_some_and(|s| !near(here, s, 0.) && near(here, s, 6.)), format!("{here:?} and {server:?}"));
+    bot::set_walking(bot, false);
+    sleep(Duration::from_millis(800)).await;
+    let (server, here) = (rcon::position(BOT).unwrap(), position(bot));
+    report.check("the bot stands where the server has it", near(here, server, 0.05), format!("{here:?} and {server:?}"));
+    report.check("the server corrected nothing", teleports(hub) == corrections, format!("{} teleports", teleports(hub) - corrections));
+    bot_menu(report, bot).await;
+}
+
+async fn bot_menu(report: &mut Report, bot: &Client) -> Option<i32> {
+    bot.chat("/ah");
+    let open = wait(S5, || open_menu(bot).is_some_and(|(_, slots)| slots.iter().any(|s| !s.is_empty()))).await;
+    report.check("the bot opens a menu itself", open, format!("{:?}", open_menu(bot).map(|m| (m.0, show(&m.1).chars().take(160).collect::<String>()))));
+    open_menu(bot).map(|(id, _)| id)
+}
+
+/// Shows what the bot's own state is worth: sends a ping both ways, one at a time.
+async fn latency(hub: &Hub, visitor: &StandIn) {
+    for id in 0..200 {
+        visitor.direct.ping(1_000 + id);
+        sleep(Duration::from_millis(5)).await;
+        hub.ping_server(5_000 + id);
+        sleep(Duration::from_millis(5)).await;
+    }
+    sleep(Duration::from_millis(300)).await;
+    let stats = |mut all: Vec<u64>| {
+        all.sort_unstable();
+        let at = |q: f64| all.get(((all.len() as f64 - 1.) * q) as usize).copied().unwrap_or(0);
+        format!("{} answers, median {} us, p95 {} us, max {} us", all.len(), at(0.5), at(0.95), at(1.))
+    };
+    println!("  server ping through the relay: {}", stats(visitor.direct.tap.lock().unwrap().rtt_us.clone()));
+    println!("  server ping on the bot's line: {}", stats(hub.with(|h| h.direct_rtt_us.clone())));
+}
+
+pub fn numbers(hub: &Hub) {
+    hub.with(|h| {
+        let sizes = h.cache.sizes();
+        let (raw, packed) = sizes.total();
+        println!("  the cache: {raw} bytes raw, {packed} compressed packet by packet; {} chunks, {} entities, {} block entities",
+            h.cache.chunks.len(), h.cache.entities.len(), h.cache.block_entities());
+        for (part, (count, raw, packed)) in &sizes.parts {
+            println!("    {part}: {count} pieces, {raw} bytes, {packed} compressed");
+        }
+        println!("  decoding a packet for the cache: {} packets, {:.1} us each", h.decode_ns.0,
+            h.decode_ns.1 as f64 / 1000. / h.decode_ns.0.max(1) as f64);
+    });
+}
+
+pub fn tallies(hub: &Hub) {
+    hub.with(|h| {
+        println!("  packets azalea doesn't write back as they came (same, different):");
+        for (name, (same, different)) in h.tally.fidelity.iter().filter(|(_, (_, different))| *different > 0) {
+            println!("    {name}: {same}, {different}");
+        }
+        println!("  kinds of packet it does: {}", h.tally.fidelity.values().filter(|(_, different)| *different == 0).count());
+        println!("  the server's packets azalea couldn't decode: {:?}", h.tally.undecoded);
+        println!("  the client's packets passed on: {:?}", h.tally.client_sent);
+        println!("  the client's packets kept back: {:?}", h.tally.client_swallowed);
+        println!("  the client's packets not decoded: {:?}", h.tally.client_undecoded);
+        println!("  azalea's packets sent: {:?}", h.tally.bot_sent);
+        println!("  azalea's packets kept back: {:?}", h.tally.bot_held_back);
+        println!("  the server's packets: {:?}", h.tally.server_sent);
+        println!("  keep-alive to the client, ms: {:?}", h.keep_alive_rtt);
+    });
+}
+
+pub async fn run(way: Way, hub: Arc<Hub>, bot: Client, long: bool) -> bool {
+    let mut report = Report { failed: Vec::new() };
+    let r = &mut report;
+    println!("== way {way:?}: the bot alone");
+    let ready = wait(Duration::from_secs(20), || loaded(&bot)).await;
+    r.check("the bot is in play", ready, ready);
+    println!("  rcon> harness reset\n        {}", rcon::run("harness reset"));
+    println!("  rcon> harness fill 60\n        {}", rcon::run("harness fill 60"));
+    furnish(rcon::position(BOT).unwrap());
+    bot::set_walking(&bot, true);
+    sleep(Duration::from_secs(6)).await;
+    numbers(&hub);
+
+    println!("== step 1: the join");
+    let visitor = join(r, &hub, &bot, "Visitor1").await;
+    println!("== step 2: playing");
+    play(r, &hub, &bot, &visitor).await;
+    println!("== the relay's latency");
+    latency(&hub, &visitor).await;
+    if long {
+        println!("== held for 70 s: the server's keep-alives");
+        sleep(Duration::from_secs(70)).await;
+        let word = rcon::run("list");
+        r.check("still there after 70 s", word.contains(BOT), word);
+    }
+    println!("== step 3: the hand-back");
+    hand_back(r, &hub, &bot, visitor).await;
+
+    println!("== step 4: a second takeover, with the bot's menu open");
+    let menu = open_menu(&bot);
+    let visitor = join(r, &hub, &bot, "Visitor2").await;
+    let same = open_menu(&visitor.client);
+    r.check("the client has the bot's menu open", menu.is_some() && same == menu,
+        format!("{:?} and {:?}", menu.as_ref().map(|m| m.0), same.as_ref().map(|m| m.0)));
+    if let Some((id, slots)) = same {
+        // The auction house's next page.
+        println!("  the menu: {}", show(&slots));
+        let next = slots.iter().position(|item| format!("{:?}", item.kind()) == "Arrow");
+        if let Some(next) = next {
+            click(&visitor.client, id, PickupClick::Left { slot: Some(next as u16) }.into());
+            sleep(Duration::from_millis(700)).await;
+            let now = open_menu(&visitor.client);
+            r.check("a click in it reaches the server", now.as_ref().is_some_and(|now| now.1 != slots),
+                format!("{:?}", now.map(|m| (m.0, show(&m.1).chars().take(200).collect::<String>()))));
+        }
+    }
+    println!("== the client is sent through the configuration phase again");
+    let logins = visitor.direct.tap.lock().unwrap().got.get("login").copied();
+    hub.reconfigure_client();
+    let again = wait(Duration::from_secs(15), || {
+        visitor.direct.tap.lock().unwrap().got.get("login").copied() != logins && loaded(&visitor.client)
+    }).await;
+    sleep(Duration::from_millis(500)).await;
+    r.check("the client is in play again", again, format!("{:?}", hub.with(|h| h.gate)));
+    let (server, here) = (rcon::position(BOT).unwrap(), position(&visitor.client));
+    r.check("the client stands where the server has it", near(here, server, 0.05), format!("{here:?} and {server:?}"));
+    visitor.leave();
+    let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
+    r.check("the bot has the session again", free, free);
+    r.check("no menu is open any more", open_menu(&bot).is_none(), open_menu(&bot).is_none());
+    println!("  rcon> harness state {BOT}\n        {}", rcon::run(&format!("harness state {BOT}")));
+    let word = rcon::run("list");
+    r.check("one player on the server, the bot", word.contains(BOT) && word.contains("1 of"), word);
+
+    println!("== the numbers at the end");
+    numbers(&hub);
+    tallies(&hub);
+    println!("== way {way:?}: {}", if report.failed.is_empty() { "all passed".to_owned() } else { format!("FAILED: {:?}", report.failed) });
+    report.failed.is_empty()
+}
