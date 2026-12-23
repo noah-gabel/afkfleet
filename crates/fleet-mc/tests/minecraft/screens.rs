@@ -43,13 +43,13 @@ use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession};
 use crate::checks::ticks_pass;
 use crate::harness::{Mode, Server, WITHIN, bot, connect, offline, wait_for, within};
 
-const NAME: &str = "AfkBot1";
+pub(crate) const NAME: &str = "AfkBot1";
 /// Where the bot's feet are: on the flat world's grass.
-const FEET: i32 = -60;
+pub(crate) const FEET: i32 = -60;
 
 /// What the hook saw on the wire.
 #[derive(Debug, Default)]
-struct Wire {
+pub(crate) struct Wire {
     sent: Vec<ServerboundGamePacket>,
     /// The state the server last gave each window, from its content and
     /// slot packets.
@@ -62,9 +62,60 @@ struct Wire {
     bots_slots: Vec<(i32, u32)>,
     keep_alives: u64,
     stats_replies: u64,
+    /// What the server said of the bot's own slots, its health and its
+    /// attributes, in order, for the scenarios of its live facts.
+    pub(crate) heard: Vec<String>,
 }
 
-fn lock(wire: &Mutex<Wire>) -> MutexGuard<'_, Wire> {
+/// A line for `Wire::heard`, for a packet that belongs there.
+fn heard(packet: &ClientboundGamePacket) -> Option<String> {
+    Some(match packet {
+        ClientboundGamePacket::Login(login) => format!("login as entity {}", login.entity_id),
+        ClientboundGamePacket::Respawn(respawn) => {
+            format!(
+                "respawn in {}, keeping {}",
+                respawn.common.dimension, respawn.data_to_keep
+            )
+        }
+        ClientboundGamePacket::ContainerSetContent(content) => format!(
+            "content of window {}: {} slots",
+            content.container_id,
+            content.items.len()
+        ),
+        ClientboundGamePacket::ContainerSetSlot(slot) => {
+            format!("window {} slot {}", slot.container_id, slot.slot)
+        }
+        ClientboundGamePacket::SetPlayerInventory(slot) => {
+            format!("player inventory slot {}", slot.slot)
+        }
+        ClientboundGamePacket::SetEquipment(worn) => format!("equipment: {worn:?}"),
+        ClientboundGamePacket::SetHeldSlot(held) => format!("held slot {}", held.slot),
+        ClientboundGamePacket::SetHealth(health) => {
+            format!("health {}, food {}", health.health, health.food)
+        }
+        ClientboundGamePacket::UpdateAttributes(told) => format!(
+            "entity {}'s attributes: {}",
+            told.entity_id,
+            told.values
+                .iter()
+                .map(|value| format!(
+                    "{:?} {} with {} modifiers",
+                    value.attribute,
+                    value.base,
+                    value.modifiers.len()
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        ClientboundGamePacket::OpenScreen(open) => format!("window {} opens", open.container_id),
+        ClientboundGamePacket::ContainerClose(close) => {
+            format!("window {} closes", close.container_id)
+        }
+        _ => return None,
+    })
+}
+
+pub(crate) fn lock(wire: &Mutex<Wire>) -> MutexGuard<'_, Wire> {
     wire.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -88,6 +139,7 @@ fn record(
             move |mut packets: MessageReader<ReceiveGamePacketEvent>| {
                 let mut wire = lock(&hearing);
                 for received in packets.read() {
+                    wire.heard.extend(heard(&received.packet));
                     match &*received.packet {
                         ClientboundGamePacket::ContainerSetContent(content) => {
                             wire.states.insert(content.container_id, content.state_id);
@@ -114,16 +166,16 @@ fn record(
 }
 
 /// The bot on a server, and its wire.
-struct Bench {
+pub(crate) struct Bench {
     server: Server,
-    session: McSession,
+    pub(crate) session: McSession,
     events: McEvents,
-    wire: Arc<Mutex<Wire>>,
-    name: &'static str,
+    pub(crate) wire: Arc<Mutex<Wire>>,
+    pub(crate) name: &'static str,
 }
 
 impl Bench {
-    async fn new(server: Server, name: &'static str) -> Self {
+    pub(crate) async fn new(server: Server, name: &'static str) -> Self {
         let wire = Arc::new(Mutex::new(Wire::default()));
         let connector = AzaleaConnector::new(&McConfig::default())
             .with_targets(TargetPolicy::Unchecked)
@@ -145,12 +197,12 @@ impl Bench {
         bench
     }
 
-    async fn rcon(&self, command: &str) -> String {
+    pub(crate) async fn rcon(&self, command: &str) -> String {
         self.server.rcon(command).await
     }
 
     /// Teleports the bot and waits until a snapshot has it there.
-    async fn put(&self, x: f64, z: f64, yaw: f32) {
+    pub(crate) async fn put(&self, x: f64, z: f64, yaw: f32) {
         self.rcon(&format!("tp {NAME} {x} {FEET} {z} {yaw} 0"))
             .await;
         self.until("the bot in place", |seen| {
@@ -194,7 +246,7 @@ impl Bench {
     }
 
     /// Waits for a screen titled `title` whose content has come.
-    async fn screen(&self, title: &str) -> Screen {
+    pub(crate) async fn screen(&self, title: &str) -> Screen {
         self.until_menu(&format!("the screen {title:?}"), |menu| {
             menu.screen
                 .as_ref()
@@ -264,7 +316,7 @@ impl Bench {
 
     /// Right-clicks the block at `at`, or the entity standing there, as a
     /// player does with an empty hand.
-    async fn use_at(&self, x: f64, y: f64, z: f64) {
+    pub(crate) async fn use_at(&self, x: f64, y: f64, z: f64) {
         let at = Position::try_new(x, y, z).unwrap();
         self.perform(GameAction::LookAtPosition(at)).await;
         ticks_pass(&self.session, 3).await;
@@ -343,7 +395,7 @@ impl Bench {
     }
 
     /// Closes the open screen.
-    async fn close(&self) {
+    pub(crate) async fn close(&self) {
         let open = self.observe().await.menu.screen.expect("a screen is open");
         assert_eq!(self.menu(MenuCommand::Close(open.id())).await, Ok(()));
     }

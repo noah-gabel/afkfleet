@@ -68,13 +68,26 @@ pub(crate) fn held_item(inventory: &Inventory) -> Option<HeldItem> {
     })
 }
 
-/// How many uses `stack` has left; `None` for an item that doesn't wear.
-#[must_use]
-pub(crate) fn uses_left(stack: &ItemStackData) -> Option<u32> {
+/// How many uses `stack` has when new, as azalea's number of them; `None`
+/// for an item that doesn't wear.
+fn most_uses(stack: &ItemStackData) -> Option<i32> {
     if stack.get_component::<components::Unbreakable>().is_some() {
         return None;
     }
-    let most = stack.get_component::<components::MaxDamage>()?.amount;
+    Some(stack.get_component::<components::MaxDamage>()?.amount)
+}
+
+/// How many uses `stack` has when new; `None` for an item that doesn't
+/// wear.
+#[must_use]
+pub(crate) fn uses_when_new(stack: &ItemStackData) -> Option<u32> {
+    u32::try_from(most_uses(stack)?).ok()
+}
+
+/// How many uses `stack` has left; `None` for an item that doesn't wear.
+#[must_use]
+pub(crate) fn uses_left(stack: &ItemStackData) -> Option<u32> {
+    let most = most_uses(stack)?;
     let worn = stack
         .get_component::<components::Damage>()
         .map_or(0, |damage| damage.amount);

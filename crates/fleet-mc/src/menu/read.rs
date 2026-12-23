@@ -32,6 +32,7 @@ use azalea::protocol::packets::game::c_merchant_offers::MerchantOffer;
 use azalea::registry::builtin::MenuKind;
 use azalea::registry::data::Enchantment;
 use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData, components};
+use fleet_core::live::LiveItem;
 use fleet_core::mc::MenuView;
 use fleet_core::script::menu::{
     BotInventory, Item, ItemData, Lore, Screen, ScreenKind, TradeOffer,
@@ -40,7 +41,7 @@ use fleet_core::script::menu::{
 use super::Menus;
 use super::canon::{self, Budget};
 use crate::events::render_within;
-use crate::script::{floor, identifier, uses_left};
+use crate::script::{floor, identifier, uses_left, uses_when_new};
 
 /// How many characters of an item's name are rendered before it's
 /// cleaned: twice what's kept, so formatting the cleaning drops leaves
@@ -196,6 +197,15 @@ pub(super) fn item_within(stack: &ItemStack, budget: &mut Budget) -> Option<Item
     item_with(stack, |stack| {
         canon::data_within(&stack.component_patch, budget).data
     })
+}
+
+/// The item in a slot as a page shows it (ADR-0063); `None` for an empty
+/// slot. **Without its data:** a page shows nothing of it and compares by
+/// nothing of it, so an item whose hidden components a server rewrites is no
+/// change, and none of a server's bytes are encoded for a look.
+pub(crate) fn live_item(stack: &ItemStack) -> Option<LiveItem> {
+    let item = item_with(stack, |_| ItemData::new([]))?;
+    Some(LiveItem::new(item, uses_when_new(stack.as_present()?)))
 }
 
 /// [`item_within`] whose data `data` gives: made now, or made already.

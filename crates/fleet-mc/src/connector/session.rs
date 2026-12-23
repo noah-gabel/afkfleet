@@ -23,6 +23,7 @@ use crate::actions;
 use crate::command_tree::MessageCommands;
 use crate::events::{BridgeControl, LivenessStamps, Phase};
 use crate::host::HostThread;
+use crate::live;
 use crate::script;
 use crate::signing::{self, Decision, Kind, SigningState};
 
@@ -270,12 +271,19 @@ impl SessionHandle for McSession {
         self.call(script::observe)
     }
 
-    /// Nothing is known yet: the reader is P18.7's group B.
+    /// A bot that isn't in a world has none, which is an answer.
     fn facts(
         &self,
-        _parts: LiveParts,
+        parts: LiveParts,
     ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
-        core::future::ready(Ok(LiveFacts::new()))
+        let known =
+            self.call(move |client| Ok(live::read(&client.ecs.read(), client.entity, parts)));
+        async move {
+            match known.await {
+                Err(SessionError::NotInWorld) => Ok(LiveFacts::new()),
+                answer => answer,
+            }
+        }
     }
 
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {

@@ -125,7 +125,7 @@ use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
 pub(crate) use self::lost::placed;
-pub(crate) use self::read::view;
+pub(crate) use self::read::{live_item, view};
 pub(crate) use self::send::command;
 #[cfg(test)]
 pub(crate) use self::send::perform;
