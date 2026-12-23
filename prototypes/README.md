@@ -31,7 +31,11 @@ Then open `http://localhost:5190`.
 | `node scripts/shots.mjs` | D1's screenshots, into `target/shots/d1/` |
 | `node scripts/shots-d3.mjs` | D3's screenshots, into `target/shots/d3/` |
 
-The scripts open the one file, so run `pnpm single` first. They use the installed Edge and borrow Playwright from `apps/desktop`, so the repository's root needs `pnpm install` once. Each screenshot script writes an `index.md` that says what each picture shows; D3's shows the task everyone tries, “make this bot sell sweet berries, and pay out every two days”, one picture per click up to the first payout, and counts its clicks. It fails if a payout comes too early or gives another reason.
+| `node scripts/check-schedule.mjs` | Checks the schedule's rules on the days the clocks change, on PCs in four time zones |
+
+The scripts open the one file, so run `pnpm single` first; `check-schedule.mjs` needs no build. They use the installed Edge and borrow Playwright from `apps/desktop`, so the repository's root needs `pnpm install` once. Each screenshot script writes an `index.md` that says what each picture shows.
+
+D3's shows the task everyone tries, “make this bot sell sweet berries, and pay out every two days”, step by step up to the first payout, and counts its clicks. It fails if a payout comes too early or gives another reason. For option A it also shows everything under “Trying the jobs” below, and once more from the user's own file where that's built: those pictures are named `…-mine-…` and are never passed on. `node scripts/shots-d3.mjs a` takes option A's alone.
 
 ## The one file
 `pnpm single` writes `target/afkfleet-prototype.html`, with both topics in it. It holds the script, the styles and the fonts, opens with a double click, and needs no server and no network. A Content-Security-Policy inside it refuses every request. The script fails if anything in the file still points outside it, and if anything of a Mojang texture is in it (`scripts/no-mojang.mjs`): it's the file for friends.
@@ -59,6 +63,7 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | `w` | `800`, `1100`, `fill` | The app window: 800×600, 1100×720, or the rest of the page |
 | `t` | `light`, `dark` | The theme |
 | `p` | `on`, `off` | D3 only: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch |
+| `right` | `control`, `manage` | D3 only: what the admin may do with `Miner_2`, which `sam` shares with them. Without it, Control |
 | `time` | `fast`, `real` | D3 only: how fast the fake world's clock goes (below) |
 | `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
 | `panel` | `open` | The tuning panel is open |
@@ -95,15 +100,39 @@ Every motion can be turned around in the middle: click again, and it goes back f
 
 **Motion lab** in the bar opens a page with the three styles side by side, at the look that's on: a sheet, an item that arrives, one that moves between slots (also by dragging it), hearts and hunger, “Pay out now” in its button, and a line in a list. Each row plays one or all three, there and back, in a loop, or five times slower. Below them stands the inventory's slot, in the grid and alone.
 
-## Playing D3
-The task to play in each option: **make `AfkBot1` sell sweet berries, and pay out to `AfkMain` every two days.** Then press **Skip a day** twice: the payout comes on the second, not on the first.
+## Trying the jobs
+D3 opens with **option A, the jobs, as they were decided** ([decisions.md](../docs/design/decisions.md), D3-1 to D3-12). Everything here is in topic D3, option A. **Start over** undoes all of it.
 
-- **`AfkBot1`** has 1,24M, only stays online, and carries sweet berries; a farm drops more onto it. That's far below the 10M a payout by amount suggests, so it doesn't come before the one by time.
+### The three things to try first
+1. **The time, with the wheels.** Open `BerryBot`, then **Settings** beside **Pay out**, then **On a schedule**. The two wheels take the mouse's wheel, a drag or a throw, the arrow keys (Page up and down go further), and typed digits: `0830` sets both. They go round, and a wheel on its way can be caught. **Time zone** can be searched. The line below says what comes of it: "Next payout: Friday 25 Dec, 18:00 (Berlin), in 2 days".
+2. **The payout's schedule.** Choose every day, every … days or chosen days, then press **Skip to the next payout** in the bar: the clock stops just before it, and the payout comes. Then **Make it happen**, **Stop it over a due payout**, and start the bot: it pays once, and says that it was due while the bot was off.
+3. **A job without a payout.** Give `BerryBot` the job **AFK**, or **Mine**: the payout and the quick actions it can't use are gone, not greyed out. Go back to **Sell**: everything is as it was left, the payout's schedule too.
+
+The wheels stand in a second place: the job **Auction**, **Every day at a time**.
+
+### What else there is
+| To see | Do this |
+|---|---|
+| Selling when the inventory is full | Open `BerryBot` and wait: a sale comes every 12 seconds or so. The timeline adds the hour up in one line, and the chat counts the sales in one that opens |
+| No sale for five minutes | **Make it happen**, **No sale for 5 minutes**; then **It sells again** |
+| A job off its spot | **Make it happen**, **Move it off its spot**: the job pauses. **Put it back**, or **Use current position** in the app. **The server restarts** puts the bot into the lobby for a while |
+| A fault in a job | **Make it happen**, **A fault in its job**: one sentence, and what to copy for an admin. As the admin, **Look it up** opens the Workshop, which finds the error ID, also in the whole copied line |
+| A payout the server never answers | **Make it happen**, **The server doesn't answer a payout** |
+| What the bot sent and read | **What it sent and read** beside the timeline's title; a line that came several times opens |
+| A shared bot | Be the admin and open `Miner_2`. **Right on a shared bot** in the bar changes between Control and Manage: with Control, who gets the money, prices, amounts and the schedule say "Set by its owner", "Pay out now" isn't there, and no coordinates are shown |
+| Presses while the bot is busy | Press three quick actions one after the other: the second waits its turn, the third is refused |
+
+"Make it happen" acts on the bot whose page is open, and what can't happen now says why.
+
+## Playing the three options
+The task that was compared in all three: **make `AfkBot1` sell sweet berries, and pay out to `AfkMain` every two days.** In B and C, press **Skip a day** twice then: the payout comes on the second, not on the first. In A, **Skip to the next payout** does it.
+
+- **`AfkBot1`** has 1,24M, only stays online, and carries sweet berries; a farm drops more onto it.
 - **`BerryBot`** farms, sells and pays out already.
-- **`SpareAlt`** is stopped. Started, its first payout gets no answer from the server and is tried again later.
-- **`Miner_2`** (only the admin sees it) plays on a server without a preset.
+- **`SpareAlt`** is stopped. Started in B or C, its first payout gets no answer from the server and is tried again later. In A its job is Place, which has no payout.
+- **`Miner_2`** (only the admin sees it) is shared by `sam`. In A it sells stone on HugoSMP, in B and C it plays on a server without a preset.
 
-A payout always says what caused it: "2 days were over", "it had more than 10M", or "the button was pressed". It stands on the card or line, in the bot's status and in its timeline. Nobody's payout begins before somebody chose when, and one that was just set up or changed waits at least five minutes, so it isn't sent while its settings are still open.
+A payout always says what caused it: its schedule, "2 days were over", "it had more than 10M", or "the button was pressed". It stands on the card or line, in the bot's status and in its timeline. Nobody's payout begins before somebody chose when. In B and C, one that was just set up or changed waits at least five minutes, so it isn't sent while its settings are still open.
 
 ## Time
 | In the bar | What it does |
@@ -111,6 +140,9 @@ A payout always says what caused it: "2 days were over", "it had more than 10M",
 | **Time: Fast** | D3's clock runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
 | **Time: Real** | A minute is a minute. D1 always goes at this pace |
 | **Skip a day** | A day passes at once, with every sale and payout that came due on the way. Its sales stand in the timeline by the hour |
+| **Skip to the next payout** | Time passes up to three seconds before the next payout of the bot whose page is open, so it's seen to happen; one from an amount has just been paid. If there's none, the button says why |
+
+The fake world begins on Wednesday 23 December 2026, 14:32, in the PC's own time zone.
 
 By itself, too, the world moves: chat comes in, a farm fills the inventory, hunger falls, and every few minutes a bot is kicked and comes back within seconds.
 
@@ -138,10 +170,13 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | The column | `column`, `column-fold`, `all-bots`, `bot-row`, `add-bot`, `user-menu`, `nav-accounts`, `nav-servers`, `nav-workshop`, `nav-admin` |
 | The overview | `overview`, `overview-summary`, `bot-card`, `bot-doing`, `power-button`, `quick-action`, `vitals`, `health`, `hunger` |
 | A bot's page | `bot-page`, `bot-parts`, `bot-header`, `take-over`, `sign-in-button`, `live-view`, `chat`, `chat-line`, `chat-input`, `chat-send`, `timeline`, `event`, `status`, `stars`, `last-payout`, `inventory`, `item-slot`, `lone-slot`, `quick-actions`, `status-line`, `progress`, `settings-button`, `set-up-like`, `set-up-like-window`, `set-up-like-choice`, `set-up-like-note`, `preset-off`, `no-preset` |
-| D3, option A | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `background-tasks`, `background-task`, `task-settings`, `payout-window`, `auction-window` |
+| D3, option A: the job | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `job-needs-you`, `set-by-owner`, `item-field` |
+| D3, option A: its spot | `spot`, `spot-line`, `spot-room`, `off-its-spot`, `use-position` |
+| D3, option A: tasks and time | `background-tasks`, `background-task`, `task-state`, `task-settings`, `payout-window`, `comes-back`, `schedule`, `weekdays`, `time-picker`, `time-wheel`, `zone-picker`, `next-line` |
+| D3, option A: what happened | `exchanges-link`, `exchanges`, `exchange`, `chat-sales`, `job-fault`, `copy-fault`, `fault-copied`, `fault-lookup`, `fault-log` |
 | D3, option B | `template-card`, `change-template`, `template-choices`, `template-choice`, `template-form`, `form-field`, `item-button`, `background-templates`, `background-template`, `add-template` |
 | D3, option C | `routine`, `first-line`, `routine-line`, `line-blank`, `blank-window`, `line-status`, `line-switch`, `do-it-now`, `remove-line`, `add-line`, `line-choices`, `line-choice`, `price-window` |
-| D3, filling something in | `item-window`, `item-search`, `item-choice`, `price-row`, `number-field`, `interval-field`, `amount-field`, `player-field`, `spot` |
+| D3, filling something in | `item-window`, `item-search`, `item-choice`, `price-row`, `number-field`, `interval-field`, `amount-field`, `player-field` |
 | Accounts, and a new friend | `accounts`, `account-row`, `link-account`, `sign-in-again`, `microsoft-code`, `first-run`, `first-run-steps` |
 | Servers | `servers`, `presets`, `server-row`, `ping` |
 | Workshop | `workshop`, `script-row`, `script`, `script-text`, `script-example-row`, `script-example`, `script-declares`, `friend-sees` |
@@ -163,6 +198,10 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/lab/` | The motion lab |
 | `src/shared/world/life.ts` | What happens by itself: chat, hunger, kicks, pings |
 | `src/shared/world/turns.ts` | D3's fake bot: one main activity, and tasks that take turns with it, one at a time |
+| `src/shared/world/schedule.ts` | When a schedule comes next, in its own time zone, over the days the clocks change |
+| `src/shared/world/make.ts` | What “Make it happen” does |
+| `src/shared/time/` | The wheels for a time of day, and the time zone's search |
+| `src/d3/a/declared.ts` | What each job says about itself: its settings out of ten controls, its background tasks, its quick actions. Option A's screens are drawn from it |
 | `src/d1/` | D1's five shells: `a/` to `e/` |
 | `src/d3/` | D3's three ways to say what a bot does: `a/`, `b/` and `c/`. Each turns its own setup into the same kind of plan for the fake bot. `shared/` holds what they have in common, such as the item window |
 | `scripts/` | The one file, the textures, the screenshots, and the measuring |

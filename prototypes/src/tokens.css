@@ -223,6 +223,10 @@
   padding: var(--alert-pad);
 }
 @utility surface-quiet {
+  /* On its tint a field's line needs a little more to reach 3:1. */
+  & .border-input {
+    border-color: color-mix(in oklab, var(--input) 90%, var(--foreground));
+  }
   background-color: var(--quiet-ground);
   border-radius: var(--corner-control);
 }
@@ -1279,6 +1283,11 @@
 [data-slot="script-editor"]:focus-within {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+/* Prototype only: a row that fills a list with cut corners shows its outline inside itself. */
+.-outline-offset-2:focus-visible:not([tabindex="-1"]) {
+  outline-offset: -2px;
 }
 
 /* Prototype only: the bar's focus outline, on its own surface. */
