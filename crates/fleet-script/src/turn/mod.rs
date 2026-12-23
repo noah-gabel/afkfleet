@@ -133,6 +133,9 @@ pub(crate) struct Turn {
     next_send: u64,
     /// What outlives the hook about screens and the right button.
     lasting: Lasting,
+    /// The presses a screen's let-go left to be made again, once the
+    /// limiter allows them. An input is never both held and owed.
+    owed: Vec<Owed>,
 
     // The running hook's own, set by `begin`.
     facts: Option<Snapshot>,
@@ -169,6 +172,20 @@ struct Lasting {
     until_used: bool,
 }
 
+/// A press the limiter refused as too soon when it was to be made again
+/// after a screen: the script had the input down, and has no hook that would
+/// hear it's up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Owed {
+    input: Input,
+    /// When the script's hold was to end by itself; `None` until a release.
+    until: Option<DateTime<Utc>>,
+    /// Whether it was a hold until the item is used up once.
+    until_used: bool,
+    /// When the limiter allows the press.
+    due: DateTime<Utc>,
+}
+
 /// What the running hook did to the screen and the sign editor it was
 /// given.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -192,6 +209,7 @@ impl Turn {
             log: LogRate::default(),
             next_send: 0,
             lasting: Lasting::default(),
+            owed: Vec::new(),
             facts: None,
             now: DateTime::<Utc>::MIN_UTC,
             presence: Presence::NotInWorld,
@@ -355,7 +373,7 @@ impl Turn {
         }
         self.limit(Limited::of_press(input, Press::Tap))?;
         // A tap of an input that is down lets go of it.
-        self.holds.release(input);
+        self.let_go(input);
         self.actions.push(Action::Press {
             input,
             kind: PressKind::Tap,
@@ -408,6 +426,8 @@ impl Turn {
         if input == Input::Mouse(MouseButton::Right) {
             self.lasting.until_used = kind == PressKind::HoldUntilUsed;
         }
+        // Down now, so its press isn't owed any more.
+        self.owed.retain(|owed| owed.input != input);
         // The checks above rule out both of the tracker's errors.
         let pressed = match time {
             Some(time) => self.holds.hold_for(input, time, self.now),
@@ -420,7 +440,7 @@ impl Turn {
     /// release is asked for even if the script held nothing, since what is
     /// down below is the session's to know.
     pub(crate) fn release(&mut self, input: Input) {
-        self.holds.release(input);
+        self.let_go(input);
         if input == Input::Mouse(MouseButton::Right) {
             self.lasting.until_used = false;
         }
@@ -430,7 +450,27 @@ impl Turn {
     /// Lets go of every key, not of the buttons. Never refused.
     pub(crate) fn release_keys(&mut self) {
         self.holds.release_keys();
+        self.owed
+            .retain(|owed| matches!(owed.input, Input::Mouse(_)));
         self.actions.push(Action::ReleaseKeys);
+    }
+
+    /// Forgets that the script holds `input`, or that its press is owed.
+    pub(crate) fn let_go(&mut self, input: Input) {
+        self.holds.release(input);
+        self.owed.retain(|owed| owed.input != input);
+    }
+
+    /// Forgets everything the script holds and every press owed.
+    pub(crate) fn let_go_of_everything(&mut self) {
+        self.holds.release_all();
+        self.drop_owed();
+    }
+
+    /// Drops every press owed: the bot isn't where the script held the
+    /// inputs any more.
+    pub(crate) fn drop_owed(&mut self) {
+        self.owed.clear();
     }
 
     /// Whether the script holds `input` down.
@@ -700,29 +740,69 @@ impl Turn {
 
     /// Holds again, as the script held them, the inputs a screen made the
     /// session let go of: `holds` with when each was to be let go by
-    /// itself, and whether the right button was held until used. What the
-    /// limiter, the leash or a guard refuses now stays up, and is noted
-    /// (ADR-0052: a level-1 script has no hook that would hear of it).
+    /// itself, and whether the right button was held until used. A press the
+    /// limiter refuses now is owed, and made as soon as it's allowed
+    /// ([`press_owed`](Self::press_owed)): a level-1 script has no hook that
+    /// would hear of it (ADR-0052, G5). What the leash or a guard refuses
+    /// stays up. Every refusal is noted.
     pub(crate) fn press_again(
         &mut self,
         holds: &[(Input, Option<DateTime<Utc>>)],
         until_used: bool,
     ) {
         for (input, until) in holds {
-            let length = match until {
-                None if *input == Input::Mouse(MouseButton::Right) && until_used => {
-                    HoldLength::UntilUsed
-                }
-                None => HoldLength::Open,
-                // What was left of a `hold_for`; past its end, nothing.
-                Some(until) => match until.signed_duration_since(self.now).to_std() {
-                    Ok(left) if left >= limits::MIN_HOLD_FOR => HoldLength::Time(Some(left)),
-                    Ok(_) | Err(_) => continue,
-                },
-            };
-            // Every input here was held, so it can be held that way.
-            let _ = self.hold(*input, length);
+            self.hold_again(*input, *until, until_used);
         }
+    }
+
+    /// Makes the owed presses that are due now, as
+    /// [`press_again`](Self::press_again) would have.
+    pub(crate) fn press_owed(&mut self) {
+        let now = self.now;
+        let (due, waiting): (Vec<Owed>, Vec<Owed>) = core::mem::take(&mut self.owed)
+            .into_iter()
+            .partition(|owed| owed.due <= now);
+        self.owed = waiting;
+        for owed in due {
+            self.hold_again(owed.input, owed.until, owed.until_used);
+        }
+    }
+
+    /// Holds `input` again until `until`, or owes the press if it's too
+    /// soon for it.
+    fn hold_again(&mut self, input: Input, until: Option<DateTime<Utc>>, until_used: bool) {
+        let length = match until {
+            None if input == Input::Mouse(MouseButton::Right) && until_used => {
+                HoldLength::UntilUsed
+            }
+            None => HoldLength::Open,
+            // What was left of a `hold_for`; past its end, nothing.
+            Some(until) => match until.signed_duration_since(self.now).to_std() {
+                Ok(left) if left >= limits::MIN_HOLD_FOR => HoldLength::Time(Some(left)),
+                Ok(_) | Err(_) => return,
+            },
+        };
+        // Every input here was held, so it can be held that way.
+        let answer = self.hold(input, length);
+        if answer != Ok(Err(Refusal::TooSoon)) {
+            return;
+        }
+        if let Err(soon) = self
+            .limiter
+            .check(Limited::of_press(input, Press::Hold), self.now)
+        {
+            self.owed.push(Owed {
+                input,
+                until,
+                until_used,
+                due: time::add(self.now, soon.wait),
+            });
+        }
+    }
+
+    /// When the first owed press is due.
+    pub(crate) fn owed_due(&self) -> Option<DateTime<Utc>> {
+        self.owed.iter().map(|owed| owed.due).min()
     }
 
     /// Whether the right button was held until the item is used up once.

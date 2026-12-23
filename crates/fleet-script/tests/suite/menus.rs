@@ -12,15 +12,19 @@ use fleet_core::script::menu::{
     ScreenId, ScreenKind, SignAnswer, SignDesk, SignDraft, SignSide, StateId, TradeOffer, WindowId,
 };
 use fleet_core::script::{
-    BlockPosition, ClickOutcome, Hook, HookEvent, Input, Key, MessageDraft, MouseButton, Refusal,
-    ScriptDraft, ValueDraft, ValueKind,
+    BlockPosition, ClickOutcome, Hook, HookEvent, Input, Key, Leash, LeashRadius, MessageDraft,
+    MouseButton, Refusal, ScriptDraft, ValueDraft, ValueKind,
 };
 use fleet_core::time;
 use fleet_script::{
-    Action, CompileErrorKind, Instance, Misuse, Outcome, PressKind, Ran, ScriptErrorKind, compile,
+    Action, Asked, CompileErrorKind, Instance, Misuse, Outcome, Presence, PressKind, Ran, Refused,
+    ScriptErrorKind, compile,
 };
+use proptest::prelude::*;
 
-use crate::support::{World, draft, id, logged, program_of, script_of, still};
+use crate::support::{
+    World, at, draft, id, logged, pickaxe, program_of, script_of, start, still, timer,
+};
 
 /// A level-2 draft of `source`.
 fn draft_2(source: &str) -> ScriptDraft {
@@ -1242,12 +1246,28 @@ fn a_level_1_script_hears_the_screen_as_a_let_go_even_when_a_press_is_refused() 
 /// opens `ms` milliseconds after the join: the world with that screen closed
 /// again, as the engine asked, the farm, and what it did at the opening.
 fn farm_met_by_a_screen(holds: &str, ms: u64) -> (World, Instance, Ran) {
+    met_by_a_screen(&format!("fn on_join(first) {{ {holds} }}"), ms)
+}
+
+/// [`farm_met_by_a_screen`] for a whole `source`.
+fn met_by_a_screen(source: &str, ms: u64) -> (World, Instance, Ran) {
     let mut world = World::new();
-    let mut instance = farm(1, &format!("fn on_join(first) {{ {holds} }}"));
+    let mut instance = farm(1, source);
     world.run(&mut instance, &HookEvent::Join { first: true });
     world.now = time::add(world.now, Duration::from_millis(ms));
     let ran = a_screen_opens(&mut world, &mut instance);
     (world, instance, ran)
+}
+
+/// Lets time pass until `ms` milliseconds after the tests' start.
+fn until(world: &mut World, instance: &mut Instance, ms: u64) -> Vec<Ran> {
+    let end = time::add(start(), Duration::from_millis(ms));
+    world.pass(instance, time::elapsed(world.now, end))
+}
+
+/// Runs `on_timer("act")`, whatever timers the script has.
+fn act(world: &mut World, instance: &mut Instance) -> Ran {
+    world.run(instance, &HookEvent::Timer(timer("act")))
 }
 
 /// A server's screen opens and `instance` hears of it; the close it asks for
@@ -1297,6 +1317,365 @@ fn a_press_too_soon_after_a_screen_is_made_once_the_limiter_allows_it(
         world.presses()
     );
     assert_eq!(world.presses(), [(input, kind), (input, kind)]);
+}
+
+/// Whatever a farm holds, and whenever a screen opens while the limiter
+/// still waits: the input is down again when the wait is over, by one press.
+#[rstest::rstest]
+#[case::the_left_button("mouse.left.hold();", LEFT, 500)]
+#[case::the_right_button("mouse.right.hold();", RIGHT, 500)]
+#[case::the_right_button_until_used("mouse.right.hold_until_used();", RIGHT, 500)]
+#[case::the_right_button_for_a_time("mouse.right.hold_for(550);", RIGHT, 500)]
+#[case::a_key("keys.sneak.hold();", SNEAK, 250)]
+fn whenever_a_screen_opens_the_input_is_down_again_by_the_limits_end(
+    #[case] holds: &str,
+    #[case] input: Input,
+    #[case] limit: u64,
+) {
+    proptest!(ProptestConfig::with_cases(64), |(micros in 0..limit * 1_000)| {
+        let mut world = World::new();
+        let mut instance = farm(1, &format!("fn on_join(first) {{ {holds} }}"));
+        world.run(&mut instance, &HookEvent::Join { first: true });
+        world.now = time::add(world.now, Duration::from_micros(micros));
+        a_screen_opens(&mut world, &mut instance);
+        prop_assert!(!instance.is_held(input));
+
+        until(&mut world, &mut instance, limit);
+
+        prop_assert!(instance.is_held(input), "a screen after {micros} µs");
+        prop_assert_eq!(world.presses().len(), 2);
+    });
+}
+
+/// Each input waits for its own limit: a key 250 ms, a button 500 ms.
+#[test]
+fn each_press_too_soon_after_a_screen_is_made_at_its_own_time() {
+    let (mut world, mut instance, _) =
+        farm_met_by_a_screen("mouse.right.hold(); keys.sneak.hold();", 100);
+    let mut down = Vec::new();
+
+    for ms in [249, 250, 499, 500] {
+        until(&mut world, &mut instance, ms);
+        down.push((instance.is_held(SNEAK), instance.is_held(RIGHT)));
+    }
+
+    assert_eq!(
+        down,
+        [(false, false), (true, false), (true, false), (true, true)]
+    );
+}
+
+/// What a script reads while a press waits: the input is up, and a hold of
+/// its own is too soon and changes nothing. The press still comes, as the
+/// script held the input before the screen.
+#[test]
+fn while_a_press_waits_the_input_reads_up_and_a_hold_too_soon_changes_nothing() {
+    let (mut world, mut instance, _) = met_by_a_screen(
+        "fn on_join(first) { mouse.right.hold(); }\nfn on_timer(name) { log.info(`${mouse.right.held} ${mouse.right.hold_for(1000).reason}`); }",
+        300,
+    );
+
+    until(&mut world, &mut instance, 400);
+    act(&mut world, &mut instance);
+    until(&mut world, &mut instance, 60_000);
+    act(&mut world, &mut instance);
+
+    assert_eq!(world.log, ["false too_soon", "true "]);
+    assert_eq!(
+        world.presses(),
+        [(RIGHT, PressKind::Hold), (RIGHT, PressKind::Hold)]
+    );
+}
+
+/// What was left of a `hold_for` is reckoned when the press is made: it ends
+/// when the script's own would have.
+#[test]
+fn a_hold_for_pressed_later_still_ends_when_it_was_to_end() {
+    let (mut world, mut instance, _) = farm_met_by_a_screen("mouse.right.hold_for(2000);", 300);
+    let mut down = Vec::new();
+
+    for ms in [500, 1_999, 2_000] {
+        until(&mut world, &mut instance, ms);
+        down.push(instance.is_held(RIGHT));
+    }
+
+    assert_eq!(down, [true, true, false]);
+    assert_eq!(
+        world.performed.last(),
+        Some(&Action::Release(RIGHT)),
+        "let go by itself"
+    );
+}
+
+/// A `hold_for` with less than a game tick left when its press would be
+/// allowed is over: nothing is pressed for it.
+#[test]
+fn a_hold_for_that_is_over_before_its_press_is_allowed_isnt_pressed() {
+    let (mut world, mut instance, _) = farm_met_by_a_screen("mouse.right.hold_for(549);", 300);
+
+    until(&mut world, &mut instance, 60_000);
+
+    assert_eq!(world.presses(), [(RIGHT, PressKind::Hold)]);
+    assert!(!instance.is_held(RIGHT));
+    assert_eq!(instance.next_wake(), None);
+}
+
+/// The press made later counts once for the limiter, at the moment it's
+/// made: the script's next one waits 500 ms from there.
+#[test]
+fn a_press_made_later_counts_once_and_from_its_own_moment() {
+    let (mut world, mut instance, _) = met_by_a_screen(
+        "fn on_join(first) { mouse.right.hold(); }\nfn on_timer(name) { mouse.right.release(); log.info(mouse.right.hold().reason); }",
+        300,
+    );
+
+    for ms in [999, 1_000] {
+        until(&mut world, &mut instance, ms);
+        act(&mut world, &mut instance);
+    }
+
+    assert_eq!(world.log, ["too_soon", ""]);
+    assert_eq!(world.presses().len(), 3);
+}
+
+/// One due thing a wake (ADR-0043): the press goes first, and a timer due at
+/// the same moment runs in the next wake, at once, and finds the input down.
+#[test]
+fn a_press_made_later_is_a_wake_of_its_own_before_a_timer_that_is_due_too() {
+    let (mut world, mut instance, _) = met_by_a_screen(
+        "fn on_join(first) { mouse.right.hold(); timer.after(500, \"look\"); }\nfn on_timer(name) { log.info(`${name} ${mouse.right.held}`); }",
+        300,
+    );
+    world.now = time::add(start(), Duration::from_millis(500));
+
+    let first = world.wake(&mut instance);
+    let second = world.wake(&mut instance);
+
+    assert_eq!(
+        first.actions,
+        [Action::Press {
+            input: RIGHT,
+            kind: PressKind::Hold
+        }]
+    );
+    assert_eq!(first.outcome, Outcome::Ran { operations: 0 });
+    assert_eq!(first.next_wake, Some(world.now));
+    assert_eq!(first.refused, []);
+    assert_eq!(logged(&second.actions), ["look true"]);
+    assert_eq!(second.next_wake, None);
+}
+
+/// What the script does with the input itself, before the press is made,
+/// is its last word: the press that waited is dropped.
+#[rstest::rstest]
+#[case::a_release("mouse.right.hold();", "mouse.right.release();", RIGHT, &[])]
+#[case::a_release_of_every_key("keys.sneak.hold();", "keys.release_all();", SNEAK, &[])]
+#[case::a_tap(
+    "mouse.right.hold();",
+    "mouse.right.tap();",
+    RIGHT,
+    &[(RIGHT, PressKind::Tap)]
+)]
+fn a_press_that_waits_is_dropped_when_the_script_lets_go_of_the_input_or_taps_it(
+    #[case] holds: &str,
+    #[case] does: &str,
+    #[case] input: Input,
+    #[case] pressed: &[(Input, PressKind)],
+) {
+    let (mut world, mut instance, _) = met_by_a_screen(
+        &format!("fn on_join(first) {{ {holds} }}\nfn on_timer(name) {{ {does} }}"),
+        200,
+    );
+
+    act(&mut world, &mut instance);
+    until(&mut world, &mut instance, 60_000);
+
+    assert!(!instance.is_held(input));
+    assert_eq!(world.presses().get(1..), Some(pressed));
+}
+
+/// Letting go of the keys leaves a button's press waiting: `keys` has no
+/// buttons.
+#[test]
+fn a_buttons_press_still_comes_when_the_script_lets_go_of_every_key() {
+    let (mut world, mut instance, _) = met_by_a_screen(
+        "fn on_join(first) { mouse.right.hold(); }\nfn on_timer(name) { keys.release_all(); }",
+        300,
+    );
+
+    act(&mut world, &mut instance);
+    until(&mut world, &mut instance, 500);
+
+    assert!(instance.is_held(RIGHT));
+}
+
+/// The script holds the input itself, at the moment the press is allowed and
+/// before it's made: nothing is pressed twice, and its own length counts.
+#[test]
+fn a_press_that_waits_is_dropped_when_the_script_presses_the_input_itself() {
+    let (mut world, mut instance, _) = met_by_a_screen(
+        "fn on_join(first) { mouse.right.hold(); }\nfn on_timer(name) { mouse.right.hold_for(1000); }",
+        300,
+    );
+    world.now = time::add(start(), Duration::from_millis(500));
+
+    act(&mut world, &mut instance);
+    until(&mut world, &mut instance, 1_499);
+    let before_its_end = instance.is_held(RIGHT);
+    until(&mut world, &mut instance, 1_500);
+
+    assert!(before_its_end);
+    assert!(!instance.is_held(RIGHT));
+    assert_eq!(world.presses().len(), 2);
+}
+
+/// Something that happens to a bot while a press waits.
+type Meanwhile = fn(&mut World, &mut Instance);
+
+/// Whatever puts the bot somewhere new, takes it out of the world, opens
+/// another screen or lets go of the input below the script drops the press
+/// that waits: afterwards nothing is pressed that no hook asked for.
+#[rstest::rstest]
+#[case::another_screen(|world: &mut World, instance: &mut Instance| {
+    a_screen_opens(world, instance);
+})]
+#[case::a_death_and_a_respawn(|world: &mut World, instance: &mut Instance| {
+    world.run(instance, &HookEvent::Death);
+    world.run(instance, &HookEvent::Respawn);
+})]
+#[case::another_world(|world: &mut World, instance: &mut Instance| {
+    world.run(instance, &HookEvent::WorldChange);
+})]
+#[case::between_worlds_at_a_hook(|world: &mut World, instance: &mut Instance| {
+    world.presence = Presence::NotInWorld;
+    act(world, instance);
+    world.presence = Presence::InWorld;
+})]
+#[case::between_worlds_at_a_wake(|world: &mut World, instance: &mut Instance| {
+    world.presence = Presence::NotInWorld;
+    world.wake(instance);
+    world.presence = Presence::InWorld;
+})]
+#[case::another_session(|world: &mut World, instance: &mut Instance| {
+    instance.disconnected();
+    world.run(instance, &HookEvent::Join { first: false });
+})]
+#[case::a_let_go_below_the_script(|_: &mut World, instance: &mut Instance| {
+    instance.let_go([RIGHT]);
+})]
+fn a_press_that_waits_is_dropped_by_what_happens_to_the_bot(#[case] meanwhile: Meanwhile) {
+    let (mut world, mut instance, _) = met_by_a_screen(
+        "fn on_join(first) { if first { mouse.right.hold(); } }\nfn on_timer(name) {}",
+        300,
+    );
+    until(&mut world, &mut instance, 400);
+
+    meanwhile(&mut world, &mut instance);
+    until(&mut world, &mut instance, 60_000);
+
+    assert!(!instance.is_held(RIGHT));
+    assert_eq!(world.presses(), [(RIGHT, PressKind::Hold)]);
+    assert_eq!(instance.next_wake(), None);
+}
+
+/// A script that ends, or that a limit stops, presses nothing more.
+#[rstest::rstest]
+#[case::its_end(HookEvent::Stop)]
+#[case::a_limit(HookEvent::Timer(timer("spin")))]
+fn a_press_that_waits_is_dropped_when_the_script_is_over(#[case] event: HookEvent) {
+    let (mut world, mut instance, _) = met_by_a_screen(
+        "fn on_join(first) { mouse.right.hold(); }\nfn on_timer(name) { loop {} }",
+        300,
+    );
+
+    let ran = world.run(&mut instance, &event);
+    world.now = time::add(start(), Duration::from_secs(60));
+    let later = world.wake(&mut instance);
+
+    assert_eq!(ran.actions, [Action::ReleaseAll]);
+    assert_eq!(ran.next_wake, None);
+    assert_eq!(instance.next_wake(), None);
+    assert_eq!(later.outcome, Outcome::Over);
+    assert_eq!(later.actions, []);
+}
+
+/// The bot can't act when the screen opens, or a guard holds the button
+/// back: the press isn't made then, and isn't owed either.
+#[rstest::rstest]
+#[case::a_tool_nearly_used_up(
+    |world: &mut World| world.bot.held = Some(pickaxe(1)),
+    Refusal::ToolGuard
+)]
+#[case::a_dead_bot(|world: &mut World| world.presence = Presence::Dead, Refusal::Dead)]
+#[case::a_bot_between_worlds(
+    |world: &mut World| world.presence = Presence::NotInWorld,
+    Refusal::NotInWorld
+)]
+fn a_press_refused_for_more_than_its_time_after_a_screen_stays_up(
+    #[case] then: fn(&mut World),
+    #[case] reason: Refusal,
+) {
+    let mut world = World::new();
+    let mut instance = farm(1, "fn on_join(first) { mouse.left.hold(); }");
+    world.run(&mut instance, &HookEvent::Join { first: true });
+    world.now = time::add(world.now, Duration::from_millis(300));
+    then(&mut world);
+
+    let ran = a_screen_opens(&mut world, &mut instance);
+    world.presence = Presence::InWorld;
+    world.bot.held = Some(pickaxe(100));
+    until(&mut world, &mut instance, 60_000);
+
+    assert_eq!(ran.refused, [refused(reason)]);
+    assert!(!instance.is_held(LEFT));
+    assert_eq!(world.presses().len(), 1);
+}
+
+/// The leash and the guards judge a press again when it's made: refused by
+/// them then, it stays up, noted once.
+#[rstest::rstest]
+#[case::a_tool_nearly_used_up(
+    "mouse.left.hold();",
+    LEFT,
+    |world: &mut World| world.bot.held = Some(pickaxe(1)),
+    Refusal::ToolGuard
+)]
+#[case::the_leashs_end(
+    "keys.forward.hold();",
+    Input::Key(Key::Forward),
+    // Yaw 0 looks south: forward leads further from an anchor in the north.
+    |world: &mut World| {
+        world.leash = Some(Leash::new(LeashRadius::DEFAULT, at(0.5, 64.0, -99.5)));
+    },
+    Refusal::Leashed
+)]
+fn a_press_a_guard_or_the_leash_refuses_when_its_made_stays_up_and_is_noted(
+    #[case] holds: &str,
+    #[case] input: Input,
+    #[case] then: fn(&mut World),
+    #[case] reason: Refusal,
+) {
+    let (mut world, mut instance, _) = farm_met_by_a_screen(holds, 200);
+    then(&mut world);
+
+    let wakes = until(&mut world, &mut instance, 60_000);
+    world.leash = None;
+    world.bot.held = None;
+    until(&mut world, &mut instance, 120_000);
+
+    let noted: Vec<Refused> = wakes.into_iter().flat_map(|ran| ran.refused).collect();
+    assert_eq!(noted, [refused(reason)]);
+    assert!(!instance.is_held(input));
+    assert_eq!(world.presses().len(), 1);
+}
+
+/// A press refused once for `reason`.
+const fn refused(reason: Refusal) -> Refused {
+    Refused {
+        asked: Asked::Press,
+        reason,
+        times: 1,
+    }
 }
 
 #[test]

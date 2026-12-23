@@ -94,7 +94,8 @@ pub struct Ran {
     /// What the script asked for, in order, to be performed now.
     pub actions: Vec<Action>,
     /// When the instance wants [`Instance::wake`] called next: a timer is
-    /// due, or a `hold_for` ends. Never before this call's moment. `None`
+    /// due, a `hold_for` ends, or a press that was too soon after a screen
+    /// is allowed. Never before this call's moment. `None`
     /// when nothing is waiting.
     pub next_wake: Option<DateTime<Utc>>,
     /// How it ended.
@@ -447,8 +448,11 @@ impl Instance {
     /// `on_menu_open` then handles the screen. One that doesn't, at level 1
     /// or 2, has a server's screen closed at once and what it held pressed
     /// again, past the same limits as any press: it never stays behind a
-    /// screen it has no hook for. The bot's own inventory only a script
-    /// opens, and it's never closed for it (ADR-0052).
+    /// screen it has no hook for. A press that comes too soon for the limiter
+    /// is made by the [`wake`](Self::wake) at the moment it's allowed,
+    /// unless the script pressed or let go of that input, or anything else
+    /// let go of it, before. The bot's own inventory only a script opens, and
+    /// it's never closed for it (ADR-0052).
     ///
     /// [`HookEvent::Click`] tells the script that its action's fate came,
     /// or that it wasn't sent after all: the next action may go, whether it
@@ -462,14 +466,14 @@ impl Instance {
         if self.status != Status::Running {
             return Self::over();
         }
-        self.presence = moment.presence;
+        self.hear_presence(moment.presence);
         let hook = event.hook();
         if hook == Hook::Stop {
             return self.end(moment, limiter);
         }
         let mut actions = Vec::new();
         if hook.releases_first() {
-            lock(&self.turn).holds.release_all();
+            lock(&self.turn).let_go_of_everything();
             actions.push(Action::ReleaseAll);
         }
         match event {
@@ -505,6 +509,9 @@ impl Instance {
     /// is over are let go, and `on_timer` runs for **one** timer that's
     /// due, the one that was due first.
     ///
+    /// A press that was too soon after a screen ([`handle`](Self::handle))
+    /// and is allowed now goes before any timer, in a wake of its own.
+    ///
     /// **One hook a wake.** While another timer is due, the answer asks to
     /// be woken again at once ([`Ran::next_wake`] is this moment), so the
     /// timers still run in the order they were due, each as a hook of its
@@ -518,7 +525,7 @@ impl Instance {
         if self.status != Status::Running {
             return Self::over();
         }
-        self.presence = moment.presence;
+        self.hear_presence(moment.presence);
         let mut actions: Vec<Action> = lock(&self.turn)
             .holds
             .due(moment.now)
@@ -526,9 +533,16 @@ impl Instance {
             .map(Action::Release)
             .collect();
         let mut total = 0_u64;
-        // Timers wait while the bot is dead or between worlds. One a
-        // wake: the next one that's due makes `next_wake` this moment.
-        if let Some(name) = self.due_timer(moment) {
+        // An owed press is this wake's one due thing: a timer that's due too
+        // makes `next_wake` this moment, and its hook reads the input as down.
+        let owes = lock(&self.turn)
+            .owed_due()
+            .is_some_and(|due| due <= moment.now);
+        if owes {
+            actions.extend(self.without_a_hook(moment, limiter, Turn::press_owed));
+        } else if let Some(name) = self.due_timer(moment) {
+            // Timers wait while the bot is dead or between worlds. One a
+            // wake: the next one that's due makes `next_wake` this moment.
             match self.run(&HookEvent::Timer(name), moment, limiter, false) {
                 Run::NotDefined => {}
                 Run::Done {
@@ -549,8 +563,8 @@ impl Instance {
         }
     }
 
-    /// When the script wants to be woken next: its next timer, or the end
-    /// of a `hold_for`. Timers don't count while the bot is dead or
+    /// When the script wants to be woken next: its next timer, the end of a
+    /// `hold_for`, or a press that was too soon after a screen. Timers don't count while the bot is dead or
     /// between worlds, as the instance last heard.
     #[must_use]
     pub fn next_wake(&self) -> Option<DateTime<Utc>> {
@@ -561,7 +575,10 @@ impl Instance {
         let timers = (self.presence == Presence::InWorld)
             .then(|| turn.timers.next_due())
             .flatten();
-        [turn.holds.next_due(), timers].into_iter().flatten().min()
+        [turn.holds.next_due(), turn.owed_due(), timers]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Lets go of everything the script holds, as the session did when a
@@ -571,7 +588,7 @@ impl Instance {
         let mut turn = lock(&self.turn);
         let holds = turn.holds.holds().collect();
         let until_used = turn.held_until_used();
-        turn.holds.release_all();
+        turn.let_go_of_everything();
         Held { holds, until_used }
     }
 
@@ -588,13 +605,32 @@ impl Instance {
             .screen
             .as_ref()
             .is_some_and(|screen| screen.kind() != ScreenKind::Inventory);
+        let actions = self.without_a_hook(moment, limiter, |turn| {
+            if servers {
+                // A close is never refused while a screen is open.
+                let _ = turn.close_screen();
+                turn.press_again(&held.holds, held.until_used);
+            }
+        });
+        Ran {
+            actions,
+            next_wake: self.wake_after(moment.now),
+            outcome: Outcome::NotDefined,
+            refused: core::mem::take(&mut self.refused),
+        }
+    }
+
+    /// Lets the turn act for the script at `moment`, past the bot's
+    /// `limiter` as in a hook: what `acts` asked for.
+    fn without_a_hook(
+        &mut self,
+        moment: &Moment<'_>,
+        limiter: &mut ActionLimiter,
+        acts: impl FnOnce(&mut Turn),
+    ) -> Vec<Action> {
         let mut turn = lock(&self.turn);
         turn.begin(moment, core::mem::take(limiter), false);
-        if servers {
-            // A close is never refused while a screen is open.
-            let _ = turn.close_screen();
-            turn.press_again(&held.holds, held.until_used);
-        }
+        acts(&mut turn);
         let (actions, back, refused) = turn.end();
         drop(turn);
         *limiter = back;
@@ -606,12 +642,7 @@ impl Instance {
         {
             note(&mut self.refused, asked, reason, times);
         }
-        Ran {
-            actions,
-            next_wake: self.wake_after(moment.now),
-            outcome: Outcome::NotDefined,
-            refused: core::mem::take(&mut self.refused),
-        }
+        actions
     }
 
     /// Whether an action the script sent onto a screen still waits for its
@@ -626,7 +657,7 @@ impl Instance {
     pub fn let_go(&mut self, inputs: impl IntoIterator<Item = Input>) {
         let mut turn = lock(&self.turn);
         for input in inputs {
-            turn.holds.release(input);
+            turn.let_go(input);
         }
     }
 
@@ -635,7 +666,7 @@ impl Instance {
     pub fn disconnected(&mut self) {
         self.presence = Presence::NotInWorld;
         let mut turn = lock(&self.turn);
-        turn.holds.release_all();
+        turn.let_go_of_everything();
         turn.timers.clear();
         // A fate that didn't come before the session ended never comes.
         turn.heard_fate();
@@ -672,6 +703,15 @@ impl Instance {
         }
     }
 
+    /// Notes whether the bot can act now. When it can't, what a screen left
+    /// to be pressed again is dropped.
+    fn hear_presence(&mut self, presence: Presence) {
+        self.presence = presence;
+        if presence != Presence::InWorld {
+            lock(&self.turn).drop_owed();
+        }
+    }
+
     /// The next timer that's due at `moment`, if the bot can act then.
     fn due_timer(&self, moment: &Moment<'_>) -> Option<TimerName> {
         (moment.presence == Presence::InWorld)
@@ -697,7 +737,7 @@ impl Instance {
     /// Lets go of everything and forgets the timers and the state.
     fn release_everything(&mut self) {
         let mut turn = lock(&self.turn);
-        turn.holds.release_all();
+        turn.let_go_of_everything();
         turn.timers.clear();
         drop(turn);
         state::clear(&self.running.state);
