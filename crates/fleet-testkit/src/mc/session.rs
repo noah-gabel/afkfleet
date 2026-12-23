@@ -134,6 +134,13 @@ struct State {
     inventory: Option<Box<Screen>>,
     /// How often [`SessionHandle::observe`] was asked.
     asked: u64,
+    /// What is known of the bot, for [`SessionHandle::facts`].
+    facts: LiveFacts,
+    failing_facts: Option<SessionError>,
+    /// How long [`SessionHandle::facts`] takes before it answers.
+    facts_delay: Duration,
+    /// The parts each [`SessionHandle::facts`] was asked for.
+    looks: Vec<LiveParts>,
 }
 
 /// The server's screen as [`SessionController::open_screen`] keeps it: what
@@ -660,6 +667,40 @@ impl SessionController {
     /// [`SessionError::NotInWorld`].
     pub fn show(&self, observation: Observation) {
         self.shared.lock().shown = Some(observation);
+    }
+
+    /// Shows the session a bot of which `facts` are known: what
+    /// [`SessionHandle::facts`] answers with from now on, the parts it's
+    /// asked for alone. Before the first, a bot in its world knows nothing.
+    /// The test changes them by showing others.
+    pub fn show_facts(&self, facts: LiveFacts) {
+        self.shared.lock().facts = facts;
+    }
+
+    /// Makes [`SessionHandle::facts`] fail with `error` until
+    /// [`succeed_facts`](Self::succeed_facts). Every other call still works.
+    pub fn fail_facts(&self, error: SessionError) {
+        self.shared.lock().failing_facts = Some(error);
+    }
+
+    /// Lets [`SessionHandle::facts`] succeed again.
+    pub fn succeed_facts(&self) {
+        self.shared.lock().failing_facts = None;
+    }
+
+    /// Makes every later [`SessionHandle::facts`] take `delay` on tokio's
+    /// clock before it answers, as a host thread busy with a long job does.
+    pub fn delay_facts(&self, delay: Duration) {
+        self.shared.lock().facts_delay = delay;
+    }
+
+    /// Returns the parts of every look at the bot's live facts
+    /// ([`SessionHandle::facts`]) so far, in order, whether the session
+    /// answered or not. A look isn't in the [`log`](Self::log): it changes
+    /// nothing, and a watched bot has some a second.
+    #[must_use]
+    pub fn looks(&self) -> Vec<LiveParts> {
+        self.shared.lock().looks.clone()
     }
 
     /// Opens `screen` as a server does, with everything that goes with it, as
