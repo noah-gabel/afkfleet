@@ -88,6 +88,14 @@ fn copy<'a>(name: &str, packet: &'a [u8], repair: bool) -> Option<Packet<'a>> {
     Some(packet)
 }
 
+/// azalea's error of a text it can't read.
+fn error(text: &[u8]) -> Option<String> {
+    #[cfg(test)]
+    tests::HANDED.set(tests::HANDED.get() + text.len());
+    let read = FormattedText::azalea_read(Ctx::default(), &mut Cursor::new(text));
+    read.err().map(|error| error.to_string())
+}
+
 /// How deep vanilla lets NBT nest.
 const MAX_DEPTH: usize = 512;
 
@@ -225,8 +233,7 @@ impl<'a> Packet<'a> {
         let is_text = kind == LIST || kind == COMPOUND && text.get(1..3) != Some(&[0, 0]);
         if is_text && !self.repair && self.unread.is_none() {
             let text = [&[kind], text].concat();
-            let read = FormattedText::azalea_read(Ctx::default(), &mut Cursor::new(&text));
-            self.unread = read.err().map(|error| error.to_string());
+            self.unread = error(&text);
         }
         Some(())
     }
@@ -339,7 +346,7 @@ impl<'a> Packet<'a> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::io::Cursor;
+    use std::{cell::Cell, io::Cursor};
 
     use azalea::{
         buf::Ctx,
@@ -353,6 +360,11 @@ pub(crate) mod tests {
     };
 
     use super::*;
+
+    thread_local! {
+        /// How many bytes of single texts azalea was given to read, on this test's thread.
+        pub(super) static HANDED: Cell<usize> = const { Cell::new(0) };
+    }
 
     // As the harness sent them (Paper 26.4.1), uncompressed.
     const SPRITE: &[u8] = b"q\x06sprite\x03hud\x05\x01\x0a\x09\x00\x05extra\x0a\x00\x00\x00\x02\x08\x00\x06sprite\x00\x15minecraft:block/stone\x00\x08\x00\x00\x00\x09 Sprite 3\x00\x08\x00\x04text\x00\x00\x00\x01\x00";
@@ -660,6 +672,55 @@ pub(crate) mod tests {
             assert_eq!(repair("set_action_bar_text", &packet), None);
             assert_eq!(first_unread("set_action_bar_text", &packet), None);
         }
+    }
+
+    /// Texts that are all fine, in a packet with a byte too many: azalea is asked about each, and
+    /// how much it's given to read must not grow with how deep they stand in each other.
+    #[test]
+    fn a_packets_texts_are_read_once_however_deep_they_nest() {
+        let long = [
+            b"\x08\x00\x04text\x03\xe8".as_slice(),
+            &[b'a'; 1000],
+            &[END],
+        ]
+        .concat();
+        let part = b"\x08\x00\x04text\x00\x00\x09\x00\x05extra\x0a\0\0\0\x01".as_slice();
+        let argument = b"\x08\x00\x09translate\x00\x01k\x09\x00\x04with\x0a\0\0\0\x01".as_slice();
+        let mut wrong = Vec::new();
+        for depth in [0, 1, 10, 200] {
+            let nested = |open: &[u8]| {
+                let open = open.repeat(depth);
+                [b"\x0a", open.as_slice(), &long, &vec![END; depth]].concat()
+            };
+            // Lists in each other around one text, and small texts beside each other.
+            let lists = [b"\x09", b"\x09\0\0\0\x01".repeat(depth).as_slice()].concat();
+            let count = u32::try_from(depth).unwrap().to_be_bytes();
+            let small = b"\x08\x00\x04text\x00\x00\x00".repeat(depth);
+            for (shape, text) in [
+                ("extra", nested(part)),
+                ("with", nested(argument)),
+                (
+                    "lists",
+                    [&lists, b"\x0a\0\0\0\x01".as_slice(), &long].concat(),
+                ),
+                ("many", [b"\x09\x0a", count.as_slice(), &small].concat()),
+            ] {
+                let bar = [b"Z", text.as_slice(), b"\x00"].concat();
+                let tab = [b"H\x20\x01", [1; 16].as_slice(), b"\x01", &text, b"\x00"].concat();
+                for (name, packet) in [("set_action_bar_text", bar), ("player_info_update", tab)] {
+                    assert!(read(&packet).is_none(), "{name}, {shape}, {depth}");
+                    HANDED.set(0);
+                    let error = first_unread(name, &packet);
+                    let (handed, size) = (HANDED.get(), packet.len());
+                    if error.is_some() || handed < text.len() || handed > 3 * size {
+                        wrong.push(format!(
+                            "{name}, {shape}, {depth} deep: {handed} bytes read of {size}, {error:?}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
