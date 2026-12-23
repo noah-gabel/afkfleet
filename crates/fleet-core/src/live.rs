@@ -281,6 +281,8 @@ impl LiveItem {
     /// What every item weighs beside its texts: its count, its numbers and
     /// its place in a message.
     const BASE_WEIGHT: usize = 48;
+    /// What a line of lore or an enchantment weighs beside its text.
+    const PER_ENTRY: usize = 8;
 
     /// `item`, which has `max_durability` uses when new; `None` for an item
     /// that doesn't wear.
@@ -309,7 +311,25 @@ impl LiveItem {
     /// what any encoding of them needs before its own framing.
     #[must_use]
     pub fn weight(&self) -> usize {
+        let item = &self.item;
+        let lore: usize = item
+            .lore()
+            .lines()
+            .iter()
+            .map(|line| line.as_str().len() + Self::PER_ENTRY)
+            .sum();
+        let enchantments: usize = item
+            .enchantments()
+            .iter()
+            .chain(item.stored_enchantments().iter())
+            .map(|(id, _)| id.as_str().len() + Self::PER_ENTRY)
+            .sum();
         Self::BASE_WEIGHT
+            + item.id().as_str().len()
+            + item.name().as_str().len()
+            + lore
+            + item.potion().map_or(0, |potion| potion.as_str().len())
+            + enchantments
     }
 }
 
@@ -393,8 +413,30 @@ impl LiveFacts {
     /// Only `parts` of these facts: the rest as if never known.
     #[must_use]
     pub fn only(&self, parts: LiveParts) -> Self {
-        let _ = parts;
-        self.clone()
+        let mut only = self.clone();
+        for part in LivePart::ALL {
+            if !parts.contains(part) {
+                only.forget(part);
+            }
+        }
+        only
+    }
+
+    /// Whether anything of the inventory is known.
+    fn knows_inventory(&self) -> bool {
+        self.held.is_some() || !self.slots.is_empty()
+    }
+
+    /// Forgets `part`.
+    fn forget(&mut self, part: LivePart) {
+        match part {
+            LivePart::Vitals => self.vitals = None,
+            LivePart::Place => self.place = None,
+            LivePart::Inventory => {
+                self.held = None;
+                self.slots.clear();
+            }
+        }
     }
 
     /// The update that turns these facts into `newer`, for `parts` alone:
@@ -402,8 +444,58 @@ impl LiveFacts {
     /// known. Applying it to these facts gives `newer`'s `parts`.
     #[must_use]
     pub fn diff(&self, newer: &Self, parts: LiveParts) -> LiveUpdate {
-        let _ = (newer, parts);
-        LiveUpdate::default()
+        let mut update = LiveUpdate::default();
+        if parts.contains(LivePart::Vitals) {
+            match newer.vitals {
+                Some(vitals) if self.vitals != Some(vitals) => update.vitals = Some(vitals),
+                None if self.vitals.is_some() => update.forget(LivePart::Vitals),
+                Some(_) | None => {}
+            }
+        }
+        if parts.contains(LivePart::Place) {
+            match &newer.place {
+                Some(place) if self.place.as_ref() != Some(place) => {
+                    update.place = Some(place.clone());
+                }
+                None if self.place.is_some() => update.forget(LivePart::Place),
+                Some(_) | None => {}
+            }
+        }
+        if parts.contains(LivePart::Inventory) {
+            self.diff_inventory(newer, &mut update);
+        }
+        update
+    }
+
+    /// [`diff`](Self::diff)'s part for the inventory. A slot that was known
+    /// and isn't any more can't be said alone, so the whole inventory is
+    /// forgotten then, and what `newer` knows of it is told anew.
+    fn diff_inventory(&self, newer: &Self, update: &mut LiveUpdate) {
+        if !newer.knows_inventory() {
+            if self.knows_inventory() {
+                update.forget(LivePart::Inventory);
+            }
+            return;
+        }
+        let lost = (self.held.is_some() && newer.held.is_none())
+            || self
+                .slots
+                .keys()
+                .any(|slot| !newer.slots.contains_key(slot));
+        if lost {
+            update.forget(LivePart::Inventory);
+            update.held = newer.held;
+            update.slots.clone_from(&newer.slots);
+            return;
+        }
+        if newer.held != self.held {
+            update.held = newer.held;
+        }
+        for (slot, item) in &newer.slots {
+            if self.slots.get(slot) != Some(item) {
+                update.slots.insert(*slot, item.clone());
+            }
+        }
     }
 
     /// Everything known, as one update: what a viewer who joins later is
@@ -415,7 +507,21 @@ impl LiveFacts {
 
     /// Takes `update` in: first what it forgets, then its values.
     pub fn apply(&mut self, update: &LiveUpdate) {
-        let _ = update;
+        for part in update.forgotten.iter() {
+            self.forget(part);
+        }
+        if let Some(vitals) = update.vitals {
+            self.vitals = Some(vitals);
+        }
+        if let Some(place) = &update.place {
+            self.place = Some(place.clone());
+        }
+        if let Some(held) = update.held {
+            self.held = Some(held);
+        }
+        for (slot, item) in &update.slots {
+            self.slots.insert(*slot, item.clone());
+        }
     }
 }
 
@@ -438,6 +544,14 @@ impl LiveUpdate {
 
     /// What an update weighs beside its items.
     const BASE_WEIGHT: usize = 160;
+    /// What the health and food weigh.
+    const VITALS_WEIGHT: usize = 16;
+    /// What a place weighs beside its dimension's name.
+    const PLACE_WEIGHT: usize = 48;
+    /// What the selected hotbar slot weighs.
+    const HELD_WEIGHT: usize = 4;
+    /// What a slot weighs beside its item.
+    const SLOT_WEIGHT: usize = 8;
 
     /// An update that says `parts` are no longer known: the bot left its
     /// world, or its session can't tell.
@@ -520,13 +634,56 @@ impl LiveUpdate {
     /// An upper bound for the bytes the update's values take in a message.
     #[must_use]
     pub fn weight(&self) -> usize {
+        let place = self.place.as_ref().map_or(0, |place| {
+            Self::PLACE_WEIGHT + place.dimension().as_str().len()
+        });
+        let slots: usize = self
+            .slots
+            .values()
+            .map(|item| Self::slot_weight(item.as_ref()))
+            .sum();
         Self::BASE_WEIGHT
+            + self.vitals.map_or(0, |_| Self::VITALS_WEIGHT)
+            + place
+            + self.held.map_or(0, |_| Self::HELD_WEIGHT)
+            + slots
+    }
+
+    /// What one slot with `item` adds to an update's weight.
+    fn slot_weight(item: Option<&LiveItem>) -> usize {
+        Self::SLOT_WEIGHT + item.map_or(0, LiveItem::weight)
+    }
+
+    /// Notes that `part` is no longer known, and drops this update's own
+    /// values of it.
+    fn forget(&mut self, part: LivePart) {
+        self.forgotten = self.forgotten.union(LiveParts::of([part]));
+        match part {
+            LivePart::Vitals => self.vitals = None,
+            LivePart::Place => self.place = None,
+            LivePart::Inventory => {
+                self.held = None;
+                self.slots.clear();
+            }
+        }
     }
 
     /// Takes `later` in, as if both had been applied in turn: what `later`
     /// forgets is forgotten here too, and its values replace this one's.
     pub fn merge(&mut self, later: Self) {
-        let _ = later;
+        for part in later.forgotten.iter() {
+            self.forget(part);
+        }
+        if later.vitals.is_some() {
+            self.vitals = later.vitals;
+        }
+        if later.place.is_some() {
+            self.place = later.place;
+        }
+        if later.held.is_some() {
+            self.held = later.held;
+        }
+        self.slots.extend(later.slots);
     }
 
     /// The update as messages that each weigh at most
@@ -543,8 +700,32 @@ impl LiveUpdate {
     /// than `max` still travels, in a message of its own.
     #[must_use]
     pub fn split_at(self, max: usize) -> Vec<Self> {
-        let _ = max;
-        vec![self]
+        let Self {
+            forgotten,
+            vitals,
+            place,
+            held,
+            slots,
+        } = self;
+        let mut pieces = Vec::new();
+        let mut piece = Self {
+            forgotten,
+            vitals,
+            place,
+            held,
+            slots: BTreeMap::new(),
+        };
+        for (slot, item) in slots {
+            let adds = Self::slot_weight(item.as_ref());
+            if !piece.is_empty() && piece.weight().saturating_add(adds) > max {
+                pieces.push(core::mem::take(&mut piece));
+            }
+            piece.slots.insert(slot, item);
+        }
+        if !piece.is_empty() {
+            pieces.push(piece);
+        }
+        pieces
     }
 }
 
@@ -710,15 +891,13 @@ mod tests {
     #[test]
     fn a_diff_holds_only_what_differs() {
         let before = full();
-        let after = full()
-            .with_vitals(vitals(17.5, 18))
-            .with_inventory(
-                held(2),
-                [
-                    (slot(9), item("minecraft:dirt", 63)),
-                    (slot(38), item("minecraft:diamond_pickaxe", 1)),
-                ],
-            );
+        let after = full().with_vitals(vitals(17.5, 18)).with_inventory(
+            held(2),
+            [
+                (slot(9), item("minecraft:dirt", 63)),
+                (slot(38), item("minecraft:diamond_pickaxe", 1)),
+            ],
+        );
 
         let update = before.diff(&after, LiveParts::ALL);
 
@@ -825,7 +1004,7 @@ mod tests {
 
     #[test]
     fn an_empty_update_is_no_message() {
-        assert!(LiveUpdate::default().split().is_empty());
+        assert_eq!(LiveUpdate::default().split(), []);
     }
 
     #[test]
