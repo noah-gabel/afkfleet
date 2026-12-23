@@ -1,0 +1,878 @@
+//! The summary: what the raw log says, with every value, name and address taken out.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    fmt::Write as _,
+};
+
+use serde_json::Value;
+
+use crate::text::{Piece, Pieces, Redactor, flatten, flatten_name, plain};
+
+/// At most this many shapes of one text are listed.
+const MAX_SHAPES: usize = 40;
+/// Vanilla draws at most this many lines.
+const MAX_LINES: usize = 15;
+/// A line whose score's owner went away and came back under another name within this time, at
+/// the same score, is the same line: many servers write a line's text into the owner.
+const SAME_LINE_MS: u64 = 1_000;
+
+struct Objective {
+    title: Pieces,
+    format: Value,
+}
+
+struct Score {
+    value: i64,
+    display_name: Value,
+    format: Value,
+}
+
+#[derive(Default)]
+struct Team {
+    prefix: Pieces,
+    suffix: Pieces,
+    color: Option<String>,
+}
+
+/// The scoreboard as a vanilla client keeps it.
+#[derive(Default)]
+struct Board {
+    objectives: BTreeMap<String, Objective>,
+    slots: BTreeMap<String, String>,
+    /// By objective, then owner.
+    scores: BTreeMap<String, BTreeMap<String, Score>>,
+    teams: HashMap<String, Team>,
+    team_of: HashMap<String, String>,
+}
+
+/// One line of the sidebar as it's drawn.
+struct Line {
+    owner: String,
+    value: i64,
+    /// Where each part's text sits, and the part. A part without visible text is left out.
+    parts: Vec<(String, Pieces)>,
+}
+
+struct Sidebar {
+    slot: String,
+    objective: String,
+    title: Pieces,
+    lines: Vec<Line>,
+}
+
+fn string(record: &Value, key: &str) -> String {
+    record[key].as_str().unwrap_or_default().to_owned()
+}
+
+/// The pieces of a component the raw log holds (`{"component": …, "text": …}`).
+fn pieces(logged: &Value) -> Pieces {
+    flatten(&logged["component"])
+}
+
+impl Board {
+    fn apply(&mut self, record: &Value) -> bool {
+        match record["type"].as_str().unwrap_or_default() {
+            "phase" => *self = Self::default(),
+            "objective" => {
+                let name = string(record, "objective");
+                if record["method"] == "remove" {
+                    self.objectives.remove(&name);
+                    self.scores.remove(&name);
+                    self.slots.retain(|_, shown| *shown != name);
+                } else {
+                    let title = pieces(&record["display_name"]);
+                    let format = record["number_format"].clone();
+                    self.objectives.insert(name, Objective { title, format });
+                }
+            }
+            "display_slot" => {
+                let objective = string(record, "objective");
+                if objective.is_empty() {
+                    self.slots.remove(&string(record, "slot"));
+                } else {
+                    self.slots.insert(string(record, "slot"), objective);
+                }
+            }
+            "score" => {
+                let score = Score {
+                    value: record["value"].as_i64().unwrap_or_default(),
+                    display_name: record["display_name"].clone(),
+                    format: record["number_format"].clone(),
+                };
+                self.scores
+                    .entry(string(record, "objective"))
+                    .or_default()
+                    .insert(string(record, "owner"), score);
+            }
+            "score_reset" => {
+                let owner = string(record, "owner");
+                match record["objective"].as_str() {
+                    Some(objective) => {
+                        if let Some(scores) = self.scores.get_mut(objective) {
+                            scores.remove(&owner);
+                        }
+                    }
+                    None => {
+                        for scores in self.scores.values_mut() {
+                            scores.remove(&owner);
+                        }
+                    }
+                }
+            }
+            "team" => self.team(record),
+            _ => return false,
+        }
+        true
+    }
+
+    fn team(&mut self, record: &Value) {
+        let name = string(record, "team");
+        let method = record["method"].as_str().unwrap_or_default();
+        if method == "remove" {
+            self.teams.remove(&name);
+            self.team_of.retain(|_, team| *team != name);
+            return;
+        }
+        if method == "add" || method == "change" {
+            let team = self.teams.entry(name.clone()).or_default();
+            team.prefix = pieces(&record["prefix"]);
+            team.suffix = pieces(&record["suffix"]);
+            team.color = record["color"].as_str().map(str::to_owned);
+        }
+        for member in record["members"].as_array().into_iter().flatten() {
+            let member = member.as_str().unwrap_or_default();
+            if method == "leave" {
+                if self.team_of.get(member) == Some(&name) {
+                    self.team_of.remove(member);
+                }
+            } else {
+                self.team_of.insert(member.to_owned(), name.clone());
+            }
+        }
+    }
+
+    /// The sidebar as vanilla draws it for the player `me`: the slot of their team's colour if
+    /// it holds an objective, else the plain one; the highest scores first, then by owner;
+    /// owners that begin with `#` hidden.
+    fn sidebar(&self, me: &str) -> Option<Sidebar> {
+        let color = self
+            .team_of
+            .get(me)
+            .and_then(|team| self.teams.get(team)?.color.as_deref());
+        let own_slot = color.map(|color| {
+            let words = color
+                .split('_')
+                .map(|word| word[..1].to_uppercase() + &word[1..]);
+            format!("Team{}", words.collect::<String>())
+        });
+        let shown = |slot: String| {
+            let objective = self.slots.get(&slot)?;
+            Some((slot, objective.clone(), self.objectives.get(objective)?))
+        };
+        let (slot, name, objective) = own_slot
+            .and_then(shown)
+            .or_else(|| shown("Sidebar".to_owned()))?;
+        let mut scores: Vec<(&String, &Score)> = self
+            .scores
+            .get(&name)
+            .into_iter()
+            .flatten()
+            .filter(|(owner, _)| !owner.starts_with('#'))
+            .collect();
+        scores.sort_by_key(|(owner, score)| (std::cmp::Reverse(score.value), owner.to_lowercase()));
+        let lines = scores
+            .into_iter()
+            .take(MAX_LINES)
+            .map(|(owner, score)| self.line(owner, score, &objective.format))
+            .collect();
+        Some(Sidebar {
+            slot,
+            objective: name,
+            title: objective.title.clone(),
+            lines,
+        })
+    }
+
+    fn line(&self, owner: &str, score: &Score, objectives_format: &Value) -> Line {
+        let team = self
+            .team_of
+            .get(owner)
+            .and_then(|team| self.teams.get(team));
+        let mut parts = Vec::new();
+        if let Some(team) = team {
+            parts.push(("team prefix".to_owned(), team.prefix.clone()));
+        }
+        parts.push(if score.display_name.is_null() {
+            ("entry name".to_owned(), flatten_name(owner))
+        } else {
+            ("entry display name".to_owned(), pieces(&score.display_name))
+        });
+        if let Some(team) = team {
+            parts.push(("team suffix".to_owned(), team.suffix.clone()));
+        }
+        let (format, whose) = if !score.format.is_null() {
+            (&score.format, "the entry's own")
+        } else {
+            (objectives_format, "the objective's")
+        };
+        let number = || flatten_name(&score.value.to_string());
+        parts.push(match format["kind"].as_str() {
+            Some("blank") => (format!("number, blank ({whose})"), Vec::new()),
+            Some("fixed") => (format!("number, fixed ({whose})"), pieces(&format["value"])),
+            Some("styled") => {
+                let font = format["style"]["font"].as_str().map(std::rc::Rc::from);
+                let styled = number()
+                    .into_iter()
+                    .map(|piece| Piece {
+                        font: font.clone(),
+                        ..piece
+                    })
+                    .collect();
+                (format!("number, styled ({whose})"), styled)
+            }
+            _ => ("number, the score itself (no format)".to_owned(), number()),
+        });
+        // A blank number says how the line is built, so it stays.
+        parts.retain(|(place, text)| !text.is_empty() || place.contains("blank"));
+        Line {
+            owner: owner.to_owned(),
+            value: score.value,
+            parts,
+        }
+    }
+}
+
+/// One text over time: a line, a title, a boss bar's name.
+#[derive(Default)]
+struct Track {
+    parts: Vec<(String, Pieces)>,
+    first_ms: u64,
+    sets: u64,
+    changes: Vec<u64>,
+    places: BTreeSet<String>,
+    shapes: Vec<(String, u64)>,
+    /// A sidebar line's score, and when the line went away.
+    value: i64,
+    gone_ms: Option<u64>,
+}
+
+impl Track {
+    /// Takes the text as it is at `ms`. A change is one of the text a player sees, not of its
+    /// colour alone.
+    fn set(&mut self, ms: u64, parts: Vec<(String, Pieces)>, redactor: &Redactor) {
+        let text = |parts: &[(String, Pieces)]| {
+            parts
+                .iter()
+                .map(|(_, text)| plain(text))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        if self.sets == 0 {
+            self.first_ms = ms;
+        } else if text(&self.parts) != text(&parts) {
+            self.changes.push(ms);
+        }
+        self.sets += 1;
+        self.parts = parts;
+        self.places
+            .extend(self.parts.iter().map(|(place, _)| place.clone()));
+        let shape = self.shape(redactor);
+        match self.shapes.iter_mut().find(|(known, _)| *known == shape) {
+            Some((_, times)) => *times += 1,
+            None => self.shapes.push((shape, 1)),
+        }
+    }
+
+    fn shape(&self, redactor: &Redactor) -> String {
+        let parts: Vec<&[Piece]> = self.parts.iter().map(|(_, text)| text.as_slice()).collect();
+        let shapes = redactor.shapes(&parts);
+        if let [shape] = shapes.as_slice() {
+            return format!("`{shape}`");
+        }
+        self.parts
+            .iter()
+            .zip(shapes)
+            .map(|((place, _), shape)| {
+                let place = place.split(['(', ',']).next().unwrap_or(place).trim();
+                format!("{place} `{shape}`")
+            })
+            .collect::<Vec<_>>()
+            .join(" + ")
+    }
+
+    fn write(&self, out: &mut String, what: &str) {
+        let _ = writeln!(out, "- **Changed** {}.", self.changed());
+        let _ = writeln!(out, "- **{what}**");
+        for (shape, _) in self.shapes.iter().take(MAX_SHAPES) {
+            let _ = writeln!(out, "  - {shape}");
+        }
+        if self.shapes.len() > MAX_SHAPES {
+            let _ = writeln!(out, "  - … and {} more", self.shapes.len() - MAX_SHAPES);
+        }
+    }
+
+    fn changed(&self) -> String {
+        let mut gaps: Vec<u64> = self
+            .changes
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .collect();
+        gaps.sort_unstable();
+        let times = match self.changes.len() {
+            0 => return "never".to_owned(),
+            1 => "once".to_owned(),
+            times => format!("{times} times"),
+        };
+        match (gaps.first(), gaps.get(gaps.len() / 2), gaps.last()) {
+            (Some(least), Some(median), Some(most)) => {
+                format!("{times}, {median} ms apart (median; {least} to {most} ms)")
+            }
+            _ => times,
+        }
+    }
+}
+
+/// The sidebar's lines over time.
+#[derive(Default)]
+struct Lines {
+    /// By the score's owner, the line it is.
+    current: HashMap<String, usize>,
+    lines: Vec<Track>,
+    /// The lines as they stand, from the top.
+    order: Vec<usize>,
+}
+
+impl Lines {
+    fn update(&mut self, ms: u64, lines: Vec<Line>, redactor: &Redactor) {
+        let owners: BTreeSet<&String> = lines.iter().map(|line| &line.owner).collect();
+        self.current.retain(|owner, index| {
+            let stays = owners.contains(owner);
+            if !stays {
+                self.lines[*index].gone_ms = Some(ms);
+            }
+            stays
+        });
+        self.order.clear();
+        for line in lines {
+            let index = self.current.get(&line.owner).copied().unwrap_or_else(|| {
+                let same = self.lines.iter().position(|old| {
+                    old.value == line.value
+                        && old
+                            .gone_ms
+                            .is_some_and(|gone| ms.saturating_sub(gone) <= SAME_LINE_MS)
+                });
+                let index = same.unwrap_or_else(|| {
+                    self.lines.push(Track::default());
+                    self.lines.len() - 1
+                });
+                self.current.insert(line.owner.clone(), index);
+                index
+            });
+            let track = &mut self.lines[index];
+            track.gone_ms = None;
+            track.value = line.value;
+            track.set(ms, line.parts, redactor);
+            self.order.push(index);
+        }
+    }
+}
+
+#[derive(Default)]
+struct BossBar {
+    name: Track,
+    progress: u64,
+    styles: BTreeSet<String>,
+    removed: bool,
+}
+
+#[derive(Default)]
+struct Player {
+    listed: bool,
+    display_name: Option<String>,
+    ordered: bool,
+}
+
+/// Every name the tab list held, for the [`Redactor`].
+pub fn names(records: &[Value]) -> impl Iterator<Item = &str> {
+    records
+        .iter()
+        .filter(|record| record["type"] == "player")
+        .filter_map(|record| record["name"].as_str())
+}
+
+/// The summary of `records`, the raw log's lines.
+#[expect(
+    clippy::too_many_lines,
+    reason = "a spike's one report, read from top to bottom"
+)]
+pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> String {
+    let one = |place: &str, text: Pieces| vec![(place.to_owned(), text)];
+    let mut board = Board::default();
+    let mut titles: BTreeMap<String, Track> = BTreeMap::new();
+    let mut slots: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut lines = Lines::default();
+    let mut sidebar_from = String::new();
+    let mut action_bar = Track::default();
+    let mut bars: Vec<(String, BossBar)> = Vec::new();
+    let (mut header, mut footer) = (Track::default(), Track::default());
+    let mut players: BTreeMap<String, Player> = BTreeMap::new();
+    let mut display_names: BTreeMap<String, u64> = BTreeMap::new();
+    let mut packs = String::new();
+    let mut entered = None;
+
+    for (at, record) in records.iter().enumerate() {
+        let ms = record["ms"].as_u64().unwrap_or_default();
+        let changed = board.apply(record);
+        match record["type"].as_str().unwrap_or_default() {
+            "phase" => {
+                if record["now"] == "play" {
+                    entered.get_or_insert(ms);
+                }
+            }
+            "display_slot" => {
+                slots.insert((
+                    string(record, "slot"),
+                    redactor.name_shape(&string(record, "objective")),
+                ));
+            }
+            "action_bar" => {
+                action_bar.set(
+                    ms,
+                    one(&string(record, "packet"), pieces(&record["content"])),
+                    redactor,
+                );
+            }
+            "boss_bar" => {
+                let id = string(record, "bar");
+                let index = bars
+                    .iter()
+                    .rposition(|(known, bar)| *known == id && !bar.removed);
+                let index = index.unwrap_or_else(|| {
+                    bars.push((id, BossBar::default()));
+                    bars.len() - 1
+                });
+                let bar = &mut bars[index].1;
+                if !record["name"].is_null() {
+                    bar.name
+                        .set(ms, one("name", pieces(&record["name"])), redactor);
+                }
+                if let Some(style) = record["style"].as_str() {
+                    bar.styles.insert(style.to_owned());
+                }
+                match record["operation"].as_str() {
+                    Some("progress") => bar.progress += 1,
+                    Some("remove") => bar.removed = true,
+                    _ => {}
+                }
+            }
+            "tab_list" => {
+                header.set(ms, one("header", pieces(&record["header"])), redactor);
+                footer.set(ms, one("footer", pieces(&record["footer"])), redactor);
+            }
+            "player" => {
+                let player = players.entry(string(record, "name")).or_default();
+                if let Some(listed) = record["listed"].as_bool() {
+                    player.listed = listed;
+                }
+                if record["removed"] == true {
+                    player.listed = false;
+                }
+                player.ordered |= record["list_order"]
+                    .as_i64()
+                    .is_some_and(|order| order != 0);
+                if let Some(name) = record.get("display_name") {
+                    player.display_name = (!name.is_null()).then(|| redactor.shape(&pieces(name)));
+                    if let Some(shape) = &player.display_name {
+                        *display_names.entry(shape.clone()).or_default() += 1;
+                    }
+                }
+            }
+            "resource_pack_push" => {
+                let _ = writeln!(
+                    packs,
+                    "- Pushed in the {} phase: hash `{}`, required: {}, prompt: {}.",
+                    string(record, "phase"),
+                    string(record, "hash"),
+                    record["required"],
+                    if record["prompt"].is_null() {
+                        "none".to_owned()
+                    } else {
+                        format!("`{}`", redactor.shape(&pieces(&record["prompt"])))
+                    }
+                );
+            }
+            "resource_pack_answer" => {
+                let _ = writeln!(packs, "  - Answered: {}.", string(record, "action"));
+            }
+            "resource_pack_pop" => packs.push_str("- One or all taken away again.\n"),
+            _ => {}
+        }
+        // One frame's packets are one change: they share their time.
+        let frame_ends = records
+            .get(at + 1)
+            .is_none_or(|next| next["ms"] != record["ms"]);
+        if (changed || !lines.order.is_empty()) && frame_ends {
+            if let Some(sidebar) = board.sidebar(me) {
+                sidebar_from = format!(
+                    "the objective `{}` in the slot {}",
+                    redactor.name_shape(&sidebar.objective),
+                    sidebar.slot
+                );
+                titles.entry(sidebar.objective).or_default().set(
+                    ms,
+                    one("title", sidebar.title),
+                    redactor,
+                );
+                lines.update(ms, sidebar.lines, redactor);
+            } else {
+                lines.update(ms, Vec::new(), redactor);
+            }
+        }
+    }
+
+    let end = records
+        .iter()
+        .rfind(|record| record["type"] == "end")
+        .unwrap_or(&Value::Null);
+    let end_ms = end["ms"].as_u64().unwrap_or_default();
+    let seconds = end_ms.saturating_sub(entered.unwrap_or(end_ms)) as f64 / 1000.0;
+    let minutes = (seconds / 60.0).max(1.0 / 60.0);
+    let mut out = String::from(HEAD);
+    let _ = writeln!(out, "## The run\n");
+    let _ = writeln!(
+        out,
+        "- In the world for {seconds:.0} s; the end: {}.",
+        string(end, "reason")
+    );
+    let _ = writeln!(
+        out,
+        "- The raw log: {} records, {bytes} bytes; {:.0} records and {:.0} bytes a minute.",
+        records.len(),
+        records.len() as f64 / minutes,
+        bytes as f64 / minutes
+    );
+    if end["cut"] == true {
+        out.push_str("- **The raw log reached its largest size and was cut.**\n");
+    }
+    for record in records.iter().filter(|record| record["type"] == "kick") {
+        let _ = writeln!(
+            out,
+            "- The server's reason: `{}`.",
+            redactor.shape(&pieces(&record["reason"]))
+        );
+    }
+    let unreadable = counts(&end["unreadable"]);
+    if !unreadable.is_empty() {
+        let _ = writeln!(
+            out,
+            "- **Packets azalea couldn't read, missing here:** {unreadable}."
+        );
+    }
+
+    out.push_str("\n## The sidebar\n\n");
+    if lines.lines.is_empty() {
+        out.push_str("No line was ever shown in it.\n");
+    } else {
+        let _ = writeln!(out, "Last shown: {sidebar_from}.");
+    }
+    if !slots.is_empty() {
+        let slots: Vec<String> = slots
+            .iter()
+            .map(|(slot, objective)| format!("{slot}: `{objective}`"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "\nEvery slot that was set (an empty name clears it): {}.",
+            slots.join("; ")
+        );
+    }
+    for title in titles.values() {
+        out.push_str("\n### A title (the objective's display name)\n\n");
+        title.write(&mut out, "Its shapes");
+    }
+    for (place, index) in lines.order.iter().enumerate() {
+        let line = &lines.lines[*index];
+        let _ = writeln!(out, "\n### Line {}\n", place + 1);
+        line_text(&mut out, line, redactor);
+    }
+    for line in lines.lines.iter().filter(|line| line.gone_ms.is_some()) {
+        let shown = line
+            .gone_ms
+            .unwrap_or_default()
+            .saturating_sub(line.first_ms);
+        let _ = writeln!(
+            out,
+            "\n### A line that was gone at the end (there for {shown} ms)\n"
+        );
+        line_text(&mut out, line, redactor);
+    }
+
+    out.push_str("\n## The action bar\n\n");
+    if action_bar.sets == 0 {
+        out.push_str("Never set.\n");
+    } else {
+        let packets: Vec<&str> = action_bar.places.iter().map(String::as_str).collect();
+        let _ = writeln!(
+            out,
+            "- **Set** {} times, by: {}.",
+            action_bar.sets,
+            packets.join(", ")
+        );
+        action_bar.write(&mut out, "Its shapes");
+    }
+
+    out.push_str("\n## The boss bars\n");
+    if bars.is_empty() {
+        out.push_str("\nNone.\n");
+    }
+    for (place, (_, bar)) in bars.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "\n### Boss bar {}{}\n",
+            place + 1,
+            if bar.removed { " (removed)" } else { "" }
+        );
+        let styles: Vec<&str> = bar.styles.iter().map(String::as_str).collect();
+        let _ = writeln!(out, "- **Colour and notches:** {}.", styles.join("; "));
+        let _ = writeln!(out, "- **Its progress moved** {} times.", bar.progress);
+        bar.name.write(&mut out, "Its name's shapes");
+    }
+
+    out.push_str("\n## The tab list\n");
+    for (what, track) in [("header", &header), ("footer", &footer)] {
+        let _ = writeln!(out, "\n### Its {what}\n");
+        if track.sets == 0 {
+            out.push_str("Never set.\n");
+        } else {
+            track.write(&mut out, "Its shapes");
+        }
+    }
+    let listed = players.values().filter(|player| player.listed).count();
+    let named = players
+        .values()
+        .filter(|player| player.display_name.is_some())
+        .count();
+    let ordered = players.values().filter(|player| player.ordered).count();
+    let _ = writeln!(
+        out,
+        "\n### Its entries\n\n- {} players in all, {listed} listed at the end; {named} with a display name, {ordered} with a list order.",
+        players.len()
+    );
+    if !display_names.is_empty() {
+        out.push_str("- **The display names' shapes** (how often each was set):\n");
+        for (shape, times) in display_names.iter().take(MAX_SHAPES) {
+            let _ = writeln!(out, "  - `{shape}` ({times})");
+        }
+        if display_names.len() > MAX_SHAPES {
+            let _ = writeln!(out, "  - … and {} more", display_names.len() - MAX_SHAPES);
+        }
+    }
+
+    out.push_str("\n## Resource packs\n\n");
+    out.push_str(if packs.is_empty() {
+        "None pushed.\n"
+    } else {
+        &packs
+    });
+
+    let _ = writeln!(
+        out,
+        "\n## Packets\n\n- **Received:** {}.",
+        counts(&end["received"])
+    );
+    let _ = writeln!(out, "- **Sent:** {}.", counts(&end["sent"]));
+    out
+}
+
+fn line_text(out: &mut String, line: &Track, redactor: &Redactor) {
+    let places: Vec<&str> = line.places.iter().map(String::as_str).collect();
+    let _ = writeln!(out, "- **Its text sits in:** {}.", places.join("; "));
+    let _ = writeln!(out, "- **Its shape:** {}", line.shape(redactor));
+    line.write(out, "Every shape it took");
+}
+
+fn counts(counts: &Value) -> String {
+    let counts = counts.as_object().into_iter().flatten();
+    counts
+        .map(|(name, times)| format!("{name} {times}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+const HEAD: &str = "\
+# What a server sends for its HUD
+
+**Read this before you share it.** It was made from the raw log, which stays on your PC and is
+never to be shared. What was replaced here:
+
+- every digit by `0` (one of another script by `[U+XXXx]`, its last place left out);
+- your account's name by `<me>`, every other name the tab list held by `<player>`, an ID by `<id>`;
+- the server's address, and anything that looks like an address, by `<address>`, and the name in
+  the server's address by `<server>`;
+- every character that isn't printable Latin-1 by `[U+XXXX]`. `{font …}` says which font the text
+  after it is drawn in.
+
+**Letters are kept.** A line that holds a name the tab list doesn't know (a clan, a nickname, a
+friend who is offline) shows it, and a font's or an objective's name can name the server: take those
+out by hand. A value drawn with glyphs instead of digits shows the glyphs' code points, which
+someone with the server's resource pack could read.
+
+";
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn shown(text: &str) -> Value {
+        json!({ "component": text, "text": text })
+    }
+
+    fn summary(records: &[Value]) -> String {
+        let redactor = Redactor::new("AfkBot1", "mc.example.com", names(records));
+        write(records, "AfkBot1", &redactor, 0)
+    }
+
+    fn sidebar() -> Vec<Value> {
+        vec![
+            json!({"ms": 0, "type": "phase", "now": "play"}),
+            json!({"ms": 10, "type": "objective", "objective": "hud", "method": "add",
+                "display_name": shown("Title"), "render_type": "integer", "number_format": {"kind": "blank"}}),
+            json!({"ms": 10, "type": "display_slot", "slot": "Sidebar", "objective": "hud"}),
+        ]
+    }
+
+    #[test]
+    fn a_line_built_from_a_team_is_one_line_with_its_parts() {
+        let mut records = sidebar();
+        records.extend([
+            json!({"ms": 10, "type": "team", "team": "t1", "method": "add", "prefix": shown("Label "),
+                "suffix": shown("123,45M"), "color": null, "members": ["§a"]}),
+            json!({"ms": 10, "type": "score", "owner": "§a", "objective": "hud", "value": 5,
+                "display_name": null, "number_format": null}),
+            json!({"ms": 1010, "type": "team", "team": "t1", "method": "change", "prefix": shown("Label "),
+                "suffix": shown("124,00M"), "color": null}),
+            json!({"ms": 2010, "type": "team", "team": "t1", "method": "change", "prefix": shown("Label "),
+                "suffix": shown("1,24B"), "color": null}),
+        ]);
+
+        let summary = summary(&records);
+
+        assert!(
+            summary.contains("team prefix `Label ` + team suffix `000,00M` + number ``"),
+            "{summary}"
+        );
+        assert!(summary.contains("team suffix `0,00B`"), "{summary}");
+        assert!(summary.contains("2 times, 1000 ms apart"), "{summary}");
+        assert!(
+            !summary.contains("123") && !summary.contains("Line 2"),
+            "{summary}"
+        );
+    }
+
+    #[test]
+    fn a_line_whose_text_is_its_owner_stays_the_same_line_when_the_owner_changes() {
+        let mut records = sidebar();
+        for (ms, old, new) in [(10, None, "Label 1"), (510, Some("Label 1"), "Label 2")] {
+            if let Some(old) = old {
+                records.push(
+                    json!({"ms": ms, "type": "score_reset", "owner": old, "objective": "hud"}),
+                );
+            }
+            records.push(
+                json!({"ms": ms, "type": "score", "owner": new, "objective": "hud", "value": 5,
+                "display_name": null, "number_format": null}),
+            );
+        }
+
+        let summary = summary(&records);
+
+        assert!(
+            summary.contains("### Line 1") && !summary.contains("gone at the end"),
+            "{summary}"
+        );
+        assert!(summary.contains("**Changed** once"), "{summary}");
+    }
+
+    #[test]
+    fn lines_stand_by_score_and_a_hidden_one_is_left_out() {
+        let mut records = sidebar();
+        for (owner, value) in [("low", -3), ("high", 7), ("#hidden", 9)] {
+            records.push(
+                json!({"ms": 10, "type": "score", "owner": owner, "objective": "hud",
+                "value": value, "display_name": null, "number_format": null}),
+            );
+        }
+
+        let summary = summary(&records);
+
+        let (high, low) = (
+            summary.find("`high`").unwrap(),
+            summary.find("`low`").unwrap(),
+        );
+        assert!(high < low && !summary.contains("hidden`"), "{summary}");
+    }
+
+    #[test]
+    fn the_accounts_own_teams_slot_wins() {
+        let mut records = sidebar();
+        records.extend([
+            json!({"ms": 20, "type": "objective", "objective": "red", "method": "add",
+                "display_name": shown("Red"), "render_type": "integer", "number_format": null}),
+            json!({"ms": 20, "type": "display_slot", "slot": "TeamDarkRed", "objective": "red"}),
+            json!({"ms": 20, "type": "score", "owner": "x", "objective": "red", "value": 1,
+                "display_name": shown("mine"), "number_format": null}),
+            json!({"ms": 20, "type": "team", "team": "t", "method": "add", "prefix": shown(""),
+                "suffix": shown(""), "color": "dark_red", "members": ["AfkBot1"]}),
+        ]);
+
+        let summary = summary(&records);
+
+        assert!(
+            summary.contains("`red` in the slot TeamDarkRed"),
+            "{summary}"
+        );
+        assert!(summary.contains("entry display name `mine`"), "{summary}");
+    }
+
+    #[test]
+    fn names_values_and_addresses_never_reach_it() {
+        let mut records = sidebar();
+        records.extend([
+            json!({"ms": 10, "type": "player", "name": "Other_Player", "added": true, "listed": true,
+                "display_name": shown("[Clan] Other_Player 42")}),
+            json!({"ms": 10, "type": "tab_list", "header": shown("play.example.com"),
+                "footer": shown("AfkBot1: 77")}),
+            json!({"ms": 11, "type": "action_bar", "packet": "set_action_bar_text", "content": shown("99/100")}),
+            json!({"ms": 12, "type": "boss_bar", "bar": "b", "operation": "add", "name": shown("Event 3"),
+                "progress": 0.5, "style": "Red, Progress"}),
+            json!({"ms": 13, "type": "resource_pack_push", "phase": "play", "url": "https://packs.example.com/a",
+                "hash": "h", "required": true, "prompt": null}),
+        ]);
+
+        let summary = summary(&records);
+
+        for private in [
+            "AfkBot1",
+            "Other_Player",
+            "example",
+            "42",
+            "77",
+            "99",
+            "https",
+        ] {
+            assert!(!summary.contains(private), "{private} in {summary}");
+        }
+        for shape in [
+            "`[Clan] <player> 00`",
+            "`<address>`",
+            "`<me>: 00`",
+            "`00/000`",
+            "`Event 0`",
+        ] {
+            assert!(summary.contains(shape), "{shape} not in {summary}");
+        }
+    }
+}

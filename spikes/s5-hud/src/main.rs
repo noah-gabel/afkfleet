@@ -1,0 +1,495 @@
+//! Spike S5 (Plan.md P18.3; the answer is `docs/spikes/S5.md`): what does a server send for its
+//! HUD? This joins one server, stands still for a minute, leaves, and writes two files: a raw
+//! log of the scoreboard, the action bar, the boss bars, the tab list and the resource packs,
+//! and a summary of it without values, names and addresses.
+//!
+//! It sends no chat and no command, moves nowhere, clicks nothing and never joins twice.
+//! Without `--offline` it signs in with Microsoft's device code flow: the tokens stay in memory
+//! until it ends, and it prints the address and the code, and of a failure only its step and
+//! kind. **The user runs it so; the AI only ever runs it with `--offline`,** against the harness.
+
+mod record;
+mod summary;
+mod text;
+
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use azalea::{
+    DefaultPlugins,
+    app::{App, AppExit, PluginGroup as _},
+    auth::{self, AuthError, GetMicrosoftAuthTokenError, GetProfileError},
+    auto_reconnect::AutoReconnectPlugin,
+    auto_respawn::AutoRespawnPlugin,
+    bot::DefaultBotPlugins,
+    disconnect::DisconnectEvent,
+    ecs::schedule::{Schedules, SingleThreadedExecutor},
+    join::{ConnectOpts, StartJoinServerEvent},
+    protocol::{
+        account::Account,
+        address::{ResolvedAddr, ServerAddr},
+    },
+};
+use tokio::{runtime, sync::mpsc, task::LocalSet, time};
+use tracing::{
+    Level, Metadata, Subscriber,
+    field::{Field, Visit},
+    level_filters::LevelFilter,
+    span,
+};
+
+use record::{Ended, Log, Progress, RecordPlugin};
+
+const USAGE: &str =
+    "usage: s5-hud --server <host[:port]> [--seconds 60] [--offline <name>] [--out <folder>]
+    --server   the server to join
+    --seconds  how long to stay in the world: 60, at most 300
+    --offline  join under this name without signing in (a test server in offline mode)
+    --out      where the two files go: target/s5-hud at the repository's root";
+
+/// How long one request to Microsoft's, Xbox Live's or Minecraft's services may take.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the way into the world may take, a queue or a lobby's checks included.
+const JOIN_TIMEOUT: Duration = Duration::from_secs(120);
+/// Room for a deeply nested text: azalea reads one by recursion (fleet-mc's `HOST_STACK`).
+const STACK: usize = 16 * 1024 * 1024;
+
+struct Args {
+    server: ServerAddr,
+    seconds: u64,
+    offline: Option<String>,
+    out: PathBuf,
+}
+
+fn args(mut args: impl Iterator<Item = String>) -> Option<Args> {
+    let (mut server, mut seconds, mut offline, mut out) = (None, 60, None, None);
+    while let Some(arg) = args.next() {
+        let value = args
+            .next()
+            .filter(|value| !value.is_empty() && !value.starts_with("--"))?;
+        match arg.as_str() {
+            "--server" => server = Some(ServerAddr::try_from(value.as_str()).ok()?),
+            "--seconds" => {
+                seconds = value
+                    .parse()
+                    .ok()
+                    .filter(|seconds| (1..=300).contains(seconds))?;
+            }
+            "--offline" => offline = Some(value),
+            "--out" => out = Some(PathBuf::from(value)),
+            _ => return None,
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)?;
+    Some(Args {
+        server: server?,
+        seconds,
+        offline,
+        out: out.unwrap_or_else(|| root.join("target").join("s5-hud")),
+    })
+}
+
+fn main() -> ExitCode {
+    let Some(args) = args(std::env::args().skip(1)) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    // A panic's own words could hold a server's text or worse: only its place is printed.
+    std::panic::set_hook(Box::new(|panic| {
+        let place = panic.location().map_or_else(String::new, |place| {
+            let file = Path::new(place.file()).file_name().unwrap_or_default();
+            format!(" ({}:{})", file.to_string_lossy(), place.line())
+        });
+        eprintln!("s5-hud: an internal error{place}");
+    }));
+    tracing::subscriber::set_global_default(Faults).unwrap();
+
+    let thread = thread::Builder::new().stack_size(STACK).spawn(move || {
+        let runtime = runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        LocalSet::new().block_on(&runtime, run(args))
+    });
+    match thread.unwrap().join() {
+        Ok(Ok(())) => ExitCode::SUCCESS,
+        Ok(Err(failure)) => {
+            eprintln!("s5-hud: {failure}");
+            ExitCode::FAILURE
+        }
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+async fn run(args: Args) -> Result<(), String> {
+    fs::create_dir_all(&args.out)
+        .map_err(|error| format!("couldn't make the output folder: {}", error.kind()))?;
+    let account = match &args.offline {
+        Some(name) => Account::offline(name),
+        None => sign_in().await?,
+    };
+    let me = account.username().to_owned();
+    let address = time::timeout(REQUEST_TIMEOUT, ResolvedAddr::new(args.server.clone()))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or("the server's address couldn't be resolved")?;
+
+    let time = utc_now();
+    let raw = args.out.join(format!("raw-{time}.jsonl"));
+    let file = File::create_new(&raw)
+        .map_err(|error| format!("couldn't make the raw log: {}", error.kind()))?;
+    let log = Arc::new(Mutex::new(Log::new(file)));
+
+    println!("Joining, then standing still for {} s.", args.seconds);
+    let (reason, kick) = stay(account, address, args.seconds, &log).await;
+    match kick {
+        Some(kick) => println!("The end: {reason}: {kick}"),
+        None => println!("The end: {reason}."),
+    }
+    let unreadable = UNREADABLE.lock().unwrap().clone();
+    // A kick's own words are in its own record.
+    let (_, bytes) = log.lock().unwrap().finish(&reason, &unreadable);
+
+    let text = fs::read_to_string(&raw)
+        .map_err(|error| format!("couldn't read the raw log: {}", error.kind()))?;
+    // serde_json refuses a component nested deeper than 128 levels; such a line is left out.
+    let records: Vec<serde_json::Value> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    let redactor = text::Redactor::new(&me, &args.server.host, summary::names(&records));
+    let summary = args.out.join(format!("summary-{time}.md"));
+    fs::write(&summary, summary::write(&records, &me, &redactor, bytes))
+        .map_err(|error| format!("couldn't write the summary: {}", error.kind()))?;
+    println!(
+        "The summary, to read before you share it: {}",
+        summary.display()
+    );
+    println!(
+        "The raw log, never to be shared:          {}",
+        raw.display()
+    );
+    Ok(())
+}
+
+/// Joins once, stays for `seconds` in the world and leaves. Says why it ended, and the
+/// server's own words if it kicked.
+async fn stay(
+    account: Account,
+    address: ResolvedAddr,
+    seconds: u64,
+    log: &Arc<Mutex<Log>>,
+) -> (String, Option<String>) {
+    let progress = Arc::new(Mutex::new(Progress::default()));
+    let mut app = App::new();
+    app.add_plugins((
+        DefaultPlugins,
+        // One join, and no respawn: the tool does nothing in the world. azalea's
+        // AcceptResourcePacksPlugin stays: it answers each pack as an accepting client does,
+        // and downloads nothing.
+        DefaultBotPlugins
+            .build()
+            .disable::<AutoReconnectPlugin>()
+            .disable::<AutoRespawnPlugin>(),
+        RecordPlugin {
+            log: Arc::clone(log),
+            progress: Arc::clone(&progress),
+        },
+    ));
+    // Every system on this thread, whose stack is large enough (as fleet-mc's sessions).
+    for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
+    let (ecs, start, exit) = azalea::start_ecs_runner(app.main_mut());
+    start();
+    let (entity_tx, mut entity_rx) = mpsc::unbounded_channel();
+    ecs.write().write_message(StartJoinServerEvent {
+        account,
+        connect_opts: ConnectOpts {
+            address,
+            server_proxy: None,
+            sessionserver_proxy: None,
+        },
+        start_join_callback_tx: Some(entity_tx),
+    });
+    let Some(entity) = entity_rx.recv().await else {
+        return ("azalea didn't start".to_owned(), None);
+    };
+
+    let started = Instant::now();
+    let mut said = false;
+    let end = loop {
+        time::sleep(Duration::from_millis(50)).await;
+        let progress = progress.lock().unwrap();
+        match &progress.ended {
+            Some(Ended::NoConnection(kind)) => break (format!("couldn't connect ({kind})"), None),
+            Some(Ended::Kicked(Some(words))) => {
+                break ("the server kicked it".to_owned(), Some(words.clone()));
+            }
+            Some(Ended::Kicked(None)) => {
+                break ("the server closed the connection".to_owned(), None);
+            }
+            None => {}
+        }
+        if UNREADABLE.lock().unwrap().contains_key(NO_SESSION) {
+            break ("Mojang's session server refused the join".to_owned(), None);
+        }
+        match progress.joined {
+            Some(joined) => {
+                if !said {
+                    println!("In the world.");
+                    said = true;
+                }
+                if joined.elapsed() >= Duration::from_secs(seconds) {
+                    break ("it left after its time".to_owned(), None);
+                }
+            }
+            None if started.elapsed() >= JOIN_TIMEOUT => {
+                break ("it didn't get into the world in time".to_owned(), None);
+            }
+            None => {}
+        }
+    };
+
+    // Closing the connection is how a vanilla client leaves too.
+    ecs.write().write_message(DisconnectEvent {
+        entity,
+        reason: None,
+    });
+    time::sleep(Duration::from_millis(250)).await;
+    ecs.write().write_message(AppExit::Success);
+    let _ = time::timeout(Duration::from_secs(5), exit).await;
+    end
+}
+
+/// Microsoft's device code flow with azalea-auth's default client ID, as
+/// `spikes/toolchain-check`'s `fetch-token`, but nothing is written: the account and its tokens
+/// live in memory until the tool ends.
+async fn sign_in() -> Result<Account, String> {
+    let failed = |step: &str, kind: &str| format!("the sign-in failed while {step}: {kind}");
+    let client = reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .map_err(|_| "couldn't build the HTTP client")?;
+    let code = auth::get_ms_link_code(&client, None, None)
+        .await
+        .map_err(|error| failed("asking Microsoft for a code", microsoft_kind(&error)))?;
+    println!(
+        "Open {} and enter the code {} (it expires in {} s).",
+        code.verification_uri, code.user_code, code.expires_in
+    );
+    let microsoft = auth::get_ms_auth_token(&client, code, None)
+        .await
+        .map_err(|error| failed("waiting for the sign-in", microsoft_kind(&error)))?;
+    // azalea's own client for these requests has no timeout.
+    time::timeout(
+        3 * REQUEST_TIMEOUT,
+        Account::with_microsoft_access_token(microsoft),
+    )
+    .await
+    .map_err(|_| failed("getting Minecraft's token", "no answer in time"))?
+    .map_err(|error| {
+        failed(
+            "getting Minecraft's token and the profile",
+            minecraft_kind(&error),
+        )
+    })
+}
+
+fn microsoft_kind(error: &GetMicrosoftAuthTokenError) -> &'static str {
+    match error {
+        GetMicrosoftAuthTokenError::Http(_) => "an HTTP error",
+        GetMicrosoftAuthTokenError::Json(_) => "an answer it couldn't read",
+        GetMicrosoftAuthTokenError::Timeout => "the code expired before the sign-in",
+    }
+}
+
+fn minecraft_kind(error: &AuthError) -> &'static str {
+    match error {
+        AuthError::GetXboxLiveAuth(_) => "Xbox Live's sign-in failed",
+        AuthError::GetXboxLiveAuthToken(_) => "Xbox Live's token for Minecraft failed",
+        AuthError::GetMinecraftAuthToken(_) => "Minecraft's sign-in through Xbox Live failed",
+        AuthError::DoesNotOwnGame => "the account doesn't own the game",
+        AuthError::GetMinecraftProfile(GetProfileError::Http(_)) => "an HTTP error at the profile",
+        AuthError::GetMinecraftProfile(GetProfileError::Json(_)) => {
+            "a profile it couldn't read (an account without a Minecraft profile answers so)"
+        }
+        AuthError::GetMicrosoftAuthToken(_)
+        | AuthError::RefreshMicrosoftAuthToken(_)
+        | AuthError::CheckOwnership(_) => "an error of another step",
+    }
+}
+
+/// How many packets azalea couldn't read, by the packet's name: those are missing in the log.
+static UNREADABLE: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// The one entry of [`UNREADABLE`] that is no packet: the session server's refusal, which
+/// azalea only logs.
+const NO_SESSION: &str = "(session server)";
+
+/// The process's only `tracing` subscriber. azalea reports an unreadable packet and a refused
+/// session nowhere but in its log, so this listens to those two modules' errors, keeps the
+/// packet's name and prints nothing. Everything else, azalea-auth's lines with Microsoft's
+/// answers above all, is refused before it's formatted.
+struct Faults;
+
+impl Subscriber for Faults {
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        *metadata.level() == Level::ERROR
+            && matches!(
+                metadata.target(),
+                "azalea_client::plugins::connection" | "azalea_client::plugins::login"
+            )
+    }
+
+    fn max_level_hint(&self) -> Option<LevelFilter> {
+        Some(LevelFilter::ERROR)
+    }
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Message(String);
+        impl Visit for Message {
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                }
+            }
+        }
+        let mut message = Message(String::new());
+        event.record(&mut message);
+        if let Some(fault) = fault(&message.0) {
+            *UNREADABLE.lock().unwrap().entry(fault).or_default() += 1;
+        }
+    }
+
+    fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+        span::Id::from_u64(1)
+    }
+    fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+    fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+    fn enter(&self, _: &span::Id) {}
+    fn exit(&self, _: &span::Id) {}
+}
+
+/// What one of azalea's error lines says: the unreadable packet's name, and nothing else of the
+/// line, which can hold the packet's bytes.
+fn fault(message: &str) -> Option<String> {
+    if message.starts_with("Error during authentication") {
+        return Some(NO_SESSION.to_owned());
+    }
+    let error = message.strip_prefix("Error reading packet: ")?;
+    let name = error
+        .strip_prefix("Error reading packet ")
+        .or_else(|| error.strip_prefix("Leftover data after reading packet "))
+        .and_then(|rest| rest.split([' ', ':']).next())
+        .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    Some(name.unwrap_or("(another fault)").to_owned())
+}
+
+/// The time as `20261223T101500Z`.
+fn utc_now() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let (year, month, day) = date(seconds / 86_400);
+    let rest = seconds % 86_400;
+    format!(
+        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
+        rest / 3_600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
+/// The date `days` after 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn date(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let (era, day_of_era) = (z / 146_097, z % 146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+    let month = if month_from_march < 10 {
+        month_from_march + 3
+    } else {
+        month_from_march - 9
+    };
+    (year_of_era + era * 400 + u64::from(month <= 2), month, day)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(line: &str) -> Option<Args> {
+        args(line.split_whitespace().map(str::to_owned))
+    }
+
+    #[test]
+    fn the_command_line_has_the_defaults_the_answer_names() {
+        let args = parse("--server mc.example.com").unwrap();
+        assert_eq!(
+            (args.server.host.as_str(), args.server.port),
+            ("mc.example.com", 25565)
+        );
+        assert_eq!((args.seconds, args.offline), (60, None));
+        assert!(args.out.ends_with("target/s5-hud"));
+        assert!(
+            args.out
+                .ancestors()
+                .nth(2)
+                .unwrap()
+                .join("spikes/s5-hud/Cargo.toml")
+                .is_file()
+        );
+    }
+
+    #[test]
+    fn a_wrong_command_line_is_refused() {
+        for line in [
+            "",
+            "--seconds 60",
+            "--server a --seconds 301",
+            "--server a --seconds 0",
+            "--server a --offline --seconds 5",
+            "--server a --offline",
+            "--server a --other x",
+            "--server a:b",
+        ] {
+            assert!(parse(line).is_none(), "{line}");
+        }
+    }
+
+    #[test]
+    fn of_an_error_line_only_the_packets_name_is_kept() {
+        let line = "Error reading packet: Error reading packet set_score (id 7): private text";
+        assert_eq!(fault(line).as_deref(), Some("set_score"));
+        let line = "Error reading packet: Leftover data after reading packet system_chat: [1, 2]";
+        assert_eq!(fault(line).as_deref(), Some("system_chat"));
+        assert_eq!(
+            fault("Error reading packet: private").as_deref(),
+            Some("(another fault)")
+        );
+        assert_eq!(
+            fault("Error during authentication: x").as_deref(),
+            Some(NO_SESSION)
+        );
+        assert_eq!(fault("anything else"), None);
+    }
+
+    #[test]
+    fn a_date_is_the_calendars() {
+        assert_eq!(date(0), (1970, 1, 1));
+        assert_eq!(date(11_016), (2000, 2, 29));
+        assert_eq!(date(20_810), (2026, 12, 23));
+    }
+}
