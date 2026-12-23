@@ -6,11 +6,11 @@ use core::time::Duration;
 
 use fleet_core::mc::MenuCommand;
 use fleet_core::script::menu::{ClickGate, Screen, ScreenId, ScreenKind, StateId, WindowId};
-use fleet_core::script::{HookEvent, Input, Key, MouseButton, ScriptDraft};
+use fleet_core::script::{ClickOutcome, HookEvent, Input, Key, MouseButton, ScriptDraft};
 use fleet_core::time;
 use fleet_script::{Action, Instance, Outcome, PressKind, Ran};
 
-use crate::support::{World, draft, logged, program_of, start, still};
+use crate::support::{World, draft, instance, logged, program_of, start, still, timer};
 
 const RIGHT: Input = Input::Mouse(MouseButton::Right);
 const SNEAK: Input = Input::Key(Key::Sneak);
@@ -74,6 +74,10 @@ fn closed(actions: &[Action]) -> Vec<ScreenId> {
 
 const fn press(input: Input, kind: PressKind) -> Action {
     Action::Press { input, kind }
+}
+
+const fn close(screen: &Screen) -> Action {
+    Action::Menu(MenuCommand::Close(screen.id()))
 }
 
 // --- An opening whose screen is gone again (N4) ---
@@ -275,4 +279,296 @@ fn a_script_with_on_menu_open_hears_every_opening_and_is_pressed_nothing_again()
     assert!(ran.iter().all(|ran| closed(&ran.actions).is_empty()));
     assert_eq!(world.presses().len(), 1);
     assert_eq!(instance.next_wake(), None);
+}
+
+// --- A server's screen that's open when a hook is about to run (N1, N2) ---
+
+/// Every event with a hook, at level 2, but `on_menu_open` and the hooks
+/// that can't act: what `World::run` hands on, and the hook's signature.
+fn events() -> Vec<(HookEvent, &'static str)> {
+    vec![
+        (HookEvent::Join { first: true }, "on_join(first)"),
+        (HookEvent::WorldChange, "on_world_change()"),
+        (HookEvent::Respawn, "on_respawn()"),
+        (HookEvent::Timer(timer("t")), "on_timer(name)"),
+        (HookEvent::MenuUpdate, "on_menu_update()"),
+        (HookEvent::MenuClose, "on_menu_close()"),
+        (HookEvent::SignOpen, "on_sign_open()"),
+        (
+            HookEvent::Click(ClickOutcome {
+                slot: None,
+                answer: Ok(()),
+            }),
+            "on_click(result)",
+        ),
+    ]
+}
+
+/// What's left of `actions` without the release that comes first at a join, a
+/// respawn and a world change.
+fn after_the_release(actions: &[Action]) -> &[Action] {
+    actions
+        .strip_prefix(&[Action::ReleaseAll])
+        .unwrap_or(actions)
+}
+
+fn log(line: &str) -> Action {
+    Action::Log(line.to_owned())
+}
+
+/// Whichever hook it is: the engine closes the screen first, in the same
+/// turn, so the hook sees none and its hands are free.
+#[test]
+fn a_servers_screen_is_closed_before_any_hook_which_finds_its_hands_free() {
+    for (event, signature) in events() {
+        let source = format!(
+            "fn {signature} {{ let held = mouse.right.hold(); log.info(`${{menu.open}} ${{held.ok}}`); }}"
+        );
+        let mut world = World::new();
+        let mut instance = level_2(&source);
+        let screen = server_screen(&mut ClickGate::new());
+        world.menu.screen = Some(screen.clone());
+
+        let ran = world.run(&mut instance, &event);
+
+        assert_eq!(
+            after_the_release(&ran.actions),
+            [
+                close(&screen),
+                press(RIGHT, PressKind::Hold),
+                log("false true")
+            ],
+            "{signature}"
+        );
+        assert_eq!(ran.refused, [], "{signature}");
+    }
+}
+
+/// So is it at level 1, whose scripts know of no screen at all.
+#[test]
+fn a_servers_screen_is_closed_before_a_level_1_scripts_hook() {
+    let mut world = World::new();
+    let mut instance = instance("fn on_join(first) { mouse.right.hold(); }");
+    let screen = server_screen(&mut ClickGate::new());
+    world.menu.screen = Some(screen.clone());
+
+    let ran = world.run(&mut instance, &HookEvent::Join { first: true });
+
+    assert_eq!(
+        ran.actions,
+        [
+            Action::ReleaseAll,
+            close(&screen),
+            press(RIGHT, PressKind::Hold)
+        ]
+    );
+}
+
+/// A bot that died, or whose timer is due: the wake's hook, and a hook that
+/// can't act, see no screen either.
+#[test]
+fn a_servers_screen_is_closed_before_a_timers_and_a_deaths_hook() {
+    let source = "fn on_join(first) { timer.after(1000, \"t\"); }\nfn on_timer(name) { log.info(`${menu.open}`); }\nfn on_death() { log.info(`${menu.open}`); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(1_000));
+    let mut gate = ClickGate::new();
+    let first = server_screen(&mut gate);
+    world.menu.screen = Some(first.clone());
+
+    let at_the_timer = world.wake(&mut instance);
+    let second = server_screen(&mut gate);
+    world.menu.screen = Some(second.clone());
+    let at_the_death = world.run(&mut instance, &HookEvent::Death);
+
+    assert_eq!(at_the_timer.actions, [close(&first), log("false")]);
+    assert_eq!(
+        at_the_death.actions,
+        [Action::ReleaseAll, close(&second), log("false")]
+    );
+}
+
+/// The session let go of everything when that screen opened, so what the
+/// script held is pressed again before its hook reads it.
+#[test]
+fn what_was_held_is_pressed_again_before_the_hook_reads_it() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(20000, \"t\"); }\nfn on_timer(name) { log.info(`${mouse.right.held}`); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let screen = server_screen(&mut ClickGate::new());
+    world.menu.screen = Some(screen.clone());
+
+    let ran = world.wake(&mut instance);
+
+    assert_eq!(
+        ran.actions,
+        [close(&screen), press(RIGHT, PressKind::Hold), log("true")]
+    );
+}
+
+/// Too soon for the press, it's owed: the hook reads the button as up, and
+/// it's made at the moment the limiter allows it.
+#[test]
+fn a_press_too_soon_before_a_hook_is_owed_and_made_when_its_time_comes() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(300, \"t\"); }\nfn on_timer(name) { log.info(`${mouse.right.held}`); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(300));
+    let screen = server_screen(&mut ClickGate::new());
+    world.menu.screen = Some(screen.clone());
+
+    let ran = world.wake(&mut instance);
+    world.menu.screen = None;
+    until(&mut world, &mut instance, 500);
+
+    assert_eq!(ran.actions, [close(&screen), log("false")]);
+    assert!(instance.is_held(RIGHT));
+    assert_eq!(world.presses().len(), 2);
+}
+
+/// The hook may open the bot's own inventory right behind the close: that's
+/// the one screen then, and its let-go is the script's own.
+#[test]
+fn a_hook_opens_the_inventory_itself_after_the_close() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(20000, \"t\"); }\nfn on_timer(name) { log.info(`${inventory.open().ok} ${keys.sneak.hold().reason}`); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let mut gate = ClickGate::new();
+    let servers = server_screen(&mut gate);
+    let own = inventory(&mut gate);
+    world.menu.screen = Some(servers.clone());
+
+    let ran = world.wake(&mut instance);
+    world.menu.screen = None;
+    world.opened(&mut instance, servers.id());
+    let before_its_own = instance.is_held(RIGHT);
+    world.menu.screen = Some(own.clone());
+    let at_its_own = world.opened(&mut instance, own.id());
+
+    assert_eq!(
+        ran.actions,
+        [
+            close(&servers),
+            press(RIGHT, PressKind::Hold),
+            Action::Menu(MenuCommand::OpenInventory),
+            log("true screen_open"),
+        ]
+    );
+    assert!(before_its_own);
+    assert_eq!(at_its_own.actions, []);
+    assert!(!instance.is_held(RIGHT));
+}
+
+/// Two screens one after the other at a join, whether the second is open by
+/// the time `on_join` runs or not: each is closed at most once, none stays
+/// open, and the farm holds its button in the end.
+#[rstest::rstest]
+#[case::the_second_is_open_at_the_join(true)]
+#[case::the_second_opens_after_it(false)]
+fn two_screens_one_after_the_other_at_a_join_are_both_got_over(#[case] both: bool) {
+    let mut world = World::new();
+    let mut instance = farm("mouse.right.hold();");
+    let mut gate = ClickGate::new();
+    let first = server_screen(&mut gate);
+    let second = server_screen(&mut gate);
+    let shown = if both { &second } else { &first };
+    world.menu.screen = Some(shown.clone());
+    let mut closes = closed(
+        &world
+            .run(&mut instance, &HookEvent::Join { first: true })
+            .actions,
+    );
+    world.menu.screen = (!both).then(|| second.clone());
+
+    for screen in [&first, &second] {
+        let ran = world.opened(&mut instance, screen.id());
+        closes.extend(closed(&ran.actions));
+    }
+    world.menu.screen = None;
+    until(&mut world, &mut instance, 60_000);
+
+    let expected: Vec<ScreenId> = if both {
+        vec![second.id()]
+    } else {
+        vec![first.id(), second.id()]
+    };
+    assert_eq!(closes, expected);
+    assert!(instance.is_held(RIGHT));
+}
+
+/// An event whose hook the script doesn't have closes the screen as well, so
+/// no screen stays open because a script has nothing to do at a join.
+#[test]
+fn a_servers_screen_is_closed_at_an_event_without_a_hook_too() {
+    let mut world = World::new();
+    let mut instance = level_2("fn on_death() {}");
+    let screen = server_screen(&mut ClickGate::new());
+    world.menu.screen = Some(screen.clone());
+
+    let ran = world.run(&mut instance, &HookEvent::Join { first: true });
+
+    assert_eq!(ran.outcome, Outcome::NotDefined);
+    assert_eq!(ran.actions, [Action::ReleaseAll, close(&screen)]);
+}
+
+/// A hook that fails after the engine's close leaves no screen open, and
+/// it's closed once.
+#[test]
+fn a_hook_that_fails_after_the_close_leaves_the_screen_closed_once() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(20000, \"t\"); }\nfn on_timer(name) { let x = state.never_set; }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let screen = server_screen(&mut ClickGate::new());
+    world.menu.screen = Some(screen.clone());
+
+    let ran = world.wake(&mut instance);
+
+    assert!(matches!(ran.outcome, Outcome::Stopped(_)));
+    assert_eq!(ran.actions, [close(&screen), Action::ReleaseAll]);
+    assert_eq!(instance.next_wake(), None);
+}
+
+/// A script's end closes it once and presses nothing, nor tries to.
+#[test]
+fn a_scripts_end_closes_the_screen_once_and_presses_nothing() {
+    let source =
+        "fn on_join(first) { mouse.right.hold(); }\nfn on_stop() { log.info(`${menu.open}`); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let screen = server_screen(&mut ClickGate::new());
+    world.menu.screen = Some(screen.clone());
+
+    let ran = world.run(&mut instance, &HookEvent::Stop);
+
+    assert_eq!(
+        ran.actions,
+        [close(&screen), log("false"), Action::ReleaseAll]
+    );
+    assert_eq!(ran.refused, []);
+}
+
+/// The bot's own inventory is the script's: no hook closes it.
+#[test]
+fn the_bots_own_inventory_is_never_closed_before_a_hook() {
+    let source = "fn on_join(first) { inventory.open(); timer.after(1000, \"t\"); }\nfn on_timer(name) { log.info(`${menu.open} ${mouse.right.hold().reason}`); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(1_000));
+    world.menu.screen = Some(inventory(&mut ClickGate::new()));
+
+    let ran = world.wake(&mut instance);
+
+    assert_eq!(ran.actions, [log("true screen_open")]);
+}
+
+/// A script with `on_menu_open` finds the screen in every hook as it was:
+/// it's the script's to handle.
+#[test]
+fn a_script_with_on_menu_open_finds_the_screen_open_in_every_hook() {
+    for (event, signature) in events() {
+        let source = format!(
+            "fn on_menu_open() {{}}\nfn {signature} {{ log.info(`${{menu.open}} ${{mouse.right.hold().reason}}`); }}"
+        );
+        let mut world = World::new();
+        let mut instance = level_2(&source);
+        world.menu.screen = Some(server_screen(&mut ClickGate::new()));
+
+        let ran = world.run(&mut instance, &event);
+
+        assert_eq!(
+            after_the_release(&ran.actions),
+            [log("true screen_open")],
+            "{signature}"
+        );
+    }
 }
