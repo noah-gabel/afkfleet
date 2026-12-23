@@ -507,6 +507,9 @@ fn faithful(r: &mut Report, hub: &Hub) {
         let unseen: Vec<_> = h.tally.written.iter().filter(|name| !h.tally.fidelity.contains_key(**name)).collect();
         r.check("the join writes no kind of packet that azalea writes otherwise than it read it", unlike.is_empty(),
             format!("{} kinds written, otherwise: {unlike:?}; never sent by the server, so not compared: {unseen:?}", h.tally.written.len()));
+        let same = h.cache.resliced.iter().filter(|same| **same).count();
+        r.check("entities' data and equipment are sent again byte for byte", same == h.cache.resliced.len(),
+            format!("{same} of {}", h.cache.resliced.len()));
     });
 }
 
@@ -521,7 +524,7 @@ async fn truth(r: &mut Report, hub: &Hub, bot: &Client) {
         format!("fill {} {} {} {} {} {} minecraft:stone", x - 6, y + 6, z - 6, x + 6, y + 6, z + 6),
         format!("setblock {} {y} {} minecraft:oak_sign{{front_text:{{messages:[\"a\",\"b\",\"c\",\"d\"]}}}}", x + 2, z + 2),
         format!("setblock {} {y} {} minecraft:air", x + 2, z + 3),
-        format!("summon minecraft:armor_stand {} {y} {} {{ShowArms:1b,equipment:{{head:{{id:\"minecraft:iron_helmet\",count:1}}}},CustomName:\"Z\"}}", x + 2, z - 2),
+        format!("summon minecraft:armor_stand {} {y} {} {{ShowArms:1b,equipment:{{head:{{id:\"minecraft:iron_helmet\",count:1,components:{{\"minecraft:custom_name\":{{text:\"Hat\",color:\"red\"}}}}}}}},CustomName:{{text:\"Z\",color:\"gold\"}}}}", x + 2, z - 2),
         format!("data merge block {} {y} {} {{front_text:{{messages:[\"changed\",\"\",\"\",\"\"]}}}}", x + 2, z + 2),
     ] {
         println!("  rcon> {command}\n        {}", rcon::run(&command));

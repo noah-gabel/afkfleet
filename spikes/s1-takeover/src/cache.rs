@@ -12,7 +12,7 @@ use azalea::buf::{AzBuf, AzBufVar, Ctx};
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::position::{BlockPos, ChunkPos, ChunkSectionBlockPos, ChunkSectionPos, Vec3};
 use azalea::entity::vec_delta_codec::VecDeltaCodec;
-use azalea::entity::{EntityDataItem, EntityMetadataItems, LookDirection};
+use azalea::entity::{EntityDataItem, EntityDataValue, LookDirection};
 use azalea::protocol::common::bitset::BitSet;
 use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
 use azalea::protocol::packets::ProtocolPacket;
@@ -22,12 +22,11 @@ use azalea::protocol::packets::game::c_entity_position_sync::PositionPath;
 use azalea::protocol::packets::game::c_game_event::EventType;
 use azalea::protocol::packets::game::c_light_update::ClientboundLightUpdatePacketData;
 use azalea::protocol::packets::game::c_section_blocks_update::BlockStateWithPosition;
-use azalea::protocol::packets::game::c_set_equipment::EquipmentSlots;
 use azalea::protocol::packets::game::c_update_attributes::AttributeSnapshot;
 use azalea::protocol::packets::game::{
     ClientboundAddEntity, ClientboundGameEvent, ClientboundGamePacket, ClientboundLightUpdate,
     ClientboundLogin, ClientboundPlayerInfoRemove, ClientboundPlayerPosition, ClientboundRotateHead,
-    ClientboundSectionBlocksUpdate, ClientboundSetEntityData, ClientboundSetEquipment,
+    ClientboundSectionBlocksUpdate,
     ClientboundUpdateAttributes, c_player_info_update, c_set_objective, c_set_player_team,
 };
 use azalea::protocol::common::movements::{PositionMoveRotation, RelativeMovements};
@@ -56,6 +55,9 @@ pub struct Cache {
     delisted: BTreeMap<u64, Vec<Uuid>>,
     pub inventory: CachedWindow,
     pub window: Option<(i32, Raw, CachedWindow)>,
+    /// For each entity's first data and first equipment: whether what would be sent again is the
+    /// server's packet, byte for byte.
+    pub resliced: Vec<bool>,
     /// Whether the last bundle delimiter opened a bundle.
     pub in_bundle: bool,
 }
@@ -93,9 +95,66 @@ pub struct CachedEntity {
     pub head: Option<i8>,
     pub data: BTreeMap<u8, EntityDataItem>,
     pub equipment: Vec<(EquipmentSlot, ItemStack)>,
+    /// The same two as the server wrote them, which is how they're sent again: azalea doesn't
+    /// write a styled name or an item with a text on it as it read it.
+    data_items: Items,
+    equipment_items: Items,
     pub attributes: Vec<AttributeSnapshot>,
     pub effects: BTreeMap<String, Raw>,
     pub other: BTreeMap<&'static str, Raw>,
+}
+
+/// What an entity's data or its equipment is made of: the server's own bytes for each item, by
+/// its number, and the bytes before the first (the packet's number and the entity's).
+#[derive(Default)]
+struct Items {
+    head: Box<[u8]>,
+    items: BTreeMap<u8, Box<[u8]>>,
+}
+
+impl Items {
+    /// Takes the items out of a packet, each in the place of the one it replaces.
+    fn take(&mut self, ctx: Ctx<'_>, raw: &Raw, equipment: bool) {
+        let mut cursor = std::io::Cursor::new(&raw[..]);
+        u32::azalea_read_var(ctx, &mut cursor).unwrap();
+        i32::azalea_read_var(ctx, &mut cursor).unwrap();
+        self.head = raw[..cursor.position() as usize].into();
+        loop {
+            let number = u8::azalea_read(ctx, &mut cursor).unwrap();
+            if !equipment && number == 0xff {
+                return;
+            }
+            let from = cursor.position() as usize;
+            if equipment {
+                ItemStack::azalea_read(ctx, &mut cursor).unwrap();
+            } else {
+                EntityDataValue::azalea_read(ctx, &mut cursor).unwrap();
+            }
+            let item = raw[from..cursor.position() as usize].into();
+            // A slot's highest bit only says that another one follows.
+            self.items.insert(if equipment { number & 127 } else { number }, item);
+            if equipment && number & 128 == 0 {
+                return;
+            }
+        }
+    }
+
+    fn packet(&self, equipment: bool) -> Option<Raw> {
+        let (last, _) = self.items.last_key_value()?;
+        let mut bytes = self.head.to_vec();
+        for (number, item) in &self.items {
+            bytes.push(if equipment && number != last { number | 128 } else { *number });
+            bytes.extend(item);
+        }
+        if !equipment {
+            bytes.push(0xff);
+        }
+        Some(Raw::from(bytes))
+    }
+
+    fn bytes(&self) -> usize {
+        self.head.len() + self.items.values().map(|item| item.len() + 1).sum::<usize>()
+    }
 }
 
 fn sections(mask: &BitSet) -> Vec<usize> {
@@ -333,17 +392,31 @@ impl Cache {
             P::SetEntityMotion(p) => self.entity(p.id, |e| {
                 e.other.insert("motion", raw.clone());
             }),
-            P::SetEntityData(p) => self.entity(p.id, |e| {
-                for item in &p.packed_items.0 {
-                    e.data.insert(item.index, item.clone());
+            P::SetEntityData(p) => {
+                if let Some(e) = self.entities.get_mut(&p.id.0) {
+                    let first = e.data.is_empty();
+                    for item in &p.packed_items.0 {
+                        e.data.insert(item.index, item.clone());
+                    }
+                    e.data_items.take(Ctx::new(&self.registries), raw, false);
+                    if first {
+                        self.resliced.push(e.data_items.packet(false).as_ref() == Some(raw));
+                    }
                 }
-            }),
-            P::SetEquipment(p) => self.entity(p.entity_id, |e| {
-                for (slot, item) in &p.slots.slots {
-                    e.equipment.retain(|(have, _)| have != slot);
-                    e.equipment.push((*slot, item.clone()));
+            }
+            P::SetEquipment(p) => {
+                if let Some(e) = self.entities.get_mut(&p.entity_id.0) {
+                    let first = e.equipment.is_empty();
+                    for (slot, item) in &p.slots.slots {
+                        e.equipment.retain(|(have, _)| have != slot);
+                        e.equipment.push((*slot, item.clone()));
+                    }
+                    e.equipment_items.take(Ctx::new(&self.registries), raw, true);
+                    if first {
+                        self.resliced.push(e.equipment_items.packet(true).as_ref() == Some(raw));
+                    }
                 }
-            }),
+            }
             P::UpdateAttributes(p) => self.entity(p.entity_id, |e| {
                 for value in &p.values {
                     e.attributes.retain(|have| have.attribute != value.attribute);
@@ -644,23 +717,15 @@ impl Cache {
         }
         for (id, entity) in &self.entities {
             let id = MinecraftEntityId(*id);
-            if !entity.data.is_empty() {
-                out.push(game(ClientboundGamePacket::SetEntityData(ClientboundSetEntityData {
-                    id,
-                    packed_items: EntityMetadataItems(entity.data.values().cloned().collect()),
-                })));
-            }
+            out.extend(entity.data_items.packet(false));
             if !entity.attributes.is_empty() {
                 out.push(game(ClientboundGamePacket::UpdateAttributes(ClientboundUpdateAttributes {
                     entity_id: id,
                     values: entity.attributes.clone(),
                 })));
             }
-            if !entity.equipment.is_empty() && id != own {
-                out.push(game(ClientboundGamePacket::SetEquipment(ClientboundSetEquipment {
-                    entity_id: id,
-                    slots: EquipmentSlots { slots: entity.equipment.clone() },
-                })));
+            if id != own {
+                out.extend(entity.equipment_items.packet(true));
             }
             if let (Some(head), true) = (entity.head, id != own) {
                 out.push(game(ClientboundGamePacket::RotateHead(ClientboundRotateHead {
@@ -720,11 +785,11 @@ impl Cache {
             add("chunk changes", changes, changes);
         }
         for entity in self.entities.values() {
-            // Decoded, so an estimate: 32 bytes an item of data, 64 an attribute.
+            // The attributes are kept decoded, so theirs is an estimate: 64 bytes each.
             let bytes = 256
-                + entity.data.len() * 32
+                + entity.data_items.bytes()
                 + entity.attributes.len() * 64
-                + entity.equipment.len() * 128
+                + entity.equipment_items.bytes()
                 + entity.effects.values().chain(entity.other.values()).map(|r| r.len()).sum::<usize>();
             add("entities", bytes, bytes);
         }
