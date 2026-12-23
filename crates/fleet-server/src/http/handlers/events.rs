@@ -58,6 +58,7 @@ use axum::response::Response;
 use fleet_api_types::bots::{BotStateKind, BotStateReason};
 use fleet_api_types::chat::ChatFailure;
 use fleet_api_types::events::{EventMessage, EventTicketResponse, EventsQuery};
+use fleet_api_types::facts::BotFacts;
 use fleet_api_types::script::{ScriptLogLine, ScriptStatus};
 use fleet_api_types::{ErrorResponse, SecretText};
 use fleet_core::authz::{Actor, GrantLevel, Permission, ResourceContext, Role, authorize};
@@ -406,6 +407,8 @@ impl Viewer {
         let left: Vec<BotId> = self.seen.difference(&visible).copied().collect();
         for bot in left.into_iter().rev() {
             self.seen.remove(&bot);
+            // Were it granted again, only a new watch says all that's known.
+            self.facts.unseen(bot);
             self.slots.push_front(Queued::live(Slot::Removed(bot)));
         }
         Ok(true)
@@ -773,16 +776,38 @@ impl Project for Viewer {
         drop_removals(&mut self.slots, &self.seen);
     }
 
-    fn facts_due(&self, _now: Instant) -> Option<Instant> {
-        None
+    fn facts_due(&self, now: Instant) -> Option<Instant> {
+        if !self.outrun() && !self.rights.stands(&self.actor) {
+            // Muted until the session check closes the socket (R31): were a
+            // frame due, the socket's loop would spin on it.
+            return None;
+        }
+        self.facts.due(now)
     }
 
     async fn facts_woken(&self) {
         self.facts.woken().await;
     }
 
-    async fn next_facts(&mut self, _now: Instant) -> Result<Step, Unprojected> {
-        Ok(Step::Nothing)
+    async fn next_facts(&mut self, now: Instant) -> Result<Step, Unprojected> {
+        // The rights are judged here, right before the send, as an event's
+        // are (S32). Nothing is taken when they can't be: it stays owed.
+        if !self.gate().await? || !self.rights.stands(&self.actor) {
+            return Ok(Step::Nothing);
+        }
+        let Some((bot, update)) = self.facts.take(now) else {
+            return Ok(Step::Nothing);
+        };
+        if self.rights.level(&self.actor, bot).is_none() {
+            // Watched, but not theirs to see, nor told by the gate: a bot
+            // the socket never knew they saw.
+            self.facts.unseen(bot);
+            return Ok(Step::Nothing);
+        }
+        // What the viewer was sent something of, they hear the removal of.
+        self.seen.insert(bot);
+        let facts = BotFacts::from(&update);
+        Ok(Step::Send(Box::new(EventMessage::bot_facts(bot, facts))))
     }
 }
 
@@ -954,6 +979,27 @@ mod tests {
         let mut left = facts.feed(session(member).session_id, Duration::ZERO);
         assert_eq!(left.take(now).map(|(bot, _)| bot), Some(bot(1)));
         assert_eq!(left.take(now), None, "still watched");
+        drop(viewer);
+        db.close().await;
+    }
+
+    /// A viewer who was sent a bot's facts before anything else of it, as
+    /// when they were just granted it, hears its removal like any other's.
+    #[tokio::test]
+    async fn a_bot_whose_facts_went_out_is_one_the_viewer_knows() {
+        let dir = tempfile::tempdir().unwrap();
+        let member = Actor {
+            id: UserId::new_v7(at(), [1; 10]).unwrap(),
+            role: Role::Member,
+        };
+        let (mut viewer, db) = viewer(&dir, member).await;
+        viewer.rights = two_bots(member.id, viewer.live.count());
+        let _facts = owe(&mut viewer, &[bot(1)]);
+
+        let step = viewer.next_facts(Instant::now()).await.unwrap();
+
+        assert!(matches!(step, Step::Send(_)), "{step:?}");
+        assert!(viewer.seen.contains(&bot(1)));
         drop(viewer);
         db.close().await;
     }

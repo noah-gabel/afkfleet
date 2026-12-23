@@ -8,7 +8,7 @@ use core::time::Duration;
 use std::collections::BTreeMap;
 
 use fleet_api_types::facts::{FACTS_EVENT_MAX_BYTES, FACTS_EVENT_MAX_WEIGHT};
-use fleet_core::authz::Role;
+use fleet_core::authz::{GrantLevel, Role};
 use fleet_core::id::{AccountId, BotId, UserId};
 use fleet_core::live::{
     Food, Health, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, Vitals,
@@ -255,6 +255,49 @@ async fn a_revoke_ends_the_facts_of_one_viewer_while_the_others_go_on(
     );
 }
 
+/// The client forgot all it knew of a bot with `bot_removed`. Granted it
+/// again, it hears no change on top of nothing: only a new watch says what's
+/// known.
+#[sqlx::test(migrations = false)]
+async fn a_bot_granted_again_says_nothing_until_it_is_watched_anew(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::ZERO).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+
+    // As the grants' service does: the commit, then the bus.
+    setup.revoke(watched.account, watched.viewer.id).await;
+    setup.events.bots(&[watched.bot]);
+    let gone = next_event_after_pings(&mut socket).await;
+    setup
+        .share(
+            watched.account,
+            watched.viewer.id,
+            GrantLevel::View,
+            watched.member.id,
+        )
+        .await;
+    setup.events.bots(&[watched.bot]);
+    let back = next_event_after_pings(&mut socket).await;
+    setup.tell(&stream, watched.bot, vitals(9.0));
+    agent_event(&setup, watched.bot, watched.agent, LiveEventKind::Died);
+    let unwatched = next_event_after_pings(&mut socket).await;
+    let answer = setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+    setup.tell(&stream, watched.bot, vitals(8.0));
+    let anew = next_event_after_pings(&mut socket).await;
+
+    assert_eq!(gone, removed(watched.bot));
+    assert_eq!(back["type"], "bot");
+    assert_eq!(unwatched["type"], "bot_died");
+    assert_eq!(answer["bots"][0]["facts"]["vitals"]["health"], 9.0);
+    assert_eq!(anew, vitals_frame(watched.bot, 8.0));
+}
+
 /// What waits for a bot's next frame when a revoke lands never goes out:
 /// the rights are judged when a frame is sent.
 #[sqlx::test(migrations = false)]
@@ -306,7 +349,7 @@ async fn a_lowered_role_mutes_the_facts_until_the_4001(
         .share(
             watched.account,
             watched.admin.id,
-            fleet_core::authz::GrantLevel::View,
+            GrantLevel::View,
             watched.member.id,
         )
         .await;

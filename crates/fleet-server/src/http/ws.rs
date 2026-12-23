@@ -27,6 +27,13 @@
 //!   turn of its loop, so pings, the client's frames and the stop are served
 //!   between them. It takes at most [`MERGE_MAX`] events off the bus at a
 //!   time; the rest wait in the bus's receiver, its only queue.
+//! - **The watched bots' live facts** (Plan.md P18.7; ADR-0063, F6) are the
+//!   loop's second source, beside the bus: what the viewer is owed of each
+//!   bot is one merged update in `app::live_facts`, not a queue, and a wake
+//!   says there's some. So facts never fill the bus nor make it lag, and
+//!   what waits for a slow viewer is merged. At most one of their frames
+//!   goes between two waits of the loop, and at most one of a bot's in
+//!   `facts_gap`: neither the events nor the facts hold the other up.
 //! - **The owner** ([`LiveSockets`], R21): a tracker token is taken as the
 //!   connect starts, and the socket's task runs on the tracker, so every
 //!   socket and every connect has an owner of ours, and a connect after the
@@ -484,6 +491,9 @@ impl<P: Project> Running<P> {
         tokio::pin!(idle, expiry);
         let mut resync = Gap::new(timings.resync_gap);
         let mut checks = Gap::new(timings.check_gap);
+        // Whether the facts may have a frame before the next wait: one, then
+        // whatever else is ready has its turn.
+        let mut facts_turn = true;
         loop {
             // The count is read at every turn, whichever branch woke it, so
             // no busy branch can hide a commit; one between the connect's
@@ -502,13 +512,22 @@ impl<P: Project> Running<P> {
                 Ok(false) => {}
                 Err(ended) => return ended,
             }
+            let facts_at = self.project.facts_due(now);
+            if facts_turn && facts_at.is_some_and(|at| at <= now) {
+                facts_turn = false;
+                match self.facts_step(now).await {
+                    Ok(()) => continue,
+                    Err(ended) => return ended,
+                }
+            }
+            facts_turn = true;
             let check_at = checks.due(now);
             let resync_at = resync.due(now);
             tokio::select! {
                 biased;
                 // Every branch is cancel-safe: `cancelled`, the sleeps,
-                // `recv`, `tick` and `changed` lose nothing when another
-                // wins, and every send and check runs in a branch's body,
+                // `recv`, `tick`, `changed` and `facts_woken` lose nothing
+                // when another wins, and every send and check runs in a branch's body,
                 // never as a branch. The client's frames, the idle close and
                 // the pings come before the session check, so no stream of
                 // commits can hold them up.
@@ -566,6 +585,9 @@ impl<P: Project> Running<P> {
                     Err(RecvError::Lagged(_)) => resync.owe(),
                     Err(RecvError::Closed) => return Ended::closed(SocketClose::ShuttingDown, "the bus is gone"),
                 },
+                // Both only wake the loop: its top sends the frame.
+                () = self.project.facts_woken() => {}
+                () = until(facts_at.unwrap_or(deadline)), if facts_at.is_some() => {}
                 // Returning marks the count seen, so the check is owed here.
                 changed = self.commits.changed() => {
                     if changed.is_err() {
@@ -636,23 +658,18 @@ impl<P: Project> Running<P> {
         }
     }
 
-    /// The projection's next step within [`CHECK_TIMEOUT`]: 1013 when a read
-    /// it needs fails, and 1001 at once when the server stops meanwhile.
+    /// The projection's next step, bounded as [`stepped`] says.
     async fn step(&mut self) -> Result<Step, Ended> {
-        let stepped = tokio::select! {
-            biased;
-            // Dropping a step only drops reads; the socket ends either way.
-            () = self.stop.cancelled() => {
-                return Err(Ended::closed(SocketClose::ShuttingDown, "the server is shutting down"));
-            }
-            stepped = timeout(CHECK_TIMEOUT, self.project.next()) => stepped,
-        };
-        match stepped {
-            Ok(Ok(step)) => Ok(step),
-            Ok(Err(Unprojected)) | Err(_) => Err(Ended::closed(
-                SocketClose::Busy,
-                "an event couldn't be read",
-            )),
+        stepped(&self.stop, self.project.next()).await
+    }
+
+    /// Sends the projection's next frame of the facts due at `now`, if it
+    /// makes one, bounded as [`stepped`] says.
+    async fn facts_step(&mut self, now: Instant) -> Result<(), Ended> {
+        match stepped(&self.stop, self.project.next_facts(now)).await? {
+            Step::Send(message) => self.send(&message).await.map_err(SendFailed::ended),
+            // The facts lose nothing a `resync` would bring back.
+            Step::Resync | Step::Nothing => Ok(()),
         }
     }
 
@@ -734,6 +751,38 @@ impl<P: Project> Running<P> {
         let draining = async { while let Some(Ok(_)) = self.socket.recv().await {} };
         // Past the bound the socket is dropped; nothing waits for it.
         let _ = timeout(bound, draining).await;
+    }
+}
+
+/// What `step`, one of a projection's, makes within [`CHECK_TIMEOUT`]: 1013
+/// when a read it needs fails, and 1001 at once when the server stops
+/// meanwhile.
+async fn stepped(
+    stop: &CancellationToken,
+    step: impl Future<Output = Result<Step, Unprojected>>,
+) -> Result<Step, Ended> {
+    let stepped = tokio::select! {
+        biased;
+        // Dropping a step only drops reads; the socket ends either way.
+        () = stop.cancelled() => {
+            return Err(Ended::closed(SocketClose::ShuttingDown, "the server is shutting down"));
+        }
+        stepped = timeout(CHECK_TIMEOUT, step) => stepped,
+    };
+    match stepped {
+        Ok(Ok(step)) => Ok(step),
+        Ok(Err(Unprojected)) | Err(_) => Err(Ended::closed(
+            SocketClose::Busy,
+            "an event couldn't be read",
+        )),
+    }
+}
+
+/// Waits until `at`, and not at all once it's past: a sleep until then would
+/// end only at the timer's next tick (S43). Cancel-safe.
+async fn until(at: Instant) {
+    if at > Instant::now() {
+        sleep_until(at).await;
     }
 }
 
