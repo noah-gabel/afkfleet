@@ -15,6 +15,12 @@ WHAT IT NEVER TOUCHES
 - Any file inside a launcher's folder or a Minecraft folder: they hold login tokens. It opens none,
   lists none and searches none.
 - It writes no file, changes nothing, starts no program, uses no network and needs no administrator.
+  (PowerShell itself may send Microsoft its own usage telemetry when it starts; POWERSHELL_TELEMETRY_OPTOUT=1
+  in the environment stops that.)
+
+WHAT "FOUND" AND "NO" MEAN
+- "no" means no installer's trace: a launcher run from a zip or installed by Scoop leaves none.
+- "link scheme" alone can be a leftover: some launchers' schemes stay in the registry after an uninstall.
 
 It prints a table: the launcher, found or not, which kind of evidence says so (never a path), and
 whether that launcher can start the game straight into a server. docs/spikes/S4.md has the sources.
@@ -152,7 +158,7 @@ function Format-Result([object[]] $Rows) {
     $table = $Rows | Format-Table -AutoSize -Property Launcher, Found, @{ Label = 'Found by'; Expression = { $_.FoundBy } },
         @{ Label = 'Straight into a server'; Expression = { $_.StraightIntoServer } } | Out-String -Width 160
     Write-Output $table.TrimEnd()
-    Write-Output "`n$(@($Rows | Where-Object Found -eq 'yes').Count) found. MultiMC has no installer, so nothing on the PC tells whether it's there."
+    Write-Output "`n$(@($Rows | Where-Object Found -eq 'yes').Count) found. 'no' means no installer's trace: a launcher run from a zip leaves none, and MultiMC never does."
 }
 
 if ($MyInvocation.InvocationName -ne '.') { Format-Result @(Find-Launcher) }

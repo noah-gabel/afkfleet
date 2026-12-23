@@ -108,12 +108,12 @@ Reset-Pc
 $direct = @(Find-Launcher | Where-Object { $_.StraightIntoServer.StartsWith('yes') } | ForEach-Object Launcher | Sort-Object)
 Assert-Equal 'the launchers with a direct start' @('Lunar Client', 'Modrinth App', 'MultiMC', 'NoRisk Launcher', 'Prism Launcher') $direct
 
-# The printed text: a row each, and never a path or the user's name.
+# The printed text: a row each, and never a path. (A check against the real user name was taken out:
+# it asked this PC something, and a user called "App" or "Client" made it fail.)
 $script:Uninstall = $un; $script:Schemes = $sc; $script:Stores = $st; $script:Files = $fi
 $text = @(Format-Result @(Find-Launcher)) -join "`n"
 Assert-Equal 'the text names every launcher' @() @(Find-Launcher | Where-Object { -not $text.Contains($_.Launcher) } | ForEach-Object Launcher)
 Assert-Equal 'the text holds no path' $false ($text -match '[A-Za-z]:\\|\\')
-Assert-Equal 'the text holds no user name' $false ($env:USERNAME -and $text.Contains($env:USERNAME))
 
 # How a scheme's command line is reduced to its program's file name.
 foreach ($c in @(
