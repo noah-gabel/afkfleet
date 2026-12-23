@@ -88,6 +88,12 @@ struct Recorder {
     progress: Arc<Mutex<Progress>>,
 }
 
+impl Recorder {
+    fn is_cut(&self) -> bool {
+        self.progress.lock().unwrap().cut
+    }
+}
+
 /// The open raw log and the counts of its last record.
 pub struct Log {
     file: BufWriter<File>,
@@ -98,6 +104,8 @@ pub struct Log {
     sent: BTreeMap<String, u64>,
     /// The tab list's names by UUID, for the packets that name a player by UUID alone.
     names: HashMap<String, String>,
+    /// Whether its last record is written.
+    finished: bool,
 }
 
 impl Log {
@@ -110,6 +118,7 @@ impl Log {
             received: BTreeMap::new(),
             sent: BTreeMap::new(),
             names: HashMap::new(),
+            finished: false,
         };
         // The one time of day in the log, to hold it against another clock's record.
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
@@ -123,7 +132,7 @@ impl Log {
     }
 
     fn write(&mut self, ms: u64, kind: &str, fields: Value) {
-        if self.bytes > MAX_BYTES {
+        if self.bytes > MAX_BYTES || self.finished {
             return;
         }
         let mut record = Map::new();
@@ -157,6 +166,7 @@ impl Log {
         });
         self.bytes = self.bytes.min(MAX_BYTES);
         self.write(self.now(), "end", fields);
+        self.finished = true;
         self.file.flush().unwrap();
         (self.records, self.bytes)
     }
@@ -210,6 +220,9 @@ fn config_packets(mut packets: MessageReader<ReceiveConfigPacketEvent>, recorder
     let mut log = recorder.log.lock().unwrap();
     let ms = log.now();
     for ReceiveConfigPacketEvent { packet, .. } in packets.read() {
+        if recorder.is_cut() {
+            return;
+        }
         *log.received
             .entry(format!("configuration/{}", packet.name()))
             .or_default() += 1;
@@ -235,6 +248,9 @@ fn game_packets(mut packets: MessageReader<ReceiveGamePacketEvent>, recorder: Re
     // One frame's packets share their time: what a server sends at once is one change.
     let ms = log.now();
     for ReceiveGamePacketEvent { packet, .. } in packets.read() {
+        if recorder.is_cut() {
+            return;
+        }
         *log.received
             .entry(format!("play/{}", packet.name()))
             .or_default() += 1;
@@ -250,6 +266,9 @@ fn game_packets(mut packets: MessageReader<ReceiveGamePacketEvent>, recorder: Re
     }
     // Those come after the moment's others, whose order among them isn't known.
     for packet in std::mem::take(&mut *REPAIRED.lock().unwrap()) {
+        if recorder.is_cut() {
+            return;
+        }
         game_packet(&mut log, ms, &packet);
     }
 }

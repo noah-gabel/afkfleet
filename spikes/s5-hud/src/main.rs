@@ -279,7 +279,19 @@ impl Session {
     /// as long as azalea reads packets, and azalea reads until none is left. `leave` ends the
     /// process.
     fn watch(&self, leave: impl FnOnce(Result<(), String>)) {
-        let _ = (LATE, leave);
+        let reason = loop {
+            thread::sleep(Duration::from_millis(50));
+            if let Some(reason) = self.over(Instant::now()) {
+                break reason;
+            }
+        };
+        thread::sleep(LATE);
+        let mut ended = self.ended.lock().unwrap();
+        if !*ended {
+            *ended = true;
+            self.progress.lock().unwrap().cut = true;
+            leave(self.write_end(&reason));
+        }
     }
 }
 
@@ -357,12 +369,12 @@ async fn stay(mut app: App, account: Account, address: ResolvedAddr, session: &S
     let mut said = false;
     let end = loop {
         time::sleep(Duration::from_millis(50)).await;
+        if let Some(reason) = session.over(Instant::now()) {
+            break reason;
+        }
         if !said && session.progress.lock().unwrap().joined.is_some() {
             println!("In the world.");
             said = true;
-        }
-        if let Some(reason) = session.over(Instant::now()) {
-            break reason;
         }
     };
 
@@ -447,8 +459,8 @@ static REPAIRED: Mutex<Vec<ClientboundGamePacket>> = Mutex::new(Vec::new());
 const LONGEST: usize = 64 * 1024;
 /// But the tab list's holds every player with their skin: up to the protocol's own limit.
 const LONGEST_TAB_LIST: usize = 8 * 1024 * 1024;
-/// So much of all unreadable packets is looked at within a second, and one packet more. A server's
-/// whole HUD and tab list at a join are less.
+/// So much of all unreadable packets is looked at within a second, and one packet more: meant to be
+/// more than a server's whole HUD and tab list at a join.
 const A_SECOND: usize = 1024 * 1024;
 
 /// How much was looked at in the second that began last. A flood of unreadable packets would hold
