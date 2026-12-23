@@ -1,0 +1,112 @@
+//! A watch of a bot's live facts ends with its session (Plan.md P18.7;
+//! ADR-0063, F6): the sweep asks after a commit whether each session that
+//! watches still counts, and asks again when it couldn't.
+
+use fleet_core::id::BotId;
+use fleet_core::live::{LivePart, LiveParts};
+use fleet_core::system::Clock as _;
+use fleet_server::app::live_facts::LiveFactsSweep;
+use fleet_server::ports::store::Store as _;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+use super::super::bots::Stream;
+use super::super::support::{Person, Setup, setup, setup_entry};
+use super::bots::{Watched, watched};
+use super::commit_anything;
+use super::facts::asked;
+
+/// The Viewer and the Controller watch their bot's vitals, over the stream
+/// that was asked for them.
+async fn both_watch(setup: &Setup) -> (Watched, Stream) {
+    let watched = watched(setup).await;
+    let mut stream = setup.holding_facts(1, 1, &[watched.bot]);
+    for person in [&watched.viewer, &watched.controller] {
+        setup.watch(person, &[(watched.bot, &["vitals"])]).await;
+    }
+    assert_eq!(
+        asked(&mut stream),
+        [(watched.bot, LiveParts::of([LivePart::Vitals]))]
+    );
+    (watched, stream)
+}
+
+fn sweep(setup: &Setup) -> LiveFactsSweep {
+    LiveFactsSweep::new(setup.live_events.facts().clone(), setup.tokens.clone())
+}
+
+/// `person`'s session is revoked, as a logout does.
+async fn revoke_session(setup: &Setup, person: &Person) {
+    let mut tx = setup.db.write().await.unwrap();
+    assert!(
+        tx.sessions()
+            .revoke(person.session, setup.clock.now())
+            .await
+            .unwrap()
+    );
+    tx.commit(setup_entry()).await.unwrap();
+}
+
+/// The agent was told that nobody watches `bot` any more.
+fn ended(bot: BotId) -> [(BotId, LiveParts); 1] {
+    [(bot, LiveParts::NONE)]
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_watch_ends_with_its_session_and_the_others_go_on(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let (watched, mut stream) = both_watch(&setup).await;
+    let mut sweep = sweep(&setup);
+    sweep.run_once().await;
+    assert_eq!(asked(&mut stream), [], "both sessions count");
+
+    revoke_session(&setup, &watched.viewer).await;
+    sweep.run_once().await;
+    let after_one = asked(&mut stream);
+    revoke_session(&setup, &watched.controller).await;
+    sweep.run_once().await;
+    let after_both = asked(&mut stream);
+
+    assert_eq!(after_one, [], "the other one still watches");
+    assert_eq!(after_both, ended(watched.bot));
+}
+
+/// The sessions are read once for a commit, not at every sweep; a read that
+/// failed is made again.
+#[sqlx::test(migrations = false)]
+async fn sessions_are_checked_once_after_a_commit_and_again_when_a_check_failed(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let (watched, mut stream) = both_watch(&setup).await;
+    let mut sweep = sweep(&setup);
+    let before = setup.hooked.socket_checks();
+
+    sweep.run_once().await;
+    sweep.run_once().await;
+    let quiet = setup.hooked.socket_checks() - before;
+    commit_anything(&setup).await;
+    sweep.run_once().await;
+    let committed = setup.hooked.socket_checks() - before;
+    for person in [&watched.viewer, &watched.controller] {
+        revoke_session(&setup, person).await;
+    }
+    setup.hooked.fail_socket_checks();
+    sweep.run_once().await;
+    let failed = asked(&mut stream);
+    setup.hooked.answer_socket_checks();
+    sweep.run_once().await;
+    let again = asked(&mut stream);
+
+    assert_eq!(quiet, 2, "one check a session");
+    assert_eq!(committed, 4);
+    assert_eq!(
+        failed,
+        [],
+        "a session that can't be checked keeps its lease"
+    );
+    assert_eq!(again, ended(watched.bot));
+}

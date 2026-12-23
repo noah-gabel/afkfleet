@@ -13,6 +13,7 @@ mod bots;
 mod chat;
 mod cost;
 mod facts;
+mod facts_sweep;
 mod hidden;
 mod hints;
 mod limits;

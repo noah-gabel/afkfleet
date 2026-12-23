@@ -313,6 +313,17 @@ impl HookedStore {
         *self.sessions.fail_find.lock().unwrap() = true;
     }
 
+    /// `SessionReads::find` answers again after
+    /// [`fail_socket_checks`](Self::fail_socket_checks).
+    pub(crate) fn answer_socket_checks(&self) {
+        *self.sessions.fail_find.lock().unwrap() = false;
+    }
+
+    /// How many times `SessionReads::find` answered.
+    pub(crate) fn socket_checks(&self) -> u32 {
+        *self.sessions.found.borrow()
+    }
+
     /// From now on, `SessionReads::find` never answers, as a database stuck
     /// behind a long write; every other read works (P11.5).
     pub(crate) fn hang_socket_checks(&self) {
