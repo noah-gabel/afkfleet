@@ -5,6 +5,8 @@ use std::{collections::BTreeSet, fmt::Write as _, rc::Rc};
 
 use serde_json::Value;
 
+use crate::letters::{plain_letter, searched};
+
 /// A component nested deeper than this, or longer than [`MAX_PIECES`], is cut: a server
 /// chooses both.
 const MAX_DEPTH: usize = 64;
@@ -204,10 +206,11 @@ pub struct Redactor {
 impl Redactor {
     /// For the account `me` on `host`; `players` are the names the tab list held.
     pub fn new<'a>(me: &str, host: &str, players: impl Iterator<Item = &'a str>) -> Self {
-        let me = me.to_lowercase();
+        let folded = |text: &str| text.chars().filter_map(searched).collect::<String>();
+        let me = folded(me);
         let players = players
             // A Bedrock player's name carries a prefix, and some tab lists put spaces around it.
-            .map(|name| name.trim_matches(|c: char| !is_word(c)).to_lowercase())
+            .map(|name| folded(name.trim_matches(|c: char| !is_word(c))))
             .filter(|name| {
                 (2..=16).contains(&name.chars().count())
                     && name.chars().all(is_word)
@@ -215,7 +218,7 @@ impl Redactor {
                     && *name != me
             })
             .collect();
-        let host = host.trim_end_matches('.').to_lowercase();
+        let host = folded(host.trim_end_matches('.'));
         let labels: Vec<&str> = host.split('.').collect();
         let is_ip = labels
             .iter()
@@ -244,8 +247,8 @@ impl Redactor {
     }
 
     /// The shape of `pieces`: digits as `0`, names, the server's address and identifiers as
-    /// tokens, everything that isn't printable Latin-1 as `[U+XXXX]`, and each font's name
-    /// where it begins.
+    /// tokens, a letter of another form as the plain one, everything else that isn't printable
+    /// Latin-1 as `[U+XXXX]`, and each font's name where it begins.
     pub fn shape(&self, pieces: &[Piece]) -> String {
         self.shapes(&[pieces]).concat()
     }
@@ -253,16 +256,24 @@ impl Redactor {
     /// The shapes of the parts of one line, with a name found even where it's split between
     /// two parts: its token is then in the part where it begins.
     pub fn shapes(&self, parts: &[&[Piece]]) -> Vec<String> {
-        let all: Vec<&Piece> = parts.iter().flat_map(|part| part.iter()).collect();
-        // A mark separates words.
-        let text: Vec<char> = all
-            .iter()
-            .map(|piece| match &piece.what {
-                What::Char(c) => c.to_lowercase().next().unwrap_or(*c),
-                What::Mark(_) => '\0',
-            })
-            .collect();
-        let tokens = self.tokens(&text);
+        // The text as it's searched, and of each of its characters the piece it came from.
+        let (mut text, mut from) = (Vec::new(), Vec::new());
+        for (at, piece) in parts.iter().flat_map(|part| part.iter()).enumerate() {
+            let c = match &piece.what {
+                What::Char(c) => searched(*c),
+                // A mark separates words.
+                What::Mark(_) => Some('\0'),
+            };
+            if let Some(c) = c {
+                text.push(c);
+                from.push(at);
+            }
+        }
+        let mut tokens = vec![None; parts.iter().map(|part| part.len()).sum()];
+        for (first, last, token) in self.tokens(&text) {
+            tokens[from[first]..=from[last]].fill(Some(""));
+            tokens[from[first]] = Some(token);
+        }
         let mut shapes = Vec::with_capacity(parts.len());
         let mut at = 0;
         for part in parts {
@@ -308,14 +319,15 @@ impl Redactor {
         self.shape(&pieces)
     }
 
-    /// For each character of `text` (lower-case): the token that begins there, `""` where a
-    /// token goes on, or nothing.
-    fn tokens(&self, text: &[char]) -> Vec<Option<&'static str>> {
-        let mut tokens = vec![None; text.len()];
+    /// What is taken out of `text`, as `searched` gives it: the first and the last character, and
+    /// the token in their place.
+    fn tokens(&self, text: &[char]) -> Vec<(usize, usize, &'static str)> {
+        let mut taken = vec![false; text.len()];
+        let mut tokens = Vec::new();
         let mut mark = |from: usize, to: usize, token: &'static str| {
-            if tokens[from..to].iter().all(Option::is_none) {
-                tokens[from..to].fill(Some(""));
-                tokens[from] = Some(token);
+            if !taken[from..to].contains(&true) {
+                taken[from..to].fill(true);
+                tokens.push((from, to - 1, token));
             }
         };
         for (from, to) in runs(text, |c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
@@ -406,13 +418,18 @@ fn find_all(text: &[char], needle: &[char], mut found: impl FnMut(usize, usize))
 }
 
 fn push_char(c: char, out: &mut String) {
+    let c = plain_letter(c).unwrap_or(c);
     let code = u32::from(c);
     match c {
         // A backtick would end the summary's code span.
         '`' => out.push_str("[U+0060]"),
         _ if c.is_ascii_digit() || (code <= 0xFF && c.is_numeric()) => out.push('0'),
+        // The other raised digits, whose first three are Latin-1's.
+        '\u{2070}'..='\u{2079}' if c.is_numeric() => out.push('0'),
         ' '..='~' => out.push(c),
         '\u{A1}'..='\u{FF}' if c != '\u{AD}' => out.push(c),
+        // Five sets of ten that don't begin at a round place: two places tell of the digit.
+        '\u{1D7CE}'..='\u{1D7FF}' => out.push_str("[U+1D7xx]"),
         // A digit of another script, or a small one: its last place would tell which.
         _ if c.is_numeric() => {
             let _ = write!(out, "[U+{:03X}x]", code >> 4);
@@ -439,6 +456,17 @@ mod tests {
 
     fn shape(component: Value) -> String {
         redactor().shape(&flatten(&component))
+    }
+
+    /// Every text that doesn't come out as it should: all of them, not the first alone.
+    fn check(redactor: &Redactor, cases: &[(&str, &str)]) {
+        let wrong: Vec<String> = cases
+            .iter()
+            .map(|(text, shape)| (text, shape, redactor.shape(&flatten(&json!(text)))))
+            .filter(|(_, shape, shown)| **shape != shown)
+            .map(|(text, shape, shown)| format!("{text}: {shown}, not {shape}"))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
@@ -500,6 +528,75 @@ mod tests {
         );
         assert_eq!(shape(json!("EXAMPLE-Network")), "<server>-Network");
         assert_eq!(shape(json!("Nr.Label 1.5 0.5Mio")), "Nr.Label 0.0 0.0Mio");
+    }
+
+    /// Servers like small capitals for their address. Each such letter is one letter in the
+    /// Unicode tables, so its code point hides nothing.
+    #[test]
+    fn names_and_addresses_are_found_in_letters_of_another_form() {
+        check(
+            &redactor(),
+            &[
+                ("ᴘʟᴀʏ.ᴇxᴀᴍᴘʟᴇ.ᴄᴏᴍ", "<address>"),
+                ("» ᴇxᴀᴍᴘʟᴇ «", "» <server> «"),
+                ("ᴀꜰᴋʙᴏᴛ1: 5", "<me>: 0"),
+                ("ᴏᴛʜᴇʀ_ᴘʟᴀʏᴇʀ", "<player>"),
+                ("ｐｌａｙ．ｅｘａｍｐｌｅ．ｃｏｍ", "<address>"),
+                ("ＡｆｋＢｏｔ１", "<me>"),
+                ("𝐀𝐟𝐤𝐁𝐨𝐭𝟏", "<me>"),
+                ("𝓔𝔁𝓪𝓶𝓹𝓵𝓮", "<server>"),
+                ("ⓔⓧⓐⓜⓟⓛⓔ", "<server>"),
+                ("ᵉˣᵃᵐᵖˡᵉ", "<server>"),
+                // Many write the small capitals of f and s with these Cyrillic letters.
+                ("ᴀғᴋʙᴏᴛ1", "<me>"),
+                ("ᴏᴛʜᴇʀ-ѕᴇʀᴠᴇʀ.ɴᴇᴛ", "<address>"),
+                ("Éxàmplë", "<server>"),
+                // Characters that take no room, inside the word.
+                ("play.exam\u{200b}ple.c\u{2060}om", "<address>"),
+                ("A\u{301}fkBot1", "<me>"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_letter_of_another_form_is_shown_as_the_plain_one() {
+        let (small, capital) = ("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        check(
+            &Redactor::default(),
+            &[
+                ("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ", small),
+                (
+                    "ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ",
+                    small,
+                ),
+                (
+                    "ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ",
+                    capital,
+                ),
+                ("𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳", small),
+                ("𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙", capital),
+                // The script and double-struck alphabets have letters outside the block.
+                ("𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵", capital),
+                ("𝒶𝒷𝒸𝒹ℯ𝒻ℊ𝒽𝒾𝒿𝓀𝓁𝓂𝓃ℴ𝓅𝓆𝓇𝓈𝓉𝓊𝓋𝓌𝓍𝓎𝓏", small),
+                ("𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ", capital),
+                ("𝔄𝔅ℭ𝔇𝔈𝔉𝔊ℌℑ𝔍𝔎𝔏𝔐𝔑𝔒𝔓𝔔ℜ𝔖𝔗𝔘𝔙𝔚𝔛𝔜ℨ", capital),
+                ("ⒶⒷⒸ ⓐⓑⓒ ⒜⒝⒞ 🄰🄱🄲 🅐🅑🅒 🅰🅱🅲 🇦🇧🇨", "ABC abc abc ABC ABC ABC ABC"),
+                ("ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ", "abcdefghijklmnoprstuvwxyz"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_character_that_is_no_other_form_of_a_letter_shows_its_code_point() {
+        check(
+            &redactor(),
+            &[
+                ("жук", "[U+0436][U+0443][U+043A]"),
+                ("⛃ ａ：５", "[U+26C3] a[U+FF1A][U+FF1x]"),
+                // The last place alone would still tell a mathematical digit's half.
+                ("𝟏𝟗 ⁴", "[U+1D7xx][U+1D7xx] 0"),
+            ],
+        );
     }
 
     #[test]

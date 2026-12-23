@@ -8,6 +8,7 @@
 //! until it ends, and it prints the address and the code, and of a failure only its step and
 //! kind. **The user runs it so; the AI only ever runs it with `--offline`,** against the harness.
 
+mod letters;
 mod record;
 mod repair;
 mod summary;

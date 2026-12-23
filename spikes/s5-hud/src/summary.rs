@@ -736,8 +736,9 @@ never to be shared. What was replaced here:
 - your account's name by `<me>`, every other name the tab list held by `<player>`, an ID by `<id>`;
 - the server's address, and anything that looks like an address, by `<address>`, and the name in
   the server's address by `<server>`;
-- every character that isn't printable Latin-1 by `[U+XXXX]`. `{font …}` says which font the text
-  after it is drawn in.
+- a small capital, a full-width, mathematical, circled or raised letter by the plain one;
+- every other character that isn't printable Latin-1 by `[U+XXXX]`. `{font …}` says which font the
+  text after it is drawn in.
 
 **Letters are kept.** A line that holds a name the tab list doesn't know (a clan, a nickname, a
 friend who is offline) shows it, and a font's or an objective's name can name the server: take those
