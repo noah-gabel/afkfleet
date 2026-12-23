@@ -106,9 +106,14 @@ const STRING: u8 = 8;
 const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
 
+/// The payloads of two texts without a word: hardly any list or compound that is a text is shorter.
+const EMPTY_LIST: &[u8] = b"\0\0\0\0\0";
+const EMPTY_TEXT: &[u8] = b"\x08\x00\x04text\x00\x00\x00";
+
 /// A packet that is copied field by field. Every step ends the repair at a missing byte.
 struct Packet<'a> {
     rest: &'a [u8],
+    /// The repaired copy; else what's left to ask azalea about.
     out: Vec<u8>,
     /// Whether its texts are repaired; else azalea is asked about each, and its first error kept.
     repair: bool,
@@ -221,6 +226,8 @@ impl<'a> Packet<'a> {
     }
 
     /// A text's payload. Its parts come first, so azalea's first error is of the innermost text.
+    /// A part azalea was asked about is an empty text in what it's asked next: together that is
+    /// less than three times the packet, however deep a server nests its texts.
     fn text_payload(&mut self, kind: u8, depth: usize) -> Option<()> {
         let start = self.out.len();
         match kind {
@@ -234,6 +241,12 @@ impl<'a> Packet<'a> {
         if is_text && !self.repair && self.unread.is_none() {
             let text = [&[kind], text].concat();
             self.unread = error(&text);
+            // So it's read once, not again in every text around it.
+            self.out.truncate(start);
+            self.out.extend_from_slice(match kind {
+                LIST => EMPTY_LIST,
+                _ => EMPTY_TEXT,
+            });
         }
         Some(())
     }
