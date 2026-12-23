@@ -4,6 +4,7 @@ import { ChevronRightIcon, CodeXmlIcon, EyeIcon, WorkflowIcon } from "lucide-rea
 import { useState } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
 import { useActivity } from "../activity";
+import { useShell } from "../shell";
 import { BackButton, Badge, Button, Panel, Rows, ScreenHead } from "../ui";
 
 interface Script {
@@ -83,15 +84,20 @@ repeat {
 /** The example of how a script reaches a friend, beside the scripts' own IDs. */
 const EXAMPLE = "example";
 
-export function Workshop() {
+export function Workshop({ script: opened }: { script: string | null }) {
   const { note } = useAppWindow();
-  const [open, setOpen] = useState<string | null>(null);
+  const { openScript } = useShell();
+  const [own, setOwn] = useState<string | null>(null);
+  const open = openScript === undefined ? own : opened;
+  const setOpen = openScript ?? setOwn;
+  const back =
+    openScript === undefined ? <BackButton to="Workshop" onClick={() => setOwn(null)} /> : null;
   const activity = useActivity();
   if (activity !== null && open === EXAMPLE) {
     const { row, about, Example } = activity.workshop;
     return (
       <div data-name="script-example" key={EXAMPLE} className="flex flex-col gap-3">
-        <BackButton to="Workshop" onClick={() => setOpen(null)} />
+        {back}
         <ScreenHead title={row}>
           <Badge>Example, read-only</Badge>
         </ScreenHead>
@@ -105,7 +111,7 @@ export function Workshop() {
     return (
       // Keyed, so the heading takes the focus as on any new screen.
       <div data-name="script" key={script.id} className="flex flex-col gap-3">
-        <BackButton to="Workshop" onClick={() => setOpen(null)} />
+        {back}
         <ScreenHead title={script.name}>
           <Badge>{script.kind}</Badge>
         </ScreenHead>

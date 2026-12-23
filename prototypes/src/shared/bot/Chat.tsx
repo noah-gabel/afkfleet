@@ -13,20 +13,21 @@ import { useChatWords } from "./wording";
 function Sales({
   line,
   many: { from, lines },
+  clock,
   open,
   onOpen,
 }: {
   line: ChatLine;
   many: NonNullable<ChatLine["many"]>;
+  clock: number;
   open: boolean;
   onOpen: (from: number) => void;
 }) {
-  const { world } = useWorld();
   const [first] = lines;
   if (first === undefined || lines.length === 1) {
     return <span className="text-console-accent">{line.text}</span>;
   }
-  const isNow = hourOf(world.clock) === from;
+  const isNow = hourOf(clock) === from;
   const when = isNow ? `since ${first.time}` : `from ${first.time} to ${line.time}`;
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -61,7 +62,17 @@ function Sales({
   );
 }
 
-export function Chat({ bot }: { bot: Bot }) {
+export function Chat({
+  bot,
+  lines,
+  clock,
+}: {
+  bot: Bot;
+  /** What's shown of its chat: all of it, or what was there when the updates were paused. */
+  lines: readonly ChatLine[];
+  /** When that was, on the world's clock. */
+  clock: number;
+}) {
   const { act } = useWorld();
   const words = useChatWords(bot);
   /** The hours whose sales are shown one by one. */
@@ -69,7 +80,7 @@ export function Chat({ bot }: { bot: Bot }) {
   const [text, setText] = useState("");
   const list = useRef<HTMLOListElement>(null);
   const online = isHere(bot);
-  const last = bot.chat.at(-1)?.id;
+  const last = lines.at(-1)?.id;
   // Whoever has scrolled up reads: only a list that's at its end follows the chat.
   const follows = useRef(true);
   const known = useRef<number | undefined>(undefined);
@@ -122,7 +133,7 @@ export function Chat({ bot }: { bot: Bot }) {
         {last === undefined ? (
           <li className="text-console-muted">Nothing yet. Start the bot to read the chat.</li>
         ) : null}
-        {bot.chat.map((line) => (
+        {lines.map((line) => (
           <li
             data-name="chat-line"
             key={line.id}
@@ -135,6 +146,7 @@ export function Chat({ bot }: { bot: Bot }) {
               <Sales
                 line={line}
                 many={line.many}
+                clock={clock}
                 open={opened.includes(line.many.from)}
                 onOpen={(from) => {
                   toShow.current = from;
@@ -177,7 +189,7 @@ export function Chat({ bot }: { bot: Bot }) {
           maxLength={256}
           onChange={(event) => setText(event.target.value)}
           data-name="chat-input"
-          className="h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-60"
+          className="h-8 w-full min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-60"
         />
         <button
           type="submit"

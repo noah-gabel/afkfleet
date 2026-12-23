@@ -14,13 +14,13 @@ export type TipSide = "right" | "top" | "bottom";
 export interface AppWindowTools {
   /** Where a sheet renders. Null until the window is on the page. */
   layer: HTMLElement | null;
-  /** The page a sheet lies over. */
-  page: RefObject<HTMLElement | null>;
   /**
    * In the motion lab, the control its small sheet comes from: three of them open at once there, so none
    * takes the focus or the keys. Null in the app.
    */
   stage: RefObject<HTMLElement | null> | null;
+  /** Whether the window is a small one. */
+  compact: boolean;
   /** Holds the app still under a sheet; the answer lets it go again. */
   hold: () => () => void;
   showTip: (label: string, control: Element, side: TipSide) => void;
@@ -31,8 +31,8 @@ export interface AppWindowTools {
 
 export const AppWindowContext = createContext<AppWindowTools>({
   layer: null,
-  page: { current: null },
   stage: null,
+  compact: false,
   hold: () => () => {},
   showTip: () => {},
   hideTip: () => {},
@@ -42,6 +42,11 @@ export const AppWindowContext = createContext<AppWindowTools>({
 /** The window's tools. */
 export function useAppWindow() {
   return useContext(AppWindowContext);
+}
+
+/** Whether the app's window is a small one, where everything stands closer. */
+export function useIsCompact(): boolean {
+  return useAppWindow().compact;
 }
 
 /**

@@ -9,6 +9,8 @@ It holds two topics:
 
 Over both lies **D2, how it looks and moves**, as [docs/design/D2-look-and-motion.md](../docs/design/D2-look-and-motion.md) describes it: three looks for every screen, and three styles of motion, each chosen by itself in the bar.
 
+It opens as the user decided D2: look 2, motion 2 and their own values, in the dark. The other looks and styles stay to compare. What goes wrong with those values, and what could be done about it, is in the tuning panel under **Problems and alternatives** (below).
+
 ## Run it
 It's a pnpm project of its own, outside the root workspace. In this folder:
 
@@ -26,11 +28,13 @@ Then open `http://localhost:5190`.
 | `pnpm build` | Builds it into `target/dist/` |
 | `pnpm single` | Builds it, then writes the one HTML file |
 | `pnpm mine` | The same for the user alone, with Mojang's textures (below) |
-| `node scripts/shots-d2.mjs` | D2's screenshots and the motions frame by frame, into `target/shots/d2/` |
-| `node scripts/measure-d2.mjs` | Measures the motions and the contrast, into `target/shots/d2/measured.md` (below) |
+| `node scripts/shots-d2.mjs` | D2's screenshots, the problems beside their alternatives, and the motions frame by frame, into `target/shots/d2/` |
+| `node scripts/check-d2.mjs` | Checks what D2's decisions say has to hold (below) |
+| `node scripts/measure-d2.mjs` | Measures the motions, into `target/shots/d2/measured.md` (below) |
+| `node scripts/contrast.mjs` | Measures the contrast on every screen, into `target/shots/d2/contrast.md` (below) |
+| `node scripts/measure-blur.mjs` | Measures what the blur costs on this PC, into `target/shots/d2/blur.md` (below) |
 | `node scripts/shots.mjs` | D1's screenshots, into `target/shots/d1/` |
 | `node scripts/shots-d3.mjs` | D3's screenshots, into `target/shots/d3/` |
-
 | `node scripts/check-schedule.mjs` | Checks the schedule's rules on the days the clocks change, on PCs in four time zones |
 
 The scripts open the one file, so run `pnpm single` first; `check-schedule.mjs` needs no build. They use the installed Edge and borrow Playwright from `apps/desktop`, so the repository's root needs `pnpm install` once. Each screenshot script writes an `index.md` that says what each picture shows.
@@ -56,19 +60,21 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | `topic` | `d1`, `d3` | The topic: Structure, or What a bot does. Without it, D3 |
 | `o` | D1: `a` to `e`; D3: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine |
 | `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
-| `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 1 |
-| `room` | `compact`, `roomy` | How dense it is. Without it (Auto), compact at 800×600 and for the admin's tables, roomy elsewhere |
+| `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 2 |
 | `lab` | `open` | The motion lab is open instead of the app (below) |
 | `who` | `new`, `user`, `admin` | Who is looking: a new friend, a normal user, an admin who also writes scripts |
 | `w` | `800`, `1100`, `fill` | The app window: 800×600, 1100×720, or the rest of the page |
-| `t` | `light`, `dark` | The theme |
+| `t` | `light`, `dark` | The theme. Without it, dark |
 | `p` | `on`, `off` | D3 only: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch |
 | `right` | `control`, `manage` | D3 only: what the admin may do with `Miner_2`, which `sam` shares with them. Without it, Control |
 | `time` | `fast`, `real` | D3 only: how fast the fake world's clock goes (below) |
 | `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
+| `alt` | such as `tight,fix` | Which alternatives of the tuning panel are on: `tight`, `inventory`, `fix`, `labels`, `result` |
 | `panel` | `open` | The tuning panel is open |
 | `names` | `on` | The names are on (below) |
 | `only` | as `o` | One option, with the choices of topic and option hidden: for a friend who shouldn't see the others |
+
+How dense the app is nobody chooses: a window narrower than 960 px is compact, and the admin's tables are in any window.
 
 For example `#topic=d3&o=a&look=3&m=2&who=user&w=800&t=dark`, or `#topic=d3&only=a&who=new&w=1100&t=light`.
 
@@ -86,7 +92,7 @@ For example `#topic=d3&o=a&look=3&m=2&who=user&w=800&t=dark`, or `#topic=d3&only
 | **2 · Soft depth** | Cards and a floating column with soft shadows, more room, blur behind sheets |
 | **3 · Quiet** | Almost no boxes: room and type divide the page; colour only where it means something |
 
-They share the user's own values: the accent's hue (262), the cool background, 8 px corners and the spring. They differ in their surfaces, depth, type and room.
+They share the user's own values: the accent's hue (262), the cool background, 8 px corners and the spring. They differ in their surfaces, depth, type and room. The user chose **2**.
 
 **Motion** beside it changes what a change looks like, in every look:
 
@@ -96,7 +102,18 @@ They share the user's own values: the accent's hue (262), the cool background, 8
 | **2 · Settle** | Things are set down where they belong, from a little above, with a little depth |
 | **3 · Dissolve** | Things change where they are: one fades as the other comes, and almost nothing travels |
 
+The user chose **2** here too.
+
 Every motion can be turned around in the middle: click again, and it goes back from where it is, with the speed it has. Nothing has to be waited for. With reduced motion, in the panel or in Windows, nothing travels or grows any more, things fade.
+
+What may move, and when (D2-7, D2-8):
+
+- **Nothing moves by itself under the pointer.** While you're on the overview or on the bots' column, by pointer or keyboard, a bot that begins to need you keeps its place. It gets a mark on its head, and a line offers the new order. It comes first when you press that line, or once you've left.
+- **A number that changes by itself** is simply the new one. It rolls only after something you did.
+- **Pause updates** on a bot's page holds the chat and the timeline still, and in the audit log the list. What comes meanwhile is counted, and all of it is there when you switch it off.
+- **A sheet with a secret**, such as Microsoft's code, leaves nothing behind: it's gone in the moment it's closed, without a fade or a copy.
+
+**Back**, over every screen but the first, leads one screen back, as in the app today. **Alt+Left** and the mouse's side button do the same. Under an open sheet nothing goes back.
 
 **Motion lab** in the bar opens a page with the three styles side by side, at the look that's on: a sheet, an item that arrives, one that moves between slots (also by dragging it), hearts and hunger, “Pay out now” in its button, and a line in a list. Each row plays one or all three, there and back, in a loop, or five times slower. Below them stands the inventory's slot, in the grid and alone.
 
@@ -119,7 +136,7 @@ The wheels stand in a second place: the job **Auction**, **Every day at a time**
 | A fault in a job | **Make it happen**, **A fault in its job**: one sentence, and what to copy for an admin. As the admin, **Look it up** opens the Workshop, which finds the error ID, also in the whole copied line |
 | A payout the server never answers | **Make it happen**, **The server doesn't answer a payout** |
 | What the bot sent and read | **What it sent and read** beside the timeline's title; a line that came several times opens |
-| A shared bot | Be the admin and open `Miner_2`. **Right on a shared bot** in the bar changes between Control and Manage: with Control, who gets the money, prices, amounts and the schedule say "Set by its owner", "Pay out now" isn't there, and no coordinates are shown |
+| A shared bot | Be the admin and open `Miner_2`. **Right on a shared bot** in the bar changes between Control and Manage: with Control, who gets the money, prices, amounts, a payout's schedule and the time an auction lists say "Set by its owner", "Pay out now" isn't there, and no coordinates are shown |
 | Presses while the bot is busy | Press three quick actions one after the other: the second waits its turn, the third is refused |
 
 "Make it happen" acts on the bot whose page is open, and what can't happen now says why.
@@ -151,6 +168,7 @@ By itself, too, the world moves: chat comes in, a farm fills the inventory, hung
 
 | Part | What it changes |
 |---|---|
+| **Problems and alternatives** | What goes wrong with the user's own values (below) |
 | **Motions** | Every motion of the app with a **Play** button, which plays it in the app on the left. The arrow beside some turns it around half way. **Slow, 5×** makes all of them five times slower |
 | **How it moves** | How long a motion takes, the spring's bounce and stiffness, and reduced motion |
 | **Room and size** | Spacing, type size, and the corners: a control's, in pixels; cards and sheets follow in the look's proportion |
@@ -159,20 +177,34 @@ By itself, too, the world moves: chat comes in, a farm fills the inventory, hung
 
 If a motion has nothing to show on the screen that's open, it says what to open first.
 
-**Copy settings** copies everything as one line of JSON, the look, the motion and the density included, to paste to the design session. **Paste settings** takes such a line, also one from the first tuning panel, which had no look yet. **Reset** puts the look's own values back. Switching the look while something is changed asks whether to keep the changes or take the new look's values. The values are in the hash too, so a link keeps them.
+**Copy settings** copies everything as one line of JSON, the look, the motion, the density and the alternatives that are on included, to paste to the design session. **Paste settings** takes such a line, also one from the first tuning panel, which had no look yet. **Reset** goes back to what the user decided, without an alternative. Switching the look while something is changed asks whether to keep the changes or take the new look's values. The values are in the hash too, so a link keeps them.
+
+### Problems and alternatives
+Each entry says what goes wrong with the user's values. **Go there** opens the screen it shows on. **Show the alternative** changes only what the entry is about, in the running app, and **Back to mine** undoes it. Several can be on at once.
+
+| Entry | What goes wrong | The alternative |
+|---|---|---|
+| Two whole bots at 800×600 (`tight`) | The overview shows two bots whole; the third's card is cut off, and an admin has five | Less room in and around the cards: a normal user sees all three, an admin four of five. The type stays. In the user's own file the hearts and the food stand there without the words "Health" and "Hunger" |
+| No inventory at 800×600 (`inventory`) | A bot's page shows nothing of the inventory without scrolling | In a small window it stands first at the right, over the live view |
+| “Start” is the loudest (`fix`) | The only button in the accent on the overview is "Start" on a bot that was stopped on purpose | The accent is on "Sign in again" and "See the agents"; "Start" on a card is quiet |
+| Labels look like buttons (`labels`) | "Java", "Stopped" and "HugoSMP preset" have the buttons' grey ground | What can't be pressed has no ground |
+| A result is gone in 4 seconds (`result`) | Whoever looks away misses what "Pay out now" did | It stays for 8 seconds, or until another screen opens |
+
+The list is `src/frame/alternatives.ts`. An entry stands there only if it was measured or seen: contrast, blur and the spring's bounce were measured too, and gave none.
 
 ## The names
 Every part a person might talk about has a name. Switch on **Names** in the bar, or hold **Alt**: the part under the pointer gets an outline and its name, and a click copies the name instead of pressing the part. With **Shift** held, it's the part around that one. On a PC with several keyboard layouts, Alt+Shift may also switch the layout; the switch in the bar avoids that.
 
 | Where | Names |
 |---|---|
-| Around everything | `note`, `menu`, `sheet-shade`, `logo`, `screen-title`, `back-button`, `empty-state`, `badge`, `count-badge`, `state`, `state-dot`, `bot-head`, `needs-you`, `switch`, `choice`, `choice-card`, `select`, `counter`, `problem`, `balance` |
+| Around everything | `note`, `menu`, `sheet-shade`, `logo`, `screen-title`, `empty-state`, `badge`, `count-badge`, `state`, `state-dot`, `bot-head`, `needs-you`, `switch`, `choice`, `choice-card`, `select`, `counter`, `problem`, `balance`, `order-offer`, `pause-updates`, `new-count` |
+| Over every screen of option E and D3 | `back-row`, `back` |
 | The column | `column`, `column-fold`, `all-bots`, `bot-row`, `add-bot`, `user-menu`, `nav-accounts`, `nav-servers`, `nav-workshop`, `nav-admin` |
 | The overview | `overview`, `overview-summary`, `bot-card`, `bot-doing`, `power-button`, `quick-action`, `vitals`, `health`, `hunger` |
 | A bot's page | `bot-page`, `bot-parts`, `bot-header`, `take-over`, `sign-in-button`, `live-view`, `chat`, `chat-line`, `chat-input`, `chat-send`, `timeline`, `event`, `status`, `stars`, `last-payout`, `inventory`, `item-slot`, `lone-slot`, `quick-actions`, `status-line`, `progress`, `settings-button`, `set-up-like`, `set-up-like-window`, `set-up-like-choice`, `set-up-like-note`, `preset-off`, `no-preset` |
 | D3, option A: the job | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `job-needs-you`, `set-by-owner`, `item-field` |
 | D3, option A: its spot | `spot`, `spot-line`, `spot-room`, `off-its-spot`, `use-position` |
-| D3, option A: tasks and time | `background-tasks`, `background-task`, `task-state`, `task-settings`, `payout-window`, `comes-back`, `schedule`, `weekdays`, `time-picker`, `time-wheel`, `zone-picker`, `next-line` |
+| D3, option A: tasks and time | `background-tasks`, `background-task`, `task-state`, `task-settings`, `payout-to`, `comes-back`, `schedule`, `weekdays`, `time-picker`, `time-wheel`, `zone-picker`, `next-line` |
 | D3, option A: what happened | `exchanges-link`, `exchanges`, `exchange`, `chat-sales`, `job-fault`, `copy-fault`, `fault-copied`, `fault-lookup`, `fault-log` |
 | D3, option B | `template-card`, `change-template`, `template-choices`, `template-choice`, `template-form`, `form-field`, `item-button`, `background-templates`, `background-template`, `add-template` |
 | D3, option C | `routine`, `first-line`, `routine-line`, `line-blank`, `blank-window`, `line-status`, `line-switch`, `do-it-now`, `remove-line`, `add-line`, `line-choices`, `line-choice`, `price-window` |
@@ -183,6 +215,7 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | Admin | `admin`, `admin-people`, `admin-agents`, `admin-audit`, `approvals`, `approval-row`, `users`, `user-row`, `invites`, `invite-row`, `agent-row`, `filters` |
 | Profile and Connection | `profile`, `connection`, `setting-row` |
 | The motion lab | `motion-lab`, `lab-style-1` to `-3`, `lab-row-…`, `lab-sheet-1` and so on (the moment `sheet`, `pickup`, `move`, `hearts`, `pay` or `list`, and the style), `lab-slots` |
+| D1's options A to D | `back-button` |
 | D1's option A | `sidebar`, `bots-home`, `nav-bots`, `nav-profile`, `nav-connection` |
 | D1's option B | `rail`, `rail-tile`, `settings-list` |
 | D1's option C | `top-bar`, `server-menu`, `tab-board`, `tab-activity`, `tab-setup`, `board`, `board-totals`, `board-row`, `board-strip`, `strip-tile`, `activity` |
@@ -191,7 +224,7 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 ## Where things are
 | Folder | What it holds |
 |---|---|
-| `src/frame/` | The bar, the looks' values (`looks.ts`), the tuning panel and its motions, the names, the app window, and what the window gives the app (sheets, tips, notes) |
+| `src/frame/` | The bar, the looks' values (`looks.ts`), the tuning panel with its motions and its problems and alternatives, the names, the app window, and what the window gives the app (sheets, tips, notes) |
 | `src/shared/` | What every option uses: the fake world, the placeholder icons, the primitives, the bot's page and all other screens |
 | `src/shared/motion/` | The motion: the springs, the three styles, the engine, and what uses them (below) |
 | `src/shared/pictures/` | The textures' names, and how one is shown |
@@ -204,18 +237,27 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/d3/a/declared.ts` | What each job says about itself: its settings out of ten controls, its background tasks, its quick actions. Option A's screens are drawn from it |
 | `src/d1/` | D1's five shells: `a/` to `e/` |
 | `src/d3/` | D3's three ways to say what a bot does: `a/`, `b/` and `c/`. Each turns its own setup into the same kind of plan for the fake bot. `shared/` holds what they have in common, such as the item window |
-| `scripts/` | The one file, the textures, the screenshots, and the measuring |
+| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what D2's share, `screens.mjs` the screens they go through |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
 
 ## How the motion works
-- **One engine** (`engine.ts`) moves everything on springs, one step a frame. Whatever is under way keeps its place and its speed when it gets another goal: that's why everything can be turned around. It writes only transforms, opacity and, where a style asks for it, a blur. The one exception is the column's fold, which lays the page out at each step.
+- **One engine** (`engine.ts`) moves everything on springs, one step a frame. Whatever is under way keeps its place and its speed when it gets another goal: that's why everything can be turned around. It writes only transforms, opacity and, where a style asks for it, a blur. The one exception is the column's fold: the column gets its width at each step, while the page beside it is laid out once, for the width it ends with, and only moved.
 - **The styles** (`styles.ts`) hold the times, and `acts.ts` what arriving, leaving, moving and changing mean in each.
 - **What's gone is gone at once** for the app. What's seen leaving is a copy nobody can click, so nothing waits for a motion.
 - **To use it:** `Sheet` and `Menu` grow by themselves (`useGrowth`); a list whose parts have a `data-key` inside `Moves` moves them; `Become` is for what changes inside a control, `Rolling` for a number, `useStacks` for slots.
 - A style belongs to the nearest `data-moves` around an element, so two can stand side by side, as in the lab.
 
 ## Measuring
-`node scripts/measure-d2.mjs` opens the built files and writes what it finds: how long each motion takes, whether it jumps or loses its speed when it's turned around, whether presses in the middle of one arrive, dropped frames, reduced motion, the contrast of every text in each look and theme, and whether the textures' pixels are sharp. Name parts to run only those: `times`, `turns`, `clicks`, `frames`, `reduced`, `contrast`, `textures` (this one needs `pnpm mine`). Leave the PC alone while it measures frames.
+A script that's given a setting the prototype doesn't know stops with an error; so none measures something else than it says.
+
+- **`node scripts/check-d2.mjs`** tries what D2's decisions say has to hold, one line each: nothing moves under the pointer, numbers, Pause updates, secrets, Back, every entry of "Problems and alternatives", and the faults that were found once. It ends with an error if one doesn't hold. Name checks to run only those.
+- **`node scripts/measure-d2.mjs`** opens the built files and writes what it finds: how long each motion takes, whether it jumps or loses its speed when it's turned around, whether presses in the middle of one arrive, dropped frames, reduced motion, whether every button does something and every stop of the Tab key shows its focus, and whether the textures' pixels are sharp. Name parts to run only those: `times`, `turns`, `clicks`, `frames`, `reduced`, `controls`, `textures` (this one needs `pnpm mine`). Leave the PC alone while it measures frames.
+- **`node scripts/contrast.mjs`** takes about eight minutes. It measures every text, icon, control and focus outline on the screen's own pixels, on every screen, in both themes and sizes, and pictures what's below its limit. Part of a screen's name runs only those and writes no report.
+
+### What the blur costs on your PC
+1. Run `pnpm mine`, then `node scripts/measure-blur.mjs` in this folder.
+2. An Edge window opens for about a minute and a half and opens and closes a sheet by itself, with the blur and without it. Leave it in front and don't touch anything. With Minecraft running beside it, the numbers say what the blur costs while you play.
+3. The result is `target/shots/d2/blur.md`: how many frames came late, with the blur and without.
 
 ## Adding a later topic
 1. Give it a folder beside `d1/`, such as `d4/`, with a component for each option.

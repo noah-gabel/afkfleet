@@ -79,7 +79,6 @@ export function Popover({
       panel: box,
       inner: null,
       shade: null,
-      page: null,
       source: button.current,
     });
     (box.querySelector<HTMLElement>("input") ?? box).focus({ preventScroll: true });

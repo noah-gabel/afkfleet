@@ -59,6 +59,11 @@ export interface Bot {
   earned: number;
   balance: number;
   stars: number;
+  /**
+   * The clock's time when its numbers last changed because the person asked for it, by a quick action or
+   * by skipping time. Only then do they count to their new value; what changes by itself is just there.
+   */
+  askedAt: number | null;
   health: number;
   hunger: number;
   /** The last problem, in plain words. */

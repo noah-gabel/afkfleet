@@ -1,5 +1,5 @@
 // Linking a Minecraft account, a fake: a code to enter at Microsoft. Signing an account in again is the
-// same step.
+// same step. The code is a secret: its sheet closes at once and leaves nothing on the page.
 import { CopyIcon } from "lucide-react";
 import { useState } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
@@ -22,7 +22,7 @@ export function LinkAccount({
   const name = nextName(world);
   const addBot = useAddLabel();
   return (
-    <Sheet name="link-account" title={addBot} onClose={onClose}>
+    <Sheet name="link-account" title={addBot} secret onClose={onClose}>
       <MicrosoftCode />
       <Button
         onClick={() => {
@@ -43,7 +43,7 @@ export function SignInAgain({ account, onClose }: { account: string; onClose: ()
   const { act } = useWorld();
   const { note } = useAppWindow();
   return (
-    <Sheet name="sign-in-again" title={`Sign ${account} in again`} onClose={onClose}>
+    <Sheet name="sign-in-again" title={`Sign ${account} in again`} secret onClose={onClose}>
       <MicrosoftCode />
       <Button
         onClick={() => {

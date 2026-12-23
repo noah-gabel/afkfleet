@@ -1,6 +1,7 @@
 // The three styles of motion the prototype compares. All go on the same spring, the user's own, and take
-// the same times to go somewhere. They differ in what a change means, not in a number: where a thing comes from, what it does on the way, and what stays put. What each does at a
-// moment is in acts.ts, grow.ts and useStacks.ts; here are its name, its times and its spring.
+// the same times to go somewhere. They differ in what a change means, not in a number: where a thing
+// comes from, what it does on the way, and what stays put. What each does at a moment is in acts.ts,
+// grow.ts and useStacks.ts; here are its name, its times and its spring.
 //
 // A style belongs to a scope, an element with `data-moves`: the app window, or one column of the motion
 // lab. The tuning panel sets the spring and scales the times.

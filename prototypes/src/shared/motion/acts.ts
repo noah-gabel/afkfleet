@@ -37,15 +37,13 @@ export function makeGhost(element: HTMLElement) {
   element.inert = true;
   element.dataset.ghost = "";
   element.setAttribute("aria-hidden", "true");
-  element.removeAttribute("id");
   element.style.pointerEvents = "none";
-  // Nobody finds it by its name or its key any more: another one may already stand there.
-  for (const named of [
-    element,
-    ...element.querySelectorAll<HTMLElement>("[data-name], [data-key]"),
-  ]) {
-    delete named.dataset.name;
-    delete named.dataset.key;
+  // Nothing in it is found by a name, a key or an ID any more, and no choice of it counts beside another's
+  // of the same name: the next one may already stand there.
+  for (const part of [element, ...element.querySelectorAll("*")]) {
+    for (const mark of ["id", "name", "data-name", "data-key"]) {
+      part.removeAttribute(mark);
+    }
   }
 }
 

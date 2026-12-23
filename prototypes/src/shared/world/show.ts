@@ -1,6 +1,6 @@
 // What the tuning panel's "Motions" makes happen, so a motion can be seen without waiting for it: real
 // changes in the fake world, which the screens then show as they show any other.
-import { chatted, happened, withBot } from "./change";
+import { asked, chatted, happened, withBot } from "./change";
 import { withMore } from "./items";
 import type { World } from "./types";
 
@@ -13,7 +13,11 @@ export type Shown = "needs" | "money" | "item" | "shifted" | "sold" | "line" | "
 /** How much "money" adds: every digit of a balance changes. */
 const MONEY = 12_345_678;
 
-export function shown(world: World, what: Shown, name: string): World {
+/** `world` once the person asked to see `what` happen to the bot `name`. */
+export const shown = (world: World, what: Shown, name: string): World =>
+  asked(changed(world, what, name));
+
+function changed(world: World, what: Shown, name: string): World {
   switch (what) {
     case "needs":
       return {

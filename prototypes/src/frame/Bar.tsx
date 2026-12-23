@@ -1,4 +1,4 @@
-// The prototype's own bar: which topic and option, which look and how dense, for whom and with which right
+// The prototype's own bar: which topic and option, which look and motion, for whom and with which right
 // on a shared bot, how large the window is, the theme, D3's preset switch, its time and what can be made
 // to happen, the element names, the tuning panel, and Start over. It has a surface of its own, so nobody
 // takes it for a part of the app.
@@ -19,7 +19,6 @@ import { useWorld } from "../shared/world/world";
 import { BarButton, Choice } from "./BarButton";
 import {
   type Choices,
-  DENSITIES,
   MOVES,
   optionsOf,
   PACES,
@@ -87,12 +86,6 @@ export function Bar({
         <FlaskConicalIcon aria-hidden className="size-3" />
         Motion lab
       </BarButton>
-      <Choice
-        name="Density"
-        values={DENSITIES}
-        value={choices.density}
-        onChange={(density) => onChange({ density })}
-      />
       <Choice
         name="Who"
         values={PEOPLE}

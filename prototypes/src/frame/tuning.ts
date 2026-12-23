@@ -4,11 +4,12 @@
 import type { CSSProperties } from "react";
 import { PULL, settlesAt, springAt } from "../shared/motion/spring";
 import { isMoves, type MovesId, STYLES } from "../shared/motion/styles";
+import { type AlternativeId, inOrder, isAlternative } from "./alternatives";
 import { designedOf, type LookId } from "./looks";
 
 export type Tint = "cool" | "neutral" | "warm";
 
-/** Everything the panel sets but the look, the motion's style, the theme and the density: the bar's too. */
+/** Everything the panel sets but the look, the motion's style and the theme: the bar's too. */
 export interface Tuning {
   /** How long a motion takes, as a factor on its designed time. */
   speed: number;
@@ -62,6 +63,18 @@ export const isTint = (value: unknown): value is Tint => TINTS.some((one) => one
 export function inRange(of: Slider, value: number): number {
   const { min, max } = RANGES[of];
   return Math.min(max, Math.max(min, value));
+}
+
+/** The settings of `text` from the hash that aren't understood, or lie outside their slider's range. */
+export function unreadTuning(text: string): readonly string[] {
+  return text.split(",").filter((part) => {
+    const [key = "", raw = ""] = part.split(":");
+    return !(
+      (key === "tint" && isTint(raw)) ||
+      (key === "reduceMotion" && ["true", "false"].includes(raw)) ||
+      (isSlider(key) && raw !== "" && inRange(key, Number(raw)) === Number(raw))
+    );
+  });
 }
 
 /** What `text` from the hash sets (`speed:1.5,tint:warm`), over the designed values. */
@@ -158,6 +171,8 @@ export function tuned(look: LookId, moves: MovesId, tuning: Tuning, slow: number
     "--shadow": String(tuning.shadow),
     "--state": String(tuning.state),
     "--behind": tuning.blur === 0 ? "none" : `blur(${tuning.blur}px)`,
+    // Without blur the page behind a sheet is darker instead.
+    ...(tuning.blur === 0 ? { "--behind-ground": "var(--scrim-plain)" } : {}),
     "--tune-hue": String(tuning.hue),
   };
   return {
@@ -174,20 +189,30 @@ export function tuned(look: LookId, moves: MovesId, tuning: Tuning, slow: number
 export interface Handed {
   look: LookId;
   moves: MovesId;
-  density: string;
   theme: string;
   tuning: Tuning;
+  alternatives: readonly AlternativeId[];
 }
 
+/** Density goes by the window alone (D2-4); the texts handed around say so. */
+const DENSITY = "auto";
+
 /** `handed` as one line of JSON, every value in it. */
-export function writeSettings({ look, moves, density, theme, tuning }: Handed): string {
-  return JSON.stringify({ look: Number(look), motion: Number(moves), density, theme, ...tuning });
+export function writeSettings({ look, moves, theme, tuning, alternatives }: Handed): string {
+  return JSON.stringify({
+    look: Number(look),
+    motion: Number(moves),
+    density: DENSITY,
+    theme,
+    ...tuning,
+    alternatives,
+  });
 }
 
 /**
  * What a settings text says, or null if it's none. What it leaves out stays as in `now`: its look, its
- * motion. A number it leaves out or that makes no sense is the look's own; `skipped` names the ones that
- * weren't understood.
+ * motion. A number it leaves out or that makes no sense is the look's own, and an alternative it doesn't
+ * name is off; `skipped` names the ones that weren't understood.
  */
 export function readSettings(
   text: string,
@@ -195,9 +220,9 @@ export function readSettings(
 ): {
   look: LookId;
   moves: MovesId;
-  density: unknown;
   theme: unknown;
   tuning: Tuning;
+  alternatives: readonly AlternativeId[];
   skipped: string[];
 } | null {
   // A chat may have put quotes or a sentence around it.
@@ -214,12 +239,21 @@ export function readSettings(
   if (typeof given !== "object" || given === null) {
     return null;
   }
-  const { look: number, motion, density, theme, ...rest } = given as Record<string, unknown>;
+  const {
+    look: number,
+    motion,
+    density,
+    theme,
+    alternatives = [],
+    ...rest
+  } = given as Record<string, unknown>;
   // The first tuning panel's texts had no look and no motion yet.
   const look = isLook(String(number)) ? (String(number) as LookId) : now.look;
   const moves = isMoves(String(motion)) ? (String(motion) as MovesId) : now.moves;
   let tuning = designedOf(look);
-  const skipped: string[] = [];
+  const skipped: string[] = density === undefined || density === DENSITY ? [] : ["density"];
+  const on: readonly unknown[] = Array.isArray(alternatives) ? alternatives : [alternatives];
+  skipped.push(...on.filter((one) => !isAlternative(one)).map(String));
   for (const [key, value] of Object.entries(rest)) {
     if (key === "tint" && isTint(value)) {
       tuning = { ...tuning, tint: value };
@@ -231,5 +265,5 @@ export function readSettings(
       skipped.push(key);
     }
   }
-  return { look, moves, density, theme, tuning, skipped };
+  return { look, moves, theme, tuning, alternatives: inOrder(on.filter(isAlternative)), skipped };
 }

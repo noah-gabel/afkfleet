@@ -3,11 +3,13 @@
 // hash too, and goes into one line of text and back.
 import { CheckIcon, ClipboardPasteIcon, CopyIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import type { Visit } from "./alternatives";
 import { BarButton, Choice } from "./BarButton";
-import { type Choices, DENSITIES, known, THEMES } from "./choices";
+import { type Choices, DECIDED, known, THEMES } from "./choices";
 import { copyText } from "./copy";
 import { designedOf, LOOK_NAMES } from "./looks";
 import { Motions } from "./Motions";
+import { Problems } from "./Problems";
 import {
   easingOf,
   RANGES,
@@ -27,15 +29,18 @@ export function TuningPanel({
   slow,
   onChange,
   onSlow,
+  onVisit,
   onClose,
 }: {
   choices: Choices;
   slow: number;
   onChange: (change: Partial<Choices>) => void;
   onSlow: (slow: number) => void;
+  /** Opens the screen something shows on. */
+  onVisit: (to: Visit) => void;
   onClose: () => void;
 }) {
-  const { look, moves, density, tuning, theme } = choices;
+  const { look, moves, tuning, theme, alternatives } = choices;
   const designed = designedOf(look);
   const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
   const row = { designed, tuning, onChange: set };
@@ -63,9 +68,8 @@ export function TuningPanel({
       </div>
 
       <Settings
-        text={writeSettings({ look, moves, density, theme, tuning })}
-        // Light and dark are both designed, and so is each density: Reset leaves those choices alone.
-        onReset={() => onChange({ tuning: designed })}
+        text={writeSettings({ look, moves, theme, tuning, alternatives })}
+        onReset={() => onChange({ ...DECIDED, tuning: designedOf(DECIDED.look), alternatives: [] })}
         onPaste={(text) => {
           const read = readSettings(text, { look, moves });
           if (read === null) {
@@ -75,7 +79,7 @@ export function TuningPanel({
             look: read.look,
             moves: read.moves,
             tuning: read.tuning,
-            density: known(DENSITIES, read.density) ?? density,
+            alternatives: read.alternatives,
             theme: known(THEMES, read.theme) ?? theme,
           });
           return read.skipped.length === 0
@@ -83,6 +87,14 @@ export function TuningPanel({
             : `Taken over, without what it doesn't know: ${read.skipped.join(", ")}.`;
         }}
       />
+
+      <Group title="Problems and alternatives">
+        <Problems
+          on={alternatives}
+          onChange={(next) => onChange({ alternatives: next })}
+          onVisit={onVisit}
+        />
+      </Group>
 
       <Group title="Motions">
         <Motions slow={slow} onSlow={onSlow} />
@@ -287,7 +299,7 @@ function Curve({ tuning }: { tuning: Tuning }) {
   );
 }
 
-/** Every value as one short text to paste into a chat, the way back in, and the look's own values. */
+/** Every value as one short text to paste into a chat, the way back in, and the way back to the decision. */
 function Settings({
   text,
   onReset,
@@ -317,7 +329,10 @@ function Settings({
           )}
           {now?.worked === true ? "Copied" : "Copy settings"}
         </BarButton>
-        <BarButton title="Back to the look's own values" onClick={onReset}>
+        <BarButton
+          title="Back to look 2 and motion 2, dark, as you decided, without an alternative"
+          onClick={onReset}
+        >
           <RotateCcwIcon aria-hidden className="size-3" />
           Reset
         </BarButton>

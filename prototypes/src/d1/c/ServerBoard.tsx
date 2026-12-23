@@ -11,7 +11,7 @@ import { LinkAccount } from "../../shared/screens/LinkAccount";
 import { type AdminPart, type Place, type Shell, ShellContext } from "../../shared/shell";
 import { CountBadge, ScreenHead } from "../../shared/ui";
 import { SERVERS, serverOf } from "../../shared/world/jobs";
-import type { ServerId, World } from "../../shared/world/types";
+import type { FleetEvent, ServerId, World } from "../../shared/world/types";
 import { useWorld, waitingFor } from "../../shared/world/world";
 import { Board } from "./Board";
 
@@ -180,7 +180,8 @@ function TopBar({
 function Activity({ server }: { server: ServerId }) {
   const { world } = useWorld();
   const here = new Set(world.bots.filter((bot) => bot.server === server).map((bot) => bot.name));
-  const events = world.events.filter((event) => event.bot === null || here.has(event.bot));
+  const isHere = (event: FleetEvent) => event.bot === null || here.has(event.bot);
+  const events = world.events.filter(isHere);
   const { name } = serverOf(server);
   const admin = world.persona === "admin";
   return (
@@ -197,7 +198,7 @@ function Activity({ server }: { server: ServerId }) {
             Nothing happened yet.
           </p>
         ) : admin ? (
-          <FilteredEvents events={events} />
+          <FilteredEvents isShown={isHere} />
         ) : (
           <EventTimeline events={events} />
         )}

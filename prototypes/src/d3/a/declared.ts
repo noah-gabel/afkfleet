@@ -18,7 +18,10 @@ interface Base {
   hint?: string;
   /** Only while another setting of the group, a choice, is this. */
   while?: { key: string; is: string };
-  /** It belongs to a schedule, so only somebody with Manage may change it, whatever its kind is. */
+  /**
+   * It says when money or items are given away, so only somebody with Manage may change it, whatever its
+   * kind is (D3-15). A time that gives nothing away, like when a bot eats, is Control's.
+   */
   gives?: true;
 }
 
@@ -28,7 +31,10 @@ export type Control = Base &
     | { kind: "switch"; about: string; says: string }
     | { kind: "number"; unit: string; min: number; max: number; step?: number; tooLow?: string }
     | { kind: "amount" }
-    /** `asks`: what the setup says while none is picked; without `needed` it may stay so. */
+    /**
+     * `asks`: the setup's question; the item window's title says the bot's name for its "it". Without
+     * `needed` none may be picked.
+     */
     | { kind: "item"; asks: string; many: boolean; blocks: boolean; needed: boolean }
     | { kind: "price"; asks: string }
     /** `days`: with the days it comes on, a whole schedule. */
@@ -153,6 +159,7 @@ export const JOBS: readonly JobDeclaration[] = [
           { value: "every", label: "Every … hours" },
           { value: "daily", label: "Every day at a time" },
         ],
+        gives: true,
       },
       {
         key: "every",
@@ -160,6 +167,7 @@ export const JOBS: readonly JobDeclaration[] = [
         kind: "duration",
         unit: "minutes",
         while: { key: "when", is: "every" },
+        gives: true,
       },
       {
         key: "at",
@@ -167,6 +175,7 @@ export const JOBS: readonly JobDeclaration[] = [
         kind: "time",
         days: false,
         while: { key: "when", is: "daily" },
+        gives: true,
       },
       spot(),
     ],

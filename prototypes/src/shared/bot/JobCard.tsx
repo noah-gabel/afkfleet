@@ -42,7 +42,7 @@ export function JobCard({ bot }: { bot: Bot }) {
       {choosing ? (
         <Sheet
           name="job-choices"
-          title="Change job"
+          title={`Change ${bot.name}'s job`}
           mark="Placeholder until D3"
           onClose={() => setChoosing(false)}
         >

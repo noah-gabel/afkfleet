@@ -109,7 +109,7 @@ export function ZonePicker({ zone, onChange }: { zone: string; onChange: (zone: 
           }}
           onKeyDown={onKeyDown}
           onBlur={close}
-          className="h-8 w-48 rounded-lg border border-input bg-background pr-2 pl-8 text-sm placeholder:text-muted-foreground"
+          className="h-8 w-48 rounded-lg border border-input bg-field pr-2 pl-8 text-sm placeholder:text-muted-foreground"
         />
       </span>
       {open ? (

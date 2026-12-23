@@ -1,6 +1,7 @@
 // The one thing that's wrong with a bot, in plain words, with the way to fix it where there is one.
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
+import { useAlternative } from "../../frame/alternatives";
 import { SignInAgain } from "../screens/LinkAccount";
 import { useShell } from "../shell";
 import { Button } from "../ui";
@@ -64,6 +65,7 @@ export function Problem({
   const text = open ?? problemOf(bot, world);
   const signIn = needsSignIn(bot, world);
   const urgent = open !== null;
+  const fix = useAlternative("fix") && urgent && !boxed ? "default" : "outline";
   if (text === null) {
     return null;
   }
@@ -84,7 +86,7 @@ export function Problem({
       {signIn ? (
         <Button
           data-name="sign-in-button"
-          variant="outline"
+          variant={fix}
           size="sm"
           onClick={() => setSigningIn(true)}
         >
@@ -92,7 +94,7 @@ export function Problem({
         </Button>
       ) : null}
       {bot.state === "waiting" && world.persona === "admin" ? (
-        <Button variant="outline" size="sm" onClick={() => openPlace("admin", "agents")}>
+        <Button variant={fix} size="sm" onClick={() => openPlace("admin", "agents")}>
           See the agents
         </Button>
       ) : null}

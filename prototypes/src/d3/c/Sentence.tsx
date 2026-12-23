@@ -132,7 +132,7 @@ export function Sentence({
       {open === "items" ? (
         <ItemWindow
           bot={bot}
-          title={line.kind === "drop" ? "What should it drop?" : "What should it sell?"}
+          title={`What should ${bot.name} ${line.kind === "drop" ? "drop" : "sell"}?`}
           picked={line.items}
           onDone={(items) => {
             onChange({ ...line, items });
@@ -143,7 +143,7 @@ export function Sentence({
       {open === "prices" ? (
         <Sheet
           name="price-window"
-          title="What goes to auction?"
+          title={`What should ${bot.name} auction?`}
           wide
           onClose={() => setOpen(null)}
           footer={

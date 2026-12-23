@@ -16,12 +16,12 @@ import {
   WalletIcon,
   WorkflowIcon,
 } from "lucide-react";
-import { useState } from "react";
 import { useActivity } from "../activity";
 import { useEventWords } from "../bot/wording";
 import { plural } from "../format";
 import { Moves } from "../motion/Moves";
-import { useShell } from "../shell";
+import { PauseUpdates, useUpdates } from "../pause";
+import { useKept, useShell } from "../shell";
 import { Button, Select } from "../ui";
 import { dayName } from "../world/events";
 import type { EventKind, FleetEvent } from "../world/types";
@@ -114,11 +114,13 @@ export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
 
 const ANY = "";
 
-/** `events` with filters for the person, the bot and the kind. */
-export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
-  const [who, setWho] = useState(ANY);
-  const [bot, setBot] = useState(ANY);
-  const [kind, setKind] = useState(ANY);
+/** The events `isShown` lets through, with filters for the person, the bot and the kind. */
+export function FilteredEvents({ isShown }: { isShown: (event: FleetEvent) => boolean }) {
+  const updates = useUpdates(null, isShown);
+  const { events } = updates;
+  const [who, setWho] = useKept("who", ANY);
+  const [bot, setBot] = useKept("bot", ANY);
+  const [kind, setKind] = useKept("kind", ANY);
   const inD1 = useActivity() === null;
   const people = [...new Set(events.flatMap((event) => event.who ?? []))].toSorted();
   const bots = [...new Set(events.flatMap((event) => event.bot ?? []))].toSorted();
@@ -168,6 +170,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
             Clear filters
           </Button>
         ) : null}
+        <PauseUpdates paused={updates} className="ml-auto" />
       </div>
       {shown.length === 0 ? (
         <p className="rounded-xl border border-dashed border-input px-4 py-8 text-center text-muted-foreground">

@@ -2,6 +2,7 @@
 // from a slow clock to a fast one. Everything that's due on the way happens.
 import { count, money, span, timeOfDay } from "../format";
 import {
+  asked,
   chatted,
   type Event,
   happened,
@@ -19,8 +20,8 @@ import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";
 
 const DAY = 24 * 3_600;
-/** How long a quick action's result stays, in real seconds. */
-const SHOWS = 4;
+/** How long a quick action's result is known, in real seconds: the longest a button shows it. */
+const SHOWS = 8;
 /** How long the first of two shows its result before the one that waited begins, and how long one takes. */
 const SHOWS_FIRST = 1;
 const RUNS = 2;
@@ -69,7 +70,7 @@ export const beginQuick = (
 const SKIPS = 60;
 
 /** `world` a day later, with everything that came due on the way. */
-export const skipDay = (world: World): World => skipped(world, DAY);
+export const skipDay = (world: World): World => asked(skipped(world, DAY));
 
 /** How long before a payout a skip to it ends, in real seconds: so it's seen to happen. */
 const BEFORE = 3;
@@ -77,7 +78,9 @@ const BEFORE = 3;
 const FAR = 100;
 
 /** `world` just before the next payout of the bot `name`, however far that is. */
-export function skipToPayout(world: World, name: string): World {
+export const skipToPayout = (world: World, name: string): World => asked(toPayout(world, name));
+
+function toPayout(world: World, name: string): World {
   const due = nextPayout(world, name);
   if (due === null) {
     return world;
@@ -436,6 +439,7 @@ function finish(world: World, key: string, running: Running): World {
         next = withBot(next, name, (one) => ({
           ...one,
           balance: one.balance + sold,
+          askedAt: world.clock,
           earned: one.earned + sold,
         }));
         next = happened(next, {
@@ -449,7 +453,11 @@ function finish(world: World, key: string, running: Running): World {
         const paid = Math.min(PAYOUT, bot.balance);
         total += paid;
         if (paid > 0) {
-          next = withBot(next, name, (one) => ({ ...one, balance: one.balance - paid }));
+          next = withBot(next, name, (one) => ({
+            ...one,
+            balance: one.balance - paid,
+            askedAt: world.clock,
+          }));
           next = happened(next, { ...own, kind: "payout", phrase: `paid out ${money(paid)}` });
         }
         break;

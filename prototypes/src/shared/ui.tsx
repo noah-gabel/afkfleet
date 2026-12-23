@@ -25,10 +25,10 @@ const VARIANT = {
 } as const;
 const SIZE = {
   default: "h-8 rounded-lg px-2.5 text-sm [&_svg]:size-4",
-  sm: "h-7 rounded-pill px-2.5 text-note [&_svg]:size-3.5",
+  sm: "h-7 rounded-lg px-2.5 text-note [&_svg]:size-3.5",
   lg: "h-9 rounded-lg px-3.5 text-sm [&_svg]:size-4",
   icon: "size-8 rounded-lg [&_svg]:size-4",
-  "icon-sm": "size-7 rounded-pill [&_svg]:size-3.5",
+  "icon-sm": "size-7 rounded-lg [&_svg]:size-3.5",
 } as const;
 
 /** The app's button. */
@@ -306,7 +306,7 @@ export function Select({
     >
       <span className={hideLabel ? "sr-only" : undefined}>{label}</span>
       <select
-        className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm text-foreground control-size [&_option]:bg-popover [&_option]:text-popover-foreground"
+        className="h-8 min-w-0 rounded-lg border border-input bg-field px-2 text-sm text-foreground control-size [&_option]:bg-popover [&_option]:text-popover-foreground"
         {...props}
       >
         {children}

@@ -29,6 +29,8 @@ interface Kept {
   columns: number;
 }
 
+/** A width that changes by this much at once wasn't dragged there: the column was folded. */
+const JUMP = 40;
 /** More at once than this is another list, not a list that changed: it only fades in. */
 const MOST = 12;
 /** What follows what, in milliseconds: the room opens, then the new one comes. */
@@ -81,8 +83,10 @@ function settleParts(list: HTMLElement, before: Kept, now: Kept) {
   const gone = [...before.parts].filter(([key]) => !now.parts.has(key));
   const come = [...now.parts].filter(([key]) => !before.parts.has(key));
   const another = gone.length + come.length > MOST;
-  // Another width moves everything at once, step by step: only a change of the columns is a jump.
-  if (!another && (before.width === now.width || before.columns !== now.columns)) {
+  // A window that's dragged moves everything step by step, and nothing follows it. A change of the columns
+  // is a jump, and so is a width that's another one at once.
+  const wider = Math.abs(before.width - now.width);
+  if (!another && (wider === 0 || wider > JUMP || before.columns !== now.columns)) {
     let nth = 0;
     for (const [key, { element, place }] of now.parts) {
       const was = before.parts.get(key);

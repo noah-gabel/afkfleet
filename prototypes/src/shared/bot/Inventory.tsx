@@ -9,6 +9,7 @@ import { Rolling } from "../motion/Rolling";
 import { useStackLeaving, useStacks } from "../motion/useStacks";
 import { HAS_TEXTURES } from "../pictures/Pixels";
 import { cx, Panel } from "../ui";
+import { wasAsked } from "../world/change";
 import type { Bot, Item } from "../world/types";
 import { useWorld } from "../world/world";
 
@@ -38,7 +39,8 @@ export function Inventory({ bot }: { bot: Bot }) {
   const named = slots.find((slot) => slot.at === picked) ?? null;
   const used = bot.slots.filter((item) => item !== null).length;
   const grid = useRef<HTMLDivElement>(null);
-  const { act } = useWorld();
+  const { world, act } = useWorld();
+  const own = wasAsked(world, [bot]);
   useStacks(grid, bot.slots, (from, to) => {
     if (from < bot.slots.length && to < bot.slots.length) {
       act({ type: "move-stack", bot: bot.name, from, to });
@@ -71,6 +73,7 @@ export function Inventory({ bot }: { bot: Bot }) {
     <SlotCell
       key={slot.at}
       slot={slot}
+      own={own}
       held={slot.at === bot.held}
       picked={slot.at === picked}
       tabStop={slot.at === tabStop}
@@ -123,6 +126,7 @@ const CELL = "relative block aspect-square";
 
 export function SlotCell({
   slot,
+  own = false,
   held,
   picked,
   tabStop,
@@ -130,6 +134,8 @@ export function SlotCell({
   onPick,
 }: {
   slot: Slot;
+  /** Whether what's in it now came of something the person did: then its number counts. */
+  own?: boolean;
   held: boolean;
   picked: boolean;
   tabStop: boolean;
@@ -169,14 +175,14 @@ export function SlotCell({
           frame,
         )}
       >
-        <Stack key={item.name} item={item} />
+        <Stack key={item.name} item={item} own={own} />
       </button>
     </span>
   );
 }
 
 /** What lies in a slot. */
-function Stack({ item }: { item: Item }) {
+function Stack({ item, own }: { item: Item; own: boolean }) {
   const leaving = useStackLeaving(item.name);
   return (
     <span
@@ -187,18 +193,15 @@ function Stack({ item }: { item: Item }) {
       <ItemIcon item={item} className="size-3/5" />
       {item.count === 1 ? null : (
         <span className={cx(COUNT, "text-tiny leading-3.5")}>
-          <Rolling value={item.count} format={(count) => String(Math.round(count))} />
+          <Rolling value={item.count} own={own} format={(count) => String(Math.round(count))} />
         </span>
       )}
     </span>
   );
 }
 
-/** How many, in the slot's corner. Over a whole picture a number needs an edge of its own. */
-const COUNT = cx(
-  "absolute right-0.5 bottom-0 font-mono font-semibold",
-  HAS_TEXTURES && "text-rimmed",
-);
+/** How many, in the slot's corner. Over a picture, a drawing too, a number needs an edge of its own. */
+const COUNT = "absolute right-0.5 bottom-0 font-mono font-semibold text-rimmed";
 
 /**
  * One slot standing alone, as the picture of something: the same as the grid's, in the grid's size or

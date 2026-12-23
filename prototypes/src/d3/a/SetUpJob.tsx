@@ -161,6 +161,7 @@ export function SetUpJob({
 
   const { job } = at;
   const { name, settings } = jobInfo(job);
+  const title = `${bot.name}'s job: ${name}`;
   const back = () => setAt({ view: "catalogue" });
   const start = on && !(edit && job === setup.job) ? "Start" : "Save";
 
@@ -169,7 +170,7 @@ export function SetUpJob({
     return (
       <Sheet
         name="job-setup"
-        title={name}
+        title={title}
         onClose={onClose}
         footer={
           <>
@@ -210,7 +211,7 @@ export function SetUpJob({
     return (
       <Sheet
         name="job-setup"
-        title={edit ? `Settings of ${name}` : name}
+        title={edit ? `${bot.name}'s settings for ${name}` : title}
         onClose={onClose}
         footer={
           <>
@@ -240,7 +241,7 @@ export function SetUpJob({
   return (
     <Sheet
       name="job-setup"
-      title={name}
+      title={title}
       {...(steps.length > 1 ? { mark: `Step ${at.step + 1} of ${steps.length}` } : {})}
       wide={step !== "others"}
       onClose={onClose}

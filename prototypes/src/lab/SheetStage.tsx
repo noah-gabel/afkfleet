@@ -15,13 +15,12 @@ const JOBS = [
 
 export function SheetStage({ name, there, onPress, onThere }: StageProps) {
   const [layer, setLayer] = useState<HTMLElement | null>(null);
-  const page = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLDivElement>(null);
   const tools = useMemo<AppWindowTools>(
     () => ({
       layer,
-      page,
       stage: button,
+      compact: false,
       hold: () => () => {},
       showTip: () => {},
       hideTip: () => {},
@@ -31,7 +30,7 @@ export function SheetStage({ name, there, onPress, onThere }: StageProps) {
   );
   return (
     <AppWindowContext value={tools}>
-      <div ref={page} className="flex h-full flex-col gap-3 bg-background p-4">
+      <div className="flex h-full flex-col gap-3 bg-background p-4">
         <div className="flex items-center gap-3 surface-card pad-card">
           <HeadsContext value={true}>
             <BotTile name="BerryBot" colour={1} />

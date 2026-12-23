@@ -12,8 +12,8 @@ import {
 } from "react";
 import { arrive, leaveBehind } from "../shared/motion/acts";
 import type { MovesId } from "../shared/motion/styles";
-import type { Density, WindowSize } from "./choices";
-import { DensityContext } from "./density";
+import { type AlternativeId, AlternativesContext } from "./alternatives";
+import type { WindowSize } from "./choices";
 import type { LookId } from "./looks";
 import { type Tuning, tuned } from "./tuning";
 import { AppWindowContext, type AppWindowTools, type TipSide } from "./window";
@@ -24,7 +24,7 @@ const SIZE: Record<WindowSize, string> = {
   fill: "min-h-[25rem] min-w-[30rem] flex-1",
 };
 
-/** Below this width the window is compact by itself: where the bots' column folds too. */
+/** Below this width the window is compact: where the bots' column folds too. Nobody chooses it (D2-4). */
 const ROOMY_FROM = 960;
 
 /** The element around the window that has the look and nothing of the tuning: what's recoloured starts there. */
@@ -44,22 +44,22 @@ export function AppWindow({
   size,
   look,
   moves,
-  density,
   tuning,
+  alternatives,
   slow,
   children,
 }: {
   size: WindowSize;
   look: LookId;
   moves: MovesId;
-  density: Density;
   tuning: Tuning;
+  alternatives: readonly AlternativeId[];
   /** How many times slower than set every motion goes, to look at it. */
   slow: number;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(size === "800");
+  const [compact, setCompact] = useState(size === "800");
   useLayoutEffect(() => {
     const element = box.current;
     if (element === null) {
@@ -67,15 +67,13 @@ export function AppWindow({
     }
     const watch = new ResizeObserver(([entry]) => {
       if (entry !== undefined) {
-        setNarrow(entry.contentRect.width < ROOMY_FROM);
+        setCompact(entry.contentRect.width < ROOMY_FROM);
       }
     });
     watch.observe(element);
     return () => watch.disconnect();
   }, []);
-  const compact = density === "compact" || (density === "auto" && narrow);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
-  const page = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const [note, setNote] = useState<{ text: string; id: number } | null>(null);
   const [held, setHeld] = useState(0);
@@ -161,8 +159,8 @@ export function AppWindow({
   }, [note]);
 
   const tools = useMemo<AppWindowTools>(
-    () => ({ layer, page, stage: null, hold, showTip, hideTip, note: say }),
-    [layer, hold, showTip, hideTip, say],
+    () => ({ layer, stage: null, compact, hold, showTip, hideTip, note: say }),
+    [layer, compact, hold, showTip, hideTip, say],
   );
 
   return (
@@ -177,11 +175,14 @@ export function AppWindow({
           data-slot="app-window"
           {...tuned(look, moves, tuning, slow)}
           data-density={compact ? "compact" : "roomy"}
+          data-alt={alternatives.join(" ")}
           className={`@container/app relative overflow-clip rounded-[4px] bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
         >
-          <div ref={page} className="h-full" inert={held > 0}>
-            <DensityContext value={density}>{children}</DensityContext>
-          </div>
+          <AlternativesContext value={alternatives}>
+            <div className="h-full" inert={held > 0}>
+              {children}
+            </div>
+          </AlternativesContext>
           <div ref={setLayer} className="pointer-events-none absolute inset-0 z-40" />
           <output className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center p-4">
             {note === null ? null : (
@@ -217,7 +218,7 @@ function Note({ text, onClose }: { text: string; onClose: () => void }) {
         type="button"
         aria-label="Close the note"
         onClick={onClose}
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill hover:bg-accent"
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-lg hover:bg-accent"
       >
         <XIcon aria-hidden className="size-3.5" />
       </button>

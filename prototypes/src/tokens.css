@@ -105,13 +105,13 @@
 }
 /* A slot of an inventory, in the grid or standing alone: a box, a hollow or a soft patch, by the look. */
 @utility surface-slot {
-  background-color: var(--muted);
+  background-color: var(--slot);
   border: 1px solid var(--slot-line);
   border-radius: var(--corner-small);
   box-shadow: var(--slot-sink);
 }
 @utility surface-slot-empty {
-  background-color: color-mix(in oklab, var(--muted) var(--slot-empty), transparent);
+  background-color: color-mix(in oklab, var(--slot) var(--slot-empty), transparent);
   border: 1px solid var(--slot-line);
   border-radius: var(--corner-small);
   box-shadow: var(--slot-sink);
@@ -138,6 +138,10 @@
 }
 @utility gap-cards {
   gap: calc(var(--spacing) * var(--gap-steps));
+}
+/* Between the parts of one card. */
+@utility gap-parts {
+  gap: calc(var(--spacing) * var(--part-steps, 2.5));
 }
 @utility surface-list {
   background-color: var(--card-ground);
@@ -182,7 +186,7 @@
     var(--choice-lift);
   @apply motion-lift;
   &:hover:not(:disabled) {
-    background-color: var(--accent);
+    background-color: var(--choice-hover);
   }
   &:is([aria-pressed="true"], [aria-current="true"], [data-picked="true"]) {
     box-shadow: inset 0 0 0 2px var(--primary);
@@ -203,8 +207,9 @@
   margin: var(--sheet-inset);
   color: var(--foreground);
 }
+/* The shade over the page behind a sheet. Without blur it's darker, so the sheet still stands on top. */
 @utility surface-behind {
-  background-color: var(--scrim);
+  background-color: var(--behind-ground, var(--scrim));
   backdrop-filter: var(--behind);
 }
 @utility surface-column {
@@ -287,6 +292,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
+  width: fit-content;
   white-space: nowrap;
   font-family: var(--state-font);
   font-size: var(--state-size);
@@ -424,6 +430,7 @@
   --color-qr-background: var(--qr-background);
   /* Prototype only. */
   --color-sheet: var(--sheet);
+  --color-field: var(--field);
   --color-chosen: var(--chosen);
   --color-count: var(--count);
   --color-count-foreground: var(--count-foreground);
@@ -520,7 +527,10 @@
   --frame-muted: #c0b8dd;
   --frame-accent: #4a3f73;
   --scrim: #16191c66;
+  --scrim-plain: #16191c66;
   /* Prototype only: a sheet's ground, a control's, a shadow's colour, what's chosen, a count, a bar. */
+  --field: #f4f5f6;
+  --slot: #e9ebed;
   --sheet: #f4f5f6;
   --shade: #16191c;
   --control: #f4f5f6;
@@ -623,7 +633,10 @@
   --frame-muted: #c0b8dd;
   --frame-accent: #4a3f73;
   --scrim: #000000a6;
+  --scrim-plain: #000000a6;
   /* Prototype only: a sheet's ground, a control's, a shadow's colour, what's chosen, a count, a bar. */
+  --field: #0f1113;
+  --slot: #212427;
   --sheet: #0f1113;
   --shade: #000000;
   --control: #25282c;
@@ -723,6 +736,10 @@
   --sidebar-border: #dee0e3;
   --sidebar-ring: #2c59b0;
   --scrim: #31343733;
+  --scrim-plain: #31343766;
+  /* A field is the lightest thing on its ground: in the page's grey it looked like one that's off. */
+  --field: #ffffff;
+  --slot: #eceff1;
   --sheet: #f4f7f9;
   --shade: #2f3235;
   --control: #393f4514;
@@ -779,6 +796,9 @@
   --sidebar-border: #e1e3e6;
   --sidebar-ring: #1f56c3;
   --scrim: #ffffffb3;
+  --scrim-plain: #ffffffb3;
+  --field: #ffffff;
+  --slot: #f2f4f7;
   --sheet: #ffffff;
   --shade: #181a1d;
   --control: #ffffff00;
@@ -824,6 +844,7 @@
   --live-ground: var(--card);
   --choice-ground: var(--card);
   --choice-line: var(--border);
+  --choice-hover: var(--accent);
   --float-edge: var(--input);
   --alert-ground: var(--card);
   --quiet-ground: var(--muted);
@@ -1145,6 +1166,10 @@
   --sidebar-border: #323437;
   --sidebar-ring: #a2c0f5;
   --scrim: #07090b80;
+  --scrim-plain: #07090bbf;
+  --field: #121517;
+  /* A little over the other quiet grounds: an empty slot has to be seen on its card as it is in the light. */
+  --slot: #2d3034;
   --sheet: #212427;
   --shade: #000000;
   --control: #f3f5f817;
@@ -1201,6 +1226,9 @@
   --sidebar-border: #2b2d30;
   --sidebar-ring: #9ebef8;
   --scrim: #0f1114b3;
+  --scrim-plain: #0f1114b3;
+  --field: #0f1114;
+  --slot: #1c1e21;
   --sheet: #181a1d;
   --shade: #000000;
   --control: #ffffff00;
@@ -1229,6 +1257,48 @@
   --sheet-lift:
     0 2px 8px color-mix(in srgb, var(--shade) calc(var(--shadow) * 30%), transparent),
     0 24px 60px -12px color-mix(in srgb, var(--shade) calc(var(--shadow) * 48%), transparent);
+}
+
+/* In the dark the higher a thing lies the lighter it is, and a sheet lies over the cards: what stands on
+   it is lighter still. In the cards' own colour it would melt into the sheet. */
+.dark [data-look="2"] .surface-sheet {
+  --card: color-mix(in oklab, var(--sheet) 92%, var(--foreground));
+  --card-ground: var(--card);
+  --choice-ground: var(--card);
+  --choice-hover: color-mix(in oklab, var(--sheet) 84%, var(--foreground));
+  --state-on: var(--card);
+  /* The designed line is the grey of these lighter cards: between two rows of one it wouldn't show. */
+  --border: color-mix(in oklab, var(--sheet) 84%, var(--foreground));
+}
+/* On that lighter ground a field's line needs a little more to reach 3:1. */
+.dark [data-look="2"] .surface-sheet .border-input {
+  border-color: color-mix(in oklab, var(--input) 90%, var(--foreground));
+}
+
+/*
+ * Prototype only: the alternatives to the user's own version that are nothing but another look for a part
+ * (frame/alternatives.ts lists them all). On the app window, over every look.
+ */
+[data-slot="app-window"][data-alt~="labels"] {
+  --badge: transparent;
+  --badge-line: transparent;
+  --badge-pad: 0px;
+  --ground-share: 0;
+  --state-on: transparent;
+  --state-pad: 0;
+}
+[data-alt~="labels"] .badge-box {
+  border-color: transparent;
+}
+[data-alt~="tight"][data-density="compact"] [data-name="overview"] {
+  --gap-steps: 2;
+  --card-steps: 2.5;
+  --part-steps: 1.5;
+}
+/* The button that puts a problem right stands under its text, never beside it: beside it, the text took
+   four lines instead of two. */
+[data-alt~="tight"][data-density="compact"] [data-name="overview"] [data-name="problem"] > p {
+  flex-basis: calc(100% - 3rem);
 }
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
@@ -1307,6 +1377,8 @@
   --designed-warning: var(--warning);
   --designed-destructive: var(--destructive);
   --designed-sheet: var(--sheet);
+  --designed-field: var(--field);
+  --designed-slot: var(--slot);
   --designed-primary-foreground: var(--primary-foreground);
   --designed-ring: var(--ring);
   --designed-info: var(--info);
@@ -1386,6 +1458,8 @@
 [data-slot="app-window"][data-tint] {
   --background: oklch(from var(--designed-background) l var(--tint-chroma) var(--tint-hue));
   --foreground: oklch(from var(--designed-foreground) l var(--tint-chroma) var(--tint-hue));
+  --field: oklch(from var(--designed-field) l var(--tint-chroma) var(--tint-hue));
+  --slot: oklch(from var(--designed-slot) l var(--tint-chroma) var(--tint-hue));
   --sheet: oklch(from var(--designed-sheet) l var(--tint-chroma) var(--tint-hue));
   --card: oklch(from var(--designed-card) l var(--tint-chroma) var(--tint-hue));
   --card-foreground: oklch(

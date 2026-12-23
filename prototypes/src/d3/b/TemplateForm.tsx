@@ -11,6 +11,7 @@ import { AmountField, IntervalField, NumberField, PlayerField } from "../shared/
 import { ItemWindow } from "../shared/ItemPicker";
 import { PriceList } from "../shared/Prices";
 import { spotWords } from "../shared/Spot";
+import { lower } from "../shared/words";
 import { type Field, isMissing, isSpot, itemsIn, pricesIn, type Template } from "./templates";
 
 /** The template's author, as a remark: "by alex", "HugoSMP preset". */
@@ -44,7 +45,7 @@ export function TemplateForm({
   return (
     <Sheet
       name="template-form"
-      title={template.name}
+      title={`${template.name} for ${bot.name}`}
       mark={authorMark(template)}
       wide
       onClose={onClose}
@@ -277,7 +278,7 @@ function ItemsField({
       {picking ? (
         <ItemWindow
           bot={bot}
-          title={field.label}
+          title={`${bot.name}: ${lower(field.label)}`}
           picked={picked}
           onDone={(next) => {
             onChange(next);

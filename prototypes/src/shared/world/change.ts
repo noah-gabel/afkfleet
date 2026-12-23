@@ -12,6 +12,16 @@ export function withBot(world: World, name: string, change: (bot: Bot) => Bot): 
   return { ...world, bots: world.bots.map((bot) => (bot.name === name ? change(bot) : bot)) };
 }
 
+/** Whether what `bots` have now came of something the person did, just now. */
+export const wasAsked = ({ clock }: World, bots: readonly Bot[]) =>
+  bots.some((bot) => bot.askedAt === clock);
+
+/** `world` with what its bots have now marked as the person's doing. */
+export const asked = (world: World): World => ({
+  ...world,
+  bots: world.bots.map((bot) => ({ ...bot, askedAt: world.clock })),
+});
+
 export interface Event {
   kind: EventKind;
   phrase: string;

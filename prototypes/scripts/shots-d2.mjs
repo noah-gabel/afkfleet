@@ -1,37 +1,38 @@
-// Screenshots of the D2 prototype: the three looks on the screens that matter, and the motions, frame by
-// frame. For people who can't run it, and to look at a motion without having to catch it.
+// Screenshots of the D2 prototype for people who can't run it: the screens in the user's decision, each
+// entry of "Problems and alternatives" beside their own version, what they decided about moving and sheets,
+// and the motions, frame by frame.
 //
-// Run `pnpm single` first, then from this folder: `node scripts/shots-d2.mjs`. With the user's own file
-// there too (`pnpm mine`), it also pictures the items in Mojang's textures; those are named `…-mine-…`
-// and, like the file, are the user's alone. Playwright is borrowed from apps/desktop, as in shots.mjs.
+// Run `pnpm single` first, then from this folder: `node scripts/shots-d2.mjs`, or name the parts to take:
+// `screens`, `problems`, `decided`, `motions`, `lab`. With the user's own file there too (`pnpm mine`), it
+// also pictures what differs in it; those are named `…-mine-…` and, like the file, are the user's alone.
 // Output: target/shots/d2/ (git ignores target/), with index.md saying what each picture shows.
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
+import process from "node:process";
+import { app, askedOf, chromium, FILE, load, MINE, named, OUT, STYLES, walkTo } from "./edge.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const { chromium } = createRequire(join(here, "../../apps/desktop/package.json"))(
-  "@playwright/test",
-);
-const FILES = {
-  own: join(here, "../target/afkfleet-prototype.html"),
-  mine: join(here, "../target/afkfleet-prototype-mine.html"),
-};
-const OUT = join(here, "../target/shots/d2");
+const PARTS = ["screens", "problems", "decided", "motions", "lab"];
+const given = process.argv.slice(2);
+const parts = askedOf(PARTS, given);
+const FILES = { own: FILE, mine: MINE };
+const HAS_MINE = existsSync(MINE);
 mkdirSync(OUT, { recursive: true });
-// What measure-d2.mjs wrote stays.
-for (const name of readdirSync(OUT)) {
-  if (name.endsWith(".png")) {
-    rmSync(join(OUT, name));
+// What the measuring scripts wrote stays, and so does what this run doesn't take.
+if (given.length === 0) {
+  for (const name of readdirSync(OUT)) {
+    if (name.endsWith(".png")) {
+      rmSync(join(OUT, name));
+    }
   }
 }
 
-const LOOKS = { 1: "Graphite", 2: "Soft depth", 3: "Quiet" };
-const STYLES = { 1: "Travel", 2: "Settle", 3: "Dissolve" };
 const WHEN = "2026-12-23T12:00:00";
 const browser = await chromium.launch({ channel: "msedge" });
-const index = ["# The D2 prototype's screenshots", ""];
+const index = [
+  "# The D2 prototype's screenshots",
+  "",
+  "Look 2 and motion 2 with the user's values, in the dark where nothing else is said. What has `-mine-` in its name shows Mojang's textures: it's the user's alone, like the file. Don't pass it on.",
+];
 const failed = [];
 let taken = 0;
 
@@ -46,114 +47,25 @@ async function open(file, choices, { byHand = false, width = 1420, height = 900 
   if (byHand) {
     await page.clock.install({ time: new Date(WHEN) });
   }
-  await page.goto(`${pathToFileURL(file).href}#${new URLSearchParams(choices)}`);
+  await load(page, file, choices);
+  await page.waitForTimeout(300);
   return page;
 }
 const save = async (what, name) => {
   await what.screenshot({ path: join(OUT, name) });
   taken += 1;
 };
-
-// ---- the screens
-
-/** What each picture is: who, where, and the buttons to click. */
-const SCREENS = [
-  { name: "overview", says: "a normal user's overview, three bots" },
-  { name: "overview-admin", says: "the admin's, five bots and more", who: "admin" },
-  { name: "bot", says: "a bot's page", steps: [/^BerryBot/] },
-  { name: "bot-below", says: "the same, its slots", steps: [/^BerryBot/], to: "inventory" },
-  {
-    name: "items",
-    says: "a sheet over it: the item window",
-    topic: "d3",
-    steps: [/^BerryBot/, /^Change job/, /^Auction/, /^Pick items/],
-  },
-  { name: "menu", says: "a menu", steps: [/^kim/] },
-  { name: "note", says: "a note", steps: [/^BerryBot/], note: true },
-  { name: "audit", says: "the admin's audit log", who: "admin", steps: [/^Admin/, /^Audit log/] },
-  { name: "agents", says: "the admin's agents", who: "admin", steps: [/^Admin/, /^Agents/] },
-  { name: "first-run", says: "the first run's first step", who: "new" },
-  {
-    name: "jobs",
-    says: "D3's option A: the six jobs",
-    topic: "d3",
-    steps: [/^BerryBot/, /^Change job/],
-  },
-  {
-    name: "job-best",
-    says: "option A at its best: the bot farms and sells",
-    topic: "d3",
-    steps: [/^BerryBot/],
-  },
-  {
-    name: "job-worst",
-    says: "option A at its worst: an auction with two prices",
-    topic: "d3",
-    steps: [
-      /^BerryBot/,
-      /^Change job/,
-      /^Auction/,
-      /^Pick items/,
-      /^Sweet berries/,
-      /^Bread/,
-      /^Done/,
-    ],
-  },
-];
-
-async function screen(look, theme, size, one) {
-  const { name, topic = "d1", who = "user", steps = [], to, note = false } = one;
-  const page = await open(FILES.own, {
-    topic,
-    o: topic === "d1" ? "e" : "a",
-    look,
-    m: 1,
-    who,
-    w: size,
-    t: theme,
-  });
-  const app = page.locator('[data-slot="app-window"]');
-  const file = `${look}-${name}-${size}-${theme}.png`;
+const shoot = async (what) => (await what.screenshot()).toString("base64");
+/** Does `take`; what goes wrong is said at the end, and the other pictures are still taken. */
+async function trying(file, take) {
   try {
-    for (const step of steps) {
-      const sheets = app.getByRole("dialog");
-      const count = await sheets.count();
-      await (count > 0 ? sheets.nth(count - 1) : app)
-        .getByRole("button", { name: step })
-        .filter({ visible: true })
-        .first()
-        .click({ timeout: 4_000 });
-      await page.waitForTimeout(450);
-    }
-    if (to !== undefined) {
-      await app.locator(`[data-name="${to}"]`).first().scrollIntoViewIfNeeded();
-      await page.waitForTimeout(150);
-    }
-    if (note) {
-      await app.locator('[data-name="take-over"]').first().click();
-      await app.locator('[data-name="note"]').first().waitFor({ timeout: 9_000 });
-      await page.waitForTimeout(600);
-    }
-    await page.waitForTimeout(150);
-    await save(app, file);
+    await take();
   } catch (error) {
     failed.push(`${file}: ${String(error.message).split("\n")[0]}`);
   }
-  await page.close();
-  return file;
 }
 
-// ---- the motions
-
-/** Lets `ms` of the page's own time go by, in steps that leave React its turns. */
-async function pass(page, ms) {
-  for (let left = ms; left > 0; left -= 100) {
-    await page.clock.runFor(Math.min(left, 100));
-    await page.evaluate(() => {});
-  }
-}
-
-/** Several pictures of the same thing as one, beside each other or below, each with its time. */
+/** Several pictures of the same thing as one, beside each other or below, each with what it is. */
 async function strip(shots, name, columns) {
   const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
   await page.setContent(
@@ -168,6 +80,257 @@ async function strip(shots, name, columns) {
   await page.close();
 }
 
+// ---- the screens
+
+const D1 = { topic: "d1", o: "e" };
+const D3 = { topic: "d3", o: "a" };
+const AUCTION = [/^BerryBot/, /^Change job/, /^Auction/, /^Pick items/, /^Sweet berries/, /^Bread/];
+const into = (name) => (page) => named(page, name).first().scrollIntoViewIfNeeded();
+const press = (name) => (page) => named(page, name).first().click();
+
+/** What each picture is: who, where, and the way there. */
+const SCREENS = [
+  { name: "overview", says: "a normal user's overview, three bots" },
+  { name: "overview-admin", says: "the admin's, five bots and more", who: "admin" },
+  { name: "bot", says: "a bot's page", steps: [/^BerryBot/] },
+  { name: "bot-below", says: "the same, its slots", steps: [/^BerryBot/, into("inventory")] },
+  {
+    name: "items",
+    says: "a sheet over it: the item window",
+    topic: D3,
+    steps: AUCTION.slice(0, 4),
+  },
+  { name: "menu", says: "a menu", steps: [/^kim/] },
+  { name: "note", says: "a note", steps: [/^BerryBot/, press("take-over")] },
+  { name: "audit", says: "the admin's audit log", who: "admin", steps: [/^Admin/, /^Audit log/] },
+  { name: "agents", says: "the admin's agents", who: "admin", steps: [/^Admin/, /^Agents/] },
+  { name: "first-run", says: "the first run's first step", who: "new" },
+  {
+    name: "jobs",
+    says: "D3's option A: the six jobs",
+    topic: D3,
+    steps: [/^BerryBot/, /^Change job/],
+  },
+  {
+    name: "job-best",
+    says: "option A at its best: the bot farms and sells",
+    topic: D3,
+    steps: [/^BerryBot/],
+  },
+  {
+    name: "job-worst",
+    says: "option A at its worst: an auction with two prices",
+    topic: D3,
+    steps: [...AUCTION, /^Done/],
+  },
+];
+
+async function screen(file, theme, size, { name, topic = D1, who = "user", steps = [] }) {
+  const picture = `${name}-${file === "mine" ? "mine-" : ""}${size}-${theme}.png`;
+  const page = await open(FILES[file], { ...topic, who, w: size, t: theme });
+  await trying(picture, async () => {
+    await walkTo(page, steps);
+    await page.waitForTimeout(300);
+    await save(app(page), picture);
+  });
+  await page.close();
+  return picture;
+}
+
+async function screens() {
+  index.push("", "## The screens", "");
+  const views = ["dark", "light"].flatMap((theme) => [800, 1100].map((size) => [theme, size]));
+  for (const one of SCREENS) {
+    const files = await Promise.all(views.map((view) => screen("own", ...view, one)));
+    index.push(`- ${one.says}: ${files.map((file) => `\`${file}\``).join(", ")}`);
+  }
+  if (HAS_MINE) {
+    index.push("", "### Where the user's own file looks different", "");
+    for (const one of SCREENS.filter(({ name }) =>
+      ["overview", "bot", "bot-below", "items", "job-best"].includes(name),
+    )) {
+      const files = await Promise.all(views.map((view) => screen("mine", ...view, one)));
+      index.push(`- ${one.says}: ${files.map((file) => `\`${file}\``).join(", ")}`);
+    }
+  }
+}
+
+// ---- the problems and their alternatives
+
+/** Pays out on BerryBot's card, and waits for five seconds once it says what was paid. */
+async function payOut(page) {
+  const card = app(page).locator('li[data-key="BerryBot"]');
+  await card.getByRole("button", { name: /^Pay out now/ }).click();
+  await card.getByRole("button").filter({ hasText: /^Paid/ }).waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(5_000);
+}
+/** Each entry of the tuning panel, on the screen its button leads to. */
+const PROBLEMS = {
+  tight: { says: "two whole bots at 800×600", who: "admin", w: 800 },
+  inventory: { says: "no inventory at 800×600", w: 800, steps: [/^BerryBot/] },
+  fix: { says: "“Start” is the loudest", who: "admin", w: 1100 },
+  labels: { says: "labels look like buttons", w: 1100, steps: [/^SpareAlt/] },
+  result: { says: "a result, five seconds after it came", w: 1100, steps: [payOut] },
+};
+
+async function problems() {
+  index.push(
+    "",
+    "## Problems and alternatives",
+    "",
+    "Left the user's version, right the other.",
+    "",
+  );
+  for (const [id, { says, who = "user", w, steps = [] }] of Object.entries(PROBLEMS)) {
+    const files = [];
+    // Only these two are another picture with the textures.
+    for (const file of HAS_MINE && ["tight", "inventory"].includes(id)
+      ? ["own", "mine"]
+      : ["own"]) {
+      for (const theme of ["dark", "light"]) {
+        const picture = `problem-${id}-${file === "mine" ? "mine-" : ""}${theme}.png`;
+        await trying(picture, async () => {
+          const pair = await Promise.all(
+            [{}, { alt: id }].map(async (alternative) => {
+              const page = await open(FILES[file], { ...D3, who, w, t: theme, ...alternative });
+              await walkTo(page, steps);
+              await page.mouse.move(2, 2);
+              await page.waitForTimeout(400);
+              const shot = await shoot(app(page));
+              await page.close();
+              return shot;
+            }),
+          );
+          await strip(
+            [
+              ["Yours", pair[0]],
+              ["The alternative", pair[1]],
+            ],
+            picture,
+            2,
+          );
+          files.push(picture);
+        });
+      }
+    }
+    index.push(`- ${says}: ${files.map((file) => `\`${file}\``).join(", ")}`);
+  }
+}
+
+// ---- what was decided about moving and sheets
+
+const tuning = (page, name) =>
+  page.locator('[data-slot="tuning-panel"]').getByRole("button", { name });
+const tap = (button) => button.evaluate((one) => one.click());
+
+/** A bot begins to need its person while the pointer is on the overview; then the offer is taken. */
+async function offered() {
+  const page = await open(FILES.own, { ...D3, who: "admin", w: 1100, panel: "open" });
+  await named(page, "overview-summary").hover();
+  const before = await shoot(app(page));
+  await tap(tuning(page, "Play : Move, don't jump").or(tuning(page, "Play: Move, don't jump")));
+  await page.waitForTimeout(700);
+  const during = await shoot(app(page));
+  await named(page, "overview").locator('[data-name="order-offer"]').click();
+  await page.waitForTimeout(700);
+  const after = await shoot(app(page));
+  await page.close();
+  return [
+    ["The pointer is on the overview", before],
+    ["BerryBot needs somebody: a mark on its head, and a line that offers the order", during],
+    ["The line was pressed", after],
+  ];
+}
+
+async function paused() {
+  const page = await open(FILES.own, { ...D3, w: 1100 });
+  await walkTo(page, [/^BerryBot/, into("pause-updates")]);
+  await app(page).getByRole("switch", { name: "Pause updates" }).click();
+  await page.waitForTimeout(400);
+  const before = await shoot(app(page));
+  await page.getByRole("button", { name: /^Skip to the next payout/ }).click();
+  await page.waitForTimeout(9_000);
+  const during = await shoot(app(page));
+  await app(page).getByRole("switch", { name: "Pause updates" }).click();
+  await page.waitForTimeout(600);
+  const after = await shoot(app(page));
+  await page.close();
+  return [
+    ["Updates are paused", before],
+    ["Nine seconds later: the chat and the timeline stand still, what's new is counted", during],
+    ["Switched off again: all of it is there", after],
+  ];
+}
+
+/** The Microsoft code's sheet closes: it's gone in the next frame, and nothing is seen leaving. */
+async function secret() {
+  const page = await open(FILES.own, { ...D3, w: 1100 }, { byHand: true });
+  await app(page)
+    .getByRole("button", { name: /^Sign in again/ })
+    .first()
+    .click();
+  await pass(page, 1_000);
+  await page.clock.pauseAt(new Date(new Date(WHEN).getTime() + 60_000));
+  const shots = [["Open", await shoot(app(page))]];
+  await tap(app(page).getByRole("dialog").getByRole("button", { name: "Close" }));
+  await pass(page, 17);
+  shots.push(["One frame after it was closed", await shoot(app(page))]);
+  await page.close();
+  return shots;
+}
+
+async function blurred(theme) {
+  const shots = [];
+  for (const [says, blur] of [
+    ["Blur 5, as decided", {}],
+    ["Blur off: what's behind is darker instead", { tune: "blur:0" }],
+  ]) {
+    const page = await open(FILES.own, { ...D3, w: 1100, t: theme, ...blur });
+    await walkTo(page, AUCTION.slice(0, 4));
+    shots.push([says, await shoot(app(page))]);
+    await page.close();
+  }
+  return shots;
+}
+
+async function goingBack() {
+  const page = await open(FILES.own, { ...D3, w: 1100 });
+  const shots = [["The first screen: the row over it is empty", await shoot(app(page))]];
+  await walkTo(page, [/^BerryBot/]);
+  shots.push(["A bot's page: Back leads to the overview", await shoot(app(page))]);
+  await named(page, "back").click();
+  await page.waitForTimeout(450);
+  shots.push(["Back was pressed", await shoot(app(page))]);
+  await page.close();
+  return shots;
+}
+
+async function decided() {
+  index.push("", "## What was decided about moving, sheets and the way back", "");
+  for (const [name, says, take, columns] of [
+    ["offered", "a new order is offered, not made", offered, 3],
+    ["paused", "“Pause updates” on a bot's page", paused, 3],
+    ["secret", "a sheet with a secret closes: it's gone at once, without a fade", secret, 2],
+    ["blur-dark", "a sheet with the blur and without it, dark", () => blurred("dark"), 2],
+    ["blur-light", "the same, light", () => blurred("light"), 2],
+    ["back", "the way back", goingBack, 3],
+  ]) {
+    const picture = `decided-${name}.png`;
+    await trying(picture, async () => strip(await take(), picture, columns));
+    index.push(`- ${says}: \`${picture}\``);
+  }
+}
+
+// ---- the motions
+
+/** Lets `ms` of the page's own time go by, in steps that leave React its turns. */
+async function pass(page, ms) {
+  for (let left = ms; left > 0; left -= 100) {
+    await page.clock.runFor(Math.min(left, 100));
+    await page.evaluate(() => {});
+  }
+}
+
 /** The motions of the panel's list, in the app itself: what to open first, and when to look. */
 const MOTIONS = [
   [
@@ -175,14 +338,14 @@ const MOTIONS = [
     "sheet",
     [/^BerryBot/],
     [30, 90, 500, 1_110, 1_170, 1_500],
-    "a sheet grows out of its button, and goes back into it",
+    "a sheet is set down over the page, and lifted off again",
   ],
   [
     "Grow: a menu",
     "user-menu",
     [],
     [30, 70, 500, 1_100, 1_140, 1_500],
-    "the person's menu, from the button it belongs to",
+    "the person's menu, set down over the button it belongs to",
   ],
   [
     "Move, don't jump",
@@ -211,7 +374,7 @@ const MOTIONS = [
     "fold",
     [],
     [16, 70, 130, 500],
-    "the column folds; the page gets the room as it comes free",
+    "the column folds; the page is laid out once, for the room it gets, and moves there",
   ],
   [
     "An item into its slot",
@@ -253,7 +416,7 @@ const MOTIONS = [
     "sheet-turned",
     [/^BerryBot/],
     [60, 92, 130, 400],
-    "the sheet is closed on its way, at 94 ms, and goes back from where it is",
+    "the sheet is closed on its way, at 94 ms, and leaves from where it is",
   ],
   [
     "Turn around: The fold",
@@ -272,21 +435,16 @@ const SCROLLED = {
 };
 
 async function motion([label, slug, steps, times, says]) {
-  const page = await open(
-    FILES.own,
-    { topic: "d1", o: "e", look: 2, m: 1, who: "user", w: 1100, t: "light" },
-    { byHand: true, width: 1500 },
-  );
+  const page = await open(FILES.own, { ...D1, w: 1100 }, { byHand: true, width: 1500 });
   const file = `motion-${slug}.png`;
   try {
-    const app = page.locator('[data-slot="app-window"]');
     for (const step of steps) {
-      await app.getByRole("button", { name: step }).filter({ visible: true }).first().click();
+      await app(page).getByRole("button", { name: step }).filter({ visible: true }).first().click();
       await pass(page, 700);
     }
     await page.getByRole("button", { name: "Tuning", exact: true }).click();
     if (SCROLLED[slug] !== undefined) {
-      await app.locator(`[data-name="${SCROLLED[slug]}"]`).first().scrollIntoViewIfNeeded();
+      await app(page).locator(`[data-name="${SCROLLED[slug]}"]`).first().scrollIntoViewIfNeeded();
     }
     await page.clock.pauseAt(new Date(new Date(WHEN).getTime() + 60_000));
     await page
@@ -299,7 +457,7 @@ async function motion([label, slug, steps, times, says]) {
     for (const time of times) {
       await pass(page, time - now);
       now = time;
-      shots.push([`${time} ms`, (await app.screenshot()).toString("base64")]);
+      shots.push([`${time} ms`, await shoot(app(page))]);
     }
     await strip(shots, file, 2);
   } catch (error) {
@@ -480,7 +638,7 @@ async function moment(kind, id, style) {
   const file = `lab-${kind === "mine" ? "mine-" : ""}${id}-${style}-${STYLES[style].toLowerCase()}.png`;
   const page = await open(
     FILES[kind],
-    { topic: "d1", o: "e", look: 2, m: 1, t: "light", lab: "open" },
+    { ...D1, lab: "open" },
     { byHand: true, width: 1500, height: 1200 },
   );
   try {
@@ -496,7 +654,7 @@ async function moment(kind, id, style) {
     for (const time of times) {
       await pass(page, time - now);
       now = time;
-      shots.push([`${time} ms`, (await stage.screenshot()).toString("base64")]);
+      shots.push([`${time} ms`, await shoot(stage)]);
     }
     await strip(shots, file, times.length);
   } catch (error) {
@@ -508,48 +666,36 @@ async function moment(kind, id, style) {
   );
 }
 
-const asked = process.argv.slice(2);
-const wants = (part) => asked.length === 0 || asked.includes(part);
-if (wants("screens")) {
-  for (const look of [1, 2, 3]) {
-    index.push("", `## Look ${look}, ${LOOKS[look]}`, "");
-    for (const one of SCREENS) {
-      const files = await Promise.all(
-        ["light", "dark"].flatMap((theme) =>
-          [800, 1100].map((size) => screen(look, theme, size, one)),
-        ),
-      );
-      index.push(`- ${one.says}: ${files.map((file) => `\`${file}\``).join(", ")}`);
-    }
-  }
+if (parts.includes("screens")) {
+  await screens();
 }
-if (wants("motions")) {
+if (parts.includes("problems")) {
+  await problems();
+}
+if (parts.includes("decided")) {
+  await decided();
+}
+if (parts.includes("motions")) {
   index.push(
     "",
-    "## Each motion in the app, look 2",
+    "## Each motion in the app",
     "",
-    "Style 1, Travel, at 1×, with the page's clock stepped by hand: the times are the motion's own.",
+    "Style 2, Settle, at 1×, with the page's clock stepped by hand: the times are the motion's own.",
     "",
   );
   for (const one of MOTIONS) {
     await motion(one);
   }
 }
-if (wants("lab")) {
-  index.push("", "## The motion lab's six moments, in each style, look 2", "");
+if (parts.includes("lab")) {
+  index.push("", "## The motion lab's six moments, in each style", "");
   for (const id of Object.keys(MOMENTS)) {
     for (const style of [1, 2, 3]) {
       await moment("own", id, style);
     }
   }
-  if (existsSync(FILES.mine)) {
-    index.push(
-      "",
-      "### The same from the user's own file",
-      "",
-      "**These show Mojang's textures: they are the user's alone, like the file. Don't pass them on.**",
-      "",
-    );
+  if (HAS_MINE) {
+    index.push("", "### The same from the user's own file", "");
     for (const id of ["pickup", "move", "hearts"]) {
       for (const style of [1, 2, 3]) {
         await moment("mine", id, style);
@@ -558,7 +704,7 @@ if (wants("lab")) {
   }
 }
 await browser.close();
-if (asked.length === 0) {
+if (given.length === 0) {
   writeFileSync(join(OUT, "index.md"), `${index.join("\n")}\n`);
 }
 console.log(`${taken} pictures in target/shots/d2/`);

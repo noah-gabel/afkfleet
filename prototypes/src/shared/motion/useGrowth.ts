@@ -18,7 +18,6 @@ export function useGrowth<T extends HTMLElement>(
         panel: element,
         inner: null,
         shade: null,
-        page: null,
         source: source.current,
       });
     },

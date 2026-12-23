@@ -5,11 +5,13 @@
 // each show their own progress and never another's.
 import { CheckIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useAlternative } from "../../frame/alternatives";
 import { Become } from "../motion/Become";
 import { ProgressFill } from "../motion/ProgressFill";
+import { useWidest } from "../motion/useWidest";
 import { Button, cx } from "../ui";
 import { ACTIONS } from "../world/jobs";
-import type { ActionId } from "../world/types";
+import type { ActionId, World } from "../world/types";
 import { runningKey, useWorld } from "../world/world";
 
 /** How long a refused press says so, in real milliseconds. */
@@ -26,6 +28,23 @@ export function useRefusal(): [boolean, () => void] {
     return () => window.clearTimeout(timer);
   }, [refused]);
   return [refused > 0, () => setRefused((now) => now + 1)];
+}
+
+/** How long a button shows what came of a press, in real seconds: the user's version, and the alternative. */
+const RESULT_S = 4;
+const RESULT_LONG_S = 8;
+
+/**
+ * Whether a button still shows a result from `at` on the world's clock. With the alternative it stays for
+ * longer, but not on a screen that was opened after it.
+ */
+export function useShows({
+  clock,
+  speed,
+}: Pick<World, "clock" | "speed">): (at: number) => boolean {
+  const long = useAlternative("result");
+  const [opened] = useState(clock);
+  return (at) => clock - at < (long ? RESULT_LONG_S : RESULT_S) * speed && !(long && at < opened);
 }
 
 export function QuickAction({
@@ -49,10 +68,11 @@ export function QuickAction({
   const isBusy = running !== undefined && running.result === null;
   const waits = running !== undefined && running.again !== null;
   const [refused, refuse] = useRefusal();
+  const shows = useShows(world);
   const progress = isBusy
     ? Math.min(1, (world.clock - running.startedAt) / (running.doneAt - running.startedAt))
     : 0;
-  const result = running?.result ?? null;
+  const result = running !== undefined && shows(running.doneAt) ? running.result : null;
   return (
     <ActionButton
       name={name}
@@ -105,6 +125,8 @@ export function ActionButton({
   onPress: () => void;
 }) {
   const aboutId = useId();
+  const box = useRef<HTMLSpanElement>(null);
+  useWidest(box, '[data-name="bot-card"], [data-name="quick-actions"]');
   const isBusy = progress !== null;
   const text = refused ? "Already waiting" : waits ? "Waiting…" : isBusy ? busy : (result ?? name);
   const was = useRef({ isBusy, back: false });
@@ -114,7 +136,7 @@ export function ActionButton({
   }
   return (
     // Beside others in a row, these make room when it gets wider for its result.
-    <span data-key={name} className="relative inline-flex">
+    <span ref={box} data-key={name} className="relative inline-grid">
       <Button
         data-name="quick-action"
         variant="outline"

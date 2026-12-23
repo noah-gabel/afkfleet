@@ -309,7 +309,11 @@ function First({
           bot={bot}
           blocks
           single={setup.first === "place"}
-          title={setup.first === "place" ? "Which block does it place?" : "What may it mine?"}
+          title={
+            setup.first === "place"
+              ? `Which block does ${bot.name} place?`
+              : `What may ${bot.name} mine?`
+          }
           picked={
             setup.first === "place" ? (setup.block === null ? [] : [setup.block]) : setup.blocks
           }
@@ -415,7 +419,7 @@ function Line({
     >
       <div className="flex items-start gap-2.5">
         <Icon aria-hidden className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
-        <div className={cx("min-w-0 flex-1", !line.on && "opacity-70")}>
+        <div className={cx("min-w-0 flex-1", !line.on && "text-muted-foreground")}>
           {locked ? (
             <p className="leading-7">{lineWords(line)}</p>
           ) : (

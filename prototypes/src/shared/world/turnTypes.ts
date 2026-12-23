@@ -103,6 +103,8 @@ export interface Turn {
   hangs: boolean;
   /** One of many a minute: nothing the status line needs to say. */
   quiet?: boolean;
+  /** The person asked for it, with "Do it now". */
+  clicked: boolean;
   /** What it did so far. */
   count: number;
   money: number;
@@ -127,6 +129,8 @@ export interface Outcome {
   text: string;
   at: number;
   good: boolean;
+  /** The person had asked for it: only then its button says it. */
+  clicked: boolean;
 }
 
 /** One command the job sent, or one line of the server it did something with. */
