@@ -59,3 +59,9 @@ Not decisions. Each gets its question in its topic.
 - **Not chosen:** in the first build; never.
 - **Reason:** it would be a new stored thing with its own rights and retention; the counters answer most of "what did I miss". It can't be the audit log opened up, which holds other people's names, addresses and failed logins and has no sales or kicks in it.
 - **What it binds:** the audit log stays the admins', under Admin. Nothing in the first build depends on a stored history of a bot's events. The idea stays in D1's document.
+
+### D1-9. The column's fold is remembered on the PC (2026-12-23)
+- **Chosen:** the app starts as the person left it, folded or open. Until they've used the fold button once, the window's width decides (names from about 960 px).
+- **Not chosen:** the width deciding every time; always open with names.
+- **Reason:** an app that forgets how it was arranged feels unfinished.
+- **What it binds:** **it amends decision S92** (ADR-0020: the app keeps exactly one thing in `localStorage`, the theme). The second is a flag, open or folded: a closed list, no secret, nothing personal. The amendment is written into the ADR when the UI is built, with the guard that holds the list of keys. Nothing else is stored: not the last bot, not the first run's answers.
