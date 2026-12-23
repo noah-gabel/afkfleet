@@ -25,10 +25,11 @@ use azalea::protocol::packets::ProtocolPacket;
 use azalea::protocol::packets::config::ClientboundConfigPacket;
 use azalea::protocol::packets::game::s_container_click::{HashedStack, ServerboundContainerClick};
 use azalea::protocol::packets::game::{
-    ClientboundDisguisedChat, ClientboundGamePacket, ClientboundKeepAlive, ClientboundPlayerInfoRemove,
+    ClientboundDisconnect, ClientboundDisguisedChat, ClientboundGamePacket, ClientboundKeepAlive, ClientboundPlayerInfoRemove,
     ClientboundPlayerPosition, ServerboundAcceptTeleportation,
     ServerboundChunkBatchReceived, ServerboundContainerClose, ServerboundGamePacket, ServerboundPlayerAction,
-    ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundPong, s_player_action, s_player_command,
+    ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundPong, ServerboundResourcePack, s_player_action,
+    s_player_command, s_resource_pack,
 };
 use azalea::protocol::write::serialize_packet;
 use tokio::sync::{mpsc, oneshot};
@@ -37,7 +38,7 @@ use uuid::Uuid;
 use crate::bot::{self, Link};
 use crate::cache::{Cache, Here, offered};
 use crate::way_a;
-use crate::wire::{Raw, decode, encode, wire_len};
+use crate::wire::{Raw, decode, encode, packet_id, wire_len};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -149,6 +150,8 @@ pub struct Inner {
     pub session_id: Uuid,
     game: bool,
     pub cache: Cache,
+    /// The number of a client's packet that answers a resource pack.
+    pack_answer: u32,
     seq: u64,
     queue: VecDeque<(u64, Raw)>,
     backlog: Vec<Raw>,
@@ -209,6 +212,10 @@ impl Hub {
             session_id,
             game: false,
             cache: Cache::default(),
+            pack_answer: packet_id(&encode::<ServerboundGamePacket>(Ctx::default(), ServerboundResourcePack {
+                id: Uuid::nil(),
+                action: s_resource_pack::Action::Accepted,
+            })),
             seq: 0,
             queue: VecDeque::new(),
             backlog: Vec::new(),
@@ -346,9 +353,9 @@ impl Hub {
         });
     }
 
-    /// A packet of the client in the game phase.
-    pub fn client_packet(&self, raw: Raw) {
-        self.with(|h| h.client_packet(raw));
+    /// A packet of the client in the game phase. Answers whether the client may go on.
+    pub fn client_packet(&self, raw: Raw) -> bool {
+        self.with(|h| h.client_packet(raw))
     }
 }
 
@@ -529,19 +536,33 @@ impl Inner {
         }
     }
 
-    fn client_packet(&mut self, raw: Raw) {
+    fn client_packet(&mut self, raw: Raw) -> bool {
         use ServerboundGamePacket as P;
+        // The bot has answered its packs already, and azalea can't read each of a client's words
+        // on one (`listener::ACCEPTED`).
+        if packet_id(&raw) == self.pack_answer {
+            count(&mut self.tally.client_swallowed, "resource_pack");
+            return true;
+        }
         let packet = match decode::<P>(Ctx::new(&self.cache.registries), &raw) {
             Ok(packet) => packet,
             Err(e) => {
+                // Nobody knows what it would do, so the server never sees it: the bot is taken back.
+                println!("hub: the client's packet {} can't be read, so its game ends: {e}", packet_id(&raw));
+                let reason = format!("The bot can't read a packet of this game (number {}), so it plays on alone.", packet_id(&raw));
+                if let Some(client) = self.client.as_ref().or(self.waiting.as_ref()) {
+                    let reason = azalea::FormattedText::from(reason);
+                    let _ = client.tx.send(encode::<ClientboundGamePacket>(Ctx::default(), ClientboundDisconnect { reason }));
+                }
                 count(&mut self.tally.client_undecoded, e);
-                let _ = self.to_server.send(raw);
-                return;
+                self.waiting = None;
+                self.let_go();
+                return false;
             }
         };
         let name = packet.name();
         let (Some(client), Some(mirror)) = (&mut self.client, &mut self.mirror) else {
-            return;
+            return true;
         };
         let mut pass = true;
         match &packet {
@@ -638,6 +659,7 @@ impl Inner {
         } else {
             count(&mut self.tally.client_swallowed, name);
         }
+        true
     }
 
     /// Has the server send the open window, or the inventory, whole: a click on no slot (-1),

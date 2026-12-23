@@ -189,10 +189,17 @@ async fn client(hub: Arc<Hub>, stream: TcpStream, one: Arc<Mutex<()>>) -> Option
                 keep.abort();
                 break;
             }
-            hub.client_packet(Raw::from(raw));
+            if !hub.client_packet(Raw::from(raw)) {
+                keep.abort();
+                break 'phases;
+            }
         }
     }
     hub.client_gone();
+    // The client reads our last word before its connection goes: a socket closed with something
+    // unread takes back what it sent.
+    drop(tx);
+    let _ = timeout(Duration::from_secs(1), async { while reader.read().await.is_ok() {} }).await;
     println!("listener: the client is gone after {} s", since.elapsed().as_secs());
     drop(guard);
     Some(())
