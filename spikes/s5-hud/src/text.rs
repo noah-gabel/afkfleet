@@ -226,11 +226,11 @@ impl Token {
 /// What the summary must never show.
 #[derive(Debug, Default)]
 pub struct Redactor {
-    /// The account's own name, lower-case.
+    /// The account's own name. Like all the others here, as `searched` gives it.
     me: Vec<char>,
-    /// Every other name the tab list held, lower-case.
-    players: BTreeSet<String>,
-    /// The server's host as `searched` gives it, and the names in it.
+    /// Every other name the tab list held.
+    players: BTreeSet<Vec<char>>,
+    /// The server's host, and the names in it.
     host: Vec<char>,
     names: Vec<Vec<char>>,
 }
@@ -238,27 +238,30 @@ pub struct Redactor {
 impl Redactor {
     /// For the account `me` on `host`; `players` are the names the tab list held.
     pub fn new<'a>(me: &str, host: &str, players: impl Iterator<Item = &'a str>) -> Self {
-        let folded = |text: &str| text.chars().filter_map(searched).collect::<String>();
         let me = folded(me);
         let players = players
-            // A Bedrock player's name carries a prefix, and some tab lists put spaces around it.
-            .map(|name| folded(name.trim_matches(|c: char| !is_word(c))))
+            .map(|name| {
+                let name = folded(&plain(&flatten_name(name)));
+                // A Bedrock player's name carries a prefix, and some tab lists put spaces around it.
+                let first = name.iter().position(|c| is_word(*c)).unwrap_or(name.len());
+                let last = name.iter().rposition(|c| is_word(*c)).unwrap_or(first);
+                name.get(first..=last).unwrap_or_default().to_vec()
+            })
             .filter(|name| {
-                (2..=16).contains(&name.chars().count())
-                    && name.chars().all(is_word)
-                    && name.chars().any(|c| c.is_ascii_alphabetic())
+                (2..=16).contains(&name.len())
+                    && name.iter().any(|c| c.is_alphabetic())
                     && *name != me
             })
             .collect();
         let host = folded(host.trim_end_matches('.'));
         Self {
-            me: me.chars().collect(),
+            me,
             players,
-            names: server_names(&host)
+            names: server_names(&host.iter().collect::<String>())
                 .iter()
                 .map(|name| name.chars().collect())
                 .collect(),
-            host: host.chars().collect(),
+            host,
         }
     }
 
@@ -378,12 +381,13 @@ impl Redactor {
                 found.push((from, to, Token::Id));
             }
         }
-        find_all(text, &self.me, |from, to| found.push((from, to, Token::Me)));
-        for (from, to) in runs(text, is_word) {
-            let word: String = text[from..to].iter().collect();
-            if self.players.contains(&word) {
+        find_word(text, &self.me, self.me.len() > 2, |from, to| {
+            found.push((from, to, Token::Me));
+        });
+        for name in &self.players {
+            find_word(text, name, name.len() > 3, |from, to| {
                 found.push((from, to, Token::Player));
-            }
+            });
         }
         find_all(text, &self.host, |from, to| {
             found.push((from, path_end(text, to), Token::Address));
@@ -468,7 +472,12 @@ fn is_ordinary(name: &[char]) -> bool {
 }
 
 fn is_word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
+    c.is_alphanumeric() || c == '_'
+}
+
+/// `text` as names and addresses are searched in it.
+fn folded(text: &str) -> Vec<char> {
+    text.chars().filter_map(searched).collect()
 }
 
 /// The longest runs of characters `of` holds for, as ranges.
@@ -681,7 +690,7 @@ mod tests {
     #[test]
     fn names_are_taken_out_wherever_they_stand() {
         assert_eq!(shape(json!("Hi afkbot1!")), "Hi <me>!");
-        assert_eq!(shape(json!("xAfkBot1x")), "x<me>x");
+        assert_eq!(shape(json!("1AfkBot12")), "0<me>0");
         assert_eq!(shape(json!("[VIP] other_player")), "[VIP] <player>");
         assert_eq!(
             shape(json!(".Bedrock7 Kit Kitchen")),
@@ -691,6 +700,64 @@ mod tests {
         assert_eq!(
             shape(json!({"text": "Afk", "extra": [{"text": "Bot1", "color": "red"}]})),
             "<me>"
+        );
+    }
+
+    /// With the letters it hangs on, as the server's name: "Ba", a token and "ce" would tell a
+    /// player's name too.
+    #[test]
+    fn a_name_inside_a_longer_word_is_taken_out() {
+        let players = ["Other_Player", "Abcdef123_xy", "Lanc", "Kit", "Xy"];
+        check(
+            &Redactor::new("AfkBot1", "mc.example.com", players.into_iter()),
+            &[
+                ("VIPOther_Player", "<player>"),
+                ("[1]Other_Player12 7", "[0]<player>00 0"),
+                ("Balance: 5", "<player>: 0"),
+                ("xAfkBot1x", "<me>"),
+                // A name of two or three characters is in too many words: only by itself.
+                (
+                    "Kit Kitchen Kit7 _Kit_",
+                    "<player> Kitchen <player>0 _<player>_",
+                ),
+                ("Xy Galaxy", "<player> Galaxy"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_name_that_begins_like_an_id_is_a_name() {
+        let players = ["Abcdef123_xy", "00000000a_z"];
+        check(
+            &Redactor::new("Deadbeef1_Bot", "mc.example.com", players.into_iter()),
+            &[
+                ("Abcdef123_xy", "<player>"),
+                ("» 00000000A_Z «", "» <player> «"),
+                ("Deadbeef1_Bot-3f9a27bc", "<me><id>"),
+                ("3f9a27bc", "<id>"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_name_with_other_characters_in_it_is_found() {
+        let players = [
+            "Foo-Bar",
+            ".Bed Rock7",
+            "§aGreen§r_One",
+            "Иван_7",
+            "»»",
+            "17:05",
+        ];
+        check(
+            &Redactor::new("AfkBot1", "mc.example.com", players.into_iter()),
+            &[
+                ("Foo-Bar: 5", "<player>: 0"),
+                (".Bed Rock7", ".<player>"),
+                ("green_one", "<player>"),
+                ("Иван_7", "<player>"),
+                ("»» 17:05", "»» 00:00"),
+            ],
         );
     }
 

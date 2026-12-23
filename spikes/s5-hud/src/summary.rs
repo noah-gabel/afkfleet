@@ -746,13 +746,17 @@ never to be shared. What was replaced here:
 - every other character that isn't printable Latin-1 by `[U+XXXX]`. `{font …}` says which font the
   text after it is drawn in.
 
-**Letters are kept, so look at every line. This can't be found: take it out by hand.**
+The letters a name hangs on go with it.
+
+**Letters are kept, so look at every line. This can't be found, take it out by hand:**
 
 - **The server's name,** if you gave an IP address as `--server`, if the name has only one or two
-  characters, or where a text abbreviates it, cuts it short, spells it another way or spreads it
-  over two lines.
+  characters, or where a text abbreviates it, cuts it short, types it letter by letter, spells it
+  another way or spreads it over two lines.
 - **A name the tab list doesn't hold:** a clan, a nickname, a friend who is offline.
-- **An invite's code** that stands apart from its address.
+- **A name that is cut short,** yours too, as some plugins do in an objective's name; and another
+  player's name of two or three characters inside a longer word.
+- **An invite's code** that stands apart from its address, and an address with a rare ending.
 - **What a font's or an objective's name says.**
 - **What is shown as code points:** a word in another script can be read from them, and a value
   drawn with glyphs instead of digits by someone with the server's resource pack.
@@ -1013,6 +1017,8 @@ mod tests {
             "one or two characters",
             "abbreviates it",
             "spreads it over two lines",
+            "A name that is cut short",
+            "two or three characters inside a longer word",
         ]
         .into_iter()
         .filter(|words| !top.contains(words))
