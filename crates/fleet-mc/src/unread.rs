@@ -319,6 +319,9 @@ fn line(text: &str) -> Line<'_> {
         .strip_prefix("Error reading packet: ")
         .or_else(|| text.strip_prefix("Error reading injected packet: "));
     Line::Lost(error.and_then(|error| {
+        // azalea looks for bytes left over behind a packet only in a build
+        // with debug assertions: the tests hear that line, the shipped
+        // agent never does (ADR-0062, U1).
         let named = error
             .strip_prefix("Error reading packet ")
             .or_else(|| error.strip_prefix("Leftover data after reading packet "))?;

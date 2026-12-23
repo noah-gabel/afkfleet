@@ -151,7 +151,8 @@ mod tests {
     const LEFT_OUT: [(&str, &str); 1] = [(
         "award_stats",
         "the barrier's reply: without it the action's fate is unanswered, and \
-         its screen takes nothing more until it's opened again",
+         the gate counts every later reply one behind for the session, so \
+         later actions end unanswered too: more careful, never less",
     )];
 
     /// `OpenScreen` as azalea's reader names it, `open_screen`.
