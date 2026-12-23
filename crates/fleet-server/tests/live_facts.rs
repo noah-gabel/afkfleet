@@ -797,7 +797,8 @@ fn a_socket_is_owed_every_change_merged_and_one_frame_a_bot_in_its_gap() {
     let watcher = session(1, 1);
     rig.watch(watcher, &[(1, parts(VITALS)), (2, parts(VITALS))]);
     let mut feed = rig.facts.feed(watcher.session_id, FASTEST);
-    let begun = Instant::now();
+    let _open = frames(&mut feed);
+    let begun = Instant::now() + FASTEST;
     assert_eq!(feed.due(begun), None);
     let healthy = |health: f32| LiveUpdate::default().with_vitals(vitals(health));
 
@@ -828,6 +829,7 @@ fn a_value_that_comes_back_is_still_said() {
     let watcher = session(1, 1);
     rig.watch(watcher, &[(1, parts(VITALS))]);
     let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
+    let _open = frames(&mut feed);
     let healthy = |health: f32| LiveUpdate::default().with_vitals(vitals(health));
     rig.tell_next(&stream, 1, healthy(10.0));
     rig.tell_next(&stream, 1, healthy(8.0));
