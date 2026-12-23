@@ -1,6 +1,7 @@
 //! Packets and frames for the unit tests of what a session's App does with
 //! them, a bot's connection to a peer on loopback, which reads what the bot
-//! writes as a server would, and a job run on a host thread.
+//! writes as a server would, a job run on a host thread, and texts azalea
+//! can't read in a server's packets.
 
 use core::time::Duration;
 use std::io::{Cursor, Read as _};
@@ -8,9 +9,9 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
-use azalea::Identifier;
 use azalea::app::App;
 use azalea::bevy_tasks::{IoTaskPool, TaskPool};
+use azalea::buf::AzBuf as _;
 use azalea::buf::Ctx;
 use azalea::connection::RawConnection;
 use azalea::core::entity_id::MinecraftEntityId;
@@ -23,12 +24,16 @@ use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::protocol::common::movements::{PositionMoveRotation, RelativeMovements};
 use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
 use azalea::protocol::connect::{RawReadConnection, RawWriteConnection};
-use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::game::{
     ClientboundGamePacket, ClientboundLogin, ClientboundPlayerPosition, ClientboundRemoveEntities,
     ClientboundRespawn, ClientboundSetPassengers,
 };
+use azalea::protocol::packets::{ConnectionProtocol, ProtocolPacket};
+use azalea::protocol::read::deserialize_packet;
+use azalea::protocol::write::serialize_packet;
 use azalea::registry::data::DimensionKind;
+use azalea::registry::holder::default::VANILLA_REGISTRIES;
+use azalea::{FormattedText, Identifier};
 
 /// What a Login and a Respawn say about the world, for `dimension`.
 fn spawn_info(dimension: &str) -> CommonPlayerSpawnInfo {
@@ -268,6 +273,8 @@ pub(crate) fn on_a_host_thread<T: Send + 'static>(job: impl FnOnce() -> T + Send
 
 /// NBT's tag type that ends a compound.
 const END: u8 = 0;
+/// NBT's tag type of an int.
+const INT: u8 = 3;
 /// NBT's tag type of a text.
 const STRING: u8 = 8;
 /// NBT's tag type of a list.
@@ -342,4 +349,93 @@ pub(crate) fn text_chain(nesting: Nesting, nested: usize) -> Vec<u8> {
     };
     bytes.extend(core::iter::repeat_n(END, closes));
     bytes
+}
+
+/// A text a vanilla 26.4.1 server writes and its client shows, in a form
+/// azalea 0.17.0 may not read.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Written {
+    /// `{"text":"x"}`, which azalea reads.
+    Plain,
+    /// `{"text":"x","shadow_color":-16777216}`: a black shadow. The colour
+    /// is an ARGB number in a signed int, so one with an alpha of 128 or
+    /// more is negative.
+    DarkShadow,
+    /// `{"sprite":"minecraft:block/stone"}`: an icon.
+    Sprite,
+    /// `{"player":{"name":"AfkBot2"}}`: a player's head as an icon.
+    Head,
+}
+
+impl Written {
+    /// The text as network NBT.
+    pub(crate) fn nbt(self) -> Vec<u8> {
+        let mut bytes = vec![COMPOUND];
+        match self {
+            Self::Plain => string(&mut bytes, "text", "x"),
+            Self::DarkShadow => {
+                string(&mut bytes, "text", "x");
+                dark_shadow(&mut bytes);
+            }
+            Self::Sprite => string(&mut bytes, "sprite", "minecraft:block/stone"),
+            Self::Head => {
+                entry(&mut bytes, COMPOUND, "player");
+                string(&mut bytes, "name", "AfkBot2");
+                bytes.push(END);
+            }
+        }
+        bytes.push(END);
+        bytes
+    }
+}
+
+/// A black shadow's entry in a text's compound.
+fn dark_shadow(bytes: &mut Vec<u8>) {
+    entry(bytes, INT, "shadow_color");
+    bytes.extend_from_slice(&(-16_777_216_i32).to_be_bytes());
+}
+
+/// `{"translate":key}` as network NBT, with a black shadow or none.
+pub(crate) fn translation(key: &str, dark: bool) -> Vec<u8> {
+    let mut bytes = vec![COMPOUND];
+    string(&mut bytes, "translate", key);
+    if dark {
+        dark_shadow(&mut bytes);
+    }
+    bytes.push(END);
+    bytes
+}
+
+/// Stands in a packet where [`sent_with`] puts a text.
+pub(crate) fn mark() -> FormattedText {
+    FormattedText::from("the text's place")
+}
+
+/// `packet` as a server sends it, its ID first, with `text` (network NBT)
+/// in every place of [`mark`].
+pub(crate) fn sent_with<P: ProtocolPacket + core::fmt::Debug>(packet: &P, text: &[u8]) -> Vec<u8> {
+    let ctx = Ctx::new(&*VANILLA_REGISTRIES);
+    let mut place = Vec::new();
+    mark().azalea_write(ctx, &mut place).unwrap();
+    let bytes = serialize_packet(ctx, packet).unwrap();
+    let mut rest = &bytes[..];
+    let mut sent = Vec::new();
+    while let Some(at) = rest.windows(place.len()).position(|bytes| bytes == place) {
+        sent.extend_from_slice(&rest[..at]);
+        sent.extend_from_slice(text);
+        rest = &rest[at + place.len()..];
+    }
+    assert!(!sent.is_empty(), "no place for a text in {packet:?}");
+    sent.extend_from_slice(rest);
+    sent
+}
+
+/// A packet's `bytes` read as azalea's connection reads them, or why it
+/// can't: then azalea drops the packet whole, with a line in its log, and
+/// nothing else of the session hears of it.
+pub(crate) fn read_as_azalea<P: ProtocolPacket + core::fmt::Debug>(
+    bytes: &[u8],
+) -> Result<P, String> {
+    deserialize_packet(Ctx::new(&*VANILLA_REGISTRIES), &mut Cursor::new(bytes))
+        .map_err(|error| error.to_string())
 }
