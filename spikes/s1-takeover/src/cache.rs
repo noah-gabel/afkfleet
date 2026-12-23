@@ -4,7 +4,8 @@
 //! commands, a boss bar's name). Only what is a *change* is kept decoded and written new: an
 //! entity's position and data, the blocks and the light that changed in a chunk.
 
-use std::collections::{BTreeMap, HashMap};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use azalea::block::BlockState;
 use azalea::buf::Ctx;
@@ -532,10 +533,13 @@ impl Cache {
 
     /// Everything a client that joins now must be sent after the configuration phase, in order.
     /// The open window comes apart: a client can show it only once its world is there.
-    pub fn replay(&self, here: &Here) -> Vec<Raw> {
+    /// Also answers which kinds of packet azalea's encoder wrote.
+    pub fn replay(&self, here: &Here) -> (Vec<Raw>, BTreeSet<&'static str>) {
         let ctx = Ctx::new(&self.registries);
         let mut out = Vec::new();
+        let written = RefCell::new(BTreeSet::new());
         let game = |packet: ClientboundGamePacket| -> Raw {
+            written.borrow_mut().insert(packet.name());
             std::sync::Arc::from(azalea::protocol::write::serialize_packet(ctx, &packet).unwrap())
         };
         let mut login = self.login.clone().unwrap();
@@ -618,7 +622,7 @@ impl Cache {
             out.extend(entity.other.values().cloned());
         }
         out.extend(self.inventory.replay());
-        out
+        (out, written.into_inner())
     }
 
     /// The open window, if there is one.

@@ -10,15 +10,16 @@ use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::position::{BlockPos, Vec3};
 use azalea::entity::inventory::Inventory;
 use azalea::entity::metadata::Health;
-use azalea::entity::{EntityUuid, HasClientLoaded, Position};
+use azalea::entity::{EntityUuid, HasClientLoaded, LookDirection, Position};
 use azalea::inventory::operations::{ClickOperation, PickupClick, QuickMoveClick};
 use azalea::local_player::WorldHolder;
+use azalea::world::WorldName;
 use azalea::physics::client_movement::WalkDirection;
 use azalea::registry::item::ItemStack;
 use tokio::time::sleep;
 
 use crate::hub::{Gate, Hub, Way};
-use crate::standin::StandIn;
+use crate::standin::{StandIn, Teleports};
 use crate::{BOT, bot, rcon, way_a};
 
 pub struct Report {
@@ -205,7 +206,16 @@ async fn join(report: &mut Report, hub: &Hub, bot: &Client, name: &str, server: 
     let join = hub.with(|h| h.join.clone());
     println!("  the join: {} packets, {} bytes, {} compressed, built in {} us", join.packets, join.raw_bytes,
         join.wire_bytes, join.build_us);
+    let config = hub.with(|h| h.tally.configuration);
+    println!("  with the configuration phase: {} bytes, {} compressed", join.raw_bytes + config.0, join.wire_bytes + config.1);
     println!("  by packet (count, compressed bytes): {:?}", join.by_name);
+    report.check("no light and no chunk comes after a changed block", join.light_after_blocks == 0,
+        format!("{} after one; {} changed blocks and {} light updates in the join", join.light_after_blocks, join.changed_blocks, join.light_updates));
+    {
+        let tap = visitor.direct.tap.lock().unwrap();
+        report.check("every player's entity had its entry in the list when it came", tap.strangers.is_empty(),
+            format!("{} players, without one: {:?}", tap.players, tap.strangers));
+    }
     println!("  a world rebuilt from azalea's state at the same moment:");
     for line in hub.with(|h| h.tally.gap.clone()) {
         println!("    {line}");
@@ -376,8 +386,9 @@ pub fn numbers(hub: &Hub) {
         for (part, (count, raw, packed)) in &sizes.parts {
             println!("    {part}: {count} pieces, {raw} bytes, {packed} compressed");
         }
-        println!("  decoding a packet for the cache: {} packets, {:.1} us each", h.decode_ns.0,
-            h.decode_ns.1 as f64 / 1000. / h.decode_ns.0.max(1) as f64);
+        let each = |(count, ns): (u64, u128)| ns as f64 / 1000. / count.max(1) as f64;
+        println!("  a packet of the game phase: {:.2} us to decode and {:.2} us to keep, over {} packets",
+            each(h.decode_ns), each(h.keep_ns), h.decode_ns.0);
     });
 }
 
@@ -392,7 +403,13 @@ pub fn tallies(hub: &Hub) {
             println!("    {name}: {same}, {different}");
         }
         println!("  kinds of packet it does: {}", h.tally.fidelity.values().filter(|(_, different)| *different == 0).count());
+        println!("  what the last join had written by azalea's encoder (same, different, as the server sent that kind):");
+        for name in &h.tally.written {
+            println!("    {name}: {:?}", h.tally.fidelity.get(*name));
+        }
         println!("  packets azalea panicked on writing: {:?}", h.tally.panicked);
+        println!("  the server's teleports, by who had the bot: {:?}; left open by the client: {}",
+            h.tally.teleports_met, h.tally.teleports_left_open);
         println!("  the server's packets azalea couldn't decode: {:?}", h.tally.undecoded);
         println!("  the client's packets passed on: {:?}", h.tally.client_sent);
         println!("  the client's packets kept back: {:?}", h.tally.client_swallowed);
@@ -416,6 +433,16 @@ pub async fn trial(way: Way, hub: Arc<Hub>, bot: Client) -> bool {
     sleep(Duration::from_secs(3)).await;
     for name in ["Visitor1", "Visitor2"] {
         let visitor = join(r, &hub, &bot, name, false).await;
+        {
+            let (join, tap) = (hub.with(|h| h.join.clone()), visitor.direct.tap.lock().unwrap());
+            r.check("the join had a lamp's light and the blocks that changed after it", join.light_updates > 0 && join.changed_blocks > 0,
+                format!("{} and {}", join.light_updates, join.changed_blocks));
+            r.check("a shopkeeper that isn't in the list came as well", tap.players == 2 && !tap.strangers.contains(&crate::fake::LISTED), tap.players);
+            r.check("and the list is the bot's in the end", tap.listed.iter().eq([&crate::fake::LISTED]), format!("{:?}", tap.listed));
+            r.check("both packs were offered, neither as required", tap.packs == [(false, false), (true, false)], format!("(in game, required) {:?}", tap.packs));
+            let waited = tap.pack_answered_at.zip(tap.configured_at).map(|(answered, done)| done.checked_duration_since(answered));
+            r.check("the configuration ended after the client's answer to the pack", matches!(waited, Some(Some(_))), format!("{waited:?}"));
+        }
         let before = position(&visitor.client);
         visitor.client.walk(WalkDirection::Forward);
         sleep(Duration::from_secs(1)).await;
@@ -446,10 +473,37 @@ pub async fn trial(way: Way, hub: Arc<Hub>, bot: Client) -> bool {
         sleep(Duration::from_secs(2)).await;
         r.check("the bot walks on", from.distance_to(position(&bot)) > 1., format!("{from:?} to {:?}", position(&bot)));
     }
+    println!("== a packet of the client's that can't be read");
+    let visitor = join(r, &hub, &bot, "Visitor3", false).await;
+    let unreadable = || crate::fake::UNREADABLE.load(std::sync::atomic::Ordering::Relaxed);
+    let before = unreadable();
+    visitor.direct.send_unreadable();
+    let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
+    sleep(Duration::from_millis(500)).await;
+    r.check("it never reached the server", unreadable() == before, format!("{} did", unreadable() - before));
+    r.check("the bot has the session again", free, free);
+    let told = visitor.direct.tap.lock().unwrap().disconnect.clone();
+    r.check("the client was told why, and its connection ended", told.is_some() && *visitor.direct.closed.lock().unwrap(), format!("{told:?}"));
+    let from = position(&bot);
+    sleep(Duration::from_secs(2)).await;
+    r.check("the bot walks on", from.distance_to(position(&bot)) > 1., format!("{from:?} to {:?}", position(&bot)));
+    visitor.leave();
     numbers(&hub);
     tallies(&hub);
+    faithful(r, &hub);
     println!("== way {way:?}: {}", if report.failed.is_empty() { "all passed".to_owned() } else { format!("FAILED: {:?}", report.failed) });
     report.failed.is_empty()
+}
+
+/// Whether what the join has written by azalea's encoder is of a kind azalea writes back as the
+/// server sent it, as far as the server has sent that kind.
+fn faithful(r: &mut Report, hub: &Hub) {
+    hub.with(|h| {
+        let unlike: Vec<_> = h.tally.written.iter().filter(|name| h.tally.fidelity.get(**name).is_some_and(|(_, unlike)| *unlike > 0)).collect();
+        let unseen: Vec<_> = h.tally.written.iter().filter(|name| !h.tally.fidelity.contains_key(**name)).collect();
+        r.check("the join writes no kind of packet that azalea writes otherwise than it read it", unlike.is_empty(),
+            format!("{} kinds written, otherwise: {unlike:?}; never sent by the server, so not compared: {unseen:?}", h.tally.written.len()));
+    });
 }
 
 /// A block's light, its text, an entity's data: the cache's word against the server's, which
@@ -518,9 +572,47 @@ async fn truth(r: &mut Report, hub: &Hub, bot: &Client) {
     r.check("the cached entities are the server's", wrong.is_empty(), format!("{same} the same ({moved} walked on), {gone} new, not: {wrong:?}"));
 }
 
+/// The hard moment of a hand-back: the server has moved the bot relative to where it stands, and
+/// the client goes without having answered. The place is far from the world's middle, so that a
+/// relative number taken for a place is far from the right one.
+async fn left_open(r: &mut Report, hub: &Hub, bot: &Client) {
+    for how in [Teleports::Silent, Teleports::Unseen] {
+        println!("  the client's side of it: {how:?}");
+        bot::set_walking(bot, false);
+        rcon::run(&format!("tp {BOT} 30.5 -60 30.5 0 0"));
+        sleep(Duration::from_secs(1)).await;
+        let visitor = StandIn::join("Visitor7").await;
+        let ok = wait(Duration::from_secs(10), || loaded(&visitor.client)).await;
+        visitor.client.set_direction(0., 0.);
+        visitor.client.walk(WalkDirection::Forward);
+        sleep(Duration::from_millis(400)).await;
+        *visitor.direct.teleports.lock().unwrap() = how;
+        let open = hub.with(|h| h.tally.teleports_left_open);
+        println!("  rcon> {}", rcon::run(&format!("execute as {BOT} at @s run tp @s ~3 ~ ~-4 ~45 ~10")));
+        let meant = (rcon::position(BOT).unwrap(), rcon::numbers(BOT, "Rotation"));
+        visitor.leave();
+        let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
+        let (open, before) = (hub.with(|h| h.tally.teleports_left_open) - open, teleports(hub));
+        r.check("the client left a relative teleport open", ok && free && open > 0,
+            format!("{open} open; {:?}", hub.with(|h| h.tally.teleports.last().cloned())));
+        // Longer than the second after which azalea says where it is unasked.
+        sleep(Duration::from_millis(1500)).await;
+        let (server, here) = (rcon::position(BOT).unwrap(), position(bot));
+        r.check("the bot is where the server meant it to be", near(here, server, 0.05) && near(here, meant.0, 0.3),
+            format!("bot {here:?}, server {server:?}, meant {:?}", meant.0));
+        let look = *bot.component::<LookDirection>().unwrap();
+        r.check("and looks where it was meant to", matches!(meant.1[..], [y, x]
+            if (f64::from(look.y_rot()) - y).abs() < 1. && (f64::from(look.x_rot()) - x).abs() < 1.), format!("{look:?}, meant {:?}", meant.1));
+        r.check("the server corrected nothing after that", teleports(hub) == before, format!("{} teleports", teleports(hub) - before));
+    }
+}
+
 /// Changes of hands at any moment: the bot walks, the client leaves with its keys down, and the
-/// server teleports the bot in between. The height is given as a number: a teleport relative to
-/// a bot that falls puts it into the ground whoever plays, and the server then corrects that.
+/// server teleports the bot in between: as the client joins, while it plays, as it leaves, and,
+/// in every fourth round, so that the client goes without having answered. The console takes a
+/// third of a second or so, so it's asked first and the client moves at a random moment after.
+/// The height is given as a number: a teleport relative to a bot that falls puts it into the
+/// ground whoever plays, and the server then corrects that.
 async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
     let mut dice = 0x2545_f491_u64;
     let mut roll = |below: u64| {
@@ -531,15 +623,21 @@ async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
     };
     let (mut good, mut ours, mut extra) = (0, 0, 0);
     let before = teleports(hub);
+    let (met_before, open_before) = hub.with(|h| (h.tally.teleports_met.clone(), h.tally.teleports_left_open));
+    let teleport = |to: &str| {
+        let command = format!("tp {BOT} {to}");
+        std::thread::spawn(move || rcon::run(&command))
+    };
     for round in 0..rounds {
         bot::set_walking(bot, true);
         sleep(Duration::from_millis(300 + roll(700))).await;
-        let visitor = StandIn::join("Visitor3").await;
-        if round % 3 == 0 {
-            // At the very moment of the change.
+        let mut asked = None;
+        if round % 4 == 0 {
             ours += 1;
-            rcon::run(&format!("tp {BOT} ~1 -60 ~"));
+            asked = Some(teleport("~31 -60 ~30"));
+            sleep(Duration::from_millis(roll(400))).await;
         }
+        let visitor = StandIn::join("Visitor3").await;
         let ok = wait(Duration::from_secs(10), || loaded(&visitor.client)).await;
         visitor.client.set_direction(roll(360) as f32, 0.);
         visitor.client.walk(WalkDirection::Forward);
@@ -551,16 +649,30 @@ async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
             visitor.client.start_mining(ground);
         }
         sleep(Duration::from_millis(roll(900))).await;
-        if round % 3 == 1 {
-            ours += 1;
-            rcon::run(&format!("tp {BOT} ~ -60 ~1"));
+        let mut meant = None;
+        match round % 4 {
+            1 => {
+                ours += 1;
+                teleport("~30 -60 ~31").join().unwrap();
+            }
+            2 => {
+                ours += 1;
+                asked = Some(teleport("~29 -60 ~30"));
+                sleep(Duration::from_millis(roll(500))).await;
+            }
+            3 => {
+                ours += 1;
+                *visitor.direct.teleports.lock().unwrap() = Teleports::Silent;
+                teleport("~23 -60 ~37").join().unwrap();
+                meant = rcon::position(BOT);
+            }
+            _ => {}
         }
         let failed = visitor.direct.tap.lock().unwrap().failed.len();
         let left = position(&visitor.client);
         visitor.leave();
-        if round % 3 == 2 {
-            ours += 1;
-            rcon::run(&format!("tp {BOT} ~-1 -60 ~"));
+        if let Some(asked) = asked {
+            asked.join().unwrap();
         }
         let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
         bot::set_walking(bot, false);
@@ -571,12 +683,19 @@ async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
             println!("  round {round}: a teleport of the server's own; the client left at {left:?}, the bot is at {here:?}: {:?}",
                 hub.with(|h| h.tally.teleports.iter().rev().take(3).cloned().collect::<Vec<_>>()));
         }
-        if ok && free && failed == 0 && near(here, server, 0.05) {
+        // The bot has walked on for a frame or two before it was told to stand.
+        let there = meant.is_none_or(|meant| near(here, meant, 1.5));
+        if ok && free && failed == 0 && near(here, server, 0.05) && there {
             good += 1;
         } else {
-            println!("  round {round}: loaded {ok}, free {free}, {failed} not decoded, {here:?} and {server:?}");
+            println!("  round {round}: loaded {ok}, free {free}, {failed} not decoded, {here:?} and {server:?}, meant {meant:?}");
         }
     }
+    hub.with(|h| {
+        let met: Vec<_> = h.tally.teleports_met.iter()
+            .map(|(who, now)| format!("{who}: {}", now - met_before.get(who).copied().unwrap_or(0))).collect();
+        println!("  the {ours} teleports came while {}; the client left {} open", met.join(", "), h.tally.teleports_left_open - open_before);
+    });
     let seams = hub.with(|h| h.seams.clone());
     let worst = |to_client| seams.iter().filter(|(to, _)| *to == to_client).map(|(_, jump)| *jump).fold(0., f64::max);
     r.check("no jump at a change of hands", worst(true) < 0.5 && worst(false) < 0.5,
@@ -591,14 +710,25 @@ async fn turns(r: &mut Report, hub: &Hub, bot: &Client) {
     let visitor = join(r, hub, bot, "Visitor4", true).await;
     let refused = crate::wire::refused(([127, 0, 0, 1], crate::listener::PORT).into(), "Visitor5").await;
     r.check("a second client is refused while one plays", refused.is_some(), format!("{refused:?}"));
+    let sent = |name: &str| hub.with(|h| h.tally.server_sent.get(name).copied().unwrap_or(0));
+    let before = (sent("player_combat_kill"), sent("respawn"));
     println!("  rcon> kill: {}", rcon::run(&format!("kill {BOT}")));
     sleep(Duration::from_secs(3)).await;
+    let died = (sent("player_combat_kill") - before.0, sent("respawn") - before.1);
+    let health = (rcon::data(BOT, "Health"), **visitor.client.component::<Health>().unwrap(), **bot.component::<Health>().unwrap());
+    r.check("the bot died, and the client respawned it", died == (1, 1) && rcon::alive(BOT) && health.1 > 0. && health.2 > 0.,
+        format!("(deaths, respawns) {died:?}, health by the server, the client and the bot {health:?}"));
     let (server, there, here) = (rcon::position(BOT), position(&visitor.client), position(bot));
-    r.check("the client respawned the bot", server.is_some_and(|s| near(there, s, 0.1) && near(here, s, 0.1)), format!("{server:?} {there:?} {here:?}"));
+    r.check("all three have it in the same place", server.is_some_and(|s| near(there, s, 0.1) && near(here, s, 0.1)), format!("{server:?} {there:?} {here:?}"));
     println!("  rcon> to the nether: {}", rcon::run(&format!("execute in minecraft:the_nether run tp {BOT} 0 90 0")));
     sleep(Duration::from_secs(6)).await;
     let (server, there, here) = (rcon::position(BOT), position(&visitor.client), position(bot));
-    r.check("both followed into the other world", server.is_some_and(|s| near(there, s, 0.5) && near(here, s, 0.5)), format!("{server:?} {there:?} {here:?}"));
+    let world = |client: &Client| client.component::<WorldName>().unwrap().0.to_string();
+    let worlds = (rcon::data(BOT, "Dimension"), world(&visitor.client), world(bot), visitor.direct.tap.lock().unwrap().dimension.clone());
+    let nether = "minecraft:the_nether";
+    r.check("both followed into the other world", worlds.0.contains(nether) && [&worlds.1, &worlds.2, &worlds.3].iter().all(|w| *w == nether),
+        format!("by the server, the client, the bot and the client's packets {worlds:?}"));
+    r.check("to the same place", server.is_some_and(|s| near(there, s, 0.5) && near(here, s, 0.5)), format!("{server:?} {there:?} {here:?}"));
     let (chunks, missing, same, different) = settled_chunks(bot, &visitor.client).await;
     r.check("the same chunks there", missing == 0 && different == 0, format!("{chunks} chunks, {missing} missing, {same} the same, {different} different"));
     visitor.leave();
@@ -612,6 +742,28 @@ async fn turns(r: &mut Report, hub: &Hub, bot: &Client) {
     println!("  rcon> back: {}", rcon::run(&format!("execute in minecraft:overworld run tp {BOT} 0 -60 0")));
     sleep(Duration::from_secs(4)).await;
     println!("  rcon> pos: {:?}, bot {:?}", rcon::position(BOT), position(bot));
+}
+
+/// The person closes the game at the death screen.
+async fn left_dead(r: &mut Report, hub: &Hub, bot: &Client) {
+    let visitor = StandIn::join("Visitor8").await;
+    let ok = wait(Duration::from_secs(10), || loaded(&visitor.client)).await;
+    visitor.direct.stays_dead.store(true, std::sync::atomic::Ordering::Relaxed);
+    println!("  rcon> kill: {}", rcon::run(&format!("kill {BOT}")));
+    sleep(Duration::from_secs(2)).await;
+    let health = rcon::data(BOT, "Health");
+    r.check("the bot is dead while the client looks on", ok && health.starts_with("0.0"), &health);
+    visitor.leave();
+    let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
+    sleep(Duration::from_secs(3)).await;
+    let health = (rcon::data(BOT, "Health"), **bot.component::<Health>().unwrap());
+    r.check("the bot is alive again after the hand-back", free && rcon::alive(BOT) && health.1 > 0., format!("by the server and the bot {health:?}"));
+    let from = position(bot);
+    bot::set_walking(bot, true);
+    sleep(Duration::from_secs(3)).await;
+    let (server, here) = (rcon::position(BOT).unwrap(), position(bot));
+    r.check("and walks", from.distance_to(here) > 1. && near(here, server, 1.), format!("{from:?} to {here:?}, server {server:?}"));
+    bot::set_walking(bot, false);
 }
 
 /// Joins a `serve` that runs elsewhere, as the user's own client would.
@@ -639,9 +791,16 @@ pub async fn deep(way: Way, hub: Arc<Hub>, bot: Client) -> bool {
     truth(r, &hub, &bot).await;
     println!("== a death, another world, a second client");
     turns(r, &hub, &bot).await;
+    println!("== the client leaves the bot dead");
+    left_dead(r, &hub, &bot).await;
+    println!("== the client leaves a teleport open");
+    left_open(r, &hub, &bot).await;
     println!("== changes of hands");
+    println!("  rcon> tp: {}", rcon::run(&format!("tp {BOT} 30.5 -60 30.5")));
+    sleep(Duration::from_secs(1)).await;
     hands(r, &hub, &bot, 60).await;
     tallies(&hub);
+    faithful(r, &hub);
     println!("== way {way:?}: {}", if report.failed.is_empty() { "all passed".to_owned() } else { format!("FAILED: {:?}", report.failed) });
     report.failed.is_empty()
 }
@@ -714,6 +873,7 @@ pub async fn run(way: Way, hub: Arc<Hub>, bot: Client, long: bool) -> bool {
     println!("== the numbers at the end");
     numbers(&hub);
     tallies(&hub);
+    faithful(r, &hub);
     println!("== way {way:?}: {}", if report.failed.is_empty() { "all passed".to_owned() } else { format!("FAILED: {:?}", report.failed) });
     report.failed.is_empty()
 }

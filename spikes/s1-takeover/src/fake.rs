@@ -1,24 +1,31 @@
 //! A server of our own, on a port the system picks and never the harness's, just enough of one to try the join without the
 //! harness: it lets one player in, on a flat floor, and says nothing after that but what it
-//! takes to stay connected.
+//! takes to stay connected. It also has what the harness lacks and a real server may have: a
+//! required resource pack before the game phase and one in it, and a shopkeeper as a plugin
+//! makes one, a player's entity whose entry in the player list is gone again at once.
 
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use azalea::block::BlockState;
 use azalea::buf::{AzBuf, Ctx};
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::identifier::Identifier;
-use azalea::core::position::Vec3;
+use azalea::core::position::{BlockPos, Vec3};
 use azalea::entity::LookDirection;
 use azalea::protocol::connect::{Connection, RawReadConnection};
 use azalea::protocol::packets::config::{
-    ClientboundConfigPacket, ClientboundFinishConfiguration, ClientboundRegistryData, ClientboundUpdateTags,
-    ServerboundConfigPacket,
+    ClientboundConfigPacket, ClientboundFinishConfiguration, ClientboundRegistryData, ClientboundResourcePackPush,
+    ClientboundUpdateTags, ServerboundConfigPacket, s_resource_pack,
 };
+use azalea::protocol::common::bitset::BitSet;
+use azalea::protocol::packets::game::c_light_update::ClientboundLightUpdatePacketData;
+use azalea::protocol::packets::game::c_player_info_update::{ActionEnumSet, PlayerInfoEntry};
 use azalea::protocol::packets::game::c_level_chunk_with_light::ClientboundLevelChunkPacketData;
 use azalea::protocol::packets::game::{
-    ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundContainerSetContent, ClientboundGamePacket,
+    ClientboundAddEntity, ClientboundBlockUpdate, ClientboundLightUpdate, ClientboundPlayerInfoRemove,
+    ClientboundPlayerInfoUpdate, ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundContainerSetContent, ClientboundGamePacket,
     ClientboundKeepAlive, ClientboundLevelChunkWithLight, ClientboundLogin, ClientboundPing, ClientboundSetChunkCacheCenter,
     ClientboundSetHealth, ClientboundStartConfiguration, ServerboundGamePacket,
 };
@@ -31,6 +38,7 @@ use azalea::world::Section;
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
+use uuid::Uuid;
 
 use crate::cache::Here;
 use crate::way_a;
@@ -72,7 +80,14 @@ async fn run(listener: TcpListener) {
         let until = tokio::time::Instant::now() + Duration::from_secs(1);
         while let Ok(raw) = tokio::time::timeout_at(until, reader.read()).await {
             let raw = raw.unwrap();
-            let packet = decode::<ServerboundGamePacket>(ctx, &raw).unwrap();
+            let packet = match decode::<ServerboundGamePacket>(ctx, &raw) {
+                Ok(packet) => packet,
+                Err(e) => {
+                    println!("    server < not a packet: {e}");
+                    UNREADABLE.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+            };
             use ServerboundGamePacket as P;
             match &packet {
                 P::MovePlayerPos(p) => last = Some(p.pos),
@@ -100,6 +115,24 @@ async fn run(listener: TcpListener) {
 /// Tells the server to send its player back into the configuration phase.
 pub static RECONFIGURE: Notify = Notify::const_new();
 
+/// The packets that came and couldn't be read. A real server ends the connection at the first.
+pub static UNREADABLE: AtomicU32 = AtomicU32::new(0);
+
+/// The players the list holds in the end, and the one that has an entity but no entry any more.
+pub const LISTED: Uuid = Uuid::from_u128(0x51);
+pub const SHOPKEEPER: Uuid = Uuid::from_u128(0x52);
+
+fn pack(id: u128) -> ClientboundResourcePackPush {
+    ClientboundResourcePackPush {
+        id: Uuid::from_u128(id),
+        // Nobody fetches it: azalea says it has loaded a pack without looking at it.
+        url: "http://127.0.0.1:9/pack.zip".into(),
+        hash: String::new(),
+        required: true,
+        prompt: None,
+    }
+}
+
 /// The configuration phase and the first of the game phase.
 async fn enter(tx: &UnboundedSender<Raw>, reader: &mut RawReadConnection, registries: &Registries) {
     for (registry_id, entries) in way_a::registries(&registries.contents) {
@@ -109,6 +142,15 @@ async fn enter(tx: &UnboundedSender<Raw>, reader: &mut RawReadConnection, regist
     }
     let ctx = Ctx::new(registries);
     tx.send(encode::<ClientboundConfigPacket>(ctx, ClientboundUpdateTags { tags: registries.tags.clone() })).unwrap();
+    tx.send(encode::<ClientboundConfigPacket>(ctx, pack(1))).unwrap();
+    loop {
+        let raw = reader.read().await.unwrap();
+        if matches!(decode::<ServerboundConfigPacket>(ctx, &raw),
+            Ok(ServerboundConfigPacket::ResourcePack(p)) if p.action == s_resource_pack::Action::SuccessfullyLoaded)
+        {
+            break;
+        }
+    }
     tx.send(encode::<ClientboundConfigPacket>(ctx, ClientboundFinishConfiguration)).unwrap();
     loop {
         let raw = reader.read().await.unwrap();
@@ -183,4 +225,56 @@ async fn enter(tx: &UnboundedSender<Raw>, reader: &mut RawReadConnection, regist
         }
     }
     game(ClientboundGamePacket::ChunkBatchFinished(ClientboundChunkBatchFinished { batch_size: 81 }));
+
+    game(ClientboundGamePacket::ResourcePackPush(pack(2)));
+    // Two chunks at the edge of the view: a lamp's light, and then the lamp is gone.
+    for x in [2, 3] {
+        game(ClientboundGamePacket::LightUpdate(ClientboundLightUpdate {
+            x,
+            z: 2,
+            light_data: ClientboundLightUpdatePacketData {
+                block_y_mask: BitSet { data: vec![0b100].into() },
+                block_updates: std::sync::Arc::new(vec![vec![0x77; 2048].into_boxed_slice()].into_boxed_slice()),
+                ..Default::default()
+            },
+        }));
+        game(ClientboundGamePacket::BlockUpdate(ClientboundBlockUpdate {
+            pos: BlockPos::new(x * 16 + 5, -47, 37),
+            block_state: BlockState::from(azalea::registry::builtin::BlockKind::OakPlanks),
+        }));
+    }
+    let entry = |uuid: Uuid, name: &str| {
+        ClientboundGamePacket::PlayerInfoUpdate(ClientboundPlayerInfoUpdate {
+            actions: ActionEnumSet {
+                add_player: true,
+                initialize_chat: false,
+                update_game_mode: false,
+                update_listed: true,
+                update_latency: false,
+                update_display_name: false,
+                update_list_order: false,
+                update_hat: false,
+            },
+            entries: vec![PlayerInfoEntry {
+                profile: azalea::auth::game_profile::GameProfile::new(uuid, name.to_owned()),
+                listed: true,
+                ..Default::default()
+            }],
+        })
+    };
+    for (uuid, name, id) in [(LISTED, "Listed", 100), (SHOPKEEPER, "Shopkeeper", 101)] {
+        game(entry(uuid, name));
+        game(ClientboundGamePacket::AddEntity(ClientboundAddEntity {
+            id: MinecraftEntityId(id),
+            uuid,
+            entity_type: azalea::registry::builtin::EntityKind::Player,
+            position: Vec3::new(f64::from(id) - 90.5, -48., 12.5),
+            movement: Default::default(),
+            x_rot: 0,
+            y_rot: 0,
+            y_head_rot: 0,
+            data: 0,
+        }));
+    }
+    game(ClientboundGamePacket::PlayerInfoRemove(ClientboundPlayerInfoRemove { profile_ids: vec![SHOPKEEPER] }));
 }

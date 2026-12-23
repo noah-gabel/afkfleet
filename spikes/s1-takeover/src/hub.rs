@@ -9,7 +9,7 @@
 //!   [`Gate::Detaching`] are there for that: azalea first deals with everything that came
 //!   before the change, and nothing after it.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -94,6 +94,11 @@ pub struct JoinStats {
     pub wire_bytes: usize,
     pub by_name: BTreeMap<&'static str, (usize, usize)>,
     pub build_us: u128,
+    /// Changed blocks in the join, light that comes in packets of its own, and the chunks and
+    /// light packets that come after the first changed block.
+    pub changed_blocks: u32,
+    pub light_updates: u32,
+    pub light_after_blocks: u32,
 }
 
 #[derive(Default, Clone, Debug)]
@@ -104,6 +109,14 @@ pub struct Tally {
     pub gap: Vec<String>,
     /// The server's teleports, with who had the bot and where it was.
     pub teleports: Vec<String>,
+    /// How many teleports came in each state of the gate.
+    pub teleports_met: BTreeMap<&'static str, u32>,
+    /// How many of them the client left open, so that the hub answered them at the hand-back.
+    pub teleports_left_open: u32,
+    /// The raw and the compressed bytes of the last configuration phase a client was sent.
+    pub configuration: (usize, usize),
+    /// Which packets the last join had written by azalea's encoder, not from the server's bytes.
+    pub written: BTreeSet<&'static str>,
     /// How a configuration rebuilt from azalea's state differs from the server's.
     pub rebuilt: Vec<String>,
     /// Everything the server sent in the game phase.
@@ -147,11 +160,14 @@ pub struct Inner {
     own_id: Option<azalea::core::entity_id::MinecraftEntityId>,
     chat: Vec<String>,
     window_due: bool,
+    /// What came while a client waited is only now looked at.
+    late: bool,
     pub join: JoinStats,
     pub tally: Tally,
     pub check_fidelity: bool,
     pub keep_alive_rtt: Vec<f64>,
     pub decode_ns: (u64, u128),
+    pub keep_ns: (u64, u128),
     pings: BTreeMap<u64, Instant>,
     pub direct_rtt_us: Vec<u64>,
 }
@@ -195,11 +211,13 @@ impl Hub {
             seams: Vec::new(),
             chat: Vec::new(),
             window_due: false,
+            late: false,
             join: JoinStats::default(),
             tally: Tally::default(),
             check_fidelity: true,
             keep_alive_rtt: Vec::new(),
             decode_ns: (0, 0),
+            keep_ns: (0, 0),
             pings: BTreeMap::new(),
             direct_rtt_us: Vec::new(),
         }))
@@ -373,6 +391,13 @@ impl Inner {
                     ClientboundGamePacket::Login(p) => self.own_id = Some(p.entity_id),
                     ClientboundGamePacket::PlayerPosition(p) => {
                         let at = self.mirror.as_ref().map_or(self.here.position, |m| m.position);
+                        count(&mut self.tally.teleports_met, match self.gate {
+                            _ if self.late => "a client was about to get the bot",
+                            Gate::Free => "azalea had the bot",
+                            Gate::Attaching { .. } => unreachable!("kept in the backlog"),
+                            Gate::Held => "a client had the bot",
+                            Gate::Detaching { .. } => "azalea was about to get it back",
+                        });
                         self.tally.teleports.push(format!("{:?} at {at:?} to {:?} {:?}", self.gate, p.change.pos, p.relative));
                     }
                     ClientboundGamePacket::SetEntityMotion(p) if Some(p.id) == self.own_id => {
@@ -384,7 +409,10 @@ impl Inner {
                     ClientboundGamePacket::SetHeldSlot(p) => self.here.slot = p.slot as u8,
                     _ => {}
                 }
+                let started = Instant::now();
                 self.cache.game_packet(&raw, &packet);
+                self.keep_ns.0 += 1;
+                self.keep_ns.1 += started.elapsed().as_nanos();
                 self.forward(raw, &packet);
             }
             Err(e) => {
@@ -618,6 +646,7 @@ impl Inner {
         for id in &client.pings {
             self.send(ServerboundGamePacket::Pong(ServerboundPong { id: *id }));
         }
+        self.tally.teleports_left_open += client.teleports.len() as u32;
         for (id, position, direction) in &client.teleports {
             self.send(ServerboundGamePacket::AcceptTeleportation(ServerboundAcceptTeleportation {
                 id: *id,
@@ -696,7 +725,11 @@ impl Inner {
         self.here.teleport_id = 1_000_000 + self.seq as u32;
         let packets = match self.way {
             Way::A => way_a::replay(world, entity, &self.here),
-            Way::B => self.cache.replay(&self.here),
+            Way::B => {
+                let (packets, written) = self.cache.replay(&self.here);
+                self.tally.written = written;
+                packets
+            }
         };
         let mut stats = JoinStats { build_us: started.elapsed().as_micros(), ..JoinStats::default() };
         for raw in &packets {
@@ -704,8 +737,16 @@ impl Inner {
             stats.raw_bytes += raw.len();
             let wire = wire_len(raw, Some(256));
             stats.wire_bytes += wire;
-            let name = decode::<ClientboundGamePacket>(Ctx::new(&self.cache.registries), raw)
-                .map_or("?", |p| p.name());
+            let packet = decode::<ClientboundGamePacket>(Ctx::new(&self.cache.registries), raw);
+            match &packet {
+                Ok(ClientboundGamePacket::SectionBlocksUpdate(p)) => stats.changed_blocks += p.states.len() as u32,
+                Ok(ClientboundGamePacket::LightUpdate(_) | ClientboundGamePacket::LevelChunkWithLight(_)) => {
+                    stats.light_updates += u32::from(matches!(packet, Ok(ClientboundGamePacket::LightUpdate(_))));
+                    stats.light_after_blocks += u32::from(stats.changed_blocks > 0);
+                }
+                _ => {}
+            }
+            let name = packet.map_or("?", |p| p.name());
             let entry = stats.by_name.entry(name).or_default();
             *entry = (entry.0 + 1, entry.1 + wire);
         }
@@ -728,9 +769,11 @@ impl Inner {
         });
         self.client = Some(client);
         self.gate = Gate::Held;
+        self.late = true;
         for raw in std::mem::take(&mut self.backlog) {
             self.process(raw);
         }
+        self.late = false;
     }
 }
 
@@ -748,6 +791,8 @@ impl Link for Hub {
                     Way::A => rebuilt,
                     Way::B => h.cache.config.iter().map(|(_, raw)| raw.clone()).collect(),
                 };
+                h.tally.configuration = packets.iter()
+                    .fold((0, 0), |sum, raw| (sum.0 + raw.len(), sum.1 + wire_len(raw, Some(256))));
                 let _ = wanted.send(packets);
             }
             if h.gate == Gate::Free && h.waiting.is_some() && h.game && h.cache.login.is_some() {
