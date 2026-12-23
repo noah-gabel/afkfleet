@@ -26,12 +26,14 @@ use azalea::protocol::packets::game::c_set_equipment::EquipmentSlots;
 use azalea::protocol::packets::game::c_update_attributes::AttributeSnapshot;
 use azalea::protocol::packets::game::{
     ClientboundAddEntity, ClientboundGameEvent, ClientboundGamePacket, ClientboundLightUpdate,
-    ClientboundLogin, ClientboundPlayerPosition, ClientboundRotateHead,
+    ClientboundLogin, ClientboundPlayerInfoRemove, ClientboundPlayerPosition, ClientboundRotateHead,
     ClientboundSectionBlocksUpdate, ClientboundSetEntityData, ClientboundSetEquipment,
     ClientboundUpdateAttributes, c_player_info_update, c_set_objective, c_set_player_team,
 };
 use azalea::protocol::common::movements::{PositionMoveRotation, RelativeMovements};
+use azalea::registry::builtin::EntityKind;
 use azalea::registry::holder::Registries;
+use uuid::Uuid;
 use azalea::registry::item::ItemStack;
 use azalea::registry::item::components::EquipmentSlot;
 
@@ -49,6 +51,9 @@ pub struct Cache {
     seq: u64,
     pub chunks: HashMap<(i32, i32), CachedChunk>,
     pub entities: BTreeMap<i32, CachedEntity>,
+    /// Who is on the player list, and when each entry came. And the removals, by when.
+    pub listed: BTreeMap<Uuid, u64>,
+    delisted: BTreeMap<u64, Vec<Uuid>>,
     pub inventory: CachedWindow,
     pub window: Option<(i32, Raw, CachedWindow)>,
     /// Whether the last bundle delimiter opened a bundle.
@@ -82,6 +87,7 @@ pub struct CachedWindow {
 #[derive(Default)]
 pub struct CachedEntity {
     pub add: Option<ClientboundAddEntity>,
+    spawned: u64,
     pub base: VecDeltaCodec,
     pub look: LookDirection,
     pub head: Option<i8>,
@@ -209,6 +215,8 @@ impl Cache {
             P::BundleDelimiter(_) => self.in_bundle = !self.in_bundle,
             P::Login(p) => {
                 self.keyed.clear();
+                self.listed.clear();
+                self.delisted.clear();
                 self.leave_world(p.entity_id.0);
                 self.entities.clear();
                 self.entities.insert(p.entity_id.0, CachedEntity::default());
@@ -279,6 +287,7 @@ impl Cache {
                         ),
                         head: Some(p.y_head_rot),
                         add: Some(p.clone()),
+                        spawned: self.seq,
                         ..CachedEntity::default()
                     },
                 );
@@ -397,11 +406,16 @@ impl Cache {
                 } else {
                     let seq = self.seq;
                     self.put(format!("players {seq:020}"), raw);
+                    if p.actions.add_player {
+                        self.listed.extend(p.entries.iter().map(|entry| (entry.profile.uuid, self.seq)));
+                    }
                 }
             }
-            P::PlayerInfoRemove(_) => {
+            P::PlayerInfoRemove(p) => {
                 let seq = self.seq;
                 self.put(format!("players {seq:020}"), raw);
+                self.delisted.insert(self.seq, p.profile_ids.clone());
+                self.listed.retain(|id, _| !p.profile_ids.contains(id));
             }
 
             // The scoreboard, the boss bars.
@@ -533,8 +547,7 @@ impl Cache {
 
     /// Everything a client that joins now must be sent after the configuration phase, in order.
     /// The open window comes apart: a client can show it only once its world is there.
-    /// Also answers which kinds of packet azalea's encoder wrote.
-    pub fn replay(&self, here: &Here) -> (Vec<Raw>, BTreeSet<&'static str>) {
+    pub fn replay(&self, here: &Here) -> Replay {
         let ctx = Ctx::new(&self.registries);
         let mut out = Vec::new();
         let written = RefCell::new(BTreeSet::new());
@@ -550,7 +563,18 @@ impl Cache {
         out.push(game(ClientboundGamePacket::Login(login)));
         let mut keyed: Vec<_> = self.keyed.iter().filter(|(k, _)| *k != "set_held_slot").collect();
         keyed.sort_by_key(|(_, (seq, _))| *seq);
-        out.extend(keyed.into_iter().map(|(_, (_, raw))| raw.clone()));
+        let after_spawn = self.delisted_after_spawn();
+        for (_, (seq, raw)) in keyed {
+            match self.delisted.get(seq) {
+                Some(ids) if ids.iter().any(|id| after_spawn.get(id) == Some(seq)) => {
+                    let profile_ids: Vec<_> = ids.iter().copied().filter(|id| after_spawn.get(id) != Some(seq)).collect();
+                    if !profile_ids.is_empty() {
+                        out.push(game(ClientboundGamePacket::PlayerInfoRemove(ClientboundPlayerInfoRemove { profile_ids })));
+                    }
+                }
+                _ => out.push(raw.clone()),
+            }
+        }
         out.push(game(ClientboundGamePacket::SetHeldSlot(
             azalea::protocol::packets::game::ClientboundSetHeldSlot { slot: here.slot.into() },
         )));
@@ -622,7 +646,22 @@ impl Cache {
             out.extend(entity.other.values().cloned());
         }
         out.extend(self.inventory.replay());
-        (out, written.into_inner())
+        Replay { packets: out, written: written.into_inner(), delist: after_spawn.into_keys().collect() }
+    }
+
+    /// The players whose entity stands in the world and whose entry left the list after it came,
+    /// with when it left: a plugin's shopkeepers. A vanilla client shows no player's entity that
+    /// has no entry at its spawn, and takes the skin from the entry a moment later.
+    fn delisted_after_spawn(&self) -> BTreeMap<Uuid, u64> {
+        let mut out = BTreeMap::new();
+        for entity in self.entities.values() {
+            let Some(add) = entity.add.as_ref().filter(|add| add.entity_type == EntityKind::Player) else { continue };
+            let left = self.delisted.iter().rev().find(|(_, ids)| ids.contains(&add.uuid)).map(|(seq, _)| *seq);
+            if let Some(left) = left.filter(|left| *left > entity.spawned && !self.listed.contains_key(&add.uuid)) {
+                out.insert(add.uuid, left);
+            }
+        }
+        out
     }
 
     /// The open window, if there is one.
@@ -704,6 +743,15 @@ impl CachedWindow {
         out.extend(slots.into_iter().map(|(_, raw)| raw.clone()));
         out
     }
+}
+
+/// What a client that joins is sent.
+pub struct Replay {
+    pub packets: Vec<Raw>,
+    /// Which kinds of packet azalea's encoder wrote; the others are the server's own bytes.
+    pub written: BTreeSet<&'static str>,
+    /// Whose entry in the player list goes again once the client's world is there.
+    pub delist: Vec<Uuid>,
 }
 
 /// Where the bot is, by what it last told the server.

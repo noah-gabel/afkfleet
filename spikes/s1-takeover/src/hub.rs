@@ -25,8 +25,8 @@ use azalea::protocol::packets::ProtocolPacket;
 use azalea::protocol::packets::config::ClientboundConfigPacket;
 use azalea::protocol::packets::game::s_container_click::{HashedStack, ServerboundContainerClick};
 use azalea::protocol::packets::game::{
-    ClientboundDisguisedChat, ClientboundGamePacket, ClientboundKeepAlive, ClientboundPlayerPosition,
-    ServerboundAcceptTeleportation,
+    ClientboundDisguisedChat, ClientboundGamePacket, ClientboundKeepAlive, ClientboundPlayerInfoRemove,
+    ClientboundPlayerPosition, ServerboundAcceptTeleportation,
     ServerboundChunkBatchReceived, ServerboundContainerClose, ServerboundGamePacket, ServerboundPlayerAction,
     ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundPong, s_player_action, s_player_command,
 };
@@ -80,6 +80,8 @@ pub struct ClientLeg {
     /// The server's teleports the client hasn't answered, with the place each of them means.
     teleports: VecDeque<(u32, Vec3, LookDirection)>,
     batches: u32,
+    /// The players whose entry in the list goes once the client's world is there.
+    delist: Vec<Uuid>,
     input: ServerboundPlayerInput,
     sprinting: bool,
     mining: Option<BlockPos>,
@@ -285,6 +287,7 @@ impl Hub {
                 pings: VecDeque::new(),
                 teleports: VecDeque::new(),
                 batches: 0,
+                delist: Vec::new(),
                 input: ServerboundPlayerInput::default(),
                 sprinting: false,
                 mining: None,
@@ -755,9 +758,10 @@ impl Inner {
         let packets = match self.way {
             Way::A => way_a::replay(world, entity, &self.here),
             Way::B => {
-                let (packets, written) = self.cache.replay(&self.here);
-                self.tally.written = written;
-                packets
+                let replay = self.cache.replay(&self.here);
+                self.tally.written = replay.written;
+                client.delist = replay.delist;
+                replay.packets
             }
         };
         let mut stats = JoinStats { build_us: started.elapsed().as_micros(), ..JoinStats::default() };
@@ -861,8 +865,14 @@ impl Link for Hub {
                     Way::A => way_a::window(world, entity),
                     Way::B => h.cache.replay_window(),
                 };
+                let client = h.client.as_mut().unwrap();
                 for raw in packets {
-                    let _ = h.client.as_ref().unwrap().tx.send(raw);
+                    let _ = client.tx.send(raw);
+                }
+                let mut profile_ids = std::mem::take(&mut client.delist);
+                profile_ids.retain(|id| !h.cache.listed.contains_key(id));
+                if !profile_ids.is_empty() {
+                    let _ = client.tx.send(encode::<ClientboundGamePacket>(Ctx::default(), ClientboundPlayerInfoRemove { profile_ids }));
                 }
                 // And the server's own word on what is in it, or in the inventory.
                 h.resync();

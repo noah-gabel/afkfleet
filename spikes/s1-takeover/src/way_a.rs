@@ -430,7 +430,7 @@ pub fn gap(registries: &Registries, rebuilt: &[Raw], cache: &Cache) -> Vec<Strin
     }
     let theirs: BTreeMap<&str, u32> = cache.replay(&Here {
         position: azalea::core::position::Vec3::ZERO, look: LookDirection::default(), on_ground: false, slot: 0, teleport_id: 0,
-    }).0.iter().fold(BTreeMap::new(), |mut all, raw| {
+    }).packets.iter().fold(BTreeMap::new(), |mut all, raw| {
         *all.entry(decode::<ClientboundGamePacket>(ctx, raw).unwrap().name()).or_default() += 1;
         all
     });
