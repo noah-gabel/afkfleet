@@ -166,6 +166,10 @@ fn furnish(at: [f64; 3]) {
         format!("setblock {} {y} {} minecraft:torch", x - 3, z + 2),
         format!("summon minecraft:armor_stand {} {y} {} {{CustomName:\"Stand\",CustomNameVisible:1b}}", x - 4, z),
         format!("summon minecraft:item {} {y} {} {{Item:{{id:\"minecraft:emerald\",count:1}},PickupDelay:32767,Age:-32768}}", x - 4, z + 2),
+        // Texts and items as a shop's plugins make them: it's in these that azalea's encoder may
+        // write something else than it read.
+        format!("summon minecraft:armor_stand {} {y} {} {{CustomName:{{text:\"Shop \",color:\"gold\",bold:1b,extra:[{{translate:\"block.minecraft.chest\",color:\"#12abef\"}},\" open\"]}},CustomNameVisible:1b,equipment:{{head:{{id:\"minecraft:diamond_helmet\",count:1,components:{{\"minecraft:enchantments\":{{\"minecraft:protection\":4}},\"minecraft:custom_name\":{{text:\"Crown\",italic:0b}},\"minecraft:lore\":[{{text:\"Old\",color:\"gray\"}}]}}}}}}}}", x - 5, z),
+        format!("summon minecraft:item {} {y} {} {{Item:{{id:\"minecraft:diamond_sword\",count:1,components:{{\"minecraft:custom_name\":{{text:\"Blade\",color:\"red\"}},\"minecraft:damage\":7,\"minecraft:unbreakable\":{{}}}}}},PickupDelay:32767,Age:-32768}}", x - 5, z + 2),
         "scoreboard objectives add spike dummy \"Spike\"".to_owned(),
         "scoreboard objectives setdisplay sidebar spike".to_owned(),
         format!("scoreboard players set {BOT} spike 7"),
