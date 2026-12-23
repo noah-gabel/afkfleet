@@ -4,7 +4,7 @@
 //! can't read in a server's packets.
 
 use core::time::Duration;
-use std::io::{Cursor, Read as _};
+use std::io::{Cursor, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -206,6 +206,27 @@ impl Wire {
             "more than {} packets before the marker: {written:?}",
             Self::MOST
         );
+    }
+
+    /// Sends the bot `packets` as a server does, each with its ID and
+    /// without its length.
+    pub(crate) fn send(&mut self, packets: &[Vec<u8>]) {
+        let mut frames = Vec::new();
+        for packet in packets {
+            let mut left = packet.len();
+            while left > 0x7f {
+                frames.push(u8::try_from(left & 0x7f).unwrap() | 0x80);
+                left >>= 7;
+            }
+            frames.push(u8::try_from(left).unwrap());
+            frames.extend_from_slice(packet);
+        }
+        self.peer.write_all(&frames).unwrap();
+    }
+
+    /// The server ends the connection.
+    pub(crate) fn hang_up(&mut self) {
+        self.peer.shutdown(std::net::Shutdown::Both).unwrap();
     }
 
     /// Stops the runtime that drives the bot's socket: its next write
