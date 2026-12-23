@@ -52,12 +52,16 @@ message BotFacts {
   repeated FactsSlot slots = 6;
 }
 
-// A bot's health and food. A value that is absent isn't known.
+// A bot's health and food: one value, replaced whole. What it leaves out
+// isn't known.
 message FactsVitals {
-  // Health, 0 to 20.
+  // Health, a finite number of at least 0. It has no upper bound: a server
+  // can give a player more than 20.
   optional float health = 1;
   // Food, 0 to 20.
   optional uint32 food = 2;
+  // The most health the bot can have now, a finite number of at least 0.
+  optional float max_health = 3;
 }
 
 // Where a bot is and where it looks.

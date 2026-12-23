@@ -81,6 +81,7 @@ impl From<BotFacts> for wire::BotFacts {
             vitals: update.vitals().map(|vitals| wire::FactsVitals {
                 health: vitals.health.map(Health::get),
                 food: vitals.food.map(|food| u32::from(food.get())),
+                max_health: None,
             }),
             place: update.place().map(|place| wire::FactsPlace {
                 x: place.position().x(),
@@ -168,7 +169,11 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
             })
             .map(|food| food.ok_or(out_of_range("FactsVitals.food")))
             .transpose()?;
-        update = update.with_vitals(Vitals { health, food });
+        update = update.with_vitals(Vitals {
+            health,
+            max_health: None,
+            food,
+        });
     }
     if let Some(place) = &facts.place {
         update = update.with_place(place_from_wire(place)?);
@@ -265,7 +270,8 @@ mod tests {
         .unwrap();
         LiveUpdate::forgetting(LiveParts::of([LivePart::Inventory]))
             .with_vitals(Vitals {
-                health: Some(Health::try_new(17.5).unwrap()),
+                health: Some(Health::try_new(35.5).unwrap()),
+                max_health: Some(Health::try_new(40.0).unwrap()),
                 food: None,
             })
             .with_place(place)
@@ -335,12 +341,20 @@ mod tests {
         BotFacts::try_from(facts).unwrap_err()
     }
 
-    #[test]
-    fn health_outside_its_range_is_refused() {
-        let error = refused(|facts| facts.vitals.as_mut().unwrap().health = Some(20.5));
+    #[rstest]
+    #[case::negative(-0.5)]
+    #[case::not_a_number(f32::NAN)]
+    #[case::infinite(f32::INFINITY)]
+    fn health_that_is_negative_or_no_number_is_refused(#[case] points: f32) {
+        let health = refused(|facts| facts.vitals.as_mut().unwrap().health = Some(points));
+        let max = refused(|facts| facts.vitals.as_mut().unwrap().max_health = Some(points));
         assert_eq!(
-            error,
+            health,
             ConvertError::new("FactsVitals.health", Problem::OutOfRange)
+        );
+        assert_eq!(
+            max,
+            ConvertError::new("FactsVitals.max_health", Problem::OutOfRange)
         );
     }
 

@@ -167,10 +167,13 @@ impl Food {
 
 /// A bot's health and food. Each is `None` while it isn't known: a session
 /// that hasn't been told yet says so, and never a number that looks real.
+/// They are one value: an update replaces all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vitals {
     /// Its health.
     pub health: Option<Health>,
+    /// The most health it can have now, which a server can raise and lower.
+    pub max_health: Option<Health>,
     /// Its food.
     pub food: Option<Food>,
 }
@@ -767,6 +770,7 @@ mod tests {
     fn vitals(health: f32, food: u8) -> Vitals {
         Vitals {
             health: Some(Health::try_new(health).unwrap()),
+            max_health: Some(Health::try_new(20.0).unwrap()),
             food: Some(Food::try_new(food).unwrap()),
         }
     }
@@ -801,17 +805,37 @@ mod tests {
 
     #[rstest]
     #[case::below(-0.1)]
-    #[case::above(20.1)]
     #[case::not_a_number(f32::NAN)]
     #[case::infinite(f32::INFINITY)]
-    fn health_outside_0_to_20_is_refused(#[case] points: f32) {
+    #[case::infinite_below(f32::NEG_INFINITY)]
+    fn health_that_is_negative_or_no_number_is_refused(#[case] points: f32) {
         assert_eq!(Health::try_new(points), Err(LiveError::Health));
     }
 
+    /// A server gives players more hearts than ten.
+    #[rstest]
+    #[case::none_left(0.0)]
+    #[case::ten_hearts(20.0)]
+    #[case::twenty_hearts(40.0)]
+    #[case::the_largest_number(f32::MAX)]
+    fn health_of_at_least_0_is_taken_as_it_is(#[case] points: f32) {
+        assert_eq!(Health::try_new(points).map(Health::get), Ok(points));
+    }
+
     #[test]
-    fn health_and_food_at_their_ends_are_taken() {
-        assert_eq!(Health::try_new(0.0).unwrap().get(), 0.0);
-        assert_eq!(Health::try_new(20.0).unwrap().get(), 20.0);
+    fn a_new_maximum_alone_changes_the_vitals() {
+        let more = Vitals {
+            max_health: Some(Health::try_new(40.0).unwrap()),
+            ..vitals(20.0, 18)
+        };
+
+        let update = full().diff(&full().with_vitals(more), LiveParts::ALL);
+
+        assert_eq!(update, LiveUpdate::default().with_vitals(more));
+    }
+
+    #[test]
+    fn food_at_its_ends_is_taken() {
         assert_eq!(Food::try_new(0).unwrap().get(), 0);
         assert_eq!(Food::try_new(20).unwrap().get(), 20);
     }

@@ -1160,6 +1160,7 @@ fn an_open_field_lists_exactly_its_enums_known_values() {
 #[case::facts_held("BotFacts", "held")]
 #[case::facts_slots("BotFacts", "slots")]
 #[case::vitals_health("BotVitals", "health")]
+#[case::vitals_max_health("BotVitals", "max_health")]
 #[case::vitals_food("BotVitals", "food")]
 #[case::facts_slot_item("BotFactsSlot", "item")]
 #[case::facts_slot_max_durability("BotFactsSlot", "max_durability")]
@@ -1184,6 +1185,20 @@ fn every_new_optional_field_is_left_out_never_null(#[case] component: &str, #[ca
         json!(["string", "null"]),
         "{component}.{field}"
     );
+}
+
+/// A server can give a player more health than 20, so a maximum here would
+/// refuse a true value.
+#[rstest]
+#[case::now("health")]
+#[case::at_most("max_health")]
+fn health_is_a_number_of_at_least_0_without_a_maximum(#[case] field: &str) {
+    let components = components_json();
+    let schema = property(&components, "BotVitals", field);
+
+    assert_eq!(schema["type"], "number", "{schema}");
+    assert_eq!(schema["minimum"].as_f64(), Some(0.0), "{schema}");
+    assert_eq!(schema.get("maximum"), None, "{schema}");
 }
 
 #[rstest]

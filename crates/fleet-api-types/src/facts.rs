@@ -281,14 +281,23 @@ pub struct BotFacts {
     pub slots: Vec<BotFactsSlot>,
 }
 
-/// A bot's health and hunger. One the bot doesn't know yet is left out.
+/// A bot's health and hunger: one value, replaced whole. What it leaves out
+/// isn't known now.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS, ToSchema)]
 pub struct BotVitals {
-    /// Health in half hearts, 0 to 20.
+    /// Health in half hearts, at least 0. It has no upper bound: a server
+    /// can give a player more than ten hearts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     #[schema(schema_with = number_schema::<0, 20>, nullable = false)]
     pub health: Option<f32>,
+    /// The most health the bot can have now, in half hearts, at least 0. A
+    /// bar is drawn against it; where it's left out, against 20 or the
+    /// health, whichever is larger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[schema(schema_with = number_schema::<0, 20>, nullable = false)]
+    pub max_health: Option<f32>,
     /// Hunger in half drumsticks, 0 to 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -349,6 +358,7 @@ impl From<&LiveUpdate> for BotFacts {
                 .collect(),
             vitals: update.vitals().map(|vitals| BotVitals {
                 health: vitals.health.map(Health::get),
+                max_health: None,
                 food: vitals.food.map(Food::get),
             }),
             place: update.place().map(|place| {
@@ -502,7 +512,8 @@ mod tests {
     fn full_of(item: &LiveItem) -> LiveFacts {
         LiveFacts::new()
             .with_vitals(Vitals {
-                health: Some(Health::try_new(19.999_998).unwrap()),
+                health: Some(Health::try_new(f32::MIN_POSITIVE).unwrap()),
+                max_health: Some(Health::try_new(f32::MIN_POSITIVE).unwrap()),
                 food: Some(Food::try_new(20).unwrap()),
             })
             .with_place(
@@ -621,7 +632,8 @@ mod tests {
     fn an_update_crosses_with_each_value_it_names_and_nothing_else() {
         let update = LiveUpdate::forgetting(LiveParts::of([LivePart::Place]))
             .with_vitals(Vitals {
-                health: Some(Health::try_new(7.5).unwrap()),
+                health: Some(Health::try_new(35.5).unwrap()),
+                max_health: Some(Health::try_new(40.0).unwrap()),
                 food: None,
             })
             .with_held(HotbarSlot::LAST)
@@ -634,7 +646,7 @@ mod tests {
             serde_json::to_value(&facts).unwrap(),
             json!({
                 "forgotten": ["place"],
-                "vitals": { "health": 7.5 },
+                "vitals": { "health": 35.5, "max_health": 40.0 },
                 "held": 8,
                 "slots": [
                     { "slot": 5 },

@@ -369,7 +369,8 @@ mod facts {
     fn full_of(item: &Item, max: Option<u32>) -> LiveUpdate {
         let mut update = LiveUpdate::forgetting(LiveParts::of(LivePart::ALL))
             .with_vitals(Vitals {
-                health: Some(Health::try_new(19.5).unwrap()),
+                health: Some(Health::try_new(f32::MAX).unwrap()),
+                max_health: Some(Health::try_new(f32::MAX).unwrap()),
                 food: Some(Food::try_new(20).unwrap()),
             })
             .with_held(fleet_core::mode::HotbarSlot::LAST);

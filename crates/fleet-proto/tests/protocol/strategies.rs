@@ -752,13 +752,17 @@ fn live_parts() -> impl Strategy<Value = LiveParts> {
 /// What changed in a bot's facts, as an agent sends it: every value made by
 /// fleet-core's own constructors.
 pub(crate) fn bot_facts() -> impl Strategy<Value = BotFacts> {
-    let vitals = (
-        prop::option::of(0.0_f32..=20.0),
-        prop::option::of(0..=20_u8),
-    )
-        .prop_map(|(health, food)| Vitals {
-            health: health.map(|health| Health::try_new(health).unwrap()),
-            food: food.map(|food| Food::try_new(food).unwrap()),
+    let health = || {
+        prop::option::of(prop_oneof![0.0_f32..=20.0, 0.0_f32..=f32::MAX])
+            .prop_map(|points| points.map(|points| Health::try_new(points).unwrap()))
+    };
+    let vitals =
+        (health(), health(), prop::option::of(0..=20_u8)).prop_map(|(health, max_health, food)| {
+            Vitals {
+                health,
+                max_health,
+                food: food.map(|food| Food::try_new(food).unwrap()),
+            }
         });
     let place = (
         -3.0e7_f64..3.0e7,
