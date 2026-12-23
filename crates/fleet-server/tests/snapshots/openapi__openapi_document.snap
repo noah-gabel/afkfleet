@@ -439,6 +439,62 @@ expression: document
         ],
         "type": "object"
       },
+      "BotFacts": {
+        "description": "A bot's live facts: in a watch's answer whole, in a `bot_facts` event\nwhat changed. The module's docs say how a client reads each.",
+        "properties": {
+          "forgotten": {
+            "description": "The parts that are no longer known. A client forgets them before it\napplies the rest.",
+            "items": {
+              "$ref": "#/components/schemas/FactsPart"
+            },
+            "type": "array"
+          },
+          "held": {
+            "maximum": 8,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "place": {
+            "$ref": "#/components/schemas/BotPlace",
+            "description": "Where the bot stands and looks."
+          },
+          "slots": {
+            "description": "The slots it names, each as it is now.",
+            "items": {
+              "$ref": "#/components/schemas/BotFactsSlot"
+            },
+            "type": "array"
+          },
+          "vitals": {
+            "$ref": "#/components/schemas/BotVitals",
+            "description": "Health and hunger."
+          }
+        },
+        "type": "object"
+      },
+      "BotFactsSlot": {
+        "description": "One of a bot's own slots, as it is now.",
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/BotScreenItem",
+            "description": "What it holds; nothing when it's empty."
+          },
+          "max_durability": {
+            "maximum": 4294967295,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "slot": {
+            "maximum": 45,
+            "minimum": 5,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot"
+        ],
+        "type": "object"
+      },
       "BotModeRequest": {
         "additionalProperties": false,
         "description": "`PUT /bots/{id}/mode`: the mode the bot runs. Needs Control on the bot,\nor Manage when the mode sends a command off the allowlist, and the mode\nmust be one the caller may see.",
@@ -484,6 +540,39 @@ expression: document
         },
         "required": [
           "server_address"
+        ],
+        "type": "object"
+      },
+      "BotPlace": {
+        "description": "Where a bot stands and looks.",
+        "properties": {
+          "dimension": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "pitch": {
+            "type": "number"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "yaw": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "z",
+          "yaw",
+          "pitch",
+          "dimension"
         ],
         "type": "object"
       },
@@ -839,6 +928,25 @@ expression: document
           "unplaced"
         ],
         "type": "string"
+      },
+      "BotVitals": {
+        "description": "A bot's health and hunger: one value, replaced whole. What it leaves out\nisn't known now.",
+        "properties": {
+          "food": {
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "health": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "max_health": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          }
+        },
+        "type": "object"
       },
       "ChangeGrantRequest": {
         "additionalProperties": false,
@@ -1342,6 +1450,10 @@ expression: document
             "maxLength": 36,
             "type": "string"
           },
+          "facts": {
+            "$ref": "#/components/schemas/BotFacts",
+            "description": "`bot_facts`: what changed of the bot's live facts."
+          },
           "failure": {
             "$ref": "#/components/schemas/ChatFailure",
             "description": "`chat_failed`, for viewers with Control or more, when the server\nknows it: why the line failed."
@@ -1403,7 +1515,8 @@ expression: document
           "mode",
           "mode_removed",
           "bot_script",
-          "bot_script_log"
+          "bot_script_log",
+          "bot_facts"
         ],
         "type": "string"
       },
@@ -1425,6 +1538,15 @@ expression: document
           "expires_in"
         ],
         "type": "object"
+      },
+      "FactsPart": {
+        "description": "A part of a bot's live facts.\nThis union lists the values this version knows; a newer server may send\nothers, so code that branches on one always keeps a default branch.",
+        "enum": [
+          "vitals",
+          "place",
+          "inventory"
+        ],
+        "type": "string"
       },
       "FailedCodeAttempts": {
         "description": "The wrong 2FA codes typed for the user after their previous successful\nlogin: what happened since they last logged in. The wrong codes of the\nnewest login's own step, the user's typos before it succeeded, aren't\ncounted, so a count above 0 means a login step that never succeeded.",
@@ -3427,6 +3549,98 @@ expression: document
           "owner"
         ],
         "type": "string"
+      },
+      "WatchBotRequest": {
+        "additionalProperties": false,
+        "description": "One bot of a watch, and what of it a page shows.",
+        "properties": {
+          "bot_id": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "parts": {
+            "description": "The parts, one to three, each once.",
+            "items": {
+              "$ref": "#/components/schemas/FactsPart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "bot_id",
+          "parts"
+        ],
+        "type": "object"
+      },
+      "WatchRequest": {
+        "additionalProperties": false,
+        "description": "`PUT /events/watch`: the bots this session watches from now on.",
+        "properties": {
+          "bots": {
+            "description": "The bots, each once, at most 256, and at most one of them with\n`place` or `inventory`. `[]` ends the watch.",
+            "items": {
+              "$ref": "#/components/schemas/WatchBotRequest"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "bots"
+        ],
+        "type": "object"
+      },
+      "WatchResponse": {
+        "description": "`PUT /events/watch`'s answer: how long the watch lasts, and each bot's\nfacts as they're known now.",
+        "properties": {
+          "bots": {
+            "description": "The request's bots, in its order.",
+            "items": {
+              "$ref": "#/components/schemas/WatchedBot"
+            },
+            "type": "array"
+          },
+          "expires_in": {
+            "maximum": 30,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expires_in",
+          "bots"
+        ],
+        "type": "object"
+      },
+      "WatchStatus": {
+        "description": "What became of one bot of a watch.\nThis union lists the values this version knows; a newer server may send\nothers, so code that branches on one always keeps a default branch.",
+        "enum": [
+          "watching",
+          "agent_too_old"
+        ],
+        "type": "string"
+      },
+      "WatchedBot": {
+        "description": "One watched bot: whether its facts come, and what is known of it now.",
+        "properties": {
+          "bot_id": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/BotFacts",
+            "description": "The watched parts as they're known now, whole: what it leaves out\nisn't known. Its `forgotten` is empty."
+          },
+          "status": {
+            "$ref": "#/components/schemas/WatchStatus",
+            "description": "Whether its facts come."
+          }
+        },
+        "required": [
+          "bot_id",
+          "status",
+          "facts"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
