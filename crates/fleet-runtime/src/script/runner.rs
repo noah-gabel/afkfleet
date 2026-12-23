@@ -1127,9 +1127,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             }
             Err(error) => error,
         };
-        if let Some(screen) = engines
-            && self.keeps_closing(screen, error)
-        {
+        if let Some(screen) = engines {
+            self.not_closed(screen, error);
             return ControlFlow::Continue(());
         }
         let reason = match error {
@@ -1226,18 +1225,27 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
 
     /// The session answered the engine's close of `screen` with `error`. If
     /// it was only too busy, the screen may still be open: its opening is told
-    /// again, which closes it. Returns whether it is.
+    /// again, which closes it.
     ///
     /// A close is refused otherwise only when that screen isn't open any
     /// more, or the bot isn't in a world: then nothing is left to close.
-    fn keeps_closing(&mut self, screen: ScreenId, error: MenuError) -> bool {
+    ///
+    /// **None of it is a line in the script's log:** the script never asked
+    /// for this close, and a server that opens and closes screens in a loop
+    /// decides how often one comes too late (ADR-0061).
+    fn not_closed(&mut self, screen: ScreenId, error: MenuError) {
         let MenuError::Session(
             error @ (SessionError::TimedOut
             | SessionError::QueueFull
             | SessionError::ChatUnavailable),
         ) = error
         else {
-            return false;
+            debug!(
+                ?screen,
+                ?error,
+                "a server's screen was gone before the engine's close of it"
+            );
+            return;
         };
         let level = self.failures.level(FailureKind::Session(error));
         warn_or_debug!(
@@ -1249,7 +1257,6 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             .slot
             .turn(|instance, _| instance.not_closed(screen));
         self.keep(screen);
-        true
     }
 
     /// Performs one of a script's inputs in the session.
