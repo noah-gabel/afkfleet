@@ -623,6 +623,7 @@ Responses use `429` with a `Retry-After` header. The client IP is the socket pee
   - **12–13** make it production ready.
   - **15–16** (planned) let a mode be a script.
   - **17** (planned) moves the bots to a newer Minecraft version.
+  - **18–19** (planned) are two tracks side by side: the build track tests and builds the live facts, the takeover, the live view and Bedrock accounts; the design track decides the app's new interface.
 
 | Phase | Name | Milestone |
 |---|---|---|
@@ -644,6 +645,8 @@ Responses use `429` with a `Retry-After` header. The client IP is the socket pee
 | 15 | Scripted modes | *Planned.* A mode can be a script: a virtual vanilla client in a sandbox |
 | 16 | Inventory and menus in scripts | *Planned.* A sell macro and an auction scan on any server |
 | 17 | Minecraft 26.4.1 | *In work.* The bots speak Minecraft 26.4.1, by the bump guide |
+| 18 | The build track | *Planned.* Live facts, the takeover, the live view and Bedrock accounts, each after its spike |
+| 19 | The design track | *Planned.* The app's structure, the modes and the look, decided by the user from prototypes |
 
 ---
 
@@ -3050,6 +3053,84 @@ What would be left to do:
 
 ---
 
+### Phase 18: The build track: live facts, the takeover, the live view and Bedrock accounts
+**Goal:** Every bot's page can show the bot's health, hunger, inventory and position live. A user takes a bot's session over with their own Minecraft client and hands it back, sees what the bot sees inside the app, and adds a Bedrock account as they add a Java account. Each of the three is built only if its spike says it can work, with minimal screens: the final ones come with the new interface (Phase 19's end).
+
+**Introduces:** `docs/spikes/` (each spike's answer) and `docs/ui-contract.md` (what the interface can use). What a feature needs beyond that (a sidecar, a library in the app) is named by its spike and decided with the group that builds it.
+
+> Note (P18, the user's decisions, 2026-12-21 to 2026-12-23) ([ADR-0060](docs/adr/0060-the-build-track-and-the-design-track.md)):
+>
+> - **Two tracks, each a session of its own.** This phase is the build track's; Phase 19 is the design track's. This session owns the main checkout, the crates, Plan.md, CLAUDE.md and the container slot.
+> - **What is decided in outline:** Bedrock accounts work like Java accounts, linked with Microsoft's own sign-in. A takeover is one button: the user's own Minecraft opens as the bot, the script pauses and resumes. The live view sits in the app, with the real textures from the PC's Minecraft and a fallback. Every bot shows health, hunger and a live inventory grid; a server's preset adds values from that server's HUD. Launchers: only installed ones are offered, direct launch first.
+> - **A spike first** (P18.1 to P18.5): throwaway code in `spikes/`, four hours of work at most, everything local and offline, ending in `docs/spikes/S<n>.md`: yes, no or partly; the numbers; the risks; what building it takes. **If a spike says no, that feature stops and the alternatives go to the user.**
+> - **Then the user's go** (P18.6), and only then the groups, tests first, a review round and one pull request per group.
+> - **A backend that depends on a design decision waits** for its topic's approval (P18.13).
+> - **Run as Phase 17 was** (ADR-0056): coders, reviewers and CI investigators in Herdr panes, on `claude-opus-5-6` at `xhigh`, at most two coders at once here.
+
+> Note (P18, what the spikes don't do): no spike connects to a real server or a real account. S5's tool and S1's last check with a real client are run by **the user alone**, with the command the spike's answer gives; what they print stays in the gitignored `target/`. No answer names a server, and none holds a value read from an account.
+
+**The spikes**
+
+- [ ] **P18.1** **S1, the takeover.** Can a vanilla 26.4.1 client join a running bot's session on the local Paper harness, play, and hand it back? Two ways are compared: the join and the world rebuilt from azalea's state, and the server's raw packets cached and replayed. The answer covers chat signing (the server expects the bot account's key), who moves the bot while a client holds it, and what the client sees at the join: chunks, entities, the inventory, an open menu.
+- [ ] **P18.2** **S2, Bedrock, route A.** azalea → ViaProxy with ViaBedrock → Paper with Geyser and Floodgate, after reading `azalea-rs/azalea-viaversion`. Tested: staying AFK, chat, a chest menu, single shift-clicks, and `menu.shift_click_all` with `per_tick` 10. The answer also says how a short-lived Bedrock login could be handed in per connection, so that no agent ever holds a Microsoft token.
+- [ ] **P18.3** **S5, a server's HUD values.** A small tool the user runs with their own account for a minute. It logs the scoreboard sidebar's raw data (is a value plain text; does it sit in the entry's name, its display name or a team's prefix and suffix; how often does it change; how are large numbers written), and the action bar, the boss bars and the tab list. **It never logs a token.** It's tested on the harness first; then the user gets the exact command.
+- [ ] **P18.4** **S3, the live view.** How much data and CPU two to three chunks around a bot cost; whether three.js runs in WebView2 under the app's strict CSP; whether textures, block models and blockstates can be read from a client jar on the user's PC.
+- [ ] **P18.5** **S4, the launchers** (the official one, Prism, Modrinth, NoRisk, CurseForge, Lunar and others): how each is detected, and whether it can start straight into a server, from their documentation and source. **A launcher's folder holds login tokens: no file in one is ever opened.** The answer comes with a script that only checks which launchers are installed.
+- [ ] **P18.6** **The results, to the user:** each spike in a few lines, and a plan per feature: its groups, its tests, and what can run side by side because it shares no file. What is still open is asked one question at a time. **Nothing below starts before the user's go;** the plan's pull request rewrites the tasks below into groups.
+
+**The build, after the go** (an outline until P18.6's plan replaces it)
+
+- [ ] **P18.7** 🔴 **A bot's live facts as a stream to the app:** health, hunger, the inventory (36 slots, armor, the offhand, the held slot; each with its item, count, name, lore and durability), position and dimension. From fleet-mc's reader of what a bot sees, over the control plane and the live-events socket, **only while a page asks for them, only the changes, and capped in size.** View is enough to watch. Everything below uses them.
+- [ ] **P18.8** 🔴 **The takeover** (if S1 says yes): a new action under the Control grant, audited at its start and its end. The app opens a port on `127.0.0.1` of the user's own PC alone and tunnels the client's connection over its authenticated link through the server to the agent; an agent opens no port. The bot's script pauses while a human holds the bot and resumes when the client leaves; azalea and the client never both move it.
+- [ ] **P18.9** 🔴 **The live view's data** (if S3 says yes): the blocks and entities around a bot as a stream under P18.7's rules, and the textures read on the user's PC from a client jar into a local cache, with the fallbacks: the nearest version's jar, then flat colours. Nothing of Mojang's is shipped or uploaded.
+- [ ] **P18.10** 🔴 **Bedrock accounts** (if S2 says yes): the Bedrock steps in fleet-server's Microsoft adapter and the vault; an account's edition through the API, the app and the agent; the translator as a sidecar that is handed a short-lived login per connection; live tests against Paper with Geyser and Floodgate on the harness. **Lifts §1's non-goal "Bedrock Edition",** with its own ADR.
+- [ ] **P18.11** 🔴 **A server's HUD values** (if S5 says yes): the sidebar's lines as part of a bot's live facts, sanitized as every server text is. A reader matches a line **by its label, never by its position or icon**; the values are for display, and anything that needs an exact amount keeps asking the server by command. The readers themselves come from a preset (P18.13).
+- [ ] **P18.12** 🔴 **The launchers** (by S4): the app detects the installed ones without opening a file in their folders, and starts the client straight into the takeover's local address where a launcher allows it.
+- [ ] **P18.13** **The backends that wait for the design track,** each after the user approved its topic: presets (P19.5), jobs with background tasks and quick actions (P19.3), chat classes (P19.7). Planned as groups of their own then.
+- [ ] **P18.14** **`docs/ui-contract.md`:** which data and actions the interface can use, with their types and limits, started with P18.7's group and brought up to date with every group after it.
+
+**DoD:** Every spike has its answer in `docs/spikes/`. Each feature whose spike said yes is built, with its tests, its audit entries and its rows in the route-coverage test and the authorization matrix; each whose spike said no is recorded with the alternatives the user was shown. No agent holds a Microsoft token. A takeover's port listens on loopback alone. `docs/ui-contract.md` names everything the groups added.
+
+---
+
+### Phase 19: The design track: the app's structure, the modes and everything the user sees
+**Goal:** The app's interface and the way a normal user sets a bot to work are decided by the user, topic by topic, from options they could see and try, and end in one plan for building the new interface once. **Nothing this phase makes ships.**
+
+**Introduces:** `docs/design/` (a document per topic, `decisions.md`, `needs.md`) and `prototypes/` (clickable prototypes with fake data, in the app's own React and Tailwind setup).
+
+> Note (P19, the user's decisions, 2026-12-21 to 2026-12-23) ([ADR-0060](docs/adr/0060-the-build-track-and-the-design-track.md), T1, T4, T5):
+>
+> - **The user decides** how things look, are grouped and behave: for these topics that replaces "you decide". Anything this phase calls a candidate is open.
+> - **A session of its own,** in the worktree `.claude/worktrees/design`. It writes only `docs/design/`, `prototypes/` and `spikes/s6-*`, never starts a container, and leaves Plan.md alone: this phase's boxes are ticked by the build track's session, in its next pull request after a topic's is merged.
+> - **What the user asked of the result:** the app feels complete, with polish everywhere; everything works for Java and Bedrock bots alike; today's grouping is rethought from scratch; a normal user never sees a script; motion is calm and explains (about 200 to 350 ms, interruptible, "reduce motion" respected), never playful.
+> - **A prototype never holds Mojang's textures:** its icons are placeholders drawn for it.
+
+**Each topic** goes through the same six steps, and one docs pull request per approved topic:
+1. `docs/design/D<n>-<name>.md`: the problem, who does what (a new friend, a normal user, an admin, a script author), two or three options that really differ, their pros and cons, a recommendation.
+2. A clickable prototype of each option, also as one HTML file the user can send to friends.
+3. Two reviewers that haven't seen the work: one as a user who has never seen the app and can't code; one for architecture, security, and Java and Bedrock alike.
+4. The user's decisions, one question at a time, recorded in `docs/design/decisions.md` with the date and the reason.
+5. How the approved option is tested: acceptance criteria, and one task a friend must manage without help.
+6. `docs/design/needs.md`: which data and actions the approved screens need, how fresh the data must be, and what a screen shows while it's missing.
+
+**The topics, in their order**
+
+- [ ] **P19.1** **D1, the structure:** what the app is for, the users' journeys, the navigation, the servers' list (icon, MOTD, ping, version check, preset) and the audit log as a readable timeline.
+- [ ] **P19.2** **S6, for D3:** jobs and background tasks, a job paused and resumed, with one owner of the screen and the chat at a time, shown in the script engine's simulated world. Throwaway, in `spikes/s6-*`.
+- [ ] **P19.3** **D3, the modes rethought** (needs D1 and S6): how a normal user sets a bot to work without seeing a script, while the engine underneath stays general. At least three options are compared: a few hand-made jobs with background tasks and quick actions (a candidate), templates with settings, and one more. Its prototypes are tried by friends who aren't developers.
+- [ ] **P19.4** **D2, the design system and the motion** (needs D1).
+- [ ] **P19.5** **D9, server presets: the format and the rules** (needs D3). A preset bundles a public server's address and version, its chat classes, its HUD readers, the server's parts of the jobs and its quick actions, under ADR-0060's T6: only public facts of the server, nothing of a person, and a note that its users must check that server's rules on automation. Whether the choice of a preset is per app user or per fleet is the user's to answer.
+- [ ] **P19.6** **D4, the bot's page** (needs D1 and S5, P18.3): the overview, the inventory grid, the HUD values, and where the live view sits.
+- [ ] **P19.7** **D5, chat classes and their styles** (needs D9): a line gets a class by a rule (a pattern, a sender, optionally "within N seconds after my command"), and a class a style from a fixed palette. A line is still rendered as text, and a rule never triggers an action.
+- [ ] **P19.8** **D6, the setup and the launchers** (needs S4, P18.5): the first run, from the welcome to "ready".
+- [ ] **P19.9** **D7, the screens for the takeover and the live view** (needs S1 and S3, P18.1 and P18.4), with the answer to who may take over a shared bot.
+- [ ] **P19.10** **D8, the screens for Bedrock accounts** (needs S2, P18.2).
+- [ ] **P19.11** **The end:** the approved topics joined into one prototype; the test tasks for the user's friends, and what they got stuck on; the plan for building the interface once, as a phase of its own, for the user's approval.
+
+**DoD:** Every topic has its document, its prototypes, both reviews and the user's decisions in `docs/design/decisions.md`. `docs/design/needs.md` covers every approved screen. The joined prototype was tried by friends, and what they got stuck on is written down. The plan for building the interface is approved by the user.
+
+---
+
 ## 10. Future extension ideas
 These are not scheduled. Each one needs an ADR before it starts.
 - Chat triggers (pattern → response or action) as part of modes, with strict limits. *Phase 15 builds the narrow form, on the user's yes of 2026-11-16: system messages by declared patterns with typed values, never player chat ([ADR-0037](docs/adr/0037-scripts-read-system-chat.md)). Anything wider, a player's line or free text, stays here.*
@@ -3072,7 +3153,7 @@ These are not scheduled. Each one needs an ADR before it starts.
   - **Stats:** optional, display-only sales stats from payout messages; chat never triggers an action.
   - **Built on** azalea's container support: the first GUI interaction the bots would do, so it lifts §1's non-goal "inventories or container GUIs" for this routine.
 - **Later ideas for scripts** *(the user's list at Phase 15's planning, 2026-11-16; [ADR-0036](docs/adr/0036-scripted-modes.md))*: placing blocks as an action of its own, fishing with bite detection, steering boats and horses, elytra, signs and books. Two things work without them: a right-click with a block in hand places it as in vanilla, and holding the right button at a classic AFK fishing farm; neither is tested or guarded.
-- **A bot's-eyes panel** *(the user's idea; recommended as a phase of its own after Phase 16)*: what a bot sees, read-only, in the app. Phase 15's fact types and fleet-mc's reader are built to be shared with it; it needs a wire message, live events, a screen, and a decision on who may see a bot's position.
+- **A bot's-eyes panel** *(the user's idea; recommended as a phase of its own after Phase 16)*: what a bot sees, read-only, in the app. Phase 15's fact types and fleet-mc's reader are built to be shared with it; it needs a wire message, live events, a screen, and a decision on who may see a bot's position. *Planned as Phase 18's P18.7 (the live facts) and P18.9 (the live view's data).*
 
 ---
 
