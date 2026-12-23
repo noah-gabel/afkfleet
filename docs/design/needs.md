@@ -29,7 +29,7 @@ Approved in the broad overview on 2026-12-23 (D1-2 to D1-10).
 | "Sign in again" on a card | The link-again flow | Yes | - | - |
 | Quick actions on a card | From D3 and D9 | No | - | Not shown |
 | Counts at the column's foot: accounts to sign in again, links waiting for approval | The person's accounts with their status; for admins, the waiting links | Yes | Live, or on opening the app and every minute | No count |
-| "Add a bot" | The link flow, for Java and for Bedrock (D8) | Java: yes | - | - |
+| "Add a bot" | The link flow | Yes | - | - |
 | The fold, remembered | Nothing from the server. One flag on the PC (D1-9, which amends S92) | No | - | The window's width decides |
 
 ### Servers

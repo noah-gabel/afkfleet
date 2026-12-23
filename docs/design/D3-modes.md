@@ -155,6 +155,37 @@ Found while the three were built (2026-12-23), before any review. All three carr
 - A payout has to say what caused it ("2 days were over", "it had more than 10M", "the button was pressed"), or one is taken for the other.
 - A preset switched off under things that already run needs a rule. The prototype's: what runs goes on and can be paused or removed, but not changed.
 
+## What the reviews found
+Two reviewers who hadn't seen the work, on 2026-12-23.
+
+**A friend who can't code** (from 149 screenshots with the clicks that led to each, not from clicking; in the order C, A, B; with the user's task):
+- **Ranking: C, A, B.** C against A "about 60 to 40"; B clearly last.
+  - **C:** "it reads like a sentence I'd say to you", and everything about one thing is on one line: what, when, how much so far, "Do it now", on and off. Worst: filling the blanks takes the most clicks, each with a small window and its own "Done".
+  - **A:** the best first five minutes ("Change job" with little pictures and three steps). Worst: one job only, so farming hides inside "Sell", and "Sell now" is far from it.
+  - **B:** the quickest form. But they gave up on "sell now", would have asked how to pause the payout, and afterwards the card doesn't say what it sells or to whom it pays. It felt the most technical ("Template", "Pos", notes about fields that don't count).
+- **With five things on one bot:** the same order, C further ahead.
+- **What they'd change in C:** ask for all the blanks of a new line in one window with one "Done"; "Above an amount", not "By balance"; say in large words that the top is what it does all the time and the lines are what it does in between; say more when something fails ("It couldn't pay out. Your money is still there. It tries again in 5 minutes."), with the warning on the bot's head and on the overview.
+- **In all three:** a failed payout isn't flagged on the bot; "Sign in again" was the loudest thing on the test bot's page; the fake bot that stands still sold thousands, so farming seemed pointless.
+
+**Architecture and security:**
+- **Ranking: C if a line is saved as a whole, then A, then B.** "One line is one script, one set of values, one right, one state and one audit entry." With every blank live, as drawn, C would be behind A.
+- **A mix beats all three:** C's list and one state and one "Do it now" per line; from A, adding or changing a line in a short guided sheet that ends with one button; from B, the declaration underneath as the only form settings have, ours included. First build: only our own lines.
+- **An option nobody drew:** ready-made whole setups ("Berry farm: farms, sells, pays out") that fill the list in one step, for the friend who has no second bot to copy.
+- **Three things that block a build plan,** whatever the option:
+  1. **"Every two days" has nowhere to live.** A schedule lives in the running script's memory and is gone at every stop, mode change and agent restart; a script's longest timer is a day. It needs a stored "last done, next due" per task, which touches D1-8 (nothing in the first build depends on a stored history).
+  2. **"Applies at once" restarts everything.** A changed mode ends the run today. Each filled blank would restart the farm and every task, and write an audit entry.
+  3. **Who may give something away isn't covered by today's rule.** On a person's own bot nothing is new (they hold Manage and can type `/pay`). On a bot shared with Control, a receiver or a price is now a value somebody sets, and today's check never looks at a value. Items leave a bot too ("Drop", an auction at a price of 1), without any command the allowlist could see.
+- **More that the design has to answer:**
+  - "Set up like" could write one person's receiver into another person's bot; it must be one server action with a right on each side.
+  - A receiver somebody types amends the user's guard 4 (ADR-0037: a name is always fixed in the declared message), and needs a strict type for a player's name.
+  - "A normal user never sees its log" takes away the log of a person's own bot (guard 5, ADR-0037), and nothing shows what a line from the Workshop types or reads before it's switched on.
+  - In A, "Pay out now" saved its receiver into the repeating payout. In B one bot can have two payouts.
+  - "One lease first" contradicts D1-4: a balance that refreshes by itself, and jobs that mine, are S6's own conditions for two leases. If the balance can be read from the server's HUD (spike S5), no command is needed for it.
+  - "So it can find its way back" promises what a script can't do: it can check that the bot is on its spot and stop with a reason.
+  - A cut turn runs again without a limit; a refused send keeps the bot until the task's limit; six lines a minute can use the whole minute (a share of time for the main job is better than a count of lines); a preset's update could change what running bots do with no audit entry; a bot's setup of several scripts breaks today's size bound per bot.
+  - Today's step modes: nothing of them is lost only if every existing mode stays, offered as a first line without settings.
+- **Checked and found right:** S6's core (no two scripts have the bot at once, in nine cases and four variants); the click counts; nothing in the prototypes pays before a receiver and a time are chosen, apart from A's case above; on their own bot no option lets a Member cause what they can't cause today.
+
 ## What each needs beyond S6
 For all three:
 - **Settings a script can read:** typed values a person filled in (items, a position, a duration, a name, an amount). A mode has none today.
