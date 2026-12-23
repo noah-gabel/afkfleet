@@ -352,7 +352,7 @@ static UNREADABLE: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// azalea only logs.
 const NO_SESSION: &str = "(session server)";
 
-/// The trace line of the packet azalea read last, and what `repair` made of the HUD packets it then
+/// The trace line of the packet azalea read last, and what `repair` made of the packets it then
 /// couldn't read: `record` takes those. In memory only.
 static LAST_PACKET: Mutex<String> = Mutex::new(String::new());
 static REPAIRED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());

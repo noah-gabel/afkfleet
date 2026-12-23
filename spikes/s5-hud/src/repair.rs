@@ -1,10 +1,12 @@
-//! Repairs the HUD packets azalea can't read. Its reader takes an icon (an object component: a
-//! sprite, a player's head) only in a form no server sends, and drops the whole packet that
-//! holds one: a scoreboard line with an icon would be missing in the log. This puts a text like
-//! `[sprite minecraft:block/stone]` in each icon's place, and azalea then reads the rest.
+//! Repairs the HUD's and the tab list's packets azalea can't read. Its reader takes an icon (an
+//! object component: a sprite, a player's head) only in a form no server sends, and drops the
+//! whole packet that holds one: a scoreboard line with an icon would be missing in the log, and
+//! with an icon in one display name every player's name, which the summary has to know. This puts
+//! a text like `[sprite minecraft:block/stone]` in each icon's place, and azalea then reads the
+//! rest.
 
-/// The packet's bytes, its ID first, with every icon as a text; `None` for a packet that isn't
-/// the HUD's or doesn't read as `name`'s layout.
+/// The packet's bytes, its ID first, with every icon as a text; `None` for a packet that is
+/// neither the HUD's nor the tab list's, or doesn't read as `name`'s layout.
 pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
     let mut packet = Packet {
         rest: packet,
