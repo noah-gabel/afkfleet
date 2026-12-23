@@ -122,6 +122,9 @@ struct State {
     /// The server's screen, once the test opened one with
     /// [`SessionController::open_screen`].
     server: ServerScreen,
+    /// The bot's own inventory as its next [`MenuCommand::OpenInventory`]
+    /// opens it, once the test said so.
+    inventory: Option<Box<Screen>>,
     /// How often [`SessionHandle::observe`] was asked.
     asked: u64,
 }
@@ -235,6 +238,23 @@ impl State {
             ServerScreen::Open(screen) => Some(screen),
             ServerScreen::Closed | ServerScreen::Unset => None,
         }
+    }
+
+    /// The bot opens its own inventory, if the test said what that is, as
+    /// fleet-mc's gate and session do: not over another screen, and with the
+    /// let-go and the `MenuOpened` of any opening. Returns whether it opened.
+    fn open_inventory(&mut self) -> Result<bool, MenuRefusal> {
+        let Some(own) = self.inventory.take() else {
+            return Ok(false);
+        };
+        if self.server_screen().is_some() {
+            return Err(MenuRefusal::ScreenOpen);
+        }
+        self.queue.push_back(SessionEvent::MenuOpened(own.id()));
+        self.server = ServerScreen::Open(own);
+        self.held.clear();
+        self.screen_open = true;
+        Ok(true)
     }
 
     /// Ends the server's screen that's open, and queues its `MenuClosed`.
@@ -355,12 +375,15 @@ impl Shared {
         }
         // The bot's own close ends the screen, as fleet-mc's does: keys go
         // down again, and a screen opened whole is reported as closed.
-        let mut reported = false;
-        if let MenuCommand::Close(screen) = &command {
-            state.may_close(*screen)?;
-            state.screen_open = false;
-            reported = state.end_screen();
-        }
+        let reported = match &command {
+            MenuCommand::Close(screen) => {
+                state.may_close(*screen)?;
+                state.screen_open = false;
+                state.end_screen()
+            }
+            MenuCommand::OpenInventory => state.open_inventory()?,
+            MenuCommand::Act(_) | MenuCommand::AnswerSign { .. } => false,
+        };
         state.log.push(Performed::Menu(command));
         drop(state);
         if reported {
@@ -634,6 +657,15 @@ impl SessionController {
         // Lets go of everything and queues the opening. A session that has
         // ended has no reader to miss it.
         let _ = self.emit(opened);
+    }
+
+    /// Makes the bot's next [`MenuCommand::OpenInventory`] open `inventory`, as
+    /// fleet-mc opens the bot's own: from that moment it's open with
+    /// everything that goes with it, as after
+    /// [`open_screen`](Self::open_screen). Refused while a screen is open.
+    /// Without this, the fake takes the command and opens nothing.
+    pub fn inventory_opens(&self, inventory: Screen) {
+        self.shared.lock().inventory = Some(Box::new(inventory));
     }
 
     /// Closes the screen that [`open_screen`](Self::open_screen) opened, as a
@@ -934,6 +966,32 @@ mod tests {
             reported(&controller),
             [SessionEvent::MenuClosed(screen.id())]
         );
+    }
+
+    /// Only the bot opens its own inventory, and by the time it's told so the
+    /// session has let go of everything.
+    #[tokio::test]
+    async fn the_inventory_the_bot_opens_lets_go_shows_and_is_reported() {
+        let (session, controller) = holding().await;
+        let own = Screen::new(
+            ClickGate::new().opened(WindowId::INVENTORY),
+            StateId::new(0),
+            ScreenKind::Inventory,
+            "",
+            Vec::new(),
+            None,
+        );
+        controller.inventory_opens(own.clone());
+
+        let opened = session.menu(MenuCommand::OpenInventory).await;
+        let held = controller.held();
+        controller.inventory_opens(own.clone());
+        let again = session.menu(MenuCommand::OpenInventory).await;
+
+        assert_eq!((opened, held), (Ok(()), Vec::new()));
+        assert_eq!(shown(&session).await, Some(own.id()));
+        assert_eq!(reported(&controller), [SessionEvent::MenuOpened(own.id())]);
+        assert_eq!(again, Err(MenuError::Refused(MenuRefusal::ScreenOpen)));
     }
 
     /// As fleet-mc's gate answers: a close names the screen it's for.
