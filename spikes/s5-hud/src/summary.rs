@@ -287,20 +287,33 @@ impl Track {
         }
     }
 
+    /// The parts before the number are searched as the one text they're drawn as, and the number
+    /// apart from them: vanilla draws it at the line's other end, so its digits belong to no name
+    /// and no address.
     fn shape(&self, redactor: &Redactor) -> String {
         let parts: Vec<&[Piece]> = self.parts.iter().map(|(_, text)| text.as_slice()).collect();
-        let shapes = redactor.shapes(&parts);
+        let number = self
+            .parts
+            .iter()
+            .position(|(place, _)| place.starts_with("number"));
+        let (text, number) = parts.split_at(number.unwrap_or(parts.len()));
+        let mut shapes = redactor.shapes(text);
+        shapes.extend(redactor.shapes(number));
         if let [shape] = shapes.as_slice() {
             return format!("`{shape}`");
         }
         self.parts
             .iter()
             .zip(shapes)
-            .map(|((place, _), shape)| {
-                if shape.is_empty() {
+            .map(|((place, text), shape)| {
+                if text.is_empty() {
                     return "no number".to_owned();
                 }
                 let place = place.split(['(', ',']).next().unwrap_or(place).trim();
+                if shape.is_empty() {
+                    // All of it belongs to a name or an address that began earlier.
+                    return format!("{place} (in the part before)");
+                }
                 format!("{place} `{shape}`")
             })
             .collect::<Vec<_>>()
@@ -848,6 +861,109 @@ mod tests {
             "{summary}"
         );
         assert!(summary.contains("entry display name `mine`"), "{summary}");
+    }
+
+    /// The numbers a line can end in, as the raw log holds them, and what is shown of each.
+    fn numbers(value: i64) -> [(Value, String); 3] {
+        let zeros = "0".repeat(value.to_string().len());
+        [
+            (Value::Null, format!("number `{zeros}`")),
+            (
+                json!({"kind": "styled", "style": {"color": "red"}}),
+                format!("number `{zeros}`"),
+            ),
+            (
+                json!({"kind": "fixed", "value": shown("7K")}),
+                "number `0K`".to_owned(),
+            ),
+        ]
+    }
+
+    /// The scores of ordinary sidebars: a list of players, or the address at the score 1.
+    #[test]
+    fn a_lines_number_hides_no_name_and_no_address_before_it() {
+        let mut wrong = Vec::new();
+        for (host, owner, name, value, text) in [
+            (
+                "mc.example.com",
+                "Other_Player",
+                Value::Null,
+                12,
+                "entry name `<player>`",
+            ),
+            (
+                "mc.example.com",
+                "x",
+                shown("Owner: Other_Player"),
+                7,
+                "entry display name `Owner: <player>`",
+            ),
+            (
+                "mc.example.com",
+                "x",
+                shown("www.other-server.net"),
+                1,
+                "entry display name `<address>`",
+            ),
+            (
+                "mc.example.com",
+                "x",
+                shown("play.example.com"),
+                1,
+                "entry display name `<address>`",
+            ),
+            (
+                "mc.abc.net",
+                "x",
+                shown("mc.abc.net"),
+                1,
+                "entry display name `<address>`",
+            ),
+        ] {
+            for (format, number) in numbers(value) {
+                let mut records = sidebar();
+                records.extend([
+                    json!({"ms": 10, "type": "player", "name": "Other_Player", "added": true}),
+                    json!({"ms": 10, "type": "objective", "objective": "hud", "method": "change",
+                        "display_name": shown("Title"), "render_type": "integer", "number_format": null}),
+                    json!({"ms": 10, "type": "score", "owner": owner, "objective": "hud",
+                        "value": value, "display_name": name, "number_format": format}),
+                ]);
+                let redactor = Redactor::new("AfkBot1", host, names(&records));
+
+                let summary = write(&records, "AfkBot1", &redactor, 0);
+
+                let shape = summary.lines().find(|line| line.contains("Its shape:"));
+                if shape != Some(&format!("- **Its shape:** {text} + {number}")) {
+                    wrong.push(shape.unwrap_or_default().to_owned());
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The parts before the number are drawn as one text, so a name can begin in one of them and
+    /// end in another.
+    #[test]
+    fn a_name_split_between_a_teams_parts_is_found_before_a_number() {
+        let mut records = sidebar();
+        records.extend([
+            json!({"ms": 10, "type": "player", "name": "Other_Player", "added": true}),
+            json!({"ms": 10, "type": "team", "team": "t1", "method": "add", "prefix": shown("1. Oth"),
+                "suffix": shown("yer"), "color": null, "members": ["er_Pla"]}),
+            json!({"ms": 10, "type": "score", "owner": "er_Pla", "objective": "hud", "value": 5,
+                "display_name": null, "number_format": numbers(5)[1].0}),
+        ]);
+
+        let summary = summary(&records);
+
+        assert!(
+            summary.contains(
+                "team prefix `0. <player>` + entry name (in the part before) + team suffix (in the \
+                 part before) + number `0`"
+            ),
+            "{summary}"
+        );
     }
 
     /// A moment's last record is often a player's, as at a join.
