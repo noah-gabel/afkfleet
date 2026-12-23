@@ -1624,6 +1624,12 @@ impl LiveAgents for AgentRegistry {
         if live.facts < FACTS_LEVEL {
             return Err(WatchRefused::AgentTooOld);
         }
+        // Whoever may see a bot may watch it, and one watch names up to 256:
+        // half the queue is left for everything else, so no viewer can fill
+        // it, which would end the stream.
+        if live.queue.capacity() <= live.queue.max_capacity() / 2 {
+            return Err(WatchRefused::Busy);
+        }
         queue(slot, message).map_err(unsendable)
     }
 

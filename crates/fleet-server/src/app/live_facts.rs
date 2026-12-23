@@ -12,7 +12,8 @@
 //!   for a bot. A watch goes out when that union changes, when the bot is
 //!   placed anew or its agent comes back, and with no part once no lease
 //!   names the bot. Only the stream that holds the bot is asked
-//!   ([`LiveAgents::watch_facts`]).
+//!   ([`LiveAgents::watch_facts`]). One whose queue has no room for a watch
+//!   goes on with the watch it had, and is asked at the next sweep.
 //! - **The latest facts of each watched bot** are kept, so whoever watches
 //!   second, and every renewal, is answered without the bot being asked.
 //!   They're forgotten when the stream that said them ends, when the bot is
@@ -72,7 +73,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
 use super::auth::{SocketCheckError, SocketSession, TokenService};
-use crate::ports::live_agents::{FactsSource, LiveAgents};
+use crate::ports::live_agents::{FactsSource, LiveAgents, WatchRefused};
 use crate::ports::live_facts::FactsKeeper;
 
 /// How long a watch lasts without being sent again.
@@ -174,7 +175,8 @@ impl fmt::Debug for Inner {
 #[derive(Default)]
 struct State {
     leases: HashMap<SessionId, Lease>,
-    /// The bots a live lease names, and no other.
+    /// The bots a live lease names, and those whose agent had no room yet to
+    /// hear that none does any more.
     bots: HashMap<BotId, Bot>,
     /// What each open socket is owed, by the number its feed was given.
     feeds: BTreeMap<u64, Feed>,
@@ -208,7 +210,8 @@ struct Bot {
     facts: LiveFacts,
     /// What an answer that comes in pieces hasn't told anew yet.
     untold: Option<Untold>,
-    /// Whether facts were lost since the watch, so it goes out again.
+    /// Whether facts were lost since the watch, or may have been, so it goes
+    /// out again.
     lost: bool,
     pace: Pace,
 }
@@ -505,6 +508,11 @@ impl Inner {
                         at: now,
                     });
                 }
+                // The stream has no room now, and goes on with the watch it
+                // had: asked again at the next sweep. What nobody watched
+                // meanwhile was forgotten here and not there, so the same
+                // watch goes out anew too.
+                Err(WatchRefused::Busy) => entry.lost = true,
                 Err(refused) => {
                     debug!(
                         bot_id = %bot,
@@ -518,7 +526,11 @@ impl Inner {
                 }
             }
         }
-        if wanted.is_empty() {
+        // Kept while its agent still has a watch of it to end.
+        let done = state.bots.get(&bot).is_some_and(|entry| {
+            wanted.is_empty() && entry.asked.is_none_or(|asked| asked.parts.is_empty())
+        });
+        if done {
             state.bots.remove(&bot);
         }
     }
@@ -534,7 +546,9 @@ impl Inner {
         let Some(asked) = entry.asked.filter(|asked| asked.source == source) else {
             return;
         };
-        let update = limited(update, asked.parts);
+        // What the stream was asked for and somebody still watches: it may
+        // not have heard yet that a part isn't watched any more.
+        let update = limited(&limited(update, asked.parts), entry.wanted());
         if entry.pace.admit(now) {
             let newer = entry.take_in(&update, now);
             state.change(bot, newer);
