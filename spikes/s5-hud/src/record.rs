@@ -4,7 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fs::File,
-    io::{BufWriter, Cursor, Write as _},
+    io::{BufWriter, Write as _},
     sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -12,7 +12,6 @@ use std::{
 use azalea::{
     FormattedText,
     app::{App, Plugin, Update},
-    buf::Ctx,
     codec::Codec,
     disconnect::DisconnectEvent,
     ecs::{self as bevy_ecs, prelude::*},
@@ -32,12 +31,15 @@ use azalea::{
                 c_boss_event::Operation, c_set_objective, c_set_player_team,
             },
         },
-        read::deserialize_packet,
     },
 };
 use serde_json::{Map, Value, json};
 
-use crate::{REPAIRED, text};
+use crate::{
+    REPAIRED,
+    faults::{Fault, Times},
+    text,
+};
 
 /// The raw log stops growing here.
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
@@ -90,7 +92,6 @@ pub struct Log {
     bytes: u64,
     records: u64,
     received: BTreeMap<String, u64>,
-    repaired: BTreeMap<String, u64>,
     sent: BTreeMap<String, u64>,
     /// The tab list's names by UUID, for the packets that name a player by UUID alone.
     names: HashMap<String, String>,
@@ -104,7 +105,6 @@ impl Log {
             bytes: 0,
             records: 0,
             received: BTreeMap::new(),
-            repaired: BTreeMap::new(),
             sent: BTreeMap::new(),
             names: HashMap::new(),
         };
@@ -137,13 +137,19 @@ impl Log {
     }
 
     /// The last record: why it ended, and how many packets of each type came and went.
-    pub fn finish(&mut self, reason: &str, unreadable: &BTreeMap<String, u64>) -> (u64, u64) {
+    pub fn finish(&mut self, reason: &str, unreadable: &BTreeMap<Fault, Times>) -> (u64, u64) {
+        let unreadable: Vec<Value> = unreadable
+            .iter()
+            .map(|(fault, times)| {
+                json!({ "packet": fault.packet, "kind": fault.kind, "field": fault.field,
+                    "times": times.seen, "repaired": times.repaired })
+            })
+            .collect();
         let fields = json!({
             "reason": reason,
             "received": self.received,
             "sent": self.sent,
             "unreadable": unreadable,
-            "repaired": self.repaired,
             "cut": self.bytes > MAX_BYTES,
         });
         self.bytes = self.bytes.min(MAX_BYTES);
@@ -241,11 +247,6 @@ fn game_packets(mut packets: MessageReader<ReceiveGamePacketEvent>, recorder: Re
     }
     // Those come after the moment's others, whose order among them isn't known.
     for packet in std::mem::take(&mut *REPAIRED.lock().unwrap()) {
-        let packet = deserialize_packet(Ctx::default(), &mut Cursor::new(&packet));
-        let Ok::<ClientboundGamePacket, _>(packet) = packet else {
-            continue;
-        };
-        *log.repaired.entry(packet.name().to_owned()).or_default() += 1;
         game_packet(&mut log, ms, &packet);
     }
 }
@@ -475,7 +476,15 @@ fn sent_game(sent: On<SendGamePacketEvent>, recorder: Res<Recorder>) {
 
 #[cfg(test)]
 mod tests {
-    use azalea::protocol::packets::game::{ClientboundSetActionBarText, ClientboundSystemChat};
+    use std::io::Cursor;
+
+    use azalea::{
+        buf::Ctx,
+        protocol::{
+            packets::game::{ClientboundSetActionBarText, ClientboundSystemChat},
+            read::deserialize_packet,
+        },
+    };
 
     use super::*;
     use crate::repair::{
@@ -483,15 +492,56 @@ mod tests {
         tests::{shadowed, style},
     };
 
-    fn logged(packet: &ClientboundGamePacket) -> String {
-        let name = format!("s5-hud-test-{}-{:p}", std::process::id(), packet);
+    fn logged(packets: &[ClientboundGamePacket]) -> String {
+        let name = format!("s5-hud-test-{}-{:p}", std::process::id(), packets.as_ptr());
         let path = std::env::temp_dir().join(name);
         let mut log = Log::new(File::create(&path).unwrap());
-        game_packet(&mut log, 1, packet);
+        for packet in packets {
+            game_packet(&mut log, 1, packet);
+        }
         log.file.flush().unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         text
+    }
+
+    fn repaired(name: &str, packet: &[u8]) -> ClientboundGamePacket {
+        let packet = repair(name, packet).unwrap();
+        deserialize_packet(Ctx::default(), &mut Cursor::new(&packet)).unwrap()
+    }
+
+    /// As the user's run found them: a line whose text is its team's, each part with a dark shadow,
+    /// and a blank number.
+    #[test]
+    fn a_line_of_a_team_with_shadows_is_in_the_summary() {
+        let text = |text| shadowed(text, -16_777_216);
+        let objective = [b"m\x03hud\x00".as_slice(), &text("Title"), b"\x00\x01\x00"].concat();
+        let team = [
+            b"p\x01t\x00".as_slice(),
+            &text("t"),
+            &text("Label "),
+            &text("123,45M"),
+            b"\x00\x00\x00\x03\x01\x01o",
+        ]
+        .concat();
+        let slot = b"e\x01\x03hud".as_slice();
+        let log = logged(&[
+            repaired("set_objective", &objective),
+            deserialize_packet(Ctx::default(), &mut Cursor::new(slot)).unwrap(),
+            repaired("set_score", b"q\x01o\x03hud\x05\x00\x00"),
+            repaired("set_player_team", &team),
+        ]);
+        let records: Vec<Value> = log
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let redactor = crate::summary::redactor(&records, "AfkBot1", "mc.example.com");
+
+        let summary = crate::summary::write(&records, "AfkBot1", &redactor, 0);
+
+        let line = "team prefix `Label ` + entry name `o` + team suffix `000,00M` + no number";
+        assert!(summary.contains(line), "{summary}");
+        assert!(summary.contains("  - `Title`"), "{summary}");
     }
 
     #[test]
@@ -507,10 +557,8 @@ mod tests {
                 &style,
             ]
             .concat();
-            let packet = repair("set_score", &packet).unwrap();
-            let packet = deserialize_packet(Ctx::default(), &mut Cursor::new(&packet)).unwrap();
 
-            let log = logged(&packet);
+            let log = logged(&[repaired("set_score", &packet)]);
 
             if log.matches(&format!("\"shadow_color\":{color}")).count() != 2 {
                 wrong.push(format!("{color}: {log}"));
@@ -524,16 +572,16 @@ mod tests {
     #[test]
     fn a_chat_packet_is_logged_only_when_its_text_is_the_action_bars() {
         let chat = |overlay| {
-            logged(&ClientboundGamePacket::SystemChat(ClientboundSystemChat {
+            logged(&[ClientboundGamePacket::SystemChat(ClientboundSystemChat {
                 content: "words".into(),
                 overlay,
-            }))
+            })])
         };
         assert!(chat(true).contains("action_bar") && chat(true).contains("words"));
         assert!(!chat(false).contains("words"));
         let bar = ClientboundSetActionBarText {
             text: "words".into(),
         };
-        assert!(logged(&ClientboundGamePacket::SetActionBarText(bar)).contains("words"));
+        assert!(logged(&[ClientboundGamePacket::SetActionBarText(bar)]).contains("words"));
     }
 }

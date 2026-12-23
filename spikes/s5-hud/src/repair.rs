@@ -9,13 +9,33 @@
 //!
 //! azalea then reads the rest.
 
+use std::io::Cursor;
+
+use azalea::{
+    FormattedText,
+    buf::{AzBuf as _, Ctx},
+};
+
 /// The packet's bytes, its ID first, with every icon as a text and every shadow's colour as azalea
-/// takes it; `None` for a packet that is neither the HUD's nor the tab list's, or doesn't read as
-/// `name`'s layout.
+/// takes it; `None` for a packet that isn't in `copy`, or doesn't read as `name`'s layout.
 pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
+    copy(name, packet, true).map(|packet| packet.out)
+}
+
+/// azalea's error of the first text in the packet that it can't read, though it can read all the
+/// texts in it. Of a fault in a text's part, its error of the packet says only that there is one.
+pub fn first_unread(name: &str, packet: &[u8]) -> Option<String> {
+    copy(name, packet, false)?.unread
+}
+
+/// Copies a packet of the HUD, the tab list's or the server's own data (which isn't logged, but
+/// can have the same fault), and repairs its texts or asks azalea about each.
+fn copy<'a>(name: &str, packet: &'a [u8], repair: bool) -> Option<Packet<'a>> {
     let mut packet = Packet {
         rest: packet,
         out: Vec::with_capacity(packet.len()),
+        repair,
+        unread: None,
     };
     packet.varint()?;
     match name {
@@ -54,7 +74,7 @@ pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
             packet.text()?;
             packet.text()?;
         }
-        "set_action_bar_text" | "system_chat" => packet.text()?,
+        "set_action_bar_text" | "system_chat" | "server_data" => packet.text()?,
         "player_info_update" => {
             packet.players()?;
             // Its names are what the summary takes out, so a layout that isn't sure is no layout.
@@ -65,7 +85,7 @@ pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
         _ => return None,
     }
     packet.bytes(packet.rest.len())?;
-    Some(packet.out)
+    Some(packet)
 }
 
 /// How deep vanilla lets NBT nest.
@@ -82,6 +102,9 @@ const COMPOUND: u8 = 10;
 struct Packet<'a> {
     rest: &'a [u8],
     out: Vec<u8>,
+    /// Whether its texts are repaired; else azalea is asked about each, and its first error kept.
+    repair: bool,
+    unread: Option<String>,
 }
 
 impl<'a> Packet<'a> {
@@ -166,20 +189,58 @@ impl<'a> Packet<'a> {
         Some(())
     }
 
-    /// A fixed format (the third kind) holds a text, a styled one (the second) a text's style.
+    /// A styled format (the second kind) holds a text's style, a fixed one (the third) a text.
     fn number_format(&mut self) -> Option<()> {
-        if self.byte()? == 1 && matches!(self.varint()?, 1 | 2) {
-            self.text()?;
+        if self.byte()? == 0 {
+            return Some(());
         }
-        Some(())
+        match self.varint()? {
+            1 => match self.byte()? {
+                END => Some(()),
+                kind => self.payload(kind, 0),
+            },
+            2 => self.text(),
+            _ => Some(()),
+        }
     }
 
     /// A component: one NBT tag without a name.
     fn text(&mut self) -> Option<()> {
         match self.byte()? {
             END => Some(()),
-            kind => self.payload(kind, 0),
+            kind => self.text_payload(kind, 0),
         }
+    }
+
+    /// A text's payload. Its parts come first, so azalea's first error is of the innermost text.
+    fn text_payload(&mut self, kind: u8, depth: usize) -> Option<()> {
+        let start = self.out.len();
+        match kind {
+            LIST => self.texts(depth)?,
+            _ => self.payload(kind, depth)?,
+        }
+        let text = self.out.get(start..)?;
+        // Any other kind can be a translation's number. A list of several types holds each of them
+        // as a compound's one entry without a name.
+        let is_text = kind == LIST || kind == COMPOUND && text.get(1..3) != Some(&[0, 0]);
+        if is_text && !self.repair && self.unread.is_none() {
+            let text = [&[kind], text].concat();
+            let read = FormattedText::azalea_read(Ctx::default(), &mut Cursor::new(&text));
+            self.unread = read.err().map(|error| error.to_string());
+        }
+        Some(())
+    }
+
+    /// The payload of a list of texts.
+    fn texts(&mut self, depth: usize) -> Option<()> {
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let kind = self.byte()?;
+        for _ in 0..self.length()? {
+            self.text_payload(kind, depth + 1)?;
+        }
+        Some(())
     }
 
     fn payload(&mut self, kind: u8, depth: usize) -> Option<()> {
@@ -231,9 +292,13 @@ impl<'a> Packet<'a> {
             }
             let name = self.nbt_string()?;
             let value = self.rest;
-            self.payload(kind, depth + 1)?;
+            match name {
+                b"extra" | b"with" if kind == LIST => self.texts(depth + 1)?,
+                _ => self.payload(kind, depth + 1)?,
+            }
             let value = value.get(..value.len() - self.rest.len())?;
             match name {
+                _ if !self.repair => {}
                 b"sprite" if kind == STRING => {
                     icon = Some([b"[sprite ", value.get(2..)?, b"]"].concat());
                 }
@@ -581,6 +646,20 @@ pub(crate) mod tests {
         }
         let longer = [packet, vec![0]].concat();
         assert_eq!(repair("player_info_update", &longer), None);
+    }
+
+    /// A server chooses how deep it nests, and the walk through a text is a recursion.
+    #[test]
+    fn a_text_nested_too_deep_is_left_alone() {
+        for (kind, part) in [
+            (LIST, b"\x09\0\0\0\x01".as_slice()),
+            (COMPOUND, b"\x0a\x00\x01a".as_slice()),
+            (COMPOUND, b"\x09\x00\x05extra\x0a\0\0\0\x01".as_slice()),
+        ] {
+            let packet = [&[b'Z', kind], part.repeat(500_000).as_slice()].concat();
+            assert_eq!(repair("set_action_bar_text", &packet), None);
+            assert_eq!(first_unread("set_action_bar_text", &packet), None);
+        }
     }
 
     #[test]

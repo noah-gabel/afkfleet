@@ -8,6 +8,7 @@
 //! until it ends, and it prints the address and the code, and of a failure only its step and
 //! kind. **The user runs it so; the AI only ever runs it with `--offline`,** against the harness.
 
+mod faults;
 mod letters;
 mod record;
 mod repair;
@@ -17,6 +18,7 @@ mod text;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
+    io::Cursor,
     path::{Path, PathBuf},
     process::{Command, ExitCode},
     sync::{Arc, Mutex},
@@ -31,12 +33,15 @@ use azalea::{
     auto_reconnect::AutoReconnectPlugin,
     auto_respawn::AutoRespawnPlugin,
     bot::DefaultBotPlugins,
+    buf::Ctx,
     disconnect::DisconnectEvent,
     ecs::schedule::{Schedules, SingleThreadedExecutor},
     join::{ConnectOpts, StartJoinServerEvent},
     protocol::{
         account::Account,
         address::{ResolvedAddr, ServerAddr},
+        packets::game::ClientboundGamePacket,
+        read::deserialize_packet,
     },
 };
 use tokio::{runtime, sync::mpsc, task::LocalSet, time};
@@ -47,8 +52,9 @@ use tracing::{
     span,
 };
 
+use faults::{Fault, NO_SESSION, Times, fault, why};
 use record::{Ended, Log, Progress, RecordPlugin};
-use repair::repair;
+use repair::{first_unread, repair};
 
 const USAGE: &str =
     "usage: s5-hud --server <host[:port]> [--seconds 60] [--offline <name>] [--out <folder>]
@@ -257,7 +263,8 @@ async fn stay(
             Some(Ended::Kicked(false)) => break "the server closed the connection".to_owned(),
             None => {}
         }
-        if UNREADABLE.lock().unwrap().contains_key(NO_SESSION) {
+        let refused = |fault: &Fault| fault.packet == NO_SESSION;
+        if UNREADABLE.lock().unwrap().keys().any(refused) {
             break "Mojang's session server refused the join".to_owned();
         }
         match progress.joined {
@@ -346,26 +353,25 @@ fn minecraft_kind(error: &AuthError) -> &'static str {
     }
 }
 
-/// How many packets azalea couldn't read, by the packet's name: those are missing in the log.
-static UNREADABLE: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
-/// The one entry of [`UNREADABLE`] that is no packet: the session server's refusal, which
-/// azalea only logs.
-const NO_SESSION: &str = "(session server)";
+/// The packets azalea couldn't read, by their fault: but for the repaired ones, those are missing
+/// in the log.
+static UNREADABLE: Mutex<BTreeMap<Fault, Times>> = Mutex::new(BTreeMap::new());
 
-/// The trace line of the packet azalea read last, and what `repair` made of the packets it then
-/// couldn't read: `record` takes those. In memory only.
+/// The trace line of the packet azalea read last, and what it reads of the packets it couldn't
+/// read once `repair` was at them: `record` takes those. In memory only.
 static LAST_PACKET: Mutex<String> = Mutex::new(String::new());
-static REPAIRED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+static REPAIRED: Mutex<Vec<ClientboundGamePacket>> = Mutex::new(Vec::new());
 /// A longer packet is no line of a HUD, and isn't looked at.
 const LONGEST: usize = 64 * 1024;
 /// But the tab list's holds every player with their skin: up to the protocol's own limit.
 const LONGEST_TAB_LIST: usize = 8 * 1024 * 1024;
 
 /// The process's only `tracing` subscriber. azalea reports an unreadable packet and a refused
-/// session nowhere but in its log, so this listens to those two modules' errors, keeps the
-/// packet's name and prints nothing. The packet itself is only in the trace line of azalea's
-/// reader, which comes right before: that one line is kept in memory until the next. Everything else, azalea-auth's lines with Microsoft's
-/// answers above all, is refused before it's formatted.
+/// session nowhere but in its log, so this listens to those two modules' errors, keeps what
+/// `faults` makes of them and prints nothing. The packet itself is only in the trace line of
+/// azalea's reader, which comes right before: that one line is kept in memory until the next.
+/// Everything else, azalea-auth's lines with Microsoft's answers above all, is refused before it's
+/// formatted.
 struct Faults;
 
 impl Subscriber for Faults {
@@ -399,11 +405,8 @@ impl Subscriber for Faults {
             return;
         }
         if let Some(fault) = fault(&message.0) {
-            let line = LAST_PACKET.lock().unwrap();
-            if let Some(packet) = repair(&fault, &traced(&line, longest(&fault))) {
-                REPAIRED.lock().unwrap().push(packet);
-            }
-            *UNREADABLE.lock().unwrap().entry(fault).or_default() += 1;
+            let packet = traced(&LAST_PACKET.lock().unwrap(), longest(&fault.packet));
+            unreadable(fault, &packet);
         }
     }
 
@@ -414,6 +417,27 @@ impl Subscriber for Faults {
     fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
     fn enter(&self, _: &span::Id) {}
     fn exit(&self, _: &span::Id) {}
+}
+
+/// Counts a packet azalea couldn't read, and keeps it for the log if it can be repaired.
+fn unreadable(mut fault: Fault, packet: &[u8]) {
+    let repaired = repair(&fault.packet, packet);
+    let read = repaired
+        .as_deref()
+        .and_then(|packet| deserialize_packet(Ctx::default(), &mut Cursor::new(packet)).ok());
+    // At fault is what the repair was for, or what is left if that wasn't enough.
+    let faulty = match &repaired {
+        Some(repaired) if read.is_none() => repaired,
+        _ => packet,
+    };
+    if let Some(error) = first_unread(&fault.packet, faulty) {
+        (fault.kind, fault.field) = why(&error);
+    }
+    let mut unreadable = UNREADABLE.lock().unwrap();
+    let times = unreadable.entry(fault).or_default();
+    times.seen += 1;
+    times.repaired += u64::from(read.is_some());
+    REPAIRED.lock().unwrap().extend(read);
 }
 
 /// The most bytes of the packet `name` that are looked at.
@@ -434,21 +458,6 @@ fn traced(message: &str, longest: usize) -> Vec<u8> {
         .filter(|bytes| bytes.len() <= 5 * longest)
         .and_then(|bytes| bytes.split(", ").map(|byte| byte.parse().ok()).collect())
         .unwrap_or_default()
-}
-
-/// What one of azalea's error lines says: the unreadable packet's name, and nothing else of the
-/// line, which can hold the packet's bytes.
-fn fault(message: &str) -> Option<String> {
-    if message.starts_with("Error during authentication") {
-        return Some(NO_SESSION.to_owned());
-    }
-    let error = message.strip_prefix("Error reading packet: ")?;
-    let name = error
-        .strip_prefix("Error reading packet ")
-        .or_else(|| error.strip_prefix("Leftover data after reading packet "))
-        .and_then(|rest| rest.split([' ', ':']).next())
-        .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
-    Some(name.unwrap_or("(another fault)").to_owned())
 }
 
 /// The time as `20261223T101500Z`.
@@ -527,21 +536,85 @@ mod tests {
         }
     }
 
+    /// The whole way from azalea's log to the two files. An error's text quotes what the server
+    /// sent, and the packets here are made so that theirs do.
     #[test]
-    fn of_an_error_line_only_the_packets_name_is_kept() {
-        let line = "Error reading packet: Error reading packet set_score (id 7): private text";
-        assert_eq!(fault(line).as_deref(), Some("set_score"));
-        let line = "Error reading packet: Leftover data after reading packet system_chat: [1, 2]";
-        assert_eq!(fault(line).as_deref(), Some("system_chat"));
-        assert_eq!(
-            fault("Error reading packet: private").as_deref(),
-            Some("(another fault)")
-        );
-        assert_eq!(
-            fault("Error during authentication: x").as_deref(),
-            Some(NO_SESSION)
-        );
-        assert_eq!(fault("anything else"), None);
+    fn of_an_unreadable_packet_only_words_of_the_tools_own_are_kept() {
+        let quoted = b"Bob_1234 at play.example.com";
+        // A key, a string that isn't UTF-8, bytes too many; a number, which is repaired.
+        let mut key = b"q\x01a\x03hud\x05\x00\x01\x01\x0a\x01\x00\x1c".to_vec();
+        key.extend(quoted);
+        key.extend(b"\x01\x00");
+        let string = [b"q\x1d".as_slice(), quoted, b"\xff"].concat();
+        let mut left = b"Z\x08\x00\x02ok".to_vec();
+        left.extend(quoted);
+        let mut number = b"Y\x0a\x08\x00\x04text\x00\x1c".to_vec();
+        number.extend(quoted);
+        number.extend(b"\x03\x00\x0cshadow_color\xff\x3f\x2f\x1f\x00\x00");
+        // Two in a text's parts, of which azalea's error says nothing: the number, and the number
+        // in a part before one with a colour that no repair is for.
+        let parts = |last: &[u8]| {
+            let mut packet =
+                b"Z\x0a\x08\x00\x04text\x00\x00\x09\x00\x05extra\x0a\0\0\0\x02".to_vec();
+            for more in [b"\x03\x00\x0cshadow_color\xff\x3f\x2f\x1f", last] {
+                packet.extend(b"\x08\x00\x04text\x00\x1c");
+                packet.extend(quoted);
+                packet.extend(more);
+                packet.push(0);
+            }
+            packet.push(0);
+            packet
+        };
+        let parts = [parts(b""), parts(b"\x08\x00\x05color\x00\x03Bob")];
+        let private = [
+            "Bob_1234",
+            "example",
+            "66, 111, 98",
+            "12636385",
+            "4282331",
+            "0x",
+        ];
+
+        let mut quotes = 0;
+        tracing::subscriber::with_default(Faults, || {
+            for packet in [key, string, left, number].into_iter().chain(parts) {
+                let read: Result<ClientboundGamePacket, _> =
+                    deserialize_packet(Ctx::default(), &mut Cursor::new(&packet));
+                let error = read.unwrap_err();
+                let error = error.to_string();
+                quotes += usize::from(private.iter().any(|text| error.contains(text)));
+                tracing::trace!(target: "azalea_protocol::read", "Reading packet with bytes: {packet:?}");
+                tracing::error!(target: "azalea_client::plugins::connection", "Error reading packet: {error}");
+            }
+        });
+        assert_eq!(quotes, 4, "azalea's errors quote the server");
+
+        let path = std::env::temp_dir().join(format!("s5-hud-faults-{}", std::process::id()));
+        let mut log = Log::new(File::create(&path).unwrap());
+        let unreadable = UNREADABLE.lock().unwrap().clone();
+        log.finish("it left after its time", &unreadable);
+        let raw = fs::read_to_string(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        let records = records(&raw);
+        let redactor = summary::redactor(&records, "AfkBot1", "mc.example.org");
+        let summary = summary::write(&records, "AfkBot1", &redactor, 0);
+
+        for (file, text) in [("raw log", &raw), ("summary", &summary)] {
+            for private in private {
+                assert!(!text.contains(private), "{private} in the {file}: {text}");
+            }
+        }
+        for row in [
+            "| server_data | a number out of its range | shadow_color | 1 | 1 |",
+            "| set_action_bar_text | a number out of its range | shadow_color | 1 | 1 |",
+            "| set_action_bar_text | an unknown variant | color | 1 | 0 |",
+            "| set_action_bar_text | bytes left over |  | 1 | 0 |",
+            "| set_score | a string that isn't UTF-8 |  | 1 | 0 |",
+            "| set_score | an unknown key |  | 1 | 0 |",
+        ] {
+            assert!(summary.contains(row), "{row} not in {summary}");
+        }
+        assert_eq!(REPAIRED.lock().unwrap().len(), 2);
     }
 
     #[test]
