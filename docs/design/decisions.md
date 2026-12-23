@@ -255,3 +255,7 @@ Shown as "Problems and alternatives" in the prototype, each with its measured ca
   - **Kept as the user has it:** the overview at 800×600 (a third card cut off; two whole bots of an admin's five); a bot's page at 800×600 with the inventory below the fold; "Start" in the accent on a stopped bot's card while "Sign in again" is quiet; labels and states on a grey ground like buttons.
 - **Not chosen:** the tighter overview for small windows; the inventory first in a small window; the accent on the button that fixes a bot; labels without a ground.
 - **What it binds:** these four are decided, not open faults: a later review that finds them again is answered with this entry. The bot's page is D4's topic, which may place the inventory anew for its own reasons.
+
+### D2-10. The blur isn't measured beside Minecraft (2026-12-24)
+- **Chosen:** "The blur I won't test. I mean people can disable or enable it in settings and it seems fine at the moment."
+- **What it binds:** it lifts D2-2's condition that the blur be measured in a visible window with Minecraft running. Blur at 5 stays the default, with its switch, and everything stays readable without it. What was measured stands as it is: once, in a visible window without the game, one late frame in about 1,080 with the blur on.
