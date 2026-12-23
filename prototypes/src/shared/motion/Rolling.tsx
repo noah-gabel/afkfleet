@@ -1,7 +1,10 @@
-// A number that rolls to its new value where it stands: a balance, a counter. The curve and the time are
-// the look's. A value that comes while it rolls is taken from where the number is seen.
-import { useEffect, useRef, useState } from "react";
-import { mannerOf } from "./play";
+// A number that changes where it stands: a balance, a counter. It counts to its new value, in a style
+// where things travel; in the others, or with less motion, the new number takes the old one's place. A
+// value that comes while it counts is taken from where the number is, with its speed.
+import { useLayoutEffect, useRef } from "react";
+import { arrive, leaveFrom, placeOf } from "./acts";
+import { driveNumber } from "./engine";
+import { mannerOf } from "./styles";
 
 export function Rolling({
   value,
@@ -11,43 +14,43 @@ export function Rolling({
   /** How the number is written, on its way too. */
   format: (value: number) => string;
 }) {
-  const place = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState(value);
-  const seen = useRef(value);
-  useEffect(() => {
-    const element = place.current;
-    const from = seen.current;
-    if (element === null || from === value) {
+  const box = useRef<HTMLSpanElement>(null);
+  const face = useRef<HTMLSpanElement>(null);
+  /** What's written, and the number behind it. */
+  const last = useRef({ value, text: format(value) });
+  const way = useRef({});
+  const text = format(value);
+  useLayoutEffect(() => {
+    const [around, element] = [box.current, face.current];
+    const before = last.current;
+    last.current = { value, text };
+    if (around === null || element === null || before.text === text) {
       return;
     }
-    const { duration, easing, reduced } = mannerOf(element, "roll");
-    const show = (next: number) => {
-      seen.current = next;
-      setShown(next);
+    const manner = mannerOf(element);
+    const write = (now: string) => {
+      element.textContent = now;
     };
-    if (reduced || duration === 0) {
-      show(value);
+    if (manner.id !== "3" && !manner.reduced) {
+      // It never shows more than there is, however the style swings.
+      const [least, most] = [Math.min(before.value, value), Math.max(before.value, value)];
+      driveNumber(
+        way.current,
+        { from: before.value, to: value, spring: manner.spring("go", 1.3), near: 0 },
+        (now) => write(format(Math.min(most, Math.max(least, now)))),
+      );
       return;
     }
-    // An animation of nothing: the browser works out the curve, whichever one it is.
-    const clock = element.animate([], { duration, easing });
-    clock.id = "roll";
-    let frame = 0;
-    const step = () => {
-      const progress = clock.effect?.getComputedTiming().progress;
-      if (progress == null) {
-        show(value);
-        return;
-      }
-      show(from + (value - from) * progress);
-      frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => {
-      cancelAnimationFrame(frame);
-      clock.cancel();
-    };
-  }, [value]);
-  // Its end is exact: the last step of a curve may round to something beside it.
-  return <span ref={place}>{format(shown)}</span>;
+    const old = element.cloneNode(true) as HTMLElement;
+    old.textContent = before.text;
+    leaveFrom(old, around, before.text, placeOf(element), { what: "word" });
+    arrive(element, { what: "word", key: text });
+  }, [value, text, format]);
+  return (
+    <span ref={box} className="relative inline-block">
+      <span ref={face} className="inline-block whitespace-nowrap">
+        {text}
+      </span>
+    </span>
+  );
 }

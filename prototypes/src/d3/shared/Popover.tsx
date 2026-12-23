@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { leaves } from "../../frame/window";
-import { growIn, growOut, takeOver } from "../../shared/motion/grow";
+import { grow } from "../../shared/motion/grow";
 import { cx } from "../../shared/ui";
 
 export function Popover({
@@ -73,17 +73,17 @@ export function Popover({
     }
     box.scrollIntoView({ block: "nearest" });
     // Once it stands where it stays: it grows out of the blank, and shrinks back into it.
-    growIn(box, null, button.current, "small", takeOver("blank-window", box)?.seen);
+    const close = grow({
+      name: "blank-window",
+      around: box,
+      panel: box,
+      inner: null,
+      shade: null,
+      page: null,
+      source: button.current,
+    });
     (box.querySelector<HTMLElement>("input") ?? box).focus({ preventScroll: true });
-    return () =>
-      growOut({
-        name: "blank-window",
-        around: box,
-        panel: box,
-        behind: null,
-        source: button.current,
-        time: "small",
-      });
+    return close;
   }, []);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") {

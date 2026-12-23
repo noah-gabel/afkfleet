@@ -396,7 +396,7 @@ function QuickActions({ bot }: { bot: Bot }) {
     );
   return (
     <Panel name="quick-actions" title="Quick actions">
-      <div className="flex flex-wrap gap-2">
+      <Moves className="flex flex-wrap gap-2">
         {button("sell", !has("sell"), "Sell now")}
         {button("payout", !has("payout"), "Pay out now")}
         <NowButton
@@ -406,7 +406,7 @@ function QuickActions({ bot }: { bot: Bot }) {
           name={`Check balance, ${bot.name}`}
         />
         {button("held", !heldRuns, "Sell the held item at auction")}
-      </div>
+      </Moves>
       {waiting === undefined || turns?.turn == null ? null : (
         <p className="mt-2 text-note text-muted-foreground">
           {TASKS[waiting.kind].now}: waiting, the bot is {lower(TASKS[turns.turn.kind].doing)}.
@@ -509,7 +509,7 @@ function HeldSheet({
       }
     >
       <div className="flex items-center gap-3 surface-card pad-card">
-        <ItemIcon name={held.icon} className="size-8" />
+        <ItemIcon item={held} className="size-8" />
         <span className="font-semibold">
           {held.name} × {held.count}
         </span>

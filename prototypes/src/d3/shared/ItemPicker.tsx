@@ -133,7 +133,7 @@ function Grid({
               onClick={() => onToggle(one.name)}
               className="relative flex min-h-20 flex-col items-center gap-1 surface-choice px-1 pt-2 pb-1.5 text-center"
             >
-              <ItemIcon name={one.icon} className="size-7" />
+              <ItemIcon item={one} className="size-7" />
               <span className="text-xs leading-4">{one.name}</span>
               {one.has === 0 ? null : (
                 <span className="absolute top-1 left-1.5 font-mono text-tiny font-semibold">

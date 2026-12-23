@@ -1,6 +1,6 @@
-// A sheet: a panel at the window's right edge over the app, which is held still under it. It grows out of
-// the control that opened it and shrinks back into it. Escape, the shade and Close end it at once, also
-// while it still grows, and the control that opened it gets the focus back (AppWindow). A sheet opened
+// A sheet: a panel at the window's right edge over the app, which is held still under it. It opens out of
+// the control that was pressed and closes back into it. Escape, the shade and Close end it at once, also
+// while it still opens, and the control that opened it gets the focus back (AppWindow). A sheet opened
 // from another one covers it: the lower one stands still too, and gets the focus back after. One that
 // takes another's place crossfades with it.
 import { XIcon } from "lucide-react";
@@ -17,7 +17,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useAppWindow } from "../frame/window";
-import { growIn, growOut, sourceNow, takeOver } from "./motion/grow";
+import { grow } from "./motion/grow";
+import { sourceNow } from "./motion/pressed";
 import { Badge, Button, cx } from "./ui";
 
 /** Covers the sheet around it while another one is open over it; the answer uncovers it. */
@@ -43,10 +44,12 @@ export function Sheet({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const { layer, hold } = useAppWindow();
+  const { layer, page, stage, hold } = useAppWindow();
+  const quiet = stage !== null;
   const around = useRef<HTMLDivElement>(null);
   const behind = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const coverBelow = useContext(CoverContext);
   const [covered, setCovered] = useState(false);
@@ -58,28 +61,31 @@ export function Sheet({
   }, []);
   // Before the focus moves into it: until then the control that opened it can still be told.
   useLayoutEffect(() => {
-    const [box, shade, sheet] = [around.current, behind.current, panel.current];
-    if (layer === null || box === null || shade === null || sheet === null) {
+    const [box, sheet] = [around.current, panel.current];
+    if (layer === null || box === null || sheet === null) {
       return;
     }
-    const before = takeOver(name, box);
-    const source = before?.source ?? sourceNow();
-    if (before?.swap === true) {
-      growIn(sheet, null, source, "fade", { ...before.seen, panel: "0", inside: "1" });
-    } else {
-      growIn(sheet, shade, source, "sheet", before?.seen);
-    }
-    return () => growOut({ name, around: box, panel: sheet, behind: shade, source, time: "sheet" });
-  }, [layer, name]);
+    return grow({
+      name,
+      around: box,
+      panel: sheet,
+      inner: inner.current,
+      shade: behind.current,
+      page: page.current,
+      source: stage === null ? sourceNow() : stage.current,
+    });
+  }, [layer, page, stage, name]);
   useEffect(() => {
     const release = hold();
     const uncover = coverBelow();
-    panel.current?.focus({ preventScroll: true });
+    if (!quiet) {
+      panel.current?.focus({ preventScroll: true });
+    }
     return () => {
       uncover();
       release();
     };
-  }, [hold, coverBelow]);
+  }, [hold, quiet, coverBelow]);
   // Uncovered again: the control that opened the other sheet has the focus, or this sheet itself.
   useEffect(() => {
     if (!covered && opener.current !== null) {
@@ -93,7 +99,7 @@ export function Sheet({
     }
   }, [covered]);
   useEffect(() => {
-    if (covered) {
+    if (covered || quiet) {
       return;
     }
     const onKey = (event: KeyboardEvent) => {
@@ -111,7 +117,7 @@ export function Sheet({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, covered]);
+  }, [onClose, quiet, covered]);
   if (layer === null) {
     return null;
   }
@@ -138,33 +144,35 @@ export function Sheet({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cx(
-          "relative flex w-full flex-col overflow-hidden surface-sheet outline-none",
-          wide ? "max-w-lg" : "max-w-sm",
+          "relative flex w-full overflow-hidden surface-sheet outline-none",
+          quiet ? "max-w-[68%]" : wide ? "max-w-lg" : "max-w-sm",
         )}
       >
-        <div className="flex items-center gap-2 py-2 pr-2 pl-4 shadow-[0_1px_0_var(--border)]">
-          <h2 id={titleId} className="type-section">
-            {title}
-          </h2>
-          {mark === undefined ? null : <Badge>{mark}</Badge>}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Close"
-            onClick={onClose}
-            className="ml-auto"
-          >
-            <XIcon aria-hidden />
-          </Button>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-          <CoverContext value={cover}>{children}</CoverContext>
-        </div>
-        {footer === undefined ? null : (
-          <div className="flex shrink-0 items-center gap-2 border-t bg-sheet px-4 py-3">
-            <CoverContext value={cover}>{footer}</CoverContext>
+        <div ref={inner} className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center gap-2 py-2 pr-2 pl-4 shadow-[0_1px_0_var(--border)]">
+            <h2 id={titleId} className="type-section">
+              {title}
+            </h2>
+            {mark === undefined ? null : <Badge>{mark}</Badge>}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Close"
+              onClick={onClose}
+              className="ml-auto"
+            >
+              <XIcon aria-hidden />
+            </Button>
           </div>
-        )}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            <CoverContext value={cover}>{children}</CoverContext>
+          </div>
+          {footer === undefined ? null : (
+            <div className="flex shrink-0 items-center gap-2 border-t bg-sheet px-4 py-3">
+              <CoverContext value={cover}>{footer}</CoverContext>
+            </div>
+          )}
+        </div>
       </div>
     </div>,
     layer,

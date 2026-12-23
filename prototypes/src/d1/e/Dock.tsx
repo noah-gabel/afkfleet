@@ -23,6 +23,7 @@ import { STATE } from "../../shared/bot/state";
 import { BotTile, HeadsContext } from "../../shared/icons";
 import { Menu } from "../../shared/Menu";
 import { Moves } from "../../shared/motion/Moves";
+import { useFold } from "../../shared/motion/useFold";
 import { PlaceIcon } from "../../shared/PlaceIcon";
 import { PlaceCount } from "../../shared/PlaceList";
 import { LinkAccount } from "../../shared/screens/LinkAccount";
@@ -130,11 +131,9 @@ export function Dock() {
 const ROW =
   "relative flex w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-lg text-left motion-fade hover:bg-accent aria-[current=page]:bg-here aria-[current=page]:text-chosen";
 /** What stands beside a head or an icon: there only while the column has room for it. */
-const NAME =
-  "min-w-0 flex-1 motion-name whitespace-nowrap group-data-[open=false]/column:invisible group-data-[open=false]/column:opacity-0";
+const NAME = "min-w-0 flex-1 fold-name whitespace-nowrap";
 /** The same for a mark on a corner of the head, which is there only while the names aren't. */
-const CORNER =
-  "motion-name group-data-[open=true]/column:invisible group-data-[open=true]/column:opacity-0";
+const CORNER = "fold-corner";
 
 function Column({
   view,
@@ -149,6 +148,8 @@ function Column({
 }) {
   const { world } = useWorld();
   const { openBot, openLink, openPlace } = useShell();
+  const column = useRef<HTMLElement>(null);
+  useFold(column, open);
   const tip = useTip();
   const places = placesOf(world.persona).filter(
     (place) => place !== "profile" && place !== "connection",
@@ -163,14 +164,11 @@ function Column({
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null).length;
   return (
     <aside
+      ref={column}
       data-name="column"
-      data-open={open}
-      className={cx(
-        "group/column flex shrink-0 flex-col gap-2 overflow-hidden surface-column p-1 pt-2 control-size motion-fold",
-        open ? "w-52" : "w-14",
-      )}
+      className="group/column flex w-[calc(var(--spacing)*(14+38*var(--fold)))] shrink-0 flex-col gap-2 overflow-hidden surface-column p-1 pt-2 control-size"
     >
-      <div className={cx("relative shrink-0 motion-fold", open ? "h-9" : "h-16")}>
+      <div className="relative h-[calc(var(--spacing)*(16-7*var(--fold)))] shrink-0">
         <span className="absolute top-0 left-0 flex h-9 w-full items-center gap-2 pl-3">
           <Logo />
           <span className={cx(NAME, "text-base tracking-tight")}>
@@ -182,10 +180,7 @@ function Column({
           data-name="column-fold"
           aria-label={open ? "Show only the heads" : "Show the bots' names"}
           onClick={onFold}
-          className={cx(
-            "absolute rounded-md p-1.5 text-muted-foreground motion-fold hover:bg-accent",
-            open ? "top-1 right-1" : "top-9 right-2.5",
-          )}
+          className="absolute top-[calc(var(--spacing)*(9-8*var(--fold)))] right-[calc(var(--spacing)*(2.5-1.5*var(--fold)))] rounded-md p-1.5 text-muted-foreground motion-fade hover:bg-accent"
           {...tip(open ? "Show only the heads" : "Show the bots' names")}
         >
           {open ? (
@@ -272,11 +267,8 @@ function Column({
             <PlaceIcon place={one} />
             <span className={NAME}>{PLACE_NAMES[one]}</span>
             <span
-              className={cx(
-                "absolute motion-fold",
-                // Beside the name, or on the icon's corner.
-                open ? "top-1/2 right-2 -translate-y-1/2" : "top-0 right-0.5",
-              )}
+              // Beside the name, or on the icon's corner.
+              className="absolute top-[calc(50%*var(--fold))] right-[calc(var(--spacing)*(0.5+1.5*var(--fold)))] -translate-y-[calc(50%*var(--fold))]"
             >
               <PlaceCount place={one} />
             </span>

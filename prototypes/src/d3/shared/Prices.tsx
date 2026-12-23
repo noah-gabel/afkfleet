@@ -5,7 +5,7 @@ import { useState } from "react";
 import { count } from "../../shared/format";
 import { ItemIcon } from "../../shared/icons";
 import { Button, Rows } from "../../shared/ui";
-import { countOf, knownItem, priceOf } from "../../shared/world/items";
+import { countOf, itemLook, priceOf } from "../../shared/world/items";
 import type { Bot } from "../../shared/world/types";
 import { AmountField } from "./fields";
 import { ItemWindow } from "./ItemPicker";
@@ -29,7 +29,7 @@ export function PriceList({
         <Rows>
           {names.map((name) => (
             <li data-name="price-row" key={name} className="flex items-center gap-2.5 px-3 py-2">
-              <ItemIcon name={knownItem(name)?.icon ?? "paper"} className="size-6 shrink-0" />
+              <ItemIcon item={itemLook(name)} className="size-6 shrink-0" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{name}</span>
                 <span className="text-note text-muted-foreground">

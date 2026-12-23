@@ -1,14 +1,28 @@
-// The prototype's own drawings: the servers' marks and a bot's tile, and the frame around an item's
-// placeholder (itemDrawings.tsx). Nothing is taken from Minecraft or looks like its textures.
+// The prototype's own drawings: the servers' marks and a bot's tile, and an item's picture: our own
+// placeholder (itemDrawings.tsx), or Mojang's texture in the user's own file (pictures/Pixels.tsx).
 import { createContext, type ReactNode, useContext } from "react";
 import { DRAWINGS, type ItemIconName } from "./itemDrawings";
+import { Pixels, textureOf } from "./pictures/Pixels";
 import type { ServerId, TileColour } from "./world/types";
 
-/** An item's placeholder picture. Its name always stands beside it or on its control. */
-export function ItemIcon({ name, className }: { name: ItemIconName; className?: string }) {
+/** What an item is told by: its name, and the drawing that stands for it. */
+export interface ItemLook {
+  name: string;
+  icon: ItemIconName;
+}
+
+/**
+ * An item's picture. Its name always stands beside it or on its control. `className` is the drawing's
+ * size: a texture has one of its own, in whole pixels.
+ */
+export function ItemIcon({ item, className }: { item: ItemLook; className?: string }) {
+  const texture = textureOf(item.name);
+  if (texture !== null) {
+    return <Pixels name={texture} side={16} />;
+  }
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" strokeLinecap="round" className={className}>
-      {DRAWINGS[name]}
+      {DRAWINGS[item.icon]}
     </svg>
   );
 }

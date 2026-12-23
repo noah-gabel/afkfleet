@@ -7,6 +7,7 @@ import { isHere, STATE, stateSince } from "../../shared/bot/state";
 import { Vitals } from "../../shared/bot/Vitals";
 import { money } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
+import { Moves } from "../../shared/motion/Moves";
 import { Rolling } from "../../shared/motion/Rolling";
 import { useShell } from "../../shared/shell";
 import { Badge, Button, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
@@ -103,7 +104,7 @@ function BotCard({ bot }: { bot: Bot }) {
         )}
       </div>
       {preset && isHere(bot) ? (
-        <div className="relative flex flex-wrap gap-2 self-start">
+        <Moves className="flex flex-wrap gap-2 self-start">
           {actionsOf(bot).map((action) => (
             <QuickAction
               key={action}
@@ -114,7 +115,7 @@ function BotCard({ bot }: { bot: Bot }) {
               ofWhat={bot.name}
             />
           ))}
-        </div>
+        </Moves>
       ) : null}
     </article>
   );

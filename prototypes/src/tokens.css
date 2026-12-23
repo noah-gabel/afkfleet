@@ -36,52 +36,10 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Prototype only: every motion's time, as a real `<time>`, so the script that plays a move reads the
- * same number the stylesheet's transitions use. A look designs them (below), the tuning panel scales
- * them, and nothing in the app has a time or a curve of its own.
+ * Prototype only: what the stylesheet moves by itself, a switch's knob, a chevron and colours. Everything
+ * else is moved by shared/motion/. Its times and its curve come from the motion's style, the look's tempo
+ * and the tuning panel, as variables on the app window: nothing in the app has a time of its own.
  */
-@property --time-sheet {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0s;
-}
-@property --time-small {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0s;
-}
-@property --time-move {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0s;
-}
-@property --time-arrive {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0s;
-}
-@property --time-fold {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0s;
-}
-@property --time-roll {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0s;
-}
-@property --time-knob {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0s;
-}
-@property --time-fade {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0s;
-}
-
-/* What moves by a transition; a move that must be measured first is in shared/motion/. */
 @utility motion-knob {
   transition: translate var(--time-knob) var(--ease-move);
 }
@@ -92,27 +50,27 @@
 }
 /* A bar that shows time goes with the world's clock, half a second each step, and not with the look. */
 @utility motion-progress {
-  transition: scale 500ms linear;
+  transition: scale var(--tick) linear;
 }
 /* The same bar on its way back, once its action was taken back. */
 @utility motion-return {
-  transition: scale var(--time-move) var(--ease-move);
+  transition: scale var(--time-knob) var(--ease-move);
 }
-/* The column's own size and place, and what stands in it. */
-@utility motion-fold {
-  transition-property: width, height, top, right, margin;
-  transition-duration: var(--time-fold);
-  transition-timing-function: var(--ease-move);
+/* What the column's fold uncovers, worked out from how far it is open (`--fold`, motion/useFold.ts): a
+   name comes once there's room for it and goes before there's none; a mark on a head's corner stands in
+   for it while it's folded. */
+@utility fold-name {
+  opacity: clamp(0, (var(--fold, 1) - 0.5) * 2.4, 1);
+  visibility: hidden;
+  &:where([data-named="true"] *) {
+    visibility: visible;
+  }
 }
-/* A name in the column: it comes once there's room for it, and goes before there's none. */
-@utility motion-name {
-  transition:
-    opacity calc(var(--time-fold) * 0.35) var(--ease-fade),
-    visibility 0s linear calc(var(--time-fold) * 0.35);
-  &:where([data-open="true"] *) {
-    transition:
-      opacity calc(var(--time-fold) * 0.5) var(--ease-fade) calc(var(--time-fold) * 0.5),
-      visibility 0s linear calc(var(--time-fold) * 0.5);
+@utility fold-corner {
+  opacity: clamp(0, 1 - var(--fold, 1) * 2.4, 1);
+  visibility: visible;
+  &:where([data-named="true"] *) {
+    visibility: hidden;
   }
 }
 @utility motion-lift {
@@ -809,9 +767,10 @@
 
 /* What the tuning panel sets on the app window, as look 1 has it: the bar and the panel use these too. */
 :root {
-  --motion-factor: 1;
-  --motion-stretch: 1;
-  --motion-slow: 1;
+  --time-knob: 240ms;
+  --time-fade: 140ms;
+  --pixel: 2px;
+  --tick: 500ms;
   --ease-move: ease-out;
   --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
   --room: 1;
@@ -842,16 +801,7 @@
 /* Look 1, Graphite: flat, hairlines, 4 px everywhere, dense, short and plain. */
 :root,
 [data-look="1"] {
-  --base-sheet: 180ms;
-  --base-small: 150ms;
-  --base-move: 180ms;
-  --base-arrive: 150ms;
-  --base-fold: 180ms;
-  --base-roll: 180ms;
-  --base-knob: 150ms;
-  --base-fade: 120ms;
   /* How far a sheet or a menu starts towards what opened it: here only a few pixels. */
-  --grow: 0;
 
   --compact-room: 0.88;
   --compact-type: 1;
@@ -909,16 +859,6 @@
 
 /* Look 2, Soft depth: cards on a ground with a short shadow and no line, sheets floating over them. */
 [data-look="2"] {
-  --base-sheet: 320ms;
-  --base-small: 240ms;
-  --base-move: 300ms;
-  --base-arrive: 260ms;
-  --base-fold: 300ms;
-  --base-roll: 320ms;
-  --base-knob: 240ms;
-  --base-fade: 160ms;
-  --grow: 1;
-
   --compact-room: 0.84;
   --compact-type: 0.9334;
   --compact-figure: 0.86;
@@ -972,16 +912,6 @@
 
 /* Look 3, Quiet: one ground, no cards; space, small headings and type say what belongs together. */
 [data-look="3"] {
-  --base-sheet: 260ms;
-  --base-small: 260ms;
-  --base-move: 260ms;
-  --base-arrive: 260ms;
-  --base-fold: 260ms;
-  --base-roll: 260ms;
-  --base-knob: 260ms;
-  --base-fade: 160ms;
-  --grow: 1;
-
   --compact-room: 0.88;
   --compact-type: 0.9334;
   --compact-figure: 0.82;
@@ -1096,16 +1026,6 @@
   --corner-sheet: calc(var(--base-corner-sheet) * var(--round));
   --corner-pill: calc(var(--base-corner-pill) * var(--round));
   --corner-column: calc(var(--base-corner-column) * var(--round));
-
-  --pace: calc(var(--motion-factor) * var(--motion-slow));
-  --time-sheet: calc(var(--base-sheet) * var(--pace) * var(--motion-stretch));
-  --time-small: calc(var(--base-small) * var(--pace) * var(--motion-stretch));
-  --time-move: calc(var(--base-move) * var(--pace) * var(--motion-stretch));
-  --time-arrive: calc(var(--base-arrive) * var(--pace) * var(--motion-stretch));
-  --time-fold: calc(var(--base-fold) * var(--pace) * var(--motion-stretch));
-  --time-roll: calc(var(--base-roll) * var(--pace) * var(--motion-stretch));
-  --time-knob: calc(var(--base-knob) * var(--pace) * var(--motion-stretch));
-  --time-fade: calc(var(--base-fade) * var(--pace));
 
   /* The shadows: one light from above. A card's is short, a floating thing's is long. */
   --card-lift:
@@ -1454,7 +1374,6 @@
 [data-motion="reduce"] {
   --live-rise: 0px;
 }
-[data-motion="reduce"] .motion-fold,
 [data-motion="reduce"] .motion-knob,
 [data-motion="reduce"] .motion-turn,
 [data-motion="reduce"] .motion-return {

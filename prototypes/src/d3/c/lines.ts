@@ -233,7 +233,9 @@ export const VERBS: Record<LineKind, string> = {
 /** A blank of a line: what fills it. */
 export type BlankId = "items" | "prices" | "to" | "when";
 /** A piece of a line's sentence: words, or a blank with what stands in it. */
-export type Piece = string | { blank: BlankId; text: string; empty: boolean };
+export type Piece =
+  | string
+  | { blank: BlankId; text: string; empty: boolean; items?: readonly string[] };
 
 /** `line` as its sentence. */
 export function sentenceOf(line: RoutineLine): readonly Piece[] {
@@ -241,6 +243,7 @@ export function sentenceOf(line: RoutineLine): readonly Piece[] {
     blank: "items",
     text: line.items.length === 0 ? "which items?" : listed(line.items),
     empty: line.items.length === 0,
+    items: line.items,
   };
   const when = whenPieces(line);
   switch (line.kind) {
@@ -256,6 +259,7 @@ export function sentenceOf(line: RoutineLine): readonly Piece[] {
           blank: "prices",
           text: names.length === 0 ? "which items?" : listed(names),
           empty: names.length === 0,
+          items: names,
         },
         "at auction",
         ...when,

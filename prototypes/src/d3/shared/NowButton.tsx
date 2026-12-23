@@ -86,7 +86,8 @@ export function NowButton({
           : label;
   const done = now.progress === null && !now.waits && now.outcome !== null;
   return (
-    <>
+    // Beside others in a row, these make room when it gets wider for what it says.
+    <span data-key={task} className="relative inline-flex">
       <Button
         data-name={still ? "do-it-now" : "quick-action"}
         variant="outline"
@@ -112,6 +113,6 @@ export function NowButton({
       <output className="sr-only">
         {now.refused ? "Already waiting" : (now.outcome?.text ?? "")}
       </output>
-    </>
+    </span>
   );
 }

@@ -1,18 +1,20 @@
 // What the bot carries: 27 slots, the hotbar's nine set apart under them, and what it wears. A slot
 // with something in it is a button: hovering or focusing it names the item, a click keeps it named in
 // the line below. The arrow keys move between them, so the grid is one stop for the Tab key. A stack that
-// comes in drops into its slot, or travels there from the slot it was in; one that's gone is seen leaving.
+// comes in is seen coming, one that's gone is seen leaving, and one can be dragged to another slot.
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useTip } from "../../frame/window";
 import { ItemIcon } from "../icons";
 import { Rolling } from "../motion/Rolling";
 import { useStackLeaving, useStacks } from "../motion/useStacks";
+import { HAS_TEXTURES } from "../pictures/Pixels";
 import { cx, Panel } from "../ui";
 import type { Bot, Item } from "../world/types";
+import { useWorld } from "../world/world";
 
 const WORN = ["Head", "Chest", "Legs", "Feet", "Offhand"];
 
-interface Slot {
+export interface Slot {
   /** Its number on the whole panel: the hotbar's 0 to 8, then the 27, then what's worn. */
   at: number;
   /** Where it is, in words. */
@@ -36,7 +38,12 @@ export function Inventory({ bot }: { bot: Bot }) {
   const named = slots.find((slot) => slot.at === picked) ?? null;
   const used = bot.slots.filter((item) => item !== null).length;
   const grid = useRef<HTMLDivElement>(null);
-  useStacks(grid, bot.slots);
+  const { act } = useWorld();
+  useStacks(grid, bot.slots, (from, to) => {
+    if (from < bot.slots.length && to < bot.slots.length) {
+      act({ type: "move-stack", bot: bot.name, from, to });
+    }
+  });
   // The order on the screen: what's worn, the bag, the hotbar.
   const order = [...worn, ...bag, ...hotbar].filter((slot) => slot.item !== null);
   const [stop, setStop] = useState<number | null>(null);
@@ -78,10 +85,14 @@ export function Inventory({ bot }: { bot: Bot }) {
       aside={<span className="text-note text-muted-foreground">{used} of 36 slots used</span>}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
-      <div ref={grid} onKeyDown={onKeyDown} className="flex max-w-[26rem] flex-col gap-2">
-        <div className="grid grid-cols-9 gap-1">{worn.map(cell)}</div>
-        <div className="grid grid-cols-9 gap-1">{bag.map(cell)}</div>
-        <div className="grid grid-cols-9 gap-1 rule-t pt-2">{hotbar.map(cell)}</div>
+      <div
+        ref={grid}
+        onKeyDown={onKeyDown}
+        className="@container flex max-w-[26rem] flex-col gap-2"
+      >
+        <div className={SLOTS}>{worn.map(cell)}</div>
+        <div className={SLOTS}>{bag.map(cell)}</div>
+        <div className={cx(SLOTS, "rule-t pt-2")}>{hotbar.map(cell)}</div>
       </div>
       <p className="mt-2 min-h-5 text-note text-muted-foreground">
         {named === null || named.item === null ? (
@@ -99,10 +110,18 @@ export function Inventory({ bot }: { bot: Bot }) {
   );
 }
 
+/**
+ * Nine slots beside each other. A texture has its size in whole pixels, so there a slot is never smaller
+ * than one with its frame, and the gaps give way first.
+ */
+const SLOTS = HAS_TEXTURES
+  ? "grid grid-cols-9 gap-[clamp(0px,calc((100cqi-9*(var(--pixel)*16+2px))/8),4px)]"
+  : "grid grid-cols-9 gap-1";
+
 /** The slot itself, which stays while its stack comes and goes. The held one has the accent's frame. */
 const CELL = "relative block aspect-square rounded-md";
 
-function SlotCell({
+export function SlotCell({
   slot,
   held,
   picked,
@@ -154,16 +173,22 @@ function SlotCell({
 
 /** What lies in a slot. */
 function Stack({ item }: { item: Item }) {
-  const leaving = useStackLeaving();
+  const leaving = useStackLeaving(item.name);
   return (
     <span
       ref={leaving}
-      data-stack
-      className="absolute inset-0 flex items-center justify-center rounded-md"
+      data-stack={item.name}
+      className="absolute inset-0 flex touch-none items-center justify-center rounded-md"
     >
-      <ItemIcon name={item.icon} className="size-3/5" />
+      <ItemIcon item={item} className="size-3/5" />
       {item.count === 1 ? null : (
-        <span className="absolute right-0.5 bottom-0 font-mono text-tiny leading-3.5 font-semibold">
+        <span
+          className={cx(
+            "absolute right-0.5 bottom-0 font-mono text-tiny leading-3.5 font-semibold",
+            // Over a whole picture a number needs an edge of its own.
+            HAS_TEXTURES && "rounded-sm bg-card/85 px-0.5",
+          )}
+        >
           <Rolling value={item.count} format={(count) => String(Math.round(count))} />
         </span>
       )}

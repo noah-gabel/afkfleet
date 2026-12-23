@@ -156,7 +156,7 @@ function BotCard({ bot }: { bot: Bot }) {
       </div>
       {activity !== null && preset ? <activity.CardActions bot={bot} /> : null}
       {activity === null && preset && isHere(bot) ? (
-        <div className="relative flex flex-wrap gap-2 self-start">
+        <Moves className="flex flex-wrap gap-2 self-start">
           {actionsOf(bot).map((action) => (
             <QuickAction
               key={action}
@@ -167,7 +167,7 @@ function BotCard({ bot }: { bot: Bot }) {
               ofWhat={bot.name}
             />
           ))}
-        </div>
+        </Moves>
       ) : null}
     </article>
   );

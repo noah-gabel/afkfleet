@@ -118,7 +118,7 @@ function QuickActions({ bot }: { bot: Bot }) {
   return (
     <Panel name="quick-actions" title="Quick actions">
       {isHere(bot) ? (
-        <div className="flex flex-wrap gap-2">
+        <Moves className="flex flex-wrap gap-2">
           {ACTION_IDS.map((action) => (
             <QuickAction
               key={action}
@@ -128,7 +128,7 @@ function QuickActions({ bot }: { bot: Bot }) {
               ofWhat={bot.name}
             />
           ))}
-        </div>
+        </Moves>
       ) : (
         <p className="text-muted-foreground">Sell, pay out and check while the bot is online.</p>
       )}

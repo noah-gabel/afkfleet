@@ -389,11 +389,11 @@ function Quick({ bot }: { bot: Bot }) {
       {setup.quick.length === 0 ? (
         <p className="text-muted-foreground">None yet. Add what you want to do with one click.</p>
       ) : (
-        <ul className="flex flex-wrap gap-2">
+        <Moves as="ul" className="flex flex-wrap gap-2">
           {setup.quick.map((id) => {
             const template = templateOf(id);
             return (
-              <li key={id} className="inline-flex gap-0.5">
+              <li key={id} data-key={id} className="inline-flex gap-0.5">
                 <NowButton
                   bot={bot}
                   task={id}
@@ -413,7 +413,7 @@ function Quick({ bot }: { bot: Bot }) {
               </li>
             );
           })}
-        </ul>
+        </Moves>
       )}
       {waiting === undefined || turns?.turn == null ? null : (
         <p className="mt-2 text-note text-muted-foreground">

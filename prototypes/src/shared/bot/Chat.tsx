@@ -1,7 +1,7 @@
 // The server's chat as the bot reads it, as plain text, and a line to say something back.
 import { SendHorizontalIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { arrive, mannerOf, offsetOf, travel } from "../motion/play";
+import { arrive, relocate } from "../motion/acts";
 import { Panel } from "../ui";
 import type { Bot } from "../world/types";
 import { useWorld } from "../world/world";
@@ -31,12 +31,11 @@ export function Chat({ bot }: { bot: Bot }) {
     if (before === undefined || last === undefined) {
       return;
     }
-    const manner = mannerOf(element, "move");
     for (const line of element.querySelectorAll<HTMLElement>("[data-line]")) {
       if (Number(line.dataset.line) > before) {
-        arrive(line);
+        arrive(line, { wait: 30 });
       } else if (up > 0 && line.offsetTop + line.offsetHeight > was) {
-        travel(line, 0, up + offsetOf(line).y, manner);
+        relocate(line, { x: 0, y: up });
       }
     }
   }, [last]);

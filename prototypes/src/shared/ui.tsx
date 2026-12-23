@@ -4,6 +4,7 @@
 import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from "react";
 import { Moves } from "./motion/Moves";
+import { useGround } from "./motion/useGround";
 import type { Edition } from "./world/types";
 import { editionName } from "./world/world";
 
@@ -66,13 +67,16 @@ export function Panel({
   className?: string;
 }) {
   const titleId = useId();
+  const card = useRef<HTMLElement>(null);
+  useGround(card);
   return (
     <section
+      ref={card}
       data-name={name}
       // Cards under each other make room for one that grows.
       data-key={name}
       aria-labelledby={titleId}
-      className={cx("min-w-0 surface-card pad-card", className)}
+      className={cx("relative min-w-0 surface-card pad-card", className)}
     >
       <div className="mb-2 flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h2 id={titleId} className="type-section">
