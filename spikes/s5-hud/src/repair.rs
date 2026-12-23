@@ -1,16 +1,41 @@
-//! Repairs the HUD's and the tab list's packets azalea can't read. Its reader takes an icon (an
-//! object component: a sprite, a player's head) only in a form no server sends, and drops the
-//! whole packet that holds one: a scoreboard line with an icon would be missing in the log, and
-//! with an icon in one display name every player's name, which the summary has to know. This puts
-//! a text like `[sprite minecraft:block/stone]` in each icon's place, and azalea then reads the
-//! rest.
+//! Repairs the HUD's and the tab list's packets azalea can't read. Two things in a text make its
+//! reader drop the whole packet, and a scoreboard's line or every player's name with it:
+//!
+//! - **An icon** (an object component: a sprite, a player's head), which it takes only in a form no
+//!   server sends. A text like `[sprite minecraft:block/stone]` is put in its place.
+//! - **A shadow's colour** with an alpha of 128 or more. A server writes its 32 bits as a signed
+//!   number, so it's negative, and azalea reads an unsigned one. The same 32 bits are put there as
+//!   an unsigned number, and `record` writes the signed one into the raw log again.
+//!
+//! azalea then reads the rest.
 
-/// The packet's bytes, its ID first, with every icon as a text; `None` for a packet that is
-/// neither the HUD's nor the tab list's, or doesn't read as `name`'s layout.
+use std::io::Cursor;
+
+use azalea::{
+    FormattedText,
+    buf::{AzBuf as _, Ctx},
+};
+
+/// The packet's bytes, its ID first, with every icon as a text and every shadow's colour as azalea
+/// takes it; `None` for a packet that isn't in `copy`, or doesn't read as `name`'s layout.
 pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
+    copy(name, packet, true).map(|packet| packet.out)
+}
+
+/// azalea's error of the first text in the packet that it can't read, though it can read all the
+/// texts in it. Of a fault in a text's part, its error of the packet says only that there is one.
+pub fn first_unread(name: &str, packet: &[u8]) -> Option<String> {
+    copy(name, packet, false)?.unread
+}
+
+/// Copies a packet of the HUD, the tab list's or the server's own data (which isn't logged, but
+/// can have the same fault), and repairs its texts or asks azalea about each.
+fn copy<'a>(name: &str, packet: &'a [u8], repair: bool) -> Option<Packet<'a>> {
     let mut packet = Packet {
         rest: packet,
         out: Vec::with_capacity(packet.len()),
+        repair,
+        unread: None,
     };
     packet.varint()?;
     match name {
@@ -49,7 +74,7 @@ pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
             packet.text()?;
             packet.text()?;
         }
-        "set_action_bar_text" | "system_chat" => packet.text()?,
+        "set_action_bar_text" | "system_chat" | "server_data" => packet.text()?,
         "player_info_update" => {
             packet.players()?;
             // Its names are what the summary takes out, so a layout that isn't sure is no layout.
@@ -60,21 +85,39 @@ pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
         _ => return None,
     }
     packet.bytes(packet.rest.len())?;
-    Some(packet.out)
+    Some(packet)
+}
+
+/// azalea's error of a text it can't read.
+fn error(text: &[u8]) -> Option<String> {
+    #[cfg(test)]
+    tests::HANDED.set(tests::HANDED.get() + text.len());
+    let read = FormattedText::azalea_read(Ctx::default(), &mut Cursor::new(text));
+    read.err().map(|error| error.to_string())
 }
 
 /// How deep vanilla lets NBT nest.
 const MAX_DEPTH: usize = 512;
 
 const END: u8 = 0;
+const INT: u8 = 3;
+const LONG: u8 = 4;
 const STRING: u8 = 8;
 const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
 
+/// The payloads of two texts without a word: hardly any list or compound that is a text is shorter.
+const EMPTY_LIST: &[u8] = b"\0\0\0\0\0";
+const EMPTY_TEXT: &[u8] = b"\x08\x00\x04text\x00\x00\x00";
+
 /// A packet that is copied field by field. Every step ends the repair at a missing byte.
 struct Packet<'a> {
     rest: &'a [u8],
+    /// The repaired copy; else what's left to ask azalea about.
     out: Vec<u8>,
+    /// Whether its texts are repaired; else azalea is asked about each, and its first error kept.
+    repair: bool,
+    unread: Option<String>,
 }
 
 impl<'a> Packet<'a> {
@@ -159,28 +202,73 @@ impl<'a> Packet<'a> {
         Some(())
     }
 
-    /// Only a fixed format (the third kind) holds a text; a style is copied with the rest.
+    /// A styled format (the second kind) holds a text's style, a fixed one (the third) a text.
     fn number_format(&mut self) -> Option<()> {
-        if self.byte()? == 1 && self.varint()? == 2 {
-            self.text()?;
+        if self.byte()? == 0 {
+            return Some(());
         }
-        Some(())
+        match self.varint()? {
+            1 => match self.byte()? {
+                END => Some(()),
+                kind => self.payload(kind, 0),
+            },
+            2 => self.text(),
+            _ => Some(()),
+        }
     }
 
     /// A component: one NBT tag without a name.
     fn text(&mut self) -> Option<()> {
         match self.byte()? {
             END => Some(()),
-            kind => self.payload(kind, 0),
+            kind => self.text_payload(kind, 0),
         }
+    }
+
+    /// A text's payload. Its parts come first, so azalea's first error is of the innermost text.
+    /// A part azalea was asked about is an empty text in what it's asked next: together that is
+    /// less than three times the packet, however deep a server nests its texts.
+    fn text_payload(&mut self, kind: u8, depth: usize) -> Option<()> {
+        let start = self.out.len();
+        match kind {
+            LIST => self.texts(depth)?,
+            _ => self.payload(kind, depth)?,
+        }
+        let text = self.out.get(start..)?;
+        // Any other kind can be a translation's number. A list of several types holds each of them
+        // as a compound's one entry without a name.
+        let is_text = kind == LIST || kind == COMPOUND && text.get(1..3) != Some(&[0, 0]);
+        if is_text && !self.repair && self.unread.is_none() {
+            let text = [&[kind], text].concat();
+            self.unread = error(&text);
+            // So it's read once, not again in every text around it.
+            self.out.truncate(start);
+            self.out.extend_from_slice(match kind {
+                LIST => EMPTY_LIST,
+                _ => EMPTY_TEXT,
+            });
+        }
+        Some(())
+    }
+
+    /// The payload of a list of texts.
+    fn texts(&mut self, depth: usize) -> Option<()> {
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let kind = self.byte()?;
+        for _ in 0..self.length()? {
+            self.text_payload(kind, depth + 1)?;
+        }
+        Some(())
     }
 
     fn payload(&mut self, kind: u8, depth: usize) -> Option<()> {
         match kind {
             1 => self.bytes(1).map(drop),
             2 => self.bytes(2).map(drop),
-            3 | 5 => self.bytes(4).map(drop),
-            4 | 6 => self.bytes(8).map(drop),
+            INT | 5 => self.bytes(4).map(drop),
+            LONG | 6 => self.bytes(8).map(drop),
             7 => self.array(1),
             11 => self.array(4),
             12 => self.array(8),
@@ -217,25 +305,25 @@ impl<'a> Packet<'a> {
     fn compound(&mut self, depth: usize) -> Option<()> {
         let mut icon = None;
         loop {
+            let entry = self.out.len();
             let kind = self.byte()?;
             if kind == END {
                 break;
             }
             let name = self.nbt_string()?;
             let value = self.rest;
-            self.payload(kind, depth + 1)?;
             match name {
+                b"extra" | b"with" if kind == LIST => self.texts(depth + 1)?,
+                _ => self.payload(kind, depth + 1)?,
+            }
+            let value = value.get(..value.len() - self.rest.len())?;
+            match name {
+                _ if !self.repair => {}
                 b"sprite" if kind == STRING => {
-                    icon = Some(
-                        [
-                            b"[sprite ",
-                            value.get(2..value.len() - self.rest.len())?,
-                            b"]",
-                        ]
-                        .concat(),
-                    );
+                    icon = Some([b"[sprite ", value.get(2..)?, b"]"].concat());
                 }
                 b"player" => icon = Some(b"[player head]".to_vec()),
+                b"shadow_color" => self.shadow(entry, kind, value),
                 _ => {}
             }
         }
@@ -251,11 +339,27 @@ impl<'a> Packet<'a> {
         }
         Some(())
     }
+
+    /// Writes the shadow's colour that begins at `entry` anew if azalea can't read it: a negative
+    /// one as the long of the same 32 bits. A server writes no other form than the int, though a
+    /// client takes a list of four numbers too: such a one is left out.
+    fn shadow(&mut self, entry: usize, kind: u8, value: &[u8]) {
+        let negative = value.first().is_some_and(|first| *first >= 0x80);
+        if kind == INT && !negative {
+            return;
+        }
+        self.out.truncate(entry);
+        if kind == INT {
+            self.out.push(LONG);
+            self.out.extend_from_slice(b"\x00\x0cshadow_color\0\0\0\0");
+            self.out.extend_from_slice(value);
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::io::Cursor;
+pub(crate) mod tests {
+    use std::{cell::Cell, io::Cursor};
 
     use azalea::{
         buf::Ctx,
@@ -269,6 +373,11 @@ mod tests {
     };
 
     use super::*;
+
+    thread_local! {
+        /// How many bytes of single texts azalea was given to read, on this test's thread.
+        pub(super) static HANDED: Cell<usize> = const { Cell::new(0) };
+    }
 
     // As the harness sent them (Paper 26.4.1), uncompressed.
     const SPRITE: &[u8] = b"q\x06sprite\x03hud\x05\x01\x0a\x09\x00\x05extra\x0a\x00\x00\x00\x02\x08\x00\x06sprite\x00\x15minecraft:block/stone\x00\x08\x00\x00\x00\x09 Sprite 3\x00\x08\x00\x04text\x00\x00\x00\x01\x00";
@@ -287,6 +396,159 @@ mod tests {
             panic!("azalea doesn't read {repaired:?}");
         };
         (score.owner, score.score, score.display.unwrap().to_string())
+    }
+
+    /// A text with a shadow's colour, as a server writes it: an ARGB number in an NBT int, so one
+    /// with an alpha of 128 or more is negative.
+    pub(crate) fn shadowed(text: &str, color: i32) -> Vec<u8> {
+        let mut nbt = b"\x0a\x08\x00\x04text".to_vec();
+        nbt.extend(u16::try_from(text.len()).unwrap().to_be_bytes());
+        nbt.extend(text.as_bytes());
+        nbt.extend(b"\x03\x00\x0cshadow_color");
+        nbt.extend(color.to_be_bytes());
+        nbt.push(END);
+        nbt
+    }
+
+    /// A style alone, as a number has one.
+    pub(crate) fn style(shadow: i32) -> Vec<u8> {
+        let color = shadow.to_be_bytes();
+        [b"\x0a\x03\x00\x0cshadow_color".as_slice(), &color, &[END]].concat()
+    }
+
+    /// What the tool makes of a packet: azalea's reading of it, else of the repaired one, else
+    /// azalea's error.
+    fn tools(name: &str, packet: &[u8]) -> Result<ClientboundGamePacket, String> {
+        assert!(
+            packet.len() <= crate::longest(name),
+            "{name} isn't looked at"
+        );
+        let read = |packet: &[u8]| {
+            deserialize_packet::<ClientboundGamePacket>(Ctx::default(), &mut Cursor::new(packet))
+        };
+        read(packet).or_else(|error| {
+            repair(name, packet)
+                .and_then(|repaired| read(&repaired).ok())
+                .ok_or_else(|| error.to_string())
+        })
+    }
+
+    /// The colours of a shadow: none, black with an alpha of 63, black and white in full.
+    const SHADOWS: [i32; 4] = [0, 0x3f00_0000, -16_777_216, -1];
+
+    #[test]
+    fn a_teams_prefix_is_read_whatever_its_shadows_colour() {
+        let prefixes = SHADOWS.map(|color| {
+            let packet = [
+                b"p\x01t\x00\x08\x00\x01t".as_slice(),
+                &shadowed("Label ", color),
+                b"\x08\x00\x01s\x00\x00\x00\x03\x01\x01o",
+            ]
+            .concat();
+            tools("set_player_team", &packet).map(|packet| {
+                let ClientboundGamePacket::SetPlayerTeam(team) = packet else {
+                    panic!("another packet");
+                };
+                let c_set_player_team::Method::Add((shown, _)) = team.method else {
+                    panic!("not an added team");
+                };
+                shown.player_prefix.to_string()
+            })
+        });
+        assert_eq!(
+            prefixes,
+            [const { "Label " }; 4].map(|text| Ok(text.to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_scores_name_is_read_whatever_its_shadows_colour() {
+        let names = SHADOWS.map(|color| {
+            let text = shadowed("Label", color);
+            let packet = [b"q\x01a\x03hud\x05\x01".as_slice(), &text, b"\x00"].concat();
+            tools("set_score", &packet).map(|packet| {
+                let ClientboundGamePacket::SetScore(score) = packet else {
+                    panic!("another packet");
+                };
+                score.display.unwrap().to_string()
+            })
+        });
+        assert_eq!(
+            names,
+            [const { "Label" }; 4].map(|text| Ok(text.to_owned()))
+        );
+    }
+
+    /// The packets with a text the log takes, each with its text in every place one can stand.
+    #[test]
+    fn a_shadows_colour_is_repaired_wherever_a_text_can_stand() {
+        let text = shadowed("Label", -1);
+        let text = text.as_slice();
+        let style = style(-1);
+        let bar = [7; 16].as_slice();
+        let packets: [(&str, &[&[u8]]); 14] = [
+            ("set_score", &[b"q\x01a\x03hud\x05\x01", text, b"\x00"]),
+            // Its number in a format of its own: styled, then fixed.
+            ("set_score", &[b"q\x01a\x03hud\x05\x00\x01\x01", &style]),
+            ("set_score", &[b"q\x01a\x03hud\x05\x00\x01\x02", text]),
+            ("set_objective", &[b"m\x03hud\x00", text, b"\x00\x00"]),
+            (
+                "set_objective",
+                &[b"m\x03hud\x02", text, b"\x00\x01\x01", &style],
+            ),
+            (
+                "set_player_team",
+                &[b"p\x01t\x00", text, text, text, b"\x00\x00\x00\x03\x00"],
+            ),
+            (
+                "set_player_team",
+                &[b"p\x01t\x02", text, text, text, b"\x00\x00\x00\x03"],
+            ),
+            (
+                "boss_event",
+                &[b"\x0a", bar, b"\x00", text, b"\0\0\0\0\x00\x00\x00"],
+            ),
+            ("boss_event", &[b"\x0a", bar, b"\x03", text]),
+            ("tab_list", &[b"~", text, text]),
+            ("set_action_bar_text", &[b"Z", text]),
+            ("system_chat", &[b"}", text, b"\x01"]),
+            ("player_info_update", &[b"H\x20\x01", bar, b"\x01", text]),
+            // Deep in a text: its own parts and a translation's.
+            (
+                "set_action_bar_text",
+                &[
+                    b"Z\x0a\x08\x00\x04text\x00\x00\x09\x00\x05extra\x0a\x00\x00\x00\x01",
+                    b"\x08\x00\x09translate\x00\x01k\x09\x00\x04with\x0a\x00\x00\x00\x01",
+                    text.get(1..).unwrap(),
+                    b"\x00\x00",
+                ],
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (at, (name, parts)) in packets.into_iter().enumerate() {
+            let packet = parts.concat();
+            let before = read(&packet).is_some();
+            let after = tools(name, &packet).map(|packet| packet.name().to_owned());
+            if before || after.as_deref() != Ok(name) {
+                wrong.push(format!("{at}: read before: {before}, after: {after:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// A client takes a shadow's colour as four numbers too. azalea doesn't, and no colour is
+    /// worth the text.
+    #[test]
+    fn a_shadows_colour_of_another_form_is_left_out() {
+        let text = b"\x0a\x08\x00\x04text\x00\x05Label\x09\x00\x0cshadow_color\x05\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\x3f\x80\0\0\x00";
+        let packet = [b"Z".as_slice(), text].concat();
+        assert!(read(&packet).is_none());
+        let Ok(ClientboundGamePacket::SetActionBarText(bar)) =
+            tools("set_action_bar_text", &packet)
+        else {
+            panic!("azalea doesn't read it");
+        };
+        assert_eq!(bar.text.to_string(), "Label");
     }
 
     #[test]
@@ -413,6 +675,69 @@ mod tests {
         }
         let longer = [packet, vec![0]].concat();
         assert_eq!(repair("player_info_update", &longer), None);
+    }
+
+    /// A server chooses how deep it nests, and the walk through a text is a recursion.
+    #[test]
+    fn a_text_nested_too_deep_is_left_alone() {
+        for (kind, part) in [
+            (LIST, b"\x09\0\0\0\x01".as_slice()),
+            (COMPOUND, b"\x0a\x00\x01a".as_slice()),
+            (COMPOUND, b"\x09\x00\x05extra\x0a\0\0\0\x01".as_slice()),
+        ] {
+            let packet = [&[b'Z', kind], part.repeat(500_000).as_slice()].concat();
+            assert_eq!(repair("set_action_bar_text", &packet), None);
+            assert_eq!(first_unread("set_action_bar_text", &packet), None);
+        }
+    }
+
+    /// Texts that are all fine, in a packet with a byte too many: azalea is asked about each, and
+    /// how much it's given to read must not grow with how deep they stand in each other.
+    #[test]
+    fn a_packets_texts_are_read_once_however_deep_they_nest() {
+        let long = [
+            b"\x08\x00\x04text\x03\xe8".as_slice(),
+            &[b'a'; 1000],
+            &[END],
+        ]
+        .concat();
+        let part = b"\x08\x00\x04text\x00\x00\x09\x00\x05extra\x0a\0\0\0\x01".as_slice();
+        let argument = b"\x08\x00\x09translate\x00\x01k\x09\x00\x04with\x0a\0\0\0\x01".as_slice();
+        let mut wrong = Vec::new();
+        for depth in [0, 1, 10, 200] {
+            let nested = |open: &[u8]| {
+                let open = open.repeat(depth);
+                [b"\x0a", open.as_slice(), &long, &vec![END; depth]].concat()
+            };
+            // Lists in each other around one text, and small texts beside each other.
+            let lists = [b"\x09", b"\x09\0\0\0\x01".repeat(depth).as_slice()].concat();
+            let count = u32::try_from(depth).unwrap().to_be_bytes();
+            let small = b"\x08\x00\x04text\x00\x00\x00".repeat(depth);
+            for (shape, text) in [
+                ("extra", nested(part)),
+                ("with", nested(argument)),
+                (
+                    "lists",
+                    [&lists, b"\x0a\0\0\0\x01".as_slice(), &long].concat(),
+                ),
+                ("many", [b"\x09\x0a", count.as_slice(), &small].concat()),
+            ] {
+                let bar = [b"Z", text.as_slice(), b"\x00"].concat();
+                let tab = [b"H\x20\x01", [1; 16].as_slice(), b"\x01", &text, b"\x00"].concat();
+                for (name, packet) in [("set_action_bar_text", bar), ("player_info_update", tab)] {
+                    assert!(read(&packet).is_none(), "{name}, {shape}, {depth}");
+                    HANDED.set(0);
+                    let error = first_unread(name, &packet);
+                    let (handed, size) = (HANDED.get(), packet.len());
+                    if error.is_some() || handed < text.len() || handed > 3 * size {
+                        wrong.push(format!(
+                            "{name}, {shape}, {depth} deep: {handed} bytes read of {size}, {error:?}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

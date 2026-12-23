@@ -4,7 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fs::File,
-    io::{BufWriter, Cursor, Write as _},
+    io::{BufWriter, Write as _},
     sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -12,7 +12,6 @@ use std::{
 use azalea::{
     FormattedText,
     app::{App, Plugin, Update},
-    buf::Ctx,
     codec::Codec,
     disconnect::DisconnectEvent,
     ecs::{self as bevy_ecs, prelude::*},
@@ -32,22 +31,28 @@ use azalea::{
                 c_boss_event::Operation, c_set_objective, c_set_player_team,
             },
         },
-        read::deserialize_packet,
     },
 };
 use serde_json::{Map, Value, json};
 
-use crate::{REPAIRED, text};
+use crate::{
+    REPAIRED,
+    faults::{Fault, Times},
+    text,
+};
 
 /// The raw log stops growing here.
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 
-/// What the plugin tells the tool while it runs.
+/// What the plugin and the rest of the tool tell each other while azalea runs.
 #[derive(Default)]
 pub struct Progress {
     /// When the bot was in the world first.
     pub joined: Option<Instant>,
     pub ended: Option<Ended>,
+    /// Whether the tool ends without waiting for azalea: nothing more is recorded then, so that
+    /// the log is free for its end after one packet, not after all that wait.
+    pub cut: bool,
 }
 
 /// How the session ended without the tool ending it.
@@ -83,6 +88,12 @@ struct Recorder {
     progress: Arc<Mutex<Progress>>,
 }
 
+impl Recorder {
+    fn is_cut(&self) -> bool {
+        self.progress.lock().unwrap().cut
+    }
+}
+
 /// The open raw log and the counts of its last record.
 pub struct Log {
     file: BufWriter<File>,
@@ -90,10 +101,11 @@ pub struct Log {
     bytes: u64,
     records: u64,
     received: BTreeMap<String, u64>,
-    repaired: BTreeMap<String, u64>,
     sent: BTreeMap<String, u64>,
     /// The tab list's names by UUID, for the packets that name a player by UUID alone.
     names: HashMap<String, String>,
+    /// Whether its last record is written.
+    finished: bool,
 }
 
 impl Log {
@@ -104,9 +116,9 @@ impl Log {
             bytes: 0,
             records: 0,
             received: BTreeMap::new(),
-            repaired: BTreeMap::new(),
             sent: BTreeMap::new(),
             names: HashMap::new(),
+            finished: false,
         };
         // The one time of day in the log, to hold it against another clock's record.
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
@@ -120,7 +132,7 @@ impl Log {
     }
 
     fn write(&mut self, ms: u64, kind: &str, fields: Value) {
-        if self.bytes > MAX_BYTES {
+        if self.bytes > MAX_BYTES || self.finished {
             return;
         }
         let mut record = Map::new();
@@ -137,25 +149,50 @@ impl Log {
     }
 
     /// The last record: why it ended, and how many packets of each type came and went.
-    pub fn finish(&mut self, reason: &str, unreadable: &BTreeMap<String, u64>) -> (u64, u64) {
+    pub fn finish(&mut self, reason: &str, unreadable: &BTreeMap<Fault, Times>) -> (u64, u64) {
+        let unreadable: Vec<Value> = unreadable
+            .iter()
+            .map(|(fault, times)| {
+                json!({ "packet": fault.packet, "kind": fault.kind, "field": fault.field,
+                    "times": times.seen, "repaired": times.repaired })
+            })
+            .collect();
         let fields = json!({
             "reason": reason,
             "received": self.received,
             "sent": self.sent,
             "unreadable": unreadable,
-            "repaired": self.repaired,
             "cut": self.bytes > MAX_BYTES,
         });
         self.bytes = self.bytes.min(MAX_BYTES);
         self.write(self.now(), "end", fields);
+        self.finished = true;
         self.file.flush().unwrap();
         (self.records, self.bytes)
     }
 }
 
+/// Makes every shadow's colour the signed number a server sends: azalea holds, and so writes back,
+/// the same 32 bits as an unsigned one.
+fn signed_shadows(value: &mut Value) {
+    match value {
+        Value::Object(entries) => {
+            for (key, value) in entries {
+                match value.as_u64().map(u32::try_from) {
+                    Some(Ok(color)) if key == "shadow_color" => *value = json!(color.cast_signed()),
+                    _ => signed_shadows(value),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(signed_shadows),
+        _ => {}
+    }
+}
+
 /// A component as azalea's codec writes it back, and beside it the text a player would see.
 fn component(text: &FormattedText) -> Value {
-    let component: Value = text.codec_write().unwrap_or_else(|_| json!("(unwritable)"));
+    let mut component: Value = text.codec_write().unwrap_or_else(|_| json!("(unwritable)"));
+    signed_shadows(&mut component);
     let plain = text::plain(&text::flatten(&component));
     json!({ "component": component, "text": plain })
 }
@@ -169,7 +206,8 @@ fn number_format(format: Option<&NumberFormat>) -> Value {
         None => Value::Null,
         Some(NumberFormat::Blank) => json!({ "kind": "blank" }),
         Some(NumberFormat::Styled { style }) => {
-            let style: Value = style.codec_write().unwrap_or(Value::Null);
+            let mut style: Value = style.codec_write().unwrap_or(Value::Null);
+            signed_shadows(&mut style);
             json!({ "kind": "styled", "style": style })
         }
         Some(NumberFormat::Fixed { value }) => {
@@ -182,6 +220,9 @@ fn config_packets(mut packets: MessageReader<ReceiveConfigPacketEvent>, recorder
     let mut log = recorder.log.lock().unwrap();
     let ms = log.now();
     for ReceiveConfigPacketEvent { packet, .. } in packets.read() {
+        if recorder.is_cut() {
+            return;
+        }
         *log.received
             .entry(format!("configuration/{}", packet.name()))
             .or_default() += 1;
@@ -207,6 +248,9 @@ fn game_packets(mut packets: MessageReader<ReceiveGamePacketEvent>, recorder: Re
     // One frame's packets share their time: what a server sends at once is one change.
     let ms = log.now();
     for ReceiveGamePacketEvent { packet, .. } in packets.read() {
+        if recorder.is_cut() {
+            return;
+        }
         *log.received
             .entry(format!("play/{}", packet.name()))
             .or_default() += 1;
@@ -222,11 +266,9 @@ fn game_packets(mut packets: MessageReader<ReceiveGamePacketEvent>, recorder: Re
     }
     // Those come after the moment's others, whose order among them isn't known.
     for packet in std::mem::take(&mut *REPAIRED.lock().unwrap()) {
-        let packet = deserialize_packet(Ctx::default(), &mut Cursor::new(&packet));
-        let Ok::<ClientboundGamePacket, _>(packet) = packet else {
-            continue;
-        };
-        *log.repaired.entry(packet.name().to_owned()).or_default() += 1;
+        if recorder.is_cut() {
+            return;
+        }
         game_packet(&mut log, ms, &packet);
     }
 }
@@ -456,19 +498,135 @@ fn sent_game(sent: On<SendGamePacketEvent>, recorder: Res<Recorder>) {
 
 #[cfg(test)]
 mod tests {
-    use azalea::protocol::packets::game::{ClientboundSetActionBarText, ClientboundSystemChat};
+    use std::io::Cursor;
+
+    use azalea::{
+        buf::Ctx,
+        protocol::{
+            packets::game::{ClientboundSetActionBarText, ClientboundSystemChat},
+            read::deserialize_packet,
+        },
+    };
 
     use super::*;
+    use crate::repair::{
+        repair,
+        tests::{shadowed, style},
+    };
 
-    fn logged(packet: &ClientboundGamePacket) -> String {
-        let name = format!("s5-hud-test-{}-{:p}", std::process::id(), packet);
+    fn logged(packets: &[ClientboundGamePacket]) -> String {
+        let name = format!("s5-hud-test-{}-{:p}", std::process::id(), packets.as_ptr());
         let path = std::env::temp_dir().join(name);
         let mut log = Log::new(File::create(&path).unwrap());
-        game_packet(&mut log, 1, packet);
+        for packet in packets {
+            game_packet(&mut log, 1, packet);
+        }
         log.file.flush().unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         text
+    }
+
+    fn repaired(name: &str, packet: &[u8]) -> ClientboundGamePacket {
+        let packet = repair(name, packet).unwrap();
+        deserialize_packet(Ctx::default(), &mut Cursor::new(&packet)).unwrap()
+    }
+
+    /// As the user's run found them: a line whose text is its team's, each part with a dark shadow,
+    /// and a blank number.
+    #[test]
+    fn a_line_of_a_team_with_shadows_is_in_the_summary() {
+        let text = |text| shadowed(text, -16_777_216);
+        let objective = [b"m\x03hud\x00".as_slice(), &text("Title"), b"\x00\x01\x00"].concat();
+        let team = [
+            b"p\x01t\x00".as_slice(),
+            &text("t"),
+            &text("Label "),
+            &text("123,45M"),
+            b"\x00\x00\x00\x03\x01\x01o",
+        ]
+        .concat();
+        let slot = b"e\x01\x03hud".as_slice();
+        let log = logged(&[
+            repaired("set_objective", &objective),
+            deserialize_packet(Ctx::default(), &mut Cursor::new(slot)).unwrap(),
+            repaired("set_score", b"q\x01o\x03hud\x05\x00\x00"),
+            repaired("set_player_team", &team),
+        ]);
+        let records: Vec<Value> = log
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let redactor = crate::summary::redactor(&records, "AfkBot1", "mc.example.com");
+
+        let summary = crate::summary::write(&records, "AfkBot1", &redactor, 0);
+
+        let line = "team prefix `Label ` + entry name `o` + team suffix `000,00M` + no number";
+        assert!(summary.contains(line), "{summary}");
+        assert!(summary.contains("  - `Title`"), "{summary}");
+    }
+
+    #[test]
+    fn a_shadows_colour_is_logged_as_the_server_sent_it() {
+        let mut wrong = Vec::new();
+        for color in [0x3f00_0000, i32::MAX, -16_777_216, -1] {
+            // A score with a display name, and its number in a style: both have the colour.
+            let (name, style) = (shadowed("Label", color), style(color));
+            let packet = [
+                b"q\x01a\x03hud\x05\x01".as_slice(),
+                &name,
+                b"\x01\x01",
+                &style,
+            ]
+            .concat();
+
+            let log = logged(&[repaired("set_score", &packet)]);
+
+            if log.matches(&format!("\"shadow_color\":{color}")).count() != 2 {
+                wrong.push(format!("{color}: {log}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The tool's other thread writes the end while azalea's still has packets to record.
+    #[test]
+    fn nothing_is_recorded_once_the_tool_ends_without_azalea() {
+        let path = std::env::temp_dir().join(format!("s5-hud-cut-{}", std::process::id()));
+        let log = Arc::new(Mutex::new(Log::new(File::create(&path).unwrap())));
+        let mut app = App::new();
+        app.add_message::<ReceiveConfigPacketEvent>()
+            .add_message::<ReceiveGamePacketEvent>()
+            .add_message::<DisconnectEvent>()
+            .add_message::<ConnectionFailedEvent>()
+            .add_plugins(RecordPlugin {
+                log: Arc::clone(&log),
+                progress: Arc::new(Mutex::new(Progress {
+                    cut: true,
+                    ..Progress::default()
+                })),
+            });
+        let bar = ClientboundSetActionBarText {
+            text: "words".into(),
+        };
+        app.world_mut().write_message(ReceiveGamePacketEvent {
+            entity: Entity::PLACEHOLDER,
+            packet: Arc::new(ClientboundGamePacket::SetActionBarText(bar)),
+        });
+
+        app.update();
+        let mut log = log.lock().unwrap();
+        log.finish("it left after its time", &BTreeMap::new());
+        log.write(1, "late", json!({}));
+        log.file.flush().unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let types: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["type"].clone())
+            .collect();
+        assert_eq!(types, ["start", "end"]);
     }
 
     /// The harness has no command that sends the action bar as a chat packet, and nothing else
@@ -476,16 +634,16 @@ mod tests {
     #[test]
     fn a_chat_packet_is_logged_only_when_its_text_is_the_action_bars() {
         let chat = |overlay| {
-            logged(&ClientboundGamePacket::SystemChat(ClientboundSystemChat {
+            logged(&[ClientboundGamePacket::SystemChat(ClientboundSystemChat {
                 content: "words".into(),
                 overlay,
-            }))
+            })])
         };
         assert!(chat(true).contains("action_bar") && chat(true).contains("words"));
         assert!(!chat(false).contains("words"));
         let bar = ClientboundSetActionBarText {
             text: "words".into(),
         };
-        assert!(logged(&ClientboundGamePacket::SetActionBarText(bar)).contains("words"));
+        assert!(logged(&[ClientboundGamePacket::SetActionBarText(bar)]).contains("words"));
     }
 }

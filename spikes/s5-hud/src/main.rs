@@ -8,6 +8,7 @@
 //! until it ends, and it prints the address and the code, and of a failure only its step and
 //! kind. **The user runs it so; the AI only ever runs it with `--offline`,** against the harness.
 
+mod faults;
 mod letters;
 mod record;
 mod repair;
@@ -17,8 +18,9 @@ mod text;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
+    io::Cursor,
     path::{Path, PathBuf},
-    process::{Command, ExitCode},
+    process::{self, Command, ExitCode},
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -31,12 +33,15 @@ use azalea::{
     auto_reconnect::AutoReconnectPlugin,
     auto_respawn::AutoRespawnPlugin,
     bot::DefaultBotPlugins,
+    buf::Ctx,
     disconnect::DisconnectEvent,
     ecs::schedule::{Schedules, SingleThreadedExecutor},
     join::{ConnectOpts, StartJoinServerEvent},
     protocol::{
         account::Account,
         address::{ResolvedAddr, ServerAddr},
+        packets::game::ClientboundGamePacket,
+        read::deserialize_packet,
     },
 };
 use tokio::{runtime, sync::mpsc, task::LocalSet, time};
@@ -47,8 +52,9 @@ use tracing::{
     span,
 };
 
+use faults::{Fault, NO_SESSION, TOO_MUCH, Times, fault, why};
 use record::{Ended, Log, Progress, RecordPlugin};
-use repair::repair;
+use repair::{first_unread, repair};
 
 const USAGE: &str =
     "usage: s5-hud --server <host[:port]> [--seconds 60] [--offline <name>] [--out <folder>]
@@ -62,6 +68,8 @@ const WHOLE_PACKETS: &str = "AZALEA_DO_NOT_CUT_OFF_PACKET_LOGS";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the way into the world may take, a queue or a lobby's checks included.
 const JOIN_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long azalea's thread gets to end a session that is over, before the watch does.
+const LATE: Duration = Duration::from_secs(1);
 /// Room for a deeply nested text: azalea reads one by recursion (fleet-mc's `HOST_STACK`).
 const STACK: usize = 16 * 1024 * 1024;
 
@@ -129,21 +137,30 @@ fn main() -> ExitCode {
     }));
     tracing::subscriber::set_global_default(Faults).unwrap();
 
-    let thread = thread::Builder::new().stack_size(STACK).spawn(move || {
-        let runtime = runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        LocalSet::new().block_on(&runtime, run(args))
-    });
+    let thread = thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(move || block_on(run(args)));
     match thread.unwrap().join() {
-        Ok(Ok(())) => ExitCode::SUCCESS,
-        Ok(Err(failure)) => {
-            eprintln!("s5-hud: {failure}");
-            ExitCode::FAILURE
-        }
-        Err(_) => ExitCode::FAILURE,
+        Ok(result) if is_done(&result) => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
     }
+}
+
+/// Runs azalea and all of the tool but its watch on this thread.
+fn block_on<T>(future: impl Future<Output = T>) -> T {
+    let runtime = runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    LocalSet::new().block_on(&runtime, future)
+}
+
+/// Whether the tool did all it had to; else it says why not.
+fn is_done(result: &Result<(), String>) -> bool {
+    if let Err(failure) = result {
+        eprintln!("s5-hud: {failure}");
+    }
+    result.is_ok()
 }
 
 async fn run(args: Args) -> Result<(), String> {
@@ -164,33 +181,138 @@ async fn run(args: Args) -> Result<(), String> {
     let raw = args.out.join(format!("raw-{time}.jsonl"));
     let file = File::create_new(&raw)
         .map_err(|error| format!("couldn't make the raw log: {}", error.kind()))?;
-    let log = Arc::new(Mutex::new(Log::new(file)));
 
     println!("Joining, then standing still for {} s.", args.seconds);
-    let reason = stay(account, address, args.seconds, &log).await;
-    println!("The end: {reason}.");
-    let unreadable = UNREADABLE.lock().unwrap().clone();
-    let (_, bytes) = log.lock().unwrap().finish(&reason, &unreadable);
+    let session = Arc::new(Session {
+        started: Instant::now(),
+        seconds: args.seconds,
+        progress: Arc::default(),
+        log: Arc::new(Mutex::new(Log::new(file))),
+        raw,
+        summary: args.out.join(format!("summary-{time}.md")),
+        me,
+        host: args.server.host,
+        ended: Mutex::new(false),
+    });
+    // The process's end is the connection's too.
+    let leave = |result| process::exit(i32::from(!is_done(&result)));
+    attend(app(&session), account, address, &session, leave).await
+}
 
-    let text = fs::read_to_string(&raw)
-        .map_err(|error| format!("couldn't read the raw log: {}", error.kind()))?;
-    let records = records(&text);
-    let redactor = summary::redactor(&records, &me, &args.server.host);
-    for words in summary::kicks(&records, &redactor) {
-        println!("Its words, redacted as in the summary: {words}");
+/// One stay on the server, which azalea's thread and the watch over it share.
+struct Session {
+    started: Instant,
+    /// How long it stays in the world.
+    seconds: u64,
+    progress: Arc<Mutex<Progress>>,
+    log: Arc<Mutex<Log>>,
+    raw: PathBuf,
+    summary: PathBuf,
+    /// The account's name, and the server's as it was given.
+    me: String,
+    host: String,
+    /// Whether one of the two threads has come to write the end. It holds this until it's written.
+    ended: Mutex<bool>,
+}
+
+impl Session {
+    /// Why it's over, if it is; never in the server's words.
+    fn over(&self, now: Instant) -> Option<String> {
+        let progress = self.progress.lock().unwrap();
+        match &progress.ended {
+            Some(Ended::NoConnection(kind)) => return Some(format!("couldn't connect ({kind})")),
+            Some(Ended::Kicked(true)) => return Some("the server kicked it".to_owned()),
+            Some(Ended::Kicked(false)) => {
+                return Some("the server closed the connection".to_owned());
+            }
+            None => {}
+        }
+        let refused = |fault: &Fault| fault.packet == NO_SESSION;
+        if UNREADABLE.lock().unwrap().keys().any(refused) {
+            return Some("Mojang's session server refused the join".to_owned());
+        }
+        let (since, limit, reason) = match progress.joined {
+            Some(joined) => (
+                joined,
+                Duration::from_secs(self.seconds),
+                "it left after its time",
+            ),
+            None => (
+                self.started,
+                JOIN_TIMEOUT,
+                "it didn't get into the world in time",
+            ),
+        };
+        (now.duration_since(since) >= limit).then(|| reason.to_owned())
     }
-    let summary = args.out.join(format!("summary-{time}.md"));
-    fs::write(&summary, summary::write(&records, &me, &redactor, bytes))
+
+    /// Writes the raw log's last record and the summary.
+    fn write_end(&self, reason: &str) -> Result<(), String> {
+        println!("The end: {reason}.");
+        let unreadable = UNREADABLE.lock().unwrap().clone();
+        let (_, bytes) = self.log.lock().unwrap().finish(reason, &unreadable);
+
+        let text = fs::read_to_string(&self.raw)
+            .map_err(|error| format!("couldn't read the raw log: {}", error.kind()))?;
+        let records = records(&text);
+        let redactor = summary::redactor(&records, &self.me, &self.host);
+        for words in summary::kicks(&records, &redactor) {
+            println!("Its words, redacted as in the summary: {words}");
+        }
+        fs::write(
+            &self.summary,
+            summary::write(&records, &self.me, &redactor, bytes),
+        )
         .map_err(|error| format!("couldn't write the summary: {}", error.kind()))?;
-    println!(
-        "The summary, to read before you share it: {}",
-        summary.display()
-    );
-    println!(
-        "The raw log, never to be shared:          {}",
-        raw.display()
-    );
-    Ok(())
+        println!(
+            "The summary, to read before you share it: {}",
+            self.summary.display()
+        );
+        println!(
+            "The raw log, never to be shared:          {}",
+            self.raw.display()
+        );
+        Ok(())
+    }
+
+    /// Ends the session if azalea doesn't let its own thread end it: that one can't look at the time
+    /// as long as azalea reads packets, and azalea reads until none is left. `leave` ends the
+    /// process.
+    fn watch(&self, leave: impl FnOnce(Result<(), String>)) {
+        let reason = loop {
+            thread::sleep(Duration::from_millis(50));
+            if let Some(reason) = self.over(Instant::now()) {
+                break reason;
+            }
+        };
+        thread::sleep(LATE);
+        let mut ended = self.ended.lock().unwrap();
+        if !*ended {
+            *ended = true;
+            self.progress.lock().unwrap().cut = true;
+            leave(self.write_end(&reason));
+        }
+    }
+}
+
+/// Stays and writes the end, on this thread or, if azalea holds it for too long, on the watch's.
+async fn attend(
+    app: App,
+    account: Account,
+    address: ResolvedAddr,
+    session: &Arc<Session>,
+    leave: impl FnOnce(Result<(), String>) + Send + 'static,
+) -> Result<(), String> {
+    let watched = Arc::clone(session);
+    thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(move || watched.watch(leave))
+        .unwrap();
+    let reason = stay(app, account, address, session).await;
+    // If the watch was first, this waits until the process has ended.
+    let mut ended = session.ended.lock().unwrap();
+    *ended = true;
+    session.write_end(&reason)
 }
 
 /// The raw log's records. serde_json refuses a component nested deeper than 128 levels: of such a
@@ -202,15 +324,8 @@ fn records(text: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Joins once, stays for `seconds` in the world and leaves. Says why it ended, never in the
-/// server's words.
-async fn stay(
-    account: Account,
-    address: ResolvedAddr,
-    seconds: u64,
-    log: &Arc<Mutex<Log>>,
-) -> String {
-    let progress = Arc::new(Mutex::new(Progress::default()));
+/// azalea with what the tool records.
+fn app(session: &Session) -> App {
     let mut app = App::new();
     app.add_plugins((
         DefaultPlugins,
@@ -222,14 +337,19 @@ async fn stay(
             .disable::<AutoReconnectPlugin>()
             .disable::<AutoRespawnPlugin>(),
         RecordPlugin {
-            log: Arc::clone(log),
-            progress: Arc::clone(&progress),
+            log: Arc::clone(&session.log),
+            progress: Arc::clone(&session.progress),
         },
     ));
     // Every system on this thread, whose stack is large enough (as fleet-mc's sessions).
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
     }
+    app
+}
+
+/// Joins once, stays for the session's time in the world and leaves. Says why it ended.
+async fn stay(mut app: App, account: Account, address: ResolvedAddr, session: &Session) -> String {
     let (ecs, start, exit) = azalea::start_ecs_runner(app.main_mut());
     start();
     let (entity_tx, mut entity_rx) = mpsc::unbounded_channel();
@@ -246,34 +366,15 @@ async fn stay(
         return "azalea didn't start".to_owned();
     };
 
-    let started = Instant::now();
     let mut said = false;
     let end = loop {
         time::sleep(Duration::from_millis(50)).await;
-        let progress = progress.lock().unwrap();
-        match &progress.ended {
-            Some(Ended::NoConnection(kind)) => break format!("couldn't connect ({kind})"),
-            Some(Ended::Kicked(true)) => break "the server kicked it".to_owned(),
-            Some(Ended::Kicked(false)) => break "the server closed the connection".to_owned(),
-            None => {}
+        if let Some(reason) = session.over(Instant::now()) {
+            break reason;
         }
-        if UNREADABLE.lock().unwrap().contains_key(NO_SESSION) {
-            break "Mojang's session server refused the join".to_owned();
-        }
-        match progress.joined {
-            Some(joined) => {
-                if !said {
-                    println!("In the world.");
-                    said = true;
-                }
-                if joined.elapsed() >= Duration::from_secs(seconds) {
-                    break "it left after its time".to_owned();
-                }
-            }
-            None if started.elapsed() >= JOIN_TIMEOUT => {
-                break "it didn't get into the world in time".to_owned();
-            }
-            None => {}
+        if !said && session.progress.lock().unwrap().joined.is_some() {
+            println!("In the world.");
+            said = true;
         }
     };
 
@@ -346,26 +447,54 @@ fn minecraft_kind(error: &AuthError) -> &'static str {
     }
 }
 
-/// How many packets azalea couldn't read, by the packet's name: those are missing in the log.
-static UNREADABLE: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
-/// The one entry of [`UNREADABLE`] that is no packet: the session server's refusal, which
-/// azalea only logs.
-const NO_SESSION: &str = "(session server)";
+/// The packets azalea couldn't read, by their fault: but for the repaired ones, those are missing
+/// in the log.
+static UNREADABLE: Mutex<BTreeMap<Fault, Times>> = Mutex::new(BTreeMap::new());
 
-/// The trace line of the packet azalea read last, and what `repair` made of the packets it then
-/// couldn't read: `record` takes those. In memory only.
+/// The trace line of the packet azalea read last, and what it reads of the packets it couldn't
+/// read once `repair` was at them: `record` takes those. In memory only.
 static LAST_PACKET: Mutex<String> = Mutex::new(String::new());
-static REPAIRED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+static REPAIRED: Mutex<Vec<ClientboundGamePacket>> = Mutex::new(Vec::new());
 /// A longer packet is no line of a HUD, and isn't looked at.
 const LONGEST: usize = 64 * 1024;
 /// But the tab list's holds every player with their skin: up to the protocol's own limit.
 const LONGEST_TAB_LIST: usize = 8 * 1024 * 1024;
+/// So much of all unreadable packets is looked at within a second, and one packet more: meant to be
+/// more than a server's whole HUD and tab list at a join.
+const A_SECOND: usize = 1024 * 1024;
+
+/// How much was looked at in the second that began last. A flood of unreadable packets would hold
+/// azalea's thread otherwise.
+struct Budget {
+    second: Option<Instant>,
+    bytes: usize,
+}
+
+static BUDGET: Mutex<Budget> = Mutex::new(Budget {
+    second: None,
+    bytes: 0,
+});
+
+impl Budget {
+    /// Whether another packet is looked at.
+    fn is_open(&mut self, now: Instant) -> bool {
+        let passed = |second| now.duration_since(second) >= Duration::from_secs(1);
+        if self.second.is_none_or(passed) {
+            *self = Self {
+                second: Some(now),
+                bytes: 0,
+            };
+        }
+        self.bytes < A_SECOND
+    }
+}
 
 /// The process's only `tracing` subscriber. azalea reports an unreadable packet and a refused
-/// session nowhere but in its log, so this listens to those two modules' errors, keeps the
-/// packet's name and prints nothing. The packet itself is only in the trace line of azalea's
-/// reader, which comes right before: that one line is kept in memory until the next. Everything else, azalea-auth's lines with Microsoft's
-/// answers above all, is refused before it's formatted.
+/// session nowhere but in its log, so this listens to those two modules' errors, keeps what
+/// `faults` makes of them and prints nothing. The packet itself is only in the trace line of
+/// azalea's reader, which comes right before: that one line is kept in memory until the next.
+/// Everything else, azalea-auth's lines with Microsoft's answers above all, is refused before it's
+/// formatted.
 struct Faults;
 
 impl Subscriber for Faults {
@@ -399,11 +528,8 @@ impl Subscriber for Faults {
             return;
         }
         if let Some(fault) = fault(&message.0) {
-            let line = LAST_PACKET.lock().unwrap();
-            if let Some(packet) = repair(&fault, &traced(&line, longest(&fault))) {
-                REPAIRED.lock().unwrap().push(packet);
-            }
-            *UNREADABLE.lock().unwrap().entry(fault).or_default() += 1;
+            let line = std::mem::take(&mut *LAST_PACKET.lock().unwrap());
+            unreadable(fault, &line);
         }
     }
 
@@ -416,11 +542,61 @@ impl Subscriber for Faults {
     fn exit(&self, _: &span::Id) {}
 }
 
-/// The most bytes of the packet `name` that are looked at.
+/// Counts a packet azalea couldn't read, and keeps it for the log if it can be repaired.
+fn unreadable(mut fault: Fault, line: &str) {
+    let read = look(&BUDGET, Instant::now(), &mut fault, line);
+    let mut unreadable = UNREADABLE.lock().unwrap();
+    let times = unreadable.entry(fault).or_default();
+    times.seen += 1;
+    times.repaired += u64::from(read.is_some());
+    REPAIRED.lock().unwrap().extend(read);
+}
+
+/// Looks for the packet's fault in its trace line, and reads the packet if it can be repaired.
+fn look(
+    budget: &Mutex<Budget>,
+    now: Instant,
+    fault: &mut Fault,
+    line: &str,
+) -> Option<ClientboundGamePacket> {
+    let longest = longest(&fault.packet);
+    if longest == 0 {
+        return None;
+    }
+    if !budget.lock().unwrap().is_open(now) {
+        (fault.kind, fault.field) = (TOO_MUCH, None);
+        return None;
+    }
+    let packet = traced(line, longest);
+    budget.lock().unwrap().bytes += packet.len();
+    let repaired = repair(&fault.packet, &packet);
+    let read = repaired
+        .as_deref()
+        .and_then(|packet| deserialize_packet(Ctx::default(), &mut Cursor::new(packet)).ok());
+    // At fault is what the repair was for, or what is left if that wasn't enough.
+    let faulty = match &repaired {
+        Some(repaired) if read.is_none() => repaired,
+        _ => &packet,
+    };
+    if let Some(error) = first_unread(&fault.packet, faulty) {
+        (fault.kind, fault.field) = why(&error);
+    }
+    read
+}
+
+/// The most bytes of the packet `name` that are looked at: none if `repair` has no layout of it.
 fn longest(name: &str) -> usize {
     match name {
         "player_info_update" => LONGEST_TAB_LIST,
-        _ => LONGEST,
+        "set_score"
+        | "set_objective"
+        | "set_player_team"
+        | "boss_event"
+        | "tab_list"
+        | "set_action_bar_text"
+        | "system_chat"
+        | "server_data" => LONGEST,
+        _ => 0,
     }
 }
 
@@ -434,21 +610,6 @@ fn traced(message: &str, longest: usize) -> Vec<u8> {
         .filter(|bytes| bytes.len() <= 5 * longest)
         .and_then(|bytes| bytes.split(", ").map(|byte| byte.parse().ok()).collect())
         .unwrap_or_default()
-}
-
-/// What one of azalea's error lines says: the unreadable packet's name, and nothing else of the
-/// line, which can hold the packet's bytes.
-fn fault(message: &str) -> Option<String> {
-    if message.starts_with("Error during authentication") {
-        return Some(NO_SESSION.to_owned());
-    }
-    let error = message.strip_prefix("Error reading packet: ")?;
-    let name = error
-        .strip_prefix("Error reading packet ")
-        .or_else(|| error.strip_prefix("Leftover data after reading packet "))
-        .and_then(|rest| rest.split([' ', ':']).next())
-        .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
-    Some(name.unwrap_or("(another fault)").to_owned())
 }
 
 /// The time as `20261223T101500Z`.
@@ -486,6 +647,8 @@ fn date(days: u64) -> (u64, u64, u64) {
 
 #[cfg(test)]
 mod tests {
+    use azalea::app::First;
+
     use super::*;
 
     fn parse(line: &str) -> Option<Args> {
@@ -527,21 +690,130 @@ mod tests {
         }
     }
 
+    /// The whole way from azalea's log to the two files. An error's text quotes what the server
+    /// sent, and the packets here are made so that theirs do.
     #[test]
-    fn of_an_error_line_only_the_packets_name_is_kept() {
-        let line = "Error reading packet: Error reading packet set_score (id 7): private text";
-        assert_eq!(fault(line).as_deref(), Some("set_score"));
-        let line = "Error reading packet: Leftover data after reading packet system_chat: [1, 2]";
-        assert_eq!(fault(line).as_deref(), Some("system_chat"));
-        assert_eq!(
-            fault("Error reading packet: private").as_deref(),
-            Some("(another fault)")
-        );
-        assert_eq!(
-            fault("Error during authentication: x").as_deref(),
-            Some(NO_SESSION)
-        );
-        assert_eq!(fault("anything else"), None);
+    fn of_an_unreadable_packet_only_words_of_the_tools_own_are_kept() {
+        let quoted = b"Bob_1234 at play.example.com";
+        // A key, a string that isn't UTF-8, bytes too many; a number, which is repaired.
+        let mut key = b"q\x01a\x03hud\x05\x00\x01\x01\x0a\x01\x00\x1c".to_vec();
+        key.extend(quoted);
+        key.extend(b"\x01\x00");
+        let string = [b"q\x1d".as_slice(), quoted, b"\xff"].concat();
+        let mut left = b"Z\x08\x00\x02ok".to_vec();
+        left.extend(quoted);
+        let mut number = b"Y\x0a\x08\x00\x04text\x00\x1c".to_vec();
+        number.extend(quoted);
+        number.extend(b"\x03\x00\x0cshadow_color\xff\x3f\x2f\x1f\x00\x00");
+        // Two in a text's parts, of which azalea's error says nothing: the number, and the number
+        // in a part before one with a colour that no repair is for.
+        let parts = |last: &[u8]| {
+            let mut packet =
+                b"Z\x0a\x08\x00\x04text\x00\x00\x09\x00\x05extra\x0a\0\0\0\x02".to_vec();
+            for more in [b"\x03\x00\x0cshadow_color\xff\x3f\x2f\x1f", last] {
+                packet.extend(b"\x08\x00\x04text\x00\x1c");
+                packet.extend(quoted);
+                packet.extend(more);
+                packet.push(0);
+            }
+            packet.push(0);
+            packet
+        };
+        let parts = [parts(b""), parts(b"\x08\x00\x05color\x00\x03Bob")];
+        let private = [
+            "Bob_1234",
+            "example",
+            "66, 111, 98",
+            "12636385",
+            "4282331",
+            "0x",
+        ];
+
+        let mut quotes = 0;
+        tracing::subscriber::with_default(Faults, || {
+            for packet in [key, string, left, number].into_iter().chain(parts) {
+                let read: Result<ClientboundGamePacket, _> =
+                    deserialize_packet(Ctx::default(), &mut Cursor::new(&packet));
+                let error = read.unwrap_err();
+                let error = error.to_string();
+                quotes += usize::from(private.iter().any(|text| error.contains(text)));
+                tracing::trace!(target: "azalea_protocol::read", "Reading packet with bytes: {packet:?}");
+                tracing::error!(target: "azalea_client::plugins::connection", "Error reading packet: {error}");
+            }
+        });
+        assert_eq!(quotes, 4, "azalea's errors quote the server");
+
+        let path = std::env::temp_dir().join(format!("s5-hud-faults-{}", std::process::id()));
+        let mut log = Log::new(File::create(&path).unwrap());
+        let unreadable = UNREADABLE.lock().unwrap().clone();
+        log.finish("it left after its time", &unreadable);
+        let raw = fs::read_to_string(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        let records = records(&raw);
+        let redactor = summary::redactor(&records, "AfkBot1", "mc.example.org");
+        let summary = summary::write(&records, "AfkBot1", &redactor, 0);
+
+        for (file, text) in [("raw log", &raw), ("summary", &summary)] {
+            for private in private {
+                assert!(!text.contains(private), "{private} in the {file}: {text}");
+            }
+        }
+        for row in [
+            "| server_data | a number out of its range | shadow_color | 1 | 1 |",
+            "| set_action_bar_text | a number out of its range | shadow_color | 1 | 1 |",
+            "| set_action_bar_text | an unknown variant | color | 1 | 0 |",
+            "| set_action_bar_text | bytes left over |  | 1 | 0 |",
+            "| set_score | a string that isn't UTF-8 |  | 1 | 0 |",
+            "| set_score | an unknown key |  | 1 | 0 |",
+        ] {
+            assert!(summary.contains(row), "{row} not in {summary}");
+        }
+        assert_eq!(REPAIRED.lock().unwrap().len(), 2);
+    }
+
+    /// A server can send unreadable packets without an end. A second's worth of them is looked at,
+    /// and every other one is only counted.
+    #[test]
+    fn a_flood_of_unreadable_packets_is_only_counted() {
+        // An action bar of small texts, one of them with a dark shadow: it can be repaired.
+        let mut packet = b"Z\x09\x0a\0\0\x08\x01\x08\x00\x04text\x00\x01a".to_vec();
+        packet.extend(b"\x03\x00\x0cshadow_color\xff\0\0\0\x00");
+        packet.extend(b"\x08\x00\x04text\x00\x01a\x00".repeat(2048));
+        let line = format!("Reading packet with bytes: {packet:?}");
+        let budget = Mutex::new(Budget {
+            second: None,
+            bytes: 0,
+        });
+        let look = |now, name: &str| {
+            let mut fault = Fault {
+                packet: name.to_owned(),
+                kind: "azalea's",
+                field: Some("extra"),
+            };
+            let read = look(&budget, now, &mut fault, &line);
+            (fault.kind, fault.field, read.is_some())
+        };
+        let start = Instant::now();
+        let most = A_SECOND / packet.len() + 1;
+
+        for second in [0, 1, 60] {
+            let at = |ms: u64| start + Duration::from_millis(1000 * second + ms);
+            let seen: Vec<_> = (0..200)
+                .map(|ms| look(at(ms), "set_action_bar_text"))
+                .collect();
+
+            let range = ("a number out of its range", Some("shadow_color"), true);
+            let counted = ("too much to look at", None, false);
+            let looked_at = seen.iter().filter(|seen| **seen == range).count();
+            assert!(
+                (1..=most).contains(&looked_at),
+                "{looked_at}, not up to {most}"
+            );
+            assert!(seen[looked_at..].iter().all(|seen| *seen == counted));
+            // One the tool has no repair for costs nothing, and its fault is known.
+            let other = look(at(999), "level_chunk_with_light");
+            assert_eq!(other, ("azalea's", Some("extra"), false));
+        }
     }
 
     #[test]
@@ -561,6 +833,86 @@ mod tests {
         let line = format!("Reading packet with bytes: {:?}", vec![200_u8; 700_000]);
         assert_eq!(traced(&line, longest("player_info_update")).len(), 700_000);
         assert!(traced(&line, longest("set_score")).is_empty());
+    }
+
+    /// A session whose files are in a folder of its own.
+    fn session(name: &str) -> Session {
+        let folder = std::env::temp_dir().join(format!("s5-hud-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let raw = folder.join("raw.jsonl");
+        Session {
+            started: Instant::now(),
+            seconds: 60,
+            progress: Arc::default(),
+            log: Arc::new(Mutex::new(Log::new(File::create(&raw).unwrap()))),
+            raw,
+            summary: folder.join("summary.md"),
+            me: "AfkBot1".to_owned(),
+            host: "mc.example.org".to_owned(),
+            ended: Mutex::new(false),
+        }
+    }
+
+    #[test]
+    fn a_session_is_over_after_its_time_or_when_the_server_ends_it() {
+        let session = session("over");
+        let after = |seconds| session.over(session.started + Duration::from_secs(seconds));
+        let over = |reason: &str| Some(reason.to_owned());
+        assert_eq!(after(119), None);
+        assert_eq!(after(120), over("it didn't get into the world in time"));
+
+        session.progress.lock().unwrap().joined = Some(session.started + Duration::from_secs(100));
+        assert_eq!(after(159), None);
+        assert_eq!(after(160), over("it left after its time"));
+
+        session.progress.lock().unwrap().ended = Some(Ended::Kicked(true));
+        assert_eq!(after(101), over("the server kicked it"));
+        fs::remove_dir_all(session.raw.parent().unwrap()).unwrap();
+    }
+
+    /// azalea reads packets until none is left, and nothing else on its thread gets a turn before.
+    /// Here a frame that never ends stands in for a server that never stops sending: it comes
+    /// before the one that would join, so nothing is connected to.
+    #[test]
+    fn a_session_ends_on_time_and_has_its_summary_while_azalea_still_reads() {
+        let session = Session {
+            seconds: 0,
+            ..session("time")
+        };
+        session.progress.lock().unwrap().joined = Some(session.started);
+        let session = Arc::new(session);
+        let (left, leaves) = std::sync::mpsc::channel();
+        let azaleas = Arc::clone(&session);
+        thread::Builder::new()
+            .stack_size(STACK)
+            .spawn(move || {
+                let mut app = app(&azaleas);
+                app.add_systems(First, || {
+                    loop {
+                        thread::park();
+                    }
+                });
+                let address = ResolvedAddr {
+                    server: ServerAddr::try_from("127.0.0.1:1").unwrap(),
+                    socket: ([127, 0, 0, 1], 1).into(),
+                };
+                let leave = move |result| left.send(result).unwrap();
+                block_on(attend(
+                    app,
+                    Account::offline("AfkBot1"),
+                    address,
+                    &azaleas,
+                    leave,
+                ))
+            })
+            .unwrap();
+
+        let result = leaves.recv_timeout(Duration::from_secs(20));
+
+        assert_eq!(result, Ok(Ok(())), "it's still there");
+        let summary = fs::read_to_string(&session.summary).unwrap();
+        assert!(summary.contains("it left after its time"), "{summary}");
+        fs::remove_dir_all(session.raw.parent().unwrap()).unwrap();
     }
 
     /// serde_json refuses what nests too deep, and the line can hold a name.
