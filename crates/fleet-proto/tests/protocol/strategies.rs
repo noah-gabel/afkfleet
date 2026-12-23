@@ -7,7 +7,7 @@ use core::time::Duration;
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason,
-    Lifecycle, PauseReason, StickyState,
+    Lifecycle, PauseReason, StickyState, UnreadKicks,
 };
 use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat, PlayerChatKind};
 use fleet_core::disconnect::{
@@ -414,21 +414,33 @@ pub(crate) fn fail_reason() -> impl Strategy<Value = FailReason> {
         Just(FailReason::Auth),
         Just(FailReason::SessionDenied),
         Just(FailReason::CrashLoop),
+        Just(FailReason::KickUnread),
     ]
 }
 
 pub(crate) fn bot_state() -> impl Strategy<Value = BotState> {
     prop_oneof![
         Just(BotState::Stopped),
-        (attempt(), any::<bool>())
-            .prop_map(|(attempt, fresh)| BotState::AwaitingSession { attempt, fresh }),
+        (attempt(), any::<bool>()).prop_map(|(attempt, fresh)| BotState::AwaitingSession {
+            attempt,
+            fresh,
+            unread_kicks: UnreadKicks::NONE,
+        }),
         (attempt(), any::<bool>()).prop_map(|(attempt, auth_retried)| BotState::Connecting {
             attempt,
-            auth_retried
+            auth_retried,
+            unread_kicks: UnreadKicks::NONE,
         }),
-        (time(), attempt()).prop_map(|(since, attempt)| BotState::Online { since, attempt }),
-        (attempt(), any::<bool>())
-            .prop_map(|(attempt, fresh)| BotState::Backoff { attempt, fresh }),
+        (time(), attempt()).prop_map(|(since, attempt)| BotState::Online {
+            since,
+            attempt,
+            unread_kicks: UnreadKicks::NONE,
+        }),
+        (attempt(), any::<bool>()).prop_map(|(attempt, fresh)| BotState::Backoff {
+            attempt,
+            fresh,
+            unread_kicks: UnreadKicks::NONE,
+        }),
         pause_reason().prop_map(|reason| BotState::Paused { reason }),
         fail_reason().prop_map(|reason| BotState::Failed { reason }),
         any::<bool>().prop_map(|restart| BotState::Stopping { restart }),
@@ -497,6 +509,7 @@ pub(crate) fn disconnect_reason() -> impl Strategy<Value = DisconnectReason> {
         Just(DisconnectReason::WatchdogTimeout),
         Just(DisconnectReason::LivenessTimeout),
         Just(DisconnectReason::RespawnFailed),
+        Just(DisconnectReason::KickUnread),
     ]
 }
 

@@ -96,6 +96,7 @@ mod every_value {
             FailReason::Auth,
             FailReason::SessionDenied,
             FailReason::CrashLoop,
+            FailReason::KickUnread,
         ];
         let sticky = std::iter::once(fleet_core::bot::StickyState::Paused(pause))
             .chain(fails.map(fleet_core::bot::StickyState::Failed));
@@ -110,6 +111,38 @@ mod every_value {
         }
     }
 
+    /// Whoever doesn't know the field `kick_unread` must still read the
+    /// message: a server or an agent of an older release then has a closed
+    /// connection, and a bot that stays stopped (ADR-0062).
+    #[test]
+    fn an_older_peer_reads_an_unread_kick_as_what_stands_beside_it() {
+        use fleet_core::bot::{BotNotification, BotState, StickyState};
+        let reason = FailReason::KickUnread;
+        let mut disconnect = wire::DisconnectReason::from(DisconnectReason::KickUnread);
+        let mut state = wire::BotState::try_from(BotState::Failed { reason }).unwrap();
+        let mut sticky = wire::StickyState::from(StickyState::Failed(reason));
+        let mut alert = wire::BotNotification::from(BotNotification::Failed { reason });
+        let marks = [
+            &mut disconnect.kick_unread,
+            &mut state.kick_unread,
+            &mut sticky.kick_unread,
+            &mut alert.kick_unread,
+        ];
+
+        // An older peer's decoder skips the field.
+        let marked = marks.map(std::mem::take);
+
+        assert_eq!(marked, [true; 4]);
+        let reason = FailReason::CrashLoop;
+        assert_eq!(
+            disconnect.try_into(),
+            Ok(DisconnectReason::ConnectionClosed)
+        );
+        assert_eq!(state.try_into(), Ok(BotState::Failed { reason }));
+        assert_eq!(sticky.try_into(), Ok(StickyState::Failed(reason)));
+        assert_eq!(alert.try_into(), Ok(BotNotification::Failed { reason }));
+    }
+
     #[test]
     fn every_disconnect_reason_round_trips() {
         let reasons = [
@@ -119,6 +152,7 @@ mod every_value {
             DisconnectReason::WatchdogTimeout,
             DisconnectReason::LivenessTimeout,
             DisconnectReason::RespawnFailed,
+            DisconnectReason::KickUnread,
         ]
         .into_iter()
         .chain(

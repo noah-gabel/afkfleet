@@ -36,6 +36,8 @@ use fleet_core::net::TargetPolicy;
 use tokio::sync::{oneshot, watch};
 use tracing::warn;
 
+#[cfg(test)]
+pub(crate) use self::app::event_channel;
 use self::driver::{ClientSlot, Driver, Worlds};
 use self::items::ItemTable;
 pub use self::session::McSession;
@@ -138,6 +140,13 @@ impl AzaleaConnector {
     #[must_use]
     pub fn ignored_action_bar(&self) -> u64 {
         self.counters.ignored_action_bar()
+    }
+
+    /// Returns how many packets the sessions got that azalea couldn't read,
+    /// and so left out (ADR-0062). It only counts up.
+    #[must_use]
+    pub fn unread_packets(&self) -> u64 {
+        self.counters.unread().total()
     }
 
     /// Starts a session: its host thread, its driver and its handles.

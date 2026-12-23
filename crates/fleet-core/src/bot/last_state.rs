@@ -56,7 +56,7 @@ pub enum LastState {
 
 impl LastState {
     /// Every value, for the tests that check them all.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Stopped,
         Self::AwaitingSession,
         Self::Connecting,
@@ -83,6 +83,7 @@ impl LastState {
         Self::Failed(FailReason::Auth),
         Self::Failed(FailReason::SessionDenied),
         Self::Failed(FailReason::CrashLoop),
+        Self::Failed(FailReason::KickUnread),
         Self::Stopping,
     ];
 
@@ -204,7 +205,7 @@ const PAUSE_REASONS: [PauseReason; 1] = [PauseReason::Conflict {
 }];
 
 /// Every fail reason, for reading one back by its name.
-const FAIL_REASONS: [FailReason; 8] = [
+const FAIL_REASONS: [FailReason; 9] = [
     FailReason::Permanent {
         kind: PermanentKind::Banned,
     },
@@ -223,6 +224,7 @@ const FAIL_REASONS: [FailReason; 8] = [
     FailReason::Auth,
     FailReason::SessionDenied,
     FailReason::CrashLoop,
+    FailReason::KickUnread,
 ];
 
 /// A pause reason's stored name.
@@ -248,6 +250,7 @@ const fn fail_name(reason: FailReason) -> &'static str {
         FailReason::Auth => "auth",
         FailReason::SessionDenied => "session_denied",
         FailReason::CrashLoop => "crash_loop",
+        FailReason::KickUnread => "kick_unread",
     }
 }
 
@@ -269,6 +272,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::bot::UnreadKicks;
 
     const DUPLICATE_LOGIN: PauseReason = PauseReason::Conflict {
         kind: ConflictKind::DuplicateLogin,
@@ -406,19 +410,19 @@ mod tests {
     #[rstest]
     #[case::stopped(BotState::Stopped, LastState::Stopped)]
     #[case::awaiting_session(
-        BotState::AwaitingSession { attempt: n(3), fresh: true },
+        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE },
         LastState::AwaitingSession
     )]
     #[case::connecting(
-        BotState::Connecting { attempt: n(2), auth_retried: true },
+        BotState::Connecting { attempt: n(2), auth_retried: true, unread_kicks: UnreadKicks::NONE },
         LastState::Connecting
     )]
     #[case::online(
-        BotState::Online { since: DateTime::UNIX_EPOCH, attempt: n(1) },
+        BotState::Online { since: DateTime::UNIX_EPOCH, attempt: n(1), unread_kicks: UnreadKicks::NONE },
         LastState::Online
     )]
-    #[case::backoff(BotState::Backoff { attempt: n(4), fresh: false }, LastState::Backoff)]
-    #[case::fresh_backoff(BotState::Backoff { attempt: n(4), fresh: true }, LastState::Backoff)]
+    #[case::backoff(BotState::Backoff { attempt: n(4), fresh: false, unread_kicks: UnreadKicks::NONE }, LastState::Backoff)]
+    #[case::fresh_backoff(BotState::Backoff { attempt: n(4), fresh: true, unread_kicks: UnreadKicks::NONE }, LastState::Backoff)]
     #[case::paused(BotState::Paused { reason: DUPLICATE_LOGIN }, LastState::Paused(DUPLICATE_LOGIN))]
     #[case::failed(
         BotState::Failed { reason: FailReason::CrashLoop },
@@ -446,22 +450,32 @@ mod tests {
         let attempt = (1..=u32::MAX).prop_map(n);
         prop_oneof![
             Just(BotState::Stopped),
-            (attempt.clone(), any::<bool>())
-                .prop_map(|(attempt, fresh)| BotState::AwaitingSession { attempt, fresh }),
+            (attempt.clone(), any::<bool>()).prop_map(|(attempt, fresh)| {
+                BotState::AwaitingSession {
+                    attempt,
+                    fresh,
+                    unread_kicks: UnreadKicks::NONE,
+                }
+            }),
             (attempt.clone(), any::<bool>()).prop_map(|(attempt, auth_retried)| {
                 BotState::Connecting {
                     attempt,
                     auth_retried,
+                    unread_kicks: UnreadKicks::NONE,
                 }
             }),
             (0..=4_102_444_800_000_i64, attempt.clone()).prop_map(|(ms, attempt)| {
                 BotState::Online {
                     since: DateTime::from_timestamp_millis(ms).unwrap(),
                     attempt,
+                    unread_kicks: UnreadKicks::NONE,
                 }
             }),
-            (attempt, any::<bool>())
-                .prop_map(|(attempt, fresh)| BotState::Backoff { attempt, fresh }),
+            (attempt, any::<bool>()).prop_map(|(attempt, fresh)| BotState::Backoff {
+                attempt,
+                fresh,
+                unread_kicks: UnreadKicks::NONE,
+            }),
             Just(BotState::Paused {
                 reason: DUPLICATE_LOGIN
             }),

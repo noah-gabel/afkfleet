@@ -30,7 +30,7 @@ name = "dev-agent"
 
 [log]
 format = "pretty"
-filter = "info"                          # EnvFilter syntax; azalea stays at warn unless named (azalea_registry at error), azalea_auth and tungstenite at info
+filter = "info"                          # EnvFilter syntax; azalea stays at warn unless named (azalea_registry at error; its reader of packets is held back, a count per packet name stands in for it), azalea_auth and tungstenite at info
 
 # [metrics]                              # off unless set: GET /metrics in Prometheus' text format,
 #                                        # on an internal port only (ADR-0022, S9, S10); try it with

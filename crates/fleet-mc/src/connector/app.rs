@@ -21,13 +21,14 @@ use azalea::entity::LocalEntity;
 use azalea::events::LocalPlayerEvents;
 use azalea::{DefaultPlugins, Event};
 use tokio::sync::mpsc;
-use tracing::warn;
+use tracing::{Span, warn};
 
-use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin};
-use crate::menu::MenuPlugin;
+use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
+use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
 use crate::script::ScriptPlugin;
 use crate::signing::SigningPlugin;
+use crate::unread::{UnreadLogPlugin, UnreadPlugin};
 
 /// The channel azalea's `LocalPlayerEvents` sends a session's events on. The
 /// session loop drains it into the bounded bridge at once.
@@ -35,7 +36,7 @@ use crate::signing::SigningPlugin;
     clippy::disallowed_methods,
     reason = "azalea's LocalPlayerEvents takes an unbounded sender; the session loop drains it into the bounded bridge at once (ADR-0011, approved)"
 )]
-pub(super) fn event_channel() -> (mpsc::UnboundedSender<Event>, mpsc::UnboundedReceiver<Event>) {
+pub(crate) fn event_channel() -> (mpsc::UnboundedSender<Event>, mpsc::UnboundedReceiver<Event>) {
     mpsc::unbounded_channel()
 }
 
@@ -73,6 +74,11 @@ fn build_app_on<E: SystemExecutor + 'static>(
     let script = ScriptPlugin(respawns.0.clone());
     // Its screens, clicks and sign editors (ADR-0036, ADR-0050, ADR-0051).
     let menus = MenuPlugin(respawns.0.clone());
+    let kicks = UnreadKickPlugin(respawns.0.clone());
+    let unread_log = UnreadLogPlugin {
+        control: respawns.0.clone(),
+        span: Span::current(),
+    };
     let mut app = App::new();
     app.add_plugins((
         DefaultPlugins,
@@ -84,6 +90,12 @@ fn build_app_on<E: SystemExecutor + 'static>(
         PacketLivenessPlugin(stamps),
         signing,
         respawns,
+        // Which packets azalea couldn't read (ADR-0062).
+        UnreadPlugin {
+            placed: menu::placed,
+        },
+        kicks,
+        unread_log,
         // What azalea lacks for a bot in a minecart (ADR-0026).
         RidingPlugin,
         script,
@@ -366,11 +378,14 @@ mod tests {
     }
 
     #[test]
-    fn azaleas_bot_plugins_and_the_liveness_plugin_are_added() {
+    fn azaleas_bot_plugins_the_liveness_and_the_unread_plugin_are_added() {
         let app = app();
 
         assert!(app.is_plugin_added::<azalea::bot::BotPlugin>());
         assert!(app.is_plugin_added::<PacketLivenessPlugin>());
+        assert!(app.is_plugin_added::<UnreadPlugin>());
+        assert!(app.is_plugin_added::<UnreadKickPlugin>());
+        assert!(app.is_plugin_added::<UnreadLogPlugin>());
     }
 
     /// Bevy warns, at a schedule's first run, about every pair of systems

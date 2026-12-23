@@ -6,7 +6,7 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use fleet_core::bot::{BotAccount, BotSpec, BotState, DesiredRunState, FailReason};
+use fleet_core::bot::{BotAccount, BotSpec, BotState, DesiredRunState, FailReason, UnreadKicks};
 use fleet_core::chat::ChatMessage;
 use fleet_core::disconnect::{ConflictTexts, DisconnectReason};
 use fleet_core::id::BotId;
@@ -116,6 +116,7 @@ pub(crate) const fn connecting(attempt: NonZeroU32) -> BotState {
     BotState::Connecting {
         attempt,
         auth_retried: false,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 
@@ -123,6 +124,7 @@ pub(crate) const fn backoff(attempt: NonZeroU32) -> BotState {
     BotState::Backoff {
         attempt,
         fresh: false,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 
