@@ -73,4 +73,6 @@ mod session;
 
 pub use connector::FakeConnector;
 pub use credentials::FakeCredentials;
-pub use session::{EmitOutcome, FakeEvents, FakeSession, Performed, SessionController};
+pub use session::{
+    EmitOutcome, FakeEvents, FakeSession, Performed, PressOutcome, SessionController,
+};

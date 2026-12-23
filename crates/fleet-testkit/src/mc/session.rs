@@ -13,6 +13,7 @@ use fleet_core::mc::{
     SessionEvents, SessionHandle,
 };
 use fleet_core::mode::GameAction;
+use fleet_core::script::menu::{MenuRefusal, Screen, ScreenId};
 use fleet_core::script::{Input, MouseButton};
 use tokio::sync::Notify;
 
@@ -56,6 +57,17 @@ pub enum EmitOutcome {
     SessionEnded,
 }
 
+/// What came of a press that holds an input down ([`SessionController::presses`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PressOutcome {
+    /// The input went down.
+    WentDown,
+    /// It was down already: the input was pressed twice.
+    WasDown,
+    /// A screen was open, so nothing went down.
+    BehindAScreen,
+}
+
 /// The state one fake session shares between its handle, its events and the
 /// test's controller.
 #[derive(Debug)]
@@ -86,6 +98,14 @@ struct State {
     disconnect_delay: Duration,
     /// How long [`SessionHandle::observe`] takes before it answers.
     observe_delay: Duration,
+    /// How long a snapshot is on its way after it was taken.
+    answer_delay: Duration,
+    /// How long an action is on its way before [`SessionHandle::perform`]
+    /// carries it out.
+    perform_delay: Duration,
+    /// How long the answer to an action is on its way after it was carried
+    /// out.
+    performed_delay: Duration,
     frozen_tick: Option<Instant>,
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
@@ -96,6 +116,8 @@ struct State {
     /// The keys and buttons a scripted mode holds down, in the order they
     /// went down.
     held: Vec<Input>,
+    /// What came of every press that holds an input, in order.
+    presses: Vec<(Input, PressOutcome)>,
     /// A screen is open: from a `MenuOpened` the test emitted to its
     /// `MenuClosed`, or to a `MenuCommand::Close` the code under test sent.
     /// Nothing goes down meanwhile, as in fleet-mc (M8).
@@ -103,6 +125,29 @@ struct State {
     /// What [`SessionHandle::menu`] answers with instead of carrying a
     /// command out, until the test lets it again.
     refusing_menu: Option<MenuError>,
+    /// The server's screen, once the test opened one with
+    /// [`SessionController::open_screen`].
+    server: ServerScreen,
+    /// The bot's own inventory as its next [`MenuCommand::OpenInventory`]
+    /// opens it, once the test said so.
+    inventory: Option<Box<Screen>>,
+    /// How often [`SessionHandle::observe`] was asked.
+    asked: u64,
+}
+
+/// The server's screen as [`SessionController::open_screen`] keeps it: what
+/// the session shows, what it reports and what it takes agree, as in
+/// fleet-mc.
+#[derive(Debug, Default)]
+enum ServerScreen {
+    /// The test opened none this way: it says itself what the session shows
+    /// and reports.
+    #[default]
+    Unset,
+    /// None is open now.
+    Closed,
+    /// This one is.
+    Open(Box<Screen>),
 }
 
 /// Where a session is in its life.
@@ -169,13 +214,9 @@ impl State {
     /// own record of it does: a press of an input that can be held puts it
     /// down, a release lets it go, and a tap holds nothing.
     fn hold(&mut self, action: GameAction) {
-        let right = Input::Mouse(MouseButton::Right);
-        if self.screen_open && matches!(action, GameAction::Press(_) | GameAction::HoldUntilUsed) {
-            return;
-        }
         match action {
             GameAction::Press(input) if input.can_be_held() => self.put_down(input),
-            GameAction::HoldUntilUsed => self.put_down(right),
+            GameAction::HoldUntilUsed => self.put_down(Input::Mouse(MouseButton::Right)),
             GameAction::Release(input) => self.held.retain(|held| *held != input),
             GameAction::ReleaseKeys => self.held.retain(|held| matches!(held, Input::Mouse(_))),
             GameAction::ReleaseAll => self.held.clear(),
@@ -183,9 +224,65 @@ impl State {
         }
     }
 
+    /// Puts `input` down, unless a screen is open, and notes what came of the
+    /// press.
     fn put_down(&mut self, input: Input) {
-        if !self.held.contains(&input) {
+        let outcome = if self.screen_open {
+            PressOutcome::BehindAScreen
+        } else if self.held.contains(&input) {
+            PressOutcome::WasDown
+        } else {
             self.held.push(input);
+            PressOutcome::WentDown
+        };
+        self.presses.push((input, outcome));
+    }
+
+    /// The server's screen that's open, if the test opened it whole.
+    const fn server_screen(&self) -> Option<&Screen> {
+        match &self.server {
+            ServerScreen::Open(screen) => Some(screen),
+            ServerScreen::Closed | ServerScreen::Unset => None,
+        }
+    }
+
+    /// The bot opens its own inventory, if the test said what that is, as
+    /// fleet-mc's gate and session do: not over another screen, and with the
+    /// let-go and the `MenuOpened` of any opening. Returns whether it opened.
+    fn open_inventory(&mut self) -> Result<bool, MenuRefusal> {
+        let Some(own) = self.inventory.take() else {
+            return Ok(false);
+        };
+        if self.server_screen().is_some() {
+            return Err(MenuRefusal::ScreenOpen);
+        }
+        self.queue.push_back(SessionEvent::MenuOpened(own.id()));
+        self.server = ServerScreen::Open(own);
+        self.held.clear();
+        self.screen_open = true;
+        Ok(true)
+    }
+
+    /// Ends the server's screen that's open, and queues its `MenuClosed`.
+    /// Returns whether there was one.
+    fn end_screen(&mut self) -> bool {
+        let Some(screen) = self.server_screen().map(Screen::id) else {
+            return false;
+        };
+        self.server = ServerScreen::Closed;
+        self.screen_open = false;
+        self.queue.push_back(SessionEvent::MenuClosed(screen));
+        true
+    }
+
+    /// Whether the bot may close `screen`, as fleet-mc's gate answers: only
+    /// the one that's open.
+    fn may_close(&self, screen: ScreenId) -> Result<(), MenuRefusal> {
+        match &self.server {
+            ServerScreen::Unset => Ok(()),
+            ServerScreen::Closed => Err(MenuRefusal::NoMenu),
+            ServerScreen::Open(open) if open.id() == screen => Ok(()),
+            ServerScreen::Open(_) => Err(MenuRefusal::ScreenChanged),
         }
     }
 
@@ -258,11 +355,15 @@ impl Shared {
     /// has a bot that isn't placed in its world yet.
     fn observe(&self) -> Result<Observation, SessionError> {
         let mut state = self.lock();
+        state.asked = state.asked.saturating_add(1);
         state.ready()?;
         if let Some(error) = state.failing_actions {
             return Err(error);
         }
-        let seen = state.shown.clone().ok_or(SessionError::NotInWorld)?;
+        let mut seen = state.shown.clone().ok_or(SessionError::NotInWorld)?;
+        if !matches!(state.server, ServerScreen::Unset) {
+            seen.menu.screen = state.server_screen().cloned();
+        }
         state.log.push(Performed::Observed);
         Ok(seen)
     }
@@ -279,11 +380,21 @@ impl Shared {
             return Err(refusal);
         }
         // The bot's own close ends the screen, as fleet-mc's does: keys go
-        // down again.
-        if matches!(command, MenuCommand::Close(_)) {
-            state.screen_open = false;
-        }
+        // down again, and a screen opened whole is reported as closed.
+        let reported = match &command {
+            MenuCommand::Close(screen) => {
+                state.may_close(*screen)?;
+                state.screen_open = false;
+                state.end_screen()
+            }
+            MenuCommand::OpenInventory => state.open_inventory()?,
+            MenuCommand::Act(_) | MenuCommand::AnswerSign { .. } => false,
+        };
         state.log.push(Performed::Menu(command));
+        drop(state);
+        if reported {
+            self.events_ready.notify_one();
+        }
         Ok(())
     }
 
@@ -356,7 +467,18 @@ pub struct FakeSession {
 impl SessionHandle for FakeSession {
     fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
-        async move { shared.run(Performed::Action(action)) }
+        async move {
+            let delay = shared.lock().perform_delay;
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            let performed = shared.run(Performed::Action(action));
+            let on_its_way = shared.lock().performed_delay;
+            if !on_its_way.is_zero() {
+                tokio::time::sleep(on_its_way).await;
+            }
+            performed
+        }
     }
 
     fn send_chat(
@@ -374,7 +496,12 @@ impl SessionHandle for FakeSession {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
-            shared.observe()
+            let seen = shared.observe();
+            let on_its_way = shared.lock().answer_delay;
+            if !on_its_way.is_zero() {
+                tokio::time::sleep(on_its_way).await;
+            }
+            seen
         }
     }
 
@@ -525,6 +652,61 @@ impl SessionController {
         self.shared.lock().shown = Some(observation);
     }
 
+    /// Opens `screen` as a server does, with everything that goes with it, as
+    /// in fleet-mc: everything held is let go of, nothing goes down while
+    /// it's open, [`SessionHandle::observe`] shows it, and its `MenuOpened`
+    /// is queued. One that's open is replaced: its `MenuClosed` goes first.
+    ///
+    /// From then on the session keeps its screen by itself. It ends with
+    /// [`close_screen`](Self::close_screen) or with the bot's own close,
+    /// which queues its `MenuClosed` too, and a close of any other screen is
+    /// refused. So a test may let the server, the bot and the bot's slowness
+    /// take any turn, where [`emit`](Self::emit) and [`show`](Self::show)
+    /// only say what the test says at that moment. The bot must have been
+    /// shown its world first.
+    pub fn open_screen(&self, screen: Screen) {
+        let opened = SessionEvent::MenuOpened(screen.id());
+        {
+            let mut state = self.shared.lock();
+            state.end_screen();
+            state.server = ServerScreen::Open(Box::new(screen));
+        }
+        // Lets go of everything and queues the opening. A session that has
+        // ended has no reader to miss it.
+        let _ = self.emit(opened);
+    }
+
+    /// Makes the bot's next [`MenuCommand::OpenInventory`] open `inventory`, as
+    /// fleet-mc opens the bot's own: from that moment it's open with
+    /// everything that goes with it, as after
+    /// [`open_screen`](Self::open_screen). Refused while a screen is open.
+    /// Without this, the fake takes the command and opens nothing.
+    pub fn inventory_opens(&self, inventory: Screen) {
+        self.shared.lock().inventory = Some(Box::new(inventory));
+    }
+
+    /// Closes the screen that [`open_screen`](Self::open_screen) opened, as a
+    /// server does; nothing happens if none is open.
+    pub fn close_screen(&self) {
+        if self.shared.lock().end_screen() {
+            self.shared.events_ready.notify_one();
+        }
+    }
+
+    /// Returns the screen that [`open_screen`](Self::open_screen) opened, if
+    /// it's still open.
+    #[must_use]
+    pub fn screen(&self) -> Option<ScreenId> {
+        self.shared.lock().server_screen().map(Screen::id)
+    }
+
+    /// Returns how often the code under test asked what the bot sees
+    /// ([`SessionHandle::observe`]), whether the session answered or not.
+    #[must_use]
+    pub fn asked(&self) -> u64 {
+        self.shared.lock().asked
+    }
+
     /// Stops the tick stamp where it is now, as if the session hung. A stamp
     /// that's already frozen stays where it was.
     pub fn freeze_ticks(&self) {
@@ -660,6 +842,28 @@ impl SessionController {
         self.shared.lock().observe_delay = delay;
     }
 
+    /// Makes every later [`SessionHandle::observe`] answer `delay` after it
+    /// took its snapshot, on tokio's clock, as when the answer is a while on
+    /// its way: what the session does in between isn't in it.
+    pub fn delay_answer(&self, delay: Duration) {
+        self.shared.lock().answer_delay = delay;
+    }
+
+    /// Makes every later [`SessionHandle::perform`] carry its action out
+    /// `delay` after it was sent, on tokio's clock, as when a press is a while
+    /// on its way: what the session does in between comes before it.
+    pub fn delay_perform(&self, delay: Duration) {
+        self.shared.lock().perform_delay = delay;
+    }
+
+    /// Makes every later [`SessionHandle::perform`] answer `delay` after it
+    /// carried its action out, on tokio's clock, as when the answer is a while
+    /// on its way: what the session does in between comes after the action and
+    /// before its answer.
+    pub fn delay_performed(&self, delay: Duration) {
+        self.shared.lock().performed_delay = delay;
+    }
+
     /// Returns what the code under test did in this session, in order.
     #[must_use]
     pub fn log(&self) -> Vec<Performed> {
@@ -675,6 +879,15 @@ impl SessionController {
         self.shared.lock().held.clone()
     }
 
+    /// Returns every press that holds an input down (a `Press`, a
+    /// `HoldUntilUsed`) with what came of it, in order: whether the input
+    /// went down, was down already, or stayed up behind a screen. A press
+    /// the session failed isn't among them.
+    #[must_use]
+    pub fn presses(&self) -> Vec<(Input, PressOutcome)> {
+        self.shared.lock().presses.clone()
+    }
+
     /// Returns how many chat events were dropped because the queue was full.
     #[must_use]
     pub fn dropped_chat(&self) -> u64 {
@@ -686,5 +899,289 @@ impl SessionController {
     #[must_use]
     pub fn is_torn_down(&self) -> bool {
         self.shared.lock().phase == Phase::TornDown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fleet_core::mc::MenuView;
+    use fleet_core::script::Snapshot;
+    use fleet_core::script::menu::{ClickGate, MenuRefusal, ScreenKind, StateId, WindowId};
+
+    use super::*;
+
+    const RIGHT: Input = Input::Mouse(MouseButton::Right);
+
+    /// A chest the server opens in `gate`.
+    fn chest(gate: &mut ClickGate) -> Screen {
+        let id = gate.opened(WindowId::new(1));
+        let kind = ScreenKind::Generic9x3;
+        Screen::new(id, StateId::new(1), kind, "Rules", Vec::new(), None)
+    }
+
+    /// A session whose bot is in its world and holds the right button, with
+    /// its `Joined` read.
+    async fn holding() -> (FakeSession, SessionController) {
+        let (session, _events, controller) = start(8);
+        assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
+        assert_eq!(reported(&controller), [SessionEvent::Joined]);
+        controller.show(Observation {
+            facts: Snapshot::nowhere(),
+            anchor: None,
+            menu: MenuView::default(),
+        });
+        session.perform(GameAction::Press(RIGHT)).await.unwrap();
+        (session, controller)
+    }
+
+    /// What the session has reported since this was last asked. It never
+    /// waits, so an event that's missing fails the test and doesn't hang it.
+    fn reported(controller: &SessionController) -> Vec<SessionEvent> {
+        controller.shared.lock().queue.drain(..).collect()
+    }
+
+    /// The screen the session shows.
+    async fn shown(session: &FakeSession) -> Option<ScreenId> {
+        let seen = session.observe().await.unwrap();
+        seen.menu.screen.map(|screen| screen.id())
+    }
+
+    #[tokio::test]
+    async fn a_server_that_opens_a_screen_shows_it_reports_it_and_lets_go() {
+        let (session, controller) = holding().await;
+        let screen = chest(&mut ClickGate::new());
+
+        controller.open_screen(screen.clone());
+        session.perform(GameAction::Press(RIGHT)).await.unwrap();
+
+        assert_eq!(controller.held(), [], "nothing goes down meanwhile");
+        assert_eq!(controller.screen(), Some(screen.id()));
+        assert_eq!(shown(&session).await, Some(screen.id()));
+        assert_eq!(
+            reported(&controller),
+            [SessionEvent::MenuOpened(screen.id())]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_closes_its_screen_shows_none_and_reports_it_once() {
+        let (session, controller) = holding().await;
+        let screen = chest(&mut ClickGate::new());
+        controller.open_screen(screen.clone());
+        reported(&controller);
+
+        controller.close_screen();
+        controller.close_screen();
+        session.perform(GameAction::Press(RIGHT)).await.unwrap();
+
+        assert_eq!(controller.held(), [RIGHT]);
+        assert_eq!(controller.screen(), None);
+        assert_eq!(shown(&session).await, None);
+        assert_eq!(
+            reported(&controller),
+            [SessionEvent::MenuClosed(screen.id())]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_bots_own_close_ends_the_servers_screen_and_is_reported() {
+        let (session, controller) = holding().await;
+        let screen = chest(&mut ClickGate::new());
+        controller.open_screen(screen.clone());
+        reported(&controller);
+
+        let closed = session.menu(MenuCommand::Close(screen.id())).await;
+
+        assert_eq!(closed, Ok(()));
+        assert_eq!(shown(&session).await, None);
+        assert_eq!(
+            reported(&controller),
+            [SessionEvent::MenuClosed(screen.id())]
+        );
+    }
+
+    /// Only the bot opens its own inventory, and by the time it's told so the
+    /// session has let go of everything.
+    #[tokio::test]
+    async fn the_inventory_the_bot_opens_lets_go_shows_and_is_reported() {
+        let (session, controller) = holding().await;
+        let own = Screen::new(
+            ClickGate::new().opened(WindowId::INVENTORY),
+            StateId::new(0),
+            ScreenKind::Inventory,
+            "",
+            Vec::new(),
+            None,
+        );
+        controller.inventory_opens(own.clone());
+
+        let opened = session.menu(MenuCommand::OpenInventory).await;
+        let held = controller.held();
+        controller.inventory_opens(own.clone());
+        let again = session.menu(MenuCommand::OpenInventory).await;
+
+        assert_eq!((opened, held), (Ok(()), Vec::new()));
+        assert_eq!(shown(&session).await, Some(own.id()));
+        assert_eq!(reported(&controller), [SessionEvent::MenuOpened(own.id())]);
+        assert_eq!(again, Err(MenuError::Refused(MenuRefusal::ScreenOpen)));
+    }
+
+    /// As fleet-mc's gate answers: a close names the screen it's for.
+    #[tokio::test]
+    async fn a_close_of_a_screen_that_isnt_open_is_refused_and_changes_nothing() {
+        let (session, controller) = holding().await;
+        let mut gate = ClickGate::new();
+        let first = chest(&mut gate);
+        let second = chest(&mut gate);
+        controller.open_screen(first.clone());
+        controller.open_screen(second.clone());
+
+        let of_the_first = session.menu(MenuCommand::Close(first.id())).await;
+        let still_open = controller.screen();
+        controller.close_screen();
+        let of_none = session.menu(MenuCommand::Close(second.id())).await;
+
+        assert_eq!(
+            of_the_first,
+            Err(MenuError::Refused(MenuRefusal::ScreenChanged))
+        );
+        assert_eq!(still_open, Some(second.id()));
+        assert_eq!(of_none, Err(MenuError::Refused(MenuRefusal::NoMenu)));
+        assert!(
+            !controller
+                .log()
+                .contains(&Performed::Menu(MenuCommand::Close(first.id())))
+        );
+    }
+
+    /// The second screen takes the first's place: its close comes before the
+    /// second's opening.
+    #[tokio::test]
+    async fn a_second_screen_replaces_the_first() {
+        let (session, controller) = holding().await;
+        let mut gate = ClickGate::new();
+        let first = chest(&mut gate);
+        let second = chest(&mut gate);
+
+        controller.open_screen(first.clone());
+        controller.open_screen(second.clone());
+
+        assert_eq!(shown(&session).await, Some(second.id()));
+        assert_eq!(
+            reported(&controller),
+            [
+                SessionEvent::MenuOpened(first.id()),
+                SessionEvent::MenuClosed(first.id()),
+                SessionEvent::MenuOpened(second.id()),
+            ]
+        );
+    }
+
+    /// A snapshot is what the session was when it was taken, however long it
+    /// takes to arrive.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_is_on_its_way_doesnt_show_what_came_after_it() {
+        let (session, controller) = holding().await;
+        let screen = chest(&mut ClickGate::new());
+        controller.delay_answer(Duration::from_millis(50));
+        let asked = tokio::time::Instant::now();
+
+        let (seen, ()) = tokio::join!(shown(&session), async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            controller.open_screen(screen.clone());
+        });
+
+        assert_eq!(seen, None);
+        assert_eq!(asked.elapsed(), Duration::from_millis(50));
+        assert_eq!(shown(&session).await, Some(screen.id()));
+    }
+
+    /// The action is carried out at once, and only its answer is late: a screen
+    /// in between lets go of what the press put down, before whoever pressed
+    /// hears that it did.
+    #[tokio::test(start_paused = true)]
+    async fn a_press_whose_answer_is_on_its_way_is_down_already() {
+        let (session, controller) = holding().await;
+        let left = Input::Mouse(MouseButton::Left);
+        controller.delay_performed(Duration::from_millis(50));
+        let sent = tokio::time::Instant::now();
+
+        let (answer, down) = tokio::join!(session.perform(GameAction::Press(left)), async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let down = controller.held();
+            controller.open_screen(chest(&mut ClickGate::new()));
+            controller.close_screen();
+            down
+        });
+
+        assert_eq!(answer, Ok(()));
+        assert_eq!(sent.elapsed(), Duration::from_millis(50));
+        assert_eq!(down, [RIGHT, left]);
+        assert_eq!(controller.held(), []);
+    }
+
+    /// The action itself is late: a screen in between lets go of nothing the
+    /// press puts down.
+    #[tokio::test(start_paused = true)]
+    async fn a_press_that_is_on_its_way_goes_down_after_what_came_before_it() {
+        let (session, controller) = holding().await;
+        let left = Input::Mouse(MouseButton::Left);
+        controller.delay_perform(Duration::from_millis(50));
+        let sent = tokio::time::Instant::now();
+
+        let (answer, down) = tokio::join!(session.perform(GameAction::Press(left)), async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let down = controller.held();
+            controller.open_screen(chest(&mut ClickGate::new()));
+            controller.close_screen();
+            down
+        });
+
+        assert_eq!(answer, Ok(()));
+        assert_eq!(sent.elapsed(), Duration::from_millis(50));
+        assert_eq!(down, [RIGHT]);
+        assert_eq!(controller.held(), [left]);
+    }
+
+    /// What came of a press is the session's to know: down, down already, or
+    /// nothing behind a screen. A tap and a press it failed aren't among them.
+    #[tokio::test]
+    async fn every_press_that_holds_an_input_says_what_came_of_it() {
+        use PressOutcome::{BehindAScreen, WasDown, WentDown};
+        let (session, controller) = holding().await;
+        let left = Input::Mouse(MouseButton::Left);
+
+        session.perform(GameAction::HoldUntilUsed).await.unwrap();
+        session.perform(GameAction::Tap(left)).await.unwrap();
+        controller.open_screen(chest(&mut ClickGate::new()));
+        session.perform(GameAction::Press(RIGHT)).await.unwrap();
+        controller.close_screen();
+        controller.fail_performs(SessionError::QueueFull);
+        let failed = session.perform(GameAction::Press(RIGHT)).await;
+        controller.succeed_performs();
+        session.perform(GameAction::Press(left)).await.unwrap();
+
+        assert_eq!(failed, Err(SessionError::QueueFull));
+        assert_eq!(
+            controller.presses(),
+            [
+                (RIGHT, WentDown),
+                (RIGHT, WasDown),
+                (RIGHT, BehindAScreen),
+                (left, WentDown),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_question_what_the_bot_sees_counts_answered_or_not() {
+        let (session, controller) = holding().await;
+
+        let answered = session.observe().await;
+        controller.fail_actions(SessionError::QueueFull);
+        let busy = session.observe().await;
+
+        assert!(answered.is_ok() && busy.is_err());
+        assert_eq!(controller.asked(), 2);
     }
 }
