@@ -17,6 +17,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useActivity } from "../activity";
 import { plural } from "../format";
 import { useShell } from "../shell";
 import { Button, Select } from "../ui";
@@ -73,20 +74,25 @@ function Sentence({ event }: { event: FleetEvent }) {
 
 /** `events`, the latest first, under their days. */
 export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
+  const { world } = useWorld();
   const days = [...new Set(events.map((event) => event.day))];
   return (
     <div className="flex flex-col gap-4">
       {days.map((day) => (
-        <section key={day} aria-label={dayName(day)}>
+        <section key={day} aria-label={dayName(day, world.clock)}>
           <h2 className="mb-1.5 text-[0.8rem] font-semibold text-muted-foreground">
-            {dayName(day)}
+            {dayName(day, world.clock)}
           </h2>
           <ol className="divide-y rounded-lg border bg-card">
             {events
               .filter((event) => event.day === day)
               .map((event) => {
                 return (
-                  <li key={event.id} className="flex min-h-9 items-start gap-2.5 px-3 py-2">
+                  <li
+                    data-name="event"
+                    key={event.id}
+                    className="flex min-h-9 items-start gap-2.5 px-3 py-2"
+                  >
                     <EventIcon kind={event.kind} />
                     <Sentence event={event} />
                     <time className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
@@ -109,6 +115,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
   const [who, setWho] = useState(ANY);
   const [bot, setBot] = useState(ANY);
   const [kind, setKind] = useState(ANY);
+  const inD1 = useActivity() === null;
   const people = [...new Set(events.flatMap((event) => event.who ?? []))].toSorted();
   const bots = [...new Set(events.flatMap((event) => event.bot ?? []))].toSorted();
   const kinds = [...new Set(events.map((event) => event.kind))].toSorted((one, other) =>
@@ -128,7 +135,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
   };
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div data-name="filters" className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Select label="Person" value={who} onChange={(event) => setWho(event.target.value)}>
           <option value={ANY}>Everyone</option>
           {people.map((name) => (
@@ -145,7 +152,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
           <option value={ANY}>Everything</option>
           {kinds.map((one) => (
             <option key={one} value={one}>
-              {KINDS[one].name}
+              {one === "job" && !inD1 ? "What bots do" : KINDS[one].name}
             </option>
           ))}
         </Select>

@@ -1,34 +1,66 @@
-// The prototype bar's choices, kept in the URL's hash (`#o=b&who=user&w=800&t=dark`), so a link or
-// a reload keeps them, also from `file://`. A value the hash doesn't know falls back to the default.
+// The prototype bar's choices, kept in the URL's hash (`#topic=d3&o=c&who=user&w=800&t=dark&p=on`), so
+// a link or a reload keeps them, also from `file://`. A value the hash doesn't know falls back to the
+// default.
 import { useCallback, useEffect, useState } from "react";
 import type { Persona } from "../shared/world/types";
+import { formatTuning, parseTuning, type Tuning } from "./tuning";
 
+/** What is being chosen between: D1's structures, or D3's ways to say what a bot does. */
+export type Topic = "d1" | "d3";
 /** The structures of D1: the first three, D, the mix their reviews pointed to, and E, the user's. */
 export type OptionId = "a" | "b" | "c" | "d" | "e";
+/** D3's three options, all inside D1's option E. */
+export type ActivityOption = "a" | "b" | "c";
 /** The app window's size. */
 export type WindowSize = "800" | "1100" | "fill";
 /** The app's theme. */
 export type Theme = "light" | "dark";
+/** Whether the person switched the HugoSMP preset on in their app (D1-3). */
+export type PresetSwitch = "on" | "off";
+
+/** How fast the fake world's clock runs. */
+export type Pace = "fast" | "real";
 
 /** What the bar holds. */
 export interface Choices {
+  topic: Topic;
+  /** One of the topic's options. */
   option: OptionId;
   who: Persona;
   size: WindowSize;
   theme: Theme;
-  /** With `only=a` the bar hides the option switch: a friend tests one option and sees no other. */
+  /** D3 only: D1 looks as if it were on. */
+  preset: PresetSwitch;
+  /** D3 only: D1 always goes at the real pace. */
+  time: Pace;
+  /** How the app moves and looks, as the tuning panel sets it. */
+  tuning: Tuning;
+  /** Whether the tuning panel is open. */
+  panel: boolean;
+  /** Whether a click on a part of the app copies its name. */
+  names: boolean;
+  /** With `only=a` the bar hides the topic and the option: a friend tests one and sees no other. */
   only: OptionId | null;
 }
 
 /** One choice's values with their names, in the bar's order. */
 export type Values<T extends string> = readonly { value: T; label: string }[];
 
+export const TOPICS: Values<Topic> = [
+  { value: "d1", label: "D1 · Structure" },
+  { value: "d3", label: "D3 · What a bot does" },
+];
 export const OPTIONS: Values<OptionId> = [
   { value: "a", label: "A · Bots home" },
   { value: "b", label: "B · Bot rail" },
   { value: "c", label: "C · Server board" },
   { value: "d", label: "D · Bots list" },
   { value: "e", label: "E · Rail and list" },
+];
+export const ACTIVITY_OPTIONS: Values<ActivityOption> = [
+  { value: "a", label: "A · Jobs" },
+  { value: "b", label: "B · Templates" },
+  { value: "c", label: "C · Routine" },
 ];
 export const PEOPLE: Values<Persona> = [
   { value: "new", label: "New friend" },
@@ -44,28 +76,62 @@ export const THEMES: Values<Theme> = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
+export const PRESETS: Values<PresetSwitch> = [
+  { value: "on", label: "On" },
+  { value: "off", label: "Off" },
+];
+
+export const PACES: Values<Pace> = [
+  { value: "fast", label: "Fast" },
+  { value: "real", label: "Real" },
+];
+/** How many of the clock's seconds pass in a real one: fast, five minutes pass in twenty seconds. */
+export const SPEEDS: Record<Pace, number> = { fast: 15, real: 1 };
 
 function known<T extends string>(values: Values<T>, raw: string | null): T | null {
   return values.find((one) => one.value === raw)?.value ?? null;
 }
 
+/** The options `topic` offers. */
+export function optionsOf(topic: Topic): Values<OptionId> {
+  return topic === "d1" ? OPTIONS : ACTIVITY_OPTIONS;
+}
+
+/** `option` as one of D3's, the first where it's only D1's. */
+export function activityOption(option: OptionId): ActivityOption {
+  return known(ACTIVITY_OPTIONS, option) ?? "a";
+}
+
 /** The choices `hash` names. */
 export function parseChoices(hash: string): Choices {
   const given = new URLSearchParams(hash.replace(/^#/, ""));
-  const only = known(OPTIONS, given.get("only"));
+  const topic = known(TOPICS, given.get("topic")) ?? "d3";
+  const only = known(optionsOf(topic), given.get("only"));
   return {
-    option: only ?? known(OPTIONS, given.get("o")) ?? "a",
+    topic,
+    option: only ?? known(optionsOf(topic), given.get("o")) ?? "a",
     who: known(PEOPLE, given.get("who")) ?? "user",
     size: known(SIZES, given.get("w")) ?? "1100",
     theme: known(THEMES, given.get("t")) ?? "light",
+    preset: known(PRESETS, given.get("p")) ?? "on",
+    time: known(PACES, given.get("time")) ?? "fast",
+    tuning: parseTuning(given.get("tune")),
+    panel: given.get("panel") === "open",
+    names: given.get("names") === "on",
     only,
   };
 }
 
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
-  const first = choices.only === null ? `o=${choices.option}` : `only=${choices.only}`;
-  return `#${first}&who=${choices.who}&w=${choices.size}&t=${choices.theme}`;
+  const { topic, option, only, who, size, theme, preset, time, panel, names } = choices;
+  const first = only === null ? `o=${option}` : `only=${only}`;
+  const last = topic === "d3" ? `&p=${preset}&time=${time}` : "";
+  const tune = formatTuning(choices.tuning);
+  const frame = `${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
+  return `#topic=${topic}&${first}&who=${who}&w=${size}&t=${theme}${last}${
+    tune === "" ? "" : `&tune=${tune}`
+  }${frame}`;
 }
 
 /** The URL's choices, and how to change some of them. */
@@ -81,7 +147,11 @@ export function useChoices(): [Choices, (change: Partial<Choices>) => void] {
     window.history.replaceState(null, "", formatChoices(choices));
   }, [choices]);
   const change = useCallback((some: Partial<Choices>) => {
-    setChoices((now) => ({ ...now, ...some }));
+    setChoices((now) => {
+      const next = { ...now, ...some };
+      // Another topic starts on its first option, unless it has the one that was open.
+      return { ...next, option: known(optionsOf(next.topic), next.option) ?? "a" };
+    });
   }, []);
   return [choices, change];
 }

@@ -1,10 +1,11 @@
 // A bot's state as a dot on its tile. Each state has a shape of its own beside its colour: full when
-// it's online, hollow when it's stopped, a diamond when it waits.
+// it's online, hollow when it isn't, a diamond when it waits.
 import { cx } from "../ui";
 import type { BotState } from "../world/types";
 
 const LOOK: Record<BotState, string> = {
   online: "rounded-full bg-success",
+  reconnecting: "rounded-full border-2 border-warning bg-background",
   starting: "rounded-full border-2 border-info bg-background",
   stopping: "rounded-full border-2 border-info bg-background",
   stopped: "rounded-full border-2 border-muted-foreground bg-background",
@@ -14,6 +15,7 @@ const LOOK: Record<BotState, string> = {
 export function StateDot({ state }: { state: BotState }) {
   return (
     <span
+      data-name="state-dot"
       aria-hidden="true"
       className="absolute -right-1 -bottom-1 inline-flex size-3.5 items-center justify-center rounded-full bg-background"
     >

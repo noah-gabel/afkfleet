@@ -9,7 +9,10 @@ import { useWorld } from "../world/world";
 /** A setting: its name, what it's at, and its control. */
 function Setting({ name, now, children }: { name: string; now: ReactNode; children?: ReactNode }) {
   return (
-    <li className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+    <li
+      data-name="setting-row"
+      className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2"
+    >
       <span className="flex min-w-0 flex-1 basis-48 flex-col">
         <span className="font-semibold">{name}</span>
         <span className="text-[0.8rem] text-muted-foreground">{now}</span>
@@ -60,7 +63,7 @@ export function Profile() {
   const { note } = useAppWindow();
   const stub = (what: string) => () => note(`${what}: ${NOT_HERE.toLowerCase()}`);
   return (
-    <div className="flex flex-col gap-3">
+    <div data-name="profile" className="flex flex-col gap-3">
       <ScreenHead title="Profile" />
       <p className="text-muted-foreground">
         Signed in as <span className="font-semibold text-foreground">{world.me}</span>,{" "}
@@ -101,7 +104,7 @@ export function Profile() {
 export function Connection() {
   const { note } = useAppWindow();
   return (
-    <div className="flex flex-col gap-3">
+    <div data-name="connection" className="flex flex-col gap-3">
       <ScreenHead title="Connection" />
       <p className="text-muted-foreground">
         The fleet's own server, which this app talks to. It isn't where your bots play.

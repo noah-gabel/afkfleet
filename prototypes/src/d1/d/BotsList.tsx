@@ -102,7 +102,10 @@ function Sidebar({ view, onHome }: { view: View; onHome: () => void }) {
   const named = [...own, ...shared].slice(0, NAMED);
   const more = world.bots.length - named.length;
   return (
-    <aside className="flex w-52 shrink-0 flex-col gap-3 border-r bg-sidebar p-3 text-sidebar-foreground @max-[66rem]/app:w-44 @max-[66rem]/app:p-2">
+    <aside
+      data-name="bots-list"
+      className="flex w-52 shrink-0 flex-col gap-3 border-r bg-sidebar p-3 text-sidebar-foreground @max-[66rem]/app:w-44 @max-[66rem]/app:p-2"
+    >
       <div className="flex h-8 shrink-0 items-center gap-2 px-3">
         <Logo />
         <span className="text-base tracking-tight">
@@ -115,6 +118,7 @@ function Sidebar({ view, onHome }: { view: View; onHome: () => void }) {
       >
         <button
           type="button"
+          data-name="nav-bots"
           aria-current={view.at === "home" ? "page" : undefined}
           onClick={onHome}
           className={ENTRY}
@@ -163,6 +167,7 @@ function Sidebar({ view, onHome }: { view: View; onHome: () => void }) {
 /** A state as a small shape, as the tiles' dots are: full, hollow, or a diamond. */
 const MARK: Record<BotState, string> = {
   online: "rounded-full bg-success",
+  reconnecting: "rounded-full border-2 border-warning",
   starting: "rounded-full border-2 border-info",
   stopping: "rounded-full border-2 border-info",
   stopped: "rounded-full border-2 border-muted-foreground",
@@ -176,6 +181,7 @@ function BotEntry({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen
     <button
       type="button"
       aria-current={current ? "page" : undefined}
+      data-name="bot-row"
       aria-label={`${bot.name}, ${STATE[bot.state].word}${needsYou ? ", needs you" : ""}`}
       onClick={onOpen}
       className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-primary"
@@ -194,6 +200,7 @@ function PlaceEntry({ place, current }: { place: Place; current: boolean }) {
   return (
     <button
       type="button"
+      data-name={`nav-${place}`}
       aria-current={current ? "page" : undefined}
       onClick={() => openPlace(place)}
       className={ENTRY}
@@ -212,6 +219,7 @@ function User({ place }: { place: Place | null }) {
   const own: readonly Place[] = ["profile", "connection"];
   return (
     <Menu
+      name="user-menu"
       label={`${world.me}: Profile and Connection`}
       side="above"
       items={own.map((one) => ({

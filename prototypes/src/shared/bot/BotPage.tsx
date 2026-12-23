@@ -3,36 +3,51 @@
 // itself, so it fits beside a sidebar, a rail or the board's rows. Its real design is D4's.
 import { GamepadIcon } from "lucide-react";
 import { useAppWindow } from "../../frame/window";
+import { useActivity } from "../activity";
 import { capital, count, money } from "../format";
 import { BotTile } from "../icons";
+import { PresetOff } from "../PresetOff";
+import { usePreset } from "../preset";
 import { EventIcon } from "../screens/EventTimeline";
 import { Badge, Button, EditionMark, Panel, ScreenTitle, StatusLine } from "../ui";
 import { dayName, sentence } from "../world/events";
 import { ACTION_IDS, serverOf } from "../world/jobs";
 import type { Bot } from "../world/types";
-import { gameName, hasPreset, useWorld } from "../world/world";
+import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
 import { Inventory } from "./Inventory";
 import { JobCard } from "./JobCard";
+import { LastPayout } from "./LastPayout";
 import { PowerButton } from "./PowerButton";
+import { openProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
-import { STATE, stateSince } from "./state";
+import { isHere, STATE, stateSince } from "./state";
 import { Vitals } from "./Vitals";
 
 export function BotPage({ bot }: { bot: Bot }) {
+  const { world } = useWorld();
+  const activity = useActivity();
   return (
-    <div className="@container/bot">
+    <div data-name="bot-page" className="@container/bot">
       <div className="flex flex-col gap-3">
         <Header bot={bot} />
+        {/* In D3 a card shows its own problems only; the account's stands over them. */}
+        {activity !== null && openProblem(bot, world) !== null ? <Problem bot={bot} boxed /> : null}
         <div className="grid gap-3 @min-[42rem]/bot:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
-            <JobCard bot={bot} />
-            <QuickActions bot={bot} />
+            {activity === null ? (
+              <>
+                <JobCard bot={bot} />
+                <QuickActions bot={bot} />
+              </>
+            ) : (
+              <activity.Cards bot={bot} />
+            )}
             <Has bot={bot} />
             <Inventory bot={bot} />
           </div>
           <div className="flex min-w-0 flex-col gap-3">
-            <Panel title="Live view">
+            <Panel name="live-view" title="Live view">
               <div className="flex h-32 items-center justify-center rounded-md border border-dashed border-input px-4 text-center text-muted-foreground">
                 Live view, designed later (D7)
               </div>
@@ -51,7 +66,10 @@ function Header({ bot }: { bot: Bot }) {
   const { note } = useAppWindow();
   const { word, tone } = STATE[bot.state];
   return (
-    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card p-3">
+    <header
+      data-name="bot-header"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card p-3"
+    >
       <BotTile name={bot.name} colour={bot.tile} size="lg" />
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -63,12 +81,12 @@ function Header({ bot }: { bot: Bot }) {
           <StatusLine tone={tone}>{word}</StatusLine>
           <span className="text-muted-foreground">
             {stateSince(bot, world.clock)} · {serverOf(bot.server).name}
-            {bot.edition === "bedrock" ? ` · ${gameName(bot)} in the game` : null}
           </span>
         </div>
       </div>
       <div className="flex gap-2">
         <Button
+          data-name="take-over"
           variant="outline"
           onClick={() => note("Opens your Minecraft as this bot. Designed later (D7).")}
         >
@@ -85,7 +103,7 @@ function QuickActions({ bot }: { bot: Bot }) {
   const server = serverOf(bot.server);
   if (!server.preset) {
     return (
-      <Panel title="Quick actions">
+      <Panel name="quick-actions" title="Quick actions">
         <p className="text-muted-foreground">
           They come with a server's preset, and {server.name} has none.
         </p>
@@ -93,8 +111,8 @@ function QuickActions({ bot }: { bot: Bot }) {
     );
   }
   return (
-    <Panel title="Quick actions">
-      {bot.state === "online" ? (
+    <Panel name="quick-actions" title="Quick actions">
+      {isHere(bot) ? (
         <div className="flex flex-wrap gap-2">
           {ACTION_IDS.map((action) => (
             <QuickAction
@@ -115,8 +133,14 @@ function QuickActions({ bot }: { bot: Bot }) {
 
 /** Its health and hunger, and what the server's preset reads from the screen. */
 function Has({ bot }: { bot: Bot }) {
+  const { world } = useWorld();
+  const preset = usePreset()(bot);
+  const moved = bot.turns?.moved ?? null;
+  // For four real seconds: a sale or a payout is seen where the money is.
+  const shown = moved !== null && world.clock - moved.at < 4 * world.speed ? moved.amount : null;
   return (
     <Panel
+      name="status"
       title="Status"
       aside={
         bot.state === "online" ? null : (
@@ -126,20 +150,37 @@ function Has({ bot }: { bot: Bot }) {
     >
       <div className="flex flex-col gap-3">
         <Vitals bot={bot} />
-        {hasPreset(bot) ? (
-          <dl className="flex flex-wrap items-end gap-x-6 gap-y-2 border-t pt-2.5">
-            <div>
-              <dt className="text-[0.8rem] text-muted-foreground">Balance</dt>
-              <dd className="font-mono text-base font-semibold">{money(bot.balance)}</dd>
-            </div>
-            <div>
-              <dt className="text-[0.8rem] text-muted-foreground">Stars</dt>
-              <dd className="font-mono text-base font-semibold">{count(bot.stars)}</dd>
-            </div>
-            <div className="ml-auto">
-              <Badge>{serverOf(bot.server).name} preset</Badge>
-            </div>
-          </dl>
+        {preset === "off" ? (
+          <div className="border-t pt-2.5">
+            <PresetOff why="to see its balance and stars" />
+          </div>
+        ) : preset === "on" ? (
+          <div className="flex flex-col gap-2 border-t pt-2.5">
+            <dl className="flex flex-wrap items-end gap-x-6 gap-y-2">
+              <div data-name="balance">
+                <dt className="text-[0.8rem] text-muted-foreground">Balance</dt>
+                <dd className="font-mono text-base font-semibold">
+                  {money(bot.balance)}
+                  {shown === null ? null : (
+                    <span
+                      className={`ml-2 text-[0.8rem] ${shown > 0 ? "text-success" : "text-muted-foreground"}`}
+                    >
+                      {shown > 0 ? "+" : "−"}
+                      {money(Math.abs(shown))}
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div data-name="stars">
+                <dt className="text-[0.8rem] text-muted-foreground">Stars</dt>
+                <dd className="font-mono text-base font-semibold">{count(bot.stars)}</dd>
+              </div>
+              <div className="ml-auto">
+                <Badge>{serverOf(bot.server).name} preset</Badge>
+              </div>
+            </dl>
+            <LastPayout bot={bot} />
+          </div>
         ) : (
           <p className="border-t pt-2.5 text-muted-foreground">
             No balance or stars: {serverOf(bot.server).name} has no preset that reads them.
@@ -161,17 +202,17 @@ function BotTimeline({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const events = world.events.filter((event) => event.bot === bot.name).slice(0, SHOWN);
   return (
-    <Panel title="Timeline">
+    <Panel name="timeline" title="Timeline">
       {events.length === 0 ? <p className="text-muted-foreground">Nothing happened yet.</p> : null}
       <ol className="flex flex-col gap-1.5">
         {events.map((event) => (
-          <li key={event.id} className="flex items-start gap-2">
+          <li data-name="event" key={event.id} className="flex items-start gap-2">
             <EventIcon kind={event.kind} />
             <span className="min-w-0 flex-1">
               {event.who === null ? ownPhrase(event.phrase) : sentence(event)}
             </span>
             <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
-              {event.day === 0 ? event.time : `${dayName(event.day)}, ${event.time}`}
+              {event.day === 0 ? event.time : `${dayName(event.day, world.clock)}, ${event.time}`}
             </span>
           </li>
         ))}

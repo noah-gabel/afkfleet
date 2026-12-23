@@ -25,7 +25,14 @@ export function openProblem(bot: Bot, world: World): string | null {
   return needsSignIn(bot, world) || bot.state === "waiting" ? problemOf(bot, world) : null;
 }
 
-export function Problem({ bot }: { bot: Bot }) {
+export function Problem({
+  bot,
+  boxed = false,
+}: {
+  bot: Bot;
+  /** In a box of its own, not at a card's end. */
+  boxed?: boolean;
+}) {
   const { world } = useWorld();
   const { openPlace } = useShell();
   const [signingIn, setSigningIn] = useState(false);
@@ -36,7 +43,10 @@ export function Problem({ bot }: { bot: Bot }) {
     return null;
   }
   return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-1.5 border-t pt-2.5">
+    <div
+      data-name="problem"
+      className={`flex flex-wrap items-start gap-x-2 gap-y-1.5 ${boxed ? "rounded-lg border border-warning bg-card px-3 py-2" : "border-t pt-2.5"}`}
+    >
       <TriangleAlertIcon
         aria-hidden
         className={`mt-0.5 size-4 shrink-0 ${urgent ? "text-warning" : "text-muted-foreground"}`}
@@ -46,7 +56,12 @@ export function Problem({ bot }: { bot: Bot }) {
         {text}
       </p>
       {signIn ? (
-        <Button variant="outline" size="sm" onClick={() => setSigningIn(true)}>
+        <Button
+          data-name="sign-in-button"
+          variant="outline"
+          size="sm"
+          onClick={() => setSigningIn(true)}
+        >
           Sign in again
         </Button>
       ) : null}

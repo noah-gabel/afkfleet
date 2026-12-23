@@ -5,6 +5,7 @@ import type { Bot, BotState } from "../world/types";
 
 export const STATE: Record<BotState, { word: string; tone: Tone }> = {
   online: { word: "Online", tone: "success" },
+  reconnecting: { word: "Reconnecting", tone: "warning" },
   starting: { word: "Starting", tone: "info" },
   stopping: { word: "Stopping", tone: "info" },
   stopped: { word: "Stopped", tone: "neutral" },
@@ -17,6 +18,8 @@ export function stateSince(bot: Bot, clock: number): string {
   switch (bot.state) {
     case "online":
       return `for ${since}`;
+    case "reconnecting":
+      return "back in a moment";
     case "starting":
       return "joining the server";
     case "stopping":
@@ -30,5 +33,10 @@ export function stateSince(bot: Bot, clock: number): string {
 
 /** Whether the bot is on, or on its way: then its control is Stop. */
 export function isOn(bot: Bot): boolean {
-  return bot.state === "online" || bot.state === "starting" || bot.state === "waiting";
+  return bot.state !== "stopped" && bot.state !== "stopping";
+}
+
+/** Whether the bot is online, or only gone for a moment: what one can do with it stays in its place. */
+export function isHere(bot: Bot): boolean {
+  return bot.state === "online" || bot.state === "reconnecting";
 }

@@ -121,11 +121,15 @@ function TopBar({
     </>
   );
   return (
-    <header className="flex h-13 shrink-0 items-center gap-4 border-b bg-sidebar px-4 text-sidebar-foreground">
+    <header
+      data-name="top-bar"
+      className="flex h-13 shrink-0 items-center gap-4 border-b bg-sidebar px-4 text-sidebar-foreground"
+    >
       {servers.length === 1 ? (
         <span className="flex min-w-0 items-center gap-2">{title}</span>
       ) : (
         <Menu
+          name="server-menu"
           label={`Server: ${name}. Change it`}
           side="below"
           items={servers.map((id) => ({
@@ -156,6 +160,7 @@ function TopBar({
           <button
             key={one.tab}
             type="button"
+            data-name={`tab-${one.tab}`}
             aria-current={one.tab === tab ? "page" : undefined}
             onClick={() => onTab(one.tab)}
             className="-mb-px inline-flex items-center gap-1.5 border-b-2 border-transparent px-3 text-muted-foreground -outline-offset-4 hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
@@ -180,7 +185,7 @@ function Activity({ server }: { server: ServerId }) {
   const admin = world.persona === "admin";
   return (
     <main className="min-w-0 flex-1 overflow-y-auto p-4">
-      <div className="mx-auto flex max-w-3xl flex-col gap-3">
+      <div data-name="activity" className="mx-auto flex max-w-3xl flex-col gap-3">
         <ScreenHead title="Activity" />
         <p className="text-muted-foreground">
           {admin

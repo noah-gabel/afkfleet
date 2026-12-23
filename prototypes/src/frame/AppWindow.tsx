@@ -3,6 +3,7 @@
 import { XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WindowSize } from "./choices";
+import { type Tuning, tuned } from "./tuning";
 import { AppWindowContext, type AppWindowTools, type TipSide } from "./window";
 
 const SIZE: Record<WindowSize, string> = {
@@ -21,7 +22,15 @@ interface Tip {
   top: number;
 }
 
-export function AppWindow({ size, children }: { size: WindowSize; children: ReactNode }) {
+export function AppWindow({
+  size,
+  tuning,
+  children,
+}: {
+  size: WindowSize;
+  tuning: Tuning;
+  children: ReactNode;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
@@ -31,10 +40,17 @@ export function AppWindow({ size, children }: { size: WindowSize; children: Reac
 
   const hold = useCallback(() => {
     const active = document.activeElement;
-    if (active instanceof HTMLElement && layer?.contains(active) !== true) {
+    // One sheet in another's place finds the focus on nothing: the first one's opener still counts.
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      layer?.contains(active) !== true
+    ) {
       opener.current = active;
     }
     setTip(null);
+    // A note from before would lie over the sheet's buttons.
+    setNote(null);
     setHeld((now) => now + 1);
     return () => setHeld((now) => now - 1);
   }, [layer]);
@@ -108,11 +124,15 @@ export function AppWindow({ size, children }: { size: WindowSize; children: Reac
 
   return (
     <AppWindowContext value={tools}>
-      <div className={`flex min-w-full ${size === "fill" ? "min-h-0 flex-1 p-3" : "p-6"}`}>
+      <div
+        data-slot="designed"
+        className={`flex min-w-full ${size === "fill" ? "min-h-0 flex-1 p-3" : "p-6"}`}
+      >
         <div
           ref={box}
           data-slot="app-window"
-          className={`@container/app relative overflow-hidden rounded-lg bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
+          {...tuned(tuning)}
+          className={`@container/app relative overflow-clip rounded-lg bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
         >
           <div className="h-full" inert={held > 0}>
             {children}
@@ -121,8 +141,9 @@ export function AppWindow({ size, children }: { size: WindowSize; children: Reac
           <output className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center p-4">
             {note === null ? null : (
               <span
+                data-name="note"
                 key={note.id}
-                className="pointer-events-auto flex max-w-md animate-note items-center gap-3 rounded-lg border border-input bg-popover py-2 pr-2 pl-3 text-popover-foreground shadow-lg"
+                className="pointer-events-auto flex max-w-md motion-note items-center gap-3 rounded-lg border border-input bg-popover py-2 pr-2 pl-3 text-popover-foreground shadow-lg"
               >
                 {note.text}
                 <button

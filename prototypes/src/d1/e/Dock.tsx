@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTip } from "../../frame/window";
+import { useDoing } from "../../shared/activity";
 import { Logo, Wordmark } from "../../shared/Brand";
 import { BotPage } from "../../shared/bot/BotPage";
 import { openProblem } from "../../shared/bot/Problem";
@@ -34,7 +35,6 @@ import {
   useShell,
 } from "../../shared/shell";
 import { BackButton, cx, StatusLine } from "../../shared/ui";
-import { jobOf } from "../../shared/world/jobs";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { Overview } from "../d/Overview";
@@ -118,10 +118,7 @@ export function Dock() {
           </main>
         </div>
         {linking ? (
-          <LinkAccount
-            onClose={() => setLinking(false)}
-            onLinked={() => setView({ at: "home" })}
-          />
+          <LinkAccount onClose={() => setLinking(false)} onLinked={() => setView({ at: "home" })} />
         ) : null}
       </ShellContext>
     </HeadsContext>
@@ -156,6 +153,7 @@ function Column({
   const pad = open ? "px-2.5 py-1.5" : "justify-center p-1.5";
   return (
     <aside
+      data-name="column"
       className={cx(
         "flex shrink-0 flex-col gap-2 border-r bg-sidebar text-sidebar-foreground",
         open ? "w-52 p-2.5" : "w-14 p-1.5",
@@ -170,6 +168,7 @@ function Column({
         ) : null}
         <button
           type="button"
+          data-name="column-fold"
           aria-label={open ? "Show only the heads" : "Show the bots' names"}
           onClick={onFold}
           className="rounded-md p-1.5 text-muted-foreground hover:bg-accent"
@@ -182,10 +181,14 @@ function Column({
           )}
         </button>
       </div>
-      <nav aria-label="Bots" className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1">
+      <nav
+        aria-label="Bots"
+        className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1"
+      >
         {world.bots.length === 0 ? null : (
           <button
             type="button"
+            data-name="all-bots"
             aria-current={view.at === "home" ? "page" : undefined}
             aria-label={`All bots, ${online} of ${world.bots.length} online${needy > 0 ? `, ${needy} need you` : ""}`}
             onClick={onHome}
@@ -232,6 +235,7 @@ function Column({
         </ul>
         <button
           type="button"
+          data-name="add-bot"
           aria-label="Add a bot"
           onClick={openLink}
           className={cx(ROW, pad, "text-muted-foreground")}
@@ -248,6 +252,7 @@ function Column({
           <button
             key={one}
             type="button"
+            data-name={`nav-${one}`}
             aria-current={place === one ? "page" : undefined}
             aria-label={PLACE_NAMES[one]}
             onClick={() => openPlace(one)}
@@ -270,7 +275,10 @@ function Column({
 /** The mark of a bot that needs its person, on a head's corner. */
 function NeedsYou() {
   return (
-    <span className="absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-full bg-background">
+    <span
+      data-name="needs-you"
+      className="absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-full bg-background"
+    >
       <TriangleAlertIcon aria-hidden className="size-3 text-warning" />
     </span>
   );
@@ -288,6 +296,7 @@ function BotRow({
   onOpen: () => void;
 }) {
   const { world } = useWorld();
+  const doing = useDoing(bot);
   const tip = useTip();
   const needsYou = openProblem(bot, world) !== null;
   const { word, tone } = STATE[bot.state];
@@ -295,6 +304,7 @@ function BotRow({
   return (
     <button
       type="button"
+      data-name="bot-row"
       aria-current={current ? "page" : undefined}
       aria-label={said}
       onClick={onOpen}
@@ -311,7 +321,7 @@ function BotRow({
           <span className="truncate font-mono text-[0.8rem] font-semibold">{bot.name}</span>
           <span className="flex items-center gap-1.5 truncate text-[0.75rem] text-muted-foreground">
             <StatusLine tone={tone}>{word}</StatusLine>
-            <span className="truncate">{jobOf(bot.job).name}</span>
+            <span className="truncate">{doing.short}</span>
           </span>
         </span>
       ) : null}
@@ -329,6 +339,7 @@ function User({ place, open }: { place: Place | null; open: boolean }) {
   const own: readonly Place[] = ["profile", "connection"];
   return (
     <Menu
+      name="user-menu"
       label={`${world.me}: Profile and Connection`}
       side="above"
       items={own.map((one) => ({

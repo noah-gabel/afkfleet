@@ -1,6 +1,7 @@
 // A small list that opens from a control: the sidebar's user, the board's server switcher. It's a
 // disclosure, not an ARIA menu: Tab goes through its buttons, Escape closes it.
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { leaves } from "../frame/window";
 import { cx } from "./ui";
 
 export interface MenuItem {
@@ -11,6 +12,7 @@ export interface MenuItem {
 }
 
 export function Menu({
+  name,
   label,
   trigger,
   items,
@@ -18,6 +20,8 @@ export function Menu({
   className,
   triggerClassName,
 }: {
+  /** What the control is called (`data-name`); its list is `menu`. */
+  name: string;
   /** The control's name, where `trigger` doesn't say it. */
   label: string;
   trigger: ReactNode;
@@ -35,7 +39,7 @@ export function Menu({
       return;
     }
     const leave = (event: Event) => {
-      if (event.target instanceof Node && box.current?.contains(event.target) !== true) {
+      if (leaves(event, box.current)) {
         setOpen(false);
       }
     };
@@ -59,6 +63,7 @@ export function Menu({
       <button
         ref={button}
         type="button"
+        data-name={name}
         aria-label={label}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
@@ -70,8 +75,9 @@ export function Menu({
       {open ? (
         <ul
           id={listId}
+          data-name="menu"
           className={cx(
-            "absolute left-0 z-30 flex min-w-44 flex-col gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg",
+            "absolute left-0 z-30 flex min-w-44 motion-note flex-col gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg",
             side === "above" ? "bottom-full mb-1" : "top-full mt-1",
           )}
         >

@@ -91,7 +91,10 @@ function Sidebar({ view, onHome }: { view: View; onHome: () => void }) {
   const onBots = view.at === "home" || (view.at === "bot" && view.from.at === "home");
   const under = view.at === "bot" && view.from.at === "place" ? view.from.place : place;
   return (
-    <aside className="flex w-52 shrink-0 flex-col gap-3 border-r bg-sidebar p-3 text-sidebar-foreground @max-[66rem]/app:w-16 @max-[66rem]/app:p-2">
+    <aside
+      data-name="sidebar"
+      className="flex w-52 shrink-0 flex-col gap-3 border-r bg-sidebar p-3 text-sidebar-foreground @max-[66rem]/app:w-16 @max-[66rem]/app:p-2"
+    >
       <div className="flex h-8 shrink-0 items-center gap-2 px-3 @max-[66rem]/app:justify-center @max-[66rem]/app:px-0">
         <Logo />
         <span className={`text-base tracking-tight ${LABEL}`}>
@@ -148,6 +151,7 @@ function Entry({
   return (
     <button
       type="button"
+      data-name={`nav-${name.toLowerCase()}`}
       aria-current={current ? "page" : undefined}
       onClick={onOpen}
       className={`relative ${ENTRY}`}
@@ -170,6 +174,7 @@ function User({ place }: { place: Place | null }) {
     <ShellContext.Consumer>
       {({ openPlace }) => (
         <Menu
+          name="user-menu"
           label={`${world.me}: Profile and Connection`}
           side="above"
           items={own.map((one) => ({

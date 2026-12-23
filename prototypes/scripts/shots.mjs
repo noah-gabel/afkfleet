@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(here, "../../apps/desktop/package.json"));
 const { chromium } = require("@playwright/test");
 
-const FILE = pathToFileURL(join(here, "../target/afkfleet-prototype-d1.html")).href;
+const FILE = pathToFileURL(join(here, "../target/afkfleet-prototype.html")).href;
 const OUT = join(here, "../target/shots/d1");
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
@@ -70,7 +70,7 @@ async function shot(option, who, width, screen, clicks, { theme = "light", after
   const win = page.locator('[data-slot="app-window"]');
   const said = [];
   try {
-    await page.goto(`${FILE}#o=${option}&who=${who}&w=${width}&t=${theme}`);
+    await page.goto(`${FILE}#topic=d1&o=${option}&who=${who}&w=${width}&t=${theme}`);
     for (const click of clicks) {
       const button = win.getByRole("button", { name: click }).filter({ visible: true }).first();
       said.push(await button.evaluate((el) => el.getAttribute("aria-label") ?? el.textContent));
@@ -82,7 +82,8 @@ async function shot(option, who, width, screen, clicks, { theme = "light", after
     }
     await page.waitForTimeout(200);
     await win.screenshot({ path: join(OUT, name) });
-    const way = said.length === 0 ? "as the app opens" : said.map((s) => `"${s.trim()}"`).join(" → ");
+    const way =
+      said.length === 0 ? "as the app opens" : said.map((s) => `"${s.trim()}"`).join(" → ");
     index.push(`- \`${name}\`: ${way}`);
   } catch (error) {
     failed.push(`${name}: ${String(error.message).split("\n")[0]}`);
@@ -91,20 +92,22 @@ async function shot(option, who, width, screen, clicks, { theme = "light", after
 }
 
 const RUN = [/^Next/, /^Next/, /^Next/];
-const RUN_END = [/^Next/, /^Next/, /^Next/, /^Next/, /^Next/, /^(Next|Open the app)/];
-const scroll = (to, words) => async ({ win }) => {
-  // The page's scroller differs by option: take the tallest element that scrolls.
-  await win.evaluate((frame, top) => {
-    const scrollers = [...frame.querySelectorAll("*")].filter(
-      (el) =>
-        el.scrollHeight > el.clientHeight + 4 &&
-        ["auto", "scroll"].includes(getComputedStyle(el).overflowY),
-    );
-    scrollers.sort((one, other) => other.clientHeight - one.clientHeight);
-    scrollers[0]?.scrollTo(0, top);
-  }, to);
-  return words;
-};
+const RUN_END = [/^Next/, /^Next/, /^Next/, /^Next/, /^Open the app/];
+const scroll =
+  (to, words) =>
+  async ({ win }) => {
+    // The page's scroller differs by option: take the tallest element that scrolls.
+    await win.evaluate((frame, top) => {
+      const scrollers = [...frame.querySelectorAll("*")].filter(
+        (el) =>
+          el.scrollHeight > el.clientHeight + 4 &&
+          ["auto", "scroll"].includes(getComputedStyle(el).overflowY),
+      );
+      scrollers.sort((one, other) => other.clientHeight - one.clientHeight);
+      scrollers[0]?.scrollTo(0, top);
+    }, to);
+    return words;
+  };
 
 for (const o of ["a", "b", "c", "d", "e"]) {
   const way = WAY[o];
@@ -113,8 +116,7 @@ for (const o of ["a", "b", "c", "d", "e"]) {
   await shot(o, "new", 800, "02-where-do-your-bots-play", RUN);
   await shot(o, "new", 800, "03-after-the-welcome", RUN_END);
   await shot(o, "new", 800, "04-link-an-account", [...RUN_END, /^Link an account/]);
-  await shot(o, "new", 800, "05-the-code", [...RUN_END, /^Link an account/, /^Next/]);
-  await shot(o, "new", 800, "06-the-first-bot", [...RUN_END, /^Link an account/, /^Next/, /^Done/]);
+  await shot(o, "new", 800, "05-the-first-bot", [...RUN_END, /^Link an account/, /^Done/]);
 
   index.push("", "### A normal user (3 bots), 800×600");
   await shot(o, "user", 800, "01-as-it-opens", []);

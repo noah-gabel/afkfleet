@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "target", "dist");
-const OUT = join(ROOT, "target", "afkfleet-prototype-d1.html");
+const OUT = join(ROOT, "target", "afkfleet-prototype.html");
 
 const CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:";

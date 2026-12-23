@@ -14,18 +14,24 @@ export function JobCard({ bot }: { bot: Bot }) {
   const job = jobOf(bot.job);
   return (
     <Panel
+      name="job-card"
       title={`Job: ${job.name}`}
       aside={
-        <Button variant="outline" size="sm" onClick={() => setChoosing(true)}>
+        <Button
+          data-name="change-job"
+          variant="outline"
+          size="sm"
+          onClick={() => setChoosing(true)}
+        >
           Change job
         </Button>
       }
     >
       <div className="flex flex-col gap-3">
-        <p>{jobLine(bot, world.clock)}</p>
+        <p data-name="status-line">{jobLine(bot, world.clock)}</p>
         <dl className="flex flex-wrap gap-x-6 gap-y-2">
           {job.counters(bot, world.clock).map((counter) => (
-            <div key={counter.label}>
+            <div key={counter.label} data-name="counter">
               <dt className="text-[0.8rem] text-muted-foreground">{counter.label}</dt>
               <dd className="font-mono font-semibold">{counter.value}</dd>
             </div>
@@ -34,7 +40,12 @@ export function JobCard({ bot }: { bot: Bot }) {
         <Problem bot={bot} />
       </div>
       {choosing ? (
-        <Sheet title="Change job" mark="Placeholder until D3" onClose={() => setChoosing(false)}>
+        <Sheet
+          name="job-choices"
+          title="Change job"
+          mark="Placeholder until D3"
+          onClose={() => setChoosing(false)}
+        >
           <p className="text-muted-foreground">What should {bot.name} do?</p>
           <ul className="flex flex-col gap-2">
             {JOBS.map((one) => (

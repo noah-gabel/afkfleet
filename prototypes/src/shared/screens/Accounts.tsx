@@ -2,6 +2,7 @@
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { useAddLabel } from "../activity";
 import { BotTile } from "../icons";
 import { useShell } from "../shell";
 import { Button, EditionMark, Empty, Rows, ScreenHead, StatusLine, type Tone } from "../ui";
@@ -37,27 +38,32 @@ export function Accounts() {
   const { world } = useWorld();
   const { openLink, openBot } = useShell();
   const { note } = useAppWindow();
+  const addBot = useAddLabel();
   const [signingIn, setSigningIn] = useState<string | null>(null);
   return (
-    <div className="flex flex-col gap-3">
+    <div data-name="accounts" className="flex flex-col gap-3">
       <ScreenHead title="Accounts">
         {world.accounts.length === 0 ? null : (
           <Button onClick={openLink}>
             <PlusIcon aria-hidden />
-            Link an account
+            {addBot}
           </Button>
         )}
       </ScreenHead>
       {world.accounts.length === 0 ? (
-        <Empty title="No account yet" action={<Button onClick={openLink}>Link an account</Button>}>
-          Every bot plays with a Minecraft account of its own. Link one, Java or Bedrock.
+        <Empty title="No account yet" action={<Button onClick={openLink}>{addBot}</Button>}>
+          Every bot plays with a Minecraft account of its own. Link one, and its bot appears.
         </Empty>
       ) : (
         <Rows>
           {world.accounts.map((account) => {
             const { word, tone, about } = STATE[account.state];
             return (
-              <li key={account.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
+              <li
+                data-name="account-row"
+                key={account.name}
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3"
+              >
                 <BotTile name={account.name} colour={account.tile} />
                 <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

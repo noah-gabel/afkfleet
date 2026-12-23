@@ -35,6 +35,34 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Prototype only: every motion in the app, with its designed time. How long it really takes, and on
+ * which curve, comes from three variables: `:root` holds the designed values, and the tuning panel sets
+ * others on the app window. A motion that moves something follows the spring and takes as long as it
+ * needs to settle; a colour only fades, and a progress bar goes on evenly.
+ */
+@utility motion-sheet {
+  animation: sheet calc(180ms * var(--motion-factor) * var(--motion-stretch)) var(--ease-move);
+}
+@utility motion-note {
+  animation: note calc(150ms * var(--motion-factor) * var(--motion-stretch)) var(--ease-move);
+}
+@utility motion-knob {
+  transition: translate calc(150ms * var(--motion-factor) * var(--motion-stretch)) var(--ease-move);
+}
+@utility motion-fade {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-duration: calc(150ms * var(--motion-factor));
+  transition-timing-function: var(--ease-fade);
+}
+@utility motion-progress {
+  transition: width calc(250ms * var(--motion-factor)) linear;
+}
+/* Prototype only: every hue at the accent's lightness, over the tuning panel's slider. */
+@utility hue-strip {
+  background: linear-gradient(to right in oklch longer hue, oklch(0.7 0.12 0), oklch(0.7 0.12 360));
+}
+
 @theme {
   --color-*: initial;
   --radius-*: initial;
@@ -43,9 +71,6 @@
   --font-mono: "IBM Plex Mono", Consolas, monospace;
   /* Below this the sidebar collapses to icons (ADR-0020, U91, S106). */
   --breakpoint-rail: 66rem;
-  /* Prototype only: a sheet comes in from the side, the note from below. */
-  --animate-sheet: sheet 180ms ease-out;
-  --animate-note: note 150ms ease-out;
 }
 
 @theme inline {
@@ -126,11 +151,22 @@
   --color-item-dark: var(--item-dark);
   --color-item-metal: var(--item-metal);
   --color-item-gold: var(--item-gold);
+  --color-item-blue: var(--item-blue);
+  --color-item-purple: var(--item-purple);
+  --color-item-orange: var(--item-orange);
+  --color-item-pink: var(--item-pink);
+  --color-item-lime: var(--item-lime);
+  --color-item-skin: var(--item-skin);
 }
 
 :root {
   color-scheme: light;
   --radius: 0.25rem;
+  /* Prototype only: how a motion goes, as designed. */
+  --motion-factor: 1;
+  --motion-stretch: 1;
+  --ease-move: ease-out;
+  --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
   --background: #f4f5f6;
   --foreground: #16191c;
   --card: #ffffff;
@@ -209,6 +245,12 @@
   --item-dark: #3c4148;
   --item-metal: #8fa3b5;
   --item-gold: #b98a1b;
+  --item-blue: #3f86ad;
+  --item-purple: #7a57ad;
+  --item-orange: #c96a1c;
+  --item-pink: #b8646a;
+  --item-lime: #7c9a22;
+  --item-skin: #c7a677;
 }
 
 .dark {
@@ -290,6 +332,12 @@
   --item-dark: #6c737c;
   --item-metal: #b3c4d3;
   --item-gold: #e3bd55;
+  --item-blue: #74b9dd;
+  --item-purple: #ab8be0;
+  --item-orange: #ee9a55;
+  --item-pink: #e0959a;
+  --item-lime: #b4d25c;
+  --item-skin: #dcc29a;
 }
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
@@ -347,8 +395,123 @@
   --ring: var(--frame-foreground);
 }
 
-/* Prototype only: the two short entrances, and no motion at all for who asks for none. The rule stands
-   outside every layer, so it beats the utilities. */
+/*
+ * Prototype only: the tuning panel's colours. The element around the app window keeps the designed
+ * tokens under a second name, of the theme that's on; the window makes its own out of them. Only the
+ * hue turns, so every contrast stays about what it was.
+ */
+[data-slot="designed"] {
+  --designed-primary: var(--primary);
+  --designed-primary-foreground: var(--primary-foreground);
+  --designed-ring: var(--ring);
+  --designed-info: var(--info);
+  --designed-console-accent: var(--console-accent);
+  --designed-chart-1: var(--chart-1);
+  --designed-sidebar-primary: var(--sidebar-primary);
+  --designed-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --designed-sidebar-ring: var(--sidebar-ring);
+  --designed-background: var(--background);
+  --designed-foreground: var(--foreground);
+  --designed-card: var(--card);
+  --designed-card-foreground: var(--card-foreground);
+  --designed-popover: var(--popover);
+  --designed-popover-foreground: var(--popover-foreground);
+  --designed-secondary: var(--secondary);
+  --designed-secondary-foreground: var(--secondary-foreground);
+  --designed-muted: var(--muted);
+  --designed-muted-foreground: var(--muted-foreground);
+  --designed-accent: var(--accent);
+  --designed-accent-foreground: var(--accent-foreground);
+  --designed-border: var(--border);
+  --designed-input: var(--input);
+  --designed-console-bg: var(--console-bg);
+  --designed-console-fg: var(--console-fg);
+  --designed-console-muted: var(--console-muted);
+  --designed-sidebar: var(--sidebar);
+  --designed-sidebar-foreground: var(--sidebar-foreground);
+  --designed-sidebar-accent: var(--sidebar-accent);
+  --designed-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --designed-sidebar-border: var(--sidebar-border);
+}
+[data-slot="app-window"][data-hue="tuned"] {
+  --primary: oklch(from var(--designed-primary) l c var(--tune-hue));
+  --primary-foreground: oklch(from var(--designed-primary-foreground) l c var(--tune-hue));
+  --ring: oklch(from var(--designed-ring) l c var(--tune-hue));
+  --info: oklch(from var(--designed-info) l c var(--tune-hue));
+  --console-accent: oklch(from var(--designed-console-accent) l c var(--tune-hue));
+  --chart-1: oklch(from var(--designed-chart-1) l c var(--tune-hue));
+  --sidebar-primary: oklch(from var(--designed-sidebar-primary) l c var(--tune-hue));
+  --sidebar-primary-foreground: oklch(
+    from var(--designed-sidebar-primary-foreground) l c var(--tune-hue)
+  );
+  --sidebar-ring: oklch(from var(--designed-sidebar-ring) l c var(--tune-hue));
+}
+[data-slot="app-window"][data-tint="neutral"] {
+  --tint-strength: 0;
+  --tint-hue: 0;
+}
+[data-slot="app-window"][data-tint="warm"] {
+  --tint-strength: 2.5;
+  --tint-hue: 75;
+}
+[data-slot="app-window"][data-tint] {
+  --background: oklch(
+    from var(--designed-background) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --foreground: oklch(
+    from var(--designed-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --card: oklch(from var(--designed-card) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --card-foreground: oklch(
+    from var(--designed-card-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --popover: oklch(from var(--designed-popover) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --popover-foreground: oklch(
+    from var(--designed-popover-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --secondary: oklch(
+    from var(--designed-secondary) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --secondary-foreground: oklch(
+    from var(--designed-secondary-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --muted: oklch(from var(--designed-muted) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --muted-foreground: oklch(
+    from var(--designed-muted-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --accent: oklch(from var(--designed-accent) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --accent-foreground: oklch(
+    from var(--designed-accent-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --border: oklch(from var(--designed-border) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --input: oklch(from var(--designed-input) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --console-bg: oklch(
+    from var(--designed-console-bg) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --console-fg: oklch(
+    from var(--designed-console-fg) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --console-muted: oklch(
+    from var(--designed-console-muted) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --sidebar: oklch(from var(--designed-sidebar) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --sidebar-foreground: oklch(
+    from var(--designed-sidebar-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --sidebar-accent: oklch(
+    from var(--designed-sidebar-accent) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --sidebar-accent-foreground: oklch(
+    from var(--designed-sidebar-accent-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+  --sidebar-border: oklch(
+    from var(--designed-sidebar-border) l calc(c * var(--tint-strength)) var(--tint-hue)
+  );
+}
+
+/* Prototype only: the two short entrances, and no motion at all for who asks for none: the tuning
+   panel's switch says so, which starts as the PC is set. The rule stands outside every layer, so it
+   beats the utilities. */
 @keyframes sheet {
   from {
     transform: translateX(1.5rem);
@@ -361,11 +524,9 @@
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
-    animation: none;
-    transition: none;
-  }
+[data-motion="reduce"] *,
+[data-motion="reduce"] ::before,
+[data-motion="reduce"] ::after {
+  animation: none;
+  transition: none;
 }

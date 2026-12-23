@@ -100,6 +100,7 @@ function Rail({
   return (
     <nav
       aria-label="Bots"
+      data-name="rail"
       className="flex w-14 shrink-0 flex-col items-center border-r bg-sidebar text-sidebar-foreground"
     >
       <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto py-3">
@@ -113,6 +114,7 @@ function Rail({
         ))}
         <button
           type="button"
+          data-name="add-bot"
           aria-label="Link an account"
           onClick={onAdd}
           className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-input text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -124,6 +126,7 @@ function Rail({
       <button
         type="button"
         aria-label={waits === 0 ? "Settings" : `Settings, ${waits} waiting for you`}
+        data-name="settings-button"
         aria-current={gearOpen ? "page" : undefined}
         onClick={onGear}
         className="relative my-3 inline-flex size-9 shrink-0 items-center justify-center rounded-lg hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-primary"
@@ -152,6 +155,7 @@ function RailTile({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen
       />
       <button
         type="button"
+        data-name="rail-tile"
         aria-label={`${bot.name}, ${state}, ${editionName(bot.edition)}`}
         aria-current={current ? "page" : undefined}
         onClick={onOpen}
