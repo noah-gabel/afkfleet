@@ -1,7 +1,7 @@
 // How a sheet, a menu or a small window opens and closes, in each of the three styles:
 //
 //   Travel    the control becomes the sheet: its rectangle grows to the sheet's, and goes back into it.
-//   Settle    the sheet comes forward from the control's side while the page behind it steps back.
+//   Settle    the sheet is set down over the page from the control's side. The page stays put (D2-1).
 //   Dissolve  it fades in over its control's page where it stands.
 //
 // Closed in the middle it turns around with the speed it has, and so does one that's opened again while
@@ -29,8 +29,6 @@ export interface Opening {
   inner: HTMLElement | null;
   /** The shade over the page. */
   shade: HTMLElement | null;
-  /** The page behind it. */
-  page: HTMLElement | null;
   /** The control it comes from. */
   source: HTMLElement | null;
 }
@@ -113,7 +111,7 @@ const wayOf = (panel: HTMLElement, at: { x: number; y: number; wide: number; hig
 
 /** Opens `opening`, or goes on from `before`, the same one as it was still closing. */
 function open(opening: Opening, isBefore: boolean) {
-  const { panel, inner, shade, page, source } = opening;
+  const { panel, inner, shade, source } = opening;
   const manner = mannerOf(panel);
   const fade = (longer = 1): Goal => ({ from: 0, spring: manner.spring("fade", longer) });
   if (shade !== null) {
@@ -135,11 +133,6 @@ function open(opening: Opening, isBefore: boolean) {
       drive(source, { opacity: { to: 0, spring: manner.spring("fade", 0.6) } });
     }
   }
-  if (manner.id === "2" && page !== null) {
-    // The control's page makes a step back for it.
-    const back = { to: 0.982, spring: manner.spring("room") };
-    drive(page, { scaleX: back, scaleY: back });
-  }
   const goals = {
     x: go(at.x),
     y: go(at.y),
@@ -158,7 +151,7 @@ function open(opening: Opening, isBefore: boolean) {
 
 /** Closes `opening`; `done` once it's gone. */
 function close(opening: Opening, done: () => void) {
-  const { panel, inner, shade, page, source } = opening;
+  const { panel, inner, shade, source } = opening;
   const manner = mannerOf(panel);
   const fade = (longer = 1, wait = 0): Goal => ({
     to: 0,
@@ -169,9 +162,6 @@ function close(opening: Opening, done: () => void) {
   });
   if (shade !== null) {
     drive(shade, { opacity: fade(1.2) });
-  }
-  if (page !== null) {
-    settle(page, () => manner.spring("room"));
   }
   if (source !== null) {
     // The control is there again when the sheet comes back into it.
@@ -253,7 +243,7 @@ export function grow(given: Opening): () => void {
     leaving = leaving.filter((one) => one !== same);
     open(opening, true);
   } else if (swapped !== undefined) {
-    // One in another's place: they crossfade, and the shade and the page stay as they are.
+    // One in another's place: they crossfade, and the shade stays as it is.
     swapped.next = around;
     drive(panel, { opacity: { from: 0, spring: mannerOf(panel).spring("fade") } });
   } else {
@@ -278,10 +268,8 @@ export function grow(given: Opening): () => void {
       // Still there: React only ran its effects again. Or its whole screen is gone.
       if (around.isConnected || !parent.isConnected) {
         forget();
-        for (const part of [opening.source, opening.page]) {
-          if (part !== null && !parent.isConnected) {
-            release(part);
-          }
+        if (opening.source !== null && !parent.isConnected) {
+          release(opening.source);
         }
         return;
       }

@@ -4,7 +4,7 @@
 import { CheckIcon, ClipboardPasteIcon, CopyIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { BarButton, Choice } from "./BarButton";
-import { type Choices, DENSITIES, known, THEMES } from "./choices";
+import { type Choices, DECIDED, known, THEMES } from "./choices";
 import { copyText } from "./copy";
 import { designedOf, LOOK_NAMES } from "./looks";
 import { Motions } from "./Motions";
@@ -35,7 +35,7 @@ export function TuningPanel({
   onSlow: (slow: number) => void;
   onClose: () => void;
 }) {
-  const { look, moves, density, tuning, theme } = choices;
+  const { look, moves, tuning, theme } = choices;
   const designed = designedOf(look);
   const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
   const row = { designed, tuning, onChange: set };
@@ -63,9 +63,8 @@ export function TuningPanel({
       </div>
 
       <Settings
-        text={writeSettings({ look, moves, density, theme, tuning })}
-        // Light and dark are both designed, and so is each density: Reset leaves those choices alone.
-        onReset={() => onChange({ tuning: designed })}
+        text={writeSettings({ look, moves, theme, tuning })}
+        onReset={() => onChange({ ...DECIDED, tuning: designedOf(DECIDED.look) })}
         onPaste={(text) => {
           const read = readSettings(text, { look, moves });
           if (read === null) {
@@ -75,7 +74,6 @@ export function TuningPanel({
             look: read.look,
             moves: read.moves,
             tuning: read.tuning,
-            density: known(DENSITIES, read.density) ?? density,
             theme: known(THEMES, read.theme) ?? theme,
           });
           return read.skipped.length === 0
@@ -287,7 +285,7 @@ function Curve({ tuning }: { tuning: Tuning }) {
   );
 }
 
-/** Every value as one short text to paste into a chat, the way back in, and the look's own values. */
+/** Every value as one short text to paste into a chat, the way back in, and the way back to the decision. */
 function Settings({
   text,
   onReset,
@@ -317,7 +315,7 @@ function Settings({
           )}
           {now?.worked === true ? "Copied" : "Copy settings"}
         </BarButton>
-        <BarButton title="Back to the look's own values" onClick={onReset}>
+        <BarButton title="Back to look 2 and motion 2, dark, as you decided" onClick={onReset}>
           <RotateCcwIcon aria-hidden className="size-3" />
           Reset
         </BarButton>

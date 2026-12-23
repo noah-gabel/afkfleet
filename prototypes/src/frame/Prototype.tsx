@@ -14,7 +14,7 @@ import { AppWindow } from "./AppWindow";
 import { Bar } from "./Bar";
 import { activityOption, SPEEDS, useChoices } from "./choices";
 import { LookQuestion } from "./LookQuestion";
-import { designedOf, type LookId } from "./looks";
+import { BLUR, designedOf, type LookId } from "./looks";
 import { NamePicker } from "./NamePicker";
 import { PresetContext } from "./preset";
 import { RightContext } from "./rights";
@@ -53,7 +53,14 @@ export function Prototype() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: so is coming back from the other topic
   const startD3 = useCallback(() => startActivity(who, activity), [who, run, activity, inD1]);
   return (
-    <ThemeContext value={{ theme, setTheme: (next) => change({ theme: next }) }}>
+    <ThemeContext
+      value={{
+        theme,
+        setTheme: (next) => change({ theme: next }),
+        blur: tuning.blur > 0,
+        setBlur: (on) => change({ tuning: { ...tuning, blur: on ? BLUR : 0 } }),
+      }}
+    >
       <PresetContext
         value={{
           on: inD1 || preset === "on",
@@ -105,7 +112,6 @@ export function Prototype() {
                       size={size}
                       look={look}
                       moves={moves}
-                      density={choices.density}
                       tuning={tuning}
                       slow={slow}
                     >

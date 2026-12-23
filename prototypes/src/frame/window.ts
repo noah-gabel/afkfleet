@@ -14,8 +14,6 @@ export type TipSide = "right" | "top" | "bottom";
 export interface AppWindowTools {
   /** Where a sheet renders. Null until the window is on the page. */
   layer: HTMLElement | null;
-  /** The page a sheet lies over. */
-  page: RefObject<HTMLElement | null>;
   /**
    * In the motion lab, the control its small sheet comes from: three of them open at once there, so none
    * takes the focus or the keys. Null in the app.
@@ -31,7 +29,6 @@ export interface AppWindowTools {
 
 export const AppWindowContext = createContext<AppWindowTools>({
   layer: null,
-  page: { current: null },
   stage: null,
   hold: () => () => {},
   showTip: () => {},

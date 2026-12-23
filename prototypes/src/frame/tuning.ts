@@ -8,7 +8,7 @@ import { designedOf, type LookId } from "./looks";
 
 export type Tint = "cool" | "neutral" | "warm";
 
-/** Everything the panel sets but the look, the motion's style, the theme and the density: the bar's too. */
+/** Everything the panel sets but the look, the motion's style and the theme: the bar's too. */
 export interface Tuning {
   /** How long a motion takes, as a factor on its designed time. */
   speed: number;
@@ -158,6 +158,8 @@ export function tuned(look: LookId, moves: MovesId, tuning: Tuning, slow: number
     "--shadow": String(tuning.shadow),
     "--state": String(tuning.state),
     "--behind": tuning.blur === 0 ? "none" : `blur(${tuning.blur}px)`,
+    // Without blur the page behind a sheet is darker instead.
+    ...(tuning.blur === 0 ? { "--behind-ground": "var(--scrim-plain)" } : {}),
     "--tune-hue": String(tuning.hue),
   };
   return {
@@ -174,14 +176,22 @@ export function tuned(look: LookId, moves: MovesId, tuning: Tuning, slow: number
 export interface Handed {
   look: LookId;
   moves: MovesId;
-  density: string;
   theme: string;
   tuning: Tuning;
 }
 
+/** Density goes by the window alone (D2-4); the texts handed around say so. */
+const DENSITY = "auto";
+
 /** `handed` as one line of JSON, every value in it. */
-export function writeSettings({ look, moves, density, theme, tuning }: Handed): string {
-  return JSON.stringify({ look: Number(look), motion: Number(moves), density, theme, ...tuning });
+export function writeSettings({ look, moves, theme, tuning }: Handed): string {
+  return JSON.stringify({
+    look: Number(look),
+    motion: Number(moves),
+    density: DENSITY,
+    theme,
+    ...tuning,
+  });
 }
 
 /**
@@ -195,7 +205,6 @@ export function readSettings(
 ): {
   look: LookId;
   moves: MovesId;
-  density: unknown;
   theme: unknown;
   tuning: Tuning;
   skipped: string[];
@@ -219,7 +228,7 @@ export function readSettings(
   const look = isLook(String(number)) ? (String(number) as LookId) : now.look;
   const moves = isMoves(String(motion)) ? (String(motion) as MovesId) : now.moves;
   let tuning = designedOf(look);
-  const skipped: string[] = [];
+  const skipped: string[] = density === undefined || density === DENSITY ? [] : ["density"];
   for (const [key, value] of Object.entries(rest)) {
     if (key === "tint" && isTint(value)) {
       tuning = { ...tuning, tint: value };
@@ -231,5 +240,5 @@ export function readSettings(
       skipped.push(key);
     }
   }
-  return { look, moves, density, theme, tuning, skipped };
+  return { look, moves, theme, tuning, skipped };
 }

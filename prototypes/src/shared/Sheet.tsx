@@ -57,7 +57,7 @@ export function Sheet({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const { layer, page, stage, hold } = useAppWindow();
+  const { layer, stage, hold } = useAppWindow();
   const quiet = stage !== null;
   const around = useRef<HTMLDivElement>(null);
   const behind = useRef<HTMLButtonElement>(null);
@@ -85,10 +85,9 @@ export function Sheet({
       panel: sheet,
       inner: inner.current,
       shade: behind.current,
-      page: page.current,
       source: stage === null ? sourceNow() : stage.current,
     });
-  }, [layer, page, stage, name]);
+  }, [layer, stage, name]);
   useEffect(() => {
     const release = hold();
     const uncover = coverBelow();

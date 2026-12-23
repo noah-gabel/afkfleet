@@ -1,5 +1,5 @@
-// The three looks D2 chooses between, as their numbers: what the tuning panel starts from and Reset puts
-// back. The rest of a look, its colours and what a card or a sheet is made of, is in tokens.css under
+// The three looks D2 chose between, as their numbers: what the tuning panel starts from. The user took
+// look 2 with these values (D2-1); the other two stay here to compare. The rest of a look, its colours and what a card or a sheet is made of, is in tokens.css under
 // "The looks", chosen by `data-look` on the app window.
 
 import type { Values } from "./choices";
@@ -13,8 +13,8 @@ export const LOOK_NAMES: Values<LookId> = [
   { value: "3", label: "3 · Quiet" },
 ];
 
-/** Whether the person asked their PC for less motion. */
-const PC_REDUCES = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Whether the person asked their PC for less motion, as it's set now. */
+export const PC_REDUCES = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 /**
  * What every look starts from: the values the user tuned by hand and handed back. The looks don't differ
@@ -30,12 +30,18 @@ const SHARED = {
   tint: "cool",
 } as const;
 
-/** Every look as it's designed. Whoever asks their PC for less motion starts without any. */
-const DESIGNED: Record<LookId, Tuning> = {
-  "1": { ...SHARED, type: 1, shadow: 0, blur: 0, state: 1, reduceMotion: PC_REDUCES },
-  "2": { ...SHARED, type: 1.07, shadow: 1, blur: 5, state: 1, reduceMotion: PC_REDUCES },
-  "3": { ...SHARED, type: 1.07, shadow: 1, blur: 0, state: 1, reduceMotion: PC_REDUCES },
+/** Every look as it's designed. */
+const DESIGNED: Record<LookId, Omit<Tuning, "reduceMotion">> = {
+  "1": { ...SHARED, type: 1, shadow: 0, blur: 0, state: 1 },
+  "2": { ...SHARED, type: 1.07, shadow: 1, blur: 5, state: 1 },
+  "3": { ...SHARED, type: 1.07, shadow: 1, blur: 0, state: 1 },
 };
 
-/** What the panel starts from and Reset puts back. */
-export const designedOf = (look: LookId): Tuning => DESIGNED[look];
+/** The blur behind a sheet once it's switched on, whatever the look (D2-2). */
+export const BLUR = 5;
+
+/** What the panel starts from. Whoever asks their PC for less motion gets none. */
+export const designedOf = (look: LookId): Tuning => ({
+  ...DESIGNED[look],
+  reduceMotion: PC_REDUCES.matches,
+});

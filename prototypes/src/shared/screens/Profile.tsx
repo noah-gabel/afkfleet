@@ -1,9 +1,10 @@
-// The person's own settings, and the connection to the fleet's server. Only the theme works.
+// The person's own settings, and the connection to the fleet's server. Only the theme and
+// the blur work.
 import { type ReactNode, useEffect, useState } from "react";
 import type { Theme } from "../../frame/choices";
 import { useTheme } from "../../frame/theme";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
-import { Button, Rows, ScreenHead, Segmented, StatusLine } from "../ui";
+import { Button, Rows, ScreenHead, Segmented, StatusLine, Switch } from "../ui";
 import { useWorld } from "../world/world";
 
 /** A setting: its name, what it's at, and its control. */
@@ -59,7 +60,7 @@ function CheckButton({ name, found }: { name: string; found: string }) {
 
 export function Profile() {
   const { world } = useWorld();
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, blur, setBlur } = useTheme();
   const { note } = useAppWindow();
   const stub = (what: string) => () => note(`${what}: ${NOT_HERE.toLowerCase()}`);
   return (
@@ -72,6 +73,16 @@ export function Profile() {
       <Rows>
         <Setting name="Theme" now="How the app looks on this PC">
           <Segmented label="Theme" values={THEMES} value={theme} onChange={setTheme} />
+        </Setting>
+        <Setting
+          name="Blur behind windows"
+          now={
+            blur
+              ? "On. Turn it off if your PC is slow while a game runs"
+              : "Off. What's behind a window is darker instead"
+          }
+        >
+          <Switch label="Blur behind windows" on={blur} onChange={setBlur} />
         </Setting>
         <Setting name="Password" now="Changed on 18 December">
           <Button variant="outline" size="sm" onClick={stub("Changing the password")}>
