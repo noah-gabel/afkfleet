@@ -250,7 +250,7 @@ struct Track {
     first_ms: u64,
     sets: u64,
     changes: Vec<u64>,
-    places: BTreeSet<String>,
+    places: Vec<String>,
     shapes: Vec<(String, u64)>,
     /// A sidebar line's score, and when the line went away.
     value: i64,
@@ -275,8 +275,11 @@ impl Track {
         }
         self.sets += 1;
         self.parts = parts;
-        self.places
-            .extend(self.parts.iter().map(|(place, _)| place.clone()));
+        for (place, _) in &self.parts {
+            if !self.places.contains(place) {
+                self.places.push(place.clone());
+            }
+        }
         let shape = self.shape(redactor);
         match self.shapes.iter_mut().find(|(known, _)| *known == shape) {
             Some((_, times)) => *times += 1,
@@ -294,6 +297,9 @@ impl Track {
             .iter()
             .zip(shapes)
             .map(|((place, _), shape)| {
+                if shape.is_empty() {
+                    return "no number".to_owned();
+                }
                 let place = place.split(['(', ',']).next().unwrap_or(place).trim();
                 format!("{place} `{shape}`")
             })
@@ -420,10 +426,12 @@ pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> St
     let mut display_names: BTreeMap<String, u64> = BTreeMap::new();
     let mut packs = String::new();
     let mut entered = None;
+    // Whether a record of the moment at hand touched the scoreboard.
+    let mut changed = false;
 
     for (at, record) in records.iter().enumerate() {
         let ms = record["ms"].as_u64().unwrap_or_default();
-        let changed = board.apply(record);
+        changed |= board.apply(record);
         match record["type"].as_str().unwrap_or_default() {
             "phase" => {
                 if record["now"] == "play" {
@@ -512,7 +520,7 @@ pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> St
         let frame_ends = records
             .get(at + 1)
             .is_none_or(|next| next["ms"] != record["ms"]);
-        if (changed || !lines.order.is_empty()) && frame_ends {
+        if frame_ends && std::mem::take(&mut changed) {
             if let Some(sidebar) = board.sidebar(me) {
                 sidebar_from = format!(
                     "the objective `{}` in the slot {}",
@@ -761,7 +769,7 @@ mod tests {
         let summary = summary(&records);
 
         assert!(
-            summary.contains("team prefix `Label ` + team suffix `000,00M` + number ``"),
+            summary.contains("team prefix `Label ` + team suffix `000,00M` + no number"),
             "{summary}"
         );
         assert!(summary.contains("team suffix `0,00B`"), "{summary}");
@@ -835,6 +843,25 @@ mod tests {
             "{summary}"
         );
         assert!(summary.contains("entry display name `mine`"), "{summary}");
+    }
+
+    /// A moment's last record is often a player's, as at a join.
+    #[test]
+    fn a_change_counts_whatever_the_moments_last_record_is() {
+        let mut records = sidebar();
+        records.extend([
+            json!({"ms": 10, "type": "score", "owner": "early", "objective": "hud", "value": 1,
+                "display_name": null, "number_format": null}),
+            json!({"ms": 10, "type": "player", "name": "AfkBot1", "added": true, "listed": true}),
+            json!({"ms": 900, "type": "score_reset", "owner": "early", "objective": null}),
+        ]);
+
+        let summary = summary(&records);
+
+        assert!(
+            summary.contains("there for 890 ms") && summary.contains("`early`"),
+            "{summary}"
+        );
     }
 
     #[test]

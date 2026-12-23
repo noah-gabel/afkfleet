@@ -6,7 +6,7 @@ use std::{
     fs::File,
     io::{BufWriter, Write as _},
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use azalea::{
@@ -94,7 +94,7 @@ pub struct Log {
 
 impl Log {
     pub fn new(file: File) -> Self {
-        Self {
+        let mut log = Self {
             file: BufWriter::new(file),
             started: Instant::now(),
             bytes: 0,
@@ -102,7 +102,12 @@ impl Log {
             received: BTreeMap::new(),
             sent: BTreeMap::new(),
             names: HashMap::new(),
-        }
+        };
+        // The one time of day in the log, to hold it against another clock's record.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let unix_ms = u64::try_from(now.as_millis()).unwrap();
+        log.write(0, "start", json!({ "unix_ms": unix_ms }));
+        log
     }
 
     fn now(&self) -> u64 {
@@ -433,5 +438,41 @@ fn sent_game(sent: On<SendGamePacketEvent>, recorder: Res<Recorder>) {
             json!({ "phase": "play",
             "id": answer.id.to_string(), "action": format!("{:?}", answer.action) }),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use azalea::protocol::packets::game::{ClientboundSetActionBarText, ClientboundSystemChat};
+
+    use super::*;
+
+    fn logged(packet: &ClientboundGamePacket) -> String {
+        let name = format!("s5-hud-test-{}-{:p}", std::process::id(), packet);
+        let path = std::env::temp_dir().join(name);
+        let mut log = Log::new(File::create(&path).unwrap());
+        game_packet(&mut log, 1, packet);
+        log.file.flush().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        text
+    }
+
+    /// The harness has no command that sends the action bar as a chat packet, and nothing else
+    /// here shows that chat stays out.
+    #[test]
+    fn a_chat_packet_is_logged_only_when_its_text_is_the_action_bars() {
+        let chat = |overlay| {
+            logged(&ClientboundGamePacket::SystemChat(ClientboundSystemChat {
+                content: "words".into(),
+                overlay,
+            }))
+        };
+        assert!(chat(true).contains("action_bar") && chat(true).contains("words"));
+        assert!(!chat(false).contains("words"));
+        let bar = ClientboundSetActionBarText {
+            text: "words".into(),
+        };
+        assert!(logged(&ClientboundGamePacket::SetActionBarText(bar)).contains("words"));
     }
 }
