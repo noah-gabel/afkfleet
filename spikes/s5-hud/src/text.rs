@@ -360,9 +360,13 @@ impl Redactor {
     /// Every find in `text`, as a range.
     fn finds(&self, text: &[char]) -> Vec<(usize, usize, Token)> {
         let mut found = Vec::new();
-        for (start, end) in runs(text, |c| {
+        let parts = runs(text, |c| {
             c.is_alphanumeric() || matches!(c, '.' | '-' | '_')
-        }) {
+        });
+        for (start, end) in parts
+            .into_iter()
+            .flat_map(|(from, to)| between_dots(text, from, to))
+        {
             let (from, to) = trimmed(text, start, end);
             let word = &text[from..to];
             // An invite is often written without its site's name: ".gg/code".
@@ -371,6 +375,11 @@ impl Redactor {
                 && path_end(text, to) > to + 1;
             if short || self.is_address(word) {
                 found.push((mail_start(text, from), path_end(text, to), Token::Address));
+            }
+        }
+        for (from, to) in runs(text, |c| c.is_ascii_hexdigit() || c == ':') {
+            if let Some((from, to)) = ipv6(text, from, to) {
+                found.push((from, path_end(text, to), Token::Address));
             }
         }
         for (from, to) in runs(text, |c| c.is_ascii_hexdigit() || c == '-') {
@@ -403,8 +412,8 @@ impl Redactor {
         found
     }
 
-    /// Whether `word`, letters, digits, dots, dashes and lines, ends as an address does or holds
-    /// the server's name.
+    /// Whether `word`, letters, digits, dots, dashes and lines, holds an address's ending or the
+    /// server's name. What hangs on an ending can be a dash, a digit or one more dot.
     fn is_address(&self, word: &[char]) -> bool {
         let text: String = word.iter().collect();
         let labels: Vec<&str> = text.split('.').collect();
@@ -412,19 +421,23 @@ impl Redactor {
             return false;
         };
         let letters = |label: &str| label.chars().filter(|c| c.is_alphabetic()).count();
-        // A line's own digits can stand right behind it.
-        let known = is_ending(last.trim_end_matches(|c: char| c.is_ascii_digit()));
-        let country = last.chars().count() == 2 && letters(last) == 2;
-        labels.iter().all(|label| !label.is_empty())
-            && (known
-                || last.starts_with("xn--")
-                || (country && letters(before) >= 2)
-                || (last.chars().all(char::is_alphabetic)
-                    && self
-                        .names
-                        .iter()
-                        .filter(|name| !is_ordinary(name))
-                        .any(|name| word.windows(name.len()).any(|part| part == name))))
+        let first_word = |label: &str| -> String {
+            let word = label.chars().take_while(|c| c.is_alphabetic());
+            word.collect()
+        };
+        let ending = first_word(last);
+        is_ending(&ending)
+            || last.starts_with("xn--")
+            || (ending.chars().count() == 2 && letters(before) >= 2)
+            || labels
+                .windows(2)
+                .any(|pair| letters(pair[0]) >= 2 && is_ending(&first_word(pair[1])))
+            || (last.chars().all(char::is_alphabetic)
+                && self
+                    .names
+                    .iter()
+                    .filter(|name| !is_ordinary(name))
+                    .any(|name| word.windows(name.len()).any(|part| part == name)))
     }
 }
 
@@ -495,6 +508,51 @@ fn runs(text: &[char], of: impl Fn(char) -> bool) -> Vec<(usize, usize)> {
         }
     }
     found
+}
+
+/// The parts of the range between its runs of dots: those separate as a space does.
+fn between_dots(text: &[char], from: usize, to: usize) -> Vec<(usize, usize)> {
+    let mut parts = Vec::new();
+    let mut start = from;
+    for at in from..to {
+        if text[at..to].starts_with(&['.', '.']) {
+            parts.push((start, at));
+            start = at + 1;
+        }
+    }
+    parts.push((start, to));
+    parts
+}
+
+/// The IPv6 address in the range, a run of hexadecimal digits and colons. A time or a score is
+/// none: an address has a group of three digits or more, and eight groups, a gap or a letter.
+fn ipv6(text: &[char], mut from: usize, mut to: usize) -> Option<(usize, usize)> {
+    // The end of a word before it ("Adresse:") and the beginning of one behind it are no group.
+    if from > 0 && text[from - 1].is_alphabetic() {
+        from += text[from..to].iter().position(|c| *c == ':')?;
+    }
+    if text.get(to).is_some_and(|c| c.is_alphabetic()) {
+        to = from + text[from..to].iter().rposition(|c| *c == ':')? + 1;
+    }
+    if text[from..to].starts_with(&[':']) && !text[from..to].starts_with(&[':', ':']) {
+        from += 1;
+    }
+    if text[from..to].ends_with(&[':']) && !text[from..to].ends_with(&[':', ':']) {
+        to -= 1;
+    }
+    let word = &text[from..to];
+    let groups: Vec<&[char]> = word
+        .split(|c| *c == ':')
+        .filter(|group| !group.is_empty())
+        .collect();
+    let gap = word.windows(2).any(|pair| pair == [':', ':']);
+    let letter = word.iter().any(|c| c.is_alphabetic());
+    let long = groups.iter().any(|group| group.len() > 2);
+    let is_one = groups.iter().all(|group| group.len() <= 4)
+        && (groups.len() >= 8
+            || (long && gap && groups.len() >= 2)
+            || (long && letter && groups.len() >= 4));
+    is_one.then_some((from, to))
 }
 
 /// The range without dots, dashes and lines at its ends: a sentence's full stop is no address's.
@@ -882,6 +940,78 @@ mod tests {
                 ("K/D 5/3 de/en Coins/h", "K/D 0/0 de/en Coins/h"),
             ],
         );
+    }
+
+    /// Dots lead to an address as a space does, and a bullet is searched as a dot.
+    #[test]
+    fn a_run_of_dots_hides_no_address() {
+        check_on(&[(
+            "192.0.2.10",
+            &[
+                ("Vote...www.example.net", "Vote...<address>"),
+                ("Vote.....www.example.net...", "Vote.....<address>..."),
+                (
+                    "Discord..example-placeholder.gg/Example-Code",
+                    "Discord..<address>",
+                ),
+                (
+                    "Discord··example-placeholder.gg/Example-Code",
+                    "Discord··<address>",
+                ),
+                (
+                    "Discord••example-placeholder.gg/Example-Code",
+                    "Discord[U+2022][U+2022]<address>",
+                ),
+                ("Discord...gg/Example-Code", "Discord...<address>"),
+                ("Vote•www.example.net", "<address>"),
+                // What dots lead to besides stays.
+                (
+                    "Coins.....1.5M Nr..Label Loading...",
+                    "Coins.....0.0M Nr..Label Loading...",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn what_hangs_on_an_addresss_ending_goes_with_it() {
+        check_on(&[(
+            "192.0.2.10",
+            &[
+                ("www.example.net-7", "<address>"),
+                ("www.example.net7: 5", "<address>: 0"),
+                ("www.example.net_7b", "<address>"),
+                ("www.example.net-7.5M", "<address>"),
+                ("example-placeholder.nu-7", "<address>"),
+                // Without the space after the full stop.
+                ("On www.example.net.Vote now", "On <address> now"),
+                (
+                    "Nr.Label-7 2.Mo-3 1.5-2.5 Nr.7.Label",
+                    "Nr.Label-0 0.Mo-0 0.0-0.0 Nr.0.Label",
+                ),
+            ],
+        )]);
+    }
+
+    /// Without this its digits go and its letters stay. A kick can hold the user's own.
+    #[test]
+    fn an_ipv6_address_is_an_address() {
+        check_on(&[(
+            "mc.example.com",
+            &[
+                ("IP 2001:db8:85a3::8a2e, bye", "IP <address>, bye"),
+                ("(2001:DB8:0:1:2:3:4:5)", "(<address>)"),
+                ("Adresse:2001:db8:0:1:2:3:4:5.", "Adresse:<address>."),
+                ("[2001:db8::1]:25565", "[<address>]:00000"),
+                ("fe80::1 2001:db8::/32", "<address> <address>"),
+                ("IP: 2001:db8:85a3:8d3:***", "IP: <address>:***"),
+                // A time, a score, colons as an ornament.
+                (
+                    "12:34:56 1d:02:33 K:D:5 :: Score::1500 Balance::250",
+                    "00:00:00 0d:00:00 K:D:0 :: Score::0000 Balance::000",
+                ),
+            ],
+        )]);
     }
 
     #[test]
