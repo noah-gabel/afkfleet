@@ -10,7 +10,9 @@ import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
 import { Bar } from "./Bar";
 import { activityOption, SPEEDS, useChoices } from "./choices";
+import { NamePicker } from "./NamePicker";
 import { PresetContext } from "./preset";
+import { TuningPanel } from "./TuningPanel";
 import { ThemeContext } from "./theme";
 
 export function Prototype() {
@@ -53,11 +55,27 @@ export function Prototype() {
         >
           <div className="flex h-dvh flex-col bg-desk">
             <Bar choices={choices} onChange={change} onStartOver={() => setRun((now) => now + 1)} />
-            <div className="flex min-h-0 flex-1 overflow-auto">
-              <AppWindow key={`${topic} ${option} ${who} ${run}`} size={size}>
-                {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
-              </AppWindow>
+            <div className="flex min-h-0 flex-1">
+              <div className="flex min-w-0 flex-1 overflow-auto">
+                <AppWindow
+                  key={`${topic} ${option} ${who} ${run}`}
+                  size={size}
+                  tuning={choices.tuning}
+                >
+                  {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
+                </AppWindow>
+              </div>
+              {choices.panel ? (
+                <TuningPanel
+                  tuning={choices.tuning}
+                  theme={theme}
+                  onChange={(tuning) => change({ tuning })}
+                  onTheme={(next) => change({ theme: next })}
+                  onClose={() => change({ panel: false })}
+                />
+              ) : null}
             </div>
+            <NamePicker on={choices.names} />
           </div>
         </WorldProvider>
       </PresetContext>

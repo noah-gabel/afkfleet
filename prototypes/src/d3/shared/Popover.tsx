@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { leaves } from "../../frame/window";
 import { cx } from "../../shared/ui";
 
 export function Popover({
@@ -48,7 +49,7 @@ export function Popover({
       return;
     }
     const leave = (event: Event) => {
-      if (event.target instanceof Node && around.current?.contains(event.target) !== true) {
+      if (leaves(event, around.current)) {
         close(false);
       }
     };
@@ -107,7 +108,7 @@ export function Popover({
           tabIndex={-1}
           onKeyDown={onKeyDown}
           className={cx(
-            "absolute top-full left-0 z-30 mt-1.5 flex w-88 max-w-[80vw] animate-note flex-col gap-3 rounded-lg border border-input bg-popover p-3 text-left text-sm font-normal text-popover-foreground shadow-lg outline-none",
+            "absolute top-full left-0 z-30 mt-1.5 flex w-88 max-w-[80vw] motion-note flex-col gap-3 rounded-lg border border-input bg-popover p-3 text-left text-sm font-normal text-popover-foreground shadow-lg outline-none",
           )}
         >
           {children(() => close(true))}

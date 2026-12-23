@@ -101,7 +101,7 @@ export function NowButton({
         {now.progress === null ? null : (
           <span
             aria-hidden="true"
-            className="absolute inset-y-0 left-0 bg-accent transition-[width] duration-250 ease-linear"
+            className="absolute inset-y-0 left-0 bg-accent motion-progress"
             style={{ width: `${now.progress * 100}%` }}
           />
         )}

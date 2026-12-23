@@ -29,6 +29,19 @@ export function useAppWindow() {
   return useContext(AppWindowContext);
 }
 
+/**
+ * Whether `event` takes place outside `box`, which then closes. The prototype's own bar and panel don't
+ * count: one can tune what's open.
+ */
+export function leaves(event: Event, box: Element | null): boolean {
+  const { target } = event;
+  return (
+    target instanceof Element &&
+    box?.contains(target) !== true &&
+    target.closest('[data-slot="prototype-bar"], [data-slot="tuning-panel"]') === null
+  );
+}
+
 /** What a control does that isn't built: it says so. */
 export const NOT_HERE = "Not part of this prototype.";
 

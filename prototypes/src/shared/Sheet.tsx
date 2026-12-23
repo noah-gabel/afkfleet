@@ -107,7 +107,9 @@ export function Sheet({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cx(
-          "relative flex w-full animate-sheet flex-col border-l bg-background text-foreground shadow-xl outline-none",
+          "relative flex w-full motion-sheet flex-col border-l bg-background text-foreground shadow-xl outline-none",
+          // A strip behind its right edge: a spring swings a little past it.
+          "after:absolute after:inset-y-0 after:left-full after:w-10 after:bg-background",
           wide ? "max-w-lg" : "max-w-sm",
         )}
       >

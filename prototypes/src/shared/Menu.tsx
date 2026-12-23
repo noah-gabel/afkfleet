@@ -1,6 +1,7 @@
 // A small list that opens from a control: the sidebar's user, the board's server switcher. It's a
 // disclosure, not an ARIA menu: Tab goes through its buttons, Escape closes it.
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { leaves } from "../frame/window";
 import { cx } from "./ui";
 
 export interface MenuItem {
@@ -35,7 +36,7 @@ export function Menu({
       return;
     }
     const leave = (event: Event) => {
-      if (event.target instanceof Node && box.current?.contains(event.target) !== true) {
+      if (leaves(event, box.current)) {
         setOpen(false);
       }
     };
@@ -71,7 +72,7 @@ export function Menu({
         <ul
           id={listId}
           className={cx(
-            "absolute left-0 z-30 flex min-w-44 flex-col gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg",
+            "absolute left-0 z-30 flex min-w-44 motion-note flex-col gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg",
             side === "above" ? "bottom-full mb-1" : "top-full mt-1",
           )}
         >

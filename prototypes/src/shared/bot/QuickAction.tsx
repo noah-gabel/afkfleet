@@ -50,7 +50,7 @@ export function QuickAction({
         {isBusy ? (
           <span
             aria-hidden="true"
-            className="absolute inset-y-0 left-0 bg-accent transition-[width] duration-250 ease-linear"
+            className="absolute inset-y-0 left-0 bg-accent motion-progress"
             style={{ width: `${progress * 100}%` }}
           />
         ) : null}

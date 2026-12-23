@@ -3,6 +3,7 @@
 // default.
 import { useCallback, useEffect, useState } from "react";
 import type { Persona } from "../shared/world/types";
+import { formatTuning, parseTuning, type Tuning } from "./tuning";
 
 /** What is being chosen between: D1's structures, or D3's ways to say what a bot does. */
 export type Topic = "d1" | "d3";
@@ -32,6 +33,12 @@ export interface Choices {
   preset: PresetSwitch;
   /** D3 only: D1 always goes at the real pace. */
   time: Pace;
+  /** How the app moves and looks, as the tuning panel sets it. */
+  tuning: Tuning;
+  /** Whether the tuning panel is open. */
+  panel: boolean;
+  /** Whether a click on a part of the app copies its name. */
+  names: boolean;
   /** With `only=a` the bar hides the topic and the option: a friend tests one and sees no other. */
   only: OptionId | null;
 }
@@ -108,16 +115,23 @@ export function parseChoices(hash: string): Choices {
     theme: known(THEMES, given.get("t")) ?? "light",
     preset: known(PRESETS, given.get("p")) ?? "on",
     time: known(PACES, given.get("time")) ?? "fast",
+    tuning: parseTuning(given.get("tune")),
+    panel: given.get("panel") === "open",
+    names: given.get("names") === "on",
     only,
   };
 }
 
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
-  const { topic, option, only, who, size, theme, preset, time } = choices;
+  const { topic, option, only, who, size, theme, preset, time, panel, names } = choices;
   const first = only === null ? `o=${option}` : `only=${only}`;
   const last = topic === "d3" ? `&p=${preset}&time=${time}` : "";
-  return `#topic=${topic}&${first}&who=${who}&w=${size}&t=${theme}${last}`;
+  const tune = formatTuning(choices.tuning);
+  const frame = `${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
+  return `#topic=${topic}&${first}&who=${who}&w=${size}&t=${theme}${last}${
+    tune === "" ? "" : `&tune=${tune}`
+  }${frame}`;
 }
 
 /** The URL's choices, and how to change some of them. */

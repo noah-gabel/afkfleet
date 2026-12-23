@@ -27,7 +27,7 @@ export function Doing({ bot, idle }: { bot: Bot; idle?: string }) {
       <span aria-hidden="true" className="block h-1 overflow-hidden rounded-full bg-muted">
         {turn === null || words === null ? null : (
           <span
-            className="block h-full rounded-full bg-info transition-[width] duration-250 ease-linear"
+            className="block h-full rounded-full bg-info motion-progress"
             style={{
               width: `${Math.min(100, ((world.clock - turn.startedAt) / (turn.doneAt - turn.startedAt)) * 100)}%`,
             }}

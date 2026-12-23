@@ -1,11 +1,11 @@
 // The prototype's own bar: which topic and option, for whom, how large the window is, the theme, D3's
-// preset switch and its time, and Start over. It has a surface of its own, so nobody takes it for a part
+// preset switch and its time, the element names, the tuning panel, and Start over. It has a surface of its own, so nobody takes it for a part
 // of the app.
-import { ChevronsRightIcon, RotateCcwIcon } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { ChevronsRightIcon, RotateCcwIcon, SlidersHorizontalIcon, TagIcon } from "lucide-react";
 import { timeOfDay } from "../shared/format";
 import { dateOf } from "../shared/world/events";
 import { useWorld } from "../shared/world/world";
+import { BarButton, Choice } from "./BarButton";
 import {
   type Choices,
   optionsOf,
@@ -16,7 +16,6 @@ import {
   SIZES,
   THEMES,
   TOPICS,
-  type Values,
 } from "./choices";
 
 export function Bar({
@@ -79,6 +78,22 @@ export function Bar({
       />
       {activity ? <Time pace={choices.time} onPace={(time) => onChange({ time })} /> : null}
       <span className="ml-auto flex gap-1.5">
+        <BarButton
+          title="Click a part of the app to copy its name; with Shift, the part around it. Or hold Alt"
+          pressed={choices.names}
+          onClick={() => onChange({ names: !choices.names })}
+        >
+          <TagIcon aria-hidden className="size-3" />
+          Names
+        </BarButton>
+        <BarButton
+          title="Change how the app moves and looks"
+          pressed={choices.panel}
+          onClick={() => onChange({ panel: !choices.panel })}
+        >
+          <SlidersHorizontalIcon aria-hidden className="size-3" />
+          Tuning
+        </BarButton>
         <BarButton onClick={onStartOver}>
           <RotateCcwIcon aria-hidden className="size-3" />
           Start over
@@ -105,62 +120,5 @@ function Time({ pace, onPace }: { pace: Pace; onPace: (pace: Pace) => void }) {
         {dateOf(world.clock, 0, true)}, {timeOfDay(world.clock)}
       </span>
     </span>
-  );
-}
-
-/** A button of the bar that does something, not one of a choice's. */
-function BarButton({
-  title,
-  onClick,
-  children,
-}: {
-  title?: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      title={title}
-      onClick={onClick}
-      className="inline-flex h-6 items-center gap-1.5 rounded-md border border-frame-muted px-2 font-semibold whitespace-nowrap hover:bg-frame-accent"
-    >
-      {children}
-    </button>
-  );
-}
-
-/** One choice: its name, then a button for each value. */
-function Choice<T extends string>({
-  name,
-  values,
-  value,
-  onChange,
-}: {
-  name: string;
-  values: Values<T>;
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  const nameId = useId();
-  return (
-    <fieldset aria-labelledby={nameId} className="flex min-w-0 items-center gap-1.5">
-      <span id={nameId} className="text-frame-muted">
-        {name}
-      </span>
-      <span className="flex gap-0.5">
-        {values.map((one) => (
-          <button
-            key={one.value}
-            type="button"
-            aria-pressed={one.value === value}
-            onClick={() => onChange(one.value)}
-            className="h-6 rounded-md px-2 whitespace-nowrap hover:bg-frame-accent aria-pressed:bg-frame-foreground aria-pressed:font-semibold aria-pressed:text-frame"
-          >
-            {one.label}
-          </button>
-        ))}
-      </span>
-    </fieldset>
   );
 }

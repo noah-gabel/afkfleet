@@ -11,7 +11,7 @@ export function cx(...parts: readonly (string | false | null | undefined)[]): st
 }
 
 const BUTTON =
-  "inline-flex shrink-0 items-center justify-center gap-1.5 border font-semibold whitespace-nowrap transition-colors duration-150 select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default [&_svg]:pointer-events-none [&_svg]:shrink-0";
+  "inline-flex shrink-0 items-center justify-center gap-1.5 border font-semibold whitespace-nowrap motion-fade select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default [&_svg]:pointer-events-none [&_svg]:shrink-0";
 const VARIANT = {
   default: "border-transparent bg-primary text-primary-foreground hover:bg-primary/90",
   outline: "border-border bg-background hover:bg-accent dark:bg-secondary",
@@ -259,9 +259,9 @@ export function Switch({
     >
       <span
         aria-hidden="true"
-        className="inline-flex h-5 w-10 items-center rounded-full border border-input bg-muted px-0.5 transition-colors duration-150 group-aria-checked:border-primary group-aria-checked:bg-primary"
+        className="inline-flex h-5 w-10 items-center rounded-full border border-input bg-muted px-0.5 motion-fade group-aria-checked:border-primary group-aria-checked:bg-primary"
       >
-        <span className="size-3.5 rounded-full bg-muted-foreground transition-transform duration-150 group-aria-checked:translate-x-5 group-aria-checked:bg-primary-foreground" />
+        <span className="size-3.5 rounded-full bg-muted-foreground motion-knob group-aria-checked:translate-x-5 group-aria-checked:bg-primary-foreground" />
       </span>
     </button>
   );
