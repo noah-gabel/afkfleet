@@ -7,7 +7,7 @@ use azalea::Client;
 use azalea::block::BlockState;
 use azalea::client_inventory::{CloseContainerEvent, ContainerClickEvent};
 use azalea::core::entity_id::MinecraftEntityId;
-use azalea::core::position::{BlockPos, ChunkPos, Vec3};
+use azalea::core::position::{BlockPos, Vec3};
 use azalea::entity::inventory::Inventory;
 use azalea::entity::metadata::Health;
 use azalea::entity::{EntityUuid, HasClientLoaded, Position};
@@ -19,7 +19,7 @@ use tokio::time::sleep;
 
 use crate::hub::{Gate, Hub, Way};
 use crate::standin::StandIn;
-use crate::{BOT, bot, rcon};
+use crate::{BOT, bot, rcon, way_a};
 
 pub struct Report {
     failed: Vec<String>,
@@ -95,10 +95,8 @@ fn compare_chunks(bot: &Client, other: &Client) -> (usize, usize, usize, usize) 
     let ours = bot.component::<WorldHolder>().unwrap().clone();
     let theirs = other.component::<WorldHolder>().unwrap().clone();
     let partial = ours.partial.read();
-    for (index, chunk) in partial.chunks.chunks().enumerate() {
-        let Some(chunk) = chunk else { continue };
+    for (pos, chunk) in way_a::held_chunks(&partial.chunks) {
         chunks += 1;
-        let pos: ChunkPos = partial.chunks.chunk_pos_from_index(index);
         let Some(other) = theirs.shared.read().chunks.get(&pos) else {
             missing += 1;
             continue;
@@ -154,7 +152,8 @@ fn furnish(at: [f64; 3]) {
     }
 }
 
-async fn join(report: &mut Report, hub: &Hub, bot: &Client, name: &str) -> StandIn {
+/// `server`: whether there is a harness to ask.
+async fn join(report: &mut Report, hub: &Hub, bot: &Client, name: &str, server: bool) -> StandIn {
     let visitor = StandIn::join(name).await;
     let ok = wait(Duration::from_secs(20), || loaded(&visitor.client)).await;
     report.check("the stand-in is in play and says its world is loaded", ok, ok);
@@ -181,9 +180,13 @@ async fn join(report: &mut Report, hub: &Hub, bot: &Client, name: &str) -> Stand
 
     let ids = (*bot.component::<MinecraftEntityId>().unwrap(), *visitor.client.component::<MinecraftEntityId>().unwrap());
     report.check("the same entity ID", ids.0 == ids.1, format!("{} and {}", ids.0.0, ids.1.0));
-    let server = rcon::position(BOT).unwrap();
     let here = position(&visitor.client);
-    report.check("the same position as the server's", near(here, server, 0.1), format!("{here:?} and {server:?}"));
+    if server {
+        let server = rcon::position(BOT).unwrap();
+        report.check("the same position as the server's", near(here, server, 0.1), format!("{here:?} and {server:?}"));
+    }
+    let ours = position(bot);
+    report.check("the same position as azalea's", ours.distance_to(here) < 0.1, format!("{ours:?} and {here:?}"));
     let health = (**bot.component::<Health>().unwrap(), **visitor.client.component::<Health>().unwrap());
     report.check("the same health", health.0 == health.1, format!("{health:?}"));
     let (ours, theirs) = (own_slots(bot), own_slots(&visitor.client));
@@ -330,11 +333,16 @@ pub fn numbers(hub: &Hub) {
 
 pub fn tallies(hub: &Hub) {
     hub.with(|h| {
+        println!("  the configuration rebuilt from azalea's state, against the server's:");
+        for line in &h.tally.rebuilt {
+            println!("    {line}");
+        }
         println!("  packets azalea doesn't write back as they came (same, different):");
         for (name, (same, different)) in h.tally.fidelity.iter().filter(|(_, (_, different))| *different > 0) {
             println!("    {name}: {same}, {different}");
         }
         println!("  kinds of packet it does: {}", h.tally.fidelity.values().filter(|(_, different)| *different == 0).count());
+        println!("  packets azalea panicked on writing: {:?}", h.tally.panicked);
         println!("  the server's packets azalea couldn't decode: {:?}", h.tally.undecoded);
         println!("  the client's packets passed on: {:?}", h.tally.client_sent);
         println!("  the client's packets kept back: {:?}", h.tally.client_swallowed);
@@ -344,6 +352,44 @@ pub fn tallies(hub: &Hub) {
         println!("  the server's packets: {:?}", h.tally.server_sent);
         println!("  keep-alive to the client, ms: {:?}", h.keep_alive_rtt);
     });
+}
+
+/// The join, a walk, the hand-back and the join again, on our own server: what can be tried
+/// without the harness.
+pub async fn trial(way: Way, hub: Arc<Hub>, bot: Client) -> bool {
+    let mut report = Report { failed: Vec::new() };
+    let r = &mut report;
+    println!("== way {way:?}, our own server");
+    let ready = wait(Duration::from_secs(20), || loaded(&bot)).await;
+    r.check("the bot is in play", ready, ready);
+    bot::set_walking(&bot, true);
+    sleep(Duration::from_secs(3)).await;
+    for name in ["Visitor1", "Visitor2"] {
+        let visitor = join(r, &hub, &bot, name, false).await;
+        let before = position(&visitor.client);
+        visitor.client.walk(WalkDirection::Forward);
+        sleep(Duration::from_secs(1)).await;
+        let (there, follows) = (position(&visitor.client), position(&bot));
+        r.check("the client walked", before.distance_to(there) > 2., format!("{before:?} to {there:?}"));
+        r.check("azalea's bot followed", follows.distance_to(there) < 1., format!("{follows:?}"));
+        if name == "Visitor2" {
+            hub.reconfigure_client();
+            sleep(Duration::from_secs(3)).await;
+            let (gate, logins) = (hub.with(|h| h.gate), visitor.direct.tap.lock().unwrap().got["login"].0);
+            r.check("the client went through the configuration again", gate == Gate::Held && logins == 2, format!("{gate:?}, {logins}"));
+        }
+        visitor.leave();
+        let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
+        r.check("the bot has the session again", free, free);
+        let from = position(&bot);
+        bot::set_walking(&bot, true);
+        sleep(Duration::from_secs(2)).await;
+        r.check("the bot walks on", from.distance_to(position(&bot)) > 1., format!("{from:?} to {:?}", position(&bot)));
+    }
+    numbers(&hub);
+    tallies(&hub);
+    println!("== way {way:?}: {}", if report.failed.is_empty() { "all passed".to_owned() } else { format!("FAILED: {:?}", report.failed) });
+    report.failed.is_empty()
 }
 
 pub async fn run(way: Way, hub: Arc<Hub>, bot: Client, long: bool) -> bool {
@@ -360,7 +406,7 @@ pub async fn run(way: Way, hub: Arc<Hub>, bot: Client, long: bool) -> bool {
     numbers(&hub);
 
     println!("== step 1: the join");
-    let visitor = join(r, &hub, &bot, "Visitor1").await;
+    let visitor = join(r, &hub, &bot, "Visitor1", true).await;
     println!("== step 2: playing");
     play(r, &hub, &bot, &visitor).await;
     println!("== the relay's latency");
@@ -376,7 +422,7 @@ pub async fn run(way: Way, hub: Arc<Hub>, bot: Client, long: bool) -> bool {
 
     println!("== step 4: a second takeover, with the bot's menu open");
     let menu = open_menu(&bot);
-    let visitor = join(r, &hub, &bot, "Visitor2").await;
+    let visitor = join(r, &hub, &bot, "Visitor2", true).await;
     let same = open_menu(&visitor.client);
     r.check("the client has the bot's menu open", menu.is_some() && same == menu,
         format!("{:?} and {:?}", menu.as_ref().map(|m| m.0), same.as_ref().map(|m| m.0)));

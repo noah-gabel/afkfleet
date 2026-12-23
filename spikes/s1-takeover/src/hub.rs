@@ -98,12 +98,15 @@ pub struct JoinStats {
 
 #[derive(Default, Clone, Debug)]
 pub struct Tally {
+    /// How a configuration rebuilt from azalea's state differs from the server's.
+    pub rebuilt: Vec<String>,
     /// Everything the server sent in the game phase.
     pub server_sent: BTreeMap<&'static str, u32>,
     /// Every kind of packet the server sent: how many azalea writes back byte for byte, how
     /// many it writes otherwise.
     pub fidelity: BTreeMap<String, (u32, u32)>,
     pub undecoded: BTreeMap<String, u32>,
+    pub panicked: BTreeMap<&'static str, u32>,
     pub bot_sent: BTreeMap<&'static str, u32>,
     pub bot_held_back: BTreeMap<&'static str, u32>,
     pub client_sent: BTreeMap<&'static str, u32>,
@@ -338,8 +341,15 @@ impl Inner {
                 self.decode_ns.0 += 1;
                 self.decode_ns.1 += started.elapsed().as_nanos();
                 if self.check_fidelity {
-                    let written = serialize_packet(Ctx::new(&self.cache.registries), &packet).ok();
-                    self.check(packet.name(), &raw, written);
+                    // azalea panics on writing some of what it reads.
+                    let registries = &self.cache.registries;
+                    let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        serialize_packet(Ctx::new(registries), &packet).ok()
+                    }));
+                    if written.is_err() {
+                        count(&mut self.tally.panicked, packet.name());
+                    }
+                    self.check(packet.name(), &raw, written.ok().flatten());
                 }
                 match &packet {
                     ClientboundGamePacket::StartConfiguration(_) => {
@@ -678,8 +688,10 @@ impl Link for Hub {
         let mut chat = Vec::new();
         self.with(|h| {
             if let Some(wanted) = h.config_wanted.take_if(|_| h.game && h.cache.login.is_some()) {
+                let rebuilt = way_a::configuration(world, entity);
+                h.tally.rebuilt = way_a::compare(&h.cache.config, &rebuilt);
                 let packets = match h.way {
-                    Way::A => way_a::configuration(world, entity),
+                    Way::A => rebuilt,
                     Way::B => h.cache.config.iter().map(|(_, raw)| raw.clone()).collect(),
                 };
                 let _ = wanted.send(packets);

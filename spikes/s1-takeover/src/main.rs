@@ -4,9 +4,11 @@
 //! - `s1-takeover serve [a|b]`: the bot walks its square on the Paper harness and the listener
 //!   waits for a real client on `127.0.0.1:25599`.
 //! - `s1-takeover check [a|b] [long]`: the four steps with a second azalea client in its place.
+//! - `s1-takeover try [a|b]`: the join alone, with a server of our own in the harness's place.
 
 mod bot;
 mod cache;
+mod fake;
 mod hub;
 mod listener;
 mod rcon;
@@ -15,6 +17,7 @@ mod standin;
 mod way_a;
 mod wire;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,8 +29,8 @@ use wire::{Meter, Raw, login, spawn_writer};
 pub const BOT: &str = "AfkBot1";
 const SERVER: ([u8; 4], u16) = ([127, 0, 0, 1], 25567);
 
-async fn session(way: Way) -> (Arc<Hub>, Client) {
-    let joined = login(SERVER.into(), BOT).await;
+async fn session(way: Way, server: SocketAddr) -> (Arc<Hub>, Client) {
+    let joined = login(server, BOT).await;
     println!("the server's login: {:#?}", joined.login_order);
     let out = spawn_writer(joined.writer, Arc::new(Meter::default()));
     let hub = Arc::new(Hub::new(way, out, joined.profile.clone(), joined.session_id));
@@ -56,7 +59,13 @@ async fn main() {
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let way = if args.iter().any(|arg| arg == "a") { Way::A } else { Way::B };
-    let (hub, bot) = session(way).await;
+    let trial = args.first().is_some_and(|arg| arg == "try");
+    // The harness is only ever joined when it's asked for: a trial has a server of its own.
+    let server = if trial { fake::start().await } else { SERVER.into() };
+    let (hub, bot) = session(way, server).await;
+    if trial {
+        std::process::exit(i32::from(!scenario::trial(way, hub, bot).await));
+    }
     if args.first().is_some_and(|arg| arg == "check") {
         let good = scenario::run(way, hub, bot, args.iter().any(|arg| arg == "long")).await;
         std::process::exit(i32::from(!good));

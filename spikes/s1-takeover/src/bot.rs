@@ -86,7 +86,8 @@ fn start(profile: GameProfile, link: Arc<dyn Link>) -> (Client, tokio::sync::one
     app.init_resource::<Walker>()
         .add_systems(PreUpdate, pump.before(read_packets))
         .add_systems(GameTick, walk.before(azalea::movement::send_player_input_packet)
-            .before(azalea::physics::PhysicsSystems))
+            .before(azalea::physics::PhysicsSystems)
+            .before(azalea::interact::handle_start_use_item_queued))
         .add_observer(send_game)
         .add_observer(send_config);
     {

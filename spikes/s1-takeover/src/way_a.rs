@@ -4,6 +4,7 @@
 //! the block entities, the entities' data, most of an enchantment, the enabled features, the
 //! dimension's look, the commands, the recipes and everything on the screen around the world.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use azalea::buf::{AzBuf, AzBufVar, Ctx};
@@ -36,23 +37,37 @@ use azalea::protocol::packets::game::{
 use azalea::protocol::packets::Packet;
 use azalea::protocol::write::serialize_packet;
 use azalea::registry::data::DimensionKind;
-use azalea::registry::holder::{RegistryType, dimension_type};
-use azalea::world::WorldName;
-use simdnbt::owned::NbtTag;
+use azalea::registry::holder::{Registries, RegistryContents, RegistryType};
+use azalea::core::position::ChunkPos;
+use azalea::world::{Chunk, PartialChunkStorage, WorldName};
+use parking_lot::RwLock;
+use simdnbt::owned::{NbtCompound, NbtTag};
 
 use crate::cache::Here;
-use crate::wire::{Raw, encode};
+use crate::wire::{Raw, decode, encode};
 
 fn entries<T: Codec + Clone>(registry: &RegistryType<T>) -> Vec<(Identifier, Option<NbtTag>)> {
     registry.map.iter().map(|(id, value)| (id.clone(), value.codec_write::<NbtTag>().ok())).collect()
 }
 
-/// The configuration phase. azalea keeps the tags and most registries as they came; three it
-/// keeps parsed, and what it writes of them is not what it read.
-pub fn configuration(world: &World, entity: Entity) -> Vec<Raw> {
-    let holder = world.get::<WorldHolder>(entity).unwrap().shared.clone();
-    let holder = holder.read();
-    let contents = &holder.registries.contents;
+/// Every chunk azalea holds. Its own `chunk_pos_from_index` is wrong for a chunk on the other
+/// side of a multiple of its range, so this asks for each position around the centre.
+pub fn held_chunks(chunks: &PartialChunkStorage) -> Vec<(ChunkPos, Arc<RwLock<Chunk>>)> {
+    let (center, reach) = (chunks.view_center(), chunks.view_range() as i32 / 2);
+    let mut out = Vec::new();
+    for x in -reach..=reach {
+        for z in -reach..=reach {
+            let pos = ChunkPos::new(center.x + x, center.z + z);
+            if let Some(chunk) = chunks.limited_get(&pos) {
+                out.push((pos, chunk.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// The registries, in no order the server had.
+pub fn registries(contents: &RegistryContents) -> Vec<(Identifier, Vec<(Identifier, Option<NbtTag>)>)> {
     let mut registries = vec![
         (Identifier::new("minecraft:dimension_type"), entries(&contents.dimension_type)),
         (Identifier::new("minecraft:enchantment"), entries(&contents.enchantment)),
@@ -60,6 +75,32 @@ pub fn configuration(world: &World, entity: Entity) -> Vec<Raw> {
         (Identifier::new("minecraft:recipe"), entries(&contents.recipe)),
     ];
     registries.extend(contents.extra.iter().map(|(id, registry)| (id.clone(), entries(registry))));
+    registries
+}
+
+/// The spawn's part of the login, with what azalea forgets made up.
+pub fn spawn_info(ctx: Ctx<'_>, registries: &Registries, dimension: Identifier, height_from: usize) -> CommonPlayerSpawnInfo {
+    let kind = registries.contents.dimension_type.map.get_index_of(&dimension).unwrap_or(height_from);
+    let mut id = Vec::new();
+    (kind as u32).azalea_write_var(ctx, &mut id).unwrap();
+    CommonPlayerSpawnInfo {
+        dimension_type: DimensionKind::azalea_read(ctx, &mut std::io::Cursor::new(&id)).unwrap(),
+        dimension,
+        game_type: GameMode::Survival,
+        previous_game_type: None.into(),
+        is_flat: false,                  // not kept: where the sky turns dark
+        last_death_location: None,       // not kept
+        portal_cooldown: 0,              // not kept
+        sea_level: 63,                   // not kept
+    }
+}
+
+/// The configuration phase. azalea keeps the tags and most registries as they came; three it
+/// keeps parsed, and what it writes of them is not what it read.
+pub fn configuration(world: &World, entity: Entity) -> Vec<Raw> {
+    let holder = world.get::<WorldHolder>(entity).unwrap().shared.clone();
+    let holder = holder.read();
+    let registries = registries(&holder.registries.contents);
     let mut out = vec![encode::<ClientboundConfigPacket>(
         Ctx::default(),
         // Made up: azalea doesn't keep what the server enabled.
@@ -92,12 +133,11 @@ pub fn replay(world: &mut World, entity: Entity, here: &Here) -> Vec<Raw> {
     let dimension = world.get::<WorldName>(entity).unwrap().0.clone();
     // Made up from the world's name: which type of dimension it is, azalea forgets. A server's
     // own world ("world_farm") has a name that is no type's, so its height decides.
-    let types = &registries.contents.dimension_type.map;
-    let kind = types.get_index_of(&dimension).or_else(|| {
-        types.values().position(|kind: &dimension_type::DimensionKindElement| {
-            kind.min_y == shared.chunks.min_y() && kind.height == shared.chunks.height()
-        })
+    let by_height = registries.contents.dimension_type.map.values().position(|kind| {
+        kind.min_y == shared.chunks.min_y() && kind.height == shared.chunks.height()
     });
+    let mut common = spawn_info(ctx, &registries, dimension.clone(), by_height.unwrap_or(0));
+    common.game_type = world.get::<GameMode>(entity).copied().unwrap_or_default();
     send(ClientboundLogin {
         entity_id: own,
         hardcore: false,                     // not kept
@@ -108,20 +148,7 @@ pub fn replay(world: &mut World, entity: Entity, here: &Here) -> Vec<Raw> {
         reduced_debug_info: false,           // not kept
         show_death_screen: true,             // not kept
         do_limited_crafting: false,          // not kept
-        common: CommonPlayerSpawnInfo {
-            dimension_type: {
-                let mut id = Vec::new();
-                (kind.unwrap_or(0) as u32).azalea_write_var(ctx, &mut id).unwrap();
-                DimensionKind::azalea_read(ctx, &mut std::io::Cursor::new(&id)).unwrap()
-            },
-            dimension,
-            game_type: world.get::<GameMode>(entity).copied().unwrap_or_default(),
-            previous_game_type: None.into(),
-            is_flat: false,                  // not kept: where the sky turns dark
-            last_death_location: None,       // not kept
-            portal_cooldown: 0,              // not kept
-            sea_level: 63,                   // not kept
-        },
+        common,
         online_mode: false,                  // not kept
         enforces_secure_chat: false,
     }.into_variant());
@@ -175,9 +202,7 @@ pub fn replay(world: &mut World, entity: Entity, here: &Here) -> Vec<Raw> {
 
     let partial = holder.partial.read();
     let center = partial.chunks.view_center();
-    let mut chunks: Vec<_> = partial.chunks.chunks().enumerate()
-        .filter_map(|(index, chunk)| Some((partial.chunks.chunk_pos_from_index(index), chunk.clone()?)))
-        .collect();
+    let mut chunks = held_chunks(&partial.chunks);
     chunks.sort_by_key(|(pos, _)| (pos.x - center.x).abs().max((pos.z - center.z).abs()));
     for (pos, chunk) in chunks {
         let chunk = chunk.read();
@@ -284,4 +309,78 @@ pub fn window(world: &World, entity: Entity) -> Vec<Raw> {
             carried_item: inventory.carried.clone(),
         }),
     ]
+}
+
+/// How the rebuilt configuration differs from the one the server sent.
+pub fn compare(server: &[(&'static str, Raw)], rebuilt: &[Raw]) -> Vec<String> {
+    let read = |raws: Vec<&Raw>| {
+        let id = |raw: &Raw| crate::wire::packet_id(raw);
+        let registry_data = id(&encode::<ClientboundConfigPacket>(Ctx::default(), ClientboundRegistryData {
+            registry_id: Identifier::new("minecraft:any"),
+            entries: Vec::new(),
+        }));
+        let mut entries = BTreeMap::new();
+        for raw in raws.into_iter().filter(|raw| id(raw) == registry_data) {
+            if let Ok(ClientboundConfigPacket::RegistryData(p)) = decode::<ClientboundConfigPacket>(Ctx::default(), raw) {
+                for (at, (id, tag)) in p.entries.into_iter().enumerate() {
+                    entries.insert((p.registry_id.to_string(), id.to_string()), (at, tag));
+                }
+            }
+        }
+        entries
+    };
+    let theirs = read(server.iter().map(|(_, raw)| raw).collect());
+    let ours = read(rebuilt.iter().collect());
+    // By registry: the same, another place in the order, other content, missing.
+    let mut counts: BTreeMap<&str, [u32; 4]> = BTreeMap::new();
+    let mut lost: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (key, (at, tag)) in &theirs {
+        let count = counts.entry(&key.0).or_default();
+        match ours.get(key) {
+            None => count[3] += 1,
+            Some((_, ours)) if !same(ours.as_ref(), tag.as_ref()) => {
+                count[2] += 1;
+                if let (Some(NbtTag::Compound(tag)), Some(NbtTag::Compound(ours))) = (tag, ours) {
+                    for (name, value) in tag.iter() {
+                        let name = name.to_string();
+                        match ours.get(name.as_str()) {
+                            None => _ = lost.entry(&key.0).or_default().insert(name),
+                            Some(ours) if !same(Some(ours), Some(value)) => {
+                                lost.entry(&key.0).or_default().insert(format!("{name} (changed)"));
+                            }
+                            Some(_) => {}
+                        }
+                    }
+                }
+            }
+            Some((other, _)) if other != at => count[1] += 1,
+            Some(_) => count[0] += 1,
+        }
+    }
+    let mut out: Vec<String> = counts.iter().filter(|(_, count)| count[1..].iter().any(|n| *n > 0))
+        .map(|(registry, [good, moved, changed, missing])| format!(
+            "{registry}: {good} the same, {moved} in another place, {changed} changed, {missing} missing; gone or changed: {:?}",
+            lost.get(registry)))
+        .collect();
+    out.push(format!("registries that came back whole: {} of {}", counts.len() - out.len(), counts.len()));
+    out.push(format!("the server's other packets: {:?}",
+        server.iter().map(|(name, _)| *name).filter(|name| *name != "registry_data").collect::<Vec<_>>()));
+    out
+}
+
+/// Two tags with the same content, whatever the order of a compound's keys.
+fn same(a: Option<&NbtTag>, b: Option<&NbtTag>) -> bool {
+    match (a, b) {
+        (Some(NbtTag::Compound(a)), Some(NbtTag::Compound(b))) => same_compound(a, b),
+        (Some(NbtTag::List(a)), Some(NbtTag::List(b))) => match (a.compounds(), b.compounds()) {
+            (Some(a), Some(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_compound(a, b)),
+            _ => a == b,
+        },
+        (a, b) => a == b,
+    }
+}
+
+fn same_compound(a: &NbtCompound, b: &NbtCompound) -> bool {
+    a.iter().count() == b.iter().count()
+        && a.iter().all(|(name, value)| same(Some(value), b.get(name.to_string().as_str())))
 }
