@@ -367,7 +367,7 @@ pub const API: &[Object] = &[
             .v2(),
             property(
                 "health",
-                "Health, at least 0. 20 is a full bar on most servers, and a server that gives extra hearts sends more.",
+                "Health. 20 is a full bar on most servers, and a server that gives extra hearts sends more.",
             ),
             property("food", "Food, 0 to 20."),
             property("x", "Where its feet are: east (positive) and west."),

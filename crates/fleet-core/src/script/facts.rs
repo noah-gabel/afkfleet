@@ -230,8 +230,8 @@ pub enum LookingAt {
 /// What a script knows about its own bot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BotFacts {
-    /// Health, at least 0. 20 is a full bar on most servers, and a server that
-    /// gives extra hearts sends more.
+    /// Health, as the server sent it: 20 is a full bar on most servers, and a
+    /// server that gives extra hearts sends more.
     pub health: f32,
     /// Food, 0 to 20.
     pub food: u8,
