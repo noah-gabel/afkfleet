@@ -381,11 +381,7 @@ impl State {
         ends_at: DateTime<Utc>,
     ) -> Vec<BotId> {
         let id = session.session_id;
-        let before = self
-            .leases
-            .remove(&id)
-            .map(|lease| lease.bots)
-            .unwrap_or_default();
+        let before = self.leases.remove(&id).map_or_default(|lease| lease.bots);
         for bot in before.keys().filter(|bot| !bots.contains_key(bot)) {
             if let Some(entry) = self.bots.get_mut(bot) {
                 entry.watchers.remove(&id);
@@ -644,8 +640,7 @@ impl LiveFactsService {
                 facts: state
                     .bots
                     .get(&bot)
-                    .map(|entry| entry.facts.whole(parts))
-                    .unwrap_or_default(),
+                    .map_or_default(|entry| entry.facts.whole(parts)),
             })
             .collect())
     }

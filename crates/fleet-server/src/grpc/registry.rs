@@ -204,8 +204,8 @@ struct RefusedClaim {
 enum Phase {
     /// The hello is being accepted; `ended` once its permission ended.
     Claimed { ended: Option<StreamEnd> },
-    /// Welcomed.
-    Live(Live),
+    /// Welcomed. Boxed: it's much larger than a claim.
+    Live(Box<Live>),
 }
 
 /// A welcomed stream.
@@ -769,7 +769,7 @@ impl AgentRegistry {
                     })
                     .collect();
                 let (ender, notice) = oneshot::channel();
-                slot.phase = Phase::Live(Live {
+                slot.phase = Phase::Live(Box::new(Live {
                     queue: activation.queue,
                     halt: activation.halt,
                     ender: Some(ender),
@@ -782,7 +782,7 @@ impl AgentRegistry {
                     holds: HashMap::new(),
                     placed: HashMap::new(),
                     screens: HashMap::new(),
-                });
+                }));
                 Ok(notice)
             }
         }

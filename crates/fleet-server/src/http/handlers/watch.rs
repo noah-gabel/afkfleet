@@ -68,7 +68,7 @@ pub(crate) async fn watch(
         session_id: user.session_id(),
         times: user.session_times(),
     };
-    let watched = state
+    let answers = state
         .events
         .facts()
         .watch(session, &watches)
@@ -77,12 +77,12 @@ pub(crate) async fn watch(
         })?;
     Ok(Json(WatchResponse {
         // Nothing lasts that watches nothing.
-        expires_in: if watched.is_empty() {
+        expires_in: if answers.is_empty() {
             0
         } else {
             WATCH_LEASE_SECS
         },
-        bots: watched.iter().map(answer).collect(),
+        bots: answers.iter().map(answer).collect(),
     }))
 }
 

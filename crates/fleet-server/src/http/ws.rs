@@ -563,16 +563,11 @@ impl<P: Project> Running<P> {
                         return ended;
                     }
                 }
-                () = future::ready(()), if self.project.has_work() => match self.step().await {
-                    Ok(Step::Send(message)) => {
-                        if let Err(failed) = self.send(&message).await {
-                            return failed.ended();
-                        }
+                () = future::ready(()), if self.project.has_work() => {
+                    if let Err(ended) = self.events_step(&mut resync).await {
+                        return ended;
                     }
-                    Ok(Step::Resync) => resync.owe(),
-                    Ok(Step::Nothing) => {}
-                    Err(ended) => return ended,
-                },
+                }
                 // Read only once everything taken went: the step branch above
                 // wins every turn while there's work.
                 received = self.bus.recv(), if !self.project.has_work() => match received {
@@ -658,9 +653,17 @@ impl<P: Project> Running<P> {
         }
     }
 
-    /// The projection's next step, bounded as [`stepped`] says.
-    async fn step(&mut self) -> Result<Step, Ended> {
-        stepped(&self.stop, self.project.next()).await
+    /// Sends the projection's next step, or owes `resync` for it, bounded as
+    /// [`stepped`] says.
+    async fn events_step(&mut self, resync: &mut Gap) -> Result<(), Ended> {
+        match stepped(&self.stop, self.project.next()).await? {
+            Step::Send(message) => {
+                self.send(&message).await.map_err(SendFailed::ended)?;
+            }
+            Step::Resync => resync.owe(),
+            Step::Nothing => {}
+        }
+        Ok(())
     }
 
     /// Sends the projection's next frame of the facts due at `now`, if it
@@ -754,12 +757,12 @@ impl<P: Project> Running<P> {
     }
 }
 
-/// What `step`, one of a projection's, makes within [`CHECK_TIMEOUT`]: 1013
+/// What `next`, a step of a projection's, makes within [`CHECK_TIMEOUT`]: 1013
 /// when a read it needs fails, and 1001 at once when the server stops
 /// meanwhile.
 async fn stepped(
     stop: &CancellationToken,
-    step: impl Future<Output = Result<Step, Unprojected>>,
+    next: impl Future<Output = Result<Step, Unprojected>>,
 ) -> Result<Step, Ended> {
     let stepped = tokio::select! {
         biased;
@@ -767,10 +770,10 @@ async fn stepped(
         () = stop.cancelled() => {
             return Err(Ended::closed(SocketClose::ShuttingDown, "the server is shutting down"));
         }
-        stepped = timeout(CHECK_TIMEOUT, step) => stepped,
+        stepped = timeout(CHECK_TIMEOUT, next) => stepped,
     };
     match stepped {
-        Ok(Ok(step)) => Ok(step),
+        Ok(Ok(made)) => Ok(made),
         Ok(Err(Unprojected)) | Err(_) => Err(Ended::closed(
             SocketClose::Busy,
             "an event couldn't be read",

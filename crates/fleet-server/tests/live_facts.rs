@@ -3,6 +3,11 @@
 //! a socket is owed of them. Over the real registry, with streams the test
 //! holds; no database and no socket.
 
+// Integration tests are test code, but clippy only applies the test allowances
+// of clippy.toml (unwrap, panic, …) inside `#[cfg(test)]`; without this, the
+// helper functions below would count as library code.
+#![cfg(test)]
+
 use core::num::NonZeroU32;
 use core::time::Duration;
 use std::sync::Arc;
@@ -442,7 +447,8 @@ fn a_lease_that_isnt_renewed_ends_and_the_facts_are_forgotten() {
     rig.tell(&stream, 1, LiveUpdate::default().with_vitals(vitals(7.0)));
     let _first = stream.watches();
 
-    rig.clock.advance(LEASE - Duration::from_millis(1));
+    rig.clock
+        .advance(LEASE.checked_sub(Duration::from_millis(1)).unwrap());
     rig.facts.sweep();
     let before_its_end = stream.watches();
     rig.clock.advance(Duration::from_millis(1));
@@ -909,8 +915,8 @@ fn a_socket_that_opens_on_a_live_watch_is_owed_all_that_is_known_of_it() {
     let rig = Rig::new();
     let stream = rig.stream(1, &[1]);
     let watcher = session(1, 1);
-    let watched = parts([LivePart::Vitals, LivePart::Place]);
-    rig.watch(watcher, &[(1, watched)]);
+    let close = parts([LivePart::Vitals, LivePart::Place]);
+    rig.watch(watcher, &[(1, close)]);
     rig.tell(&stream, 1, LiveUpdate::default().with_vitals(vitals(7.0)));
 
     let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
