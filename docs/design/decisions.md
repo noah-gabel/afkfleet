@@ -53,3 +53,9 @@ Not decisions. Each gets its question in its topic.
 - **Not chosen:** the app asking by itself; no live status.
 - **Reason:** the ping shown is the bots' own; the agent already refuses internal addresses; no friend's PC contacts a Minecraft server.
 - **What it binds:** the build track adds the question between the fleet's server and an agent, with limits on how often and how much. The icon and the MOTD are a stranger's content: cleaned and bounded like chat. What the list shows while no agent is online, or for a server no agent has asked yet, goes into `needs.md`.
+
+### D1-8. A feed across bots comes later, not in the first build (2026-12-23)
+- **Chosen:** the first new UI shows each bot's own timeline on its page, as today, and the job's counters from D3. A feed of "what happened while I was away" across a person's bots is a later idea.
+- **Not chosen:** in the first build; never.
+- **Reason:** it would be a new stored thing with its own rights and retention; the counters answer most of "what did I miss". It can't be the audit log opened up, which holds other people's names, addresses and failed logins and has no sales or kicks in it.
+- **What it binds:** the audit log stays the admins', under Admin. Nothing in the first build depends on a stored history of a bot's events. The idea stays in D1's document.
