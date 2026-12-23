@@ -338,14 +338,14 @@ const MOTIONS = [
     "sheet",
     [/^BerryBot/],
     [30, 90, 500, 1_110, 1_170, 1_500],
-    "a sheet grows out of its button, and goes back into it",
+    "a sheet is set down over the page, and lifted off again",
   ],
   [
     "Grow: a menu",
     "user-menu",
     [],
     [30, 70, 500, 1_100, 1_140, 1_500],
-    "the person's menu, from the button it belongs to",
+    "the person's menu, set down over the button it belongs to",
   ],
   [
     "Move, don't jump",
@@ -374,7 +374,7 @@ const MOTIONS = [
     "fold",
     [],
     [16, 70, 130, 500],
-    "the column folds; the page gets the room as it comes free",
+    "the column folds; the page is laid out once, for the room it gets, and moves there",
   ],
   [
     "An item into its slot",
@@ -416,7 +416,7 @@ const MOTIONS = [
     "sheet-turned",
     [/^BerryBot/],
     [60, 92, 130, 400],
-    "the sheet is closed on its way, at 94 ms, and goes back from where it is",
+    "the sheet is closed on its way, at 94 ms, and leaves from where it is",
   ],
   [
     "Turn around: The fold",
