@@ -128,11 +128,31 @@ The place where the bots play is the frame, and everything about it is on one bo
 | Clicks to my bot when the app opens | 1 | 0 | 1 |
 | Switching to another bot | 2 (back, then the bot) | 1 | 1 |
 | All bots' details at a glance | yes | no, only their state | yes |
-| Room for the bot's page at 800×600 | about 590 px (icons-only sidebar: 740) | about 740 px | about 800 px, or 500 beside the list |
+| Room for the bot's page at 800×600 | 736 px (the sidebar as icons) | 744 px | 800 px, under a strip of tiles |
 | Good up to | 20 bots and more | about 8 | about 10 |
 | For a new friend | familiar | least to learn | most to take in |
-| An admin's way to the audit log | 2 clicks | 3 clicks | 2 clicks |
+| An admin's way to the audit log | 2 clicks | 3 clicks | 1 click |
 | New things to build | few | some | most |
+
+## What building the prototypes showed
+Found while the three were built (2026-12-23), before any review. The screenshots are made by `prototypes/scripts/shots.mjs`.
+
+**Option A**
+- At 800×600 an admin's five cards don't fit: two rows show and the fifth card is cut off. Three bots fit.
+- With the sidebar as icons, the count that says "something waits" sits on a small icon and is easy to miss.
+- A bot's page also opens from Accounts, Admin and the audit log, so Back leads to where you came from and not always to Bots.
+
+**Option B**
+- **The rail can't show that an online bot needs its person.** A bot whose Microsoft sign-in has ended has a green dot like any other; only the gear gets a dot, and that doesn't say what waits.
+- For an admin the gear's area has three levels: the rail, the list, then Admin's own tabs. At 800 px that leaves 584 px for the screen.
+- The logo and the app's name have no place after the first run.
+
+**Option C**
+- **An admin with bots on two servers never sees all of them at once:** the board shows one server's bots, and the others are behind the switcher.
+- **The server's name in the bar is wrong for two of the three tabs.** Setup belongs to no server, and the audit log is the whole fleet's.
+- At 1100×720 with a bot open, the same three quick actions stand on the screen twice: for all bots and for this one.
+- At 800×600 with a bot open, the totals and the actions for all bots have to go. The option then looks like B with a bar on top.
+- A server without a preset has no totals and no actions, so its board is a bare list.
 
 ## Recommendation
 **Option B, the bot rail,** with one thing taken from A if the reviews and the friends miss it: a first tile on the rail that shows all bots at a glance.
