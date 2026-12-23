@@ -1290,7 +1290,7 @@ mod tests {
         }
     }
 
-    /// Both reviews' cases in one log, on a server at `play.myserver.hoster.example`.
+    /// All reviews' cases in one log, on a server at `play.myserver.hoster.example`.
     #[test]
     fn a_log_full_of_names_and_addresses_leaves_none_in_it() {
         let hash = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
@@ -1320,6 +1320,7 @@ mod tests {
                 json!([{"text": "[player head]"}, " Kit | Лена_7"]),
             ),
             json!({"ms": 6, "type": "player", "name": null, "display_name": shown("Lost_Player")}),
+            made_up_entry("|slot_14", json!("2,5Mio 1250Coins Lvl50")),
             json!({"ms": 10, "type": "objective", "objective": "sb_AfkBot1", "method": "add",
                 "display_name": shown("» My Server «"), "render_type": "integer",
                 "number_format": null}),
@@ -1359,6 +1360,15 @@ mod tests {
             action_bar("Discord••example-placeholder.gg/Example-Code"),
             action_bar("www.example.net-7 www.example.net_7 www.example.net.Vote"),
             action_bar("Balance: ⓪➊➐ ⓪➓"),
+            action_bar("example-placeholder.g🎂g/Example"),
+            action_bar("example-placeholder.gg/Exam🎂ple"),
+            action_bar("shop.placeholder-x.n🎂et"),
+            action_bar("w\u{f801}w\u{f801}w\u{f801}.\u{f801}f\u{f801}o\u{f801}o\u{f801}.\u{f801}n\u{f801}e\u{f801}t"),
+            action_bar("www.myse🎂rver.example"),
+            action_bar("Ban ID: #X7GK29QM"),
+            action_bar("Link: XKCD-93FQ"),
+            action_bar("See 192.0.2.10/abc/Path?x=Token"),
+            action_bar("Bank: 3,5Mio, 1250 Coins, Lvl: 50"),
             json!({"ms": 12, "type": "boss_bar", "bar": "b", "operation": "add",
                 "name": shown("𝐌𝐲𝐒𝐞𝐫𝐯𝐞𝐫 Event 3"), "progress": 0.5, "style": "Red, Progress"}),
             json!({"ms": 13, "type": "tab_list", "header": shown("MYSERVER Network\nHi AfkBot1"),
@@ -1411,6 +1421,14 @@ mod tests {
             "o t h",
             "a f k",
             "a[u+f801]",
+            "w[u+f801]",
+            "[u+1f382]",
+            "x0gk",
+            "xkcd",
+            "0fq",
+            "000.0.0.00",
+            "/abc",
+            "token",
             "www",
             "db0",
             "0a0e",
@@ -1431,6 +1449,10 @@ mod tests {
             "`Top: <player> 00, <player> 0, <player>`",
             "`[<word>] <word> <word>`",
             "`Balance: [U+digit][U+digit][U+digit] [U+digit][U+digit]`",
+            "`Ban ID: #<id>`",
+            "`Link: <id>`",
+            "`See <address>`",
+            "`Bank: 0,0Mio, 0000 Coins, Lvl: 00`",
         ] {
             assert!(body.contains(shape), "{shape}");
         }
