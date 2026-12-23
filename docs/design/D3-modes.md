@@ -119,13 +119,41 @@ One kind of thing, shown as a sentence. A bot has a short list, "What this bot d
 |---|---|---|---|
 | Kinds of things a user learns | 3 | 1, plus 2 quieter ones | 1 |
 | Setting up | guided steps per job | a form | blanks in a sentence |
-| "Sell sweet berries" from the bot's page | about 6 clicks, through 3 steps | about 5, in one form | about 4, in place |
+| "Sell sweet berries" from the bot's page, counted in the prototype | 6 clicks | 6 | 5 |
+| The same and "pay out every two days" | 10 clicks | 9 | 14 |
 | Farming and selling together | a setting inside Sell | a setting inside the template | two lines |
 | Quick actions | their own buttons | their own templates | each line's "Do it now" |
 | What a running bot shows | the job's own view | the same view for all | each line's own state |
 | A script author's work reaches friends as | a "custom job" with a generic screen | a template | a line |
 | Things we design by hand | 6 jobs, 3 tasks, 4 actions | 1 form, a few field types | about 10 lines, 1 list |
 | Risk | the taxonomy confuses | bland, uneven quality | too many lines on one bot |
+
+## What building the prototypes showed
+Found while the three were built (2026-12-23), before any review. All three carry the task "make this bot sell sweet berries, and pay out every two days" to its end, from the same start.
+
+**Option A**
+- The payout stands on another card than the job, so the task is done in two places.
+- "Sell now" on a bot whose job isn't Sell has to ask for the items first.
+- Its page is the longest: at 800×600 the quick actions are below the fold.
+- A job from the Workshop falls back to one plain step; every job of ours needs its own picture and steps.
+
+**Option B**
+- A declared form can't hide a field that doesn't apply: "Pay out above" and "Pay out every" always stand together, with hints like "Only with 'By time'".
+- A form accepted "By time" without a receiver and never paid. A template needs a way to say that one field is needed because of another.
+- "Farm and sell" with its own payout overlaps with the background template "Pay out"; the quick-action templates repeat settings the main one has.
+- The authors' terse labels ("Pos") reach the friend, and template names don't fit the column.
+
+**Option C**
+- **For one thing it's the shortest, for two the longest:** 5 clicks to sell, 14 to sell and pay out by time. Four of the 14 are "Done".
+- **Quick actions aren't free for everything:** "Check balance" and "sell the held item" have no line to hang on.
+- **The first line hides the farm.** It stays "Stand still", and nothing says the bot could harvest too. In the same two days A and C paid out about 46M and B 121M, because B's "Farm and sell" also holds right-click.
+- A bot has no short name for what it does ("Farms +3" was made up for the column).
+- At 800×600 the sentences wrap, and three lines fill the window.
+
+**In every option**
+- **A and C apply every change at once; only B waits for "Start".** The first build sent a bot's money three seconds after the receiver was picked, before "when" was chosen. Whatever is chosen needs a rule: nothing that gives something away runs before it's complete, and a changed payout waits before its first turn.
+- A payout has to say what caused it ("2 days were over", "it had more than 10M", "the button was pressed"), or one is taken for the other.
+- A preset switched off under things that already run needs a rule. The prototype's: what runs goes on and can be paused or removed, but not changed.
 
 ## What each needs beyond S6
 For all three:
@@ -151,7 +179,7 @@ Why:
 
 What speaks against it: the combinations. The limits have to be chosen with care, and the list has to stay short enough to polish. And it's the option furthest from the brief's candidate, so it's the one the friends' test has to prove.
 
-**This is a recommendation before anyone has clicked through the prototypes.** D1's first recommendation didn't survive its reviews.
+**This was written before the prototypes existed,** and building them already weakened it: reason 4 holds only for selling alone, and reason 3 only for what has a line (see "What building the prototypes showed"). It stands here as it was, for the reviews to judge. D1's first recommendation didn't survive its reviews.
 
 ## Open questions for the user
 Asked one at a time, after the reviews.
