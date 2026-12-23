@@ -35,7 +35,7 @@ use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use crate::bot::{self, Link};
-use crate::cache::{Cache, Here};
+use crate::cache::{Cache, Here, offered};
 use crate::way_a;
 use crate::wire::{Raw, decode, encode, wire_len};
 
@@ -492,11 +492,7 @@ impl Inner {
                 *bytes.last_mut().unwrap() = 0;
                 Raw::from(bytes)
             }
-            P::ResourcePackPush(p) => {
-                let mut p = p.clone();
-                p.required = false;
-                encode::<ClientboundGamePacket>(Ctx::new(registries), p)
-            }
+            P::ResourcePackPush(_) => offered(&raw),
             P::BundleDelimiter(_) if client.skip_delimiter => {
                 client.skip_delimiter = false;
                 return;

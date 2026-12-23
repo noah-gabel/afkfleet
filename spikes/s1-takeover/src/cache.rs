@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use azalea::block::BlockState;
-use azalea::buf::Ctx;
+use azalea::buf::{AzBuf, AzBufVar, Ctx};
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::position::{BlockPos, ChunkPos, ChunkSectionBlockPos, ChunkSectionPos, Vec3};
 use azalea::entity::vec_delta_codec::VecDeltaCodec;
@@ -162,6 +162,22 @@ impl LightChanges {
     }
 }
 
+/// The server's resource pack as an offer. The bot has answered for the session already, and a
+/// vanilla client that declines a required pack is made to leave. One byte is changed: azalea
+/// doesn't write a prompt's text as it read it.
+pub fn offered(raw: &Raw) -> Raw {
+    let mut cursor = std::io::Cursor::new(&raw[..]);
+    let ctx = Ctx::default();
+    u32::azalea_read_var(ctx, &mut cursor).unwrap();
+    Uuid::azalea_read(ctx, &mut cursor).unwrap();
+    // The address and the hash.
+    String::azalea_read(ctx, &mut cursor).unwrap();
+    String::azalea_read(ctx, &mut cursor).unwrap();
+    let mut bytes = raw.to_vec();
+    bytes[cursor.position() as usize] = 0;
+    Raw::from(bytes)
+}
+
 fn chunk_of(pos: &BlockPos) -> (i32, i32) {
     (pos.x >> 4, pos.z >> 4)
 }
@@ -190,6 +206,7 @@ impl Cache {
             | P::StoreCookie(_) | P::Transfer(_) | P::Disconnect(_) | P::ResetChat(_)
             // The bot said it knows no packs, so every entry came with its data.
             | P::SelectKnownPacks(_) => return,
+            P::ResourcePackPush(_) => return self.config.push((packet.name(), offered(raw))),
             _ => {}
         }
         self.config.push((packet.name(), raw.clone()));
@@ -492,9 +509,13 @@ impl Cache {
             }
             P::MapItemData(p) => self.put(format!("map {}", p.map_id), raw),
             P::RecipeBookAdd(_) | P::RecipeBookRemove(_) | P::UpdateAdvancements(_)
-            | P::Waypoint(_) | P::ResourcePackPush(_) | P::ResourcePackPop(_) => {
+            | P::Waypoint(_) | P::ResourcePackPop(_) => {
                 let seq = self.seq;
                 self.put(format!("log {} {seq:020}", packet.name()), raw);
+            }
+            P::ResourcePackPush(_) => {
+                let seq = self.seq;
+                self.put(format!("log {} {seq:020}", packet.name()), &offered(raw));
             }
             // One replaces the last.
             P::ChangeDifficulty(_) | P::Commands(_) | P::PlayerAbilities(_)
