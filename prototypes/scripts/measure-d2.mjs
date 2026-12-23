@@ -130,6 +130,11 @@ const WALKS = [
   ["agents", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Agents/]],
   ["D3 A", { topic: "d3", o: "a" }, [/^BerryBot/]],
   ["D3 A, jobs", { topic: "d3", o: "a" }, [/^BerryBot/, /^Change job/]],
+  ["D3 A, spot", { topic: "d3", o: "a" }, [/^AfkBot1/, /^Change job/, /^Click-farm/]],
+  ["D3 A, schedule", { topic: "d3", o: "a" }, [/^BerryBot/, /^Settings of Pay/, /^On a sch/]],
+  ["D3 A, sent and read", { topic: "d3", o: "a" }, [/^BerryBot/, /^What it sent/, /\/sell/]],
+  ["D3 A, Control", { topic: "d3", o: "a", who: "admin" }, [/^Miner_2/, /^Settings of Pay/]],
+  ["Workshop", { topic: "d3", o: "a", who: "admin" }, [/^Workshop/]],
   ["D3 B", { topic: "d3", o: "b" }, [/^BerryBot/]],
   ["D3 C", { topic: "d3", o: "c" }, [/^BerryBot/]],
 ];
@@ -140,9 +145,26 @@ async function walkTo(page, steps) {
       .getByRole("button", { name: step })
       .filter({ visible: true })
       .first()
-      .click({ timeout: 5_000 });
+      .click({ timeout: 30_000 });
     await page.waitForTimeout(450);
   }
+}
+
+/** Waits until nothing fades or moves any more: a colour read half way through a fade isn't the design's. */
+async function settled(page) {
+  await page.waitForFunction(
+    () =>
+      document
+        .getAnimations()
+        .every(
+          (one) => one.playState !== "running" || one.effect?.getTiming().iterations === Infinity,
+        ) &&
+      document.querySelector(
+        '[data-slot="app-window"] [style*="will-change: transform, opacity"]',
+      ) === null,
+    null,
+    { timeout: 30_000, polling: 100 },
+  );
 }
 
 const parts = {
@@ -630,7 +652,7 @@ async function contrast() {
   say("## Contrast");
   say();
   say(
-    "Every visible text on the overview, a bot's page, a sheet, a menu, the first run, the admin's audit log and agents, and D3's three options (its option A also with its jobs open), with the colours the browser computed, laid over each other. AA asks for 4.5, for large text (24 px, or 19 px bold) for 3; a focus ring and a control's line for 3. Disabled controls aren't measured.",
+    "Every visible text on the overview, a bot's page, a sheet, a menu, the first run, the admin's audit log and agents, and D3's three options (its option A also with its jobs, a spot, a schedule, what a bot sent and a shared bot), with the colours the browser computed, laid over each other. AA asks for 4.5, for large text (24 px, or 19 px bold) for 3; a focus ring and a control's line for 3. Disabled controls aren't measured.",
   );
   say();
   const rows = [];
@@ -654,6 +676,7 @@ async function contrast() {
           t: theme,
         });
         await walkTo(page, steps);
+        await settled(page);
         const found = await page.evaluate(measureContrast);
         texts += found.texts;
         rings = Math.min(rings, found.ring);
@@ -722,7 +745,7 @@ async function controls() {
           .getByRole("button", { name: step })
           .filter({ visible: true })
           .first()
-          .click({ timeout: 5_000 });
+          .click({ timeout: 30_000 });
         await page.clock.runFor(500);
       }
     };
@@ -989,8 +1012,10 @@ async function textures() {
       channel: "msedge",
       args: [`--force-device-scale-factor=${ratio}`, "--window-size=1500,1000"],
     });
+    // In real time: a fast farm changes the inventory between the picture and the comparison.
+    const still = { topic: "d3", o: "a", time: "real" };
     const page = await openBot(
-      { topic: "d3", o: "a", look, m: 1, w, ...(room ? { tune: "type:1.12;density:1.2" } : {}) },
+      { ...still, look, m: 1, w, ...(room ? { tune: "type:1.12;density:1.2" } : {}) },
       { file: MINE, scaled },
     );
     const inventory = named(page, "inventory").first();

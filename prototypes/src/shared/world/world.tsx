@@ -15,7 +15,8 @@ import {
 import type { Own } from "../../d3/own";
 import { chatted, happened, withBot } from "./change";
 import { jobOf, serverOf } from "./jobs";
-import { SALE_EVERY, skipDay, tick } from "./pass";
+import { type Made, made } from "./make";
+import { beginQuick, SALE_EVERY, skipDay, skipToPayout, tick } from "./pass";
 import { newBot, nextName } from "./seed";
 import { type Shown, shown } from "./show";
 import { askedNow, withPlan } from "./turns";
@@ -28,13 +29,19 @@ export type Action =
   | { type: "tick"; speed: number }
   /** A day later at once. */
   | { type: "skip-day" }
+  /** D3: to just before the bot's next payout. */
+  | { type: "skip-to-payout"; bot: string }
+  /** The page of this bot is open, or none. */
+  | { type: "open"; bot: string | null }
+  /** The prototype's bar makes something happen to a bot. */
+  | { type: "make"; what: Made; bot: string }
+  /** D3: a job that broke begins again. */
+  | { type: "again"; bot: string }
   | { type: "start"; bot: string }
   | { type: "stop"; bot: string }
   | { type: "job"; bot: string; job: JobId }
   | { type: "say"; bot: string; text: string }
   | { type: "quick"; target: string; bots: readonly string[]; action: ActionId }
-  /** A quick action taken back while it runs. */
-  | { type: "quick-back"; target: string; action: ActionId }
   | { type: "link" }
   | { type: "sign-in-again"; account: string }
   | { type: "approve"; account: string }
@@ -47,22 +54,37 @@ export type Action =
   | { type: "set-up-back"; bot: string }
   /** D3: "Do it now". */
   | { type: "now"; bot: string; task: string }
-  /** The tuning panel shows a motion. */
   /** A person moves a stack by hand; what lies in the other slot comes back. */
   | { type: "move-stack"; bot: string; from: number; to: number }
+  /** The tuning panel shows a motion. */
   | { type: "show"; what: Shown; bot: string };
 
 const TICK_MS = 500;
 const TICK = TICK_MS / 1000;
-/** How long a start or a stop takes, and a quick action, in real seconds. */
+/** How long a start or a stop takes, in real seconds. */
 const SETTLES = 1.5;
-const RUNS = 2;
+
 function reduce(world: World, action: Action): World {
   switch (action.type) {
     case "tick":
       return tick(world, TICK, action.speed);
     case "skip-day":
       return skipDay(world);
+    case "skip-to-payout":
+      return skipToPayout(world, action.bot);
+    case "open":
+      return world.open === action.bot ? world : { ...world, open: action.bot };
+    case "make":
+      return made(world, action.what, action.bot);
+    case "again":
+      return happened(
+        withBot(world, action.bot, (bot) =>
+          bot.turns === null
+            ? bot
+            : { ...bot, turns: { ...bot.turns, fault: null, sellsSince: world.clock } },
+        ),
+        { kind: "job", phrase: `started ${action.bot}'s job again`, bot: action.bot },
+      );
     case "start":
       return happened(
         withBot(world, action.bot, (bot) => ({
@@ -105,23 +127,15 @@ function reduce(world: World, action: Action): World {
       return chatted(world, (bot) => bot.name === action.bot, [
         { from: action.bot, text: action.text },
       ]);
-    case "quick":
-      return {
-        ...world,
-        running: {
-          ...world.running,
-          [runningKey(action.target, action.action)]: {
-            action: action.action,
-            bots: action.bots,
-            startedAt: world.clock,
-            doneAt: world.clock + RUNS * world.speed,
-            result: null,
-          },
-        },
-      };
-    case "quick-back": {
-      const { [runningKey(action.target, action.action)]: _back, ...running } = world.running;
-      return { ...world, running };
+    case "quick": {
+      // One press at a time runs, one more waits its turn, and every further one is refused.
+      const key = runningKey(action.target, action.action);
+      const under = world.running[key];
+      const running =
+        under !== undefined && (under.result === null || under.again !== null)
+          ? { ...under, again: under.again ?? action.bots }
+          : beginQuick(action.action, action.bots, world);
+      return { ...world, running: { ...world.running, [key]: running } };
     }
     case "link": {
       const name = nextName(world);

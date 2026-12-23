@@ -1,14 +1,71 @@
 // The server's chat as the bot reads it, as plain text, and a line to say something back.
-import { SendHorizontalIcon } from "lucide-react";
+import { ChevronDownIcon, SendHorizontalIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { arrive, relocate } from "../motion/acts";
-import { Panel } from "../ui";
-import type { Bot } from "../world/types";
+import { cx, Panel } from "../ui";
+import { hourOf } from "../world/change";
+import type { Bot, ChatLine } from "../world/types";
 import { useWorld } from "../world/world";
 import { isHere } from "./state";
+import { useChatWords } from "./wording";
+
+/** The server's lines for an hour's sales: the last one and how many there were, or all of them. */
+function Sales({
+  line,
+  many: { from, lines },
+  open,
+  onOpen,
+}: {
+  line: ChatLine;
+  many: NonNullable<ChatLine["many"]>;
+  open: boolean;
+  onOpen: (from: number) => void;
+}) {
+  const { world } = useWorld();
+  const [first] = lines;
+  if (first === undefined || lines.length === 1) {
+    return <span className="text-console-accent">{line.text}</span>;
+  }
+  const isNow = hourOf(world.clock) === from;
+  const when = isNow ? `since ${first.time}` : `from ${first.time} to ${line.time}`;
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <button
+        type="button"
+        data-name="chat-sales"
+        aria-expanded={open}
+        onClick={() => onOpen(from)}
+        className="rounded-sm text-left text-console-accent underline-offset-4 hover:underline"
+      >
+        {line.text}{" "}
+        <span className="whitespace-nowrap text-console-muted">
+          · {lines.length} times {when}
+          <ChevronDownIcon
+            aria-hidden
+            className={cx("ml-1 inline size-3 motion-turn", open && "rotate-180")}
+          />
+        </span>
+      </button>
+      {open ? (
+        <ol className="flex flex-col border-l border-console-muted pl-2">
+          {lines.map((one, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: they never change their places
+            <li key={at}>
+              <span className="text-console-muted">{one.time}</span>{" "}
+              <span className="text-console-accent">{one.text}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
 
 export function Chat({ bot }: { bot: Bot }) {
   const { act } = useWorld();
+  const words = useChatWords(bot);
+  /** The hours whose sales are shown one by one. */
+  const [opened, setOpened] = useState<readonly number[]>([]);
   const [text, setText] = useState("");
   const list = useRef<HTMLOListElement>(null);
   const online = isHere(bot);
@@ -39,6 +96,19 @@ export function Chat({ bot }: { bot: Bot }) {
       }
     }
   }, [last]);
+  /** The hour whose sales were just opened: they may be below what the list shows. */
+  const toShow = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const from = toShow.current;
+    toShow.current = null;
+    if (from === null || !opened.includes(from)) {
+      return;
+    }
+    const line = list.current?.querySelector<HTMLElement>(`[data-hour="${from}"]`);
+    if (list.current !== null && line != null) {
+      list.current.scrollTop = line.offsetTop - 8;
+    }
+  }, [opened]);
   return (
     <Panel name="chat" title="Chat">
       <ol
@@ -53,10 +123,28 @@ export function Chat({ bot }: { bot: Bot }) {
           <li className="text-console-muted">Nothing yet. Start the bot to read the chat.</li>
         ) : null}
         {bot.chat.map((line) => (
-          <li data-name="chat-line" key={line.id} data-line={line.id} className="break-words">
+          <li
+            data-name="chat-line"
+            key={line.id}
+            data-line={line.id}
+            data-hour={line.many?.from}
+            className={cx("break-words", line.many !== undefined && "flex gap-[1ch]")}
+          >
             <span className="text-console-muted">{line.time}</span>{" "}
-            {line.from === null ? (
-              <span className="text-console-accent">{line.text}</span>
+            {line.many !== undefined ? (
+              <Sales
+                line={line}
+                many={line.many}
+                open={opened.includes(line.many.from)}
+                onOpen={(from) => {
+                  toShow.current = from;
+                  setOpened((now) =>
+                    now.includes(from) ? now.filter((one) => one !== from) : [...now, from],
+                  );
+                }}
+              />
+            ) : line.from === null ? (
+              <span className="text-console-accent">{words(line)}</span>
             ) : (
               <>
                 <span className={line.from === bot.name ? "font-semibold" : undefined}>

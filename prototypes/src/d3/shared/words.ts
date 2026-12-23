@@ -1,7 +1,8 @@
 // The words for what a bot is doing, the same in all three options: who has the bot, what's paused
 // meanwhile, and when each thing comes next. No word of a script's own is ever among them.
 import { amount, count, countdown, money, span } from "../../shared/format";
-import { mainProblem } from "../../shared/world/turns";
+import { awayWords, cityOf, momentAt, momentWords } from "../../shared/world/schedule";
+import { mainProblem, rests } from "../../shared/world/turns";
 import type { BotTurns, Main, Tally, Task, TaskKind, Turn } from "../../shared/world/turnTypes";
 import type { Bot } from "../../shared/world/types";
 
@@ -88,7 +89,10 @@ function runningWords({ kind, why }: Turn): string {
 
 /** Who has the bot and what's paused: `Selling… farming is paused`. Null when nobody has it. */
 export function turnWords(turns: BotTurns): string | null {
-  return turns.turn === null ? null : `${runningWords(turns.turn)} ${pausedWords(turns.plan.main)}`;
+  // One of many a minute is over before it's read: the line stays what it was.
+  return turns.turn === null || turns.turn.quiet === true
+    ? null
+    : `${runningWords(turns.turn)} ${pausedWords(turns.plan.main)}`;
 }
 
 /** What `bot` is doing, in one line, whatever its state. */
@@ -116,7 +120,10 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
   }
   const away = notOnline(bot);
   if (away !== null) {
-    return { phase: "away", text: lower(away) };
+    return {
+      phase: "away",
+      text: task.when.at === "schedule" ? whileOff(turns, task, clock) : lower(away),
+    };
   }
   if (turns.turn?.key === key) {
     const again = turns.waiting.some((one) => one.key === key);
@@ -128,6 +135,9 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
   if (turns.waiting.some((one) => one.key === key)) {
     const by = turns.turn === null ? null : lower(TASKS[turns.turn.kind].doing);
     return { phase: "waiting", text: by === null ? "waiting" : `waiting: the bot is ${by}` };
+  }
+  if (rests(turns, task.kind)) {
+    return { phase: "away", text: "waits until the bot is back on its spot" };
   }
   const due = turns.due[key];
   const nothing = turns.nothing[key];
@@ -145,7 +155,32 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
       return { phase: "next", text: `next in ${next}` };
     case "level":
       return { phase: "next", text: levelWords(bot, task, task.when.value, next) };
+    case "full":
+      return { phase: "next", text: "when the inventory is full" };
+    case "schedule":
+      return {
+        phase: "next",
+        text: due === undefined ? "" : `next: ${nextWords(due, clock, task.when.schedule.at.zone)}`,
+      };
   }
+}
+
+/** A schedule goes on while the bot is off: what comes due then has its turn once it's back. */
+function whileOff({ due }: BotTurns, { key, when }: Task, clock: number): string {
+  const at = due[key];
+  if (at === undefined || when.at !== "schedule") {
+    return "";
+  }
+  const { zone } = when.schedule.at;
+  return at > clock
+    ? `next: ${nextWords(at, clock, zone)}`
+    : `was due ${momentWords(momentAt(at), zone)} (${cityOf(zone)}): it comes as soon as the bot is back`;
+}
+
+/** `Friday 25 Dec, 18:00 (Berlin), in 2 days`: when something comes, in the zone it was set in. */
+export function nextWords(due: number, clock: number, zone: string): string {
+  const [at, now] = [momentAt(due), momentAt(clock)];
+  return `${momentWords(at, zone)} (${cityOf(zone)}), ${awayWords(at, now, zone)}`;
 }
 
 /** How far a bot is from the level a task waits for; `next` is when it may act. */

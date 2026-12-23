@@ -9,6 +9,8 @@ export interface Declaration {
   /** Another thing it says about itself, such as a line's sentence. */
   more?: { label: string; value: string };
   settings: readonly { label: string; kind: string; starts: string }[];
+  /** Option A: the background tasks and quick actions that go with it. */
+  offers?: { tasks: readonly string[]; actions: readonly string[] };
   counters: readonly string[];
 }
 
@@ -20,7 +22,7 @@ export function Declared({
   /** What a friend sees. */
   children: ReactNode;
 }) {
-  const { name, about, more, settings, counters } = declaration;
+  const { name, about, more, settings, offers, counters } = declaration;
   return (
     <div className="@container/example">
       <div className="grid items-start gap-3 @min-[40rem]/example:grid-cols-2">
@@ -46,6 +48,12 @@ export function Declared({
                 </ul>
               </dd>
             </div>
+            {offers === undefined ? null : (
+              <>
+                <Row label="Background tasks" value={offers.tasks.join(", ") || "none"} />
+                <Row label="Quick actions" value={offers.actions.join(", ") || "none"} />
+              </>
+            )}
             <Row label="Counts" value={counters.join(", ")} />
           </dl>
         </Panel>

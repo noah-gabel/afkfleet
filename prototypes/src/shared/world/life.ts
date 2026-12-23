@@ -8,6 +8,7 @@ import { CHATTER } from "./chatter";
 import { type Dice, diceAt } from "./dice";
 import { countOf, FOOD, without } from "./items";
 import { SERVERS } from "./jobs";
+import { inLobby } from "./post";
 import type { Bot, ServerId, World } from "./types";
 
 /** How often, in real seconds, on average. */
@@ -22,6 +23,9 @@ const QUIET = [11, 34] as const;
 /** From one kick to the next, over the whole fleet, and how long the way back takes. */
 const KICK = [140, 300] as const;
 const BACK = [3, 6] as const;
+/** From one restart of the server to the next, and how long its players wait in the lobby. */
+const RESTART = [330, 520] as const;
+const LOBBY = 14;
 /** The same on a skipped day, in the clock's seconds. */
 const DAY = { hunger: 3_600, chat: 700, kick: 16 * 3_600 };
 
@@ -33,6 +37,7 @@ export interface Life {
   /** Each chat: when its next line comes, and which. */
   chats: Readonly<Record<ServerId, { at: number; talk: number; line: number }>>;
   kickAt: number;
+  restartAt: number;
   pings: Readonly<Record<ServerId, number>>;
 }
 
@@ -45,6 +50,7 @@ export const LIFE: Life = {
     creative: { at: 30, talk: 0, line: 0 },
   },
   kickAt: 115,
+  restartAt: 260,
   pings: { hugo: 24, example: 41, creative: 63 },
 };
 
@@ -65,6 +71,12 @@ export function live(world: World, real: number): World {
   if (now >= world.life.kickAt) {
     next = kick(next, dice);
     next = { ...next, life: { ...next.life, kickAt: now + dice.between(...KICK) } };
+  }
+  if (now >= world.life.restartAt) {
+    const restarted = restart(next);
+    const again = restarted === null ? 4 : dice.between(...RESTART);
+    next = restarted ?? next;
+    next = { ...next, life: { ...next.life, restartAt: now + again } };
   }
   if (dice.within(real, PING)) {
     next = { ...next, life: { ...next.life, pings: wobbled(next.life.pings, dice) } };
@@ -177,11 +189,57 @@ function withChat(world: World, server: ServerId, chat: Life["chats"][ServerId])
   return { ...world, life: { ...world.life, chats: { ...world.life.chats, [server]: chat } } };
 }
 
+/** Whether `bot` has a spot a restart takes it from: what D3's jobs are about. */
+const isPlaced = (bot: Bot) =>
+  bot.turns?.plan.sums === true && bot.server === "hugo" && bot.state === "online";
+
+/**
+ * The server restarts: its players stand in a lobby, another world, and are sent back a while later.
+ * Null while a bot is in the middle of something: then it's tried again in a moment.
+ */
+function restart(world: World): World | null {
+  const busy = world.bots.some(
+    (bot) => isPlaced(bot) && bot.turns?.turn != null && bot.turns.turn.quiet !== true,
+  );
+  if (busy || !world.bots.some(isPlaced)) {
+    return busy ? null : world;
+  }
+  const backAt = world.clock + LOBBY * world.speed;
+  return chatted(
+    {
+      ...world,
+      bots: world.bots.map((bot) =>
+        isPlaced(bot) && bot.turns !== null ? { ...bot, turns: inLobby(bot.turns, backAt) } : bot,
+      ),
+    },
+    isPlaced,
+    [{ from: null, text: "The server restarts. Please wait in the lobby." }],
+  );
+}
+
 const REASONS = [
   "was disconnected: the connection timed out",
   "was kicked: “Too many packets”",
   "was disconnected: the connection was reset",
 ] as const;
+
+/** The bot `name` is kicked now, whatever it's doing: the prototype's bar asked for it. */
+export function kicked(world: World, name: string): World {
+  return away(world, name, REASONS[1], BACK[1]);
+}
+
+/** The bot `name` goes with `phrase` and is back after `seconds`, by itself. */
+function away(world: World, name: string, phrase: string, seconds: number): World {
+  return happened(
+    withBot(world, name, (one) => ({
+      ...one,
+      state: "reconnecting",
+      since: world.clock,
+      settlesAt: world.clock + seconds * world.speed,
+    })),
+    { kind: "connection", phrase, bot: name, byItself: true },
+  );
+}
 
 /** One bot loses its connection; it's back a few seconds later, by itself. */
 function kick(world: World, dice: Dice): World {
@@ -198,18 +256,8 @@ function kick(world: World, dice: Dice): World {
     ),
   );
   const phrase = dice.pick(REASONS);
-  const away = dice.between(...BACK);
-  return bot === undefined || phrase === undefined
-    ? world
-    : happened(
-        withBot(world, bot.name, (one) => ({
-          ...one,
-          state: "reconnecting",
-          since: world.clock,
-          settlesAt: world.clock + away * world.speed,
-        })),
-        { kind: "connection", phrase, bot: bot.name, byItself: true },
-      );
+  const seconds = dice.between(...BACK);
+  return bot === undefined || phrase === undefined ? world : away(world, bot.name, phrase, seconds);
 }
 
 function wobbled(pings: Life["pings"], dice: Dice): Life["pings"] {

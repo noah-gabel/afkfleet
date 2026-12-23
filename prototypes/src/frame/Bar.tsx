@@ -1,10 +1,12 @@
-// The prototype's own bar: which topic and option, which look and how dense, for whom, how large the window
-// is, the theme, D3's preset switch and its time, the element names, the tuning panel, and Start over. It
-// has a surface of its own, so nobody takes it for a part of the app.
+// The prototype's own bar: which topic and option, which look and how dense, for whom and with which right
+// on a shared bot, how large the window is, the theme, D3's preset switch, its time and what can be made
+// to happen, the element names, the tuning panel, and Start over. It has a surface of its own, so nobody
+// takes it for a part of the app.
 import {
   ChevronsRightIcon,
   FlaskConicalIcon,
   RotateCcwIcon,
+  SkipForwardIcon,
   SlidersHorizontalIcon,
   TagIcon,
 } from "lucide-react";
@@ -12,6 +14,7 @@ import { timeOfDay } from "../shared/format";
 import type { MovesId } from "../shared/motion/styles";
 import { HAS_TEXTURES } from "../shared/pictures/Pixels";
 import { dateOf } from "../shared/world/events";
+import { nextPayout } from "../shared/world/pass";
 import { useWorld } from "../shared/world/world";
 import { BarButton, Choice } from "./BarButton";
 import {
@@ -23,11 +26,13 @@ import {
   type Pace,
   PEOPLE,
   PRESETS,
+  RIGHTS,
   SIZES,
   THEMES,
   TOPICS,
 } from "./choices";
 import { LOOK_NAMES, type LookId } from "./looks";
+import { MakeItHappen } from "./MakeItHappen";
 
 export function Bar({
   choices,
@@ -102,6 +107,15 @@ export function Bar({
           onChange={(preset) => onChange({ preset })}
         />
       ) : null}
+      {/* Only the admin has a bot somebody else shared. */}
+      {activity && choices.who === "admin" ? (
+        <Choice
+          name="Right on a shared bot"
+          values={RIGHTS}
+          value={choices.right}
+          onChange={(right) => onChange({ right })}
+        />
+      ) : null}
       <Choice
         name="Window"
         values={SIZES}
@@ -114,7 +128,12 @@ export function Bar({
         value={choices.theme}
         onChange={(theme) => onChange({ theme })}
       />
-      {activity ? <Time pace={choices.time} onPace={(time) => onChange({ time })} /> : null}
+      {activity ? (
+        <>
+          <Time pace={choices.time} onPace={(time) => onChange({ time })} />
+          <MakeItHappen />
+        </>
+      ) : null}
       <span className="ml-auto flex gap-1.5">
         <BarButton
           title="Click a part of the app to copy its name; with Shift, the part around it. Or hold Alt"
@@ -141,9 +160,22 @@ export function Bar({
   );
 }
 
-/** The fake world's clock: how fast it runs, what it shows, and a day more at once. */
+/** The fake world's clock: how fast it runs, what it shows, and a day or the way to a payout at once. */
 function Time({ pace, onPace }: { pace: Pace; onPace: (pace: Pace) => void }) {
   const { world, act } = useWorld();
+  const { open } = world;
+  const payout = open === null ? null : nextPayout(world, open);
+  const isOn = world.bots.some((one) => one.name === open && one.state === "online");
+  const why =
+    open === null
+      ? "Open a bot's page first: it goes to that bot's next payout"
+      : payout === null
+        ? `${open} has no payout set up`
+        : payout.rests
+          ? `${open}'s job has no payout. What was set up waits for a job that has`
+          : isOn
+            ? null
+            : `${open} isn't online`;
   return (
     <span className="flex items-center gap-1.5">
       <Choice name="Time" values={PACES} value={pace} onChange={onPace} />
@@ -153,6 +185,20 @@ function Time({ pace, onPace }: { pace: Pace; onPace: (pace: Pace) => void }) {
       >
         Skip a day
         <ChevronsRightIcon aria-hidden className="size-3" />
+      </BarButton>
+      <BarButton
+        title={
+          why ?? `To just before ${open} pays out. Everything that comes due on the way happens`
+        }
+        disabled={why !== null}
+        onClick={() => {
+          if (open !== null) {
+            act({ type: "skip-to-payout", bot: open });
+          }
+        }}
+      >
+        Skip to the next payout
+        <SkipForwardIcon aria-hidden className="size-3" />
       </BarButton>
       <span className="font-mono whitespace-nowrap text-frame-muted">
         {dateOf(world.clock, 0, true)}, {timeOfDay(world.clock)}

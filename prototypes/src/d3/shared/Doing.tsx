@@ -2,14 +2,28 @@
 // a few counters, and a problem on the thing it belongs to.
 import { TriangleAlertIcon } from "lucide-react";
 import { useShell } from "../../shared/shell";
-import { Button } from "../../shared/ui";
+import { Button, cx } from "../../shared/ui";
 import { mainProblem } from "../../shared/world/turns";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { doingLine, turnWords } from "./words";
 
-/** The status line. `idle` is what it says while nobody else has the bot, if not the usual. */
-export function Doing({ bot, idle }: { bot: Bot; idle?: string }) {
+/**
+ * The status line. `idle` is what it says while nobody else has the bot, if not the usual. `line` is the
+ * whole of it, whatever goes on; its bar then shows only while something else has the bot.
+ */
+export function Doing({
+  bot,
+  idle,
+  line,
+  tone,
+}: {
+  bot: Bot;
+  idle?: string;
+  line?: string;
+  /** How `line` stands out, where the bot waits for something. */
+  tone?: "warning" | "info" | null;
+}) {
   const { world } = useWorld();
   const { turns } = bot;
   if (turns === null) {
@@ -22,15 +36,26 @@ export function Doing({ bot, idle }: { bot: Bot; idle?: string }) {
     <div className="flex flex-col gap-1.5">
       <p
         data-name="status-line"
-        className={words === null ? undefined : "font-semibold tone-info tone-word"}
+        className={
+          words !== null || tone === "info"
+            ? "font-semibold tone-info tone-word"
+            : tone === "warning"
+              ? "font-semibold tone-warning tone-word"
+              : undefined
+        }
       >
-        {words ?? (bot.state !== "online" || stuck || idle === undefined ? doingLine(bot) : idle)}
+        {line ??
+          words ??
+          (bot.state !== "online" || stuck || idle === undefined ? doingLine(bot) : idle)}
       </p>
       {/* Its height stays, so nothing jumps when a turn begins. */}
       <span
         data-name="progress"
         aria-hidden="true"
-        className="block h-1 overflow-hidden rounded-full bg-muted"
+        className={cx(
+          "block h-1 overflow-hidden rounded-full",
+          line === undefined || words !== null ? "bg-muted" : null,
+        )}
       >
         {turn === null || words === null ? null : (
           <span

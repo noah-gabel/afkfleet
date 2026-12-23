@@ -83,9 +83,16 @@ export function knownItem(name: string): KnownItem | null {
   return ITEMS.find((one) => one.name === name) ?? null;
 }
 
+/** What a bot holds or gets and no item window offers. */
+const OTHERS: Readonly<Record<string, ItemIconName>> = {
+  "Diamond pickaxe": "pickaxe",
+  "Iron axe": "axe",
+  "Star shard": "star",
+};
+
 /** How the item `name` looks, whatever is known of it. */
 export function itemLook(name: string): { name: string; icon: ItemIconName } {
-  return { name, icon: knownItem(name)?.icon ?? "paper" };
+  return { name, icon: knownItem(name)?.icon ?? OTHERS[name] ?? "paper" };
 }
 
 /** What the shop pays for one `name`. */

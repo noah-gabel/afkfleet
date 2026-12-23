@@ -23,6 +23,9 @@ export type Theme = "light" | "dark";
 /** Whether the person switched the HugoSMP preset on in their app (D1-3). */
 export type PresetSwitch = "on" | "off";
 
+/** What the signed-in person may do with the bots others shared with them: D3-8 splits it here. */
+export type Right = "control" | "manage";
+
 /** How fast the fake world's clock runs. */
 export type Pace = "fast" | "real";
 
@@ -43,6 +46,8 @@ export interface Choices {
   theme: Theme;
   /** D3 only: D1 looks as if it were on. */
   preset: PresetSwitch;
+  /** D3 only. */
+  right: Right;
   /** D3 only: D1 always goes at the real pace. */
   time: Pace;
   /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
@@ -102,6 +107,11 @@ export const PRESETS: Values<PresetSwitch> = [
   { value: "off", label: "Off" },
 ];
 
+export const RIGHTS: Values<Right> = [
+  { value: "control", label: "Control" },
+  { value: "manage", label: "Manage" },
+];
+
 export const PACES: Values<Pace> = [
   { value: "fast", label: "Fast" },
   { value: "real", label: "Real" },
@@ -142,6 +152,7 @@ export function parseChoices(hash: string): Choices {
     size: known(SIZES, given.get("w")) ?? "1100",
     theme: known(THEMES, given.get("t")) ?? "light",
     preset: known(PRESETS, given.get("p")) ?? "on",
+    right: known(RIGHTS, given.get("right")) ?? "control",
     time: known(PACES, given.get("time")) ?? "fast",
     tuning: parseTuning(given.get("tune"), look),
     panel: given.get("panel") === "open",
@@ -154,9 +165,9 @@ export function parseChoices(hash: string): Choices {
 export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, density, who, size, theme, preset, time } =
     choices;
-  const { panel, names } = choices;
+  const { panel, names, right } = choices;
   const first = only === null ? `o=${option}` : `only=${only}`;
-  const last = topic === "d3" ? `&p=${preset}&time=${time}` : "";
+  const last = topic === "d3" ? `&p=${preset}&right=${right}&time=${time}` : "";
   const room = density === "auto" ? "" : `&room=${density}`;
   const tune = formatTuning(look, choices.tuning);
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;

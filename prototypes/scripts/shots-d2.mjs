@@ -262,13 +262,6 @@ const MOTIONS = [
     [60, 92, 130, 500],
     "the column is opened again on its way, at 94 ms",
   ],
-  [
-    "Turn around: Become",
-    "become-turned",
-    [/^BerryBot/],
-    [400, 1_090, 1_160, 1_600],
-    "the quick action is taken back at 1,100 ms",
-  ],
 ];
 /** Where to look: the part of the window the motion is in. */
 const SCROLLED = {

@@ -1,15 +1,29 @@
 // How time passes in the fake world: a step of its clock, a whole day skipped at once, and the change
 // from a slow clock to a fast one. Everything that's due on the way happens.
 import { count, money, span, timeOfDay } from "../format";
-import { chatted, type Event, happened, withBot } from "./change";
+import {
+  chatted,
+  type Event,
+  happened,
+  hourOf,
+  hourOver,
+  soldInChat,
+  soldMore,
+  withBot,
+} from "./change";
 import { countOf, withMore, without } from "./items";
 import { live, liveSkipping } from "./life";
+import { putBack } from "./post";
 import { stepTurns } from "./turns";
+import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";
 
 const DAY = 24 * 3_600;
 /** How long a quick action's result stays, in real seconds. */
 const SHOWS = 4;
+/** How long the first of two shows its result before the one that waited begins, and how long one takes. */
+const SHOWS_FIRST = 1;
+const RUNS = 2;
 /** The Sell job of D1: every minute one stack, which is what the farm gives in that time. */
 export const SALE_EVERY = 60;
 const STACK = 64;
@@ -23,8 +37,12 @@ export function tick(before: World, real: number, speed: number): World {
   const seconds = real * speed;
   let next = live(onward(world, seconds, null), real);
   for (const [key, running] of Object.entries(world.running)) {
-    if (running.result === null && running.doneAt <= next.clock) {
+    const over = next.clock - running.doneAt;
+    if (running.result === null && over >= 0) {
       next = finish(next, key, running);
+    } else if (running.again !== null && running.result !== null && over >= SHOWS_FIRST * speed) {
+      const again = beginQuick(running.action, running.again, next);
+      next = { ...next, running: { ...next.running, [key]: again } };
     } else if (running.result !== null && running.doneAt + SHOWS * speed <= next.clock) {
       const { [key]: _over, ...rest } = next.running;
       next = { ...next, running: rest };
@@ -33,26 +51,114 @@ export function tick(before: World, real: number, speed: number): World {
   return next;
 }
 
+/** A quick action of D1 as it begins at `world`'s clock. */
+export const beginQuick = (
+  action: ActionId,
+  bots: readonly string[],
+  { clock, speed }: Pick<World, "clock" | "speed">,
+): Running => ({
+  action,
+  bots,
+  startedAt: clock,
+  doneAt: clock + RUNS * speed,
+  result: null,
+  again: null,
+});
+
 /** One minute of a skipped day at a time: fine enough for a sale every minute. */
 const SKIPS = 60;
 
 /** `world` a day later, with everything that came due on the way. */
-export function skipDay(world: World): World {
+export const skipDay = (world: World): World => skipped(world, DAY);
+
+/** How long before a payout a skip to it ends, in real seconds: so it's seen to happen. */
+const BEFORE = 3;
+/** No skip goes further, in days: nothing a person sets comes later. */
+const FAR = 100;
+
+/** `world` just before the next payout of the bot `name`, however far that is. */
+export function skipToPayout(world: World, name: string): World {
+  const due = nextPayout(world, name);
+  if (due === null) {
+    return world;
+  }
+  if (due.when === "schedule") {
+    return skipped(world, Math.min(FAR * DAY, due.at - world.clock - BEFORE * world.speed));
+  }
+  // From an amount: an hour at a time, until it has paid.
+  const paidAt = (one: World) =>
+    one.bots.find((bot) => bot.name === name)?.turns?.paid[due.key]?.at ?? null;
+  const before = paidAt(world);
+  let next = world;
+  for (let hours = 0; hours < 14 * 24 && paidAt(next) === before; hours += 1) {
+    next = skipped(next, 3_600);
+  }
+  return next;
+}
+
+/**
+ * The payout of the bot `name` that comes by itself; null if there's none. `rests`: it's set up, but the
+ * bot's job has no payout, so it's kept and nothing is paid out.
+ */
+export function nextPayout(
+  world: World,
+  name: string,
+): { key: string; when: "schedule" | "level"; at: number; rests: boolean } | null {
+  const turns = world.bots.find((bot) => bot.name === name)?.turns;
+  const resting = turns?.plan.resting ?? [];
+  const task = [...(turns?.plan.tasks ?? []), ...resting].find(
+    (one) => one.kind === "payout" && (one.when.at === "schedule" || one.when.at === "level"),
+  );
+  const at = task === undefined ? undefined : turns?.due[task.key];
+  return task === undefined || at === undefined
+    ? null
+    : {
+        key: task.key,
+        when: task.when.at === "schedule" ? "schedule" : "level",
+        at,
+        rests: resting.includes(task),
+      };
+}
+
+/** The bot `name` is stopped, and its payout comes due without it. */
+export function stoppedOverPayout(world: World, name: string): World {
+  const due = nextPayout(world, name);
+  if (due === null || due.when !== "schedule") {
+    return world;
+  }
+  const stopped = happened(
+    withBot(world, name, (bot) => ({ ...bot, state: "stopped", since: world.clock })),
+    { kind: "bot", phrase: `stopped ${name}`, bot: name },
+  );
+  return skipped(stopped, due.at - world.clock + 25 * 60);
+}
+
+/** `world` after `seconds` of its clock at once, with everything that came due on the way. */
+export function skipped(world: World, seconds: number): World {
+  if (seconds <= 0) {
+    return world;
+  }
   const first = world.nextId;
   // What's under way ends first, so nothing hangs in the air for a day.
   let next: World = {
     ...world,
     running: {},
-    bots: world.bots.map((bot) => ({ ...bot, settlesAt: Math.min(bot.settlesAt, world.clock) })),
+    bots: world.bots.map((bot) => ({
+      ...bot,
+      settlesAt: Math.min(bot.settlesAt, world.clock),
+      // A restart of the server is over long before.
+      turns: bot.turns?.away?.backAt == null ? bot.turns : putBack(bot.turns),
+    })),
   };
   let sales: readonly Sale[] = [];
   const keep = (sale: Sale) => {
     sales = [...sales, sale];
   };
-  for (let passed = 0; passed < DAY; passed += SKIPS) {
+  for (let passed = 0; passed < seconds; passed += SKIPS) {
     const hour = Math.floor(next.clock / 3_600);
-    next = liveSkipping(onward(next, SKIPS, keep), SKIPS);
-    if (Math.floor(next.clock / 3_600) !== hour || passed + SKIPS >= DAY) {
+    const step = Math.min(SKIPS, seconds - passed);
+    next = liveSkipping(onward(next, step, keep), step);
+    if (Math.floor(next.clock / 3_600) !== hour || passed + step >= seconds) {
       next = inAnHour(next, sales);
       sales = [];
     }
@@ -110,23 +216,25 @@ function paced(world: World, speed: number): World {
   }
   const { clock } = world;
   const at = (time: number) => clock + ((time - clock) * speed) / world.speed;
+  const turnsAt = (turns: BotTurns): BotTurns => ({
+    ...turns,
+    turn:
+      turns.turn === null
+        ? null
+        : { ...turns.turn, startedAt: at(turns.turn.startedAt), doneAt: at(turns.turn.doneAt) },
+    goesOnAt: turns.goesOnAt === null ? null : at(turns.goesOnAt),
+    away:
+      turns.away === null || turns.away.backAt === null
+        ? turns.away
+        : { ...turns.away, backAt: at(turns.away.backAt) },
+  });
   return {
     ...world,
     speed,
     bots: world.bots.map((bot) => ({
       ...bot,
       settlesAt: at(bot.settlesAt),
-      turns:
-        bot.turns === null || bot.turns.turn === null
-          ? bot.turns
-          : {
-              ...bot.turns,
-              turn: {
-                ...bot.turns.turn,
-                startedAt: at(bot.turns.turn.startedAt),
-                doneAt: at(bot.turns.turn.doneAt),
-              },
-            },
+      turns: bot.turns === null ? null : turnsAt(bot.turns),
     })),
     running: Object.fromEntries(
       Object.entries(world.running).map(([key, one]) => [
@@ -140,6 +248,9 @@ function paced(world: World, speed: number): World {
 /** One step of the clock: what the bots do in it. `keep` takes the sales of a skipped day. */
 function onward(world: World, seconds: number, keep: ((sale: Sale) => void) | null): World {
   let next: World = { ...world, clock: world.clock + seconds };
+  if (hourOf(next.clock) !== hourOf(world.clock)) {
+    next = hourOver(next);
+  }
   if (Math.floor(next.clock / DAY) !== Math.floor(world.clock / DAY)) {
     next = newDay(next);
   }
@@ -236,13 +347,15 @@ function takeTurns(
     skips: keep !== null,
   });
   let next = withBot(world, bot.name, () => step.bot);
-  next = chatted(
-    next,
-    (one) => one.name === bot.name,
-    step.said.map((text) => ({ from: null, text })),
-  );
+  for (const { text, sums } of step.said) {
+    next = sums
+      ? soldInChat(next, bot.name, text)
+      : chatted(next, (one) => one.name === bot.name, [{ from: null, text }]);
+  }
   for (const { sale, ...one } of step.happened) {
-    if (sale !== undefined && keep !== null) {
+    if (sale?.sums === true) {
+      next = soldMore(next, bot.name, sale);
+    } else if (sale !== undefined && keep !== null) {
       keep({ ...sale, bot: bot.name, time: timeOfDay(world.clock), phrase: one.phrase });
     } else {
       next = happened(next, { ...one, bot: bot.name, byItself: true });
