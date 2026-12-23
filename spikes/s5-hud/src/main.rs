@@ -351,11 +351,11 @@ static UNREADABLE: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// azalea only logs.
 const NO_SESSION: &str = "(session server)";
 
-/// The bytes of the packet azalea read last, and what `repair` made of the HUD packets it then
+/// The trace line of the packet azalea read last, and what `repair` made of the HUD packets it then
 /// couldn't read: `record` takes those. In memory only.
-static LAST_PACKET: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static LAST_PACKET: Mutex<String> = Mutex::new(String::new());
 static REPAIRED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
-/// A longer packet is no line of a HUD, and its bytes aren't kept.
+/// A longer packet is no line of a HUD, and isn't looked at.
 const LONGEST: usize = 64 * 1024;
 
 /// The process's only `tracing` subscriber. azalea reports an unreadable packet and a refused
@@ -392,11 +392,11 @@ impl Subscriber for Faults {
         let mut message = Message(String::new());
         event.record(&mut message);
         if *event.metadata().level() == Level::TRACE {
-            *LAST_PACKET.lock().unwrap() = traced(&message.0);
+            *LAST_PACKET.lock().unwrap() = message.0;
             return;
         }
         if let Some(fault) = fault(&message.0) {
-            if let Some(packet) = repair(&fault, &LAST_PACKET.lock().unwrap()) {
+            if let Some(packet) = repair(&fault, &traced(&LAST_PACKET.lock().unwrap())) {
                 REPAIRED.lock().unwrap().push(packet);
             }
             *UNREADABLE.lock().unwrap().entry(fault).or_default() += 1;
