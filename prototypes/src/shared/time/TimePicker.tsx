@@ -45,7 +45,7 @@ export function TimePicker({
       aria-label={label}
       className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3"
     >
-      <div className="flex items-center gap-1.5 rounded-lg border border-input bg-background p-1">
+      <div className="flex items-center gap-1.5 rounded-lg border border-input bg-field p-1">
         <Wheel
           label="Hour"
           size={24}

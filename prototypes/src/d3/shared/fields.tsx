@@ -8,7 +8,7 @@ import { Button, cx, Segmented } from "../../shared/ui";
 import { useWorld } from "../../shared/world/world";
 
 const INPUT =
-  "h-8 min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm placeholder:text-muted-foreground aria-invalid:border-destructive";
+  "h-8 min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm placeholder:text-muted-foreground aria-invalid:border-destructive";
 
 /** Enter hands on what was typed, as leaving the field does. */
 function onEnter(commit: () => void) {

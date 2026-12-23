@@ -306,7 +306,7 @@ export function Select({
     >
       <span className={hideLabel ? "sr-only" : undefined}>{label}</span>
       <select
-        className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm text-foreground control-size [&_option]:bg-popover [&_option]:text-popover-foreground"
+        className="h-8 min-w-0 rounded-lg border border-input bg-field px-2 text-sm text-foreground control-size [&_option]:bg-popover [&_option]:text-popover-foreground"
         {...props}
       >
         {children}

@@ -189,7 +189,7 @@ function BotCard({
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <Vitals bot={bot} short />
         {preset ? (
-          <span data-name="balance" className="flex flex-col items-end">
+          <span data-name="balance" className="ml-auto flex flex-col items-end">
             <span className="text-note text-muted-foreground">Balance</span>
             <span className="type-figure">
               <Rolling value={bot.balance} own={wasAsked(world, [bot])} format={money} />

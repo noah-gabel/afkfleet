@@ -62,7 +62,7 @@ export function ItemPicker({
           placeholder={blocks ? "Search blocks" : "Search items"}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="h-8 w-full rounded-lg border border-input bg-background pr-2 pl-8 text-sm placeholder:text-muted-foreground"
+          className="h-8 w-full rounded-lg border border-input bg-field pr-2 pl-8 text-sm placeholder:text-muted-foreground"
         />
       </div>
       {carried.length === 0 && others.length === 0 ? (

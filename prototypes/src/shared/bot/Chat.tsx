@@ -189,7 +189,7 @@ export function Chat({
           maxLength={256}
           onChange={(event) => setText(event.target.value)}
           data-name="chat-input"
-          className="h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-60"
+          className="h-8 w-full min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-60"
         />
         <button
           type="submit"

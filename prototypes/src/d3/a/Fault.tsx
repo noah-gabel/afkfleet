@@ -99,7 +99,7 @@ export function FaultLookup() {
             placeholder="F-1A2-03C"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
-            className="h-8 w-64 max-w-full rounded-lg border border-input bg-background pr-2 pl-8 font-mono text-sm placeholder:text-muted-foreground"
+            className="h-8 w-64 max-w-full rounded-lg border border-input bg-field pr-2 pl-8 font-mono text-sm placeholder:text-muted-foreground"
           />
         </span>
         {found === undefined ? (
