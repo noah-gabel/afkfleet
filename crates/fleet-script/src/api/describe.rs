@@ -794,6 +794,9 @@ pub const fn reason_meaning(reason: Refusal) -> &'static str {
         Refusal::Unanswered => {
             "No answer came within 5 s: the server may or may not have done it. The screen takes no click until it's opened again."
         }
+        Refusal::ScreenUnsure => {
+            "The server sent something about the screen, the cursor or the inventory that the bot couldn't read, so what it shows may be gone. No click goes out until the server opens a screen again, or sends the whole content of the open one; after a lost opening, only until the next opening. The screen can be closed."
+        }
         Refusal::NoSign => "No sign editor waits for an answer.",
         Refusal::SignChanged => "Another sign editor is open than the one the hook saw.",
         Refusal::SignAnswered => "The sign editor was answered already.",
@@ -1004,6 +1007,7 @@ mod tests {
                 "slot_changed",
                 "click_pending",
                 "unanswered",
+                "screen_unsure",
                 "no_sign",
                 "sign_changed",
                 "sign_answered",
