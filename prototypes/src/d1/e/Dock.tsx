@@ -166,10 +166,10 @@ function Column({
     <aside
       ref={column}
       data-name="column"
-      className="group/column flex w-[calc(var(--spacing)*(14+38*var(--fold)))] shrink-0 flex-col gap-2 overflow-hidden surface-column p-1 pt-2 control-size"
+      className="group/column flex w-[calc(var(--spacing)*(14+38*var(--fold)))] shrink-0 flex-col gap-2 surface-column p-1 pt-2 control-size"
     >
       <div className="relative h-[calc(var(--spacing)*(16-7*var(--fold)))] shrink-0">
-        <span className="absolute top-0 left-0 flex h-9 w-full items-center gap-2 pl-3">
+        <span className="absolute top-0 left-0 flex h-9 w-full items-center gap-2 overflow-hidden pl-3">
           <Logo />
           <span className={cx(NAME, "text-base tracking-tight")}>
             <Wordmark />

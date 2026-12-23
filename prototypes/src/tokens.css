@@ -1240,6 +1240,10 @@
   input::-ms-clear {
     display: none;
   }
+  /* Prototype only: what the Tab key brings into view comes with its outline, not up to the very edge. */
+  [data-slot="app-window"] :is(a, button, input, select, textarea, [tabindex]) {
+    scroll-margin: 0.5rem;
+  }
   /* The hand over every enabled control that acts on a click, so the whole app agrees: Tailwind
      v4's preflight gives buttons none, and a card's Start showed the arrow inside a card that
      showed the hand (ADR-0020, U114). A disabled control, or a label around one, keeps the arrow. */

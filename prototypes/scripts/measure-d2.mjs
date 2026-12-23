@@ -117,6 +117,32 @@ const play = (name) => (page) =>
     [...row.querySelectorAll("button")].at(-1).click();
   }, name);
 
+/** The screens every look is measured on: a name, what to open, and the buttons to press. */
+const WALKS = [
+  ["overview", { topic: "d1", o: "e" }, []],
+  ["bot page", { topic: "d1", o: "e" }, [/^BerryBot/]],
+  ["job sheet", { topic: "d1", o: "e" }, [/^BerryBot/, /^Change job/]],
+  ["menu", { topic: "d1", o: "e" }, [/^kim/]],
+  ["first run", { topic: "d1", o: "e", who: "new" }, []],
+  ["audit log", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Audit log/]],
+  ["agents", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Agents/]],
+  ["D3 A", { topic: "d3", o: "a" }, [/^BerryBot/]],
+  ["D3 A, jobs", { topic: "d3", o: "a" }, [/^BerryBot/, /^Change job/]],
+  ["D3 B", { topic: "d3", o: "b" }, [/^BerryBot/]],
+  ["D3 C", { topic: "d3", o: "c" }, [/^BerryBot/]],
+];
+
+async function walkTo(page, steps) {
+  for (const step of steps) {
+    await app(page)
+      .getByRole("button", { name: step })
+      .filter({ visible: true })
+      .first()
+      .click({ timeout: 5_000 });
+    await page.waitForTimeout(450);
+  }
+}
+
 const parts = {
   times,
   turns,
@@ -124,6 +150,7 @@ const parts = {
   frames,
   reduced,
   contrast,
+  controls,
   textures,
 };
 const asked = process.argv.slice(2);
@@ -244,19 +271,23 @@ async function times() {
         });
         await act(app);
         await app.waitForTimeout(700);
-        // The world goes on meanwhile: a number that ticks isn't part of it, nor what begins later.
-        const took = await app.evaluate(() =>
-          Math.max(
-            0,
-            ...window.rests
-              .filter(
-                (one) =>
-                  one.name !== "number" &&
-                  one.since > window.begun - 1 &&
-                  one.since < window.begun + 120,
-              )
-              .map((one) => one.since + one.took - window.begun),
-          ),
+        // The world goes on meanwhile: a number that ticks isn't part of it, nor what begins later, nor,
+        // but for a quick action, words that take each other's place.
+        const others = nth === inApp.length - 1 ? ["number"] : ["number", "span"];
+        const took = await app.evaluate(
+          (names) =>
+            Math.max(
+              0,
+              ...window.rests
+                .filter(
+                  (one) =>
+                    !names.includes(one.name) &&
+                    one.since > window.begun - 1 &&
+                    one.since < window.begun + 120,
+                )
+                .map((one) => one.since + one.took - window.begun),
+            ),
+          others,
         );
         found[nth].push(String(Math.round(took)));
       }
@@ -599,19 +630,6 @@ async function contrast() {
     "Every visible text on the overview, a bot's page, a sheet, a menu, a note, the first run, the admin's audit log and agents, and D3's three options (its option A also with its jobs open), with the colours the browser computed, laid over each other. AA asks for 4.5, for large text (24 px, or 19 px bold) for 3; a focus ring and a control's line for 3. Disabled controls aren't measured.",
   );
   say();
-  const walks = [
-    ["overview", { topic: "d1", o: "e" }, []],
-    ["bot page", { topic: "d1", o: "e" }, [/^BerryBot/]],
-    ["job sheet", { topic: "d1", o: "e" }, [/^BerryBot/, /^Change job/]],
-    ["menu", { topic: "d1", o: "e" }, [/^kim/]],
-    ["first run", { topic: "d1", o: "e", who: "new" }, []],
-    ["audit log", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Audit log/]],
-    ["agents", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Agents/]],
-    ["D3 A", { topic: "d3", o: "a" }, [/^BerryBot/]],
-    ["D3 A, jobs", { topic: "d3", o: "a" }, [/^BerryBot/, /^Change job/]],
-    ["D3 B", { topic: "d3", o: "b" }, [/^BerryBot/]],
-    ["D3 C", { topic: "d3", o: "c" }, [/^BerryBot/]],
-  ];
   const rows = [];
   const bad = [];
   const strong = { tune: "state:1.75" };
@@ -622,7 +640,7 @@ async function contrast() {
       let least = { ratio: 99, text: "" };
       let rings = 99;
       let words = 99;
-      for (const [name, choices, steps] of walks) {
+      for (const [name, choices, steps] of WALKS) {
         const page = await open({
           who: "user",
           w: 1100,
@@ -632,14 +650,7 @@ async function contrast() {
           look,
           t: theme,
         });
-        for (const step of steps) {
-          await app(page)
-            .getByRole("button", { name: step })
-            .filter({ visible: true })
-            .first()
-            .click();
-          await page.waitForTimeout(450);
-        }
+        await walkTo(page, steps);
         const found = await page.evaluate(measureContrast);
         texts += found.texts;
         rings = Math.min(rings, found.ring);
@@ -684,6 +695,169 @@ async function contrast() {
     table(["Look", "Screen", "What"], bad.slice(0, 40));
   }
   say();
+}
+
+/** Whether every button does something, and whether the keyboard reaches and shows every control. */
+async function controls() {
+  say("## Every control");
+  say();
+  say(
+    "Buttons: each one on the screen is pressed on a page of its own, with the page's clock stopped, so that whatever changes comes from the press. The one that's chosen already has nothing to do. Focus: the Tab key goes through the screen once; each stop has to show an outline of 2 px or more that nothing cuts off.",
+  );
+  say();
+  const rows = [];
+  const bad = [];
+  for (const [name, choices, steps] of WALKS) {
+    const row = [name];
+    const page = await browser.newPage({ viewport: { width: 1420, height: 900 } });
+    const url = `${pathToFileURL(FILE).href}#${new URLSearchParams({ who: "user", w: 1100, m: 3, look: 2, t: "light", ...choices })}`;
+    const reach = async () => {
+      await page.goto("about:blank");
+      await page.goto(url);
+      for (const step of steps) {
+        await app(page)
+          .getByRole("button", { name: step })
+          .filter({ visible: true })
+          .first()
+          .click({ timeout: 5_000 });
+        await page.clock.runFor(500);
+      }
+    };
+    await page.clock.install({ time: new Date("2026-12-23T12:00:00") });
+    await page.clock.pauseAt(new Date("2026-12-23T12:00:01"));
+    await reach();
+    const pressable = () => {
+      const dialog = [...document.querySelectorAll('[role="dialog"][aria-modal]')].at(-1);
+      return [
+        ...(dialog ?? document.querySelector('[data-slot="app-window"]')).querySelectorAll(
+          "button",
+        ),
+      ].filter(
+        (one) =>
+          one.getBoundingClientRect().width > 0 &&
+          one.closest("[inert]") === null &&
+          !one.matches(
+            ':disabled, [aria-disabled=true], [aria-pressed=true], [aria-current], [aria-checked=true][role="radio"]',
+          ),
+      );
+    };
+    const count = await page.evaluate(`(${pressable})().length`);
+    const dead = [];
+    for (let nth = 0; nth < count; nth += 1) {
+      if (nth > 0) {
+        await reach();
+      }
+      const said = await page.evaluate(`(async () => {
+        const one = (${pressable})()[${nth}];
+        let changes = 0;
+        const watch = new MutationObserver((all) => { changes += all.length; });
+        watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+        const name = one.getAttribute("aria-label") ?? one.textContent;
+        one.click();
+        for (let i = 0; i < 6; i += 1) {
+          await new Promise((done) => { const c = new MessageChannel(); c.port1.onmessage = done; c.port2.postMessage(0); });
+        }
+        return changes === 0 ? name : null;
+      })()`);
+      if (said !== null) {
+        dead.push(said);
+      }
+    }
+    await page.close();
+    row.push(`${count} pressed, ${dead.length} dead`);
+    for (const label of dead) {
+      bad.push([name, `dead: “${label.trim().slice(0, 50)}”`]);
+    }
+    for (const look of [1, 2, 3]) {
+      const cell = [];
+      for (const w of [800, 1100]) {
+        const at = await open({ who: "user", m: 3, t: "light", ...choices, look, w });
+        await walkTo(at, steps);
+        let stops = 0;
+        const seen = new Set();
+        for (let i = 0; i < 160; i += 1) {
+          await at.keyboard.press("Tab");
+          const found = await at.evaluate(focused);
+          if (found === null) {
+            continue;
+          }
+          if (seen.has(found.id)) {
+            break;
+          }
+          seen.add(found.id);
+          stops += 1;
+          if (found.problem !== null) {
+            bad.push([`${name}, look ${look}, ${w}`, `${found.problem}: “${found.name}”`]);
+          }
+        }
+        cell.push(stops);
+        await at.close();
+      }
+      row.push(cell.join(" / "));
+    }
+    rows.push(row);
+  }
+  table(
+    ["Screen", "Buttons", ...Object.values(LOOKS).map((look) => `${look}: stops at 800 / 1100`)],
+    rows,
+  );
+  if (bad.length === 0) {
+    say("Every button does something, and every stop shows its focus whole.");
+  } else {
+    table(["Where", "What"], bad);
+  }
+  say();
+}
+
+/** Runs in the page: what has the focus in the app, and what's wrong with how it's shown. */
+function focused() {
+  const one = document.activeElement;
+  const app = document.querySelector('[data-slot="app-window"]');
+  if (one === null || !app.contains(one)) {
+    return null;
+  }
+  window.ids ??= new Map();
+  const id = window.ids.get(one) ?? window.ids.size;
+  window.ids.set(one, id);
+  const style = getComputedStyle(one);
+  const wide = Number.parseFloat(style.outlineWidth);
+  const off = Number.parseFloat(style.outlineOffset);
+  const box = one.getBoundingClientRect();
+  let problem = style.outlineStyle === "none" || wide < 2 ? "no outline" : null;
+  if (box.width < 2 || box.height < 2) {
+    problem = "not to be seen";
+  }
+  const ring = wide + off;
+  // What's placed by itself is only cut off by what it's placed in.
+  let isFree = false;
+  for (let up = one.parentElement; problem === null && up !== null; up = up.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(up);
+    const { position } = getComputedStyle(up);
+    if (
+      (overflowX !== "visible" || overflowY !== "visible") &&
+      !(isFree && position === "static")
+    ) {
+      const edge = up.getBoundingClientRect();
+      const cut = Math.max(
+        edge.left - (box.left - ring),
+        edge.top - (box.top - ring),
+        box.right + ring - edge.right,
+        box.bottom + ring - edge.bottom,
+      );
+      if (cut > 1) {
+        problem = `cut off by ${Math.round(cut)} px (${up.dataset.name ?? up.className.toString().slice(0, 40)})`;
+      }
+    }
+    isFree = position === "absolute" || (isFree && position === "static");
+    if (up === app) {
+      break;
+    }
+  }
+  return {
+    id,
+    problem,
+    name: (one.getAttribute("aria-label") ?? one.textContent ?? "").trim().slice(0, 40),
+  };
 }
 
 /** Runs in the page. */

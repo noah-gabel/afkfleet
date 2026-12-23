@@ -145,7 +145,11 @@ export function Sheet({
         tabIndex={-1}
         className={cx(
           "relative flex w-full overflow-hidden surface-sheet outline-none",
-          quiet ? "max-w-[68%]" : wide ? "max-w-lg" : "max-w-sm",
+          quiet
+            ? "max-w-[68%]"
+            : wide
+              ? "max-w-[max(32rem,calc(var(--spacing)*128))]"
+              : "max-w-[max(24rem,calc(var(--spacing)*96))]",
         )}
       >
         <div ref={inner} className="flex min-w-0 flex-1 flex-col">

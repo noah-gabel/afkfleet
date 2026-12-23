@@ -61,8 +61,11 @@ function wayTo(element: HTMLElement): Way | undefined {
   }
   const [from, to] = [control.getBoundingClientRect(), element.getBoundingClientRect()];
   if (to.width > from.width * 2.5) {
-    // A row across its whole list only comes from the control's side: sideways it would leave its card.
-    return { x: 0, y: from.top > to.top ? 16 : -16 };
+    // A row across its whole list only comes from above or below: sideways it would leave its card. From
+    // below only at the end: elsewhere the rows that make room for it go that way.
+    const next = element.nextElementSibling;
+    const isLast = !(next instanceof HTMLElement && next.dataset.key !== undefined);
+    return { x: 0, y: isLast && from.top > to.top ? 16 : -12 };
   }
   return capped(
     {

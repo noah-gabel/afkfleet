@@ -39,10 +39,10 @@ function goes(): number {
 }
 
 const SHEETS = [
-  '[data-name="add-bot"]',
   '[data-name="change-job"]',
   '[data-name="change-template"]',
   '[data-name="add-line"]',
+  '[data-name="add-bot"]',
   '[data-name="sign-in-button"]',
 ];
 const CLOSE = '[role="dialog"][aria-modal] button[aria-label="Close"]';

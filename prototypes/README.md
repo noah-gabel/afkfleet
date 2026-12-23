@@ -2,10 +2,12 @@
 
 Clickable prototypes for the design track. They exist to choose between ways of building the app, by clicking through them. **Nothing here ships:** no part of the app imports this folder, all data is fake and in memory, and nothing is requested from any network.
 
-So far it holds two topics:
+It holds two topics:
 
 - **D1, structure and navigation:** five ways to structure the app, as [docs/design/D1-structure.md](../docs/design/D1-structure.md) describes them. Option E was chosen.
-- **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E.
+- **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E. Option A was chosen; B and C stay as they were.
+
+Over both lies **D2, how it looks and moves**, as [docs/design/D2-look-and-motion.md](../docs/design/D2-look-and-motion.md) describes it: three looks for every screen, and three styles of motion, each chosen by itself in the bar.
 
 ## Run it
 It's a pnpm project of its own, outside the root workspace. In this folder:
@@ -23,13 +25,24 @@ Then open `http://localhost:5190`.
 | `pnpm typecheck` | Checks the types |
 | `pnpm build` | Builds it into `target/dist/` |
 | `pnpm single` | Builds it, then writes the one HTML file |
+| `pnpm mine` | The same for the user alone, with Mojang's textures (below) |
+| `node scripts/shots-d2.mjs` | D2's screenshots and the motions frame by frame, into `target/shots/d2/` |
+| `node scripts/measure-d2.mjs` | Measures the motions and the contrast, into `target/shots/d2/measured.md` (below) |
 | `node scripts/shots.mjs` | D1's screenshots, into `target/shots/d1/` |
 | `node scripts/shots-d3.mjs` | D3's screenshots, into `target/shots/d3/` |
 
-Both screenshot scripts open the one file, so run `pnpm single` first. They use the installed Edge and borrow Playwright from `apps/desktop`, so the repository's root needs `pnpm install` once. Each writes an `index.md` that says which clicks led to each picture; D3's shows the task everyone tries, “make this bot sell sweet berries, and pay out every two days”, one picture per click up to the first payout, and counts its clicks. It fails if a payout comes too early or gives another reason.
+The scripts open the one file, so run `pnpm single` first. They use the installed Edge and borrow Playwright from `apps/desktop`, so the repository's root needs `pnpm install` once. Each screenshot script writes an `index.md` that says what each picture shows; D3's shows the task everyone tries, “make this bot sell sweet berries, and pay out every two days”, one picture per click up to the first payout, and counts its clicks. It fails if a payout comes too early or gives another reason.
 
 ## The one file
-`pnpm single` writes `target/afkfleet-prototype.html`, with both topics in it. It holds the script, the styles and the fonts, opens with a double click, and needs no server and no network. A Content-Security-Policy inside it refuses every request. The script fails if anything in the file still points outside it.
+`pnpm single` writes `target/afkfleet-prototype.html`, with both topics in it. It holds the script, the styles and the fonts, opens with a double click, and needs no server and no network. A Content-Security-Policy inside it refuses every request. The script fails if anything in the file still points outside it, and if anything of a Mojang texture is in it (`scripts/no-mojang.mjs`): it's the file for friends.
+
+## The user's own file
+`pnpm mine` writes `target/afkfleet-prototype-mine.html`: the same app, with Minecraft's own textures for items, hearts and hunger. **It's for the user alone and is never passed on;** its bar says so too.
+
+- `scripts/mojang.mjs` fetches the client of the pinned Minecraft version from Mojang, checks its size and SHA-1 against Mojang's manifest, and takes only the textures `src/shared/pictures/names.json` names. Everything stays in `target/mojang/`; the script refuses to write where git doesn't ignore it. It needs the network once.
+- Git holds the textures' names, never a picture.
+- A texture is always enlarged by a whole number of the screen's pixels, so its own pixels stay square and sharp at every size, look and Windows scaling.
+- An item without a texture in that list, and everything in the friends' file, shows the drawn icon.
 
 ## The bar on top
 The dark bar isn't part of the app. Its choices stay in the URL's hash, so a link or a reload keeps them:
@@ -38,22 +51,49 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 |---|---|---|
 | `topic` | `d1`, `d3` | The topic: Structure, or What a bot does. Without it, D3 |
 | `o` | D1: `a` to `e`; D3: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine |
+| `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
+| `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 1 |
+| `room` | `compact`, `roomy` | How dense it is. Without it (Auto), compact at 800×600 and for the admin's tables, roomy elsewhere |
+| `lab` | `open` | The motion lab is open instead of the app (below) |
 | `who` | `new`, `user`, `admin` | Who is looking: a new friend, a normal user, an admin who also writes scripts |
 | `w` | `800`, `1100`, `fill` | The app window: 800×600, 1100×720, or the rest of the page |
 | `t` | `light`, `dark` | The theme |
 | `p` | `on`, `off` | D3 only: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch |
 | `time` | `fast`, `real` | D3 only: how fast the fake world's clock goes (below) |
-| `tune` | such as `speed:1.5,tint:warm` | What the tuning panel changed (below); without it, everything is as designed |
+| `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
 | `panel` | `open` | The tuning panel is open |
 | `names` | `on` | The names are on (below) |
 | `only` | as `o` | One option, with the choices of topic and option hidden: for a friend who shouldn't see the others |
 
-For example `#topic=d3&o=c&who=user&w=800&t=dark`, or `#topic=d3&only=a&who=new&w=1100&t=light`.
+For example `#topic=d3&o=a&look=3&m=2&who=user&w=800&t=dark`, or `#topic=d3&only=a&who=new&w=1100&t=light`.
 
 **Start over**, or another person, makes new data. Switching the option differs between the topics:
 
 - **D1 keeps it:** its options share one fake world, so the same bots can be compared in all five.
 - **D3 starts over,** as Start over does. So A, B and C are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
+
+## The looks and the motion
+**Look** in the bar changes every screen of both topics at once, without losing your place:
+
+| Look | What it is |
+|---|---|
+| **1 · Graphite** | Today's app, tidied: flat, hairlines, square sheets, dense |
+| **2 · Soft depth** | Cards and a floating column with soft shadows, more room, blur behind sheets |
+| **3 · Quiet** | Almost no boxes: room and type divide the page; colour only where it means something |
+
+They share the user's own values: the accent's hue (262), the cool background, 8 px corners and the spring. They differ in their surfaces, depth, type and room.
+
+**Motion** beside it changes what a change looks like, in every look:
+
+| Style | Its idea |
+|---|---|
+| **1 · Travel** | Everything comes from somewhere and goes somewhere, and one sees it on its way |
+| **2 · Settle** | Things are set down where they belong, from a little above, with a little depth |
+| **3 · Dissolve** | Things change where they are: one fades as the other comes, and almost nothing travels |
+
+Every motion can be turned around in the middle: click again, and it goes back from where it is, with the speed it has. Nothing has to be waited for. With reduced motion, in the panel or in Windows, nothing travels or grows any more, things fade.
+
+**Motion lab** in the bar opens a page with the three styles side by side, at the look that's on: a sheet, an item that arrives, one that moves between slots (also by dragging it), hearts and hunger, “Pay out now” in its button, and a line in a list. Each row plays one or all three, there and back, in a loop, or five times slower. Below them stands the inventory's slot, in the grid and alone.
 
 ## Playing D3
 The task to play in each option: **make `AfkBot1` sell sweet berries, and pay out to `AfkMain` every two days.** Then press **Skip a day** twice: the payout comes on the second, not on the first.
@@ -75,19 +115,29 @@ A payout always says what caused it: "2 days were over", "it had more than 10M",
 By itself, too, the world moves: chat comes in, a farm fills the inventory, hunger falls, and every few minutes a bot is kicked and comes back within seconds.
 
 ## The tuning panel
-**Tuning** in the bar opens a panel beside the app, for both topics. It changes the running app at once: how long a motion takes and how it springs, the spacing, the corners, the accent, the background's tint, light or dark, and reduced motion. The app stays usable beside it.
+**Tuning** in the bar opens a panel beside the app, for both topics. It changes the running app at once, and the app stays usable beside it.
 
-**Copy settings** copies everything as one line of JSON, to paste to the design session. **Reset** puts the designed values back. The values are in the hash too, so a link keeps them.
+| Part | What it changes |
+|---|---|
+| **Motions** | Every motion of the app with a **Play** button, which plays it in the app on the left. The arrow beside some turns it around half way. **Slow, 5×** makes all of them five times slower |
+| **How it moves** | How long a motion takes, the spring's bounce and stiffness, and reduced motion |
+| **Room and size** | Spacing, type size, and the corners: a control's, in pixels; cards and sheets follow in the look's proportion |
+| **Depth** | The shadows, and the blur behind sheets |
+| **Colours** | The state colours' strength, the accent's hue, the background's tint, light or dark |
+
+If a motion has nothing to show on the screen that's open, it says what to open first.
+
+**Copy settings** copies everything as one line of JSON, the look, the motion and the density included, to paste to the design session. **Paste settings** takes such a line, also one from the first tuning panel, which had no look yet. **Reset** puts the look's own values back. Switching the look while something is changed asks whether to keep the changes or take the new look's values. The values are in the hash too, so a link keeps them.
 
 ## The names
 Every part a person might talk about has a name. Switch on **Names** in the bar, or hold **Alt**: the part under the pointer gets an outline and its name, and a click copies the name instead of pressing the part. With **Shift** held, it's the part around that one. On a PC with several keyboard layouts, Alt+Shift may also switch the layout; the switch in the bar avoids that.
 
 | Where | Names |
 |---|---|
-| Around everything | `note`, `menu`, `logo`, `screen-title`, `back-button`, `empty-state`, `badge`, `count-badge`, `state`, `state-dot`, `bot-head`, `needs-you`, `switch`, `choice`, `choice-card`, `select`, `counter`, `problem`, `balance` |
+| Around everything | `note`, `menu`, `sheet-shade`, `logo`, `screen-title`, `back-button`, `empty-state`, `badge`, `count-badge`, `state`, `state-dot`, `bot-head`, `needs-you`, `switch`, `choice`, `choice-card`, `select`, `counter`, `problem`, `balance` |
 | The column | `column`, `column-fold`, `all-bots`, `bot-row`, `add-bot`, `user-menu`, `nav-accounts`, `nav-servers`, `nav-workshop`, `nav-admin` |
 | The overview | `overview`, `overview-summary`, `bot-card`, `bot-doing`, `power-button`, `quick-action`, `vitals`, `health`, `hunger` |
-| A bot's page | `bot-page`, `bot-header`, `take-over`, `sign-in-button`, `live-view`, `chat`, `chat-line`, `chat-input`, `chat-send`, `timeline`, `event`, `status`, `stars`, `last-payout`, `inventory`, `item-slot`, `quick-actions`, `status-line`, `progress`, `settings-button`, `set-up-like`, `set-up-like-window`, `set-up-like-choice`, `set-up-like-note`, `preset-off`, `no-preset` |
+| A bot's page | `bot-page`, `bot-parts`, `bot-header`, `take-over`, `sign-in-button`, `live-view`, `chat`, `chat-line`, `chat-input`, `chat-send`, `timeline`, `event`, `status`, `stars`, `last-payout`, `inventory`, `item-slot`, `lone-slot`, `quick-actions`, `status-line`, `progress`, `settings-button`, `set-up-like`, `set-up-like-window`, `set-up-like-choice`, `set-up-like-note`, `preset-off`, `no-preset` |
 | D3, option A | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `background-tasks`, `background-task`, `task-settings`, `payout-window`, `auction-window` |
 | D3, option B | `template-card`, `change-template`, `template-choices`, `template-choice`, `template-form`, `form-field`, `item-button`, `background-templates`, `background-template`, `add-template` |
 | D3, option C | `routine`, `first-line`, `routine-line`, `line-blank`, `blank-window`, `line-status`, `line-switch`, `do-it-now`, `remove-line`, `add-line`, `line-choices`, `line-choice`, `price-window` |
@@ -97,6 +147,7 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | Workshop | `workshop`, `script-row`, `script`, `script-text`, `script-example-row`, `script-example`, `script-declares`, `friend-sees` |
 | Admin | `admin`, `admin-people`, `admin-agents`, `admin-audit`, `approvals`, `approval-row`, `users`, `user-row`, `invites`, `invite-row`, `agent-row`, `filters` |
 | Profile and Connection | `profile`, `connection`, `setting-row` |
+| The motion lab | `motion-lab`, `lab-style-1` to `-3`, `lab-row-…`, `lab-sheet-1` and so on (the moment `sheet`, `pickup`, `move`, `hearts`, `pay` or `list`, and the style), `lab-slots` |
 | D1's option A | `sidebar`, `bots-home`, `nav-bots`, `nav-profile`, `nav-connection` |
 | D1's option B | `rail`, `rail-tile`, `settings-list` |
 | D1's option C | `top-bar`, `server-menu`, `tab-board`, `tab-activity`, `tab-setup`, `board`, `board-totals`, `board-row`, `board-strip`, `strip-tile`, `activity` |
@@ -105,14 +156,27 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 ## Where things are
 | Folder | What it holds |
 |---|---|
-| `src/frame/` | The bar, the tuning panel, the names, the app window, and what the window gives the app (sheets, tips, notes) |
+| `src/frame/` | The bar, the looks' values (`looks.ts`), the tuning panel and its motions, the names, the app window, and what the window gives the app (sheets, tips, notes) |
 | `src/shared/` | What every option uses: the fake world, the placeholder icons, the primitives, the bot's page and all other screens |
+| `src/shared/motion/` | The motion: the springs, the three styles, the engine, and what uses them (below) |
+| `src/shared/pictures/` | The textures' names, and how one is shown |
+| `src/lab/` | The motion lab |
 | `src/shared/world/life.ts` | What happens by itself: chat, hunger, kicks, pings |
 | `src/shared/world/turns.ts` | D3's fake bot: one main activity, and tasks that take turns with it, one at a time |
 | `src/d1/` | D1's five shells: `a/` to `e/` |
 | `src/d3/` | D3's three ways to say what a bot does: `a/`, `b/` and `c/`. Each turns its own setup into the same kind of plan for the fake bot. `shared/` holds what they have in common, such as the item window |
-| `scripts/` | The one file, and the screenshots |
-| `src/tokens.css` | A copy of the app's tokens; what only the prototype needs is marked "Prototype only" |
+| `scripts/` | The one file, the textures, the screenshots, and the measuring |
+| `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
+
+## How the motion works
+- **One engine** (`engine.ts`) moves everything on springs, one step a frame. Whatever is under way keeps its place and its speed when it gets another goal: that's why everything can be turned around. It writes only transforms, opacity and, where a style asks for it, a blur. The one exception is the column's fold, which lays the page out at each step.
+- **The styles** (`styles.ts`) hold the times, and `acts.ts` what arriving, leaving, moving and changing mean in each.
+- **What's gone is gone at once** for the app. What's seen leaving is a copy nobody can click, so nothing waits for a motion.
+- **To use it:** `Sheet` and `Menu` grow by themselves (`useGrowth`); a list whose parts have a `data-key` inside `Moves` moves them; `Become` is for what changes inside a control, `Rolling` for a number, `useStacks` for slots.
+- A style belongs to the nearest `data-moves` around an element, so two can stand side by side, as in the lab.
+
+## Measuring
+`node scripts/measure-d2.mjs` opens the built files and writes what it finds: how long each motion takes, whether it jumps or loses its speed when it's turned around, whether presses in the middle of one arrive, dropped frames, reduced motion, the contrast of every text in each look and theme, and whether the textures' pixels are sharp. Name parts to run only those: `times`, `turns`, `clicks`, `frames`, `reduced`, `contrast`, `textures` (this one needs `pnpm mine`). Leave the PC alone while it measures frames.
 
 ## Adding a later topic
 1. Give it a folder beside `d1/`, such as `d4/`, with a component for each option.
@@ -121,9 +185,9 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 4. If it changes what the shared screens say about a bot, give them its words through a context, as D3 does (`shared/activity.ts`).
 
 ## Rules
-- Every colour is a token in `src/tokens.css`, in both `:root` and `.dark`.
-- Every icon is from `lucide-react` or drawn here. Nothing from Minecraft or Mojang, and nothing that looks like it.
+- Every colour is a token in `src/tokens.css`, for every look, light and dark. A look is values and a few surfaces by `data-look`: no screen is written twice.
+- Every icon is from `lucide-react` or drawn here. Nothing from Minecraft or Mojang is in git or in the friends' file, and nothing drawn here looks like it.
 - Names, addresses and numbers are placeholders. Nothing real, nothing personal.
-- Every motion in the app uses `motion-sheet`, `motion-note`, `motion-knob`, `motion-fade` or `motion-progress` from `src/tokens.css`, never a duration of its own: that's how the tuning panel and reduced motion reach it.
+- Every motion goes through `src/shared/motion/`, or through a `motion-…` utility of `src/tokens.css`, never with a duration of its own: that's how the look, the style, the tuning panel and reduced motion reach it.
 - Every part a person might talk about has a `data-name` (a `name` on `Panel`, `Sheet` and `Menu`): short, in the app's own words, and in the list above.
 - The app reacts to its window's width (`@container/app`), never to the browser's.
