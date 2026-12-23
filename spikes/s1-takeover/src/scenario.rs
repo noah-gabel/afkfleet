@@ -590,9 +590,10 @@ async fn left_open(r: &mut Report, hub: &Hub, bot: &Client) {
         let open = hub.with(|h| h.tally.teleports_left_open);
         println!("  rcon> {}", rcon::run(&format!("execute as {BOT} at @s run tp @s ~3 ~ ~-4 ~45 ~10")));
         let meant = (rcon::position(BOT).unwrap(), rcon::numbers(BOT, "Rotation"));
+        let before = teleports(hub);
         visitor.leave();
         let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
-        let (open, before) = (hub.with(|h| h.tally.teleports_left_open) - open, teleports(hub));
+        let open = hub.with(|h| h.tally.teleports_left_open) - open;
         r.check("the client left a relative teleport open", ok && free && open > 0,
             format!("{open} open; {:?}", hub.with(|h| h.tally.teleports.last().cloned())));
         // Longer than the second after which azalea says where it is unasked.

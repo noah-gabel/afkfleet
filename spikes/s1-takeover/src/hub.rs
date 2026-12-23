@@ -25,7 +25,8 @@ use azalea::protocol::packets::ProtocolPacket;
 use azalea::protocol::packets::config::ClientboundConfigPacket;
 use azalea::protocol::packets::game::s_container_click::{HashedStack, ServerboundContainerClick};
 use azalea::protocol::packets::game::{
-    ClientboundDisguisedChat, ClientboundGamePacket, ClientboundKeepAlive, ServerboundAcceptTeleportation,
+    ClientboundDisguisedChat, ClientboundGamePacket, ClientboundKeepAlive, ClientboundPlayerPosition,
+    ServerboundAcceptTeleportation,
     ServerboundChunkBatchReceived, ServerboundContainerClose, ServerboundGamePacket, ServerboundPlayerAction,
     ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundPong, s_player_action, s_player_command,
 };
@@ -76,6 +77,7 @@ pub struct ClientLeg {
     /// Our own teleport to where the bot stands; its answer never reaches the server.
     spawn_teleport: Option<u32>,
     pings: VecDeque<u32>,
+    /// The server's teleports the client hasn't answered, with the place each of them means.
     teleports: VecDeque<(u32, Vec3, LookDirection)>,
     batches: u32,
     input: ServerboundPlayerInput,
@@ -173,6 +175,24 @@ pub struct Inner {
 }
 
 pub struct Hub(Mutex<Inner>);
+
+/// Where a teleport puts a bot that is at `from`: each of its numbers is a place, or a step.
+fn landing(p: &ClientboundPlayerPosition, from: (Vec3, LookDirection)) -> (Vec3, LookDirection) {
+    let step = |relative: bool, from: f64, number: f64| if relative { from + number } else { number };
+    let (at, look, to, relative) = (from.0, from.1, &p.change, &p.relative);
+    let turn = |relative, from: f32, number: f32| step(relative, from.into(), number.into()) as f32;
+    (
+        Vec3::new(
+            step(relative.x, at.x, to.pos.x),
+            step(relative.y, at.y, to.pos.y),
+            step(relative.z, at.z, to.pos.z),
+        ),
+        LookDirection::new(
+            turn(relative.y_rot, look.y_rot(), to.look_direction.y_rot()),
+            turn(relative.x_rot, look.x_rot(), to.look_direction.x_rot()),
+        ),
+    )
+}
 
 fn count<K: Ord>(map: &mut BTreeMap<K, u32>, key: K) {
     *map.entry(key).or_default() += 1;
@@ -483,7 +503,14 @@ impl Inner {
                 raw
             }
             P::PlayerPosition(p) => {
-                client.teleports.push_back((p.id, p.change.pos, p.change.look_direction));
+                // From this packet on the server takes no move of the client's until it's
+                // answered. So a relative one counts from where the bot is now, not from where a
+                // client that hasn't seen it yet walks on to.
+                let from = client.teleports.back().map(|(_, at, look)| (*at, *look))
+                    .or_else(|| self.mirror.as_ref().map(|m| (m.position, m.look)))
+                    .unwrap();
+                let (at, look) = landing(p, from);
+                client.teleports.push_back((p.id, at, look));
                 raw
             }
             P::ChunkBatchFinished(_) => {
@@ -648,11 +675,13 @@ impl Inner {
         }
         self.tally.teleports_left_open += client.teleports.len() as u32;
         for (id, position, direction) in &client.teleports {
-            self.send(ServerboundGamePacket::AcceptTeleportation(ServerboundAcceptTeleportation {
+            let answer = ServerboundGamePacket::AcceptTeleportation(ServerboundAcceptTeleportation {
                 id: *id,
                 position: *position,
                 direction: *direction,
-            }));
+            });
+            self.tell(false, &answer);
+            self.send(answer);
             if let Some(mirror) = &mut self.mirror {
                 mirror.position = *position;
                 mirror.look = *direction;
