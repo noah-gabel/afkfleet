@@ -83,3 +83,4 @@ Each architecture decision record (ADR) holds one decision with its context, its
 - [0058. A batch of shift-clicks is one action: `menu.shift_click_all`](adr/0058-a-batch-of-shift-clicks-is-one-action.md)
 - [0059. A push the registry fails is tried again; v0.4.0 is never released](adr/0059-a-push-the-registry-fails-is-tried-again.md)
 - [0060. After Phase 17: a build track and a design track, spikes before anything is built, and presets that may name public servers](adr/0060-the-build-track-and-the-design-track.md) (Phases 18 and 19; amends ADR-0056's model)
+- [0062. A packet azalea can't read: the screen is unsure, a kick waits, and the log counts](adr/0062-a-packet-azalea-cant-read.md)
