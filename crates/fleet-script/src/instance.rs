@@ -457,6 +457,11 @@ impl Instance {
     /// knows which screen opened says so with
     /// [`screen_opened`](Self::screen_opened).
     ///
+    /// **No hook of a script without `on_menu_open` runs behind a server's
+    /// screen,** at any event and any wake: one that `moment` shows is closed
+    /// first, in the same answer, and what was held is pressed again, so the
+    /// hook sees no screen and may act (ADR-0061).
+    ///
     /// [`HookEvent::Click`] tells the script that its action's fate came,
     /// or that it wasn't sent after all: the next action may go, whether it
     /// defines `on_click` or not.

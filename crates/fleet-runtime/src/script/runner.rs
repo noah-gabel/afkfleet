@@ -1,6 +1,6 @@
 //! [`ScriptRunner`]: runs a bot's script in one session (Plan.md P15.16 to
 //! P15.18, P15.33, P16.13; ADR-0036, D1, D5, D6, D9, M4, M8, R1; ADR-0037,
-//! C4, C5, C7; ADR-0052).
+//! C4, C5, C7; ADR-0052, ADR-0061).
 
 use core::ops::ControlFlow;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -189,6 +189,9 @@ impl Call<'_> {
 ///   moves them. A hook's own time is read from the stopwatch.
 /// - **The mode's guards are set before anything is pressed,** at every
 ///   join and every world change.
+/// - **For a script without `on_menu_open` no screen's opening is skipped:**
+///   one the session was too busy to show, or to close the screen of, is kept
+///   and told again (ADR-0061).
 /// - **Every way out releases everything:** an orderly stop and a mode
 ///   change after `on_stop`; an error and a limit by the instance's own
 ///   last action; a death and a world change before their hooks. A session
