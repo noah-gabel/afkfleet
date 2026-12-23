@@ -234,6 +234,31 @@ async fn a_bot_the_caller_may_not_see_is_404_for_the_whole_watch_and_changes_not
     assert_eq!(still["bots"][0]["facts"]["vitals"]["health"], 9.0);
 }
 
+/// A renewal is judged on the rights as they are then, never on those the
+/// watch began with: after a revoke it's 404, and the agent isn't told the
+/// other viewer's watch changed.
+#[sqlx::test(migrations = false)]
+async fn a_renewal_after_a_revoke_is_404(_pool: SqlitePoolOptions, options: SqliteConnectOptions) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let viewer = setup.person(3, "viewer", Role::Member).await;
+    let (account, bot) = setup.bot_of(owner.id, 10).await;
+    setup
+        .share(account, viewer.id, GrantLevel::View, owner.id)
+        .await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    setup.watch(&owner, &[(bot, VITALS)]).await;
+    setup.watch(&viewer, &[(bot, VITALS)]).await;
+    asked(&mut stream);
+    setup.revoke(account, viewer.id).await;
+
+    let refused = setup.watch_as(&viewer, body(&[(bot, VITALS)])).await;
+
+    assert_eq!(refused.status, 404, "{}", refused.text);
+    setup.watch(&owner, &[(bot, VITALS)]).await;
+    assert_eq!(asked(&mut stream), []);
+}
+
 /// A body the DTO's rules refuse, and one that isn't its shape.
 fn refused_bodies(bot: BotId, other: BotId) -> Vec<(&'static str, Value, u16)> {
     let one = |parts: Value| json!({ "bots": [{ "bot_id": bot.to_string(), "parts": parts }] });

@@ -2,7 +2,8 @@
 //! `PUT /api/v1/events/watch`.
 //!
 //! - **Who:** any session, for bots its user may see (`ViewBot`), each one
-//!   asked of `authorize()` on the rights as they are now. One bot they may
+//!   judged by `authorize()` ([`Rights::level`]) on the rights as they are
+//!   now, the snapshot every live events socket judges on. One bot they may
 //!   not see, or that doesn't exist, makes the whole request 404, and the
 //!   answer never says which.
 //! - **Its limit** is a class of its own ([`RateClass::Watch`]): the
@@ -11,13 +12,18 @@
 //! - **A refused request changes nothing:** the watch before it runs on.
 //! - **It stores nothing and changes nothing of a bot,** so no audit entry.
 //!
+//! [`Rights::level`]: crate::app::events::Rights::level
 //! [`RateClass::Watch`]: crate::http::routes::RateClass::Watch
 
 use axum::Json;
 use axum::extract::State;
 use fleet_api_types::ErrorResponse;
-use fleet_api_types::facts::{WatchRequest, WatchResponse};
+use fleet_api_types::facts::{
+    BotFacts, WATCH_LEASE_SECS, WatchRequest, WatchResponse, WatchStatus, WatchedBot,
+};
 
+use crate::app::auth::SocketSession;
+use crate::app::live_facts::{WatchError, WatchedFacts};
 use crate::http::error::ApiError;
 use crate::http::extractors::{AuthUser, ValidJson};
 use crate::http::router::AppState;
@@ -46,9 +52,50 @@ pub(crate) async fn watch(
     State(state): State<AppState>,
     ValidJson(request): ValidJson<WatchRequest>,
 ) -> Result<Json<WatchResponse>, ApiError> {
-    let _ = (user.session_id(), state.events.facts(), request);
+    let actor = user.actor();
+    let watches = request.watches();
+    // One snapshot judges every bot, as new as the last commit.
+    let rights = state.events.rights();
+    let rights = rights.at_least(rights.count()).await?;
+    if watches
+        .iter()
+        .any(|(bot, _)| rights.level(&actor, *bot).is_none())
+    {
+        return Err(ApiError::NotFound);
+    }
+    let session = SocketSession {
+        actor,
+        session_id: user.session_id(),
+        times: user.session_times(),
+    };
+    let watched = state
+        .events
+        .facts()
+        .watch(session, &watches)
+        .map_err(|error| match error {
+            WatchError::TooManyWatches { retry_after } => ApiError::RateLimited { retry_after },
+        })?;
     Ok(Json(WatchResponse {
-        expires_in: 1,
-        bots: Vec::new(),
+        // Nothing lasts that watches nothing.
+        expires_in: if watched.is_empty() {
+            0
+        } else {
+            WATCH_LEASE_SECS
+        },
+        bots: watched.iter().map(answer).collect(),
     }))
+}
+
+/// `watched` as the API answers it.
+fn answer(watched: &WatchedFacts) -> WatchedBot {
+    let status = if watched.agent_too_old {
+        WatchStatus::AgentTooOld
+    } else {
+        WatchStatus::Watching
+    };
+    WatchedBot {
+        bot_id: watched.bot,
+        status: status.into(),
+        facts: BotFacts::from(&watched.facts),
+    }
 }

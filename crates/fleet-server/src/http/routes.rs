@@ -246,12 +246,13 @@ impl Routes {
                 }));
         }
         let method_router = match class {
-            RateClass::Standard | RateClass::Watch => method_router,
-            RateClass::Login | RateClass::Refresh | RateClass::Register => method_router
-                .route_layer(from_fn_with_state(
+            RateClass::Standard => method_router,
+            RateClass::Login | RateClass::Refresh | RateClass::Register | RateClass::Watch => {
+                method_router.route_layer(from_fn_with_state(
                     ClassLayer::new(class, self.limits.clone()),
                     rate_limit::per_class,
-                )),
+                ))
+            }
         };
         self.router = self.router.routes((schemas, paths, method_router));
         self

@@ -1,13 +1,14 @@
 //! A watched bot's live facts on the socket (Plan.md P18.7; ADR-0063, F6).
 
-use fleet_core::id::BotId;
+use fleet_core::id::{AccountId, BotId, UserId};
 use fleet_core::live::{Food, Health, LiveParts, LiveUpdate, Vitals};
 use fleet_proto::control::{AgentMessage, BotFacts, ServerMessage, WatchFacts};
 use fleet_server::grpc::registry::Verdict;
+use fleet_server::ports::store::Store as _;
 use serde_json::{Value, json};
 
 use super::super::bots::Stream;
-use super::super::support::{Person, Seen, Setup};
+use super::super::support::{Person, Seen, Setup, setup_entry};
 
 /// The watch's route.
 pub(super) const WATCH: &str = "/api/v1/events/watch";
@@ -42,6 +43,13 @@ impl Setup {
         let seen = self.watch_as(by, body(bots)).await;
         assert_eq!(seen.status, 200, "{}", seen.text);
         seen.body
+    }
+
+    /// `user`'s grant on `account` is gone.
+    pub(super) async fn revoke(&self, account: AccountId, user: UserId) {
+        let mut tx = self.db.write().await.unwrap();
+        assert!(tx.grants().delete(account, user).await.unwrap());
+        tx.commit(setup_entry()).await.unwrap();
     }
 
     /// `stream` says `update` of `bot`, as a message on the wire does.

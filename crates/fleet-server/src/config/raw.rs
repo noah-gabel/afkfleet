@@ -296,7 +296,7 @@ impl Default for RawRateLimits {
             grants_by_name_per_user_per_hour: 10,
             grant_candidates_per_user_per_hour: 60,
             screen_reads_per_user_per_min: 12,
-            facts_watches_per_user_per_min: 1,
+            facts_watches_per_user_per_min: 60,
             enroll_per_ip_per_min: 5,
             connect_per_cert_per_min: 10,
             bot_actions_per_bot_per_min: 5,

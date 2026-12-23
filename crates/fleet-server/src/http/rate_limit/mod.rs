@@ -8,10 +8,14 @@
 //!   [`ClientIp`] ([`RateLimits::check_ip`]).
 //! - **A route spends its class's limit** ([`RateClass`]): the login routes
 //!   share one per-IP bucket, refresh and register have their own, and
-//!   `Standard` spends nothing more. It's a route layer, so a
+//!   `Standard` and `Watch` spend nothing more per IP. It's a route layer, so a
 //!   404 or 405 spends no class token ([`RateLimits::check_class`]).
 //! - **Every authed request spends its user's limit,** in `AuthUser`, right
-//!   after authentication ([`RateLimits::check_user`]).
+//!   after authentication ([`RateLimits::check_user`]), or, on a route of the
+//!   class `Watch`, the user's own limit of watches of the bots' live facts
+//!   ([`RateLimits::check_facts_watch`]): a page renews its watch every ten
+//!   seconds, and neither takes from the other
+//!   ([`RateLimits::check_authed`]; Plan.md P18.7; ADR-0063, F6).
 //! - **Creating a grant by a username spends its own per-user limit** too,
 //!   in its handler, since each one tries a name
 //!   ([`RateLimits::check_grant_by_name`]; ADR-0018, group E).
@@ -362,7 +366,8 @@ impl RateLimits {
         )
     }
 
-    /// Spends one of `ip`'s requests of `class`; `Standard` spends nothing.
+    /// Spends one of `ip`'s requests of `class`; `Standard` spends nothing,
+    /// and `Watch` spends its user's ([`check_authed`](Self::check_authed)).
     ///
     /// # Errors
     /// [`Refused`] when its bucket is empty.
@@ -437,15 +442,38 @@ impl RateLimits {
         )
     }
 
+    /// Spends one of `user`'s requests to a route of `class`, which
+    /// `AuthUser` does once it knows them: one of their watches on a
+    /// [`RateClass::Watch`] route, one of all their other requests on any
+    /// other, so neither takes from the other (Plan.md P18.7; ADR-0063, F6).
+    ///
+    /// # Errors
+    /// [`Refused`] when that bucket is empty.
+    pub fn check_authed(&self, class: RateClass, user: UserId) -> Result<(), Refused> {
+        match class {
+            RateClass::Watch => self.check_facts_watch(user),
+            RateClass::Standard | RateClass::Login | RateClass::Refresh | RateClass::Register => {
+                self.check_user(user)
+            }
+        }
+    }
+
     /// Spends one of `user`'s watches of the bots' live facts, sent or
-    /// renewed, which `AuthUser` does on a [`RateClass::Watch`] route in
-    /// place of [`check_user`](Self::check_user) (Plan.md P18.7).
+    /// renewed (Plan.md P18.7).
     ///
     /// # Errors
     /// [`Refused`] when their bucket is empty.
     pub fn check_facts_watch(&self, user: UserId) -> Result<(), Refused> {
-        let _ = (&self.0.facts_watches, &self.0.refused.facts_watches, user);
-        Ok(())
+        let limits = &self.0;
+        self.counted(
+            Limit::FactsWatches,
+            spend(
+                &limits.facts_watches,
+                &limits.clock,
+                &user,
+                &limits.refused.facts_watches,
+            ),
+        )
     }
 
     /// Spends one of `ip`'s `Enroll` calls, which the gRPC port's
@@ -733,11 +761,11 @@ impl ClassLayer {
 }
 
 /// A route's class layer: spends one of the client's requests of the
-/// route's class. The client's address comes from the stack's per-IP
+/// route's class, and leaves the class in the request's extensions. The client's address comes from the stack's per-IP
 /// layer; without it, the route was served outside the stack, a wiring bug.
 pub(crate) async fn per_class(
     State(layer): State<ClassLayer>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let Some(ClientIp(client)) = request.extensions().get::<ClientIp>().copied() else {
@@ -746,6 +774,8 @@ pub(crate) async fn per_class(
     if let Err(refused) = layer.limits.check_class(layer.class, client) {
         return ApiError::from(refused).into_response();
     }
+    // For the limits spent once the user is known ([`RateLimits::check_authed`]).
+    request.extensions_mut().insert(layer.class);
     next.run(request).await
 }
 

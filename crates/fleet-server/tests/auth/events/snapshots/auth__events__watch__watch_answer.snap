@@ -1,0 +1,61 @@
+---
+source: crates/fleet-server/tests/auth/events/watch.rs
+expression: "redacted(&whole, &[(bot.to_string(), \"bot\")])"
+---
+{
+  "bots": [
+    {
+      "bot_id": "[bot]",
+      "facts": {
+        "held": 0,
+        "place": {
+          "dimension": "minecraft:the_nether",
+          "pitch": -10.0,
+          "x": -120.5,
+          "y": 64.0,
+          "yaw": 90.0,
+          "z": 33.25
+        },
+        "slots": [
+          {
+            "item": {
+              "count": 1,
+              "enchantments": [
+                {
+                  "id": "minecraft:sharpness",
+                  "level": 5
+                }
+              ],
+              "id": "minecraft:diamond_sword",
+              "lore": [],
+              "name": "",
+              "stored_enchantments": []
+            },
+            "max_durability": 1561,
+            "slot": 36
+          },
+          {
+            "item": {
+              "count": 32,
+              "enchantments": [],
+              "id": "minecraft:paper",
+              "lore": [],
+              "name": "Shop <b>token</b>",
+              "stored_enchantments": []
+            },
+            "slot": 37
+          },
+          {
+            "slot": 38
+          }
+        ],
+        "vitals": {
+          "food": 20,
+          "health": 17.5
+        }
+      },
+      "status": "watching"
+    }
+  ],
+  "expires_in": 30
+}

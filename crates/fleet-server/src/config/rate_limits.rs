@@ -200,7 +200,7 @@ impl RateLimitConfig {
     pub const SCREEN_READS_PER_USER_PER_MIN: Bounds = Bounds { min: 1, max: 60 };
     /// `facts_watches_per_user_per_min`: 6 to 600. Default 60. One page
     /// renews its watch 6 times a minute, so fewer would end every watch.
-    pub const FACTS_WATCHES_PER_USER_PER_MIN: Bounds = Bounds { min: 1, max: 1 };
+    pub const FACTS_WATCHES_PER_USER_PER_MIN: Bounds = Bounds { min: 6, max: 600 };
     /// `enroll_per_ip_per_min`: 1 to 60. Default 5.
     pub const ENROLL_PER_IP_PER_MIN: Bounds = Bounds { min: 1, max: 60 };
     /// `connect_per_cert_per_min`: 1 to 60. Default 10.
@@ -240,7 +240,7 @@ impl Default for RateLimitConfig {
             grants_by_name: Rate::per_hour(nonzero(10)),
             grant_candidates: Rate::per_hour(nonzero(60)),
             screen_reads: Rate::per_minute(nonzero(12)),
-            facts_watches: Rate::per_minute(nonzero(1)),
+            facts_watches: Rate::per_minute(nonzero(60)),
             enroll: Rate::per_minute(nonzero(5)),
             connect: Rate::per_minute(nonzero(10)),
             bot_actions: Rate::per_minute(nonzero(5)),
