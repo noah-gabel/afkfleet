@@ -630,7 +630,7 @@ async function contrast() {
   say("## Contrast");
   say();
   say(
-    "Every visible text on the overview, a bot's page, a sheet, a menu, a note, the first run, the admin's audit log and agents, and D3's three options (its option A also with its jobs open), with the colours the browser computed, laid over each other. AA asks for 4.5, for large text (24 px, or 19 px bold) for 3; a focus ring and a control's line for 3. Disabled controls aren't measured.",
+    "Every visible text on the overview, a bot's page, a sheet, a menu, the first run, the admin's audit log and agents, and D3's three options (its option A also with its jobs open), with the colours the browser computed, laid over each other. AA asks for 4.5, for large text (24 px, or 19 px bold) for 3; a focus ring and a control's line for 3. Disabled controls aren't measured.",
   );
   say();
   const rows = [];
