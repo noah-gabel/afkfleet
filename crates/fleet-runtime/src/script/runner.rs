@@ -606,7 +606,15 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 self.update_waits = false;
                 self.opened(screen).await
             }
-            Life::MenuMissed(_) => ControlFlow::Continue(()),
+            // For a script that handles its screens there was none. For one
+            // whose screens the engine gets over, it's an opening whose
+            // screen is gone.
+            Life::MenuMissed(screen) => {
+                if !self.closes_screens() {
+                    return ControlFlow::Continue(());
+                }
+                self.opened(screen).await
+            }
             Life::MenuUpdated(_) => {
                 let now = self.clock.now();
                 let soon = self

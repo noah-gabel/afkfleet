@@ -17,11 +17,14 @@
 //! - **Screens, clicks and sign editors are bounded as fleet-mc's bridge
 //!   bounds them** (ADR-0051, C2): a screen that opens drops what's unread
 //!   of the screens before it, all but the close of one whose opening was
-//!   read; a screen that closes before its opening was read takes the
-//!   opening and its update with it and is never heard of; an update waits
-//!   once a screen; a sign editor replaces one unread. A click's fate is
-//!   always kept: no action goes out while one is unread. So at most an
-//!   opening, an update, a close, a fate and a sign editor wait at once.
+//!   read; a screen that closes before its opening was read takes its
+//!   update with it and leaves one mark in the opening's place,
+//!   [`Life::MenuMissed`]: the session let go of everything there, and no
+//!   later event says so (ADR-0061). The next opening drops the mark. An
+//!   update waits once a screen; a sign editor replaces one unread. A
+//!   click's fate is always kept: no action goes out while one is unread. So
+//!   at most an opening or a mark, an update, a close, a fate and a sign
+//!   editor wait at once.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -173,18 +176,23 @@ fn push_life(life: &mut VecDeque<Life>, event: Life) {
                 })
                 .collect();
             life.retain(|pending| match pending {
-                Life::MenuOpened(_) | Life::MenuUpdated(_) | Life::SignOpened(_) => false,
+                Life::MenuOpened(_)
+                | Life::MenuMissed(_)
+                | Life::MenuUpdated(_)
+                | Life::SignOpened(_) => false,
                 Life::MenuClosed(screen) => !unread.contains(screen),
                 _ => true,
             });
         }
         Life::MenuClosed(closed) => {
-            let opening_unread = life.contains(&Life::MenuOpened(closed));
-            life.retain(|pending| {
-                !matches!(pending, Life::MenuOpened(screen) | Life::MenuUpdated(screen) if *screen == closed)
-            });
-            if opening_unread {
-                // Never heard of: it opened and closed unread.
+            life.retain(|pending| *pending != Life::MenuUpdated(closed));
+            let opening = life
+                .iter_mut()
+                .find(|pending| **pending == Life::MenuOpened(closed));
+            if let Some(opening) = opening {
+                // It opened and closed unread: what's left is its let-go,
+                // where that was.
+                *opening = Life::MenuMissed(closed);
                 return;
             }
         }
