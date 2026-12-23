@@ -35,3 +35,9 @@ Not decisions. Each gets its question in its topic.
 - **The bots' pictures:** the head of the bot's skin in place of initials. Needs a fetch from Mojang's skin servers; Bedrock accounts have no head there.
 - **D4:** moving items in the app's inventory moves them on the bot.
 - **Scope, confirmed:** D1 is only where things are found. The bot's page, the inventory's textures and the motion are D4 and D2.
+
+### D1-5. A bot's picture is the head of its skin, fetched by the agent (2026-12-23)
+- **Chosen:** the agent, which already talks to Mojang's servers to log bots in, fetches the bot's skin, cuts out the face and sends only that on. The app contacts nobody new. A bot without a fetchable skin gets a drawn head.
+- **Not chosen:** the app fetching skins itself; drawn pictures only; a picture the person picks.
+- **Reason:** the user's wish for real heads, with the fewest new outside connections: none from the app, and its CSP unchanged.
+- **What it binds:** the build track adds the fetch, the face as a small piece of data on a bot, and its limits (it's a picture a stranger chose). Whether a Bedrock account has a skin to fetch waits for spike S2; until then a drawn head is its picture. The drawn head must exist in any case, and D2 decides how it looks.
