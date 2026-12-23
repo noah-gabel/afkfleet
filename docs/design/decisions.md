@@ -98,3 +98,54 @@ Not decisions. Each gets its question in its topic.
 - **Not chosen:** "History" for the admins' audit log: it stays "Audit log".
 - **Reason:** the reviewer who played a new friend looked for "add a bot" and couldn't tell the two "servers" apart; only admins see the audit log, and its name says what it is.
 - **What it binds:** the three words, wherever the new UI is built. "Job" for what a bot does is D3's question; what lives in the Workshop is too.
+
+## D3: what a bot does
+
+All of 2026-12-23, after the user had played the three options with the task "make this bot sell sweet berries, and pay out every two days".
+
+### D3-1. Option A: jobs, background tasks and quick actions
+- **Chosen:** "I like option A (jobs) the most. Build on that. The line that says what the bot is doing is good, keep it. Balance and stars are fine where they are."
+- **Not chosen:** B (templates with settings) and C (the routine). Both reviews had ranked C first; the user played all three and chose A.
+- **What it binds:** a bot has one job, picked from a catalogue; background tasks run beside it; quick actions are buttons. The status line stays. Balance and stars stay where the prototype shows them.
+
+### D3-2. Sell: when the inventory is full
+- **Chosen:** "My bot sells as soon as the inventory is full, many times a minute." **"When the inventory is full" is the default** for when to sell; "every X minutes" stays as a choice.
+- **With "when full":** no countdown and no progress bar. The line reads like "Farming sweet berries · 1,2M per hour · last sale 6 s ago". "Sold today" and "earned today" stay.
+- **The timeline sums up the current hour in one line that updates,** as it does for past hours. If the server sends a chat line for every sale, those are grouped too.
+- **It only stands out when something is wrong,** for example no sale for 5 minutes although it should be selling.
+- **What it binds:** a sale is no event worth a person's eye; the rate and the last sale are. "Full" means the inventory has no free slot (the design track's reading; the build may refine it to "no room for what it farms").
+
+### D3-3. A payout at a real time of day, and one time picker everywhere
+- **Chosen:** besides "from an amount", a payout has a **schedule:** every day, every X days, or chosen weekdays, at a time the person picks, for example "every 2 days at 18:00".
+- **The picker:** a spinner with two wheels, hour and minute, 24 hours. Scroll, drag, arrow keys and typing all work.
+- **The time zone:** next to it, searchable. The default is the PC's time zone, or Europe/Berlin if it can't be read. No location lookup.
+- **In plain words:** "Next payout: Friday 25 Dec, 18:00 (Berlin), in 2 days".
+- **Summer time:** a time that doesn't exist that day runs at the next possible moment; a time that comes twice runs once.
+- **"Use this same picker everywhere a time of day is set."**
+- **What it binds:** "every X days" counts from the day it's set, so the first payout is X days later at that time (the user's example, read on a Wednesday 23 Dec). The zone is stored with the schedule, as a name.
+
+### D3-4. The script decides what the app shows
+- **Chosen:** a job's script declares its settings, the background tasks that can run beside it (Pay out, Eat, Stars to spawners) and its quick actions (Sell now, Pay out now), as it already declares its commands and reply patterns. **The app shows exactly those.** "A job without payout shows no payout toggle and no 'Pay out now', not even greyed out. A job that declares nothing shows neither box."
+- **A fixed set of controls:** switch, number, amount, item, time of day, duration, choice, player name. "It never brings its own layout or code, and its labels are plain text. The server checks every value against the declaration."
+- **Changing the job:** tasks the new job doesn't support are off, but their settings are kept for when the person switches back.
+- **What it binds:** this is option B's declaration underneath option A's screens. Nothing a script declares can add a control, a layout or markup.
+
+### D3-5. A job's picture is a real item in an inventory slot
+- **Chosen:** "Remove the hand-drawn pictures. Each job shows a real Minecraft item in an inventory slot: Sell the item it sells, Mine a pickaxe, Place the block it places. The script declares which item."
+- **Also:** "Hearts, hunger and all items use the real textures, our own drawings are only the fallback. Buttons get one clean icon set."
+- **What it binds:** with T-5: in the app the textures are the person's own Minecraft's; in the user's own prototype file Mojang's; in a file for friends and in git, our drawn fallback.
+
+### D3-6. A schedule survives, and a missed payout pays once
+- **Chosen:** "The schedule must survive a stop, a job change and a restart. If a payout was due while the bot was offline, it pays once when it's back, never several times."
+- **What it binds:** the fleet's server keeps, per task of a bot, when it last ran, how that ended and when it's next due. **This narrows D1-8,** which said nothing in the first build depends on a stored history: one record per task is stored; a feed of events still isn't.
+
+### D3-7. A change restarts only what was changed
+- **Chosen:** "A change restarts only the job or task that was changed. A payout that's already running finishes first."
+
+### D3-8. On a shared bot, what gives something away needs Manage
+- **Chosen:** "On a shared bot, only Manage can change the receiver, prices, amounts and the schedule. Control can start, pause and use 'Sell now'. 'Pay out now' needs Manage."
+- **What it binds:** **it amends the user's guard 4 of ADR-0037** (a receiver or any other name is always fixed in the declared message): a receiver becomes a setting, typed by someone who holds Manage, checked by the server as a player's name, and never taken from chat. The amendment is written into the ADR when this is built.
+
+### D3-9. The user's tuning values are D2's starting point
+- **Chosen:** `{"speed":1,"bounce":0.35,"stiffness":0.5,"spacing":1,"hue":262,"tint":"cool","radius":8,"reduceMotion":false,"theme":"light"}`
+- **What it binds:** every look of D2 starts from these: the accent's hue, a cool background, 8 px corners, this spring.
