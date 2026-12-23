@@ -106,6 +106,17 @@
   --color-tile-5: var(--tile-5);
   --color-tile-6: var(--tile-6);
   --color-tile-foreground: var(--tile-foreground);
+  --color-head-skin-1: var(--head-skin-1);
+  --color-head-skin-2: var(--head-skin-2);
+  --color-head-skin-3: var(--head-skin-3);
+  --color-head-skin-4: var(--head-skin-4);
+  --color-head-hair-1: var(--head-hair-1);
+  --color-head-hair-2: var(--head-hair-2);
+  --color-head-hair-3: var(--head-hair-3);
+  --color-head-hair-4: var(--head-hair-4);
+  --color-head-hair-5: var(--head-hair-5);
+  --color-head-eye: var(--head-eye);
+  --color-head-mouth: var(--head-mouth);
   --color-vital-health: var(--vital-health);
   --color-vital-hunger: var(--vital-hunger);
   --color-item-red: var(--item-red);
@@ -176,6 +187,18 @@
   --tile-5: #65449a;
   --tile-6: #596313;
   --tile-foreground: #ffffff;
+  /* Prototype only: a drawn head, standing in for the bot's skin (option E). The same in both themes. */
+  --head-skin-1: #e3b98f;
+  --head-skin-2: #b9835b;
+  --head-skin-3: #7b5339;
+  --head-skin-4: #7fa7c9;
+  --head-hair-1: #3a2a1f;
+  --head-hair-2: #8b5a2b;
+  --head-hair-3: #d8b15e;
+  --head-hair-4: #5b6068;
+  --head-hair-5: #8a2d56;
+  --head-eye: #1c1f24;
+  --head-mouth: #6e3a3a;
   /* Prototype only: health, hunger and the placeholder items. */
   --vital-health: #b8325f;
   --vital-hunger: #9a5f05;
@@ -245,6 +268,18 @@
   --tile-5: #c5a9ee;
   --tile-6: #c3cf7a;
   --tile-foreground: #101317;
+  /* Prototype only: a drawn head, standing in for the bot's skin (option E). The same in both themes. */
+  --head-skin-1: #e3b98f;
+  --head-skin-2: #b9835b;
+  --head-skin-3: #7b5339;
+  --head-skin-4: #7fa7c9;
+  --head-hair-1: #3a2a1f;
+  --head-hair-2: #8b5a2b;
+  --head-hair-3: #d8b15e;
+  --head-hair-4: #5b6068;
+  --head-hair-5: #8a2d56;
+  --head-eye: #1c1f24;
+  --head-mouth: #6e3a3a;
   /* Prototype only: health, hunger and the placeholder items. */
   --vital-health: #f58bab;
   --vital-hunger: #e8b25f;

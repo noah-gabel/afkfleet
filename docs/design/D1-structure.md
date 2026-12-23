@@ -2,7 +2,7 @@
 
 - **Status:** reviewed twice, waiting for the user's decisions. Nothing here is decided except what [decisions.md](decisions.md) lists.
 - **Date:** 2026-12-23
-- **Prototype:** `prototypes/` (`README.md` there says how to run it and how to build the one HTML file). It holds four options: A, B and C as first drafted, and D, the mix the two reviews pointed to.
+- **Prototype:** `prototypes/` (`README.md` there says how to run it and how to build the one HTML file). It holds five options: A, B and C as first drafted, D, the mix the two reviews pointed to, and E, the user's own combination of B and D.
 
 ## The problem
 Today's app grew one screen at a time. Its sidebar has ten entries, grouped by what the server stores (modes, accounts, servers, agents) and not by what people come to do.
@@ -131,7 +131,28 @@ A's home, with the three things the reviews asked for.
 - With exactly one bot, the home screen is a detour. (The app could open on the bot then.)
 - It is the least new of the four. If the app should feel like a new app, this doesn't.
 
+### Option E: "Rail and list" (the user's combination)
+The user's idea after seeing A to D (2026-12-23): B's rail and D's list as one thing. Not reviewed yet.
+
+- **Navigation:** the left column belongs to the bots. Each bot has its **head** (the user's wish: the account's skin, in place of initials). In a wide window the column also shows each bot's name, state and job; in a narrow one, or when the person folds it with the button on top, it's a rail of heads with a state dot and a mark when the bot needs its person.
+- **All bots** on top of the column opens D's overview: the summary line and the cards. The app opens there, or on the bot when the person has exactly one. Nothing is remembered between visits.
+- **Everything else** (Accounts, Servers, Workshop, Admin, the person's name) sits at the column's foot, as words or as icons, never behind a gear.
+
+**Good:**
+- It holds D when unfolded and B's rail when folded, and the person chooses. Folded, the bot's page gets 744 px of an 800 px window.
+- A head tells bots apart far better than two letters, to the person who knows their own skins.
+- The overview keeps the place for warnings, and the first question is still answered in words on the first screen.
+- The audit log stays two clicks away; nothing sits behind a gear.
+
+**Bad:**
+- **Heads need something new:** the skin comes from Mojang's skin servers, a new outside connection, and those have no head for a Bedrock account. So there are two kinds of pictures, and a drawn one must exist anyway.
+- Folded, it has B's weakness outside the overview: no names, only in tooltips. Two bots with the default skin look the same.
+- Two states of the column to design, build and polish instead of one.
+- The fold isn't remembered after a restart unless the app may store a second thing (S92).
+- Unfolded at 800×600, an admin's five bots and the foot just fit; "Add a bot" scrolls.
+
 ## Side by side
+(E unfolded is D in every row but the room it takes: 208 px. E folded is B's 744 px with D's first screen.)
 
 | | A: Bots home | B: Bot rail | C: Server board | D: Bots list |
 |---|---|---|---|---|
@@ -198,8 +219,15 @@ Each of these is a decision of the user's in ADR-0020 or the threat model. A con
 - **A stored "last bot",** and a colour or picture per bot that stays when bots are added (B).
 - **Totals and actions over several bots** with per-bot rights, limits, audit entries and partial results (C).
 
+## What the user said after seeing A to D
+2026-12-23, in their words, shortened:
+- D1 is "only the basic structure, where to find what". The items' textures, moving items in the inventory, the bot's page and its layout, and the animations are reworked later. (Yes: D4 and D2.)
+- **A wish for D4:** moving items inside the app's inventory to move them on the bot.
+- **A wish for the bots' pictures:** fetch the bot's skin and show its head instead of the short name.
+- "I don't yet really like the full layout of the examples. I like the idea of a combination of bot rail and bot list": option E.
+
 ## Recommendation
-**Option D, the bots list.**
+**Option D, the bots list, or E, which contains it.** Between the two it's the user's taste: E adds the heads and the fold, and costs the skin fetch and a second state of the column.
 
 Before the reviews this document recommended B. Both reviews ranked B third or last, for a reason the first draft got wrong: the first thing a person wants to know is whether all their bots are running and whether one needs them, and B is the only option that doesn't say it in words. B's advantage, one click to any bot, can be had in a sidebar that names the bots.
 

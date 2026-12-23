@@ -59,6 +59,8 @@ const WAY = {
 };
 // D keeps A's sidebar, so its ways are A's.
 WAY.d = WAY.a;
+// E's column has A's entries too, under other marks.
+WAY.e = WAY.a;
 const PERSON = { new: "robin", user: "kim", admin: "alex" };
 
 /** One picture: a fresh page, the clicks, an optional last step, then the app window. */
@@ -104,7 +106,7 @@ const scroll = (to, words) => async ({ win }) => {
   return words;
 };
 
-for (const o of ["a", "b", "c", "d"]) {
+for (const o of ["a", "b", "c", "d", "e"]) {
   const way = WAY[o];
   index.push("", `## Option ${o.toUpperCase()}`, "", "### A new friend (no bots yet)");
   await shot(o, "new", 800, "01-welcome", []);
@@ -155,6 +157,12 @@ for (const o of ["a", "b", "c", "d"]) {
   await shot(o, "admin", 800, "02-audit-log", way.audit);
   await shot(o, "admin", 800, "03-people", way.people);
 }
+
+index.push("", "## Option E, folded and unfolded by hand");
+await shot("e", "user", 800, "20-names-shown", [/^Show the bots' names/]);
+await shot("e", "user", 800, "21-names-shown-berrybot", [/^Show the bots' names/, /^BerryBot/]);
+await shot("e", "admin", 800, "20-names-shown", [/^Show the bots' names/]);
+await shot("e", "admin", 1100, "20-only-heads", [/^Show only the heads/]);
 
 await browser.close();
 if (failed.length > 0) {

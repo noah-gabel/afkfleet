@@ -6,6 +6,7 @@ import { BotsHome } from "./a/BotsHome";
 import { BotRail } from "./b/BotRail";
 import { ServerBoard } from "./c/ServerBoard";
 import { BotsList } from "./d/BotsList";
+import { Dock } from "./e/Dock";
 
 export function OptionApp({ option }: { option: OptionId }) {
   const { world } = useWorld();
@@ -21,5 +22,7 @@ export function OptionApp({ option }: { option: OptionId }) {
       return <ServerBoard />;
     case "d":
       return <BotsList />;
+    case "e":
+      return <Dock />;
   }
 }
