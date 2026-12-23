@@ -527,10 +527,10 @@ impl<P: Project> Running<P> {
                 biased;
                 // Every branch is cancel-safe: `cancelled`, the sleeps,
                 // `recv`, `tick`, `changed` and `facts_woken` lose nothing
-                // when another wins, and every send and check runs in a branch's body,
-                // never as a branch. The client's frames, the idle close and
-                // the pings come before the session check, so no stream of
-                // commits can hold them up.
+                // when another wins, and every send and check runs in a
+                // branch's body, never as a branch. The client's frames, the
+                // idle close and the pings come before the session check, so
+                // no stream of commits can hold them up.
                 () = stop.cancelled() => return Ended::closed(SocketClose::ShuttingDown, "the server is shutting down"),
                 () = &mut expiry => return Ended::closed(SocketClose::Unauthenticated, "its access token expired"),
                 received = self.socket.recv() => match classify(received) {
