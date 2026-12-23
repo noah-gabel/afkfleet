@@ -1,6 +1,7 @@
 // The first run, a stub in six steps with nothing to fill in: D6 designs it. Two answers are kept,
 // where the bots play and the edition, since what comes after them reads differently.
 import { useState } from "react";
+import { useActivity } from "../activity";
 import { Logo, Wordmark } from "../Brand";
 import { ServerMark } from "../icons";
 import { Button, ChoiceCard } from "../ui";
@@ -23,6 +24,8 @@ export function FirstRun() {
   const [server, setServer] = useState<ServerId>("hugo");
   const [edition, setEdition] = useState<Edition>("java");
   const { title, line } = STEPS[step] ?? STEPS[0];
+  // D1's words for it are "jobs" and "quick actions", which only one of D3's options has.
+  const inD1 = useActivity() === null;
   const last = step === STEPS.length - 1;
   return (
     <main className="flex h-full flex-col items-center overflow-y-auto p-6">
@@ -44,7 +47,9 @@ export function FirstRun() {
         </div>
         <div aria-live="polite" className="flex flex-col gap-1.5">
           <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-          <p className="text-muted-foreground">{line}</p>
+          <p className="text-muted-foreground">
+            {step === 3 && !inD1 ? "This decides what your bots can do there." : line}
+          </p>
         </div>
         {step === 3 ? (
           <div className="flex flex-col gap-2">
@@ -58,7 +63,11 @@ export function FirstRun() {
             </ChoiceCard>
             <ChoiceCard
               title="Another server"
-              about="Works too, without balance and quick actions"
+              about={
+                inD1
+                  ? "Works too, without balance and quick actions"
+                  : "Works too, without selling, payouts and the auction"
+              }
               chosen={server === "example"}
               onChoose={() => setServer("example")}
             >

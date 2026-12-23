@@ -17,6 +17,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useActivity } from "../activity";
 import { plural } from "../format";
 import { useShell } from "../shell";
 import { Button, Select } from "../ui";
@@ -109,6 +110,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
   const [who, setWho] = useState(ANY);
   const [bot, setBot] = useState(ANY);
   const [kind, setKind] = useState(ANY);
+  const inD1 = useActivity() === null;
   const people = [...new Set(events.flatMap((event) => event.who ?? []))].toSorted();
   const bots = [...new Set(events.flatMap((event) => event.bot ?? []))].toSorted();
   const kinds = [...new Set(events.map((event) => event.kind))].toSorted((one, other) =>
@@ -145,7 +147,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
           <option value={ANY}>Everything</option>
           {kinds.map((one) => (
             <option key={one} value={one}>
-              {KINDS[one].name}
+              {one === "job" && !inD1 ? "What bots do" : KINDS[one].name}
             </option>
           ))}
         </Select>

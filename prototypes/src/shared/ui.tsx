@@ -227,12 +227,43 @@ export function Segmented<T extends string>({
           type="button"
           aria-pressed={one.value === value}
           onClick={() => onChange(one.value)}
-          className="h-6.5 rounded-md px-2.5 text-[0.8rem] font-semibold text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-primary"
+          className="h-6.5 rounded-md px-2.5 text-[0.8rem] font-semibold whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-primary"
         >
           {one.label}
         </button>
       ))}
     </fieldset>
+  );
+}
+
+/** On or off. `label` names what it switches. */
+export function Switch({
+  label,
+  on,
+  onChange,
+  ...props
+}: Omit<ComponentProps<"button">, "type" | "onChange" | "children"> & {
+  label: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      className="group inline-flex h-7 w-10 shrink-0 items-center rounded-md"
+      {...props}
+    >
+      <span
+        aria-hidden="true"
+        className="inline-flex h-5 w-10 items-center rounded-full border border-input bg-muted px-0.5 transition-colors duration-150 group-aria-checked:border-primary group-aria-checked:bg-primary"
+      >
+        <span className="size-3.5 rounded-full bg-muted-foreground transition-transform duration-150 group-aria-checked:translate-x-5 group-aria-checked:bg-primary-foreground" />
+      </span>
+    </button>
   );
 }
 

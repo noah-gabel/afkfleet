@@ -2,6 +2,7 @@
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { useAddLabel } from "../activity";
 import { BotTile } from "../icons";
 import { useShell } from "../shell";
 import { Button, EditionMark, Empty, Rows, ScreenHead, StatusLine, type Tone } from "../ui";
@@ -37,6 +38,7 @@ export function Accounts() {
   const { world } = useWorld();
   const { openLink, openBot } = useShell();
   const { note } = useAppWindow();
+  const addBot = useAddLabel();
   const [signingIn, setSigningIn] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-3">
@@ -44,12 +46,12 @@ export function Accounts() {
         {world.accounts.length === 0 ? null : (
           <Button onClick={openLink}>
             <PlusIcon aria-hidden />
-            Link an account
+            {addBot}
           </Button>
         )}
       </ScreenHead>
       {world.accounts.length === 0 ? (
-        <Empty title="No account yet" action={<Button onClick={openLink}>Link an account</Button>}>
+        <Empty title="No account yet" action={<Button onClick={openLink}>{addBot}</Button>}>
           Every bot plays with a Minecraft account of its own. Link one, Java or Bedrock.
         </Empty>
       ) : (

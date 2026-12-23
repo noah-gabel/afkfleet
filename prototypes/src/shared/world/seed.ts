@@ -137,6 +137,7 @@ const PLAIN = {
   slots: slots([], []),
   worn: BARE,
   chat: [],
+  turns: null,
 } as const satisfies Omit<Bot, "name" | "tile">;
 
 const BERRY_BOT: Bot = {
@@ -357,6 +358,7 @@ export function seed(persona: Persona): World {
     persona,
     me,
     clock: NOW,
+    speed: 1,
     nextId: 1000,
     bots,
     accounts,
@@ -368,6 +370,7 @@ export function seed(persona: Persona): World {
     ready: persona !== "new",
     playsOn: "hugo",
     edition: "java",
+    fresh: null,
   };
 }
 

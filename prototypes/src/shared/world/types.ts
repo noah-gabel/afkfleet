@@ -1,5 +1,6 @@
 // The fake fleet's types. They're the prototype's own and mirror nothing of the server's API.
-import type { ItemIconName } from "../icons";
+import type { ItemIconName } from "../itemDrawings";
+import type { BotTurns } from "./turnTypes";
 
 /** Whose eyes the prototype is seen through. */
 export type Persona = "new" | "user" | "admin";
@@ -63,6 +64,8 @@ export interface Bot {
   /** Head, chest, legs, feet, offhand. */
   worn: readonly (Item | null)[];
   chat: readonly ChatLine[];
+  /** D3: what it does all the time and what takes turns with it. Null in D1, where `job` says it. */
+  turns: BotTurns | null;
 }
 
 export type AccountState = "linked" | "sign-in" | "approval";
@@ -154,6 +157,8 @@ export interface World {
   me: string;
   /** Seconds since today's midnight: a clock of its own, so every text agrees with it. */
   clock: number;
+  /** How many of the clock's seconds pass in a real one: 1, and 15 in D3, where waiting would bore. */
+  speed: number;
   nextId: number;
   bots: readonly Bot[];
   accounts: readonly Account[];
@@ -168,4 +173,6 @@ export interface World {
   playsOn: ServerId;
   /** The edition picked in the first run, which the linking starts with. */
   edition: Edition;
+  /** D3: what a newly linked bot carries and starts with. */
+  fresh: Pick<Bot, "slots" | "turns"> | null;
 }

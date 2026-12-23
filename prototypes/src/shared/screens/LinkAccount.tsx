@@ -3,6 +3,7 @@
 import { CopyIcon } from "lucide-react";
 import { useState } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { useAddLabel } from "../activity";
 import { Sheet } from "../Sheet";
 import { Button, ChoiceCard } from "../ui";
 import { nextName } from "../world/seed";
@@ -50,8 +51,9 @@ export function LinkAccount({
   const [edition, setEdition] = useState<Edition>(world.edition);
   const [step, setStep] = useState<1 | 2>(1);
   const name = nextName(world);
+  const addBot = useAddLabel();
   return (
-    <Sheet title="Link an account" mark={`Step ${step} of 2`} onClose={onClose}>
+    <Sheet title={addBot} mark={`Step ${step} of 2`} onClose={onClose}>
       {step === 1 ? (
         <>
           <p className="text-muted-foreground">Which Minecraft does the account have?</p>

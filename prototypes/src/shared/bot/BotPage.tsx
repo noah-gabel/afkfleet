@@ -3,31 +3,45 @@
 // itself, so it fits beside a sidebar, a rail or the board's rows. Its real design is D4's.
 import { GamepadIcon } from "lucide-react";
 import { useAppWindow } from "../../frame/window";
+import { useActivity } from "../activity";
 import { capital, count, money } from "../format";
 import { BotTile } from "../icons";
+import { PresetOff } from "../PresetOff";
+import { usePreset } from "../preset";
 import { EventIcon } from "../screens/EventTimeline";
 import { Badge, Button, EditionMark, Panel, ScreenTitle, StatusLine } from "../ui";
 import { dayName, sentence } from "../world/events";
 import { ACTION_IDS, serverOf } from "../world/jobs";
 import type { Bot } from "../world/types";
-import { gameName, hasPreset, useWorld } from "../world/world";
+import { gameName, useWorld } from "../world/world";
 import { Chat } from "./Chat";
 import { Inventory } from "./Inventory";
 import { JobCard } from "./JobCard";
 import { PowerButton } from "./PowerButton";
+import { openProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
 import { STATE, stateSince } from "./state";
 import { Vitals } from "./Vitals";
 
 export function BotPage({ bot }: { bot: Bot }) {
+  const { world } = useWorld();
+  const activity = useActivity();
   return (
     <div className="@container/bot">
       <div className="flex flex-col gap-3">
         <Header bot={bot} />
+        {/* In D3 a card shows its own problems only; the account's stands over them. */}
+        {activity !== null && openProblem(bot, world) !== null ? <Problem bot={bot} boxed /> : null}
         <div className="grid gap-3 @min-[42rem]/bot:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
-            <JobCard bot={bot} />
-            <QuickActions bot={bot} />
+            {activity === null ? (
+              <>
+                <JobCard bot={bot} />
+                <QuickActions bot={bot} />
+              </>
+            ) : (
+              <activity.Cards bot={bot} />
+            )}
             <Has bot={bot} />
             <Inventory bot={bot} />
           </div>
@@ -115,6 +129,11 @@ function QuickActions({ bot }: { bot: Bot }) {
 
 /** Its health and hunger, and what the server's preset reads from the screen. */
 function Has({ bot }: { bot: Bot }) {
+  const { world } = useWorld();
+  const preset = usePreset()(bot);
+  const moved = bot.turns?.moved ?? null;
+  // For four real seconds: a sale or a payout is seen where the money is.
+  const shown = moved !== null && world.clock - moved.at < 4 * world.speed ? moved.amount : null;
   return (
     <Panel
       title="Status"
@@ -126,11 +145,25 @@ function Has({ bot }: { bot: Bot }) {
     >
       <div className="flex flex-col gap-3">
         <Vitals bot={bot} />
-        {hasPreset(bot) ? (
+        {preset === "off" ? (
+          <div className="border-t pt-2.5">
+            <PresetOff why="to see its balance and stars" />
+          </div>
+        ) : preset === "on" ? (
           <dl className="flex flex-wrap items-end gap-x-6 gap-y-2 border-t pt-2.5">
             <div>
               <dt className="text-[0.8rem] text-muted-foreground">Balance</dt>
-              <dd className="font-mono text-base font-semibold">{money(bot.balance)}</dd>
+              <dd className="font-mono text-base font-semibold">
+                {money(bot.balance)}
+                {shown === null ? null : (
+                  <span
+                    className={`ml-2 text-[0.8rem] ${shown > 0 ? "text-success" : "text-muted-foreground"}`}
+                  >
+                    {shown > 0 ? "+" : "−"}
+                    {money(Math.abs(shown))}
+                  </span>
+                )}
+              </dd>
             </div>
             <div>
               <dt className="text-[0.8rem] text-muted-foreground">Stars</dt>

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTip } from "../../frame/window";
+import { useDoing } from "../../shared/activity";
 import { Logo, Wordmark } from "../../shared/Brand";
 import { BotPage } from "../../shared/bot/BotPage";
 import { openProblem } from "../../shared/bot/Problem";
@@ -34,7 +35,6 @@ import {
   useShell,
 } from "../../shared/shell";
 import { BackButton, cx, StatusLine } from "../../shared/ui";
-import { jobOf } from "../../shared/world/jobs";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { Overview } from "../d/Overview";
@@ -288,6 +288,7 @@ function BotRow({
   onOpen: () => void;
 }) {
   const { world } = useWorld();
+  const doing = useDoing(bot);
   const tip = useTip();
   const needsYou = openProblem(bot, world) !== null;
   const { word, tone } = STATE[bot.state];
@@ -311,7 +312,7 @@ function BotRow({
           <span className="truncate font-mono text-[0.8rem] font-semibold">{bot.name}</span>
           <span className="flex items-center gap-1.5 truncate text-[0.75rem] text-muted-foreground">
             <StatusLine tone={tone}>{word}</StatusLine>
-            <span className="truncate">{jobOf(bot.job).name}</span>
+            <span className="truncate">{doing.name}</span>
           </span>
         </span>
       ) : null}

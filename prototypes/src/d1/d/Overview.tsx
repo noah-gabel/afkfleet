@@ -1,6 +1,7 @@
 // Option D's home: one line that answers "is everything fine, and how much do we have?", then a
 // card for each bot, those that need their person first, with the button that fixes it on the card.
 import { PlusIcon, TriangleAlertIcon } from "lucide-react";
+import { useActivity, useAddLabel, useDoing } from "../../shared/activity";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { QuickAction } from "../../shared/bot/QuickAction";
@@ -8,20 +9,23 @@ import { STATE, stateSince } from "../../shared/bot/state";
 import { Vitals } from "../../shared/bot/Vitals";
 import { money, plural } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
+import { usePreset } from "../../shared/preset";
 import { useShell } from "../../shared/shell";
 import { Badge, Button, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
-import { jobLine, jobOf, serverOf } from "../../shared/world/jobs";
+import { serverOf } from "../../shared/world/jobs";
 import type { ActionId, Bot } from "../../shared/world/types";
-import { hasPreset, useWorld } from "../../shared/world/world";
+import { useWorld } from "../../shared/world/world";
 
 export function Overview() {
   const { world } = useWorld();
   const { openLink } = useShell();
+  const presetOf = usePreset();
+  const addBot = useAddLabel();
   if (world.bots.length === 0) {
     return (
       <div className="flex flex-col gap-3">
         <ScreenHead title="Bots" />
-        <Empty title="No bots yet" action={<Button onClick={openLink}>Link an account</Button>}>
+        <Empty title="No bots yet" action={<Button onClick={openLink}>{addBot}</Button>}>
           Every bot plays with a Minecraft account of its own. Link one, and its bot appears here.
         </Empty>
       </div>
@@ -30,14 +34,14 @@ export function Overview() {
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null);
   const fine = world.bots.filter((bot) => openProblem(bot, world) === null);
   const online = world.bots.filter((bot) => bot.state === "online").length;
-  const withMoney = world.bots.filter((bot) => hasPreset(bot));
+  const withMoney = world.bots.filter((bot) => presetOf(bot) === "on");
   const total = withMoney.reduce((sum, bot) => sum + bot.balance, 0);
   return (
     <div className="@container/home flex flex-col gap-3">
       <ScreenHead title="Bots">
         <Button variant="outline" onClick={openLink}>
           <PlusIcon aria-hidden />
-          Link an account
+          {addBot}
         </Button>
       </ScreenHead>
       <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg border bg-card px-4 py-2.5">
@@ -80,8 +84,10 @@ function BotCard({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const { openBot } = useShell();
   const { word, tone } = STATE[bot.state];
+  const doing = useDoing(bot);
+  const inD1 = useActivity() === null;
   const needsYou = openProblem(bot, world) !== null;
-  const preset = hasPreset(bot);
+  const preset = usePreset()(bot) === "on";
   return (
     <article className="relative flex h-full flex-col gap-2.5 rounded-lg border bg-card p-3 hover:border-input">
       <div className="flex items-start gap-3">
@@ -112,8 +118,8 @@ function BotCard({ bot }: { bot: Bot }) {
         </span>
       </div>
       <p>
-        <span className="font-semibold">{jobOf(bot.job).name}</span>
-        <span className="text-muted-foreground"> · {jobLine(bot, world.clock)}</span>
+        <span className="font-semibold">{doing.name}</span>
+        <span className="text-muted-foreground"> · {doing.line}</span>
       </p>
       {needsYou ? (
         <div className="relative">
@@ -131,7 +137,7 @@ function BotCard({ bot }: { bot: Bot }) {
           <Badge>{serverOf(bot.server).name}</Badge>
         )}
       </div>
-      {preset && bot.state === "online" ? (
+      {inD1 && preset && bot.state === "online" ? (
         <div className="relative flex flex-wrap gap-2 self-start">
           {actionsOf(bot).map((action) => (
             <QuickAction

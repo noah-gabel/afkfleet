@@ -1,10 +1,12 @@
 // The Minecraft servers bots can play on. Everyone reads the list, since everyone picks one for a
 // bot; only an admin adds and edits.
 import { PlusIcon } from "lucide-react";
+import { usePresetSwitch } from "../../frame/preset";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { useActivity } from "../activity";
 import { plural } from "../format";
 import { ServerMark } from "../icons";
-import { Badge, Button, Rows, ScreenHead } from "../ui";
+import { Badge, Button, Panel, Rows, ScreenHead, Switch } from "../ui";
 import { BOTS_VERSION, SERVERS } from "../world/jobs";
 import { useWorld } from "../world/world";
 
@@ -12,6 +14,7 @@ export function Servers() {
   const { world } = useWorld();
   const { note } = useAppWindow();
   const admin = world.persona === "admin";
+  const inD1 = useActivity() === null;
   return (
     <div className="flex flex-col gap-3">
       <ScreenHead title="Servers">
@@ -22,6 +25,7 @@ export function Servers() {
           </Button>
         ) : null}
       </ScreenHead>
+      {inD1 ? null : <Presets />}
       <p className="text-muted-foreground">
         Where your bots can play.{admin ? null : " An admin keeps this list."}
       </p>
@@ -71,5 +75,27 @@ export function Servers() {
         })}
       </Rows>
     </div>
+  );
+}
+
+/** The presets that ship with the app, each with this person's own switch (D1-3, D1-6). */
+function Presets() {
+  const { on, setOn } = usePresetSwitch();
+  return (
+    <Panel title="Presets">
+      <div className="flex items-start gap-3">
+        <ServerMark id="hugo" size="size-11" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="font-semibold">HugoSMP preset</span>
+          <span>Selling, payouts, the auction, balance and stars, for your bots on HugoSMP.</span>
+          <span className="text-[0.8rem] text-muted-foreground">
+            {on
+              ? "On for you. Everyone switches it on for themselves."
+              : "Off for you. What your bots already do goes on."}
+          </span>
+        </div>
+        <Switch label="HugoSMP preset" on={on} onChange={setOn} />
+      </div>
+    </Panel>
   );
 }

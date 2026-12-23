@@ -49,3 +49,47 @@ export function capital(text: string): string {
 export function plural(many: number, one: string, more = `${one}s`): string {
   return `${many} ${many === 1 ? one : more}`;
 }
+
+/** What's left until something, as a countdown: `4:12`, `1:02:30`. */
+export function countdown(seconds: number): string {
+  const whole = Math.max(0, Math.ceil(seconds));
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const minutes = Math.floor(whole / 60);
+  return minutes < 60
+    ? `${minutes}:${pad(whole % 60)}`
+    : `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${pad(whole % 60)}`;
+}
+
+/** An amount as a person sets it: `10M`, `2,5M`, `500K`, `900`. */
+export function amount(value: number): string {
+  const short = (part: number, unit: string) =>
+    `${String(Math.round(part * 100) / 100).replace(".", ",")}${unit}`;
+  if (value >= 1_000_000) {
+    return short(value / 1_000_000, "M");
+  }
+  return value >= 1_000 ? short(value / 1_000, "K") : String(value);
+}
+
+/** The amount `text` names, `10M` and `2,5m` and `10.000` alike; null if it names none. */
+export function parseAmount(text: string): number | null {
+  const found = /^\s*(\d[\d.,]*)\s*([kmb]?)\s*$/i.exec(text);
+  if (found === null) {
+    return null;
+  }
+  const [, digits = "", unit = ""] = found;
+  const times = { "": 1, k: 1_000, m: 1_000_000, b: 1_000_000_000 }[unit.toLowerCase()] ?? 1;
+  const value = unit === "" ? digits.replace(/[.,]/g, "") : digits.replace(",", ".");
+  const parsed = Math.round(Number(value) * times);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** `names` as one phrase: `sweet berries`, `stone and coal`, `3 items`. */
+export function listed(names: readonly string[], what = "items"): string {
+  const [first = "", second = ""] = names;
+  return names.length <= 2
+    ? [first, second]
+        .filter((name) => name !== "")
+        .join(" and ")
+        .toLowerCase()
+    : `${names.length} ${what}`;
+}

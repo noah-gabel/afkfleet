@@ -126,6 +126,12 @@
   --color-item-dark: var(--item-dark);
   --color-item-metal: var(--item-metal);
   --color-item-gold: var(--item-gold);
+  --color-item-blue: var(--item-blue);
+  --color-item-purple: var(--item-purple);
+  --color-item-orange: var(--item-orange);
+  --color-item-pink: var(--item-pink);
+  --color-item-lime: var(--item-lime);
+  --color-item-skin: var(--item-skin);
 }
 
 :root {
@@ -209,6 +215,12 @@
   --item-dark: #3c4148;
   --item-metal: #8fa3b5;
   --item-gold: #b98a1b;
+  --item-blue: #3f86ad;
+  --item-purple: #7a57ad;
+  --item-orange: #c96a1c;
+  --item-pink: #b8646a;
+  --item-lime: #7c9a22;
+  --item-skin: #c7a677;
 }
 
 .dark {
@@ -290,6 +302,12 @@
   --item-dark: #6c737c;
   --item-metal: #b3c4d3;
   --item-gold: #e3bd55;
+  --item-blue: #74b9dd;
+  --item-purple: #ab8be0;
+  --item-orange: #ee9a55;
+  --item-pink: #e0959a;
+  --item-lime: #b4d25c;
+  --item-skin: #dcc29a;
 }
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
