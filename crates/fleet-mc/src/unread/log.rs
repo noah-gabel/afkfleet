@@ -25,7 +25,7 @@ use std::time::Instant;
 use azalea::app::{App, Plugin, Update};
 use azalea::ecs::system::{Local, Res};
 use fleet_core::id::BotId;
-use tracing::info;
+use tracing::{Span, info};
 
 use super::{Name, Unread, add};
 use crate::events::BridgeControl;
@@ -122,11 +122,17 @@ impl Tally {
 /// Logs what the session's bot lost. One App runs one session, so its system
 /// holds that session's bridge control, for its bot and its connector's
 /// counters.
-pub(crate) struct UnreadLogPlugin(pub(crate) BridgeControl);
+pub(crate) struct UnreadLogPlugin {
+    pub(crate) control: BridgeControl,
+    /// The session's span: azalea's runner is a task of its own, so nothing
+    /// that runs in the App is in it by itself.
+    pub(crate) span: Span,
+}
 
 impl Plugin for UnreadLogPlugin {
     fn build(&self, app: &mut App) {
-        let control = self.0.clone();
+        let control = self.control.clone();
+        let span = self.span.clone();
         // `Unread` is this frame's own from `PreUpdate` on. The bot's last
         // session may have left something to say, so the first frame looks.
         app.init_resource::<Unread>().add_systems(
@@ -140,6 +146,7 @@ impl Plugin for UnreadLogPlugin {
                 *nothing_left = !report.more;
                 for (name, count) in report.counts {
                     info!(
+                        parent: &span,
                         %bot_id,
                         packet = name.as_deref().unwrap_or(UNNAMED),
                         count,
@@ -157,17 +164,29 @@ mod tests {
     use std::sync::Arc;
 
     use fleet_testkit::log_capture;
-    use tracing::Level;
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Level, Metadata, Subscriber};
 
     use super::super::tests::{Reader, team, unread};
     use super::*;
-    use crate::events::{EventCounters, LivenessStamps, bridge};
+    use crate::events::{EventCounters, EventSink, LivenessStamps, McEvents, bridge};
 
     const BOT: &str = "018bcfe5-6800-7bab-abab-abababababab";
+    const TARGET: &str = "fleet_mc::unread::log";
     const OTHER: &str = "018bcfe5-6800-7cdc-8dcd-cdcdcdcdcdcd";
 
     fn bot(id: &str) -> BotId {
         id.parse().unwrap()
+    }
+
+    /// The bridge of a session of [`BOT`]'s, on a connector with `counters`.
+    fn session(counters: &Arc<EventCounters>) -> (EventSink, McEvents) {
+        bridge(
+            bot(BOT),
+            NonZeroUsize::MIN,
+            Arc::clone(counters),
+            Arc::new(LivenessStamps::new(Instant::now())),
+        )
     }
 
     /// What `log` says when `id`'s bot lost `lost` at `now`.
@@ -287,18 +306,15 @@ mod tests {
     /// same bot is still in the first one's minute.
     #[test]
     fn a_flood_over_two_sessions_is_one_line_without_content() {
-        const TARGET: &str = "fleet_mc::unread::log";
         log_capture::install().unwrap();
         let counters = Arc::new(EventCounters::default());
         for _ in ["first", "second"] {
-            let (sink, _events) = bridge(
-                bot(BOT),
-                NonZeroUsize::MIN,
-                Arc::clone(&counters),
-                Arc::new(LivenessStamps::new(Instant::now())),
-            );
+            let (sink, _events) = session(&counters);
             let mut reader = Reader::new();
-            reader.app.add_plugins(UnreadLogPlugin(sink.control()));
+            reader.app.add_plugins(UnreadLogPlugin {
+                control: sink.control(),
+                span: Span::none(),
+            });
             for _ in 0..100 {
                 reader.frame([unread(&team()), unread(&team())]);
             }
@@ -316,5 +332,46 @@ mod tests {
         for part in ["shadow", "16777216", "hud"] {
             assert_eq!(log_capture::count(TARGET, part), 0, "{part}");
         }
+    }
+
+    /// Notes the span each event is in, and gives every span the same ID.
+    #[derive(Debug, Default, Clone)]
+    struct Spans(Arc<Mutex<Vec<Option<Id>>>>);
+
+    impl Spans {
+        const ID: u64 = 7;
+    }
+
+    impl Subscriber for Spans {
+        fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+            metadata.target().starts_with(TARGET)
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(Self::ID)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            self.0.lock().unwrap().push(event.parent().cloned());
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    #[test]
+    fn the_line_is_in_the_sessions_span() {
+        let spans = Spans::default();
+        // The process's own: Bevy may run the system on another thread.
+        tracing::subscriber::set_global_default(spans.clone()).unwrap();
+        let (sink, _events) = session(&Arc::default());
+        let mut reader = Reader::new();
+        reader.app.add_plugins(UnreadLogPlugin {
+            control: sink.control(),
+            span: tracing::info_span!("a_session"),
+        });
+
+        reader.frame([unread(&team())]);
+
+        assert_eq!(*spans.0.lock().unwrap(), [Some(Id::from_u64(Spans::ID))]);
     }
 }

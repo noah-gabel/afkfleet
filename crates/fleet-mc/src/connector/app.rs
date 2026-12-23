@@ -21,7 +21,7 @@ use azalea::entity::LocalEntity;
 use azalea::events::LocalPlayerEvents;
 use azalea::{DefaultPlugins, Event};
 use tokio::sync::mpsc;
-use tracing::warn;
+use tracing::{Span, warn};
 
 use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
 use crate::menu::{self, MenuPlugin};
@@ -75,7 +75,10 @@ fn build_app_on<E: SystemExecutor + 'static>(
     // Its screens, clicks and sign editors (ADR-0036, ADR-0050, ADR-0051).
     let menus = MenuPlugin(respawns.0.clone());
     let kicks = UnreadKickPlugin(respawns.0.clone());
-    let unread_log = UnreadLogPlugin(respawns.0.clone());
+    let unread_log = UnreadLogPlugin {
+        control: respawns.0.clone(),
+        span: Span::current(),
+    };
     let mut app = App::new();
     app.add_plugins((
         DefaultPlugins,
