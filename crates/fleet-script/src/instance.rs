@@ -536,6 +536,9 @@ impl Instance {
         self.screen_without_a_hook(Some(screen), moment, limiter)
     }
 
+    /// Tells the script that the session couldn't take the close of `screen`.
+    pub const fn not_closed(&mut self, _screen: ScreenId) {}
+
     /// Whether a server's screen is closed for the script: it has no
     /// `on_menu_open` to handle one.
     fn closes_screens(&self) -> bool {

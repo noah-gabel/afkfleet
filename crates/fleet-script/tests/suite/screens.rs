@@ -572,3 +572,49 @@ fn a_script_with_on_menu_open_finds_the_screen_open_in_every_hook() {
         );
     }
 }
+
+// --- A close the session couldn't take (N3) ---
+
+/// The screen is still open then, whatever the engine asked for: its opening,
+/// told again, is news again. What was pressed meanwhile went nowhere, and is
+/// pressed again once the screen is gone.
+#[test]
+fn a_screen_the_session_couldnt_close_is_closed_when_its_opening_is_told_again() {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(20_000));
+    let screen = server_screen(&mut ClickGate::new());
+    world.menu.screen = Some(screen.clone());
+    world.opened(&mut instance, screen.id());
+
+    instance.not_closed(screen.id());
+    world.now = time::add(world.now, ms(250));
+    let again = world.opened(&mut instance, screen.id());
+    world.menu.screen = None;
+    let too_soon = instance.is_held(RIGHT);
+    until(&mut world, &mut instance, 20_500);
+
+    assert_eq!(again.actions, [close(&screen)]);
+    assert!(!too_soon);
+    assert!(instance.is_held(RIGHT));
+}
+
+/// It's that one screen's: one before it, which the script got over long ago,
+/// is no news again.
+#[test]
+fn a_screen_that_couldnt_be_closed_makes_no_other_opening_news() {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(20_000));
+    let mut gate = ClickGate::new();
+    let first = server_screen(&mut gate);
+    let second = server_screen(&mut gate);
+    world.menu.screen = Some(second.clone());
+    world.opened(&mut instance, second.id());
+    world.menu.screen = None;
+
+    instance.not_closed(first.id());
+    let the_second = world.opened(&mut instance, second.id());
+    instance.not_closed(second.id());
+    let the_first = world.opened(&mut instance, first.id());
+
+    assert_eq!(the_second.actions, []);
+    assert_eq!(the_first.actions, []);
+    assert!(instance.is_held(RIGHT));
+}

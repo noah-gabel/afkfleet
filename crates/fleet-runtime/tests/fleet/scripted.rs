@@ -42,13 +42,13 @@ const LEFT: Input = Input::Mouse(MouseButton::Left);
 
 const RELEASE_ALL: Performed = Performed::Action(GameAction::ReleaseAll);
 
-const fn ms(ms: u64) -> Duration {
+pub(crate) const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
 
 /// Lets `length` of paused time pass, waiting for a script that's being
 /// compiled first.
-async fn pass(length: Duration) {
+pub(crate) async fn pass(length: Duration) {
     tokio::time::sleep(length).await;
     settle().await;
 }
@@ -56,7 +56,7 @@ async fn pass(length: Duration) {
 // --- Scripts ---
 
 /// A scripted mode's body with nothing declared.
-fn draft(source: &str) -> ScriptDraft {
+pub(crate) fn draft(source: &str) -> ScriptDraft {
     ScriptDraft {
         api: 1,
         source: source.to_owned(),
@@ -176,7 +176,7 @@ async fn join(harness: &Harness, index: usize) -> SessionController {
 }
 
 /// A fleet whose one bot runs `draft`'s script, online in session 0.
-async fn online(draft: ScriptDraft) -> (Harness, SessionController) {
+pub(crate) async fn online(draft: ScriptDraft) -> (Harness, SessionController) {
     let harness = Setup::new().start().await;
     harness.apply(scripted(draft)).await;
     let controller = join(&harness, 0).await;
@@ -262,7 +262,7 @@ fn done(controller: &SessionController) -> Vec<Performed> {
 }
 
 /// The game actions the session performed, in order.
-fn actions(controller: &SessionController) -> Vec<GameAction> {
+pub(crate) fn actions(controller: &SessionController) -> Vec<GameAction> {
     controller
         .log()
         .into_iter()
@@ -295,7 +295,7 @@ fn script_events(harness: &mut Harness) -> Vec<ScriptEvent> {
 }
 
 /// The script's log since the last call, in order.
-fn logged(harness: &mut Harness) -> Vec<ScriptLog> {
+pub(crate) fn logged(harness: &mut Harness) -> Vec<ScriptLog> {
     script_events(harness)
         .into_iter()
         .filter_map(|event| match event {
@@ -306,7 +306,7 @@ fn logged(harness: &mut Harness) -> Vec<ScriptLog> {
 }
 
 /// The lines the script wrote itself since the last call.
-fn lines(harness: &mut Harness) -> Vec<String> {
+pub(crate) fn lines(harness: &mut Harness) -> Vec<String> {
     logged(harness)
         .into_iter()
         .filter_map(|entry| match entry {
