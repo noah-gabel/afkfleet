@@ -503,7 +503,9 @@ async fn the_bots_take_turns() {
     outbox.watch(generation, bot(2), waiting());
 
     let one = next_within(&mut outbound, secs(1)).await;
+    // The link is so slow that bot 1 may go again before the next message.
     outbox.watch(generation, bot(1), waiting());
+    tokio::time::sleep(2 * FASTEST).await;
     let two = next_within(&mut outbound, secs(1)).await;
     let three = next_within(&mut outbound, secs(1)).await;
 
