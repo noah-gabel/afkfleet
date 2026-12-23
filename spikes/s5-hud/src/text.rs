@@ -887,7 +887,7 @@ mod tests {
     fn every_part_of_the_servers_address_but_its_ending_is_its_name() {
         check_on(&[
             (
-                "mc.abc.net",
+                "mc.abc.example",
                 &[
                     ("ABC Survival", "<server> Survival"),
                     ("» abc «", "» <server> «"),
@@ -896,7 +896,7 @@ mod tests {
                 ],
             ),
             (
-                "myserver.hoster.net",
+                "myserver.hoster.example",
                 &[
                     ("MyServer", "<server>"),
                     ("MYSERVER by Hoster", "<server> by <server>"),
@@ -920,7 +920,7 @@ mod tests {
     fn the_servers_name_goes_with_the_letters_it_hangs_on() {
         check_on(&[
             (
-                "mc.abc.net",
+                "mc.abc.example",
                 &[
                     ("ABCNetwork", "<server>"),
                     ("Dabcd: 5", "<server>: 0"),
@@ -943,7 +943,7 @@ mod tests {
     #[test]
     fn the_servers_name_is_found_written_apart() {
         check_on(&[(
-            "play.myserver.net",
+            "play.myserver.example",
             &[
                 ("My Server 5", "<server> 0"),
                 ("» M Y  S E R V E R «", "» <server> «"),

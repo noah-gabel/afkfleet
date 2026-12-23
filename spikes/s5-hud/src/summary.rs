@@ -930,9 +930,9 @@ mod tests {
                 "entry display name `<address>`",
             ),
             (
-                "mc.abc.net",
+                "mc.abc.example",
                 "x",
-                shown("mc.abc.net"),
+                shown("mc.abc.example"),
                 1,
                 "entry display name `<address>`",
             ),
@@ -1074,6 +1074,102 @@ mod tests {
         );
         for private in ["0a1b2c", "0a0b0c", "a1b2", "https"] {
             assert!(!summary.contains(private), "{private} in {summary}");
+        }
+    }
+
+    /// The review's cases in one log, on a server at `play.myserver.hoster.example`.
+    #[test]
+    fn a_log_full_of_names_and_addresses_leaves_none_in_it() {
+        let hash = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+        let line = |value: i64, owner: &str, name: Value, format: Value| {
+            json!({"ms": 10, "type": "score", "owner": owner, "objective": "sb_AfkBot1",
+                "value": value, "display_name": name, "number_format": format})
+        };
+        let fixed = |text: &str| json!({"kind": "fixed", "value": shown(text)});
+        let styled = json!({"kind": "styled", "style": {"font": "myserver:digits"}});
+        let mut records = vec![json!({"ms": 0, "type": "phase", "now": "play"})];
+        for name in ["AfkBot1", "Other_Player", "Abcdef123_xy", "Kit", "Foo-Bar"] {
+            records.push(
+                json!({"ms": 5, "type": "player", "name": name, "added": true, "listed": true}),
+            );
+        }
+        records.extend([
+            json!({"ms": 6, "type": "player", "name": "Other_Player",
+                "display_name": shown("[VIP] ᴏᴛʜᴇʀ_ᴘʟᴀʏᴇʀ 42")}),
+            json!({"ms": 10, "type": "objective", "objective": "sb_AfkBot1", "method": "add",
+                "display_name": shown("» My Server «"), "render_type": "integer",
+                "number_format": null}),
+            json!({"ms": 10, "type": "display_slot", "slot": "Sidebar", "objective": "sb_AfkBot1"}),
+            line(12, "Other_Player", Value::Null, Value::Null),
+            line(11, "a", shown("Owner: Other_Player"), Value::Null),
+            line(10, "b", shown("Owner: Other_Player"), styled),
+            line(9, "c", shown("VIPOther_Player"), fixed("12K")),
+            line(8, "d", shown("Abcdef123_xy, Kit, Foo-Bar"), Value::Null),
+            line(7, "e", shown("ᴍᴏɴᴇʏ: 12,5M"), json!({"kind": "blank"})),
+            line(6, "f", shown("Ｃｏｉｎｓ １２"), json!({"kind": "blank"})),
+            line(5, "g", shown("ᴅɪꜱᴄᴏʀᴅ.ɢɢ/AbCdEfG"), Value::Null),
+            line(4, "h", shown("discord.gg/AbCdEfG"), fixed("5")),
+            line(3, "ther_Pla", Value::Null, Value::Null),
+            json!({"ms": 10, "type": "team", "team": "t", "method": "add", "prefix": shown("O"),
+                "suffix": shown("yer"), "color": null, "members": ["ther_Pla"]}),
+            line(2, "www.other-server.net", Value::Null, Value::Null),
+            line(1, "play.myserver.hoster.example", Value::Null, Value::Null),
+            line(0, "i", shown("ᴘʟᴀʏ.ᴍʏꜱᴇʀᴠᴇʀ.ʜᴏꜱᴛᴇʀ.ᴇxᴀᴍᴘʟᴇ"), Value::Null),
+            json!({"ms": 11, "type": "action_bar", "packet": "set_action_bar_text",
+                "content": shown("HosterCoins 5, vote at other-server.vip/vote?u=AfkBot1")}),
+            json!({"ms": 12, "type": "boss_bar", "bar": "b", "operation": "add",
+                "name": shown("𝐌𝐲𝐒𝐞𝐫𝐯𝐞𝐫 Event 3"), "progress": 0.5, "style": "Red, Progress"}),
+            json!({"ms": 13, "type": "tab_list", "header": shown("MYSERVER Network\nHi AfkBot1"),
+                "footer": shown("play.myserver.hoster.example:25565 · .gg/AbCdEfG")}),
+            json!({"ms": 14, "type": "resource_pack_push", "phase": "play", "id": "1",
+                "url": format!("https://packs.other-server.net/{hash}"), "hash": hash,
+                "required": true, "prompt": shown("MyServer needs this pack")}),
+            json!({"ms": 15, "type": "resource_pack_answer", "phase": "play", "id": "1",
+                "action": "Accepted"}),
+            json!({"ms": 20, "type": "kick",
+                "reason": shown("\u{1b}[2JAfkBot1, see hoster.example/ban/0a1b2c3d-4e5f")}),
+            json!({"ms": 60_000, "type": "end", "reason": "the server kicked it"}),
+        ]);
+        let host = "play.myserver.hoster.example";
+        let redactor = Redactor::new("AfkBot1", host, names(&records));
+
+        let summary = write(&records, "AfkBot1", &redactor, 0);
+
+        println!("{summary}");
+        let body = summary.split("## The run").nth(1).unwrap();
+        let lower = body.to_lowercase();
+        let private: Vec<&str> = [
+            "afkbot",
+            "other",
+            "player`",
+            "yer`",
+            "abcdef",
+            "_xy",
+            "kit",
+            "foo-bar",
+            "myserver",
+            "my server",
+            "hoster",
+            "discord",
+            "gg/",
+            "vote?",
+            "0a1b",
+            "0a0b",
+            "http",
+            "[u+1d",
+            "\u{1b}",
+        ]
+        .into_iter()
+        .filter(|private| lower.contains(private))
+        .collect();
+        assert!(private.is_empty(), "{private:?}");
+        // What the summary is for is still in it.
+        for shape in [
+            "`money: 00,0M`",
+            "`Coins [U+FF1x][U+FF1x]`",
+            "Owner: <player>",
+        ] {
+            assert!(body.contains(shape), "{shape}");
         }
     }
 
