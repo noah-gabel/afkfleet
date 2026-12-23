@@ -12,6 +12,7 @@ import {
 } from "react";
 import { arrive, leaveBehind } from "../shared/motion/acts";
 import type { MovesId } from "../shared/motion/styles";
+import { type AlternativeId, AlternativesContext } from "./alternatives";
 import type { WindowSize } from "./choices";
 import type { LookId } from "./looks";
 import { type Tuning, tuned } from "./tuning";
@@ -44,6 +45,7 @@ export function AppWindow({
   look,
   moves,
   tuning,
+  alternatives,
   slow,
   children,
 }: {
@@ -51,6 +53,7 @@ export function AppWindow({
   look: LookId;
   moves: MovesId;
   tuning: Tuning;
+  alternatives: readonly AlternativeId[];
   /** How many times slower than set every motion goes, to look at it. */
   slow: number;
   children: ReactNode;
@@ -156,8 +159,8 @@ export function AppWindow({
   }, [note]);
 
   const tools = useMemo<AppWindowTools>(
-    () => ({ layer, stage: null, hold, showTip, hideTip, note: say }),
-    [layer, hold, showTip, hideTip, say],
+    () => ({ layer, stage: null, compact, hold, showTip, hideTip, note: say }),
+    [layer, compact, hold, showTip, hideTip, say],
   );
 
   return (
@@ -172,11 +175,14 @@ export function AppWindow({
           data-slot="app-window"
           {...tuned(look, moves, tuning, slow)}
           data-density={compact ? "compact" : "roomy"}
+          data-alt={alternatives.join(" ")}
           className={`@container/app relative overflow-clip rounded-[4px] bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
         >
-          <div className="h-full" inert={held > 0}>
-            {children}
-          </div>
+          <AlternativesContext value={alternatives}>
+            <div className="h-full" inert={held > 0}>
+              {children}
+            </div>
+          </AlternativesContext>
           <div ref={setLayer} className="pointer-events-none absolute inset-0 z-40" />
           <output className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center p-4">
             {note === null ? null : (

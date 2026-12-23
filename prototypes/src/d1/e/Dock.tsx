@@ -15,7 +15,16 @@ import {
   PlusIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { type CSSProperties, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type RefObject,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { VisitContext } from "../../frame/alternatives";
 import { useTip } from "../../frame/window";
 import { useDoing } from "../../shared/activity";
 import { Logo, Wordmark } from "../../shared/Brand";
@@ -75,8 +84,12 @@ export function Dock() {
   const { world } = useWorld();
   const frame = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
+  const visit = useContext(VisitContext);
   const { step, go, goBack, canGoBack } = useBack<View>(
     () => {
+      if (visit !== null) {
+        return visit.bot === null ? HOME : { at: "bot", name: visit.bot };
+      }
       const [only, ...others] = world.bots;
       return only !== undefined && others.length === 0 ? { at: "bot", name: only.name } : HOME;
     },

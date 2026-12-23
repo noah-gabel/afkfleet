@@ -139,6 +139,10 @@
 @utility gap-cards {
   gap: calc(var(--spacing) * var(--gap-steps));
 }
+/* Between the parts of one card. */
+@utility gap-parts {
+  gap: calc(var(--spacing) * var(--part-steps, 2.5));
+}
 @utility surface-list {
   background-color: var(--card-ground);
   border: var(--card-line) solid var(--border);
@@ -1269,6 +1273,27 @@
 /* On that lighter ground a field's line needs a little more to reach 3:1. */
 .dark [data-look="2"] .surface-sheet .border-input {
   border-color: color-mix(in oklab, var(--input) 90%, var(--foreground));
+}
+
+/*
+ * Prototype only: the alternatives to the user's own version that are nothing but another look for a part
+ * (frame/alternatives.ts lists them all). On the app window, over every look.
+ */
+[data-slot="app-window"][data-alt~="labels"] {
+  --badge: transparent;
+  --badge-line: transparent;
+  --badge-pad: 0px;
+  --ground-share: 0;
+  --state-on: transparent;
+  --state-pad: 0;
+}
+[data-alt~="labels"] .badge-box {
+  border-color: transparent;
+}
+[data-alt~="tight"][data-density="compact"] [data-name="overview"] {
+  --gap-steps: 2;
+  --card-steps: 2.5;
+  --part-steps: 1.5;
 }
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */

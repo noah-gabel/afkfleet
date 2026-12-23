@@ -20,6 +20,7 @@ export function SheetStage({ name, there, onPress, onThere }: StageProps) {
     () => ({
       layer,
       stage: button,
+      compact: false,
       hold: () => () => {},
       showTip: () => {},
       hideTip: () => {},

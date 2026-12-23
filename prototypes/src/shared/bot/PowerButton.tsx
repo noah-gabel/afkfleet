@@ -7,7 +7,16 @@ import type { Bot } from "../world/types";
 import { useWorld } from "../world/world";
 import { isOn } from "./state";
 
-export function PowerButton({ bot, size = "default" }: { bot: Bot; size?: "default" | "sm" }) {
+export function PowerButton({
+  bot,
+  size = "default",
+  quiet = false,
+}: {
+  bot: Bot;
+  size?: "default" | "sm";
+  /** Start isn't the one thing to do here. */
+  quiet?: boolean;
+}) {
   const { act } = useWorld();
   const on = isOn(bot);
   const busy =
@@ -17,7 +26,7 @@ export function PowerButton({ bot, size = "default" }: { bot: Bot; size?: "defau
   return (
     <Button
       data-name="power-button"
-      variant={on || busy !== null ? "outline" : "default"}
+      variant={on || quiet || busy !== null ? "outline" : "default"}
       size={size}
       className={busy === null ? undefined : "text-muted-foreground"}
       // It begins with the words that are seen.

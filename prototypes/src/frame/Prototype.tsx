@@ -12,6 +12,7 @@ import { usePixels } from "../shared/pictures/Pixels";
 import { seed } from "../shared/world/seed";
 import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
+import { type Visit, VisitContext } from "./alternatives";
 import { Bar } from "./Bar";
 import { activityOption, SPEEDS, useChoices } from "./choices";
 import { LookQuestion } from "./LookQuestion";
@@ -29,6 +30,20 @@ export function Prototype() {
   usePixels();
   // A number for each start: the same person's data can be made again.
   const [run, setRun] = useState(0);
+  // The app that's open: another one of these starts on its own first screen.
+  const opened = `${topic} ${option} ${who} ${run}`;
+  // Where an entry of the panel led. It counts for the app it was opened in, and each visit is a new one.
+  const [visit, setVisit] = useState<{ bot: string | null; app: string; nth: number } | null>(null);
+  const goTo = (to: Visit) => {
+    const there = { topic: "d3", option: "a", who: to.who, size: to.size, lab: false } as const;
+    change(there);
+    setVisit((now) => ({
+      bot: to.bot,
+      app: `${there.topic} ${there.option} ${there.who} ${run}`,
+      nth: (now?.nth ?? 0) + 1,
+    }));
+  };
+  const visited = visit?.app === opened ? visit : null;
 
   // How many times slower the motions go, to look at them; not a setting anybody hands on.
   const [slow, setSlow] = useState(1);
@@ -109,16 +124,19 @@ export function Prototype() {
                     />
                   ) : (
                     <AppWindow
-                      key={`${topic} ${option} ${who} ${run}`}
+                      key={visited === null ? opened : `${opened} ${visited.nth}`}
                       size={size}
                       look={look}
                       moves={moves}
                       tuning={tuning}
+                      alternatives={choices.alternatives}
                       slow={slow}
                     >
-                      <OrderProvider>
-                        {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
-                      </OrderProvider>
+                      <VisitContext value={visited}>
+                        <OrderProvider>
+                          {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
+                        </OrderProvider>
+                      </VisitContext>
                     </AppWindow>
                   )}
                 </div>
@@ -128,6 +146,7 @@ export function Prototype() {
                     slow={slow}
                     onChange={change}
                     onSlow={setSlow}
+                    onVisit={goTo}
                     onClose={() => change({ panel: false })}
                   />
                 ) : null}

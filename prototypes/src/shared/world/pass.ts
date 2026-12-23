@@ -20,8 +20,8 @@ import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";
 
 const DAY = 24 * 3_600;
-/** How long a quick action's result stays, in real seconds. */
-const SHOWS = 4;
+/** How long a quick action's result is known, in real seconds: the longest a button shows it. */
+const SHOWS = 8;
 /** How long the first of two shows its result before the one that waited begins, and how long one takes. */
 const SHOWS_FIRST = 1;
 const RUNS = 2;

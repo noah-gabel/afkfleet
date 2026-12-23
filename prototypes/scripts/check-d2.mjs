@@ -26,6 +26,8 @@ const checks = {
   payout,
   "auction-time": auctionTime,
   settings,
+  alternatives,
+  "a-result-stays": aResultStays,
 };
 
 const given = process.argv.slice(2);
@@ -811,6 +813,8 @@ async function settings() {
     [{ tune: "blur:50" }, false],
     [{ topic: "d3", o: "e" }, false],
     [{ room: "compact" }, false],
+    [{ alt: "tight,result" }, true],
+    [{ alt: "tight,loud" }, false],
   ]) {
     const taken = await load(page, FILE, choices).then(
       () => true,
@@ -821,6 +825,156 @@ async function settings() {
     }
   }
   await page.close();
+  return found;
+}
+
+/** What the panel's entries are about, as it is on the screen that's open. */
+const facts = (page) =>
+  page.evaluate(() => {
+    const win = document.querySelector('[data-slot="app-window"]');
+    const seen = (name) =>
+      [...win.querySelectorAll(`[data-name="${name}"]`)].filter(
+        (one) => one.closest("[data-ghost]") === null && one.getClientRects().length > 0,
+      );
+    const isWhole = (one) =>
+      one.getBoundingClientRect().bottom <= win.getBoundingClientRect().bottom + 0.5;
+    const isClear = (one) => one === "transparent" || /[,/] 0\)$/.test(one);
+    const accent = document.createElement("i");
+    accent.className = "bg-primary";
+    win.append(accent);
+    const filled = getComputedStyle(accent).backgroundColor;
+    accent.remove();
+    return {
+      size: win.clientWidth,
+      page: win.querySelector("h1").textContent,
+      tight: seen("bot-card").filter(isWhole).length,
+      type: getComputedStyle(seen("bot-doing")[0] ?? win).fontSize,
+      inventory: seen("inventory").filter(isWhole).length,
+      fix: [...win.querySelectorAll("main button")]
+        .filter((one) => getComputedStyle(one).backgroundColor === filled)
+        .map((one) => one.textContent)
+        .join(", "),
+      labels: [...seen("badge"), ...seen("state")].filter((one) => {
+        const { backgroundColor, borderColor, borderTopWidth } = getComputedStyle(one);
+        return !isClear(backgroundColor) || (borderTopWidth !== "0px" && !isClear(borderColor));
+      }).length,
+    };
+  });
+const entry = (page, id) => page.locator(`[data-alternative="${id}"]`);
+
+/**
+ * Every entry of "Problems and alternatives": its button leads to a screen where the problem shows, its
+ * alternative puts that right and leaves the rest of the screen's facts alone, and it goes back. The link,
+ * the copied settings and Reset know which are on.
+ */
+async function alternatives() {
+  const found = [];
+  const page = await open({ who: "user", panel: "open" });
+  await showPanel(page);
+  const expected = {
+    tight: { page: "Bots", size: 800, was: (one) => one === 2, is: (one) => one >= 3 },
+    inventory: { page: "BerryBot", size: 800, was: (one) => one === 0, is: (one) => one === 1 },
+    fix: {
+      page: "Bots",
+      size: 1100,
+      was: (one) => one === "Start",
+      is: (one) => one === "Sign in again, See the agents",
+    },
+    labels: { page: "SpareAlt", size: 1100, was: (one) => one >= 2, is: (one) => one === 0 },
+  };
+  for (const [id, { page: at, size, was, is }] of Object.entries(expected)) {
+    const press = async (name) => {
+      await entry(page, id).getByRole("button", { name }).click();
+      await page.waitForTimeout(500);
+      return facts(page);
+    };
+    const mine = await press("Go there");
+    if (mine.page !== at || mine.size !== size) {
+      found.push(`${id}: its button leads to ${mine.page} at ${mine.size}`);
+    }
+    if (!was(mine[id])) {
+      found.push(`${id}: there's no such problem, it's ${mine[id]}`);
+    }
+    const other = await press("Show the alternative");
+    if (!is(other[id])) {
+      found.push(`${id}: the alternative leaves it at ${other[id]}`);
+    }
+    for (const fact of Object.keys(mine)) {
+      if (fact !== id && other[fact] !== mine[fact]) {
+        found.push(`${id} also changes ${fact}: ${mine[fact]}, then ${other[fact]}`);
+      }
+    }
+    if (!page.url().includes(`&alt=${id}`)) {
+      found.push(`${id} isn't in the link`);
+    }
+    const back = await press("Back to mine");
+    if (JSON.stringify(back) !== JSON.stringify(mine) || page.url().includes("alt=")) {
+      found.push(`${id} doesn't go back`);
+    }
+  }
+  const panel = page.locator('[data-slot="tuning-panel"]');
+  const text = () => panel.locator("output").first().innerText();
+  const plain = await text();
+  for (const id of ["result", "fix"]) {
+    await entry(page, id).getByRole("button", { name: "Show the alternative" }).click();
+  }
+  const both = await text();
+  if (!plain.endsWith('"alternatives":[]}') || !both.endsWith('"alternatives":["fix","result"]}')) {
+    found.push(`the settings say ${plain.slice(-24)}, then ${both.slice(-34)}`);
+  }
+  await panel.getByRole("button", { name: "Reset" }).click();
+  if ((await text()) !== plain || page.url().includes("alt=")) {
+    found.push("Reset leaves one on");
+  }
+  await panel.getByLabel("Paste settings").fill(both);
+  await panel.getByRole("button", { name: "Apply" }).click();
+  if ((await text()) !== both || !page.url().includes("&alt=fix,result")) {
+    found.push("pasting the settings doesn't bring them back");
+  }
+  await page.close();
+  return found;
+}
+
+/** What a payout brought is said for 4 seconds, with the alternative for 8 or until another screen opens. */
+async function aResultStays() {
+  const found = [];
+  for (const [choices, name, seconds] of [
+    [{ who: "user" }, "D3", 4],
+    [{ who: "user", alt: "result" }, "D3", 8],
+    [{ topic: "d1", o: "e", who: "user" }, "D1", 4],
+    [{ topic: "d1", o: "e", who: "user", alt: "result" }, "D1", 8],
+  ]) {
+    const page = await open(choices);
+    const card = app(page).locator('li[data-key="BerryBot"]');
+    const pay = card.getByRole("button", { name: /^Pay out now/ });
+    const paid = async () => /^Paid/.test((await pay.innerText()).trim());
+    const until = async (state) => {
+      for (const end = Date.now() + 15_000; Date.now() < end; await page.waitForTimeout(50)) {
+        if ((await paid()) === state) {
+          return Date.now();
+        }
+      }
+      throw new Error(`${name}: "${await pay.innerText()}" for 15 s`);
+    };
+    await pay.click();
+    const from = await until(true);
+    const stayed = ((await until(false)) - from) / 1_000;
+    if (Math.abs(stayed - seconds) > 0.8) {
+      found.push(`${name}: it stays ${stayed.toFixed(1)} s instead of ${seconds}`);
+    }
+    if (seconds === 8) {
+      await pay.click();
+      await until(true);
+      await button(page, /^AfkBot1$/).click();
+      await page.waitForTimeout(400);
+      await named(page, "back").click();
+      await page.waitForTimeout(400);
+      if (await paid()) {
+        found.push(`${name}: it's still there after another screen`);
+      }
+    }
+    await page.close();
+  }
   return found;
 }
 

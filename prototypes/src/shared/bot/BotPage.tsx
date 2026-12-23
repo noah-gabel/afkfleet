@@ -2,9 +2,10 @@
 // what's said around it. Two columns where its own width allows, one where it doesn't: it measures
 // itself, so it fits beside a sidebar, a rail or the board's rows. Its real design is D4's.
 import { GamepadIcon } from "lucide-react";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
+import { useAlternative } from "../../frame/alternatives";
 import { useManages } from "../../frame/rights";
-import { useAppWindow } from "../../frame/window";
+import { useAppWindow, useIsCompact } from "../../frame/window";
 import { useActivity } from "../activity";
 import { capital, count, money } from "../format";
 import { BotTile } from "../icons";
@@ -35,6 +36,8 @@ import { useEventWords } from "./wording";
 export function BotPage({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
   const activity = useActivity();
+  const isCompact = useIsCompact();
+  const inventoryFirst = useAlternative("inventory") && isCompact;
   // The prototype's bar makes things happen to the bot that's open.
   useEffect(() => {
     act({ type: "open", bot: bot.name });
@@ -60,9 +63,11 @@ export function BotPage({ bot }: { bot: Bot }) {
               <activity.Cards bot={bot} />
             )}
             <Has bot={bot} />
-            <Inventory bot={bot} />
+            {inventoryFirst ? null : <Inventory bot={bot} />}
           </Moves>
-          <Said key="said" bot={bot} />
+          <Said key="said" bot={bot}>
+            {inventoryFirst ? <Inventory bot={bot} /> : null}
+          </Said>
         </Moves>
       </Moves>
     </div>
@@ -70,10 +75,18 @@ export function BotPage({ bot }: { bot: Bot }) {
 }
 
 /** What's seen and said around it. The chat and the timeline stand still together, by one control. */
-function Said({ bot }: { bot: Bot }) {
+function Said({
+  bot,
+  children,
+}: {
+  bot: Bot;
+  /** What stands over it. */
+  children: ReactNode;
+}) {
   const updates = useUpdates(bot, (event) => event.bot === bot.name);
   return (
     <Moves part="said" className="flex min-w-0 flex-col gap-cards">
+      {children}
       <Panel name="live-view" title="Live view">
         <div className="flex h-32 items-center justify-center rounded-md border border-dashed border-input px-4 text-center text-muted-foreground">
           Live view, designed later (D7)

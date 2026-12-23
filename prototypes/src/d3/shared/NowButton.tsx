@@ -5,7 +5,7 @@
 import { CheckIcon } from "lucide-react";
 import { useRef } from "react";
 import { useAppWindow } from "../../frame/window";
-import { useRefusal } from "../../shared/bot/QuickAction";
+import { useRefusal, useShows } from "../../shared/bot/QuickAction";
 import { Become } from "../../shared/motion/Become";
 import { ProgressFill } from "../../shared/motion/ProgressFill";
 import { useWidest } from "../../shared/motion/useWidest";
@@ -15,14 +15,12 @@ import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { notOnline, TASKS } from "./words";
 
-/** How long an outcome is shown, in real seconds. */
-const OUTCOME_S = 4;
-
 /** How the task `key` of `bot` stands with "Do it now", and the click. */
 export function useNow(bot: Bot, key: string) {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
   const [refused, refuse] = useRefusal();
+  const shows = useShows(world);
   const turns = bot.turns;
   const turn = turns?.turn?.key === key && turns.turn.quiet !== true ? turns.turn : null;
   const waits = turns?.waiting.some((one) => one.key === key && one.clicked) === true;
@@ -44,10 +42,7 @@ export function useNow(bot: Bot, key: string) {
         : Math.min(1, (world.clock - turn.startedAt) / (turn.doneAt - turn.startedAt)),
     waits,
     refused: refused && waits,
-    outcome:
-      outcome?.clicked === true && world.clock - outcome.at < OUTCOME_S * world.speed
-        ? outcome
-        : null,
+    outcome: outcome?.clicked === true && shows(outcome.at) ? outcome : null,
     press: () => {
       if (away !== null) {
         note(`${away}.`);

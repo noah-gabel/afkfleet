@@ -4,6 +4,8 @@
 // says so with a mark on its head, and a line at the top offers the new order.
 import { PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { useAlternative } from "../../frame/alternatives";
+import { useIsCompact } from "../../frame/window";
 import { useActivity, useAddLabel, useDoing } from "../../shared/activity";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem, Problem } from "../../shared/bot/Problem";
@@ -15,9 +17,10 @@ import { BotTile } from "../../shared/icons";
 import { Moves } from "../../shared/motion/Moves";
 import { Rolling } from "../../shared/motion/Rolling";
 import { NeedsYou, OrderOffer, useOffered, useOrder, useStillness } from "../../shared/order";
+import { HAS_TEXTURES } from "../../shared/pictures/Pixels";
 import { usePreset } from "../../shared/preset";
 import { useShell } from "../../shared/shell";
-import { Badge, Button, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
+import { Badge, Button, cx, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
 import { wasAsked } from "../../shared/world/change";
 import { serverOf } from "../../shared/world/jobs";
 import type { ActionId, Bot } from "../../shared/world/types";
@@ -147,10 +150,13 @@ function BotCard({
   const activity = useActivity();
   const needsYou = openProblem(bot, world) !== null;
   const preset = usePreset()(bot) === "on";
+  const fixFirst = useAlternative("fix");
+  const isCompact = useIsCompact();
+  const tight = useAlternative("tight") && isCompact;
   return (
     <article
       data-name="bot-card"
-      className="relative flex h-full flex-col gap-2.5 surface-card surface-live pad-card"
+      className="relative flex h-full flex-col gap-parts surface-card surface-live pad-card"
     >
       <div className="flex items-start gap-3">
         <span className="relative inline-flex shrink-0">
@@ -171,13 +177,15 @@ function BotCard({
             <EditionMark edition={bot.edition} />
             {bot.sharedBy === null ? null : <Badge>Shared</Badge>}
           </div>
-          <span className="flex flex-wrap items-center gap-x-2">
+          <span className={cx("flex items-center gap-x-2", !tight && "flex-wrap")}>
             <StatusLine tone={tone}>{word}</StatusLine>
-            <span className="text-note text-muted-foreground">{stateSince(bot, world.clock)}</span>
+            <span className={cx("text-note text-muted-foreground", tight && "truncate")}>
+              {stateSince(bot, world.clock)}
+            </span>
           </span>
         </div>
         <span className="relative">
-          <PowerButton bot={bot} size="sm" />
+          <PowerButton bot={bot} size="sm" quiet={fixFirst} />
         </span>
       </div>
       {/* Two lines in any case: one that's longer for a moment would move everything under it. */}
@@ -187,7 +195,8 @@ function BotCard({
       </p>
       <CardProblem bot={bot} shown={needsYou && !isNew} />
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <Vitals bot={bot} short />
+        {/* A row of the game's hearts is wide, and says by itself what it is. */}
+        <Vitals bot={bot} short nameless={tight && HAS_TEXTURES} />
         {preset ? (
           <span data-name="balance" className="ml-auto flex flex-col items-end">
             <span className="text-note text-muted-foreground">Balance</span>

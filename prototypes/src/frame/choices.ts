@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { MovesId } from "../shared/motion/styles";
 import { STYLES } from "../shared/motion/styles";
 import type { Persona } from "../shared/world/types";
+import { type AlternativeId, inOrder, isAlternative } from "./alternatives";
 import { LOOK_NAMES, type LookId, PC_REDUCES } from "./looks";
 import { formatTuning, parseTuning, type Tuning, unreadTuning } from "./tuning";
 
@@ -49,6 +50,8 @@ export interface Choices {
   time: Pace;
   /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
   tuning: Tuning;
+  /** Which of the panel's alternatives to the user's own version are on, in its order. */
+  alternatives: readonly AlternativeId[];
   /** Whether the tuning panel is open. */
   panel: boolean;
   /** Whether a click on a part of the app copies its name. */
@@ -149,6 +152,7 @@ export function parseChoices(hash: string): Choices {
     right: known(RIGHTS, given.get("right")) ?? "control",
     time: known(PACES, given.get("time")) ?? "fast",
     tuning: parseTuning(given.get("tune"), look),
+    alternatives: inOrder((given.get("alt") ?? "").split(",").filter(isAlternative)),
     panel: given.get("panel") === "open",
     names: given.get("names") === "on",
     only,
@@ -168,6 +172,7 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
   right: (value) => known(RIGHTS, value) !== null,
   time: (value) => known(PACES, value) !== null,
   tune: (value) => unreadTuning(value).length === 0,
+  alt: (value) => value.split(",").every(isAlternative),
   lab: (value) => value === "open",
   panel: (value) => value === "open",
   names: (value) => value === "on",
@@ -188,14 +193,15 @@ export function unreadOf(hash: string): readonly string[] {
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
-  const { panel, names, right } = choices;
+  const { panel, names, right, alternatives } = choices;
   const first = only === null ? `o=${option}` : `only=${only}`;
   const last = topic === "d3" ? `&p=${preset}&right=${right}&time=${time}` : "";
   const tune = formatTuning(look, choices.tuning);
+  const alt = alternatives.length === 0 ? "" : `&alt=${alternatives.join(",")}`;
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
   return `#topic=${topic}&${first}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${
     tune === "" ? "" : `&tune=${tune}`
-  }${frame}`;
+  }${alt}${frame}`;
 }
 
 /** The URL's choices, and how to change some of them. */

@@ -184,15 +184,19 @@ export function VitalRow({
   value,
   short = false,
   faded = false,
+  nameless = false,
 }: {
   kind: Kind;
   value: number;
   short?: boolean;
   faded?: boolean;
+  nameless?: boolean;
 }) {
   return (
     <div data-name={kind} className="flex items-center gap-2">
-      <span className="w-14 shrink-0 text-note text-muted-foreground">{NAMES[kind]}</span>
+      <span className={nameless ? "sr-only" : "w-14 shrink-0 text-note text-muted-foreground"}>
+        {NAMES[kind]}
+      </span>
       <Pips kind={kind} value={value} faded={faded} />
       <span className="font-mono text-xs whitespace-nowrap">
         {value}
@@ -203,15 +207,23 @@ export function VitalRow({
 }
 
 /**
- * `bot`'s health and hunger; `short` leaves out what they're counted of. A bot that isn't online
- * shows them faded: they're the last known.
+ * `bot`'s health and hunger; `short` leaves out what they're counted of, and `nameless` their names,
+ * which are still said. A bot that isn't online shows them faded: they're the last known.
  */
-export function Vitals({ bot, short = false }: { bot: Bot; short?: boolean }) {
+export function Vitals({
+  bot,
+  short = false,
+  nameless = false,
+}: {
+  bot: Bot;
+  short?: boolean;
+  nameless?: boolean;
+}) {
   const faded = bot.state !== "online";
   return (
     <div data-name="vitals" className="flex flex-col gap-1">
-      <VitalRow kind="health" value={bot.health} short={short} faded={faded} />
-      <VitalRow kind="hunger" value={bot.hunger} short={short} faded={faded} />
+      <VitalRow kind="health" value={bot.health} short={short} faded={faded} nameless={nameless} />
+      <VitalRow kind="hunger" value={bot.hunger} short={short} faded={faded} nameless={nameless} />
     </div>
   );
 }
