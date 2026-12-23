@@ -79,6 +79,10 @@ struct State {
     wants_chat: bool,
     /// The chat lines dropped since the runner last asked.
     dropped: u64,
+    /// The last opening whose screen is known to be gone, counted as the
+    /// session does; 0 for none. It's of the session, not of what waits: it
+    /// stays whatever is read, dropped or forgotten.
+    gone: u64,
 }
 
 #[derive(Debug)]
@@ -136,6 +140,9 @@ impl ScriptFeed {
     pub fn life(&self, event: Life) {
         {
             let mut state = self.shared.lock();
+            if let Life::MenuClosed(screen) = event {
+                state.gone = state.gone.max(screen.opening());
+            }
             push_life(&mut state.life, event);
         }
         self.shared.ready.notify_one();
@@ -247,6 +254,13 @@ impl ScriptInbox {
         let mut state = self.shared.lock();
         state.chat.clear();
         state.wants_chat = false;
+    }
+
+    /// The last opening of the session whose screen is known to be gone
+    /// ([`ScreenId::opening`]), read or not; 0 for none. What the session
+    /// presses from now on goes down after it.
+    pub(crate) fn gone(&self) -> u64 {
+        self.shared.lock().gone
     }
 
     /// How many chat lines were dropped since this was last asked.
@@ -454,6 +468,31 @@ mod tests {
 
         assert_eq!(open, [Life::MenuOpened(second)]);
         assert_eq!(lives(&inbox), [Life::MenuMissed(second)]);
+    }
+
+    /// Which screens are gone is the session's to say, whatever the runner
+    /// read of them: a press after that went down after them.
+    #[test]
+    fn the_last_screen_that_is_gone_is_known_read_or_not() {
+        let (feed, mut inbox) = script_feed(4);
+        let [first, second, _] = screens();
+        let mut gone = vec![inbox.gone()];
+
+        feed.life(Life::MenuOpened(first));
+        gone.push(inbox.gone());
+        feed.life(Life::MenuClosed(first));
+        gone.push(inbox.gone());
+        inbox.start(false);
+        gone.push(inbox.gone());
+        feed.life(Life::MenuOpened(second));
+        gone.push(inbox.gone());
+        feed.life(Life::MenuClosed(second));
+        gone.push(inbox.gone());
+        // News of the first, late.
+        feed.life(Life::MenuClosed(first));
+        gone.push(inbox.gone());
+
+        assert_eq!(gone, [0, 0, 1, 1, 1, 2, 2]);
     }
 
     #[test]

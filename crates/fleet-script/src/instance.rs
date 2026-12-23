@@ -552,8 +552,13 @@ impl Instance {
     /// Tells the script that the session took the press of `input`, sent when
     /// the last opening whose screen was known to be gone was `gone`
     /// ([`ScreenId::opening`]; 0 for none).
+    ///
+    /// For a script without `on_menu_open`: an opening heard late, with its
+    /// screen gone, is a let-go only of what was down when that screen opened
+    /// (ADR-0061). What went down after it stays down, and is not pressed
+    /// again. An input nobody says this of went down before any opening.
     pub fn went_down(&mut self, input: Input, gone: u64) {
-        let _ = (input, gone);
+        lock(&self.turn).went_down(input, gone);
     }
 
     /// Whether a server's screen is closed for the script: it runs, and has

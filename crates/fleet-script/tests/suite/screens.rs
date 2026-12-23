@@ -8,7 +8,7 @@ use fleet_core::mc::MenuCommand;
 use fleet_core::script::menu::{ClickGate, Screen, ScreenId, ScreenKind, StateId, WindowId};
 use fleet_core::script::{ClickOutcome, HookEvent, Input, Key, MouseButton, ScriptDraft};
 use fleet_core::time;
-use fleet_script::{Action, Instance, Outcome, PressKind, Ran};
+use fleet_script::{Action, Instance, Outcome, Presence, PressKind, Ran};
 
 use crate::support::{World, draft, instance, logged, pickaxe, program_of, start, still, timer};
 
@@ -399,6 +399,21 @@ fn a_press_that_may_have_crossed_a_screen_is_released_unless_its_made_again(
     assert!(!at_the_opening);
     assert_eq!(world.presses().len(), presses);
     assert_eq!(instance.is_held(input), presses == 2);
+}
+
+/// Between worlds the session takes no input, and what puts the bot into the
+/// next one releases everything first: nothing is asked for.
+#[test]
+fn a_press_that_may_have_crossed_a_screen_isnt_released_between_worlds() {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(20_000));
+    let screen = server_screen(&mut ClickGate::new());
+    instance.went_down(RIGHT, 0);
+    world.presence = Presence::NotInWorld;
+
+    let ran = world.opened(&mut instance, screen.id());
+
+    assert_eq!(ran.actions, []);
+    assert!(!instance.is_held(RIGHT));
 }
 
 /// A screen that's still open says it by itself: everything is up, whenever

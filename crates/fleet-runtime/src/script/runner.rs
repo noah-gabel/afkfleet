@@ -1220,9 +1220,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         let Some((game, held)) = game_action(action) else {
             return ControlFlow::Continue(());
         };
+        // Read before the press goes out: it goes down after every screen
+        // that's gone by now, and an opening of theirs heard later is no
+        // let-go of it (ADR-0061).
+        let gone = self.parts.inbox.gone();
         match self.session.perform(game).await {
             Ok(()) => {
                 self.released = game == GameAction::ReleaseAll;
+                if let Some(input) = held {
+                    self.parts
+                        .slot
+                        .turn(|instance, _| instance.went_down(input, gone));
+                }
                 ControlFlow::Continue(())
             }
             Err(SessionError::Closed) => {

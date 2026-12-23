@@ -138,6 +138,8 @@ pub(crate) struct Turn {
     /// The presses a screen's let-go left to be made again, once the
     /// limiter allows them. An input is never both held and owed.
     owed: Vec<Owed>,
+    /// Where among the session's openings each press went down ([`screens`]).
+    downs: Vec<Down>,
 
     // The running hook's own, set by `begin`.
     facts: Option<Snapshot>,
@@ -197,6 +199,15 @@ struct Owed {
     due: DateTime<Utc>,
 }
 
+/// Where among the session's openings an input the script holds went down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Down {
+    input: Input,
+    /// The last opening whose screen was known to be gone when the press was
+    /// sent, counted as the session does; 0 for none.
+    after: u64,
+}
+
 /// What the running hook did to the screen and the sign editor it was
 /// given.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -221,6 +232,7 @@ impl Turn {
             next_send: 0,
             lasting: Lasting::default(),
             owed: Vec::new(),
+            downs: Vec::new(),
             facts: None,
             now: DateTime::<Utc>::MIN_UTC,
             presence: Presence::NotInWorld,
@@ -433,6 +445,7 @@ impl Turn {
             }
             self.limit(Limited::of_press(input, Press::Hold))?;
             self.actions.push(Action::Press { input, kind });
+            self.pressed_anew(input);
         }
         if input == Input::Mouse(MouseButton::Right) {
             self.lasting.until_used = kind == PressKind::HoldUntilUsed;
@@ -482,18 +495,29 @@ impl Turn {
     /// returns it as the script held it: what was down, and what was up only
     /// because its press after an earlier screen is still owed.
     pub(crate) fn let_go_for_a_screen(&mut self) -> Vec<Held> {
+        self.let_go_but(|_| false)
+    }
+
+    /// Lets go of every input but those that `stand`, and returns it as
+    /// [`let_go_for_a_screen`](Self::let_go_for_a_screen) does. What's owed
+    /// is up, so it goes whatever stands.
+    fn let_go_but(&mut self, stands: impl Fn(Input) -> bool) -> Vec<Held> {
         let until_used = self.lasting.until_used;
         let mut held: Vec<Held> = self
             .holds
             .holds()
+            .filter(|(input, _)| !stands(*input))
             .map(|(input, until)| Held {
                 input,
                 until,
                 until_used: until_used && input == Input::Mouse(MouseButton::Right),
             })
             .collect();
-        held.extend(self.owed.iter().map(|owed| owed.held));
-        self.let_go_of_everything();
+        for held in &held {
+            self.holds.release(held.input);
+        }
+        self.downs.retain(|down| stands(down.input));
+        held.extend(self.owed.drain(..).map(|owed| owed.held));
         held
     }
 
