@@ -1202,33 +1202,88 @@ mod tests {
         assert!(weight * 3 <= LiveUpdate::MAX_WEIGHT, "{weight}");
     }
 
-    fn facts_strategy() -> impl Strategy<Value = LiveFacts> {
+    fn item_strategy() -> impl Strategy<Value = LiveItem> {
         let names = prop::sample::select(vec![
             "minecraft:dirt",
             "minecraft:stone",
             "minecraft:diamond_sword",
         ]);
-        let slot_item = (5_u16..=45, names, 1_u32..=64);
+        (names, 1_u32..=64).prop_map(|(name, count)| item(name, count))
+    }
+
+    /// Any of the three values known or not.
+    fn vitals_strategy() -> impl Strategy<Value = Vitals> {
+        let health = || {
+            prop::option::of(0.0_f32..=40.0)
+                .prop_map(|points| points.map(|points| Health::try_new(points).unwrap()))
+        };
+        let food = prop::option::of(0_u8..=20)
+            .prop_map(|points| points.map(|points| Food::try_new(points).unwrap()));
+        (health(), health(), food).prop_map(|(health, max_health, food)| Vitals {
+            health,
+            max_health,
+            food,
+        })
+    }
+
+    fn place_strategy() -> impl Strategy<Value = Place> {
+        (-100.0_f64..100.0).prop_map(|x| place(x, "minecraft:overworld"))
+    }
+
+    /// Some slots, each with an item or empty.
+    fn slots_strategy() -> impl Strategy<Value = BTreeMap<LiveSlot, Option<LiveItem>>> {
+        let one = (
+            (5_u16..=45).prop_map(slot),
+            prop::option::of(item_strategy()),
+        );
+        prop::collection::vec(one, 0..12).prop_map(BTreeMap::from_iter)
+    }
+
+    /// Facts of which anything may be unknown: the inventory not at all,
+    /// partly or wholly known, and each of the vitals known or not.
+    fn facts_strategy() -> impl Strategy<Value = LiveFacts> {
+        let inventory = prop_oneof![
+            Just(LiveFacts::new()),
+            (
+                prop::option::of((0_u8..=8).prop_map(held)),
+                slots_strategy()
+            )
+                .prop_map(|(selected, slots)| LiveFacts::new().with_known_slots(selected, slots)),
+            ((0_u8..=8).prop_map(held), slots_strategy()).prop_map(|(selected, slots)| {
+                let filled = slots
+                    .into_iter()
+                    .filter_map(|(slot, item)| Some((slot, item?)));
+                LiveFacts::new().with_inventory(selected, filled)
+            }),
+        ];
         (
-            prop::option::of((0.0_f32..=20.0, 0_u8..=20)),
-            prop::option::of(-100.0_f64..100.0),
-            prop::option::of((0_u8..=8, prop::collection::vec(slot_item, 0..12))),
+            inventory,
+            prop::option::of(vitals_strategy()),
+            prop::option::of(place_strategy()),
         )
-            .prop_map(|(health_food, x, inventory)| {
-                let mut facts = LiveFacts::new();
-                if let Some((health, food)) = health_food {
-                    facts = facts.with_vitals(vitals(health, food));
-                }
-                if let Some(x) = x {
-                    facts = facts.with_place(place(x, "minecraft:overworld"));
-                }
-                if let Some((selected, items)) = inventory {
-                    let filled = items
-                        .into_iter()
-                        .map(|(index, name, count)| (slot(index), item(name, count)));
-                    facts = facts.with_inventory(held(selected), filled);
-                }
+            .prop_map(|(mut facts, vitals, place)| {
+                facts.vitals = vitals;
+                facts.place = place;
                 facts
+            })
+    }
+
+    /// Any update, whether a diff would make it or not: it may forget any
+    /// part and name values of the same one.
+    fn update_strategy() -> impl Strategy<Value = LiveUpdate> {
+        (
+            parts_strategy(),
+            prop::option::of(vitals_strategy()),
+            prop::option::of(place_strategy()),
+            prop::option::of((0_u8..=8).prop_map(held)),
+            slots_strategy(),
+        )
+            .prop_map(|(forgotten, vitals, place, held, slots)| LiveUpdate {
+                forgotten,
+                vitals,
+                place,
+                held,
+                slots,
             })
     }
 
@@ -1276,20 +1331,52 @@ mod tests {
         }
 
         #[test]
-        fn the_pieces_of_an_update_give_what_the_update_gives(
+        fn merging_any_two_updates_is_applying_them_in_turn(
+            start in facts_strategy(),
+            first in update_strategy(),
+            second in update_strategy(),
+        ) {
+            let mut in_turn = start.clone();
+            in_turn.apply(&first);
+            in_turn.apply(&second);
+
+            let mut merged = first;
+            merged.merge(second);
+            let mut at_once = start;
+            at_once.apply(&merged);
+
+            prop_assert_eq!(at_once, in_turn);
+        }
+
+        #[test]
+        fn the_pieces_of_a_diff_give_the_newer_facts(
             before in facts_strategy(),
             after in facts_strategy(),
             max in 1_usize..2_000,
         ) {
-            let update = before.diff(&after, LiveParts::ALL);
+            let mut by_pieces = before.clone();
+            for piece in before.diff(&after, LiveParts::ALL).split_at(max) {
+                by_pieces.apply(&piece);
+            }
+
+            prop_assert_eq!(by_pieces, after);
+        }
+
+        #[test]
+        fn the_pieces_of_any_update_in_turn_give_what_the_update_gives(
+            before in facts_strategy(),
+            update in update_strategy(),
+            max in 1_usize..2_000,
+        ) {
             let mut whole = before.clone();
             whole.apply(&update);
 
             let mut by_pieces = before;
-            for piece in update.split_at(max) {
+            for (index, piece) in update.split_at(max).iter().enumerate() {
                 prop_assert!(!piece.is_empty());
                 prop_assert!(piece.weight() <= max || piece.slots().count() <= 1);
-                by_pieces.apply(&piece);
+                prop_assert!(index == 0 || piece.forgotten().is_empty());
+                by_pieces.apply(piece);
             }
 
             prop_assert_eq!(by_pieces, whole);
