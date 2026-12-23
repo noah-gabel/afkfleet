@@ -1,6 +1,8 @@
 // What goes wrong with the user's own values (D2-6), each with one way to do it otherwise. The tuning
 // panel lists them, and the user switches an alternative on to see it in the running app: it changes only
 // what its entry is about. An entry stands here only if it was seen or measured on a screen.
+// The user has seen these four and keeps their own values (D2-9); the fifth, a result that was gone in
+// 4 seconds, became the app's own behaviour: 8 seconds.
 import { createContext, useContext } from "react";
 import type { Persona } from "../shared/world/types";
 import type { WindowSize } from "./choices";
@@ -59,14 +61,6 @@ export const ALTERNATIVES: readonly Alternative[] = [
     instead:
       "What can't be pressed has no ground: a label is small grey text, a state is its mark and its word.",
     visit: { who: "user", size: "1100", bot: "SpareAlt" },
-  },
-  {
-    id: "result",
-    title: "A result is gone in 4 seconds",
-    problem:
-      "After “Pay out now” the button says for 4 seconds what was paid out. Whoever looks away for a moment misses it.",
-    instead: "It stays for 8 seconds, or until you go to another screen.",
-    visit: { who: "user", size: "1100", bot: null },
   },
 ];
 

@@ -247,3 +247,11 @@ Asked because D3-8 gives "the schedule" to Manage, and a job can have other time
 
 ### As built, by the design track: the auction has a spot
 D3-10 says the auction rests while the bot is off its spot, and the first list of the auction's settings had none. It has one now, or it could never rest.
+
+### D2-9. Of the five problems, only the result's time changes (2026-12-23)
+Shown as "Problems and alternatives" in the prototype, each with its measured case (D2-6).
+- **Chosen:** "For everything except the last problem I take my own values. Only the 4 s result can change to 8 seconds."
+  - **A result stays 8 seconds,** or until another screen opens, in place of 4.
+  - **Kept as the user has it:** the overview at 800×600 (a third card cut off; two whole bots of an admin's five); a bot's page at 800×600 with the inventory below the fold; "Start" in the accent on a stopped bot's card while "Sign in again" is quiet; labels and states on a grey ground like buttons.
+- **Not chosen:** the tighter overview for small windows; the inventory first in a small window; the accent on the button that fixes a bot; labels without a ground.
+- **What it binds:** these four are decided, not open faults: a later review that finds them again is answered with this entry. The bot's page is D4's topic, which may place the inventory anew for its own reasons.

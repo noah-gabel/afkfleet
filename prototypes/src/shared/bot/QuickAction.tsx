@@ -5,7 +5,6 @@
 // each show their own progress and never another's.
 import { CheckIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { useAlternative } from "../../frame/alternatives";
 import { Become } from "../motion/Become";
 import { ProgressFill } from "../motion/ProgressFill";
 import { useWidest } from "../motion/useWidest";
@@ -42,7 +41,8 @@ export function useShows({
   clock,
   speed,
 }: Pick<World, "clock" | "speed">): (at: number) => boolean {
-  const long = useAlternative("result");
+  // Decided (D2-9): a result stays for the longer time, for everyone. It was an alternative before.
+  const long = true;
   const [opened] = useState(clock);
   return (at) => clock - at < (long ? RESULT_LONG_S : RESULT_S) * speed && !(long && at < opened);
 }
