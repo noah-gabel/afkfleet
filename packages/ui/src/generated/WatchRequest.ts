@@ -6,8 +6,7 @@ import type { WatchBotRequest } from "./WatchBotRequest";
  */
 export type WatchRequest = { 
 /**
- * The bots, each once, at most [`WATCH_MAX_BOTS`], and at most
- * [`WATCH_MAX_CLOSE`] of them with `place` or `inventory`. `[]` ends
- * the watch.
+ * The bots, each once, at most 256, and at most one of them with
+ * `place` or `inventory`. `[]` ends the watch.
  */
 bots: Array<WatchBotRequest>, };
