@@ -159,7 +159,7 @@ impl MaxHealth {
     /// # Errors
     /// [`LiveError::MaxHealth`] at or below 0, or for no finite number.
     pub fn try_new(points: f32) -> Result<Self, LiveError> {
-        if points.is_finite() && points >= 0.0 {
+        if points.is_finite() && points > 0.0 {
             Ok(Self(points))
         } else {
             Err(LiveError::MaxHealth)

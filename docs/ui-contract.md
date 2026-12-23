@@ -37,7 +37,7 @@ The parts (`FactsPart`):
 | Field | Type | Says |
 |---|---|---|
 | `vitals.health` | number, at least 0 | Health in half hearts. It has no upper bound: a server can give a player more than ten hearts. Left out while it isn't known |
-| `vitals.max_health` | number, at least 0 | The most health the bot can have now, in half hearts. A bar is drawn against `max_health`; where it's left out, against 20 or the health, whichever is larger |
+| `vitals.max_health` | number, above 0 | The most health the bot can have now, in half hearts. The `health` may be larger for a moment, when a server sends the two apart. So draw a bar against `max_health`, or against the health where that is larger; where `max_health` is left out, against 20 or the health, whichever is larger |
 | `vitals.food` | integer, 0 to 20 | Hunger in half drumsticks. Left out while it isn't known |
 | `place.x`, `place.y`, `place.z` | number | The bot's feet, in blocks |
 | `place.yaw`, `place.pitch` | number | Where it looks, in degrees, as the server counts them |

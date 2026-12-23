@@ -85,7 +85,9 @@ message FactsVitals {
   optional float health = 1;
   // Food, 0 to 20.
   optional uint32 food = 2;
-  // The most health the bot can have now, a finite number of at least 0.
+  // The most health the bot can have now, a finite number above 0: a correct
+  // sender leaves a 0 out. The health may be larger for a moment, since a
+  // Minecraft server sends the two apart.
   optional float max_health = 3;
 }
 

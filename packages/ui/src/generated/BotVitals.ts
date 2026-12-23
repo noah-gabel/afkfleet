@@ -11,9 +11,10 @@ export type BotVitals = {
  */
 health?: number, 
 /**
- * The most health the bot can have now, in half hearts, at least 0. A
- * bar is drawn against it; where it's left out, against 20 or the
- * health, whichever is larger.
+ * The most health the bot can have now, in half hearts, above 0. The
+ * health may be larger for a moment: a server sends the two apart. So a
+ * bar is drawn against this, or against the health where that is larger;
+ * where this is left out, against 20 or the health, whichever is larger.
  */
 max_health?: number, 
 /**

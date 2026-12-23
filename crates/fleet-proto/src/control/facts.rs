@@ -9,8 +9,8 @@
 //!   food within their ranges, a position and a look that are numbers, a slot
 //!   that is one of the bot's own, an item's texts cleaned and bounded as
 //!   fleet-core bounds them. A slot given twice, a part given twice, a
-//!   maximum durability of 0 and a value outside its range are refused: an
-//!   agent sends only what fleet-core made.
+//!   maximum health or durability of 0 and a value outside its range are
+//!   refused: an agent sends only what fleet-core made.
 //! - **Only for an agent whose hello names a [`FACTS_LEVEL`]:** an older one
 //!   ends its stream at a message it can't read, so the server never sends it
 //!   a [`WatchFacts`].

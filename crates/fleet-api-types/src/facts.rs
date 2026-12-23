@@ -310,12 +310,13 @@ pub struct BotVitals {
     #[ts(optional)]
     #[schema(schema_with = health_schema, nullable = false)]
     pub health: Option<f32>,
-    /// The most health the bot can have now, in half hearts, at least 0. A
-    /// bar is drawn against it; where it's left out, against 20 or the
-    /// health, whichever is larger.
+    /// The most health the bot can have now, in half hearts, above 0. The
+    /// health may be larger for a moment: a server sends the two apart. So a
+    /// bar is drawn against this, or against the health where that is larger;
+    /// where this is left out, against 20 or the health, whichever is larger.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    #[schema(schema_with = health_schema, nullable = false)]
+    #[schema(schema_with = max_health_schema, nullable = false)]
     pub max_health: Option<f32>,
     /// Hunger in half drumsticks, 0 to 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -415,6 +416,14 @@ fn health_schema() -> RefOr<Schema> {
     ObjectBuilder::new()
         .schema_type(Type::Number)
         .minimum(Some(0))
+        .into()
+}
+
+/// A number above 0 without a maximum: fleet-core's [`MaxHealth`].
+fn max_health_schema() -> RefOr<Schema> {
+    ObjectBuilder::new()
+        .schema_type(Type::Number)
+        .exclusive_minimum(Some(0))
         .into()
 }
 
