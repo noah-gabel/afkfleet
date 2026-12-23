@@ -57,6 +57,17 @@ pub enum EmitOutcome {
     SessionEnded,
 }
 
+/// What came of a press that holds an input down ([`SessionController::presses`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PressOutcome {
+    /// The input went down.
+    WentDown,
+    /// It was down already: the input was pressed twice.
+    WasDown,
+    /// A screen was open, so nothing went down.
+    BehindAScreen,
+}
+
 /// The state one fake session shares between its handle, its events and the
 /// test's controller.
 #[derive(Debug)]
@@ -87,6 +98,8 @@ struct State {
     disconnect_delay: Duration,
     /// How long [`SessionHandle::observe`] takes before it answers.
     observe_delay: Duration,
+    /// How long a snapshot is on its way after it was taken.
+    answer_delay: Duration,
     frozen_tick: Option<Instant>,
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
@@ -97,6 +110,8 @@ struct State {
     /// The keys and buttons a scripted mode holds down, in the order they
     /// went down.
     held: Vec<Input>,
+    /// What came of every press that holds an input, in order.
+    presses: Vec<(Input, PressOutcome)>,
     /// A screen is open: from a `MenuOpened` the test emitted to its
     /// `MenuClosed`, or to a `MenuCommand::Close` the code under test sent.
     /// Nothing goes down meanwhile, as in fleet-mc (M8).
@@ -190,13 +205,9 @@ impl State {
     /// own record of it does: a press of an input that can be held puts it
     /// down, a release lets it go, and a tap holds nothing.
     fn hold(&mut self, action: GameAction) {
-        let right = Input::Mouse(MouseButton::Right);
-        if self.screen_open && matches!(action, GameAction::Press(_) | GameAction::HoldUntilUsed) {
-            return;
-        }
         match action {
             GameAction::Press(input) if input.can_be_held() => self.put_down(input),
-            GameAction::HoldUntilUsed => self.put_down(right),
+            GameAction::HoldUntilUsed => self.put_down(Input::Mouse(MouseButton::Right)),
             GameAction::Release(input) => self.held.retain(|held| *held != input),
             GameAction::ReleaseKeys => self.held.retain(|held| matches!(held, Input::Mouse(_))),
             GameAction::ReleaseAll => self.held.clear(),
@@ -204,10 +215,18 @@ impl State {
         }
     }
 
+    /// Puts `input` down, unless a screen is open, and notes what came of the
+    /// press.
     fn put_down(&mut self, input: Input) {
-        if !self.held.contains(&input) {
+        let outcome = if self.screen_open {
+            PressOutcome::BehindAScreen
+        } else if self.held.contains(&input) {
+            PressOutcome::WasDown
+        } else {
             self.held.push(input);
-        }
+            PressOutcome::WentDown
+        };
+        self.presses.push((input, outcome));
     }
 
     /// The server's screen that's open, if the test opened it whole.
@@ -437,7 +456,12 @@ impl SessionHandle for FakeSession {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
-            shared.observe()
+            let seen = shared.observe();
+            let on_its_way = shared.lock().answer_delay;
+            if !on_its_way.is_zero() {
+                tokio::time::sleep(on_its_way).await;
+            }
+            seen
         }
     }
 
@@ -769,6 +793,13 @@ impl SessionController {
         self.shared.lock().observe_delay = delay;
     }
 
+    /// Makes every later [`SessionHandle::observe`] answer `delay` after it
+    /// took its snapshot, on tokio's clock, as when the answer is a while on
+    /// its way: what the session does in between isn't in it.
+    pub fn delay_answer(&self, delay: Duration) {
+        self.shared.lock().answer_delay = delay;
+    }
+
     /// Returns what the code under test did in this session, in order.
     #[must_use]
     pub fn log(&self) -> Vec<Performed> {
@@ -782,6 +813,15 @@ impl SessionController {
     #[must_use]
     pub fn held(&self) -> Vec<Input> {
         self.shared.lock().held.clone()
+    }
+
+    /// Returns every press that holds an input down (a `Press`, a
+    /// `HoldUntilUsed`) with what came of it, in order: whether the input
+    /// went down, was down already, or stayed up behind a screen. A press
+    /// the session failed isn't among them.
+    #[must_use]
+    pub fn presses(&self) -> Vec<(Input, PressOutcome)> {
+        self.shared.lock().presses.clone()
     }
 
     /// Returns how many chat events were dropped because the queue was full.
@@ -943,6 +983,55 @@ mod tests {
                 SessionEvent::MenuOpened(first.id()),
                 SessionEvent::MenuClosed(first.id()),
                 SessionEvent::MenuOpened(second.id()),
+            ]
+        );
+    }
+
+    /// A snapshot is what the session was when it was taken, however long it
+    /// takes to arrive.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_is_on_its_way_doesnt_show_what_came_after_it() {
+        let (session, controller) = holding().await;
+        let screen = chest(&mut ClickGate::new());
+        controller.delay_answer(Duration::from_millis(50));
+        let asked = tokio::time::Instant::now();
+
+        let (seen, ()) = tokio::join!(shown(&session), async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            controller.open_screen(screen.clone());
+        });
+
+        assert_eq!(seen, None);
+        assert_eq!(asked.elapsed(), Duration::from_millis(50));
+        assert_eq!(shown(&session).await, Some(screen.id()));
+    }
+
+    /// What came of a press is the session's to know: down, down already, or
+    /// nothing behind a screen. A tap and a press it failed aren't among them.
+    #[tokio::test]
+    async fn every_press_that_holds_an_input_says_what_came_of_it() {
+        use PressOutcome::{BehindAScreen, WasDown, WentDown};
+        let (session, controller) = holding().await;
+        let left = Input::Mouse(MouseButton::Left);
+
+        session.perform(GameAction::HoldUntilUsed).await.unwrap();
+        session.perform(GameAction::Tap(left)).await.unwrap();
+        controller.open_screen(chest(&mut ClickGate::new()));
+        session.perform(GameAction::Press(RIGHT)).await.unwrap();
+        controller.close_screen();
+        controller.fail_performs(SessionError::QueueFull);
+        let failed = session.perform(GameAction::Press(RIGHT)).await;
+        controller.succeed_performs();
+        session.perform(GameAction::Press(left)).await.unwrap();
+
+        assert_eq!(failed, Err(SessionError::QueueFull));
+        assert_eq!(
+            controller.presses(),
+            [
+                (RIGHT, WentDown),
+                (RIGHT, WasDown),
+                (RIGHT, BehindAScreen),
+                (left, WentDown),
             ]
         );
     }
