@@ -1,0 +1,32 @@
+# Spike S2 (Plan.md P18.2): the Bedrock chain on this PC alone. Test-only.
+#   docker compose -f spikes/s2-bedrock/compose.yaml up --build --wait
+#   docker compose -f spikes/s2-bedrock/compose.yaml down --volumes
+# afkfleet-paper:test comes first, from `just paper-image`.
+name: afkfleet-s2
+
+services:
+  paper:
+    build: server
+    image: afkfleet-s2-paper:test
+    ports:
+      - "127.0.0.1:25570:25565"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    stop_grace_period: 30s
+  translator:
+    build: translator
+    image: afkfleet-s2-translator:test
+    ports:
+      - "127.0.0.1:25571:25568"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    depends_on:
+      paper:
+        condition: service_healthy
+
+networks:
+  # Nothing in the rig calls out: no address translation to the outside, and (`dns` above) no
+  # names but the services' own. `internal: true` would also take the published ports away.
+  rig:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

@@ -1,0 +1,21 @@
+# Spike S2: what differs from Geyser's defaults. Geyser writes every other option beside these.
+bedrock:
+  port: 19132
+  # Its default, and all ViaProxy 3.5.1 speaks.
+  transport: nethernet
+  signaling:
+    mode: builtin
+    # Nothing leaves the rig.
+    stun-discovery: false
+java:
+  auth-type: floodgate
+gameplay:
+  # The bot takes no resource pack.
+  enable-integrated-pack: false
+notify-on-new-bedrock-update: false
+enable-metrics: false
+advanced:
+  bedrock:
+    # THE RIG ONLY: a login nobody signed is accepted, so no account is needed. A real server
+    # has `true` here and takes only a token of Microsoft's.
+    validate-bedrock-login: false
