@@ -1884,6 +1884,97 @@ mod menus {
         );
     }
 
+    /// The screen opens while on_join waits for the bot's placement.
+    #[tokio::test(start_paused = true)]
+    async fn a_farm_met_by_an_open_screen_at_its_join_holds_its_button_in_the_end() {
+        let harness = Setup::new().start().await;
+        harness.apply(scripted(draft(FARM))).await;
+        let controller = harness.session(0).await;
+        emit(&controller, SessionEvent::Joined);
+        pass(ms(10)).await;
+        let screen = chest(&mut ClickGate::new());
+
+        controller.show(showing(&screen));
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(ms(200)).await;
+        let commands = menu_commands(&controller);
+        controller.show(seen());
+        pass(secs(60)).await;
+
+        assert_eq!(commands, [MenuCommand::Close(screen.id())]);
+        assert_eq!(controller.held(), [RIGHT]);
+    }
+
+    /// The opening comes right behind the join.
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_opens_right_behind_the_join_is_closed() {
+        let harness = Setup::new().start().await;
+        harness.apply(scripted(draft(FARM))).await;
+        let controller = harness.session(0).await;
+        let screen = chest(&mut ClickGate::new());
+        controller.show(showing(&screen));
+
+        emit(&controller, SessionEvent::Joined);
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(secs(60)).await;
+
+        assert_eq!(
+            menu_commands(&controller),
+            [MenuCommand::Close(screen.id())]
+        );
+    }
+
+    /// The session is too busy to observe when the opening is read.
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_opens_while_the_session_is_busy_is_closed_once_it_answers() {
+        let (_harness, controller) = online(draft(FARM)).await;
+        pass(secs(2)).await;
+        let screen = chest(&mut ClickGate::new());
+        controller.show(showing(&screen));
+        controller.fail_actions(SessionError::TimedOut);
+
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(ms(10)).await;
+        controller.succeed_actions();
+        pass(secs(60)).await;
+
+        assert_eq!(
+            menu_commands(&controller),
+            [MenuCommand::Close(screen.id())]
+        );
+    }
+
+    /// The screen is gone again when the runner looks: it closes while the
+    /// session is still answering what the bot sees.
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_is_gone_when_the_runner_looks_leaves_the_button_down() {
+        let (_harness, controller) = online(draft(FARM)).await;
+        pass(secs(2)).await;
+        let screen = chest(&mut ClickGate::new());
+        controller.delay_observe(ms(20));
+
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(ms(10)).await;
+        emit(&controller, SessionEvent::MenuClosed(screen.id()));
+        pass(secs(60)).await;
+
+        assert_eq!(controller.held(), [RIGHT]);
+    }
+
+    /// The screen opens and closes before the runner reads either.
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_opens_and_closes_unread_leaves_the_button_down() {
+        let (_harness, controller) = online(draft(FARM)).await;
+        pass(secs(2)).await;
+        let screen = chest(&mut ClickGate::new());
+
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        emit(&controller, SessionEvent::MenuClosed(screen.id()));
+        pass(secs(60)).await;
+
+        assert_eq!(controller.held(), [RIGHT]);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_click_goes_out_and_on_click_hears_its_fate_with_a_line_for_a_correction() {
         let source = "fn on_menu_open() { menu.click(0); }\nfn on_click(result) { log.info(`${result.ok} ${result.reason} ${result.slot}`); }";
