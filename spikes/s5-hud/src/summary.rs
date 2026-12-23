@@ -734,8 +734,8 @@ never to be shared. What was replaced here:
 
 - every digit by `0` (one of another script by `[U+XXXx]`, its last place left out);
 - your account's name by `<me>`, every other name the tab list held by `<player>`, an ID by `<id>`;
-- the server's address, and anything that looks like an address, by `<address>`, and the name in
-  the server's address by `<server>`;
+- the server's address, and anything that looks like an address, by `<address>`, with what hangs on
+  it (a path, an invite's code), and the name in the server's address by `<server>`;
 - a small capital, a full-width, mathematical, circled or raised letter by the plain one;
 - every other character that isn't printable Latin-1 by `[U+XXXX]`. `{font …}` says which font the
   text after it is drawn in.

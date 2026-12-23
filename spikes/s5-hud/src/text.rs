@@ -191,6 +191,28 @@ const DOMAINS: &[&str] = &[
     "us", "wiki", "world", "xyz", "zone",
 ];
 
+/// What was found and is taken out. Where two overlap, the first of these stands for both.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Token {
+    Address,
+    Me,
+    Player,
+    Server,
+    Id,
+}
+
+impl Token {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Address => "<address>",
+            Self::Me => "<me>",
+            Self::Player => "<player>",
+            Self::Server => "<server>",
+            Self::Id => "<id>",
+        }
+    }
+}
+
 /// What the summary must never show.
 #[derive(Debug, Default)]
 pub struct Redactor {
@@ -272,7 +294,7 @@ impl Redactor {
         let mut tokens = vec![None; parts.iter().map(|part| part.len()).sum()];
         for (first, last, token) in self.tokens(&text) {
             tokens[from[first]..=from[last]].fill(Some(""));
-            tokens[from[first]] = Some(token);
+            tokens[from[first]] = Some(token.text());
         }
         let mut shapes = Vec::with_capacity(parts.len());
         let mut at = 0;
@@ -320,20 +342,38 @@ impl Redactor {
     }
 
     /// What is taken out of `text`, as `searched` gives it: the first and the last character, and
-    /// the token in their place.
-    fn tokens(&self, text: &[char]) -> Vec<(usize, usize, &'static str)> {
-        let mut taken = vec![false; text.len()];
-        let mut tokens = Vec::new();
-        let mut mark = |from: usize, to: usize, token: &'static str| {
-            if !taken[from..to].contains(&true) {
-                taken[from..to].fill(true);
-                tokens.push((from, to - 1, token));
+    /// the token in their place. What two searches find overlapping is taken out as one: a part
+    /// that only one of them found would else stay.
+    fn tokens(&self, text: &[char]) -> Vec<(usize, usize, Token)> {
+        let mut found = self.finds(text);
+        found.sort_unstable();
+        let mut tokens: Vec<(usize, usize, Token)> = Vec::new();
+        for (from, to, token) in found {
+            match tokens.last_mut() {
+                Some((_, last, first)) if from <= *last => {
+                    *last = (*last).max(to - 1);
+                    *first = token.min(*first);
+                }
+                _ => tokens.push((from, to - 1, token)),
             }
-        };
-        for (from, to) in runs(text, |c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
-            let (from, to) = trimmed(text, from, to);
-            if self.is_address(&text[from..to]) {
-                mark(from, to, "<address>");
+        }
+        tokens
+    }
+
+    /// Every find in `text`, as a range.
+    fn finds(&self, text: &[char]) -> Vec<(usize, usize, Token)> {
+        let mut found = Vec::new();
+        for (start, end) in runs(text, |c| {
+            c.is_alphanumeric() || matches!(c, '.' | '-' | '_')
+        }) {
+            let (from, to) = trimmed(text, start, end);
+            let word = &text[from..to];
+            // An invite is often written without its site's name: ".gg/code".
+            let short = (from > start || word == ['g', 'g'])
+                && DOMAINS.contains(&word.iter().collect::<String>().as_str())
+                && path_end(text, to) > to + 1;
+            if short || self.is_address(word) {
+                found.push((mail_start(text, from), path_end(text, to), Token::Address));
             }
         }
         for (from, to) in runs(text, |c| c.is_ascii_hexdigit() || c == '-') {
@@ -341,18 +381,20 @@ impl Redactor {
             let hex = word.iter().filter(|c| **c != '-').count();
             let digits = word.iter().filter(|c| c.is_ascii_digit()).count();
             if hex >= 8 && digits >= 1 && digits < hex {
-                mark(from, to, "<id>");
+                found.push((from, to, Token::Id));
             }
         }
-        find_all(text, &self.me, |from, to| mark(from, to, "<me>"));
+        find_all(text, &self.me, |from, to| found.push((from, to, Token::Me)));
         for (from, to) in runs(text, is_word) {
             let word: String = text[from..to].iter().collect();
             if self.players.contains(&word) {
-                mark(from, to, "<player>");
+                found.push((from, to, Token::Player));
             }
         }
-        find_all(text, &self.name, |from, to| mark(from, to, "<server>"));
-        tokens
+        find_all(text, &self.name, |from, to| {
+            found.push((from, to, Token::Server))
+        });
+        found
     }
 
     /// Whether `word`, letters, digits, dots and dashes, is an address: it's the server's, or
@@ -395,15 +437,45 @@ fn runs(text: &[char], of: impl Fn(char) -> bool) -> Vec<(usize, usize)> {
     found
 }
 
-/// The range without dots and dashes at its ends: a sentence's full stop is no address's.
+/// The range without dots, dashes and lines at its ends: a sentence's full stop is no address's.
 fn trimmed(text: &[char], mut from: usize, mut to: usize) -> (usize, usize) {
-    while from < to && matches!(text[from], '.' | '-') {
+    while from < to && matches!(text[from], '.' | '-' | '_') {
         from += 1;
     }
-    while from < to && matches!(text[to - 1], '.' | '-') {
+    while from < to && matches!(text[to - 1], '.' | '-' | '_') {
         to -= 1;
     }
     (from, to)
+}
+
+/// Where an address that ends at `to` ends with what hangs on it: a port, then a path or a query
+/// up to the next space.
+fn path_end(text: &[char], to: usize) -> usize {
+    let run = |from: usize, of: fn(&char) -> bool| {
+        from + text[from..].iter().take_while(|c| of(c)).count()
+    };
+    let mut end = to;
+    if text.get(to) == Some(&':') {
+        let port = run(to + 1, char::is_ascii_digit);
+        if port > to + 1 {
+            end = port;
+        }
+    }
+    if matches!(text.get(end), Some('/' | '?' | '#')) {
+        end = run(end, char::is_ascii_graphic);
+    }
+    end
+}
+
+/// Where an address that begins at `from` begins with the mailbox before it, if one is.
+fn mail_start(text: &[char], from: usize) -> usize {
+    match text[..from].split_last() {
+        Some(('@', before)) => {
+            let mailbox = before.iter().rev().take_while(|c| c.is_ascii_graphic());
+            from - 1 - mailbox.count()
+        }
+        _ => from,
+    }
 }
 
 fn find_all(text: &[char], needle: &[char], mut found: impl FnMut(usize, usize)) {
@@ -596,6 +668,42 @@ mod tests {
                 // The last place alone would still tell a mathematical digit's half.
                 ("𝟏𝟗 ⁴", "[U+1D7xx][U+1D7xx] 0"),
             ],
+        );
+    }
+
+    /// The code behind an invite's address leads to the server as the address itself does.
+    #[test]
+    fn what_follows_an_address_goes_with_it() {
+        check(
+            &redactor(),
+            &[
+                ("Discord: discord.gg/AbCdEfG", "Discord: <address>"),
+                ("discord.com/invite/AbCdEfG now", "<address> now"),
+                (
+                    "https://www.other-server.net/vote?id=Ab-12#top, x",
+                    "https://<address> x",
+                ),
+                ("other-server.net?ref=AbC", "<address>"),
+                ("play.example.com:25565/AbC", "<address>"),
+                ("ᴅɪꜱᴄᴏʀᴅ．ɢɢ／ＡｂＣｄＥｆＧ", "<address>"),
+                (".gg/AbCdEfG", ".<address>"),
+                ("» gg/AbCdEfG", "» <address>"),
+                ("Mail: some.one@other-server.net", "Mail: <address>"),
+                ("my_shop.other-server.net", "<address>"),
+                // What doesn't hang on an address stays.
+                ("play.example.com: 5", "<address>: 0"),
+                ("(play.example.com) /spawn", "(<address>) /spawn"),
+                ("K/D 5/3 de/en Coins/h", "K/D 0/0 de/en Coins/h"),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_invite_split_between_parts_is_one_address() {
+        let parts = ["» discord.g", "g/AbC", "dEfG «"].map(|part| flatten(&json!(part)));
+        assert_eq!(
+            redactor().shapes(&[&parts[0], &parts[1], &parts[2]]),
+            ["» <address>", "", " «"]
         );
     }
 
