@@ -345,12 +345,46 @@ async fn a_press_the_session_fails_behind_a_taken_close_isnt_read_as_held() {
     assert_eq!(lines(&mut harness), ["true", "false"]);
 }
 
-/// The bot's own inventory is the script's to close. An opening of it that's
-/// kept is told again all the same: it let go of everything.
+/// A farm that opens its own inventory, closes it 100 ms later, and writes
+/// much later whether it holds its button.
+const OPENS_AND_CLOSES: &str = "fn on_join(first) { mouse.right.hold(); timer.after(2100, \"open\"); timer.after(2200, \"close\"); timer.after(9000, \"look\"); }\nfn on_timer(name) { if name == \"open\" { inventory.open(); } if name == \"close\" { menu.close(); } if name == \"look\" { log.info(`${mouse.right.held}`); } }";
+
+/// The bot's own inventory is the script's to close, and its close drops no
+/// opening that's kept: only the engine's close of a server's screen gets the
+/// script over one. Here the session opened the inventory without answering in
+/// time, so nothing but that opening tells the script that everything was let
+/// go of. Heard with the inventory gone, it's as a server's: the button is
+/// pressed again, where it would stay up with the script reading it as down.
 #[tokio::test(start_paused = true)]
 async fn a_kept_opening_of_the_own_inventory_is_heard_though_the_script_closed_it() {
-    let source = "fn on_join(first) { mouse.right.hold(); timer.after(2100, \"open\"); timer.after(2200, \"close\"); timer.after(9000, \"look\"); }\nfn on_timer(name) { if name == \"open\" { inventory.open(); } if name == \"close\" { menu.close(); } if name == \"look\" { log.info(`${mouse.right.held}`); } }";
-    let (mut harness, controller) = farming(source).await;
+    let (mut harness, controller) = farming(OPENS_AND_CLOSES).await;
+    let own = own_inventory(&mut ClickGate::new());
+    controller.refuse_menu(MenuError::Session(SessionError::TimedOut));
+    pass(ms(110)).await;
+    controller.accept_menu();
+    controller.fail_actions(SessionError::QueueFull);
+
+    // The session gets to it after all.
+    controller.open_screen(own.clone());
+    pass(ms(10)).await;
+    controller.succeed_actions();
+    pass(ms(100)).await;
+    let once_its_closed = (controller.screen(), controller.held());
+    pass(secs(60)).await;
+
+    assert_eq!(once_its_closed, (None, vec![]), "the opening is still kept");
+    assert_eq!(closed(&controller), [own.id()]);
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(controller.presses(), [(RIGHT, PressOutcome::WentDown); 2]);
+    assert_eq!(lines(&mut harness), ["true"]);
+}
+
+/// The session said yes to the inventory, so what it let go of is known since:
+/// its opening, kept and told again after the script closed it, presses
+/// nothing.
+#[tokio::test(start_paused = true)]
+async fn a_kept_opening_of_an_own_inventory_the_session_answered_presses_nothing() {
+    let (mut harness, controller) = farming(OPENS_AND_CLOSES).await;
     let own = own_inventory(&mut ClickGate::new());
     controller.inventory_opens(own.clone());
     controller.delay_observe(ms(50));
