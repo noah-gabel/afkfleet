@@ -3,6 +3,7 @@
 // demonstration beside it. Where the app shows nothing to do it with, it says what to open.
 import { PlayIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { mannerOf, STYLES } from "../shared/motion/styles";
 import type { Shown } from "../shared/world/show";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
@@ -27,11 +28,14 @@ function control(...selectors: readonly string[]): HTMLElement | null {
   return null;
 }
 
-/** The look's time for `name` in the app now, in milliseconds. */
-function timeOf(name: string): number {
+/** How long a sheet, or whatever else goes somewhere, takes in the app now, in milliseconds. */
+function goes(): number {
   const window = app();
-  const text = window === null ? "0" : getComputedStyle(window).getPropertyValue(`--time-${name}`);
-  return Number.parseFloat(text) * (text.trim().endsWith("ms") ? 1 : 1000) || 0;
+  if (window === null) {
+    return 0;
+  }
+  const { id, beat } = mannerOf(window);
+  return beat(STYLES[id].times.go);
 }
 
 const SHEETS = [
@@ -97,7 +101,7 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       return "It needs two bots: be the normal user or the admin.";
     }
     act({ type: "show", what: "needs", bot: last.name });
-    later(timeOf("move") + 3 * HOLD, () => act({ type: "show", what: "needs", bot: last.name }));
+    later(goes() + 3 * HOLD, () => act({ type: "show", what: "needs", bot: last.name }));
     return null;
   };
   const needsSignIn = (name: string) =>
@@ -114,14 +118,14 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
     {
       name: "Grow from the source",
       says: "A sheet opens, and closes again",
-      play: () => (press(SHEETS, [CLOSE], timeOf("sheet") + HOLD) ? null : noSheet),
-      turn: () => (press(SHEETS, [CLOSE], timeOf("sheet") * 0.4) ? null : noSheet),
+      play: () => (press(SHEETS, [CLOSE], goes() + HOLD) ? null : noSheet),
+      turn: () => (press(SHEETS, [CLOSE], goes() * 0.4) ? null : noSheet),
     },
     {
       name: "Grow: a menu",
       says: "The person's menu opens, and closes",
       play: () =>
-        press(['[data-name="user-menu"]'], ['[data-name="user-menu"]'], timeOf("small") + HOLD)
+        press(['[data-name="user-menu"]'], ['[data-name="user-menu"]'], goes() + HOLD)
           ? null
           : "This option has no such menu.",
     },
@@ -156,11 +160,11 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       name: "The fold",
       says: "The column, and back",
       play: () =>
-        press(['[data-name="column-fold"]'], ['[data-name="column-fold"]'], timeOf("fold") + HOLD)
+        press(['[data-name="column-fold"]'], ['[data-name="column-fold"]'], goes() + HOLD)
           ? null
           : "Only option E has the column, and D3.",
       turn: () =>
-        press(['[data-name="column-fold"]'], ['[data-name="column-fold"]'], timeOf("fold") * 0.4)
+        press(['[data-name="column-fold"]'], ['[data-name="column-fold"]'], goes() * 0.4)
           ? null
           : "Only option E has the column, and D3.",
     },

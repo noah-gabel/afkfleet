@@ -1,7 +1,9 @@
-// The prototype bar's choices, kept in the URL's hash (`#topic=d3&o=c&look=2&who=user&w=800&t=dark`), so
-// a link or a reload keeps them, also from `file://`. A value the hash doesn't know falls back to the
+// The prototype bar's choices, kept in the URL's hash (`#topic=d3&o=c&look=2&m=1&who=user&w=800&t=dark`),
+// so a link or a reload keeps them, also from `file://`. A value the hash doesn't know falls back to the
 // default.
 import { useCallback, useEffect, useState } from "react";
+import type { MovesId } from "../shared/motion/styles";
+import { STYLES } from "../shared/motion/styles";
 import type { Persona } from "../shared/world/types";
 import { LOOK_NAMES, type LookId } from "./looks";
 import { formatTuning, parseTuning, type Tuning } from "./tuning";
@@ -31,6 +33,10 @@ export interface Choices {
   option: OptionId;
   /** Which of D2's looks is on, over every topic and option. */
   look: LookId;
+  /** The style everything moves in, whatever the look. */
+  moves: MovesId;
+  /** Whether the motion lab is open in the app's place. */
+  lab: boolean;
   density: Density;
   who: Persona;
   size: WindowSize;
@@ -78,6 +84,10 @@ export const SIZES: Values<WindowSize> = [
   { value: "1100", label: "1100×720" },
   { value: "fill", label: "Fill" },
 ];
+export const MOVES: Values<MovesId> = (["1", "2", "3"] as const).map((value) => ({
+  value,
+  label: `${value} · ${STYLES[value].name}`,
+}));
 export const DENSITIES: Values<Density> = [
   { value: "auto", label: "Auto" },
   { value: "compact", label: "Compact" },
@@ -120,17 +130,20 @@ export function parseChoices(hash: string): Choices {
   const topic = known(TOPICS, given.get("topic")) ?? "d3";
   const only = known(optionsOf(topic), given.get("only"));
   const look = known(LOOK_NAMES, given.get("look")) ?? "2";
+  const moves = known(MOVES, given.get("m")) ?? "1";
   return {
     topic,
     option: only ?? known(optionsOf(topic), given.get("o")) ?? "a",
     look,
+    moves,
+    lab: given.get("lab") === "open",
     density: known(DENSITIES, given.get("room")) ?? "auto",
     who: known(PEOPLE, given.get("who")) ?? "user",
     size: known(SIZES, given.get("w")) ?? "1100",
     theme: known(THEMES, given.get("t")) ?? "light",
     preset: known(PRESETS, given.get("p")) ?? "on",
     time: known(PACES, given.get("time")) ?? "fast",
-    tuning: parseTuning(given.get("tune"), look),
+    tuning: parseTuning(given.get("tune"), look, moves),
     panel: given.get("panel") === "open",
     names: given.get("names") === "on",
     only,
@@ -139,14 +152,15 @@ export function parseChoices(hash: string): Choices {
 
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
-  const { topic, option, only, look, density, who, size, theme, preset, time, panel, names } =
+  const { topic, option, only, look, moves, lab, density, who, size, theme, preset, time } =
     choices;
+  const { panel, names } = choices;
   const first = only === null ? `o=${option}` : `only=${only}`;
   const last = topic === "d3" ? `&p=${preset}&time=${time}` : "";
   const room = density === "auto" ? "" : `&room=${density}`;
-  const tune = formatTuning(look, choices.tuning);
-  const frame = `${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
-  return `#topic=${topic}&${first}&look=${look}${room}&who=${who}&w=${size}&t=${theme}${last}${
+  const tune = formatTuning(look, moves, choices.tuning);
+  const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
+  return `#topic=${topic}&${first}&look=${look}&m=${moves}${room}&who=${who}&w=${size}&t=${theme}${last}${
     tune === "" ? "" : `&tune=${tune}`
   }${frame}`;
 }

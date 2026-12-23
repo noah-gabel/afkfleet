@@ -10,7 +10,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { arrive, leaveBehind } from "../shared/motion/play";
+import { arrive, leaveBehind } from "../shared/motion/acts";
+import type { MovesId } from "../shared/motion/styles";
 import type { Density, WindowSize } from "./choices";
 import { DensityContext } from "./density";
 import type { LookId } from "./looks";
@@ -26,6 +27,9 @@ const SIZE: Record<WindowSize, string> = {
 /** Below this width the window is compact by itself: where the bots' column folds too. */
 const ROOMY_FROM = 960;
 
+/** The element around the window that has the look and nothing of the tuning: what's recoloured starts there. */
+export const DESIGNED_SLOT = "designed";
+
 /** How long a note stays. */
 const NOTE_MS = 5000;
 
@@ -39,6 +43,7 @@ interface Tip {
 export function AppWindow({
   size,
   look,
+  moves,
   density,
   tuning,
   slow,
@@ -46,6 +51,7 @@ export function AppWindow({
 }: {
   size: WindowSize;
   look: LookId;
+  moves: MovesId;
   density: Density;
   tuning: Tuning;
   /** How many times slower than set every motion goes, to look at it. */
@@ -69,6 +75,7 @@ export function AppWindow({
   }, []);
   const compact = density === "compact" || (density === "auto" && narrow);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const page = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const [note, setNote] = useState<{ text: string; id: number } | null>(null);
   const [held, setHeld] = useState(0);
@@ -154,25 +161,25 @@ export function AppWindow({
   }, [note]);
 
   const tools = useMemo<AppWindowTools>(
-    () => ({ layer, hold, showTip, hideTip, note: say }),
+    () => ({ layer, page, stage: null, hold, showTip, hideTip, note: say }),
     [layer, hold, showTip, hideTip, say],
   );
 
   return (
     <AppWindowContext value={tools}>
       <div
-        data-slot="designed"
+        data-slot={DESIGNED_SLOT}
         data-look={look}
         className={`flex min-w-full ${size === "fill" ? "min-h-0 flex-1 p-3" : "p-6"}`}
       >
         <div
           ref={box}
           data-slot="app-window"
-          {...tuned(look, tuning, slow)}
+          {...tuned(look, moves, tuning, slow)}
           data-density={compact ? "compact" : "roomy"}
           className={`@container/app relative overflow-clip rounded-[4px] bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
         >
-          <div className="h-full" inert={held > 0}>
+          <div ref={page} className="h-full" inert={held > 0}>
             <DensityContext value={density}>{children}</DensityContext>
           </div>
           <div ref={setLayer} className="pointer-events-none absolute inset-0 z-40" />
@@ -196,8 +203,8 @@ function Note({ text, onClose }: { text: string; onClose: () => void }) {
     if (element === null) {
       return;
     }
-    arrive(element);
-    return () => leaveBehind(element);
+    arrive(element, { way: { x: 0, y: 24 } });
+    return () => leaveBehind(element, { way: { x: 0, y: 24 } });
   }, []);
   return (
     <span

@@ -3,10 +3,11 @@
 // hash too, and goes into one line of text and back.
 import { CheckIcon, ClipboardPasteIcon, CopyIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import type { MovesId } from "../shared/motion/styles";
 import { BarButton, Choice } from "./BarButton";
 import { type Choices, DENSITIES, known, THEMES } from "./choices";
 import { copyText } from "./copy";
-import { DESIGNED, LOOK_NAMES, type LookId } from "./looks";
+import { designedOf, LOOK_NAMES } from "./looks";
 import { Motions } from "./Motions";
 import {
   easingOf,
@@ -35,9 +36,10 @@ export function TuningPanel({
   onSlow: (slow: number) => void;
   onClose: () => void;
 }) {
-  const { look, density, tuning, theme } = choices;
+  const { look, moves, density, tuning, theme } = choices;
+  const designed = designedOf(look, moves);
   const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
-  const row = { look, tuning, onChange: set };
+  const row = { designed, tuning, onChange: set };
   return (
     <aside
       data-slot="tuning-panel"
@@ -62,9 +64,9 @@ export function TuningPanel({
       </div>
 
       <Settings
-        text={writeSettings({ look, density, theme, tuning })}
+        text={writeSettings({ look, moves, density, theme, tuning })}
         // Light and dark are both designed, and so is each density: Reset leaves those choices alone.
-        onReset={() => onChange({ tuning: DESIGNED[look] })}
+        onReset={() => onChange({ tuning: designed })}
         onPaste={(text) => {
           const read = readSettings(text);
           if (read === null) {
@@ -72,6 +74,7 @@ export function TuningPanel({
           }
           onChange({
             look: read.look,
+            moves: read.moves,
             tuning: read.tuning,
             density: known(DENSITIES, read.density) ?? density,
             theme: known(THEMES, read.theme) ?? theme,
@@ -108,7 +111,7 @@ export function TuningPanel({
           ends={["loose", "firm"]}
           {...row}
         />
-        <Curve tuning={tuning} look={look} />
+        <Curve tuning={tuning} moves={moves} />
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -182,7 +185,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function Row({
   of,
   label,
-  look,
+  designed: all,
   tuning,
   show,
   ends,
@@ -191,7 +194,7 @@ function Row({
 }: {
   of: Slider;
   label: string;
-  look: LookId;
+  designed: Tuning;
   tuning: Tuning;
   show: (value: number) => string;
   /** What the slider's two ends mean. */
@@ -202,7 +205,7 @@ function Row({
 }) {
   const id = useId();
   const value = tuning[of];
-  const designed = DESIGNED[look][of];
+  const designed = all[of];
   return (
     <div className="flex flex-col gap-0.5">
       <span className="flex items-baseline justify-between gap-2">
@@ -237,8 +240,8 @@ function Row({
 }
 
 /** The curve a motion follows, and a dot that follows it at every change and at a click. */
-function Curve({ tuning, look }: { tuning: Tuning; look: LookId }) {
-  const { css, stretch, points } = easingOf(tuning, look);
+function Curve({ tuning, moves }: { tuning: Tuning; moves: MovesId }) {
+  const { css, stretch, points } = easingOf(tuning, moves);
   const [there, setThere] = useState(false);
   const { speed } = tuning;
   // biome-ignore lint/correctness/useExhaustiveDependencies: another curve or time sends the dot off
@@ -315,7 +318,7 @@ function Settings({
           )}
           {now?.worked === true ? "Copied" : "Copy settings"}
         </BarButton>
-        <BarButton title="Back to the look's own values" onClick={onReset}>
+        <BarButton title="Back to the look's and the motion's own values" onClick={onReset}>
           <RotateCcwIcon aria-hidden className="size-3" />
           Reset
         </BarButton>

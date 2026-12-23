@@ -6,13 +6,15 @@ import { useCallback, useEffect, useState } from "react";
 import { OptionApp } from "../d1/OptionApp";
 import { D3App } from "../d3/D3App";
 import { startActivity } from "../d3/start";
+import { MotionLab } from "../lab/MotionLab";
+import { usePixels } from "../shared/pictures/Pixels";
 import { seed } from "../shared/world/seed";
 import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
 import { Bar } from "./Bar";
 import { activityOption, SPEEDS, useChoices } from "./choices";
 import { LookQuestion } from "./LookQuestion";
-import { DESIGNED, type LookId } from "./looks";
+import { designedOf, type LookId } from "./looks";
 import { NamePicker } from "./NamePicker";
 import { PresetContext } from "./preset";
 import { TuningPanel } from "./TuningPanel";
@@ -21,7 +23,8 @@ import { changedFrom } from "./tuning";
 
 export function Prototype() {
   const [choices, change] = useChoices();
-  const { topic, option, look, who, size, theme, preset, time, tuning } = choices;
+  const { topic, option, look, moves, who, size, theme, preset, time, tuning } = choices;
+  usePixels();
   // A number for each start: the same person's data can be made again.
   const [run, setRun] = useState(0);
 
@@ -29,9 +32,9 @@ export function Prototype() {
   const [slow, setSlow] = useState(1);
   // The look that was asked for while the person's own values are on.
   const [asked, setAsked] = useState<LookId | null>(null);
-  const changed = changedFrom(look, tuning);
+  const changed = changedFrom(look, moves, tuning);
   const takeLook = (next: LookId, keep: boolean) => {
-    change({ look: next, tuning: { ...DESIGNED[next], ...(keep ? changed : {}) } });
+    change({ look: next, tuning: { ...designedOf(next, moves), ...(keep ? changed : {}) } });
     setAsked(null);
   };
 
@@ -72,6 +75,10 @@ export function Prototype() {
                   setAsked(next);
                 }
               }}
+              // Another style brings its spring; what the person set themselves stays.
+              onMoves={(next) =>
+                change({ moves: next, tuning: { ...designedOf(look, next), ...changed } })
+              }
               onStartOver={() => setRun((now) => now + 1)}
             />
             {asked === null ? null : (
@@ -85,16 +92,27 @@ export function Prototype() {
             )}
             <div className="flex min-h-0 flex-1">
               <div className="flex min-w-0 flex-1 overflow-auto">
-                <AppWindow
-                  key={`${topic} ${option} ${who} ${run}`}
-                  size={size}
-                  look={look}
-                  density={choices.density}
-                  tuning={tuning}
-                  slow={slow}
-                >
-                  {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
-                </AppWindow>
+                {choices.lab ? (
+                  <MotionLab
+                    look={look}
+                    moves={moves}
+                    tuning={tuning}
+                    slow={slow}
+                    onSlow={setSlow}
+                  />
+                ) : (
+                  <AppWindow
+                    key={`${topic} ${option} ${who} ${run}`}
+                    size={size}
+                    look={look}
+                    moves={moves}
+                    density={choices.density}
+                    tuning={tuning}
+                    slow={slow}
+                  >
+                    {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
+                  </AppWindow>
+                )}
               </div>
               {choices.panel ? (
                 <TuningPanel
