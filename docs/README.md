@@ -15,6 +15,10 @@ Every document in this folder. Start with the repository's [README](../README.md
 - [The design brief](design-brief.md): the desktop app's users, screens and constraints, the starting point of its design.
 - [Phase 12's definition of done](dod/phase-12.md): the kit for checking a release on your own host, with a friend on another PC.
 
+## Spikes
+Each spike answers one question with throwaway code in `spikes/`, before anything is built on a guess ([ADR-0060](adr/0060-the-build-track-and-the-design-track.md), T2): yes, no or partly; the numbers; the risks; what building it takes.
+- [S1: the takeover](spikes/S1.md): whether your own Minecraft client can join a running bot's session, play as the bot and hand it back, and the check you run with your own client.
+
 ## Decisions
 Each architecture decision record (ADR) holds one decision with its context, its consequences and the alternatives it rejected; [ADR-0001](adr/0001-use-adrs.md) says why. A new one starts from [the template](adr/0000-template.md), and an accepted one is never rewritten: a later ADR supersedes it.
 - [0001. Record architecture decisions](adr/0001-use-adrs.md)
