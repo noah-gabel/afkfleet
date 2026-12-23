@@ -22,7 +22,13 @@ step is run by itself.
 
 No account is involved: the rig's Geyser accepts a login nobody signed. That setting
 (`validate-bedrock-login: false`) belongs in this rig alone. Everything listens on 127.0.0.1, and
-the containers can't call out.
+the network is set up so that the containers can't call out (not tested).
+
+Every download is pinned by its checksum, but **four of the five were a few hours to a day and a
+half short of 7 days old** when the rig was first committed (2026-12-23), against the project's
+own rule: ViaProxy 3.5.1 (2026-12-17), and ViaVersion 5.13.2, ViaBackwards 5.13.2 and Floodgate
+build 143 (2026-12-16). Nothing older speaks Java 26.4.1. Geyser 2.12.2 build 1338 (2026-12-15)
+was old enough.
 
 ```sh
 just paper-image
@@ -36,7 +42,7 @@ $bot direct 127.0.0.1:25570 AfkBot1  $steps
 $bot chain  127.0.0.1:25571 .AfkBot1 $steps
 $bot clicks 127.0.0.1:25572 .AfkBot1 $steps
 $bot chain  127.0.0.1:25571 .AfkBot1 afk:660
-$bot chain  127.0.0.1:25571 x        many:10:60
+$bot chain  127.0.0.1:25571 x        many:10:90
 bash spikes/s2-bedrock/kicks.sh
 $rig down --volumes
 ```
