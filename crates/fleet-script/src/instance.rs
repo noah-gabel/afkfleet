@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
 use chrono::{DateTime, Utc};
 use fleet_core::mc::{MenuCommand, MenuView};
-use fleet_core::script::menu::ScreenKind;
+use fleet_core::script::menu::{ScreenId, ScreenKind};
 use fleet_core::script::{
     ActionLimiter, Captured, ClickOutcome, Hook, HookEvent, Input, Leash, Refusal, Snapshot,
     Stopwatch, TimerName, limits,
@@ -503,6 +503,16 @@ impl Instance {
             outcome,
             refused: core::mem::take(&mut self.refused),
         }
+    }
+
+    /// Tells the script that `screen` opened.
+    pub fn screen_opened(
+        &mut self,
+        _screen: ScreenId,
+        moment: &Moment<'_>,
+        limiter: &mut ActionLimiter,
+    ) -> Ran {
+        self.handle(&HookEvent::MenuOpen, moment, limiter)
     }
 
     /// Wakes the script at the time it asked for: inputs whose `hold_for`
