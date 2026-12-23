@@ -286,6 +286,7 @@ fn agent_messages() -> Vec<Vec<u8>> {
                 capacity,
                 running: Vec::new(),
                 script_api: 1,
+                facts: 1,
             })
         });
     let scripts = script_reports();

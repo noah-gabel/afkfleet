@@ -73,6 +73,7 @@ use fleet_core::bot::{BotSnapshot, BotSpec, LastReport, LastState, Lifecycle, St
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::ChatRequestId;
 use fleet_core::id::{AgentId, BotId};
+use fleet_core::live::LiveParts;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::script::ScriptApiLevel;
 use fleet_core::system::Clock;
@@ -97,7 +98,7 @@ use crate::ports::ingest::{NotTaken, StickyMarks, StickyWrite};
 pub use crate::ports::live_agents::LatestReport;
 use crate::ports::live_agents::{
     AnswerRefused, CommandRefused, HeldBot, LiveAgents, LiveStream, PermissionEnd, ScreenRefused,
-    ScreenWait, SessionAnswer, SessionOutcome,
+    ScreenWait, SessionAnswer, SessionOutcome, WatchRefused,
 };
 use crate::ports::reconcile::{Change, NoReconcile, Reconcile};
 
@@ -1246,7 +1247,8 @@ fn needs(message: &ServerMessage) -> Option<ScriptApiLevel> {
         | ServerMessage::SessionDenied(_)
         | ServerMessage::Reject(_)
         | ServerMessage::Lifecycle(_)
-        | ServerMessage::ReadScreen(_) => None,
+        | ServerMessage::ReadScreen(_)
+        | ServerMessage::WatchFacts(_) => None,
     }
 }
 
@@ -1444,6 +1446,18 @@ impl LiveAgents for AgentRegistry {
         Ok(wait)
     }
 
+    /// No stream is sent a watch yet: an agent names a facts level from
+    /// P18.7's group B on, and the registry keeps it from group C on.
+    fn watch_facts(
+        &self,
+        _agent: AgentId,
+        _generation: u64,
+        _bot: BotId,
+        _parts: LiveParts,
+    ) -> Result<(), WatchRefused> {
+        Err(WatchRefused::AgentTooOld)
+    }
+
     fn answer_session(
         &self,
         agent: AgentId,
@@ -1617,6 +1631,9 @@ fn judge(
     } = stream;
     match message {
         AgentMessage::Hello(_) | AgentMessage::Heartbeat => Verdict::Pass,
+        // No stream is asked for a bot's live facts yet (P18.7's group C):
+        // what one sends unasked goes nowhere.
+        AgentMessage::Facts(_) => Verdict::Pass,
         // Its waiter gets it, if it's the answer to a request this stream
         // was sent about this bot; nothing else goes anywhere.
         AgentMessage::Screen(answer) => {

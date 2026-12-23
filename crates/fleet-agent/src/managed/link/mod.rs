@@ -337,6 +337,9 @@ impl Link {
             capacity: self.parts.hello.capacity,
             running,
             script_api: u32::from(ScriptApiLevel::NEWEST.get()),
+            // 0 until this agent reads and sends live facts (P18.7's group
+            // B): a server sends a watch only to a level of 1 or more.
+            facts: 0,
         };
         let (generation, outbound) = self.parts.outbox.open(hello);
         Ok((generation, channel, outbound))
@@ -463,6 +466,10 @@ impl Link {
             ServerMessage::SendChat(chat) => Instruction::SendChat(chat),
             ServerMessage::Lifecycle(command) => Instruction::Lifecycle(command),
             ServerMessage::ReadScreen(request) => Instruction::ReadScreen(request),
+            // This agent's hello names no facts level, so no server sends it
+            // a watch (ADR-0063, F5); one that does is told nothing. The
+            // watch itself is P18.7's group B.
+            ServerMessage::WatchFacts(_) => return None,
         };
         match self.parts.inbox.instruction(generation, instruction) {
             Ok(()) => None,

@@ -291,6 +291,16 @@ impl LiveAgents for Live {
             }
         }
     }
+
+    fn watch_facts(
+        &self,
+        _agent: AgentId,
+        _generation: u64,
+        _bot: BotId,
+        _parts: fleet_core::live::LiveParts,
+    ) -> Result<(), fleet_server::ports::live_agents::WatchRefused> {
+        Err(fleet_server::ports::live_agents::WatchRefused::AgentTooOld)
+    }
 }
 
 /// The database, whose write transactions follow `script`.

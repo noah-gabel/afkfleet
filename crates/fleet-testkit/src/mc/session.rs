@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use fleet_core::chat::ChatMessage;
+use fleet_core::live::{LiveFacts, LiveParts};
 use fleet_core::mc::{
     Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
     SessionEvents, SessionHandle,
@@ -365,6 +366,15 @@ impl SessionHandle for FakeSession {
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
         async move { shared.run(Performed::Chat(message)) }
+    }
+
+    /// Nothing is known yet: what a test shows of a bot's facts comes with
+    /// P18.7's group B.
+    fn facts(
+        &self,
+        _parts: LiveParts,
+    ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
+        core::future::ready(Ok(LiveFacts::new()))
     }
 
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {

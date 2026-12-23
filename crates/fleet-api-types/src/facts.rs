@@ -127,9 +127,8 @@ impl From<FactsPart> for LivePart {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate, TS, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WatchRequest {
-    /// The bots, each once, at most [`WATCH_MAX_BOTS`], and at most
-    /// [`WATCH_MAX_CLOSE`] of them with `place` or `inventory`. `[]` ends
-    /// the watch.
+    /// The bots, each once, at most 256, and at most one of them with
+    /// `place` or `inventory`. `[]` ends the watch.
     #[garde(custom(valid_watch))]
     pub bots: Vec<WatchBotRequest>,
 }

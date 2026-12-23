@@ -637,6 +637,7 @@ mod tests {
             capacity: AgentCapacity::try_from(10).unwrap(),
             running,
             script_api: 1,
+            facts: 0,
         }
     }
 
