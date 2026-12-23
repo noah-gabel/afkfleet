@@ -1,0 +1,120 @@
+# D2: the look and the motion
+
+- **Status:** draft for review. Nothing here is decided except what [decisions.md](decisions.md) lists.
+- **Date:** 2026-12-23
+- **Builds on:** [D1](D1-structure.md) (the structure: a rail of bots that opens into a list). It's shown on D1's screens and on [D3](D3-modes.md)'s, whichever of D3's options is chosen.
+- **Prototype:** three looks, switchable over every screen of the prototype, each tunable in the tuning panel (speed, spring, spacing, corners, colours), on the design track's local branch.
+
+## The problem
+The app works and passes its checks (contrast, focus, both themes), and the user still says it doesn't feel finished. Three things are behind that.
+
+- **Everything has the same weight.** Every part of a screen is a white card with a hairline border and a 4 px corner. The bot's state, a setting and a log line look alike, so the eye has nowhere to start.
+- **Nothing moves, so nothing explains itself.** A sheet appears; an item is suddenly in a slot; a list jumps when a bot changes state; a button is pressed and, some time later, a number is different. The app never shows *what turned into what*.
+- **The look was chosen for a tool,** in Phase 11: cool graphite and blue, terse, dense. The new app shows a bot's health, its inventory and its money, and is used by friends for a minute at a time. It may be warmer and calmer than an admin console.
+
+**What is decided already:**
+- The direction: calm, in the spirit of Apple's interfaces. Motion explains, it never decorates. 200 to 350 ms, soft springs with little or no overshoot, interruptible, and "reduce motion" respected with crossfades.
+- The typefaces (Geist and IBM Plex Mono), the wordmark and the logo (ADR-0020, U93 to U95). D2 doesn't reopen them.
+- What holds for any look: every colour is a token in both themes; WCAG AA with visible focus; nothing from Minecraft or Mojang; the fonts and pictures ship with the app.
+
+**What D2 decides:** the surfaces and their depth, the corners, the spacing, the colours' temperature and how much colour there is, the type's sizes, how a state is shown, and the motions: which there are, how long, with which spring, and how they're built.
+
+## Who it's for
+| Who | What the look must do for them |
+|---|---|
+| **A new friend** | Feel safe and guided in the first minute: one thing to do per screen, large and calm |
+| **A normal user** | See at a glance what's fine and what needs them; enjoy pressing "Sell now" and watching it happen |
+| **An admin** | Still read a dense table (the audit log, the agents) without the look getting in the way |
+| **A script author** | An editor that stays an editor: the look ends where the code begins |
+
+## What every look shares
+- **Motion has a small vocabulary,** each with one meaning:
+  - **Grow from the source:** a sheet or a menu grows out of the control that opened it and shrinks back into it. It says where this came from and where it goes.
+  - **Move, don't jump:** a row, a card or an item that changes its place travels there. Lists reorder in place.
+  - **Become:** a button that starts something turns into its progress and then into its result, in the same place. A number that changes rolls to its new value.
+  - **Arrive and leave:** something new fades and rises in by a few pixels; something removed fades and makes room.
+  - **The fold:** the column widens and narrows; names appear after the room is there, and go before it closes.
+- **Every motion can be interrupted.** A second click never waits; a motion in flight turns around from where it is.
+- **Reduce motion** keeps the meaning without the travel: a crossfade in place of a move, an instant change in place of a roll.
+- **State is never colour alone:** a shape and a word go with it, as today.
+- **The numbers are the tuning panel's:** a look is a set of values (durations, a spring, a spacing scale, corner sizes, colours), and the user can change each and hand the set back.
+
+## The looks
+
+### Look 1: "Graphite", today's look made consistent
+The app as it is, with its rough edges taken off and the motion added.
+
+- **Surfaces:** flat. Cards with a hairline border, no shadow; the column is a slightly darker flat tone.
+- **Corners:** 4 px, everywhere.
+- **Spacing:** dense. As much on an 800×600 window as possible.
+- **Colour:** cool graphite, one blue accent. State colours as today.
+- **Type:** 14 px body, small uppercase mono labels for states.
+- **Motion:** short (about 180 ms), no spring. Things slide a few pixels and fade.
+
+**Good:** nothing to relearn; the densest; the cheapest (the tokens exist); tables and the editor look right.
+**Bad:** it's what the user called unfinished. Motion alone won't change how it feels; with 4 px corners and hairlines it reads as a developer's tool.
+
+### Look 2: "Soft depth", layers that say what's on top
+Depth for hierarchy, as the brief asks: what's nearer is more important or more temporary.
+
+- **Surfaces:** three levels. The window's ground; cards that rest on it with a soft, short shadow and no border; and things that float above (sheets, menus, the item window) with a larger shadow and a ground that dims and blurs a little behind them. The column is a translucent pane beside the content.
+- **Corners:** 12 px on cards, 16 px on sheets, 8 px on controls, full on switches and small buttons.
+- **Spacing:** roomier, about 1.2 times today's. Fewer things per screen, each with air.
+- **Colour:** neutral, slightly warm greys; one accent used sparingly (the one thing to do on a screen); state colours softened into tinted grounds with a strong word.
+- **Type:** 15 px body, larger and lighter headings, the numbers that matter (balance, counters) large.
+- **Motion:** 240 to 320 ms with a soft spring and almost no overshoot. Sheets grow from their button; cards lift a little under the pointer.
+
+**Good:** the nearest to what the user described; hierarchy without lines; sheets and the item window feel like things; the bot's page can lead with one large fact.
+**Bad:** the roomiest: an 800×600 window shows less, and an admin's table needs its own denser setting. Shadows and blur are the easiest thing to overdo, and blur costs frames on a weak PC. Soft state colours must still pass AA.
+
+### Look 3: "Quiet", almost no chrome
+Content first: no cards at all. Space and type do the grouping.
+
+- **Surfaces:** one ground. Sections are separated by space and a small heading, lists by thin dividers that don't reach the edge. Only what floats (a sheet, a menu) is a surface.
+- **Corners:** 8 px, seen only on controls and sheets.
+- **Spacing:** generous between sections, tight inside them.
+- **Colour:** near monochrome. Text in three strengths of ink; colour appears only for state and for the one action. The accent can be the user's choice.
+- **Type:** carries the hierarchy: a large number, a medium label, a small note. Mono only for names and numbers.
+- **Motion:** the most important here, because there are no boxes to show what belongs together: 260 ms, a spring with no overshoot; things move as groups.
+
+**Good:** the calmest, and the most "finished" when it's right; the least to draw, so the least to get wrong per screen; dense where it needs to be (tables look native in it).
+**Bad:** the hardest to get right: without boxes, a busy screen (a bot's page with inventory, chat and timeline) can fall apart into a list of things. A new friend gets less of a hint what's clickable. It leans the most on type sizes, which a small window gives little room for.
+
+## Side by side
+
+| | 1: Graphite | 2: Soft depth | 3: Quiet |
+|---|---|---|---|
+| Hierarchy by | borders | layers and shadow | space and type |
+| Corners | 4 px | 8 to 16 px | 8 px, rarely seen |
+| Room it needs | least | most | medium |
+| Colour | cool, one blue | warm neutral, one accent | ink, colour only for state |
+| Motion | short, plain | soft spring, things lift and grow | soft spring, things move as groups |
+| Tables and the editor | fit | need a denser setting | fit |
+| A weak PC | no cost | shadows and blur cost a little | no cost |
+| Distance from today | none | large | large |
+| Risk | still feels like a tool | overdone, cramped at 800×600 | falls apart on busy screens |
+
+## How the motion is built
+A question for the build, decided here because it changes what's possible.
+
+- **Proposed: no animation library.** CSS transitions and the browser's own animation and view-transition calls cover the whole vocabulary: a spring is a computed easing curve (the prototype's tuning panel already does it), a move is measured and played (first position, last position, play the difference), and a sheet's origin is its button's rectangle. It keeps the app's rule that nothing adds styles at runtime that the Content-Security-Policy doesn't allow; each technique has to be tried in the real app's check build, not only in a browser.
+- **The alternative:** a library (Motion, formerly Framer Motion) makes interruptible springs and layout moves easy, and is one more dependency with its own way of writing styles, which the app's policy may refuse. Only if the first way fails a real case.
+
+## Recommendation
+**Look 2, soft depth,** started from its calmer end: shadows short and few, blur only behind sheets, and a compact setting for the admin's tables and for an 800×600 window.
+
+Why: it's the only one of the three that answers all three parts of the problem (weight, motion, warmth), and it's what "depth for hierarchy" in the brief describes. Look 1 keeps the problem. Look 3 may be the better app in the end, but it's the easiest to get wrong, and the bot's page (D4) isn't designed yet to carry it.
+
+**This is a recommendation before anyone has seen the three.** Both earlier first recommendations changed after the prototypes. The user tunes the numbers themselves; what they hand back replaces the values here.
+
+## Open questions for the user
+Asked one at a time, after the reviews and after they've tuned.
+1. Which look, or which mix (the tuning panel's values count as an answer).
+2. The accent: one fixed colour, or each person's choice.
+3. A compact setting: by the window's size alone, or also a switch.
+4. Blur behind sheets: yes, or never (it costs on a weak PC).
+5. How much the overview's cards and the column may move by themselves when data changes (a balance rolling, a bot changing place), or only on the person's own actions.
+6. No animation library, as proposed?
+
+## How this will be tested
+Written once a look is approved: acceptance criteria (among them the measured times, AA in both themes, reduce motion, an interrupted motion), and what a friend is asked.
