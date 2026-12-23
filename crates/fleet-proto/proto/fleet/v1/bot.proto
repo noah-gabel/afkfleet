@@ -59,7 +59,9 @@ enum DesiredRunState {
   DESIRED_RUN_STATE_STOPPED = 2;
 }
 
-// Where a bot is in its lifecycle. An attempt counts from 1.
+// Where a bot is in its lifecycle. An attempt counts from 1. How many kicks in
+// a row couldn't be read isn't sent: the count is the agent's, and a bot that
+// moves to another starts at none (ADR-0062).
 message BotState {
   // The state.
   oneof state {
@@ -80,6 +82,10 @@ message BotState {
     // The session is being torn down.
     Stopping stopping = 8;
   }
+  // Only with FAIL_REASON_CRASH_LOOP: the bot failed because the server kept
+  // kicking it and no reason could be read. A peer from before this field
+  // reads the crash loop, and keeps the bot stopped (ADR-0062).
+  bool kick_unread = 9;
 
   // Waiting for session credentials.
   message AwaitingSession {
@@ -161,6 +167,8 @@ message StickyState {
     // The bot failed.
     FailReason failed = 2;
   }
+  // As BotState.kick_unread.
+  bool kick_unread = 3;
 }
 
 // An alert for a human: the bot paused or failed.
@@ -172,6 +180,8 @@ message BotNotification {
     // The bot failed; resetting connects it again.
     FailReason failed = 2;
   }
+  // As BotState.kick_unread.
+  bool kick_unread = 3;
 }
 
 // Why a Minecraft session ended.
@@ -199,6 +209,10 @@ message DisconnectReason {
     // The bot died and couldn't be respawned.
     Unit respawn_failed = 10;
   }
+  // Only with connection_closed: the server kicked the bot, and the reason
+  // couldn't be read. A peer from before this field reads the closed
+  // connection (ADR-0062).
+  bool kick_unread = 11;
 }
 
 // A kick the server sent. Its text came from the Minecraft server.

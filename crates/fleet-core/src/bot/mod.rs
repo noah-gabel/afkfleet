@@ -12,7 +12,8 @@
 //! - A session that ends is classified ([`ConflictTexts::classify`]):
 //!   transient ends back off and retry, a permanent kick fails the bot, a
 //!   duplicate login pauses it, and a rejected session is retried once with a
-//!   fresh token before the bot fails.
+//!   fresh token before the bot fails. A kick that couldn't be read gets a
+//!   long wait, and the third in a row fails the bot ([`UnreadKicks`]).
 //! - After the stable-online period the attempt counter starts over, and the
 //!   circuit breaker hears about every session's outcome.
 //! - `Paused` and `Failed` are sticky: only `Resume` and `Reset` (or a crash
@@ -59,6 +60,7 @@ mod snapshot;
 mod spec;
 mod state;
 mod transition;
+mod unread_kicks;
 
 pub use chat::{ChatFacts, ChatRefusal, judge_chat};
 pub use effect::{BotNotification, Effect};
@@ -72,3 +74,4 @@ pub use snapshot::BotSnapshot;
 pub use spec::{BotAccount, BotSpec, DesiredRunState, StickyState, UnknownDesiredStateError};
 pub use state::{BotState, FailReason, PauseReason};
 pub use transition::{Transition, transition};
+pub use unread_kicks::UnreadKicks;

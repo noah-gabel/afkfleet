@@ -31,7 +31,8 @@ pub enum ClickFate {
     /// name, which predict no slot, so what the server sends after one is
     /// its own picture; or for a shift-click fleet-mc can't follow exactly
     /// ([`ClickGate::send_unsure`]), which may have moved its items
-    /// elsewhere than predicted.
+    /// elsewhere than predicted. Or, whatever the action was, something came
+    /// that couldn't be read ([`ClickGate::unreadable`]).
     /// Taking a result is a transaction the server decides itself (it
     /// repeats a trade while the payment lasts, an anvil asks levels), so
     /// what it did may still be what was asked, once or more. Never read
@@ -92,6 +93,17 @@ pub enum Opening {
     CloseToo(WindowId),
 }
 
+/// What a packet the bot couldn't read may have changed of its screens
+/// ([`ClickGate::unreadable`]; ADR-0062), the lesser first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Lost {
+    /// What the open screen shows, the cursor or the bot's inventory.
+    Content,
+    /// Which screen is open: an opening, an end of a screen, or a packet
+    /// the bot can't even name.
+    Opening,
+}
+
 /// What the bot's own close sends, in this order
 /// ([`ClickGate::send_close`]): every barrier the gate counted goes out in
 /// the order it counted them, or the server's replies are counted against
@@ -140,6 +152,11 @@ pub struct Closing {
 ///   [`ClickGate::UNANSWERED_AFTER`], never both.
 /// - **After `unanswered`, its screen takes nothing** until a screen is
 ///   opened again: [`MenuRefusal::Unanswered`].
+/// - **Nothing goes out onto a screen that's unsure:** once something the
+///   server sent about the bot's screens couldn't be read
+///   ([`unreadable`](Self::unreadable)), what the hook saw may be gone, so
+///   every action is [`MenuRefusal::ScreenUnsure`] until the bot knows its
+///   screen again. A close still goes out.
 /// - **An action goes out only onto what the hook saw:** the click guard
 ///   ([`MenuAction::guard`]) decides it at the moment of sending.
 /// - **No screen is open that the bot's own close may have closed on the
@@ -177,14 +194,19 @@ pub struct ClickGate {
     /// The barrier behind the bot's latest close, while it's unanswered:
     /// until its reply, a screen the server opens isn't taken as open.
     closing: Option<u64>,
+    /// What the server sent about the bot's screens and the bot couldn't
+    /// read, until it came again.
+    lost: Option<Lost>,
 }
 
 /// What came for a pending action's window before its barrier's reply,
-/// the worst first: a replaced screen outweighs a correction.
+/// the worst last: a replaced screen outweighs anything else, and what
+/// couldn't be read a correction, since it may have been the last word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Came {
     Nothing,
     Correction,
+    Unreadable,
     Replaced,
 }
 
@@ -305,7 +327,11 @@ impl ClickGate {
     /// barrier's reply, as at any close.
     pub fn server_opened(&mut self, window: WindowId) -> Opening {
         if self.closing.is_none() {
-            return Opening::Open(self.opened(window));
+            let id = self.opened(window);
+            // The server's own word for which screen is open, and its
+            // content follows.
+            self.lost = None;
+            return Opening::Open(id);
         }
         self.closed();
         self.closing = Some(self.next_barrier());
@@ -356,8 +382,8 @@ impl ClickGate {
     /// The first of: [`MenuRefusal::NoMenu`] or
     /// [`MenuRefusal::ScreenChanged`] when the gate's open screen isn't
     /// the one the hook saw; [`MenuRefusal::ClickPending`];
-    /// [`MenuRefusal::Unanswered`]; then the click guard's
-    /// ([`MenuAction::guard`]).
+    /// [`MenuRefusal::Unanswered`]; [`MenuRefusal::ScreenUnsure`]; then the
+    /// click guard's ([`MenuAction::guard`]).
     pub fn send(
         &mut self,
         action: &MenuAction,
@@ -384,6 +410,9 @@ impl ClickGate {
         }
         if self.stuck == Some(seen) {
             return Err(MenuRefusal::Unanswered);
+        }
+        if self.lost.is_some() {
+            return Err(MenuRefusal::ScreenUnsure);
         }
         let batch = match action {
             MenuAction::ShiftBatch(batch) => Some(batch),
@@ -498,9 +527,15 @@ impl ClickGate {
         true
     }
 
-    /// The server sent the whole content of `window`.
+    /// The server sent the whole content of `window`. If that's what the
+    /// open screen shows, a content lost before it has come again
+    /// ([`unreadable`](Self::unreadable)).
     pub fn content(&mut self, window: WindowId) {
         self.corrected(|pending| pending.screen.window() == window);
+        let shown = self.open.map_or(WindowId::INVENTORY, ScreenId::window);
+        if window == shown {
+            self.lost.take_if(|lost| *lost == Lost::Content);
+        }
     }
 
     /// The server sent slot `slot` of `window`.
@@ -513,6 +548,29 @@ impl ClickGate {
     /// The server sent the cursor's item.
     pub fn cursor(&mut self) {
         self.corrected(|_| true);
+    }
+
+    /// The server sent something about the bot's screens that couldn't be
+    /// read: from now on every action is [`MenuRefusal::ScreenUnsure`], and
+    /// an action still pending is [`ClickFate::Unclear`] unless its screen
+    /// ends, since what was lost may have been its answer.
+    ///
+    /// What makes the screen sure again (the user's decision of 2026-12-23,
+    /// ADR-0062):
+    /// - after [`Lost::Content`], the next screen the server opens, or the
+    ///   whole content of the screen that's open; while none is, that's the
+    ///   bot's own inventory;
+    /// - after [`Lost::Opening`], only the next screen the server opens: the
+    ///   bot doesn't know which screen the server has open, so no content
+    ///   says that it's the same one.
+    ///
+    /// Neither the bot's own inventory's opening nor the end of a screen
+    /// does: they bring nothing from the server.
+    pub fn unreadable(&mut self, lost: Lost) {
+        self.lost = self.lost.max(Some(lost));
+        if let Some(pending) = &mut self.pending {
+            pending.came = pending.came.max(Came::Unreadable);
+        }
     }
 
     /// A correction came for the pending action, if `concerns` it.
@@ -541,8 +599,8 @@ impl ClickGate {
             .take_if(|pending| pending.barrier == Some(answered))?;
         let fate = match pending.came {
             Came::Nothing => ClickFate::Ok,
-            Came::Correction if pending.unclear_if_corrected => ClickFate::Unclear,
-            Came::Correction => ClickFate::Rejected,
+            Came::Correction if !pending.unclear_if_corrected => ClickFate::Rejected,
+            Came::Correction | Came::Unreadable => ClickFate::Unclear,
             Came::Replaced => ClickFate::Replaced,
         };
         Some(ClickResult {
@@ -577,10 +635,13 @@ impl ClickGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::ChatMessage;
     use crate::script::menu::action::tests::{any_click_kind, any_item, lands_as_seen};
-    use crate::script::menu::action::{ButtonPress, Click, ClickKind, PerTick, ShiftBatch};
+    use crate::script::menu::action::{
+        AnvilName, ButtonPress, Click, ClickKind, PerTick, Rename, ShiftBatch, TradeChoice,
+    };
     use crate::script::menu::item::tests::item;
-    use crate::script::menu::{Item, ScreenKind, StateId};
+    use crate::script::menu::{Item, ScreenKind, StateId, TradeOffer};
     use crate::time;
     use proptest::prelude::*;
     use rstest::rstest;
@@ -1084,6 +1145,310 @@ mod tests {
         assert_eq!(fate.as_str(), text);
         assert_eq!(fate.to_string(), text);
         assert!(ClickFate::ALL.contains(&fate));
+    }
+
+    // --- What the server sent and the bot couldn't read (ADR-0062) ---
+
+    /// A gate with a screen of `kind` open and something of it lost.
+    fn unsure(kind: ScreenKind, lost: Lost) -> (ClickGate, Screen) {
+        let (mut gate, screen) = open(kind);
+        gate.unreadable(lost);
+        (gate, screen)
+    }
+
+    /// Makes an action on a screen.
+    type Makes = fn(&Screen) -> MenuAction;
+
+    /// One of each kind of action, on a screen that takes it.
+    fn every_action() -> Vec<(ScreenKind, Makes)> {
+        vec![
+            (ScreenKind::Generic9x3, |screen| left(screen, 0)),
+            (ScreenKind::Enchantment, |screen| {
+                MenuAction::Button(ButtonPress::on(screen, 0).unwrap())
+            }),
+            (ScreenKind::Merchant, |screen| {
+                MenuAction::Trade(TradeChoice::on(screen, 0).unwrap())
+            }),
+            (ScreenKind::Anvil, |screen| {
+                let name =
+                    AnvilName::try_from(&ChatMessage::try_from("Farm Sword").unwrap()).unwrap();
+                MenuAction::Rename(Rename::on(screen, name).unwrap())
+            }),
+            (ScreenKind::Generic9x3, |screen| {
+                MenuAction::ShiftBatch(Box::new(ShiftBatch::on(screen, 0, None).unwrap()))
+            }),
+        ]
+    }
+
+    /// [`open`], with a trade a merchant offers.
+    fn open_for(kind: ScreenKind) -> (ClickGate, Screen) {
+        let (gate, screen) = open(kind);
+        let offer = TradeOffer::new(item("emerald", 1), None, item("diamond", 1), false);
+        (gate, screen.with_offers([offer]))
+    }
+
+    #[rstest]
+    fn nothing_goes_out_onto_a_screen_something_of_was_lost(
+        #[values(Lost::Content, Lost::Opening)] lost: Lost,
+    ) {
+        for (kind, action) in every_action() {
+            let (mut gate, screen) = open_for(kind);
+            let action = action(&screen);
+            assert_eq!(
+                gate.clone().send(&action, Some(&screen), &[], at(0)),
+                Ok(()),
+                "{action:?} as it was"
+            );
+
+            gate.unreadable(lost);
+
+            assert_eq!(
+                gate.send(&action, Some(&screen), &[], at(0)),
+                Err(MenuRefusal::ScreenUnsure),
+                "{action:?}"
+            );
+            assert!(!gate.is_pending());
+            assert_eq!(gate.barrier_answered(), None, "no barrier is counted");
+        }
+    }
+
+    #[rstest]
+    fn a_screen_something_of_was_lost_can_be_closed(
+        #[values(Lost::Content, Lost::Opening)] lost: Lost,
+    ) {
+        let (mut gate, screen) = unsure(ScreenKind::Generic9x3, lost);
+
+        assert_eq!(
+            gate.send_close(screen.id(), at(0)),
+            Ok(Closing {
+                batch_barrier: false
+            })
+        );
+        assert_eq!(gate.open(), None);
+    }
+
+    /// What the gate has open after the server's next opening, and what a
+    /// click there meets.
+    fn click_after(
+        gate: &mut ClickGate,
+        id: ScreenId,
+        kind: ScreenKind,
+    ) -> Result<(), MenuRefusal> {
+        let screen = Screen::new(
+            id,
+            StateId::new(9),
+            kind,
+            "",
+            (0..kind.own_slots()).map(|_| Some(item("diamond", 1))),
+            None,
+        );
+        gate.send(&left(&screen, 0), Some(&screen), &[0], at(0))
+    }
+
+    /// The user's rule: a new opening ends it, whatever was lost.
+    #[rstest]
+    fn a_new_opening_makes_it_sure_again(#[values(Lost::Content, Lost::Opening)] lost: Lost) {
+        let (mut gate, _) = unsure(ScreenKind::Generic9x3, lost);
+
+        let Opening::Open(id) = gate.server_opened(CHEST) else {
+            panic!("no close of the bot's is out");
+        };
+
+        assert_eq!(click_after(&mut gate, id, ScreenKind::Generic9x3), Ok(()));
+    }
+
+    /// The user's rule: a whole content of the same screen ends it, unless
+    /// the opening itself was lost.
+    #[rstest]
+    #[case::the_content(Lost::Content, Ok(()))]
+    #[case::the_opening(Lost::Opening, Err(MenuRefusal::ScreenUnsure))]
+    fn its_whole_content_makes_it_sure_again_unless_the_opening_was_lost(
+        #[case] lost: Lost,
+        #[case] click: Result<(), MenuRefusal>,
+    ) {
+        let (mut gate, screen) = unsure(ScreenKind::Generic9x3, lost);
+
+        gate.content(CHEST);
+
+        assert_eq!(
+            gate.send(&left(&screen, 0), Some(&screen), &[0], at(0)),
+            click
+        );
+    }
+
+    #[rstest]
+    #[case::another_windows_content(|gate: &mut ClickGate| gate.content(WindowId::new(2)))]
+    #[case::the_inventorys_content(|gate: &mut ClickGate| gate.content(WindowId::INVENTORY))]
+    #[case::a_slot(|gate: &mut ClickGate| gate.slot(CHEST, 0))]
+    #[case::the_cursor(|gate: &mut ClickGate| gate.cursor())]
+    #[case::a_barriers_reply(|gate: &mut ClickGate| { gate.barrier_answered(); })]
+    #[case::time(|gate: &mut ClickGate| { gate.expire(at(600_000)); })]
+    fn nothing_less_makes_it_sure_again(#[case] came: fn(&mut ClickGate)) {
+        let (mut gate, screen) = unsure(ScreenKind::Generic9x3, Lost::Content);
+
+        came(&mut gate);
+
+        assert_eq!(
+            gate.send(&left(&screen, 0), Some(&screen), &[0], at(0)),
+            Err(MenuRefusal::ScreenUnsure)
+        );
+    }
+
+    /// Whichever came first: a lost opening counts for more than a lost
+    /// content.
+    #[rstest]
+    #[case::before([Lost::Opening, Lost::Content])]
+    #[case::after([Lost::Content, Lost::Opening])]
+    fn a_lost_opening_outweighs_a_lost_content(#[case] lost: [Lost; 2]) {
+        let (mut gate, screen) = open(ScreenKind::Generic9x3);
+        for lost in lost {
+            gate.unreadable(lost);
+        }
+
+        gate.content(CHEST);
+
+        assert_eq!(
+            gate.send(&left(&screen, 0), Some(&screen), &[0], at(0)),
+            Err(MenuRefusal::ScreenUnsure)
+        );
+    }
+
+    /// The bot's own inventory is a screen too, and opening it brings
+    /// nothing from the server: what was lost before is lost there as well.
+    #[rstest]
+    #[case::the_content(Lost::Content, Ok(()))]
+    #[case::the_opening(Lost::Opening, Err(MenuRefusal::ScreenUnsure))]
+    fn the_bots_own_inventory_is_unsure_until_its_whole_content_comes(
+        #[case] lost: Lost,
+        #[case] after_its_content: Result<(), MenuRefusal>,
+    ) {
+        let mut gate = ClickGate::new();
+        gate.unreadable(lost);
+        let id = gate.open_inventory().unwrap();
+        assert_eq!(
+            click_after(&mut gate, id, ScreenKind::Inventory),
+            Err(MenuRefusal::ScreenUnsure)
+        );
+
+        gate.content(WindowId::INVENTORY);
+
+        assert_eq!(
+            click_after(&mut gate, id, ScreenKind::Inventory),
+            after_its_content
+        );
+    }
+
+    /// With no screen open, the inventory is the one its content is of.
+    #[test]
+    fn the_inventorys_whole_content_counts_while_no_screen_is_open() {
+        let mut gate = ClickGate::new();
+        gate.unreadable(Lost::Content);
+        gate.content(WindowId::INVENTORY);
+
+        let id = gate.open_inventory().unwrap();
+
+        assert_eq!(click_after(&mut gate, id, ScreenKind::Inventory), Ok(()));
+    }
+
+    /// A screen that ends isn't a new opening: the bot still doesn't know
+    /// what the server has.
+    #[rstest]
+    fn the_end_of_the_screen_makes_nothing_sure_again(
+        #[values(Lost::Content, Lost::Opening)] lost: Lost,
+    ) {
+        let (mut gate, _) = unsure(ScreenKind::Generic9x3, lost);
+        gate.closed();
+
+        let id = gate.open_inventory().unwrap();
+
+        assert_eq!(
+            click_after(&mut gate, id, ScreenKind::Inventory),
+            Err(MenuRefusal::ScreenUnsure)
+        );
+    }
+
+    /// An opening before the reply to the bot's own close isn't taken as
+    /// open (P17.19), so it makes nothing sure.
+    #[test]
+    fn a_screen_closed_too_makes_nothing_sure_again() {
+        let (mut gate, screen) = unsure(ScreenKind::Generic9x3, Lost::Content);
+        let _ = gate.send_close(screen.id(), at(0)).unwrap();
+
+        assert_eq!(gate.server_opened(CHEST), Opening::CloseToo(CHEST));
+
+        let id = gate.open_inventory().unwrap();
+        assert_eq!(
+            click_after(&mut gate, id, ScreenKind::Inventory),
+            Err(MenuRefusal::ScreenUnsure)
+        );
+    }
+
+    /// Something the bot couldn't read came before the answer: it can't
+    /// say what became of the click, so it says neither yes nor no.
+    #[rstest]
+    #[case::alone(|_: &mut ClickGate| {}, ClickFate::Unclear)]
+    #[case::with_a_correction(|gate: &mut ClickGate| gate.content(CHEST), ClickFate::Unclear)]
+    #[case::and_the_screen_ended(|gate: &mut ClickGate| gate.closed(), ClickFate::Replaced)]
+    fn a_click_something_was_lost_before_the_answer_of_is_unclear(
+        #[values(Lost::Content, Lost::Opening)] lost: Lost,
+        #[values(true, false)] lost_first: bool,
+        #[case] also: fn(&mut ClickGate),
+        #[case] became: ClickFate,
+    ) {
+        let (mut gate, screen) = open_chest();
+        click(&mut gate, &screen, 0).unwrap();
+
+        if lost_first {
+            gate.unreadable(lost);
+            also(&mut gate);
+        } else {
+            also(&mut gate);
+            gate.unreadable(lost);
+        }
+
+        assert_eq!(fate(gate.barrier_answered()), Some(became));
+    }
+
+    #[test]
+    fn what_is_lost_after_the_answer_belongs_to_no_click() {
+        let (mut gate, screen) = open_chest();
+        click(&mut gate, &screen, 0).unwrap();
+
+        let answered = gate.barrier_answered();
+        gate.unreadable(Lost::Content);
+
+        assert_eq!(fate(answered), Some(ClickFate::Ok));
+    }
+
+    /// The other reasons say more, so they come first.
+    #[test]
+    fn a_screen_thats_gone_and_a_click_that_waits_are_told_first() {
+        let (mut gate, screen) = open_chest();
+        click(&mut gate, &screen, 0).unwrap();
+        gate.unreadable(Lost::Content);
+        let pending = click(&mut gate, &screen, 1);
+        gate.expire(at(5000)).unwrap();
+        let unanswered = click(&mut gate, &screen, 5001);
+        gate.closed();
+        let gone = click(&mut gate, &screen, 5002);
+
+        assert_eq!(pending, Err(MenuRefusal::ClickPending));
+        assert_eq!(unanswered, Err(MenuRefusal::Unanswered));
+        assert_eq!(gone, Err(MenuRefusal::NoMenu));
+    }
+
+    /// A batch spread over ticks still owes its barrier: fleet-mc ends it
+    /// as at any other end, and its fate is unclear.
+    #[test]
+    fn a_batch_still_counts_its_barrier_after_something_was_lost() {
+        let (mut gate, screen) = open_sell_chest(3);
+        gate.send(&batch(&screen, Some(1)), Some(&screen), &[], at(0))
+            .unwrap();
+
+        gate.unreadable(Lost::Content);
+
+        assert!(gate.end_batch(at(50), true));
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Unclear));
     }
 
     // --- A batch of shift-clicks (Plan.md P17.25; ADR-0058, S1 to S5) ---
@@ -1862,6 +2227,8 @@ mod tests {
         },
         /// The server sends the whole content, a slot or the cursor.
         Correction(u8, u16),
+        /// Something the server sent couldn't be read.
+        Lose(Lost),
         /// The server answers a barrier.
         Reply,
         /// Time passes.
@@ -1894,6 +2261,7 @@ mod tests {
                 slot: 0
             }),
             (0_u8..3, 0_u16..45).prop_map(|(what, slot)| Step::Correction(what, slot)),
+            prop_oneof![Just(Lost::Content), Just(Lost::Opening)].prop_map(Step::Lose),
             Just(Step::Reply),
             Just(Step::Reply),
             (0_u64..3000).prop_map(Step::Wait),
@@ -1910,6 +2278,8 @@ mod tests {
         sent: Vec<(MenuAction, u64)>,
         fates: Vec<ClickResult>,
         stuck: Vec<ScreenId>,
+        /// What was lost and hasn't come again.
+        lost: Option<Lost>,
     }
 
     impl Session {
@@ -1922,6 +2292,7 @@ mod tests {
                 sent: Vec::new(),
                 fates: Vec::new(),
                 stuck: Vec::new(),
+                lost: None,
             }
         }
 
@@ -1934,10 +2305,23 @@ mod tests {
             }
         }
 
+        /// The whole content of the server's window 1 came.
+        fn content(&mut self) {
+            let window = WindowId::new(1);
+            self.gate.content(window);
+            if self.now.as_ref().map(|now| now.id().window()) == Some(window) {
+                self.lost.take_if(|lost| *lost == Lost::Content);
+            }
+        }
+
         fn step(&mut self, step: Step) -> Result<(), TestCaseError> {
             match step {
                 Step::Open(window) => {
-                    let id = self.gate.opened(WindowId::new(window));
+                    let opening = self.gate.server_opened(WindowId::new(window));
+                    let Opening::Open(id) = opening else {
+                        return Err(TestCaseError::fail("no close of the bot's is out"));
+                    };
+                    self.lost = None;
                     self.now = Some(Screen::new(
                         id,
                         StateId::new(0),
@@ -2006,11 +2390,16 @@ mod tests {
                         prop_assert!(lands_as_seen(&click, &seen, now));
                         prop_assert_eq!(self.gate.open(), Some(seen.id()));
                         prop_assert!(!self.stuck.contains(&seen.id()));
+                        prop_assert_eq!(self.lost, None);
                         self.sent.push((action, self.ms));
                     }
                 }
+                Step::Lose(lost) => {
+                    self.gate.unreadable(lost);
+                    self.lost = self.lost.max(Some(lost));
+                }
                 Step::Correction(what, slot) => match what {
-                    0 => self.gate.content(WindowId::new(1)),
+                    0 => self.content(),
                     1 => self.gate.slot(WindowId::new(1), slot),
                     _ => self.gate.cursor(),
                 },
@@ -2031,9 +2420,10 @@ mod tests {
 
     proptest! {
         /// Whatever the server sends and whenever, every action that goes
-        /// out lands on what its hook saw, never while another is pending
-        /// and never onto a screen whose click stayed unanswered; and each
-        /// one gets exactly one fate, in the order they went out.
+        /// out lands on what its hook saw, never while another is pending,
+        /// never onto a screen whose click stayed unanswered, and never
+        /// while something of the screen is lost; and each one gets exactly
+        /// one fate, in the order they went out.
         #[test]
         fn every_click_lands_as_seen_and_gets_exactly_one_fate(
             steps in proptest::collection::vec(any_step(), 1..80),

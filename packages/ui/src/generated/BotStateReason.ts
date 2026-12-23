@@ -5,4 +5,4 @@
  * This union lists the values this version knows; a newer server may send
  * others, so code that branches on it keeps a default branch.
  */
-export type BotStateReason = "duplicate_login" | "banned" | "not_whitelisted" | "wrong_version" | "account_banned" | "multiplayer_disabled" | "auth" | "session_denied" | "crash_loop";
+export type BotStateReason = "duplicate_login" | "banned" | "not_whitelisted" | "wrong_version" | "account_banned" | "multiplayer_disabled" | "auth" | "session_denied" | "crash_loop" | "kick_unread";

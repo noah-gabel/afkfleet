@@ -3,6 +3,7 @@
 
 use core::future::Future;
 use core::num::NonZeroUsize;
+use core::time::Duration;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -19,6 +20,12 @@ use tracing::{debug, warn};
 
 use super::liveness::LivenessStamps;
 use super::map::{Mapped, Terminal, map_event};
+use crate::unread::UnreadLog;
+
+/// How soon after a kick azalea couldn't read the connection closes: a server
+/// closes it with the packet, and anything later is an end of its own
+/// (ADR-0062).
+const KICK_CLOSES_WITHIN: Duration = Duration::from_secs(10);
 
 /// Counts what the bridges of one connector set aside. Shared by every
 /// session, so the counts survive the sessions (P3.4 exposes them, P4.9
@@ -27,6 +34,7 @@ use super::map::{Mapped, Terminal, map_event};
 pub(crate) struct EventCounters {
     dropped_chat: AtomicU64,
     ignored_action_bar: AtomicU64,
+    unread: UnreadLog,
 }
 
 impl EventCounters {
@@ -38,6 +46,11 @@ impl EventCounters {
     /// Action-bar messages, which are status displays and never delivered.
     pub(crate) fn ignored_action_bar(&self) -> u64 {
         self.ignored_action_bar.load(Ordering::Relaxed)
+    }
+
+    /// The packets azalea couldn't read (ADR-0062).
+    pub(crate) const fn unread(&self) -> &UnreadLog {
+        &self.unread
     }
 }
 
@@ -129,6 +142,8 @@ struct State {
     opening_read: Option<ScreenId>,
     /// How many `Clicked` are queued and unread.
     fates_unread: usize,
+    /// When azalea last couldn't read a packet a kick comes in (ADR-0062).
+    kick_lost: Option<Instant>,
 }
 
 /// A packet that puts the bot into a world.
@@ -189,9 +204,15 @@ enum Death {
 }
 
 impl State {
-    /// Applies a mapped event that may be queued. Ticks, packets and ignored
-    /// events never get here.
-    fn apply(&mut self, mapped: Mapped, capacity: usize, counters: &EventCounters) -> Delivery {
+    /// Applies a mapped event that may be queued and arrived at `now`. Ticks,
+    /// packets and ignored events never get here.
+    fn apply(
+        &mut self,
+        mapped: Mapped,
+        now: Instant,
+        capacity: usize,
+        counters: &EventCounters,
+    ) -> Delivery {
         if matches!(self.phase, Phase::Ended | Phase::Closed) {
             return Delivery::SessionEnded;
         }
@@ -234,10 +255,24 @@ impl State {
                 Delivery::DeathHeld
             }
             Mapped::Terminal(terminal) => {
-                self.end(terminal);
+                self.end(self.as_a_kick(terminal, now));
                 Delivery::Queued
             }
             Mapped::Tick | Mapped::Packet | Mapped::Ignored => Delivery::Ignored,
+        }
+    }
+
+    /// `terminal`, which arrived at `now`; a connection that only closed was
+    /// a kick whose reason couldn't be read if one was lost right before
+    /// (ADR-0062). Whatever else is known of the end says more than that.
+    fn as_a_kick(&self, terminal: Terminal, now: Instant) -> Terminal {
+        let kicked = (self.kick_lost)
+            .is_some_and(|lost| now.saturating_duration_since(lost) <= KICK_CLOSES_WITHIN);
+        match terminal {
+            Terminal::Disconnected(DisconnectReason::ConnectionClosed) if kicked => {
+                Terminal::Disconnected(DisconnectReason::KickUnread)
+            }
+            terminal => terminal,
         }
     }
 
@@ -493,7 +528,9 @@ impl Shared {
             Mapped::Chat(ref chat) => self.log_chat(chat),
             _ => {}
         }
-        let delivery = self.lock().apply(mapped, self.capacity, &self.counters);
+        let delivery = self
+            .lock()
+            .apply(mapped, now, self.capacity, &self.counters);
         match delivery {
             Delivery::Queued => self.ready.notify_one(),
             Delivery::ChatDropped {
@@ -539,6 +576,16 @@ impl Shared {
             self.ready.notify_one();
         }
         delivery
+    }
+
+    /// A packet a kick comes in was lost at `now`.
+    fn kick_lost(&self, now: Instant) -> Delivery {
+        let mut state = self.lock();
+        if matches!(state.phase, Phase::Ended | Phase::Closed) {
+            return Delivery::SessionEnded;
+        }
+        state.kick_lost = Some(now);
+        Delivery::Ignored
     }
 
     fn close(&self) {
@@ -637,6 +684,17 @@ impl BridgeControl {
         self.shared.phase()
     }
 
+    /// The session's bot.
+    pub(crate) fn bot_id(&self) -> BotId {
+        self.shared.bot_id
+    }
+
+    /// Where the packets azalea couldn't read are counted for the log and
+    /// the metrics (ADR-0062).
+    pub(crate) fn unread_log(&self) -> &UnreadLog {
+        self.shared.counters.unread()
+    }
+
     /// The session asked the server to respawn the bot; `loaded` says
     /// whether its entity has `HasClientLoaded` right now (a server that
     /// respawned it by itself). A request counts only after the actor read
@@ -689,6 +747,13 @@ impl BridgeControl {
     /// follows, under the rules that keep them bounded (ADR-0051).
     pub(crate) fn menu(&self, report: MenuReport) -> Delivery {
         self.shared.respawn_signal(|state| state.menu(report))
+    }
+
+    /// azalea couldn't read a packet a kick comes in: a connection that
+    /// closes within [`KICK_CLOSES_WITHIN`] was a kick whose reason couldn't
+    /// be read (ADR-0062).
+    pub(crate) fn kick_lost(&self) -> Delivery {
+        self.shared.kick_lost(Instant::now())
     }
 
     /// Whether an action's fate is queued and not yet read: no action
@@ -759,7 +824,6 @@ impl SessionEvents for McEvents {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::time::Duration;
     use fleet_core::chat::IncomingChat;
     use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
     use rstest::rstest;
@@ -803,6 +867,82 @@ mod tests {
             out.push(event);
         }
         out
+    }
+
+    // --- A kick that couldn't be read (ADR-0062) ---
+
+    /// What a session reports that lost a kick at one moment and ended with
+    /// `terminal` `after` it.
+    fn ends(terminal: Terminal, after: Duration) -> Vec<SessionEvent> {
+        let (sink, events, ..) = start(1);
+        let lost = Instant::now();
+        let shared = &sink.source.shared;
+        assert_eq!(shared.kick_lost(lost), Delivery::Ignored);
+
+        shared.apply(Mapped::Terminal(terminal), lost + after);
+
+        queued(&events)
+    }
+
+    #[rstest]
+    #[case::at_once(Duration::ZERO)]
+    #[case::at_the_bound(KICK_CLOSES_WITHIN)]
+    fn a_connection_that_closes_right_after_a_lost_kick_was_kicked(#[case] after: Duration) {
+        assert_eq!(
+            ends(kicked(), after),
+            [SessionEvent::Disconnected(DisconnectReason::KickUnread)]
+        );
+    }
+
+    #[test]
+    fn a_connection_that_closes_later_only_closed() {
+        assert_eq!(
+            ends(kicked(), KICK_CLOSES_WITHIN + Duration::from_millis(1)),
+            [SessionEvent::Disconnected(
+                DisconnectReason::ConnectionClosed
+            )]
+        );
+    }
+
+    /// Whatever else is known of the end says more than a lost kick does.
+    #[rstest]
+    #[case::a_readable_kick(DisconnectReason::kicked(
+        Some("multiplayer.disconnect.duplicate_login"),
+        "You logged in from another location"
+    ))]
+    #[case::a_rejected_login(DisconnectReason::AuthRejected)]
+    #[case::a_crash(DisconnectReason::SessionCrashed)]
+    fn any_other_end_after_a_lost_kick_keeps_its_reason(#[case] reason: DisconnectReason) {
+        assert_eq!(
+            ends(Terminal::Disconnected(reason.clone()), Duration::ZERO),
+            [SessionEvent::Disconnected(reason)]
+        );
+    }
+
+    #[test]
+    fn a_failed_connect_after_a_lost_kick_is_still_a_failed_connect() {
+        let failure = ConnectFailure::Refused;
+
+        assert_eq!(
+            ends(Terminal::ConnectionFailed(failure), Duration::ZERO),
+            [SessionEvent::ConnectionFailed(failure)]
+        );
+    }
+
+    #[test]
+    fn a_kick_lost_after_the_end_changes_nothing() {
+        let (sink, events, ..) = start(1);
+        apply(&sink, Mapped::Terminal(kicked()));
+
+        let delivery = sink.control().kick_lost();
+
+        assert_eq!(delivery, Delivery::SessionEnded);
+        assert_eq!(
+            queued(&events),
+            [SessionEvent::Disconnected(
+                DisconnectReason::ConnectionClosed
+            )]
+        );
     }
 
     // --- Order and lifecycle ---

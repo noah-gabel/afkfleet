@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use fleet_core::bot::BotState;
+use fleet_core::bot::{BotState, UnreadKicks};
 use fleet_core::mc::{ConnectError, SessionEvent};
 use fleet_testkit::mc::SessionController;
 use rstest::rstest;
@@ -253,7 +253,8 @@ async fn the_fresh_token_retry_is_a_reconnect() {
         fleet.state(BOT).await,
         BotState::Connecting {
             attempt: n(1),
-            auth_retried: true
+            auth_retried: true,
+            unread_kicks: UnreadKicks::NONE,
         }
     );
     assert_eq!(recorder.reconnects(), 1);
