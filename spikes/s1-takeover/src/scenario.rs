@@ -124,6 +124,20 @@ fn teleports(hub: &Hub) -> u32 {
     hub.with(|h| h.tally.server_sent.get("player_position").copied().unwrap_or(0))
 }
 
+/// Fills the holes earlier runs dug and takes away what they built: the world outlives a run.
+async fn level() {
+    for command in [
+        "fill -40 -61 -40 40 -61 40 minecraft:grass_block".to_owned(),
+        "fill -40 -60 -40 40 -57 40 minecraft:air".to_owned(),
+        "fill -40 -56 -40 40 -53 40 minecraft:air".to_owned(),
+        "kill @e[type=!player]".to_owned(),
+        format!("tp {BOT} 0.5 -60 0.5"),
+    ] {
+        println!("  rcon> {command}\n        {}", rcon::run(&command));
+    }
+    sleep(Duration::from_secs(1)).await;
+}
+
 /// Things in the world a rebuilt join may lose.
 fn furnish(at: [f64; 3]) {
     let (x, y, z) = (at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
@@ -191,7 +205,14 @@ async fn join(report: &mut Report, hub: &Hub, bot: &Client, name: &str, server: 
     }
     let ours = position(bot);
     report.check("the same position as azalea's", ours.distance_to(here) < 0.1, format!("{ours:?} and {here:?}"));
-    let health = (**bot.component::<Health>().unwrap(), **visitor.client.component::<Health>().unwrap());
+    // Each has the server's packet at a frame of its own, so a heart that just grew back may
+    // reach one of them 16 ms before the other.
+    let read = || (**bot.component::<Health>().unwrap(), **visitor.client.component::<Health>().unwrap());
+    wait(Duration::from_millis(300), || read().0 == read().1).await;
+    let health = read();
+    if server {
+        println!("  the server says {}", rcon::run(&format!("data get entity {BOT} Health")));
+    }
     report.check("the same health", health.0 == health.1, format!("{health:?}"));
     let (ours, theirs) = (own_slots(bot), own_slots(&visitor.client));
     report.check("the same inventory", ours == theirs, format!("bot [{}] client [{}]", show(&ours), show(&theirs)));
@@ -570,6 +591,7 @@ pub async fn deep(way: Way, hub: Arc<Hub>, bot: Client) -> bool {
     println!("== way {way:?}: the harder part");
     let ready = wait(Duration::from_secs(20), || loaded(&bot)).await;
     r.check("the bot is in play", ready, ready);
+    level().await;
     println!("== the cache against the server");
     truth(r, &hub, &bot).await;
     println!("== a death, another world, a second client");
@@ -589,6 +611,7 @@ pub async fn run(way: Way, hub: Arc<Hub>, bot: Client, long: bool) -> bool {
     r.check("the bot is in play", ready, ready);
     println!("  rcon> harness reset\n        {}", rcon::run("harness reset"));
     println!("  rcon> harness fill 60\n        {}", rcon::run("harness fill 60"));
+    level().await;
     furnish(rcon::position(BOT).unwrap());
     bot::set_walking(&bot, true);
     sleep(Duration::from_secs(6)).await;
