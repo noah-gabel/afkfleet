@@ -41,7 +41,9 @@
 //! ([`BotScreenItem`]): each text in it is a Minecraft server's, cleaned and
 //! bounded by fleet-core, and shown as plain text.
 
-use fleet_core::live::{LivePart, LiveParts, LiveSlot, LiveUpdate};
+use std::collections::BTreeSet;
+
+use fleet_core::live::{Food, Health, LiveItem, LivePart, LiveParts, LiveUpdate};
 use fleet_core::mode::HotbarSlot;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
@@ -54,7 +56,7 @@ use crate::ids::{BotId, id_schema};
 use crate::int::integer_schema;
 use crate::modes::number_schema;
 use crate::open::{Open, OpenEnum};
-use crate::screen::{BotScreenItem, SCREEN_ID_MAX_CHARS};
+use crate::screen::{self, BotScreenItem, SCREEN_ID_MAX_CHARS};
 use crate::text::BoundedText;
 
 /// The most bots one session watches at once.
@@ -149,13 +151,49 @@ impl WatchRequest {
     /// request's order. It reads a request that passed its rules.
     #[must_use]
     pub fn watches(&self) -> Vec<(BotId, LiveParts)> {
-        Vec::new()
+        self.bots
+            .iter()
+            .map(|bot| (bot.bot_id, bot.live_parts()))
+            .collect()
+    }
+}
+
+impl WatchBotRequest {
+    /// Its parts as fleet-core names them; one named twice is there once.
+    fn live_parts(&self) -> LiveParts {
+        LiveParts::of(self.parts.iter().copied().map(LivePart::from))
+    }
+
+    /// Whether it asks for more than the bot's vitals.
+    fn is_close(&self) -> bool {
+        let parts = self.live_parts();
+        parts.contains(LivePart::Place) || parts.contains(LivePart::Inventory)
     }
 }
 
 /// The garde rule of a watch's bots. Each message names the rule, never a
 /// value.
-fn valid_watch<C>(_bots: &[WatchBotRequest], _context: &C) -> garde::Result {
+fn valid_watch<C>(bots: &[WatchBotRequest], _context: &C) -> garde::Result {
+    if bots.len() > WATCH_MAX_BOTS {
+        return Err(garde::Error::new("must name at most 256 bots"));
+    }
+    let mut named = BTreeSet::new();
+    if !bots.iter().all(|bot| named.insert(bot.bot_id)) {
+        return Err(garde::Error::new("must name each bot once"));
+    }
+    let whole = |bot: &WatchBotRequest| {
+        !bot.parts.is_empty() && bot.live_parts().iter().count() == bot.parts.len()
+    };
+    if !bots.iter().all(whole) {
+        return Err(garde::Error::new(
+            "must name one to three parts for each bot, each once",
+        ));
+    }
+    if bots.iter().filter(|bot| bot.is_close()).count() > WATCH_MAX_CLOSE {
+        return Err(garde::Error::new(
+            "must name `place` or `inventory` for at most 1 bot",
+        ));
+    }
     Ok(())
 }
 
@@ -303,8 +341,38 @@ pub struct BotFactsSlot {
 }
 
 impl From<&LiveUpdate> for BotFacts {
-    fn from(_update: &LiveUpdate) -> Self {
-        Self::default()
+    fn from(update: &LiveUpdate) -> Self {
+        Self {
+            forgotten: update
+                .forgotten()
+                .iter()
+                .map(|part| FactsPart::from(part).into())
+                .collect(),
+            vitals: update.vitals().map(|vitals| BotVitals {
+                health: vitals.health.map(Health::get),
+                food: vitals.food.map(Food::get),
+            }),
+            place: update.place().map(|place| {
+                let at = place.position();
+                BotPlace {
+                    x: at.x(),
+                    y: at.y(),
+                    z: at.z(),
+                    yaw: place.yaw(),
+                    pitch: place.pitch(),
+                    dimension: BoundedText::new(place.dimension().as_str()),
+                }
+            }),
+            held: update.held().map(HotbarSlot::get),
+            slots: update
+                .slots()
+                .map(|(slot, item)| BotFactsSlot {
+                    slot: slot.get(),
+                    item: item.map(|item| screen::item(item.item())),
+                    max_durability: item.and_then(LiveItem::max_durability),
+                })
+                .collect(),
+        }
     }
 }
 
@@ -317,7 +385,7 @@ fn plain_number_schema() -> RefOr<Schema> {
 mod tests {
     use core::num::NonZeroU32;
 
-    use fleet_core::live::{Food, Health, LiveFacts, LiveItem, Place, Vitals};
+    use fleet_core::live::{LiveFacts, LiveSlot, Place, Vitals};
     use fleet_core::script::Position;
     use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
     use rstest::rstest;

@@ -509,7 +509,7 @@ impl EventMessage {
             EventMessageKind::ModeRemoved => self.mode_id.is_some(),
             EventMessageKind::BotScript => bot && self.at.is_some() && self.script.is_some(),
             EventMessageKind::BotScriptLog => bot && self.at.is_some() && self.log.is_some(),
-            EventMessageKind::BotFacts => true,
+            EventMessageKind::BotFacts => bot && self.facts.is_some(),
         };
         if carried {
             Received::Event(Box::new(self))
