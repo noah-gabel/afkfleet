@@ -367,6 +367,117 @@ async fn a_kept_opening_of_the_own_inventory_is_heard_though_the_script_closed_i
     assert_eq!(presses(&controller), 1);
 }
 
+/// The bot's own inventory, as fleet-mc opens it in `gate`.
+fn own_inventory(gate: &mut ClickGate) -> Screen {
+    Screen::new(
+        gate.opened(WindowId::INVENTORY),
+        StateId::new(1),
+        ScreenKind::Inventory,
+        "",
+        Vec::new(),
+        None,
+    )
+}
+
+/// A script opens its inventory, and a server's screen comes before the
+/// script heard of that: the opening of its own is dropped, by the feed or
+/// where it was kept for a session too busy. What the inventory let go of is
+/// known all the same, so nothing is pressed after the server's screen.
+#[rstest::rstest]
+#[case::dropped_by_the_feed(false)]
+#[case::dropped_while_it_was_kept(true)]
+#[tokio::test(start_paused = true)]
+async fn nothing_is_pressed_after_an_own_inventory_whose_opening_is_never_heard(
+    #[case] kept: bool,
+) {
+    // The second timer is due with the first: its hook's snapshot is on its
+    // way when the server's screen opens.
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(2100, \"open\"); timer.after(2100, \"next\"); timer.after(9000, \"look\"); }\nfn on_timer(name) { if name == \"open\" { inventory.open(); } if name == \"look\" { log.info(`${mouse.right.held}`); } }";
+    let (mut harness, controller) = farming(source).await;
+    let mut gate = ClickGate::new();
+    let own = own_inventory(&mut gate);
+    let servers = server_screen(&mut gate);
+    controller.inventory_opens(own.clone());
+    controller.delay_observe(ms(50));
+
+    pass(ms(155)).await;
+    let opened = controller.screen();
+    if kept {
+        controller.fail_actions(SessionError::QueueFull);
+        pass(ms(60)).await;
+        controller.succeed_actions();
+    }
+    controller.open_screen(servers.clone());
+    pass(ms(100)).await;
+    controller.delay_observe(Duration::ZERO);
+    pass(secs(60)).await;
+
+    assert_eq!(opened, Some(own.id()));
+    assert_eq!(closed(&controller), [servers.id()]);
+    assert_eq!(controller.held(), []);
+    assert_eq!(controller.presses(), [(RIGHT, PressOutcome::WentDown)]);
+    assert_eq!(lines(&mut harness), ["false"]);
+}
+
+/// The opening of the script's own inventory is kept, and before it's told
+/// again a hook closes the inventory and presses: that went down after it.
+#[tokio::test(start_paused = true)]
+async fn what_a_hook_presses_after_its_own_inventory_stays_down() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(2100, \"open\"); timer.after(2200, \"close\"); timer.after(9000, \"look\"); }\nfn on_timer(name) { if name == \"open\" { inventory.open(); } if name == \"close\" { menu.close(); mouse.right.hold(); } if name == \"look\" { log.info(`${mouse.right.held}`); } }";
+    let (mut harness, controller) = farming(source).await;
+    let own = own_inventory(&mut ClickGate::new());
+    controller.inventory_opens(own.clone());
+    controller.delay_observe(ms(50));
+
+    pass(ms(155)).await;
+    let opened = controller.screen();
+    controller.fail_actions(SessionError::QueueFull);
+    pass(ms(50)).await;
+    controller.succeed_actions();
+    controller.delay_observe(Duration::ZERO);
+    pass(secs(60)).await;
+
+    assert_eq!(opened, Some(own.id()));
+    assert_eq!(closed(&controller), [own.id()]);
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(controller.presses(), [(RIGHT, PressOutcome::WentDown); 2]);
+    assert_eq!(lines(&mut harness), ["true"]);
+}
+
+/// A server's screen whose window has the number of the bot's own inventory
+/// is a server's: its close is tried again when the session was too busy for
+/// it, and what was held is down after it, whoever closed it.
+#[rstest::rstest]
+#[case::a_close_the_session_didnt_take(true)]
+#[case::gone_before_it_was_heard(false)]
+#[tokio::test(start_paused = true)]
+async fn a_servers_screen_with_the_inventorys_number_is_got_over_too(#[case] stays: bool) {
+    let (mut harness, controller) = farming(FARM).await;
+    let screen = Screen::new(
+        ClickGate::new().opened(WindowId::INVENTORY),
+        StateId::new(1),
+        ScreenKind::Generic9x3,
+        "Rules",
+        Vec::new(),
+        None,
+    );
+    controller.refuse_menu(MenuError::Session(SessionError::TimedOut));
+
+    controller.open_screen(screen.clone());
+    if !stays {
+        controller.close_screen();
+    }
+    pass(ms(10)).await;
+    controller.accept_menu();
+    pass(secs(60)).await;
+
+    assert_eq!(controller.screen(), None);
+    let closes: &[ScreenId] = if stays { &[screen.id()] } else { &[] };
+    assert_eq!(closed(&controller), closes);
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(logged(&mut harness), []);
+}
+
 /// At the script's end nobody tries again, so the log says what the session
 /// left undone, as for every script.
 #[tokio::test(start_paused = true)]

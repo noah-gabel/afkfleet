@@ -561,6 +561,16 @@ impl Instance {
         lock(&self.turn).went_down(input, gone);
     }
 
+    /// Tells the script that the session opened the bot's own inventory, as a
+    /// hook asked.
+    pub fn inventory_opened(&mut self) {}
+
+    /// Whether the engine closed `screen` for the script.
+    #[must_use]
+    pub fn closed_for_it(&self, screen: ScreenId) -> bool {
+        screen.window() != fleet_core::script::menu::WindowId::INVENTORY && self.closes_screens()
+    }
+
     /// Whether a server's screen is closed for the script: it runs, and has
     /// no `on_menu_open` to handle one.
     #[must_use]

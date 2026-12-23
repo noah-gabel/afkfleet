@@ -45,6 +45,12 @@ fn inventory(gate: &mut ClickGate) -> Screen {
     screen(gate.opened(WindowId::INVENTORY), ScreenKind::Inventory)
 }
 
+/// A server's screen whose window has number 0, which the bot's own inventory
+/// has too: nothing below the engine refuses it.
+fn window_0(gate: &mut ClickGate) -> Screen {
+    screen(gate.opened(WindowId::INVENTORY), ScreenKind::Generic9x3)
+}
+
 fn screen(id: ScreenId, kind: ScreenKind) -> Screen {
     Screen::new(id, StateId::new(1), kind, "Rules", Vec::new(), None)
 }
@@ -246,6 +252,144 @@ fn the_bots_own_inventory_presses_nothing_again(#[case] open: bool) {
     assert!(!instance.is_held(RIGHT));
     assert_eq!(world.presses().len(), 1);
     assert_eq!(instance.next_wake(), None);
+}
+
+/// How a server's screen comes after the script's own inventory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum After {
+    /// It's open when its opening is heard.
+    Open,
+    /// It's gone by then.
+    Gone,
+    /// It's open when a hook is about to run.
+    BeforeAHook,
+}
+
+/// The opening of the script's own inventory may never be heard: a server's
+/// screen right behind it takes its place. What it let go of is known all the
+/// same, so nothing is pressed after the server's.
+#[rstest::rstest]
+fn what_the_scripts_own_inventory_let_go_of_isnt_pressed_after_a_servers_screen(
+    #[values(After::Open, After::Gone, After::BeforeAHook)] after: After,
+    // Down for long, or just let go of by another screen and owed.
+    #[values(20_000, 300)] at: u64,
+) {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(30000, \"t\"); }\nfn on_timer(name) { }";
+    let (mut world, mut instance) = joined(level_2(source), ms(at));
+    let mut gate = ClickGate::new();
+    world.opened(&mut instance, server_screen(&mut gate).id());
+    let before = world.presses().len();
+    gate.opened(WindowId::INVENTORY);
+    let screen = server_screen(&mut gate);
+
+    instance.inventory_opened();
+    let at_once = instance.is_held(RIGHT);
+    world.now = time::add(start(), ms(30_000));
+    world.menu.screen = (after != After::Gone).then(|| screen.clone());
+    let ran = if after == After::BeforeAHook {
+        world.wake(&mut instance)
+    } else {
+        world.opened(&mut instance, screen.id())
+    };
+    world.menu.screen = None;
+    until(&mut world, &mut instance, 60_000);
+
+    assert!(!at_once);
+    let closes = if after == After::Gone {
+        vec![]
+    } else {
+        vec![close(&screen)]
+    };
+    assert_eq!(ran.actions, closes);
+    assert!(!instance.is_held(RIGHT));
+    assert_eq!(world.presses().len(), before);
+}
+
+/// The opening of the script's own inventory heard late, like a server's: a
+/// hook has closed it and pressed since, and what it pressed stays down.
+#[test]
+fn what_went_down_after_the_own_inventory_was_closed_stays_down() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(20000, \"t\"); }\nfn on_timer(name) { menu.close(); mouse.right.hold(); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let own = inventory(&mut ClickGate::new());
+    instance.inventory_opened();
+    world.menu.screen = Some(own.clone());
+    let hook = world.wake(&mut instance);
+    instance.went_down(RIGHT, own.id().opening());
+    world.menu.screen = None;
+
+    let ran = world.opened(&mut instance, own.id());
+
+    assert_eq!(hook.actions, [close(&own), press(RIGHT, PressKind::Hold)]);
+    assert_eq!(ran.actions, []);
+    assert!(instance.is_held(RIGHT));
+}
+
+/// A script with `on_menu_open` hears of its own inventory's let-go when it
+/// hears of its opening, as ever.
+#[test]
+fn a_script_with_on_menu_open_hears_its_own_inventorys_let_go_at_its_opening() {
+    let source = "fn on_join(first) { mouse.right.hold(); }\nfn on_menu_open() { }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let own = inventory(&mut ClickGate::new());
+
+    instance.inventory_opened();
+    let when_it_opened = instance.is_held(RIGHT);
+    world.menu.screen = Some(own.clone());
+    world.opened(&mut instance, own.id());
+
+    assert!(when_it_opened);
+    assert!(!instance.is_held(RIGHT));
+}
+
+/// It's a screen's kind that says whose it is, never its window's number: a
+/// server's screen with the number of the bot's own inventory is closed and
+/// got over like any other.
+#[rstest::rstest]
+#[case::open(true)]
+#[case::gone_again(false)]
+fn a_servers_screen_with_the_inventorys_number_is_a_servers_screen(#[case] open: bool) {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(20_000));
+    let screen = window_0(&mut ClickGate::new());
+    world.menu.screen = open.then(|| screen.clone());
+
+    let ran = world.opened(&mut instance, screen.id());
+
+    let press = press(RIGHT, PressKind::Hold);
+    let expected = if open {
+        vec![close(&screen), press]
+    } else {
+        vec![press]
+    };
+    assert_eq!(ran.actions, expected);
+    assert!(instance.is_held(RIGHT));
+    assert_eq!(instance.closed_for_it(screen.id()), open);
+}
+
+/// Which closes were the engine's: those of a server's screen, for a script
+/// that runs. A script closes its own inventory itself.
+#[test]
+fn a_close_of_the_scripts_own_isnt_the_engines() {
+    let source =
+        "fn on_join(first) { timer.after(1000, \"t\"); }\nfn on_timer(name) { menu.close(); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(1_000));
+    let mut gate = ClickGate::new();
+    let own = inventory(&mut gate);
+    let servers = server_screen(&mut gate);
+    let later = server_screen(&mut gate);
+    world.menu.screen = Some(own.clone());
+    let closes = world.wake(&mut instance).actions;
+    let of_its_own = instance.closed_for_it(own.id());
+
+    world.menu.screen = Some(servers.clone());
+    world.opened(&mut instance, servers.id());
+    let of_the_servers = [&own, &servers, &later].map(|screen| instance.closed_for_it(screen.id()));
+    world.run(&mut instance, &HookEvent::Stop);
+
+    assert_eq!(closes, [close(&own)]);
+    assert!(!of_its_own);
+    assert_eq!(of_the_servers, [false, true, false]);
+    assert!(!instance.closed_for_it(servers.id()), "its script is over");
 }
 
 /// A script with `on_menu_open` hears of every opening, whether its screen is
