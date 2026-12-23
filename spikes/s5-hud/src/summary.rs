@@ -762,12 +762,14 @@ const HEAD: &str = "\
 never to be shared. What was replaced here:
 
 - every digit by `0` (one of another script or form by `[U+digit]`);
-- your account's name by `<me>`, every other name the tab list held by `<player>`, an ID by `<id>`;
+- your account's name by `<me>`, every other name the tab list held by `<player>`;
+- an ID by `<id>`: eight or more hexadecimal digits, or eight or more letters and digits mixed, also
+  in groups of one length with dashes between them;
 - in the display names of the tab list's entries, every word by `<word>`. Each such word of four
-  characters or more counts as a player's name everywhere else (not a number like `250K`), so a label
-  that is one of them reads `<player>` too;
-- the server's address, and anything that looks like an address, by `<address>`, with what hangs on
-  it (a path, an invite's code, a number);
+  characters or more counts as a player's name everywhere else (not an amount or a level: `250K`,
+  `5Mio`, `Lvl50`), so a label or a value that the tab list shows too can read `<player>`;
+- the server's address, and anything that looks like an address, an IP address included, by
+  `<address>`, with what hangs on it (a path, an invite's code, a number);
 - the server's name by `<server>`: every part of the address you gave but its ending (`play`,
   `craft` and the like only as words of their own);
 - a resource pack's address and its hash, which would name the server, are left out;
@@ -789,8 +791,17 @@ The letters a name hangs on go with it.
   player's inside a longer word, or if only a display name holds it.
 - **A name that a display name holds only glued to other letters** (a rank before it, without a
   space), where it stands by itself elsewhere.
-- **An invite's code** that stands apart from its address; and an address with a rare ending, with a
-  letter right behind its ending, or with spaces around its dots.
+- **A name written apart that hangs on another letter,** the server's too: a rank or an ending glued
+  to a name of two words with a space between them.
+- **A name that a tab entry's own name holds with more beside it** (its own, not its display name),
+  where it stands by itself elsewhere.
+- **A name like `7Steve`** that only a display name holds: it reads as an amount.
+- **An ID or a code** of fewer than eight characters, or one that reads as a label with its number
+  (`XKCD0000`) or a number with its unit.
+- **An address or an invite with another character inside it** can stay: only a single one that isn't
+  ASCII, an emoji say, is looked past, and none beside an amount.
+- **An address with a rare ending,** with a letter right behind its ending, or with spaces around its
+  dots; and an invite's code that stands apart from its address.
 - **What a font's, an icon's or an objective's name says.**
 - **What is shown as code points:** a word in another script can be read from them, and a value
   drawn with glyphs instead of digits by someone with the server's resource pack.
@@ -1199,7 +1210,9 @@ mod tests {
         let missing: Vec<&str> = [
             // Replaced.
             "every word by `<word>`",
-            "a label that is one of them reads `<player>` too",
+            "a label or a value that the tab list shows too can read `<player>`",
+            "eight or more letters and digits mixed",
+            "an IP address included",
             // Not found.
             "isn't part of the address you gave",
             "its brand",
@@ -1211,6 +1224,13 @@ mod tests {
             "with something between its letters",
             "only a display name holds",
             "glued to other letters",
+            "written apart that hangs on another letter",
+            "a tab entry's own name holds with more beside it",
+            "it reads as an amount",
+            "fewer than eight characters",
+            "a label with its number",
+            "An address or an invite with another character inside it** can stay",
+            "a rare ending",
             "a letter right behind its ending",
         ]
         .into_iter()
