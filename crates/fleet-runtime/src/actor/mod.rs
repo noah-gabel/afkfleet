@@ -69,6 +69,7 @@ use crate::chat::{ChatBucket, ChatQueue, ChatTickets};
 use crate::clock::RuntimeClock;
 use crate::config::RuntimeConfig;
 use crate::event::FleetEvent;
+use crate::facts::FactsSlot;
 use crate::look::{LOOK_TIMEOUT, LookError};
 use crate::metrics;
 use crate::script::{ScriptPrograms, ScriptSlot, ScriptTurns};
@@ -106,6 +107,10 @@ pub struct BotActorParts<C, P> {
     /// instance with its state, the bot's limiter and its chat watch
     /// (Plan.md P15.16). The actor ends the script's run at a Stop.
     pub script: ScriptSlot,
+    /// The watch of the bot's live facts and what it's told, which outlives
+    /// a session and an actor (ADR-0063, F8). Each session's reader tells it
+    /// what it sees.
+    pub facts: FactsSlot,
     /// The compiled scripts the fleet's bots share.
     pub programs: ScriptPrograms,
     /// The turnstile the fleet's hooks pass: how many run at once.
@@ -207,6 +212,7 @@ pub struct BotActor<C: MinecraftConnector, P> {
     respawns: watch::Sender<u64>,
     queue: ChatQueue,
     script: ScriptSlot,
+    facts: FactsSlot,
     programs: ScriptPrograms,
     turns: ScriptTurns,
     stopwatch: Arc<dyn Stopwatch>,
@@ -273,6 +279,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             bucket,
             tickets,
             script,
+            facts,
             programs,
             turns,
             stopwatch,
@@ -305,6 +312,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             respawns: watch::Sender::new(0),
             queue: ChatQueue::new(spec.id, config.chat_queue, bucket, tickets),
             script,
+            facts,
             programs,
             turns,
             stopwatch,
@@ -870,6 +878,7 @@ mod tests {
             bucket: ChatBucket::new(fleet_core::chat::ChatRate::default()),
             tickets: ChatTickets::new(),
             script: ScriptSlot::new(),
+            facts: FactsSlot::new(),
             programs: ScriptPrograms::new(),
             turns: ScriptTurns::new(),
             stopwatch: Arc::new(ManualStopwatch::standing()),
