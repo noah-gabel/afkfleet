@@ -100,6 +100,12 @@ struct State {
     observe_delay: Duration,
     /// How long a snapshot is on its way after it was taken.
     answer_delay: Duration,
+    /// How long an action is on its way before [`SessionHandle::perform`]
+    /// carries it out.
+    perform_delay: Duration,
+    /// How long the answer to an action is on its way after it was carried
+    /// out.
+    performed_delay: Duration,
     frozen_tick: Option<Instant>,
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
@@ -461,7 +467,18 @@ pub struct FakeSession {
 impl SessionHandle for FakeSession {
     fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
-        async move { shared.run(Performed::Action(action)) }
+        async move {
+            let delay = shared.lock().perform_delay;
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            let performed = shared.run(Performed::Action(action));
+            let on_its_way = shared.lock().performed_delay;
+            if !on_its_way.is_zero() {
+                tokio::time::sleep(on_its_way).await;
+            }
+            performed
+        }
     }
 
     fn send_chat(
@@ -832,6 +849,21 @@ impl SessionController {
         self.shared.lock().answer_delay = delay;
     }
 
+    /// Makes every later [`SessionHandle::perform`] carry its action out
+    /// `delay` after it was sent, on tokio's clock, as when a press is a while
+    /// on its way: what the session does in between comes before it.
+    pub fn delay_perform(&self, delay: Duration) {
+        self.shared.lock().perform_delay = delay;
+    }
+
+    /// Makes every later [`SessionHandle::perform`] answer `delay` after it
+    /// carried its action out, on tokio's clock, as when the answer is a while
+    /// on its way: what the session does in between comes after the action and
+    /// before its answer.
+    pub fn delay_performed(&self, delay: Duration) {
+        self.shared.lock().performed_delay = delay;
+    }
+
     /// Returns what the code under test did in this session, in order.
     #[must_use]
     pub fn log(&self) -> Vec<Performed> {
@@ -1062,6 +1094,53 @@ mod tests {
         assert_eq!(seen, None);
         assert_eq!(asked.elapsed(), Duration::from_millis(50));
         assert_eq!(shown(&session).await, Some(screen.id()));
+    }
+
+    /// The action is carried out at once, and only its answer is late: a screen
+    /// in between lets go of what the press put down, before whoever pressed
+    /// hears that it did.
+    #[tokio::test(start_paused = true)]
+    async fn a_press_whose_answer_is_on_its_way_is_down_already() {
+        let (session, controller) = holding().await;
+        let left = Input::Mouse(MouseButton::Left);
+        controller.delay_performed(Duration::from_millis(50));
+        let sent = tokio::time::Instant::now();
+
+        let (answer, down) = tokio::join!(session.perform(GameAction::Press(left)), async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let down = controller.held();
+            controller.open_screen(chest(&mut ClickGate::new()));
+            controller.close_screen();
+            down
+        });
+
+        assert_eq!(answer, Ok(()));
+        assert_eq!(sent.elapsed(), Duration::from_millis(50));
+        assert_eq!(down, [RIGHT, left]);
+        assert_eq!(controller.held(), []);
+    }
+
+    /// The action itself is late: a screen in between lets go of nothing the
+    /// press puts down.
+    #[tokio::test(start_paused = true)]
+    async fn a_press_that_is_on_its_way_goes_down_after_what_came_before_it() {
+        let (session, controller) = holding().await;
+        let left = Input::Mouse(MouseButton::Left);
+        controller.delay_perform(Duration::from_millis(50));
+        let sent = tokio::time::Instant::now();
+
+        let (answer, down) = tokio::join!(session.perform(GameAction::Press(left)), async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let down = controller.held();
+            controller.open_screen(chest(&mut ClickGate::new()));
+            controller.close_screen();
+            down
+        });
+
+        assert_eq!(answer, Ok(()));
+        assert_eq!(sent.elapsed(), Duration::from_millis(50));
+        assert_eq!(down, [RIGHT]);
+        assert_eq!(controller.held(), [left]);
     }
 
     /// What came of a press is the session's to know: down, down already, or
