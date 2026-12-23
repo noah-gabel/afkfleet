@@ -412,12 +412,12 @@ struct Player {
     ordered: bool,
 }
 
-/// Every name the tab list held, for the [`Redactor`].
-pub fn names(records: &[Value]) -> impl Iterator<Item = &str> {
-    records
-        .iter()
-        .filter(|record| record["type"] == "player")
-        .filter_map(|record| record["name"].as_str())
+/// What the summary of `records` must never show, for the account `me` on `host`.
+pub fn redactor(records: &[Value], me: &str, host: &str) -> Redactor {
+    let players = || records.iter().filter(|record| record["type"] == "player");
+    let names = players().filter_map(|record| record["name"].as_str());
+    let shown = players().map(|record| pieces(&record["display_name"]));
+    Redactor::new(me, host, names).with_words_of(shown)
 }
 
 /// The words the server kicked with, as the terminal and the summary may show them.
@@ -512,7 +512,8 @@ pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> St
                     .as_i64()
                     .is_some_and(|order| order != 0);
                 if let Some(name) = record.get("display_name") {
-                    player.display_name = (!name.is_null()).then(|| redactor.shape(&pieces(name)));
+                    player.display_name =
+                        (!name.is_null()).then(|| redactor.words_shape(&pieces(name)));
                     if let Some(shape) = &player.display_name {
                         *display_names.entry(shape.clone()).or_default() += 1;
                     }
@@ -775,7 +776,7 @@ mod tests {
     }
 
     fn summary(records: &[Value]) -> String {
-        let redactor = Redactor::new("AfkBot1", "mc.example.com", names(records));
+        let redactor = redactor(records, "AfkBot1", "mc.example.com");
         write(records, "AfkBot1", &redactor, 0)
     }
 
@@ -897,6 +898,96 @@ mod tests {
         ]
     }
 
+    /// Many networks build the tab list from made-up entries: their profile's name is a slot's, and
+    /// the player's own stands in the display name alone.
+    fn made_up_entry(name: &str, shown: Value) -> Value {
+        json!({"ms": 10, "type": "player", "name": name, "added": true, "listed": true,
+            "display_name": { "component": shown }})
+    }
+
+    #[test]
+    fn a_tab_entrys_display_name_shows_no_letters() {
+        let mut records = sidebar();
+        records.extend([
+            made_up_entry("|slot_1", json!("[VIP] Some_Player 12")),
+            made_up_entry("|slot_2", json!("ꜱᴏᴍᴇ·Player2\u{200b}x — Иван_7 ５")),
+            made_up_entry(
+                "|slot_3",
+                json!([{"text": "[sprite minecraft:block/stone]"}, {"text": "[player head]"}, " Kit"]),
+            ),
+            made_up_entry(
+                "|slot_4",
+                json!([{"text": "\u{e001}", "font": "x:hud"}, "AfkBot1 on play.example.com"]),
+            ),
+            json!({"ms": 11, "type": "player", "name": null, "display_name": shown("Lost_One")}),
+        ]);
+
+        let summary = summary(&records);
+
+        let shapes: Vec<&str> = summary
+            .split("(how often each was set):\n")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .take_while(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            shapes,
+            [
+                "  - `<word>` (1)",
+                "  - `<word>·<word> [U+2014] <word> <word>` (1)",
+                "  - `[<word>] <word> <word>` (1)",
+                "  - `[sprite minecraft:block/stone][player head] <word>` (1)",
+                "  - `{font x:hud}[U+E001]<word> <word> <word>.<word>.<word>` (1)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_word_that_only_a_display_name_holds_is_a_name_everywhere() {
+        let mut records = sidebar();
+        records.extend([
+            made_up_entry("|slot_1", json!("[VIP] Some_Player")),
+            made_up_entry(
+                "|slot_2",
+                json!(["Example ", {"text": "gradi", "color": "red"}, "ent_x"]),
+            ),
+            made_up_entry("|slot_3", json!("Money: 1250K, 250k, 35ms")),
+            made_up_entry(
+                "|slot_4",
+                json!("Lobby AfkBot1 VIP A_Name_Longer_Than_Sixteen"),
+            ),
+        ]);
+        let mut wrong = Vec::new();
+        for (text, shape) in [
+            ("Top: Some_Player 12", "Top: <player> 00"),
+            ("VIPSome_Player", "<player>"),
+            ("S o m e _ P l a y e r", "<player>"),
+            ("ɢʀᴀᴅɪᴇɴᴛ_x", "<player>"),
+            ("a_name_longer_than_sixteen", "<player>"),
+            // A label can be one of them. A number with its unit is none.
+            ("Money: 1250K, 35ms", "<player>: 0000K, 00ms"),
+            // A word that stands in many others counts by itself only, a short one not at all.
+            ("Lobby, Lobbyist VIP", "<player>, Lobbyist VIP"),
+            // The other tokens say more.
+            ("AfkBot1 on Example", "<me> on <server>"),
+        ] {
+            let mut records = records.clone();
+            records.push(
+                json!({"ms": 12, "type": "action_bar", "packet": "x", "content": shown(text)}),
+            );
+
+            let summary = summary(&records);
+
+            let bar = summary.split("## The action bar").nth(1).unwrap();
+            let bar = bar.lines().find(|line| line.starts_with("  - ")).unwrap();
+            if bar != format!("  - `{shape}`") {
+                wrong.push(format!("{text}: {bar}, not {shape}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     /// The scores of ordinary sidebars: a list of players, or the address at the score 1.
     #[test]
     fn a_lines_number_hides_no_name_and_no_address_before_it() {
@@ -947,7 +1038,7 @@ mod tests {
                     json!({"ms": 10, "type": "score", "owner": owner, "objective": "hud",
                         "value": value, "display_name": name, "number_format": format}),
                 ]);
-                let redactor = Redactor::new("AfkBot1", host, names(&records));
+                let redactor = redactor(&records, "AfkBot1", host);
 
                 let summary = write(&records, "AfkBot1", &redactor, 0);
 
@@ -1036,7 +1127,7 @@ mod tests {
              ᴇxᴀᴍᴘʟᴇ";
         let mut records = sidebar();
         records.push(json!({"ms": 20, "type": "kick", "reason": shown(words)}));
-        let redactor = Redactor::new("AfkBot1", "mc.example.com", names(&records));
+        let redactor = redactor(&records, "AfkBot1", "mc.example.com");
 
         let kicks = kicks(&records, &redactor);
 
@@ -1142,7 +1233,7 @@ mod tests {
             json!({"ms": 60_000, "type": "end", "reason": "the server kicked it"}),
         ]);
         let host = "play.myserver.hoster.example";
-        let redactor = Redactor::new("AfkBot1", host, names(&records));
+        let redactor = redactor(&records, "AfkBot1", host);
 
         let summary = write(&records, "AfkBot1", &redactor, 0);
 
@@ -1215,7 +1306,7 @@ mod tests {
             assert!(!summary.contains(private), "{private} in {summary}");
         }
         for shape in [
-            "`[Clan] <player> 00`",
+            "`[<word>] <word> <word>`",
             "`<address>`",
             "`<me>: 00`",
             "`00/000`",

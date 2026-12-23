@@ -92,7 +92,10 @@ fn walk(value: &Value, font: Option<&Rc<str>>, depth: usize, out: &mut Pieces) {
             let font = own.as_ref().or(font);
             let text = |key: &str| map.get(key).and_then(Value::as_str);
             if let Some(text) = text("text") {
-                push_text(text, font, out);
+                match icon(text) {
+                    Some(icon) => push_mark(icon.to_owned(), font, out),
+                    None => push_text(text, font, out),
+                }
             } else if let Some(key) = text("translate") {
                 translate(key, text("fallback"), map.get("with"), font, depth, out);
             } else if let Some(key) = text("keybind") {
@@ -116,6 +119,20 @@ fn walk(value: &Value, font: Option<&Rc<str>>, depth: usize, out: &mut Pieces) {
         }
         Value::Null => {}
     }
+}
+
+/// The mark that `text` is, if it's what `repair` puts in an icon's place.
+fn icon(text: &str) -> Option<&str> {
+    let mark = text.strip_prefix('[')?.strip_suffix(']')?;
+    let sprite = mark.strip_prefix("sprite ").is_some_and(|name| {
+        name.contains(':')
+            && name.chars().all(|c| {
+                c.is_ascii_lowercase()
+                    || c.is_ascii_digit()
+                    || matches!(c, ':' | '/' | '.' | '-' | '_')
+            })
+    });
+    (sprite || mark == "player head").then_some(mark)
 }
 
 fn own_font(value: &Value) -> Option<Rc<str>> {
@@ -209,6 +226,7 @@ enum Token {
     Player,
     Server,
     Id,
+    Word,
 }
 
 impl Token {
@@ -219,6 +237,7 @@ impl Token {
             Self::Player => "<player>",
             Self::Server => "<server>",
             Self::Id => "<id>",
+            Self::Word => "<word>",
         }
     }
 }
@@ -227,13 +246,15 @@ impl Token {
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Name {
     whole: Vec<char>,
+    /// Whether it's found inside a longer word too.
+    inside: bool,
     /// What is searched for where the name is written apart: its letters and digits, with its
     /// lines only if it has fewer than four of those. Nothing for a name of up to three.
     apart: Vec<char>,
 }
 
 impl Name {
-    fn new(whole: Vec<char>) -> Self {
+    fn new(whole: Vec<char>, inside: bool) -> Self {
         let mut apart = whole.clone();
         apart.retain(|c| c.is_alphanumeric());
         if apart.len() < 4 {
@@ -243,19 +264,16 @@ impl Name {
         if whole.len() < 4 {
             apart.clear();
         }
-        Self { whole, apart }
+        Self {
+            whole,
+            inside,
+            apart,
+        }
     }
 
-    /// Every place of the name in `text`, `shortest` being the length from which on it's found
-    /// inside a longer word too.
-    fn find(
-        &self,
-        text: &[char],
-        letters: &Letters,
-        shortest: usize,
-        mut found: impl FnMut(usize, usize),
-    ) {
-        find_word(text, &self.whole, self.whole.len() >= shortest, &mut found);
+    /// Every place of the name in `text`, whose letters are `letters`.
+    fn find(&self, text: &[char], letters: &Letters, mut found: impl FnMut(usize, usize)) {
+        find_word(text, &self.whole, self.inside, &mut found);
         let letters = if self.apart.contains(&'_') {
             &letters.lined
         } else {
@@ -292,7 +310,7 @@ impl Letters {
 pub struct Redactor {
     /// The account's own name.
     me: Name,
-    /// Every other name the tab list held.
+    /// Every other name the tab list held, and the words of its display names.
     players: BTreeSet<Name>,
     /// The server's host, and the names in it, as `searched` gives them.
     host: Vec<char>,
@@ -316,11 +334,15 @@ impl Redactor {
                     && name.iter().any(|c| c.is_alphabetic())
                     && *name != me
             })
-            .map(Name::new)
+            .map(|name| {
+                let inside = name.len() > 3;
+                Name::new(name, inside)
+            })
             .collect();
         let host = folded(host.trim_end_matches('.'));
+        let inside = me.len() > 2;
         Self {
-            me: Name::new(me),
+            me: Name::new(me, inside),
             players,
             names: server_names(&host.iter().collect::<String>())
                 .iter()
@@ -328,6 +350,39 @@ impl Redactor {
                 .collect(),
             host,
         }
+    }
+
+    /// With each word of `shown`, the tab list's display names, as a player's name: some servers
+    /// write the name there alone. A word of up to three characters isn't one, nor a number with
+    /// its unit ("250K"), whose digits are hidden anyway; an ordinary word counts by itself only.
+    pub fn with_words_of(mut self, shown: impl Iterator<Item = Pieces>) -> Self {
+        for pieces in shown {
+            let (text, _) = searched_text(pieces.iter());
+            for (from, to) in runs(&text, is_word) {
+                let word = &text[from..to];
+                let known = word == self.me.whole || self.names.iter().any(|name| name == word);
+                if word.len() > 3
+                    && word.iter().any(|c| c.is_alphabetic())
+                    && !known
+                    && !is_amount(word)
+                {
+                    self.players
+                        .insert(Name::new(word.to_vec(), !is_ordinary(word)));
+                }
+            }
+        }
+        self
+    }
+
+    /// The shape of `pieces`, a display name of the tab list, without a letter: every word is a
+    /// token.
+    pub fn words_shape(&self, pieces: &[Piece]) -> String {
+        let (text, from) = searched_text(pieces.iter());
+        let words = runs(&text, is_word).into_iter();
+        let words = words
+            .map(|(first, end)| (first, end - 1, Token::Word))
+            .collect();
+        self.written(&[pieces], &from, words).concat()
     }
 
     /// The shape of `pieces`: digits as `0`, names, the server's address and identifiers as
@@ -340,21 +395,20 @@ impl Redactor {
     /// The shapes of the parts of one line, with a name found even where it's split between
     /// two parts: its token is then in the part where it begins.
     pub fn shapes(&self, parts: &[&[Piece]]) -> Vec<String> {
-        // The text as it's searched, and of each of its characters the piece it came from.
-        let (mut text, mut from) = (Vec::new(), Vec::new());
-        for (at, piece) in parts.iter().flat_map(|part| part.iter()).enumerate() {
-            let c = match &piece.what {
-                What::Char(c) => searched(*c),
-                // A mark separates words.
-                What::Mark(_) => Some('\0'),
-            };
-            if let Some(c) = c {
-                text.push(c);
-                from.push(at);
-            }
-        }
+        let (text, from) = searched_text(parts.iter().flat_map(|part| part.iter()));
+        self.written(parts, &from, self.tokens(&text))
+    }
+
+    /// `parts` with `found` taken out, as ranges in the text as it's searched, of whose characters
+    /// `from` says which piece each came from.
+    fn written(
+        &self,
+        parts: &[&[Piece]],
+        from: &[usize],
+        found: Vec<(usize, usize, Token)>,
+    ) -> Vec<String> {
         let mut tokens = vec![None; parts.iter().map(|part| part.len()).sum()];
-        for (first, last, token) in self.tokens(&text) {
+        for (first, last, token) in found {
             tokens[from[first]..=from[last]].fill(Some(""));
             tokens[from[first]] = Some(token.text());
         }
@@ -381,8 +435,14 @@ impl Redactor {
                 match (&piece.what, token) {
                     (_, Some(token)) => out.push_str(token),
                     (What::Char(c), None) => push_char(*c, &mut out),
+                    // Of a mark only a sprite's or a key's name is the server's.
                     (What::Mark(mark), None) => {
-                        let _ = write!(out, "[{}]", self.name_shape(mark));
+                        let _ = match mark.split_once(' ') {
+                            Some((kind @ ("sprite" | "keybind"), name)) => {
+                                write!(out, "[{kind} {}]", self.name_shape(name))
+                            }
+                            _ => write!(out, "[{mark}]"),
+                        };
                     }
                 }
             }
@@ -456,11 +516,11 @@ impl Redactor {
             }
         }
         let letters = Letters::new(text);
-        self.me.find(text, &letters, 3, |from, to| {
+        self.me.find(text, &letters, |from, to| {
             found.push((from, to, Token::Me));
         });
         for name in &self.players {
-            name.find(text, &letters, 4, |from, to| {
+            name.find(text, &letters, |from, to| {
                 found.push((from, to, Token::Player));
             });
         }
@@ -550,8 +610,29 @@ fn is_ordinary(name: &[char]) -> bool {
         .any(|word| word.chars().eq(name.iter().copied()))
 }
 
+/// Whether `word` is a number with a unit of one or two letters.
+fn is_amount(word: &[char]) -> bool {
+    let digits = word.iter().take_while(|c| c.is_ascii_digit()).count();
+    let unit = &word[digits..];
+    digits > 0 && unit.len() < 3 && unit.iter().all(|c| c.is_alphabetic())
+}
+
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+/// The text of `pieces` as names and addresses are searched in it, and of each of its characters
+/// the piece it came from.
+fn searched_text<'a>(pieces: impl Iterator<Item = &'a Piece>) -> (Vec<char>, Vec<usize>) {
+    let chars = pieces.enumerate().filter_map(|(at, piece)| {
+        let c = match &piece.what {
+            What::Char(c) => searched(*c)?,
+            // A mark separates words.
+            What::Mark(_) => '\0',
+        };
+        Some((c, at))
+    });
+    chars.unzip()
 }
 
 /// `text` as names and addresses are searched in it.
@@ -906,6 +987,28 @@ mod tests {
                 ("K i t, Lucki te, a b 1", "K i t, Lucki te, a b 0"),
             ],
         );
+    }
+
+    /// The words of a mark are this tool's own, whoever is called so.
+    #[test]
+    fn an_icon_is_no_text() {
+        let players = ["Player", "Head", "Sprite", "Stone", "Unknown"];
+        let redactor = Redactor::new("AfkBot1", "mc.example.com", players.into_iter());
+        let shape = |component: Value| redactor.shape(&flatten(&component));
+        // As `repair` writes an icon, and as azalea does.
+        assert_eq!(
+            shape(json!([{"text": "[player head]"}, " Head 3"])),
+            "[player head] <player> 0"
+        );
+        assert_eq!(
+            shape(json!([{"text": "[sprite minecraft:item/stone]"}, {"sprite": "x:y/afkbot1"}])),
+            "[sprite minecraft:item/<player>][sprite x:y/<me>]"
+        );
+        assert_eq!(
+            shape(json!({"translate": "x.y"})),
+            "[unknown translate key]x.y"
+        );
+        assert_eq!(shape(json!("[sprite Head]")), "[<player> <player>]");
     }
 
     #[test]

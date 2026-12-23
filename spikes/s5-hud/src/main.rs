@@ -179,7 +179,7 @@ async fn run(args: Args) -> Result<(), String> {
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
-    let redactor = text::Redactor::new(&me, &args.server.host, summary::names(&records));
+    let redactor = summary::redactor(&records, &me, &args.server.host);
     for words in summary::kicks(&records, &redactor) {
         println!("Its words, redacted as in the summary: {words}");
     }
