@@ -8,6 +8,8 @@ bedrock:
     # Nothing leaves the rig.
     stun-discovery: false
 java:
+  address: paper
+  port: 25565
   auth-type: floodgate
 gameplay:
   # The bot takes no resource pack.
@@ -15,6 +17,8 @@ gameplay:
 notify-on-new-bedrock-update: false
 enable-metrics: false
 advanced:
+  # Floodgate's own, from the volume it shares with the server.
+  floodgate-key-file: /floodgate/key.pem
   bedrock:
     # THE RIG ONLY: a login nobody signed is accepted, so no account is needed. A real server
     # has `true` here and takes only a token of Microsoft's.

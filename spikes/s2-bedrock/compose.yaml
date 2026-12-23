@@ -12,7 +12,35 @@ services:
       - "127.0.0.1:25570:25565"
     dns: ["127.0.0.1"]
     networks: [rig]
+    volumes: [floodgate:/paper/plugins/floodgate]
     stop_grace_period: 30s
+  # The two public documents Geyser reads before its first login (geyser/Discovery.java).
+  discovery:
+    build: geyser
+    image: afkfleet-s2-geyser:test
+    command: ["-Xmx64M", "-cp", "/discovery", "Discovery", "/discovery/own.p12", "s2-rig"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 443
+    dns: ["127.0.0.1"]
+    networks:
+      rig:
+        aliases: [client.discovery.minecraft-services.net]
+  geyser:
+    build: geyser
+    image: afkfleet-s2-geyser:test
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    volumes: [floodgate:/floodgate:ro]
+    depends_on:
+      discovery:
+        condition: service_started
+      paper:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/19132"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
   translator:
     build: translator
     image: afkfleet-s2-translator:test
@@ -21,8 +49,12 @@ services:
     dns: ["127.0.0.1"]
     networks: [rig]
     depends_on:
-      paper:
+      geyser:
         condition: service_healthy
+
+volumes:
+  # The key Floodgate made for itself at its first start: it never leaves the rig.
+  floodgate:
 
 networks:
   # Nothing in the rig calls out: no address translation to the outside, and (`dns` above) no

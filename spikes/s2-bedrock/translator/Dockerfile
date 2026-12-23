@@ -25,6 +25,6 @@ USER 1000:1000
 EXPOSE 25568
 ENTRYPOINT ["java", "-Xmx512M", "-DskipUpdateCheck=true", "-jar", "/ViaProxy.jar", "cli"]
 CMD ["--bind-address", "0.0.0.0:25568", \
-     "--backend-address", "paper:19132", \
+     "--backend-address", "geyser:19132", \
      "--backend-version", "Bedrock 1.26.70", \
      "--auth-method", "NONE"]
