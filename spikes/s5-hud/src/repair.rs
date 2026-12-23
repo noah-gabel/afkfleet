@@ -289,6 +289,77 @@ mod tests {
         (score.owner, score.score, score.display.unwrap().to_string())
     }
 
+    /// A text with a shadow's colour, as a server writes it: an ARGB number in an NBT int, so one
+    /// with an alpha of 128 or more is negative.
+    fn shadowed(text: &str, color: i32) -> Vec<u8> {
+        let mut nbt = b"\x0a\x08\x00\x04text".to_vec();
+        nbt.extend(u16::try_from(text.len()).unwrap().to_be_bytes());
+        nbt.extend(text.as_bytes());
+        nbt.extend(b"\x03\x00\x0cshadow_color");
+        nbt.extend(color.to_be_bytes());
+        nbt.push(END);
+        nbt
+    }
+
+    /// What the tool makes of a packet: azalea's reading of it, else of the repaired one, else
+    /// azalea's error.
+    fn tools(name: &str, packet: &[u8]) -> Result<ClientboundGamePacket, String> {
+        let read = |packet: &[u8]| {
+            deserialize_packet::<ClientboundGamePacket>(Ctx::default(), &mut Cursor::new(packet))
+        };
+        read(packet).or_else(|error| {
+            repair(name, packet)
+                .and_then(|repaired| read(&repaired).ok())
+                .ok_or_else(|| error.to_string())
+        })
+    }
+
+    /// The colours of a shadow: none, black with an alpha of 63, black and white in full.
+    const SHADOWS: [i32; 4] = [0, 0x3f00_0000, -16_777_216, -1];
+
+    #[test]
+    fn a_teams_prefix_is_read_whatever_its_shadows_colour() {
+        let prefixes = SHADOWS.map(|color| {
+            let packet = [
+                b"p\x01t\x00\x08\x00\x01t".as_slice(),
+                &shadowed("Label ", color),
+                b"\x08\x00\x01s\x00\x00\x00\x03\x01\x01o",
+            ]
+            .concat();
+            tools("set_player_team", &packet).map(|packet| {
+                let ClientboundGamePacket::SetPlayerTeam(team) = packet else {
+                    panic!("another packet");
+                };
+                let c_set_player_team::Method::Add((shown, _)) = team.method else {
+                    panic!("not an added team");
+                };
+                shown.player_prefix.to_string()
+            })
+        });
+        assert_eq!(
+            prefixes,
+            [const { "Label " }; 4].map(|text| Ok(text.to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_scores_name_is_read_whatever_its_shadows_colour() {
+        let names = SHADOWS.map(|color| {
+            let text = shadowed("Label", color);
+            let packet = [b"q\x01a\x03hud\x05\x01".as_slice(), &text, b"\x00"].concat();
+            tools("set_score", &packet).map(|packet| {
+                let ClientboundGamePacket::SetScore(score) = packet else {
+                    panic!("another packet");
+                };
+                score.display.unwrap().to_string()
+            })
+        });
+        assert_eq!(
+            names,
+            [const { "Label" }; 4].map(|text| Ok(text.to_owned()))
+        );
+    }
+
     #[test]
     fn azalea_reads_a_lines_icons_only_after_the_repair() {
         assert!(
