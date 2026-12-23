@@ -11,10 +11,14 @@ use fleet_core::chat::ChatMessage;
 use fleet_core::disconnect::{ConflictTexts, DisconnectReason};
 use fleet_core::id::BotId;
 use fleet_core::id::ChatRequestId;
+use fleet_core::live::{Food, LiveFacts, LiveParts, LiveUpdate, Place, Vitals};
 use fleet_core::mc::SessionEvent;
 use fleet_core::mode::ModePreset;
 use fleet_proto::PROTOCOL_VERSION;
-use fleet_proto::control::{AgentMessage, Assignment, RejectReason, SendChat, ServerMessage};
+use fleet_proto::control::{
+    AgentMessage, Assignment, BotFacts, FACTS_LEVEL, RejectReason, SendChat, ServerMessage,
+    WatchFacts,
+};
 use fleet_testkit::log_buffer::LogBuffer;
 use fleet_testkit::mc::EmitOutcome;
 use tokio::time::Instant;
@@ -23,7 +27,7 @@ use tonic::metadata::MetadataValue;
 
 use crate::agent::{Agent, Options, SHORT, agent};
 use crate::pki::{TestCa, test_dir};
-use crate::server::{Call, FakeServer};
+use crate::server::{Call, FakeServer, PATIENCE};
 
 const fn secs(secs: u64) -> Duration {
     Duration::from_secs(secs)
@@ -93,6 +97,7 @@ async fn the_agent_says_hello_over_mtls_with_its_name_its_capacity_and_no_bots()
     assert_eq!(hello.name.as_str(), "agent-1");
     assert_eq!(hello.capacity.get(), 4);
     assert_eq!(hello.protocol_version, PROTOCOL_VERSION);
+    assert_eq!(hello.facts, FACTS_LEVEL);
     assert_eq!(hello.running, []);
     assert!(!certificates.contains(&ca.der), "its own certificate alone");
     if let Some(presented) = certificates.first() {
@@ -121,6 +126,64 @@ async fn a_reconciled_bot_asks_for_its_session_runs_and_reports_online() {
     assert_eq!(connected[0]["agent_id"], agent().to_string());
     assert_eq!(outcome.exit, Exit::Stopped);
     assert_eq!(outcome.report.map(|report| report.stopped), Some(1));
+}
+
+/// The whole way over the real stream (Plan.md P18.7; ADR-0063, F8): a
+/// watch of a bot the agent doesn't hold is a `debug` line, the stream goes
+/// on, and the watched bot's facts come whole. No line of the log, not even
+/// at `debug`, says where the bot is.
+#[tokio::test]
+async fn a_watch_is_answered_with_the_bots_facts_and_an_unknown_bots_is_ignored() {
+    let dir = test_dir("control", "facts");
+    let ca = TestCa::new(1);
+    let mut server = FakeServer::start(&ca).await;
+    let running = Agent::start(&dir, &server.url(), &ca);
+    let mut call = server.pending().await.accept();
+    one_bot_online(&running, &mut call).await;
+    let position = fleet_core::script::Position::try_new(48_151.5, 64.0, 62_342.5).unwrap();
+    let dimension = "minecraft:overworld".parse().unwrap();
+    let known = LiveFacts::new()
+        .with_vitals(Vitals {
+            health: None,
+            max_health: None,
+            food: Some(Food::try_new(17).unwrap()),
+        })
+        .with_place(Place::try_new(position, 0.0, 0.0, dimension).unwrap());
+    running.fake.session(0).await.show_facts(known.clone());
+    let watch = |n: u8| {
+        ServerMessage::WatchFacts(WatchFacts {
+            bot_id: bot(n),
+            parts: LiveParts::ALL,
+        })
+    };
+
+    call.send(watch(9)).await;
+    call.send(watch(1)).await;
+    let told = call.until(|message| match message {
+        AgentMessage::Facts(facts) => Some(facts.clone()),
+        _ => None,
+    });
+    // Heartbeats go on whatever happens, so the whole wait is bounded.
+    let facts = tokio::time::timeout(PATIENCE, told)
+        .await
+        .expect("the bot's facts should come");
+    let ignored = (running.logs)
+        .lines_with("a watch of a bot this stream didn't give was ignored")
+        .unwrap();
+    let text = running.logs.text();
+    let outcome = running.stop().await;
+
+    let mut expected = LiveUpdate::forgetting(LiveParts::ALL);
+    expected.merge(known.whole(LiveParts::ALL));
+    let expected = BotFacts {
+        bot_id: bot(1),
+        update: expected,
+    };
+    assert_eq!(facts, expected);
+    assert_eq!(ignored.len(), 1, "{text}");
+    assert_eq!(ignored[0]["level"], "DEBUG");
+    assert!(!text.contains("48151") && !text.contains("62342"), "{text}");
+    assert_eq!(outcome.exit, Exit::Stopped);
 }
 
 #[tokio::test]

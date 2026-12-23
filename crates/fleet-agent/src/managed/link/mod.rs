@@ -466,10 +466,7 @@ impl Link {
             ServerMessage::SendChat(chat) => Instruction::SendChat(chat),
             ServerMessage::Lifecycle(command) => Instruction::Lifecycle(command),
             ServerMessage::ReadScreen(request) => Instruction::ReadScreen(request),
-            // This agent's hello names no facts level, so no server sends it
-            // a watch (ADR-0063, F5); one that does is told nothing. The
-            // watch itself is P18.7's group B.
-            ServerMessage::WatchFacts(_) => return None,
+            ServerMessage::WatchFacts(watch) => Instruction::WatchFacts(watch),
         };
         match self.parts.inbox.instruction(generation, instruction) {
             Ok(()) => None,

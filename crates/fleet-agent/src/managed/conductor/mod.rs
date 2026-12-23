@@ -51,7 +51,7 @@ use fleet_core::bot::{BotSnapshot, BotSpec, DesiredRunState, Lifecycle, StickySt
 use fleet_core::id::BotId;
 use fleet_proto::control::{
     Assignment, LifecycleCommand, ScreenAnswer, ScreenOutcome, ScreenRequest, ScreenUnseen, Seen,
-    SendChat,
+    SendChat, WatchFacts,
 };
 use fleet_runtime::{
     ChatTicket, Fleet, FleetError, FleetEvent, FleetEventKind, LOOK_TIMEOUT, LookError,
@@ -97,6 +97,8 @@ pub enum Instruction {
     Lifecycle(LifecycleCommand),
     /// Say what a bot sees (Plan.md P16.20).
     ReadScreen(ScreenRequest),
+    /// Tell these parts of a bot's live facts from now on (ADR-0063, F8).
+    WatchFacts(WatchFacts),
 }
 
 /// What the conductor takes, in order.
@@ -339,6 +341,7 @@ impl Conductor {
             Instruction::SendChat(chat) => self.send_chat(generation, chat).await,
             Instruction::Lifecycle(command) => self.lifecycle(generation, command).await,
             Instruction::ReadScreen(request) => self.read_screen(generation, request).await,
+            Instruction::WatchFacts(_) => {}
         }
     }
 

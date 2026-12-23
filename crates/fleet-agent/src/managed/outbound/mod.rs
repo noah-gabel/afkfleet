@@ -42,6 +42,7 @@ use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::id::{BotId, ChatRequestId};
 use fleet_core::script::{ScriptLogLine, ScriptState};
 use fleet_proto::control::{ChatFailedReason, Hello, ScreenAnswer, SessionRequest};
+use fleet_runtime::FactsWatch;
 use tracing::{debug, warn};
 
 pub(crate) use self::state::Counts;
@@ -278,6 +279,13 @@ impl Outbox {
         inner.state.screen(generation.get(), answer);
         inner.wake();
     }
+
+    /// Sends what `watch` tells of `bot`'s live facts on the stream of
+    /// `generation`, in place of the bot's watch before it (ADR-0063, F8).
+    pub fn watch(&self, _generation: LinkGeneration, _bot: BotId, _watch: FactsWatch) {}
+
+    /// Ends `bot`'s watch, if it has one.
+    pub fn unwatch(&self, _bot: BotId) {}
 
     /// Queues chat a bot received.
     pub fn received(&self, bot: BotId, at: DateTime<Utc>, chat: IncomingChat) {
