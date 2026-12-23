@@ -445,8 +445,8 @@ impl Instance {
     /// **A screen that opens** ([`HookEvent::MenuOpen`]) let go of every key
     /// and button below the script (ADR-0036, M8), so the script hears it as
     /// a let-go first, whatever its level. A script that defines
-    /// `on_menu_open` then handles the screen. One that doesn't, at level 1
-    /// or 2, has a server's screen closed at once and what it held pressed
+    /// `on_menu_open` then handles the screen. One that doesn't, whatever its
+    /// level, has a server's screen closed at once and what it held pressed
     /// again, past the same limits as any press: it never stays behind a
     /// screen it has no hook for, and what it held is pressed again too when
     /// the screen is gone by then. A press that comes too soon for the limiter
@@ -524,10 +524,10 @@ impl Instance {
     ///
     /// To a script that defines `on_menu_open` it's the same as
     /// [`handle`](Self::handle). For one that doesn't, the name tells apart
-    /// what an opening alone can't: **a screen the engine has closed already,
-    /// or one before it, is no second let-go** when its opening is heard
-    /// after, and the bot's own inventory is still a let-go the script asked
-    /// for when it's gone again (ADR-0061).
+    /// what an opening alone can't (ADR-0061): **a screen the engine has closed
+    /// already, or one before it, is no second let-go** when its opening is
+    /// heard after, and **one that's gone by now let go only of what was down
+    /// when it opened** ([`went_down`](Self::went_down)).
     pub fn screen_opened(
         &mut self,
         screen: ScreenId,
