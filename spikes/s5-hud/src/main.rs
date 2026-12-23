@@ -167,13 +167,9 @@ async fn run(args: Args) -> Result<(), String> {
     let log = Arc::new(Mutex::new(Log::new(file)));
 
     println!("Joining, then standing still for {} s.", args.seconds);
-    let (reason, kick) = stay(account, address, args.seconds, &log).await;
-    match kick {
-        Some(kick) => println!("The end: {reason}: {kick}"),
-        None => println!("The end: {reason}."),
-    }
+    let reason = stay(account, address, args.seconds, &log).await;
+    println!("The end: {reason}.");
     let unreadable = UNREADABLE.lock().unwrap().clone();
-    // A kick's own words are in its own record.
     let (_, bytes) = log.lock().unwrap().finish(&reason, &unreadable);
 
     let text = fs::read_to_string(&raw)
@@ -184,6 +180,9 @@ async fn run(args: Args) -> Result<(), String> {
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
     let redactor = text::Redactor::new(&me, &args.server.host, summary::names(&records));
+    for words in summary::kicks(&records, &redactor) {
+        println!("Its words, redacted as in the summary: {words}");
+    }
     let summary = args.out.join(format!("summary-{time}.md"));
     fs::write(&summary, summary::write(&records, &me, &redactor, bytes))
         .map_err(|error| format!("couldn't write the summary: {}", error.kind()))?;
@@ -198,14 +197,14 @@ async fn run(args: Args) -> Result<(), String> {
     Ok(())
 }
 
-/// Joins once, stays for `seconds` in the world and leaves. Says why it ended, and the
-/// server's own words if it kicked.
+/// Joins once, stays for `seconds` in the world and leaves. Says why it ended, never in the
+/// server's words.
 async fn stay(
     account: Account,
     address: ResolvedAddr,
     seconds: u64,
     log: &Arc<Mutex<Log>>,
-) -> (String, Option<String>) {
+) -> String {
     let progress = Arc::new(Mutex::new(Progress::default()));
     let mut app = App::new();
     app.add_plugins((
@@ -239,7 +238,7 @@ async fn stay(
         start_join_callback_tx: Some(entity_tx),
     });
     let Some(entity) = entity_rx.recv().await else {
-        return ("azalea didn't start".to_owned(), None);
+        return "azalea didn't start".to_owned();
     };
 
     let started = Instant::now();
@@ -248,17 +247,13 @@ async fn stay(
         time::sleep(Duration::from_millis(50)).await;
         let progress = progress.lock().unwrap();
         match &progress.ended {
-            Some(Ended::NoConnection(kind)) => break (format!("couldn't connect ({kind})"), None),
-            Some(Ended::Kicked(Some(words))) => {
-                break ("the server kicked it".to_owned(), Some(words.clone()));
-            }
-            Some(Ended::Kicked(None)) => {
-                break ("the server closed the connection".to_owned(), None);
-            }
+            Some(Ended::NoConnection(kind)) => break format!("couldn't connect ({kind})"),
+            Some(Ended::Kicked(true)) => break "the server kicked it".to_owned(),
+            Some(Ended::Kicked(false)) => break "the server closed the connection".to_owned(),
             None => {}
         }
         if UNREADABLE.lock().unwrap().contains_key(NO_SESSION) {
-            break ("Mojang's session server refused the join".to_owned(), None);
+            break "Mojang's session server refused the join".to_owned();
         }
         match progress.joined {
             Some(joined) => {
@@ -267,11 +262,11 @@ async fn stay(
                     said = true;
                 }
                 if joined.elapsed() >= Duration::from_secs(seconds) {
-                    break ("it left after its time".to_owned(), None);
+                    break "it left after its time".to_owned();
                 }
             }
             None if started.elapsed() >= JOIN_TIMEOUT => {
-                break ("it didn't get into the world in time".to_owned(), None);
+                break "it didn't get into the world in time".to_owned();
             }
             None => {}
         }

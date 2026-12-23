@@ -55,8 +55,9 @@ pub struct Progress {
 pub enum Ended {
     /// The connection couldn't be made: the kind of the error, never its text.
     NoConnection(String),
-    /// The server's reason, if it gave one.
-    Kicked(Option<String>),
+    /// Whether the server gave a reason. Its words are in the log's record alone: they can hold
+    /// names, addresses and control characters.
+    Kicked(bool),
 }
 
 pub struct RecordPlugin {
@@ -408,16 +409,14 @@ fn endings(
             .get_or_insert(Ended::NoConnection(error.kind().to_string()));
     }
     for disconnect in disconnects.read() {
-        let reason = disconnect.reason.as_ref().map(component);
-        let text = reason
-            .as_ref()
-            .and_then(|reason| reason["text"].as_str().map(str::to_owned));
-        if let Some(reason) = reason {
+        if let Some(reason) = disconnect.reason.as_ref().map(component) {
             let mut log = recorder.log.lock().unwrap();
             let ms = log.now();
             log.write(ms, "kick", json!({ "reason": reason }));
         }
-        progress.ended.get_or_insert(Ended::Kicked(text));
+        progress
+            .ended
+            .get_or_insert(Ended::Kicked(disconnect.reason.is_some()));
     }
 }
 

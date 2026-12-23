@@ -420,6 +420,15 @@ pub fn names(records: &[Value]) -> impl Iterator<Item = &str> {
         .filter_map(|record| record["name"].as_str())
 }
 
+/// The words the server kicked with, as the terminal and the summary may show them.
+pub fn kicks(records: &[Value], redactor: &Redactor) -> Vec<String> {
+    records
+        .iter()
+        .filter(|record| record["type"] == "kick")
+        .map(|record| redactor.shape(&pieces(&record["reason"])))
+        .collect()
+}
+
 /// The summary of `records`, the raw log's lines.
 #[expect(
     clippy::too_many_lines,
@@ -575,12 +584,8 @@ pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> St
     if end["cut"] == true {
         out.push_str("- **The raw log reached its largest size and was cut.**\n");
     }
-    for record in records.iter().filter(|record| record["type"] == "kick") {
-        let _ = writeln!(
-            out,
-            "- The server's reason: `{}`.",
-            redactor.shape(&pieces(&record["reason"]))
-        );
+    for words in kicks(records, redactor) {
+        let _ = writeln!(out, "- The server's reason: `{words}`.");
     }
     let unreadable = counts(&end["unreadable"]);
     if !unreadable.is_empty() {
@@ -1013,6 +1018,29 @@ mod tests {
         .filter(|words| !top.contains(words))
         .collect();
         assert!(missing.is_empty(), "{missing:?} not in {top}");
+    }
+
+    /// The terminal prints these words: an escape sequence there could clear the screen or set the
+    /// clipboard, and a ban's reason names the account.
+    #[test]
+    fn a_kicks_words_hold_no_control_character_no_name_and_no_address() {
+        let words = "\u{1b}[2J\u{1b}]52;c;eA==\u{7}Afk\u{9b}Bot1 is AfkBot1\r\n\
+             (0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9, 192.0.2.10): see play.example.com/ban/7, \
+             ᴇxᴀᴍᴘʟᴇ";
+        let mut records = sidebar();
+        records.push(json!({"ms": 20, "type": "kick", "reason": shown(words)}));
+        let redactor = Redactor::new("AfkBot1", "mc.example.com", names(&records));
+
+        let kicks = kicks(&records, &redactor);
+
+        assert_eq!(
+            kicks,
+            [
+                "[U+001B][0J[U+001B]]00;c;eA==[U+0007]<me> is <me>[U+000D][U+000A]\
+              (<id>, 000.0.0.00): see <address> <server>"
+            ]
+        );
+        assert!(!kicks[0].contains(char::is_control));
     }
 
     /// A public server's pack is the same for everyone, so its hash names the server.

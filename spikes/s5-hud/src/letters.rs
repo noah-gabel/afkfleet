@@ -129,11 +129,12 @@ pub fn plain_letter(c: char) -> Option<char> {
 }
 
 /// `c` as names and addresses are searched: the plain letter or digit it is or looks like,
-/// lower-case. Nothing for a character that takes no room of its own.
+/// lower-case. Nothing for a character that takes no room of its own, a control character included.
 pub fn searched(c: char) -> Option<char> {
     let code = u32::from(c);
     let plain = match code {
-        ..=0x7E => c,
+        0x09 | 0x0A | 0x0D | 0x20..=0x7E => c,
+        ..=0x9F => return None,
         0xAD | 0x300..=0x36F | 0x180E | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0xFEFF => return None,
         0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xE0000..=0xE01EF => return None,
         0xB2 | 0xB3 => after('2', code - 0xB2)?,
