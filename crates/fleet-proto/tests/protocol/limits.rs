@@ -352,7 +352,12 @@ mod facts {
     //! update by its weight, so the weight must never be less than what the
     //! update takes on the wire.
 
-    use fleet_core::live::LiveUpdate;
+    use core::num::NonZeroU32;
+
+    use fleet_core::live::{
+        Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Vitals,
+    };
+    use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
     use fleet_proto::generated as wire;
     use proptest::prelude::*;
     use prost::Message as _;
@@ -360,10 +365,9 @@ mod facts {
     use crate::strategies::bot_facts;
 
     /// Every slot of a bot filled with `item`, the hotbar slot and the
-    /// vitals set.
-    fn full_of(item: &fleet_core::script::menu::Item, max: Option<u32>) -> LiveUpdate {
-        use fleet_core::live::{Food, Health, LiveItem, LiveSlot, Vitals};
-        let mut update = LiveUpdate::default()
+    /// vitals set, as the first update after a watch holds them.
+    fn full_of(item: &Item, max: Option<u32>) -> LiveUpdate {
+        let mut update = LiveUpdate::forgetting(LiveParts::of(LivePart::ALL))
             .with_vitals(Vitals {
                 health: Some(Health::try_new(19.5).unwrap()),
                 food: Some(Food::try_new(20).unwrap()),
@@ -375,11 +379,40 @@ mod facts {
         update
     }
 
-    /// Enchantments as fleet-core reads them: an identifier's text and a level.
-    fn named(list: &[(String, i32)]) -> Vec<(&str, i32)> {
-        list.iter()
-            .map(|(id, level)| (id.as_str(), *level))
-            .collect()
+    /// The heaviest item fleet-core makes: its texts as long and as wide as
+    /// they can be, a potion, and every enchantment an item keeps, each
+    /// identifier 128 characters long and each level the highest.
+    fn heaviest() -> Item {
+        let wide = |chars: usize| "\u{10FFFF}".repeat(chars);
+        let enchantments: Vec<(String, i32)> = (0..Enchantments::MAX)
+            .map(|n| {
+                let id = format!("minecraft:{}{n:02}", "e".repeat(116));
+                (id, i32::from(Enchantments::MAX_LEVEL))
+            })
+            .collect();
+        let named = || enchantments.iter().map(|(id, level)| (id.as_str(), *level));
+        let item = Item::new(
+            "minecraft:lingering_potion".parse().unwrap(),
+            NonZeroU32::new(u32::MAX).unwrap(),
+            ItemData::new(Vec::new()),
+        )
+        .with_durability(Some(u32::MAX))
+        .named(&wide(Item::MAX_NAME))
+        .with_lore(vec![wide(Lore::MAX_LINE); Lore::MAX_LINES])
+        .with_potion(Some(&format!("minecraft:{}", "p".repeat(118))))
+        .with_enchantments(named())
+        .with_stored_enchantments(named());
+        // fleet-core leaves out what it doesn't take, so what this item is
+        // here for is checked, not assumed.
+        assert_eq!(item.name().as_str().len(), 4 * Item::MAX_NAME);
+        assert_eq!(item.lore().lines().len(), Lore::MAX_LINES);
+        assert_eq!(item.potion().map(|potion| potion.as_str().len()), Some(128));
+        for kept in [item.enchantments(), item.stored_enchantments()] {
+            assert_eq!(kept.len(), Enchantments::MAX);
+            assert!(kept.iter().all(|(id, level)| id.as_str().len() == 128
+                && level == Enchantments::MAX_LEVEL));
+        }
+        item
     }
 
     fn encoded(update: LiveUpdate) -> usize {
@@ -394,8 +427,6 @@ mod facts {
     /// hides an item that weighs too little; 41 of them don't hide it.
     #[test]
     fn a_full_inventory_of_the_lightest_items_weighs_at_least_its_bytes() {
-        use core::num::NonZeroU32;
-        use fleet_core::script::menu::{Item, ItemData};
         let light = Item::new(
             "minecraft:tnt".parse().unwrap(),
             NonZeroU32::new(u32::MAX).unwrap(),
@@ -408,25 +439,19 @@ mod facts {
         assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");
     }
 
+    /// Its enchantments are the values that take the most bytes beside their
+    /// text, and without lore nothing outweighs them.
+    #[test]
+    fn a_full_inventory_of_the_heaviest_items_without_lore_weighs_at_least_its_bytes() {
+        let update = full_of(&heaviest().with_lore([""; 0]), Some(u32::MAX));
+        let weight = update.weight();
+        let bytes = encoded(update);
+        assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");
+    }
+
     #[test]
     fn a_full_inventory_of_the_heaviest_items_is_cut_into_messages_that_fit() {
-        use core::num::NonZeroU32;
-        use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
-        let wide = |chars: usize| "\u{10FFFF}".repeat(chars);
-        let enchantments: Vec<(String, i32)> = (0..Enchantments::MAX)
-            .map(|n| (format!("minecraft:{}{n:02}", "e".repeat(116)), i32::MAX))
-            .collect();
-        let heavy = Item::new(
-            format!("minecraft:{}", "a".repeat(118)).parse().unwrap(),
-            NonZeroU32::new(u32::MAX).unwrap(),
-            ItemData::new(Vec::new()),
-        )
-        .with_durability(Some(u32::MAX))
-        .named(&wide(Item::MAX_NAME))
-        .with_lore(vec![wide(Lore::MAX_LINE); Lore::MAX_LINES])
-        .with_enchantments(named(&enchantments))
-        .with_stored_enchantments(named(&enchantments));
-        let update = full_of(&heavy, Some(u32::MAX));
+        let update = full_of(&heaviest(), Some(u32::MAX));
         let weight = update.weight();
         let bytes = encoded(update.clone());
         assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");
