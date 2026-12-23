@@ -1,6 +1,6 @@
 # D1: structure and navigation
 
-- **Status:** reviewed twice, waiting for the user's decisions. Nothing here is decided except what [decisions.md](decisions.md) lists.
+- **Status:** decided on 2026-12-23: option E, as the broad layout (see "What was decided"). The options, the reviews and the first recommendations stay below as the record of how it got there.
 - **Date:** 2026-12-23
 - **Prototype:** `prototypes/` (`README.md` there says how to run it and how to build the one HTML file). It holds five options: A, B and C as first drafted, D, the mix the two reviews pointed to, and E, the user's own combination of B and D.
 
@@ -241,17 +241,53 @@ What speaks against it: it's the least new of the four, and 176 px of sidebar is
 
 **What only friends can show:** whether people find Profile behind their name, whether "Link an account" reads as "add a bot", and whether the sidebar's list is noticed at all.
 
-## Open questions for the user
-Asked one at a time.
-1. Which option.
-2. May Members read a list of servers, and which of its facts? (Changes S75.)
-3. May the status of a Minecraft server be asked for (ping, MOTD, icon), and by whom? (A new outside connection.)
-4. Is the server preset chosen per app user, per fleet, or does it simply belong to the server a bot plays on? (The brief proposes per user. The prototype shows per server, the only one that works for bots on two servers.)
-5. A feed of "what happened while I was away" for normal users: now, later, or never? (A new stored thing.)
-6. What tells bots apart beside their names: a colour and initials we draw, or a picture the person picks? (Player heads are out: they don't exist for Bedrock.)
-7. Who may use a quick action that pays money out: Control or Manage?
-8. The names: "Job", "Workshop", "Connection", "Admin", "People", "Audit log" or "History", "Link an account" or "Add a bot".
-9. Numbers: `270,30M` as the server writes it, or in the app's own English form?
+## What was decided
+On 2026-12-23, question by question. Each is in [decisions.md](decisions.md) with its reason.
+
+| | Decision |
+|---|---|
+| D1-1 | The app is built and polished for 1 to 5 bots per person |
+| D1-2 | **The structure is option E, "Rail and list",** accepted as the broad layout. Colours, textures and motion (D2) and the bot's page (D4) are decided separately |
+| D1-3 | A server preset is switched on by each app user for themselves; what it adds shows only for them |
+| D1-4 | A bot reads its preset's values (balance, stars) by itself, whoever has the preset on |
+| D1-5 | A bot's picture is the head of its skin, fetched by the agent; a drawn head where there's none |
+| D1-6 | Under "Servers" a Member sees the presets and their own bots' servers. S75 stays |
+| D1-7 | An agent asks a Minecraft server for its icon, MOTD, ping and version |
+| D1-8 | A feed across bots comes later, not in the first build |
+| D1-9 | The column's fold is remembered on the PC, which amends S92 |
+| D1-10 | "Add a bot", "Connection" and "Workshop"; the audit log keeps its name |
+
+What the build track has to deliver for it is in [needs.md](needs.md).
+
+## Carried to later topics
+- **D2:** how the drawn head looks; the column's fold as motion; the mark for "needs you".
+- **D3:** the word "Job"; what lives in the Workshop, and whether a Member's own step modes sit there; who may use a quick action that pays money out (Control or Manage).
+- **D4:** whether a bot's row and card show money; health and hunger on the cards; numbers as the server writes them (`270,30M`) or in the app's own form; moving items in the app's inventory to move them on the bot (the user's wish); where the edition is shown.
+- **D6:** what a new friend is told before linking: that a bot needs a Minecraft account of its own, and whether an admin has to approve it.
+- **D7:** what "Take over" says before it's pressed, also to someone who owns only Bedrock.
+- **D9:** where a person's switched-on presets are kept (the fleet's server or the PC).
+- **When the UI is built:** the frame's one Back (U111) in place of the prototype's own back links; a bot's page stacking under 848 px (U105); Log out, which U98 put at the sidebar's foot and E puts behind the person's name; the place of the sign-in warnings (wrong 2FA codes, recovery codes running low), which is the overview.
+- **Not reviewed:** option E was built after the two reviews. Its two states get reviewed with D2's and D4's prototypes, which sit inside it.
 
 ## How this will be tested
-Written once the option is approved: acceptance criteria, and one task a friend must manage without help.
+### Acceptance criteria
+The structure is right when all of these hold, in both themes, at 800×600 and at 1100×720.
+
+1. **The first screen answers the first question in words.** With two or more bots, the app opens on "All bots", which says how many are online and how many need the person. With exactly one bot it opens on that bot.
+2. **Any bot is one click away from anywhere,** by its name when the column is open, by its head when it's folded.
+3. **A bot that needs its person is marked** in the column in both of its states, on its card and on its page. The overview lists such bots first, with the action that fixes it where one exists.
+4. **Folded, nothing is lost:** every entry of the column still has a name for a screen reader and a tooltip, and is reached by keyboard in the same order.
+5. **The fold is remembered** after closing and opening the app. Before the button was ever used, the column is open from about 960 px of window width and folded below.
+6. **The foot of the column** holds Accounts, Servers, the Workshop and Admin for those who have them, and the person's name, which opens Profile and Connection. Nothing sits behind a gear.
+7. **Everything in Admin is at most two clicks from anywhere:** People, Agents, Audit log.
+8. **A Member sees no Admin,** and under Servers only the presets and the servers of their own bots.
+9. **Five own bots and one shared one fit at 800×600** with the column open; the foot never scrolls away. With twenty bots the list of bots scrolls and the foot stays.
+10. **The words:** "Add a bot", "Servers" only for Minecraft servers, "Connection", "Workshop", "Audit log".
+11. **A bot's picture** is its skin's head where one was fetched and a drawn head otherwise; a Java and a Bedrock bot of the same name can be told apart.
+
+### The task a friend must manage without help
+Given to a friend who has never seen the app, signed in as a normal user with three bots, one of them stopped and one whose sign-in has ended, in an 800×600 window:
+
+> "Tell me how many of your bots are running. Start the one that isn't. One of your bots needs something from you: find out which and what. Then show me what a third bot has in its inventory."
+
+**It's managed when** the friend does all four without a hint, in under two minutes, with at most two clicks that led nowhere. What they hesitate at and the words they stumble over are written down, whatever the outcome.
