@@ -86,6 +86,7 @@ message FactsSlot {
   uint32 index = 1;
   // What it holds; absent for an empty slot.
   SeenItem item = 2;
-  // The uses the item has when it's new, for an item that wears.
+  // The uses the item has when it's new, at least 1, for an item that
+  // wears. The uses it has left may be more.
   optional uint32 max_durability = 3;
 }

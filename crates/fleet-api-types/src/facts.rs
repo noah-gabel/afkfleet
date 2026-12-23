@@ -339,11 +339,12 @@ pub struct BotFactsSlot {
     #[ts(optional)]
     #[schema(nullable = false)]
     pub item: Option<BotScreenItem>,
-    /// The uses its item has when new, for an item that wears: beside the
-    /// item's `durability`, how worn it is.
+    /// The uses its item has when new, at least 1, for an item that wears:
+    /// beside the item's `durability`, how worn it is. The `durability` may
+    /// be larger than it: a server sets each on its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    #[schema(schema_with = integer_schema::<0, { u32::MAX }>, nullable = false)]
+    #[schema(schema_with = integer_schema::<1, { u32::MAX }>, nullable = false)]
     pub max_durability: Option<u32>,
 }
 

@@ -290,12 +290,16 @@ impl LiveItem {
     const PER_ENTRY: usize = 10;
 
     /// `item`, which has `max_durability` uses when new; `None` for an item
-    /// that doesn't wear.
+    /// that doesn't wear. A server can name 0 uses, which is no maximum: it's
+    /// read as `None`.
     #[must_use]
     pub const fn new(item: Item, max_durability: Option<u32>) -> Self {
         Self {
             item,
-            max_durability,
+            max_durability: match max_durability {
+                Some(0) | None => None,
+                uses => uses,
+            },
         }
     }
 
@@ -305,7 +309,8 @@ impl LiveItem {
         &self.item
     }
 
-    /// The uses it has when new.
+    /// The uses it has when new, at least 1. The uses it has left may be
+    /// more: a server sets each on its own.
     #[must_use]
     pub const fn max_durability(&self) -> Option<u32> {
         self.max_durability

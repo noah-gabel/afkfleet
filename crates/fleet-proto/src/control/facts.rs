@@ -204,17 +204,20 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
         if !taken.insert(number) {
             return Err(ConvertError::new("BotFacts.slots", Problem::DuplicateSlot).at(index));
         }
-        let item = match &slot.item {
-            Some(item) => Some(LiveItem::new(
-                item_from_wire(item).map_err(|e| e.at(index))?,
-                slot.max_durability,
-            )),
-            // Only an item wears.
-            None if slot.max_durability.is_some() => {
-                return Err(out_of_range("FactsSlot.max_durability").at(index));
-            }
-            None => None,
-        };
+        // Only an item wears, and 0 uses are no maximum: fleet-core makes
+        // neither, so a correct sender never sends them.
+        if slot
+            .max_durability
+            .is_some_and(|uses| uses == 0 || slot.item.is_none())
+        {
+            return Err(out_of_range("FactsSlot.max_durability").at(index));
+        }
+        let item = slot
+            .item
+            .as_ref()
+            .map(|item| item_from_wire(item).map_err(|e| e.at(index)))
+            .transpose()?
+            .map(|item| LiveItem::new(item, slot.max_durability));
         update = update.with_slot(number, item);
     }
     Ok(update)
