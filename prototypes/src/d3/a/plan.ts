@@ -39,6 +39,18 @@ function mainOf(setup: JobSetup): Main {
   }
 }
 
+/** What makes a payout go out by itself: nothing, until somebody chose it. */
+function payoutTime({ by, above, every }: JobSetup["payout"]): When {
+  switch (by) {
+    case "above":
+      return { at: "level", value: above };
+    case "every":
+      return { at: "every", minutes: every };
+    case null:
+      return ASKED;
+  }
+}
+
 /** What `setup` makes a bot do. */
 export function planOfJobs(setup: JobSetup): Plan {
   const { job, sell, auction, payout, eat, stars } = setup;
@@ -57,11 +69,7 @@ export function planOfJobs(setup: JobSetup): Plan {
     );
   }
   if (payout.to !== "") {
-    const when: When =
-      payout.by === "above"
-        ? { at: "level", value: payout.above }
-        : { at: "every", minutes: payout.every };
-    tasks.push(task("payout", payout.on ? when : ASKED, { to: payout.to }));
+    tasks.push(task("payout", payout.on ? payoutTime(payout) : ASKED, { to: payout.to }));
   }
   if (eat.on) {
     tasks.push(task("eat", { at: "level", value: eat.below }));
@@ -87,7 +95,7 @@ export const PLAIN_JOBS: JobSetup = {
   click: { button: "right", everyMs: null, holds: null },
   mine: { blocks: [], sparesTool: true },
   place: { block: null, everyS: 2 },
-  payout: { on: false, to: "", by: "above", above: 10_000_000, every: 24 * 60 },
+  payout: { on: false, to: "", by: null, above: 10_000_000, every: 24 * 60 },
   eat: { on: false, below: 14 },
   stars: { on: false, from: 64 },
   heldPrices: {},

@@ -17,6 +17,7 @@ import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
 import { Inventory } from "./Inventory";
 import { JobCard } from "./JobCard";
+import { LastPayout } from "./LastPayout";
 import { PowerButton } from "./PowerButton";
 import { openProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
@@ -154,29 +155,32 @@ function Has({ bot }: { bot: Bot }) {
             <PresetOff why="to see its balance and stars" />
           </div>
         ) : preset === "on" ? (
-          <dl className="flex flex-wrap items-end gap-x-6 gap-y-2 border-t pt-2.5">
-            <div data-name="balance">
-              <dt className="text-[0.8rem] text-muted-foreground">Balance</dt>
-              <dd className="font-mono text-base font-semibold">
-                {money(bot.balance)}
-                {shown === null ? null : (
-                  <span
-                    className={`ml-2 text-[0.8rem] ${shown > 0 ? "text-success" : "text-muted-foreground"}`}
-                  >
-                    {shown > 0 ? "+" : "−"}
-                    {money(Math.abs(shown))}
-                  </span>
-                )}
-              </dd>
-            </div>
-            <div data-name="stars">
-              <dt className="text-[0.8rem] text-muted-foreground">Stars</dt>
-              <dd className="font-mono text-base font-semibold">{count(bot.stars)}</dd>
-            </div>
-            <div className="ml-auto">
-              <Badge>{serverOf(bot.server).name} preset</Badge>
-            </div>
-          </dl>
+          <div className="flex flex-col gap-2 border-t pt-2.5">
+            <dl className="flex flex-wrap items-end gap-x-6 gap-y-2">
+              <div data-name="balance">
+                <dt className="text-[0.8rem] text-muted-foreground">Balance</dt>
+                <dd className="font-mono text-base font-semibold">
+                  {money(bot.balance)}
+                  {shown === null ? null : (
+                    <span
+                      className={`ml-2 text-[0.8rem] ${shown > 0 ? "text-success" : "text-muted-foreground"}`}
+                    >
+                      {shown > 0 ? "+" : "−"}
+                      {money(Math.abs(shown))}
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div data-name="stars">
+                <dt className="text-[0.8rem] text-muted-foreground">Stars</dt>
+                <dd className="font-mono text-base font-semibold">{count(bot.stars)}</dd>
+              </div>
+              <div className="ml-auto">
+                <Badge>{serverOf(bot.server).name} preset</Badge>
+              </div>
+            </dl>
+            <LastPayout bot={bot} />
+          </div>
         ) : (
           <p className="border-t pt-2.5 text-muted-foreground">
             No balance or stars: {serverOf(bot.server).name} has no preset that reads them.

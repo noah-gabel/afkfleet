@@ -258,39 +258,47 @@ const WorldContext = createContext<{ world: World; act: Dispatch<Action> } | nul
 
 type Worlds = Readonly<Record<string, World>>;
 
-/** Every fake world of a person by its name, and `act` in the one named `at`; or all of them new. */
+/** What makes each world, by its name. */
+type Starts = Readonly<Record<string, () => World>>;
+
+const madeOf = (starts: Starts): Worlds =>
+  Object.fromEntries(Object.entries(starts).map(([name, start]) => [name, start()]));
+
+/** The fake worlds by their names, and `act` in the one named `at`; or some of them new. */
 function reduceAt(
   worlds: Worlds,
   step: { at: string; action: Action } | { restart: Worlds },
 ): Worlds {
   if ("restart" in step) {
-    return step.restart;
+    return { ...worlds, ...step.restart };
   }
   const world = worlds[step.at];
   return world === undefined ? worlds : { ...worlds, [step.at]: reduce(world, step.action) };
 }
 
 /**
- * Gives everything inside it the fake world named `at` out of those `start` makes, at `speed`. The
- * others keep their data and stand still until they're shown again. Another `start` makes new ones.
+ * Gives everything inside it the fake world named `at` out of those `starts` make, at `speed`. The
+ * others keep their data and stand still until they're shown again. A world whose start is another
+ * function than before is made anew.
  */
 export function WorldProvider({
-  start,
+  starts,
   at,
   speed,
   children,
 }: {
-  start: () => Worlds;
+  starts: Starts;
   at: string;
   /** How many of the clock's seconds pass in a real one. */
   speed: number;
   children: ReactNode;
 }) {
-  const [worlds, step] = useReducer(reduceAt, null, start);
-  const [madeBy, setMadeBy] = useState(() => start);
-  if (madeBy !== start) {
-    setMadeBy(() => start);
-    step({ restart: start() });
+  const [worlds, step] = useReducer(reduceAt, starts, madeOf);
+  const [madeBy, setMadeBy] = useState(starts);
+  const others = Object.entries(starts).filter(([name, start]) => madeBy[name] !== start);
+  if (others.length > 0) {
+    setMadeBy(starts);
+    step({ restart: madeOf(Object.fromEntries(others)) });
   }
   const act = useCallback((action: Action) => step({ at, action }), [at]);
   useEffect(() => {

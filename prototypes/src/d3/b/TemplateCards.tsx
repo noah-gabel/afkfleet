@@ -1,10 +1,12 @@
 // Option B, "Templates with settings": a bot runs one template, others in the background, and a few as
 // buttons. All of them come out of the same kind of list, open the same kind of form, and look the same
 // while they run.
+
 import { PlusIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useState } from "react";
 import { useAppWindow, useTip } from "../../frame/window";
 import type { Activity } from "../../shared/activity";
+import { LastPayout } from "../../shared/bot/LastPayout";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { isHere } from "../../shared/bot/state";
 import { amount, capital, count, countdown, money } from "../../shared/format";
@@ -125,6 +127,7 @@ function TemplateCard({ bot }: { bot: Bot }) {
         <SetUpLikeNote bot={bot} />
         <Doing bot={bot} idle={templateLine(bot, world.clock)} />
         <Counters all={counted(bot, template, world.clock)} />
+        <LastPayout bot={bot} task={`${template.id}:payout`} />
         <TaskProblem bot={bot} task={template.id} />
         <TaskProblem bot={bot} task={`${template.id}:payout`} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
@@ -269,6 +272,7 @@ function Background({ bot }: { bot: Bot }) {
                       {on ? state.text : "paused"}
                     </span>
                     <span className="text-[0.8rem] text-muted-foreground">{today}</span>
+                    <LastPayout bot={bot} task={id} />
                   </div>
                   {locked ? null : (
                     <Button

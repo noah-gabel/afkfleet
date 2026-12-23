@@ -2,7 +2,7 @@
 // meanwhile, and when each thing comes next. No word of a script's own is ever among them.
 import { amount, count, countdown, money, span } from "../../shared/format";
 import { mainProblem } from "../../shared/world/turns";
-import type { BotTurns, Main, Tally, Task, TaskKind } from "../../shared/world/turnTypes";
+import type { BotTurns, Main, Tally, Task, TaskKind, Turn } from "../../shared/world/turnTypes";
 import type { Bot } from "../../shared/world/types";
 
 /** What each task is called, on a button and while it has the bot. */
@@ -81,11 +81,14 @@ export function notOnline(bot: Bot): string | null {
   }
 }
 
+/** What a turn does, and for a payout why: `Selling…`, `Paying out, as 2 days were over…`. */
+function runningWords({ kind, why }: Turn): string {
+  return `${TASKS[kind].doing}${why === null ? "" : `, as ${why}`}…`;
+}
+
 /** Who has the bot and what's paused: `Selling… farming is paused`. Null when nobody has it. */
 export function turnWords(turns: BotTurns): string | null {
-  return turns.turn === null
-    ? null
-    : `${TASKS[turns.turn.kind].doing}… ${pausedWords(turns.plan.main)}`;
+  return turns.turn === null ? null : `${runningWords(turns.turn)} ${pausedWords(turns.plan.main)}`;
 }
 
 /** What `bot` is doing, in one line, whatever its state. */
@@ -119,7 +122,7 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
     const again = turns.waiting.some((one) => one.key === key);
     return {
       phase: "running",
-      text: `${lower(TASKS[task.kind].doing)}…${again ? " and once more after that" : ""}`,
+      text: `${lower(runningWords(turns.turn))}${again ? " and once more after that" : ""}`,
     };
   }
   if (turns.waiting.some((one) => one.key === key)) {
@@ -141,15 +144,17 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
     case "every":
       return { phase: "next", text: `next in ${next}` };
     case "level":
-      return { phase: "next", text: levelWords(bot, task, task.when.value) };
+      return { phase: "next", text: levelWords(bot, task, task.when.value, next) };
   }
 }
 
-/** How far a bot is from the level a task waits for. */
-function levelWords(bot: Bot, task: Task, level: number): string {
+/** How far a bot is from the level a task waits for; `next` is when it may act. */
+function levelWords(bot: Bot, task: Task, level: number, next: string): string {
   switch (task.kind) {
     case "payout":
-      return `has ${money(bot.balance)} of ${amount(level)}`;
+      return bot.balance > level
+        ? `has ${money(bot.balance)}, pays out in ${next}`
+        : `has ${money(bot.balance)} of ${amount(level)}`;
     case "eat":
       return `hunger ${bot.hunger}, eats below ${level}`;
     case "stars":
@@ -176,7 +181,8 @@ export function doneToday(bot: Bot, key: string, kind: TaskKind): string | null 
     case "sell":
       return `sold ${count(many)} today for ${money(sum)}`;
     case "payout":
-      return `paid out ${money(sum)} today`;
+      // The last one stands beside it, with its reason.
+      return times > 1 ? `paid out ${money(sum)} today` : null;
     case "eat":
       return `ate ${count(many)} today`;
     case "stars":

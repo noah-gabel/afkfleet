@@ -95,9 +95,24 @@ export function jobInfo(id: JobId): JobInfo {
 const clickWords = ({ button, everyMs: ms }: JobSetup["click"]) =>
   ms === null ? `${button}-click, held` : `${button}-click every ${everyMs(ms)}`;
 
-/** When a payout goes out: `above 10M`, `every 2 days`. */
+/** When a payout goes out: `above 10M`, `every 2 days`, or that nobody chose. */
 export function payoutWhen({ by, above, every }: JobSetup["payout"]): string {
-  return by === "above" ? `above ${amount(above)}` : `every ${interval(every)}`;
+  switch (by) {
+    case "above":
+      return `above ${amount(above)}`;
+    case "every":
+      return `every ${interval(every)}`;
+    case null:
+      return "nobody said when";
+  }
+}
+
+/** What a payout that's on still wants to know; null when it's all there. */
+export function payoutWants({ to, by }: JobSetup["payout"]): string | null {
+  if (to === "") {
+    return `Say who gets the money${by === null ? " and when" : ""}, then it begins.`;
+  }
+  return by === null ? "Say when it pays out, then it begins." : null;
 }
 
 /** What's set for `job`, in one line. */

@@ -1,6 +1,7 @@
 // Option C, "The routine": one list of what the bot does. The first line is what it does all the time;
 // every other line is a sentence with blanks that takes its turn, and carries its own state, its own "Do
 // it now" and its own problem.
+
 import {
   ArrowLeftRightIcon,
   ChevronDownIcon,
@@ -17,6 +18,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useAppWindow, useTip } from "../../frame/window";
 import type { Activity } from "../../shared/activity";
+import { LastPayout } from "../../shared/bot/LastPayout";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { capital, count, countdown, listed, plural } from "../../shared/format";
 import { Menu } from "../../shared/Menu";
@@ -48,7 +50,16 @@ import {
   taskState,
 } from "../shared/words";
 import { AddLine } from "./AddLine";
-import { emptyBlank, FIRST_LINES, lineDef, lineWords, MOST_LINES, newLine, VERBS } from "./lines";
+import {
+  type BlankId,
+  emptyBlank,
+  FIRST_LINES,
+  lineDef,
+  lineWords,
+  MOST_LINES,
+  newLine,
+  VERBS,
+} from "./lines";
 import { RoutineExample } from "./RoutineExample";
 import { blankLook, Sentence } from "./Sentence";
 
@@ -342,10 +353,11 @@ function firstToday(bot: Bot, first: FirstLine, clock: number): string {
   }
 }
 
-const FILL: Record<"items" | "prices" | "to", string> = {
+const FILL: Record<BlankId, string> = {
   items: "Pick the items first, then it begins.",
   prices: "Pick the items first, then it begins.",
   to: "Say who gets the money, then it begins.",
+  when: "Say when it pays out, then it begins.",
 };
 
 /** One line beside the first. */
@@ -418,6 +430,7 @@ function Line({
           >
             {[says, today].filter(Boolean).join(" · ")}
           </p>
+          {line.kind === "payout" ? <LastPayout bot={bot} task={line.id} /> : null}
         </div>
         <Switch
           data-name="line-switch"

@@ -2,7 +2,7 @@
 // has the bot, a task that's due waits until the bot is free and pauses it for a few seconds, clicks go
 // before schedules, one click on the same task waits and the next is refused, and what hangs ends with a
 // reason. Everything here is pure: a bot and the clock in, the bot a moment later out.
-import { count, money } from "../format";
+import { amount, count, money, plural, UNITS, unitOf } from "../format";
 import { countOf, FOOD, made, priceOf, SPAWNER, SPAWNER_STARS, withMore, without } from "./items";
 import type { BotTurns, Main, Plan, Tally, Task, TaskKind, Turn } from "./turnTypes";
 import type { Bot, EventKind } from "./types";
@@ -23,8 +23,15 @@ const TAKES: Record<TaskKind, number> = {
 const HANGS = 4;
 /** When a new or a returned task has its first turn, on the clock, so nobody waits a whole interval. */
 const FIRST = 45;
+/**
+ * How long a payout waits after it was set up or changed. Every change counts at once, and what's paid
+ * out is gone: without this it's sent while the person is still saying who gets it and when.
+ */
+const SETTLES = 5 * 60;
 /** How long a task that acts at a level leaves the bot alone after its turn. */
 const REST = 60;
+/** Why a payout was made that somebody asked for. */
+export const PRESSED = "the button was pressed";
 /** When a task that failed is tried again. */
 const RETRY = 5 * 60;
 /** A task that comes round less often than this waits its whole time first, in minutes. */
@@ -116,13 +123,17 @@ export function stepTurns(
 /** `run` with another plan at `clock`: what's new comes soon, what went is forgotten. */
 export function withPlan(run: BotTurns, plan: Plan, clock: number): BotTurns {
   const due: Record<string, number> = {};
+  const settling = new Set<string>();
   for (const task of plan.tasks) {
     const before = run.plan.tasks.find((one) => one.key === task.key);
     const was = run.due[task.key];
     if (task.when.at === "asked") {
       continue;
     }
-    if (was === undefined || before === undefined || before.when.at !== task.when.at) {
+    if (task.kind === "payout" && !same(before, task)) {
+      settling.add(task.key);
+      due[task.key] = settled(task, before, was ?? clock, clock);
+    } else if (was === undefined || before === undefined || before.when.at !== task.when.at) {
       due[task.key] = clock + firstWait(task);
     } else if (task.when.at !== "every" || before.when.at !== "every") {
       due[task.key] = was;
@@ -139,7 +150,7 @@ export function withPlan(run: BotTurns, plan: Plan, clock: number): BotTurns {
     plan,
     due,
     turn: run.turn !== null && has(run.turn.key) ? run.turn : null,
-    waiting: run.waiting.filter((one) => has(one.key)),
+    waiting: run.waiting.filter((one) => has(one.key) && (one.clicked || !settling.has(one.key))),
     nothing: {},
   };
 }
@@ -158,6 +169,20 @@ export function askedNow(run: BotTurns, key: string): BotTurns {
 function firstWait(task: Task): number {
   return task.when.at === "every" && task.when.minutes > LONG ? task.when.minutes * 60 : FIRST;
 }
+
+/** When a payout comes that was set up or changed at `clock`. Its own time goes on if that stayed. */
+function settled(task: Task, before: Task | undefined, was: number, clock: number): number {
+  const soon = clock + SETTLES;
+  if (task.when.at !== "every") {
+    return soon;
+  }
+  return before?.when.at === "every" && before.when.minutes === task.when.minutes
+    ? Math.max(was, soon)
+    : clock + task.when.minutes * 60;
+}
+
+/** Whether `one` and `other` say the same; both are plain values. */
+const same = (one: Task | undefined, other: Task) => JSON.stringify(one) === JSON.stringify(other);
 
 /** When each task comes first. One with a long time keeps what it has waited, whatever came between. */
 function firstDue(
@@ -259,6 +284,23 @@ function nextDue(task: Task, clock: number): number {
   return clock + (task.when.at === "every" ? task.when.minutes * 60 : REST);
 }
 
+/** What makes `task` pay out now, so nobody takes one reason for another; null for any other task. */
+function causeOf(task: Task, clicked: boolean): string | null {
+  const { when } = task;
+  if (task.kind !== "payout") {
+    return null;
+  }
+  if (clicked || when.at === "asked") {
+    return PRESSED;
+  }
+  if (when.at === "level") {
+    return `it had more than ${amount(when.value)}`;
+  }
+  const unit = unitOf(when.minutes);
+  const many = when.minutes / UNITS[unit];
+  return `${plural(many, unit.slice(0, -1))} ${many === 1 ? "was" : "were"} over`;
+}
+
 /** The first in the line gets the bot, once it's free. */
 function beginNext(hand: Hand) {
   const [next, ...rest] = hand.run.waiting;
@@ -277,6 +319,7 @@ function beginNext(hand: Hand) {
     turn: {
       key: task.key,
       kind: task.kind,
+      why: causeOf(task, next.clicked),
       startedAt: hand.clock,
       doneAt: hand.clock + (hangs ? HANGS : TAKES[task.kind]) * hand.speed,
       hangs,
@@ -411,9 +454,17 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
     }
     case "payout": {
       const all = hand.bot.balance;
+      const why = turn.why ?? PRESSED;
       pay(hand, -all);
+      hand.run = {
+        ...hand.run,
+        paid: { ...hand.run.paid, [task.key]: { money: all, at: hand.clock, why } },
+      };
       tallied(hand, task.key, { count: 1, money: all, times: 1 });
-      hand.happened.push({ kind: "payout", phrase: `paid out ${money(all)} to ${task.to}` });
+      hand.happened.push({
+        kind: "payout",
+        phrase: `paid out ${money(all)} to ${task.to}: ${why}`,
+      });
       hand.said.push(`You paid ${task.to} ${money(all)}`);
       return { text: `Paid out ${money(all)}`, good: true };
     }
@@ -665,6 +716,7 @@ export function freshTurns(
     problem: {},
     nothing: {},
     listings: [],
+    paid: {},
     at: { x: 128, y: 64, z: -312 },
     front: { use: "Sweet berries", block: "Stone", falls: "Sweet berries" },
     tool: 62,

@@ -70,11 +70,20 @@ export interface Turn {
   kind: TaskKind;
   startedAt: number;
   doneAt: number;
+  /** What caused it, for a payout; null for the rest. */
+  why: string | null;
   /** The server won't answer this one. */
   hangs: boolean;
   /** What it did so far. */
   count: number;
   money: number;
+}
+
+/** One payout, and why it was made: `2 days were over`, `it had more than 10M`. */
+export interface Payment {
+  money: number;
+  at: number;
+  why: string;
 }
 
 /** What was done today under one key. */
@@ -125,6 +134,8 @@ export interface BotTurns {
   tool: number;
   /** Whether its next payout is the one that hangs. */
   willHang: boolean;
+  /** The last payout under each key, with what caused it. */
+  paid: Readonly<Record<string, Payment>>;
   /** The last change of its balance. */
   moved: { amount: number; at: number } | null;
 }

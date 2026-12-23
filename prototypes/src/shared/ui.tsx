@@ -237,7 +237,8 @@ export function Segmented<T extends string>({
 }: {
   label: string;
   values: readonly { value: T; label: string }[];
-  value: T;
+  /** Null while nobody chose. */
+  value: T | null;
   onChange: (value: T) => void;
 }) {
   return (

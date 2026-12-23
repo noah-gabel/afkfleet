@@ -4,7 +4,14 @@ import type { Main, Plan, Spot, Tally, Task, TaskKind, When } from "../../shared
 import type { FieldValue, TemplateSetup, Values } from "../own";
 
 /** One declared setting. */
-export type Field = { id: string; label: string; hint?: string; optional?: boolean } & (
+export type Field = {
+  id: string;
+  label: string;
+  hint?: string;
+  optional?: boolean;
+  /** An optional field that's needed after all, unless the field `field` is `value`. */
+  neededUnless?: { field: string; value: string };
+} & (
   | { type: "items" }
   | { type: "prices" }
   | { type: "position" }
@@ -68,10 +75,18 @@ const task = (key: string, kind: TaskKind, when: When, more: Partial<Task> = {})
 });
 const every = (minutes: number): When => ({ at: "every", minutes });
 const level = (value: number): When => ({ at: "level", value });
-/** When a payout goes out: every so often, or above an amount. */
-const payWhen = (by?: FieldValue, above?: FieldValue, minutes?: FieldValue): When =>
-  text(by) === "every" ? every(number(minutes, 24 * 60)) : level(number(above, 10_000_000));
 const ASKED: When = { at: "asked" };
+/** When a payout goes out: every so often, above an amount, or not until somebody chose. */
+const payWhen = (by?: FieldValue, above?: FieldValue, minutes?: FieldValue): When => {
+  switch (text(by)) {
+    case "every":
+      return every(number(minutes, 24 * 60));
+    case "above":
+      return level(number(above, 10_000_000));
+    default:
+      return ASKED;
+  }
+};
 const stand = (key: string, moves = false): Main => ({ kind: "stand", key, moves });
 
 export const TEMPLATES: readonly Template[] = [
@@ -152,6 +167,7 @@ export const TEMPLATES: readonly Template[] = [
         label: "Pay out to",
         type: "player",
         optional: true,
+        neededUnless: { field: "payout", value: "no" },
         hint: "Not with “No”.",
       },
       { id: "above", label: "Pay out above", type: "amount", hint: "Only with “Above an amount”." },
@@ -323,7 +339,7 @@ export const TEMPLATES: readonly Template[] = [
       },
       { id: "every", label: "Every", type: "interval", hint: "Only with “By time”." },
     ],
-    defaults: { to: "", when: "above", above: 10_000_000, every: 24 * 60 },
+    defaults: { to: "", when: "", above: 10_000_000, every: 24 * 60 },
     status: "Paying out",
     counters: [{ label: "Paid out today", key: "pay-out", of: "money" }],
     plan: (values) => ({
@@ -446,9 +462,11 @@ export function valuesOf(setup: TemplateSetup, template: Template): Values {
   return { ...template.defaults, ...setup.values[template.id] };
 }
 
-/** Whether `field` of `template` is empty though it's needed. */
-export function isMissing(field: Field, value: FieldValue | undefined): boolean {
-  if (field.optional === true) {
+/** Whether `field` is empty in a form's `values` though it's needed. */
+export function isMissing(field: Field, values: Values): boolean {
+  const value = values[field.id];
+  const unless = field.neededUnless;
+  if (field.optional === true && (unless === undefined || values[unless.field] === unless.value)) {
     return false;
   }
   switch (field.type) {
@@ -457,6 +475,7 @@ export function isMissing(field: Field, value: FieldValue | undefined): boolean 
     case "prices":
       return Object.keys(pricesIn(value)).length === 0;
     case "player":
+    case "choice":
       return text(value) === "";
     case "position":
       return value === null || value === undefined;

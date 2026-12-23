@@ -40,7 +40,7 @@ export function TemplateForm({
 }) {
   const [draft, setDraft] = useState(values);
   const [tried, setTried] = useState(false);
-  const missing = template.fields.filter((field) => isMissing(field, draft[field.id]));
+  const missing = template.fields.filter((field) => isMissing(field, draft));
   return (
     <Sheet
       name="template-form"

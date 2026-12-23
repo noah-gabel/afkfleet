@@ -181,6 +181,6 @@ export interface World {
   ready: boolean;
   /** Where the person's bots play, from the first run. */
   playsOn: ServerId;
-  /** D3: what a newly linked bot carries and starts with. */
-  fresh: Pick<Bot, "slots" | "turns"> | null;
+  /** D3: what a newly linked bot has, carries and starts with. */
+  fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

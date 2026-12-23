@@ -5,6 +5,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useAppWindow } from "../../frame/window";
 import type { Activity } from "../../shared/activity";
+import { LastPayout } from "../../shared/bot/LastPayout";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { isHere } from "../../shared/bot/state";
 import { amount, count } from "../../shared/format";
@@ -32,6 +33,7 @@ import {
   jobInfo,
   jobStatus,
   needsPreset,
+  payoutWants,
   payoutWhen,
   settingsLine,
   wholeSetup,
@@ -164,6 +166,9 @@ function BackgroundTasks({ bot }: { bot: Bot }) {
 function taskSettings(setup: JobSetup, id: TaskId): string {
   switch (id) {
     case "payout":
+      if (setup.payout.to === "" && setup.payout.by === null) {
+        return "not set up yet";
+      }
       return `to ${setup.payout.to === "" ? "nobody yet" : setup.payout.to}, ${payoutWhen(setup.payout)}`;
     case "eat":
       return `below ${setup.eat.below} of 20 hunger`;
@@ -187,7 +192,8 @@ function BackgroundTask({
   const [setup, change] = useSetup(bot, "a");
   const [open, setOpen] = useState(false);
   const { on } = setup[id];
-  const unready = id === "payout" && on && setup.payout.to === "";
+  const wants = id === "payout" && on ? payoutWants(setup.payout) : null;
+  const unready = wants !== null;
   const state = taskState(bot, id, world.clock);
   const today = doneToday(bot, id, id);
   const shown = open || unready;
@@ -216,10 +222,9 @@ function BackgroundTask({
           >
             {!on
               ? taskSettings(setup, id)
-              : unready
-                ? "Say who gets the money, then it begins."
-                : [state.text, today].filter(Boolean).join(" · ")}
+              : (wants ?? [state.text, today].filter(Boolean).join(" · "))}
           </span>
+          {id === "payout" ? <LastPayout bot={bot} task={id} /> : null}
         </div>
         {locked || unready ? null : (
           <Button
@@ -279,7 +284,7 @@ function TaskFields({
               />
             </span>
           </div>
-          {payout.by === "above" ? (
+          {payout.by === null ? null : payout.by === "above" ? (
             <AmountField
               label="When it has more than"
               hint="It then sends everything it has."

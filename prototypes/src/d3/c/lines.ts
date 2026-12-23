@@ -16,8 +16,8 @@ export interface LineDef {
   from: "afkfleet" | "HugoSMP preset" | "alex";
   /** What the line does, where the sentence doesn't say it. */
   about: string;
-  /** Whether it comes at an interval or at a level, until somebody chooses. */
-  trigger: "every" | "level";
+  /** How it comes round until somebody chooses; null for a payout, which nobody chooses for them. */
+  trigger: "every" | "level" | null;
   /** Whether a bot can have it more than once, with other blanks. */
   many: boolean;
   minutes: number;
@@ -40,7 +40,7 @@ export const LINES: readonly LineDef[] = [
     needsPreset: true,
     from: "HugoSMP preset",
     about: "Sends everything it has to one player.",
-    trigger: "level",
+    trigger: null,
     many: false,
     minutes: 24 * 60,
     level: 10_000_000,
@@ -107,7 +107,7 @@ export function lineDef(kind: LineKind): LineDef {
 }
 
 /** The first blank of `line` nobody filled in yet; null when the line is ready. */
-export function emptyBlank(line: RoutineLine): "items" | "prices" | "to" | null {
+export function emptyBlank(line: RoutineLine): BlankId | null {
   switch (line.kind) {
     case "sell":
     case "drop":
@@ -115,7 +115,7 @@ export function emptyBlank(line: RoutineLine): "items" | "prices" | "to" | null 
     case "auction":
       return Object.keys(line.prices).length === 0 ? "prices" : null;
     case "payout":
-      return line.to === "" ? "to" : null;
+      return line.to === "" ? "to" : line.by === null ? "when" : null;
     default:
       return null;
   }
@@ -126,6 +126,7 @@ function whenOf(line: RoutineLine): When {
     return { at: "asked" };
   }
   switch (line.by) {
+    case null:
     case "asked":
       return { at: "asked" };
     case "every":
@@ -277,6 +278,9 @@ export function sentenceOf(line: RoutineLine): readonly Piece[] {
 
 function whenPieces(line: RoutineLine): Piece[] {
   const blank = (text: string): Piece => ({ blank: "when", text, empty: false });
+  if (line.by === null) {
+    return [{ blank: "when", text: "when?", empty: true }];
+  }
   if (line.by === "asked") {
     return [blank("only when I press it")];
   }

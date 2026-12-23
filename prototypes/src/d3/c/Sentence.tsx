@@ -154,7 +154,7 @@ export function Sentence({
   );
 }
 
-type By = RoutineLine["by"];
+type By = NonNullable<RoutineLine["by"]>;
 const ON_PRESS: { value: By; label: string } = { value: "asked", label: "Only when I press it" };
 const AGAIN = [{ value: "every", label: "Again and again" }, ON_PRESS] as const;
 
@@ -191,7 +191,7 @@ function WhenFields({
           onChange={(by) => onChange({ ...line, by })}
         />
       </span>
-      {line.by === "asked" ? (
+      {line.by === null ? null : line.by === "asked" ? (
         <span className="text-[0.8rem] text-muted-foreground">
           It waits for “Do it now” on its line.
         </span>

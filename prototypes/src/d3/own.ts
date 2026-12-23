@@ -16,8 +16,8 @@ export interface JobSetup {
   click: { button: "right" | "left"; everyMs: number | null; holds: string | null };
   mine: { blocks: readonly string[]; sparesTool: boolean };
   place: { block: string | null; everyS: number };
-  /** `by`: above an amount, or every so many minutes. */
-  payout: { on: boolean; to: string; by: "above" | "every"; above: number; every: number };
+  /** `by`: above an amount, every so many minutes, or null until somebody chooses. */
+  payout: { on: boolean; to: string; by: "above" | "every" | null; above: number; every: number };
   eat: { on: boolean; below: number };
   stars: { on: boolean; from: number };
   /** The last price each held item was put up for auction for. */
@@ -59,8 +59,8 @@ export interface RoutineLine {
   items: readonly string[];
   prices: Readonly<Record<string, number>>;
   to: string;
-  /** By itself at a level, by itself at an interval, or only when somebody presses it. */
-  by: "level" | "every" | "asked";
+  /** By itself at a level or at an interval, only when somebody presses it, or not chosen yet. */
+  by: "level" | "every" | "asked" | null;
   minutes: number;
   /** The balance, the hunger or the stars it acts at. */
   level: number;
