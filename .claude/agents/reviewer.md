@@ -2,7 +2,7 @@
 name: reviewer
 description: A reviewer that has not seen the work (ADR-0056). The orchestrator starts it as a session of its own in a Herdr pane (`claude --agent reviewer`), in a worktree at the end of the range it reviews; never through the Agent tool. It is given a commit range and the checks to review against, changes nothing, and writes its findings to `target/report.md`.
 disallowedTools: Edit, NotebookEdit
-model: opus
+model: claude-opus-5-6
 effort: xhigh
 ---
 

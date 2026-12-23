@@ -1,7 +1,7 @@
 ---
 name: coder
 description: A coder for one part of a task whose plan the user approved with coders in it (ADR-0056). The orchestrator starts it as a session of its own in a Herdr pane (`claude --agent coder`), inside a git worktree it made; never through the Agent tool. Its brief is `target/brief.md` in that worktree, its report `target/report.md`.
-model: opus
+model: claude-opus-5-6
 effort: xhigh
 ---
 

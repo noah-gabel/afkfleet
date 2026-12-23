@@ -15,6 +15,12 @@ Every document in this folder. Start with the repository's [README](../README.md
 - [The design brief](design-brief.md): the desktop app's users, screens and constraints, the starting point of its design.
 - [Phase 12's definition of done](dod/phase-12.md): the kit for checking a release on your own host, with a friend on another PC.
 
+## The design track
+The new UI is designed before it's built: each topic gets a document with its options, a clickable prototype, two reviews and the user's decisions.
+- [The design track's decisions](design/decisions.md): every decision of the user's, with its date, its reason and what it binds.
+- [What the approved screens need](design/needs.md), for the build track: the data and actions each approved screen needs, how fresh, and what shows while it's missing.
+- [D1: structure and navigation](design/D1-structure.md): what the app is for, five options, what building and reviewing them showed, the decision (a rail of bots that opens into a list) and how it will be tested.
+
 ## Decisions
 Each architecture decision record (ADR) holds one decision with its context, its consequences and the alternatives it rejected; [ADR-0001](adr/0001-use-adrs.md) says why. A new one starts from [the template](adr/0000-template.md), and an accepted one is never rewritten: a later ADR supersedes it.
 - [0001. Record architecture decisions](adr/0001-use-adrs.md)
@@ -76,3 +82,4 @@ Each architecture decision record (ADR) holds one decision with its context, its
 - [0057. The script engine is optimized in test builds, and the live cases say how long their hooks took](adr/0057-the-script-engine-optimized-in-test-builds.md)
 - [0058. A batch of shift-clicks is one action: `menu.shift_click_all`](adr/0058-a-batch-of-shift-clicks-is-one-action.md)
 - [0059. A push the registry fails is tried again; v0.4.0 is never released](adr/0059-a-push-the-registry-fails-is-tried-again.md)
+- [0060. After Phase 17: a build track and a design track, spikes before anything is built, and presets that may name public servers](adr/0060-the-build-track-and-the-design-track.md) (Phases 18 and 19; amends ADR-0056's model)
