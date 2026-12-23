@@ -399,8 +399,11 @@ impl LiveFacts {
         self
     }
 
-    /// The facts with the whole inventory: the selected hotbar slot `held`
-    /// and every slot that holds something; every other slot is empty.
+    /// The facts with the whole inventory, from a reader that knows all 41
+    /// slots: the selected hotbar slot `held` and every slot that holds
+    /// something. **Every slot that isn't named becomes an empty one,** so a
+    /// reader that couldn't read a slot takes
+    /// [`with_known_slots`](Self::with_known_slots).
     #[must_use]
     pub fn with_inventory(
         mut self,
@@ -421,14 +424,13 @@ impl LiveFacts {
     /// empty.
     #[must_use]
     pub fn with_known_slots(
-        self,
+        mut self,
         held: Option<HotbarSlot>,
         known: impl IntoIterator<Item = (LiveSlot, Option<LiveItem>)>,
     ) -> Self {
-        let filled = known
-            .into_iter()
-            .filter_map(|(slot, item)| item.map(|item| (slot, item)));
-        self.with_inventory(held.unwrap_or(HotbarSlot::FIRST), filled)
+        self.held = held;
+        self.slots = known.into_iter().collect();
+        self
     }
 
     /// Only `parts` of these facts: the rest as if never known.
