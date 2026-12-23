@@ -309,7 +309,11 @@ function First({
           bot={bot}
           blocks
           single={setup.first === "place"}
-          title={setup.first === "place" ? "Which block does it place?" : "What may it mine?"}
+          title={
+            setup.first === "place"
+              ? `Which block does ${bot.name} place?`
+              : `What may ${bot.name} mine?`
+          }
           picked={
             setup.first === "place" ? (setup.block === null ? [] : [setup.block]) : setup.blocks
           }

@@ -227,7 +227,7 @@ function ItemField({
       {open ? (
         <ItemWindow
           bot={bot}
-          title={control.asks}
+          title={control.asks.replace(/\bit\b/, bot.name)}
           picked={picked}
           single={!control.many}
           blocks={control.blocks}

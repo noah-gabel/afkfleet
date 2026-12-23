@@ -212,7 +212,7 @@ function Note({ text, onClose }: { text: string; onClose: () => void }) {
         type="button"
         aria-label="Close the note"
         onClick={onClose}
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill hover:bg-accent"
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-lg hover:bg-accent"
       >
         <XIcon aria-hidden className="size-3.5" />
       </button>

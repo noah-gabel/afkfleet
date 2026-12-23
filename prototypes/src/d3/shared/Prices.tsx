@@ -68,7 +68,7 @@ export function PriceList({
       {picking ? (
         <ItemWindow
           bot={bot}
-          title="What goes to auction?"
+          title={`What should ${bot.name} auction?`}
           picked={names}
           onDone={(picked) => {
             onChange(

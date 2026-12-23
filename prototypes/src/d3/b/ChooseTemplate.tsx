@@ -15,19 +15,20 @@ const GROUPS: readonly { author: Template["author"]; title: string }[] = [
   { author: "alex", title: "From the Workshop, by alex" },
 ];
 
+/** `title`: before the bot's name. */
 const TITLES: Record<Template["kind"], { title: string; without: string; why: string }> = {
   main: {
-    title: "Choose a template",
+    title: "Choose a template for",
     without: "The templates that sell and auction",
     why: "for the templates that sell and auction",
   },
   background: {
-    title: "Add a background template",
+    title: "Add a background template to",
     without: "Paying out and buying spawners",
     why: "to pay out and to buy spawners",
   },
   quick: {
-    title: "Add a quick action",
+    title: "Add a quick action to",
     without: "Quick actions",
     why: "to sell and pay out",
   },
@@ -71,7 +72,7 @@ export function ChooseTemplate({
   );
   const { title, without, why } = TITLES[kind];
   return (
-    <Sheet name="template-choices" title={title} wide onClose={onClose}>
+    <Sheet name="template-choices" title={`${title} ${bot.name}`} wide onClose={onClose}>
       {GROUPS.map((group) => {
         const templates = offered.filter((one) => one.author === group.author);
         return templates.length === 0 ? null : (

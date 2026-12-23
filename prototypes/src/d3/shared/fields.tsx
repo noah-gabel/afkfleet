@@ -274,12 +274,15 @@ export function PlayerField({
   hideLabel = false,
   value,
   hint,
+  live = false,
   onChange,
 }: {
   label: string;
   hideLabel?: boolean;
   value: string;
   hint?: ReactNode;
+  /** Hands on each name as it's typed, and "" for what's none: a button beside it says who gets it. */
+  live?: boolean;
   onChange: (value: string) => void;
 }) {
   const { world } = useWorld();
@@ -319,7 +322,13 @@ export function PlayerField({
               commit();
               setDraft(null);
             }}
-            onChange={(event) => setDraft(event.target.value.trim())}
+            onChange={(event) => {
+              const typed = event.target.value.trim();
+              setDraft(typed);
+              if (live) {
+                onChange(PLAYER.test(typed) ? typed : "");
+              }
+            }}
             className={cx(INPUT, "w-40 font-mono")}
           />
           {before
