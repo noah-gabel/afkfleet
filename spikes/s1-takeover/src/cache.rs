@@ -608,8 +608,14 @@ impl Cache {
         let mut chunks: Vec<_> = self.chunks.iter().collect();
         let at = ChunkPos::from(&here.position);
         chunks.sort_by_key(|((x, z), _)| (x - at.x).abs().max((z - at.z).abs()));
-        for ((x, z), chunk) in chunks {
+        // First every chunk with its light, then what changed in them. The server tells a client
+        // of light only where the client can't work it out, so light older than a change must not
+        // come after it, nor a chunk's own light after a change next door.
+        for ((x, z), chunk) in &chunks {
             out.push(chunk.raw.clone());
+            out.extend(chunk.light.packet(*x, *z));
+        }
+        for (_, chunk) in chunks {
             let mut sections: BTreeMap<(i32, i32, i32), Vec<BlockStateWithPosition>> = BTreeMap::new();
             for (pos, state) in &chunk.blocks {
                 sections.entry((pos.x >> 4, pos.y >> 4, pos.z >> 4)).or_default().push(
@@ -623,7 +629,6 @@ impl Cache {
             }
             out.extend(chunk.biomes.clone());
             out.extend(chunk.block_entities.values().cloned());
-            out.extend(chunk.light.packet(*x, *z));
         }
 
         // Every spawn first: an entity's data or its passengers can name another entity.
