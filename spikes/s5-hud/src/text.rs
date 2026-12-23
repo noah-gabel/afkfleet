@@ -217,6 +217,11 @@ const DOMAINS: &str = "\
     studio support surf systems team tech tk to today tools top town tv uk university us vip \
     watch website wiki win work works world wtf xyz zip zone";
 
+/// What stands behind a number, or between two ("1d12h30m", "500x500"), and is no part of a code.
+const UNITS: &str = "\
+    am b d day days er h hour hours hp j k km m min mins mio mo mrd ms pm s sec secs sek std t tag \
+    tage th uhr v w x xp y";
+
 /// Parts of an address that name no server. They stand in ordinary words ("Players"), so they
 /// count as whole words only.
 const ORDINARY: &str = "\
@@ -487,12 +492,10 @@ impl Redactor {
         tokens
     }
 
-    /// Every find in `text`, as a range.
-    fn finds(&self, text: &[char]) -> Vec<(usize, usize, Token)> {
+    /// Every address in `text`, as a range, with what hangs on it.
+    fn addresses(&self, text: &[char]) -> Vec<(usize, usize)> {
         let mut found = Vec::new();
-        let parts = runs(text, |c| {
-            c.is_alphanumeric() || matches!(c, '.' | '-' | '_')
-        });
+        let parts = runs(text, is_host);
         for (start, end) in parts
             .into_iter()
             .flat_map(|(from, to)| between_dots(text, from, to))
@@ -504,7 +507,7 @@ impl Redactor {
                 && is_ending(&word.iter().collect::<String>())
                 && path_end(text, to) > to + 1;
             if short || self.is_address(word) {
-                found.push((mail_start(text, from), path_end(text, to), Token::Address));
+                found.push((mail_start(text, from), path_end(text, to)));
             }
         }
         let numbers = runs(text, |c| c.is_ascii_digit() || c == '.');
@@ -514,12 +517,30 @@ impl Redactor {
         {
             let (from, to) = trimmed(text, start, end);
             if is_ipv4(text, from, to) {
-                found.push((mail_start(text, from), path_end(text, to), Token::Address));
+                found.push((mail_start(text, from), path_end(text, to)));
             }
         }
         for (from, to) in runs(text, |c| c.is_ascii_hexdigit() || c == ':') {
             if let Some((from, to)) = ipv6(text, from, to) {
-                found.push((from, path_end(text, to), Token::Address));
+                found.push((from, path_end(text, to)));
+            }
+        }
+        find_all(text, &self.host, |from, to| {
+            found.push((from, path_end(text, to)));
+        });
+        found
+    }
+
+    /// Every find in `text`, as a range.
+    fn finds(&self, text: &[char]) -> Vec<(usize, usize, Token)> {
+        let mut found = Vec::new();
+        for (from, to) in self.addresses(text) {
+            found.push((from, to, Token::Address));
+        }
+        let (joined, places) = joined(text);
+        if joined.len() < text.len() {
+            for (from, to) in self.addresses(&joined) {
+                found.push((places[from], places[to - 1] + 1, Token::Address));
             }
         }
         for (from, to) in runs(text, |c| c.is_ascii_hexdigit() || c == '-') {
@@ -539,9 +560,6 @@ impl Redactor {
                 found.push((from, to, Token::Player));
             });
         }
-        find_all(text, &self.host, |from, to| {
-            found.push((from, path_end(text, to), Token::Address));
-        });
         for name in &self.names {
             find_word(text, name, !is_ordinary(name), |from, to| {
                 found.push((from, to, Token::Server));
@@ -632,8 +650,24 @@ fn is_amount(word: &[char]) -> bool {
     digits > 0 && unit.len() < 3 && unit.iter().all(|c| c.is_alphabetic())
 }
 
+/// Whether `word` is made of numbers, each with one of `UNITS` or none behind it.
+fn has_known_units(word: &[char]) -> bool {
+    word.first().is_some_and(char::is_ascii_digit)
+        && word
+            .split(char::is_ascii_digit)
+            .filter(|unit| !unit.is_empty())
+            .all(|unit| {
+                let mut units = UNITS.split(' ');
+                units.any(|known| known.chars().eq(unit.iter().copied()))
+            })
+}
+
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+fn is_host(c: char) -> bool {
+    is_word(c) || matches!(c, '.' | '-')
 }
 
 /// The text of `pieces` as names and addresses are searched in it, and of each of its characters
@@ -653,6 +687,26 @@ fn searched_text<'a>(pieces: impl Iterator<Item = &'a Piece>) -> (Vec<char>, Vec
 /// `text` as names and addresses are searched in it.
 fn folded(text: &str) -> Vec<char> {
     text.chars().filter_map(searched).collect()
+}
+
+/// `text` as an address is searched past a foreign character in it: without each single one that
+/// isn't ASCII and has parts of an address on both sides, and of each character left its place.
+fn joined(text: &[char]) -> (Vec<char>, Vec<usize>) {
+    let kept = text.iter().copied().enumerate().filter(|(at, c)| {
+        let (before, after) = (&text[..*at], &text[at + 1..]);
+        let is_part = |c: Option<&char>| c.is_some_and(|c| is_host(*c) || *c == '/');
+        if c.is_ascii() || c.is_alphanumeric() || !is_part(before.last()) || !is_part(after.first())
+        {
+            return true;
+        }
+        let of_host = |c: &&char| is_host(**c);
+        let before = &before[before.len() - before.iter().rev().take_while(of_host).count()..];
+        let after = &after[..after.iter().take_while(of_host).count()];
+        // A value is parted from an address by it ("5M│www"), unless every letter is ("p·1·a·y").
+        let is_value = |word: &[char]| word.split(|c| *c == '.').all(has_known_units);
+        (is_value(before) && after.len() > 1) || (is_value(after) && before.len() > 1)
+    });
+    kept.map(|(at, c)| (c, at)).unzip()
 }
 
 /// The longest runs of characters `of` holds for, as ranges.
@@ -1190,6 +1244,40 @@ mod tests {
                     "Coins.....1.5M Nr..Label Loading...",
                     "Coins.....0.0M Nr..Label Loading...",
                 ),
+            ],
+        )]);
+    }
+
+    /// A long line is split around its score's owner, one visible character, and a pack puts a
+    /// spacing glyph between letters. A value that such a character parts from an address stays.
+    #[test]
+    fn an_address_with_a_foreign_character_in_it_is_found() {
+        check_on(&[(
+            "192.0.2.10",
+            &[
+                ("example-placeholder.g🎂g/Example now", "<address> now"),
+                ("example-placeholder.gg/Exam🎂ple", "<address>"),
+                ("example-placeholder.gg🎂/Example", "<address>"),
+                ("shop.placeholder-x.n🎂et", "<address>"),
+                ("Vote: www.placehol🎂der.net", "Vote: <address>"),
+                (
+                    "w\u{f801}w\u{f801}w\u{f801}.\u{f801}p\u{f801}1\u{f801}a\u{f801}y\u{f801}.\u{f801}n\u{f801}e\u{f801}t",
+                    "<address>",
+                ),
+                ("192.0.2.10🎂/Token", "<address>"),
+                (
+                    "12.5M│www.example.net│1.250│5k",
+                    "00.0M[U+2502]<address>[U+2502]0.000[U+2502]0k",
+                ),
+                ("7€www.example.net", "0[U+20AC]<address>"),
+                // Nothing here is an address.
+                (
+                    "Nr.Lab🎂el 1.5🎂00M K.D│1.5 ★VIP★",
+                    "Nr.Lab[U+1F382]el 0.0[U+1F382]00M K.D[U+2502]0.0 [U+2605]VIP[U+2605]",
+                ),
+                // Two of them part an address from what else stands there.
+                ("Label│ │www.example.net", "Label[U+2502] [U+2502]<address>"),
+                ("Label││www.example.net", "Label[U+2502][U+2502]<address>"),
             ],
         )]);
     }
