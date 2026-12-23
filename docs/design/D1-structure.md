@@ -1,8 +1,8 @@
 # D1: structure and navigation
 
-- **Status:** draft for review. Nothing here is decided except what [decisions.md](decisions.md) lists.
+- **Status:** reviewed twice, waiting for the user's decisions. Nothing here is decided except what [decisions.md](decisions.md) lists.
 - **Date:** 2026-12-23
-- **Prototype:** `prototypes/` (`README.md` there says how to run it and how to build the one HTML file).
+- **Prototype:** `prototypes/` (`README.md` there says how to run it and how to build the one HTML file). It holds four options: A, B and C as first drafted, and D, the mix the two reviews pointed to.
 
 ## The problem
 Today's app grew one screen at a time. Its sidebar has ten entries, grouped by what the server stores (modes, accounts, servers, agents) and not by what people come to do.
@@ -22,6 +22,8 @@ Everything else (accounts, servers, people, agents, the audit log, scripts) exis
 
 **The decided scale** (D1-1): 1 to 5 bots per person. The window is often small, beside Minecraft: 800×600 is the minimum.
 
+**What that scale doesn't cover:** the Owner sees every bot of the fleet, and an Admin every Member's bot. Six friends with three bots each are 18 bots on the Owner's screen. So every option shows a person's own bots first and other people's apart, and must still work with 20.
+
 ## Who does what
 
 | Who | How often | What they come to do |
@@ -31,7 +33,7 @@ Everything else (accounts, servers, people, agents, the audit log, scripts) exis
 | **An admin** | Weekly, or when something is wrong | Invite a friend; approve a linked account; set who may use which bot; see why an agent is offline; read the audit log; add or edit a Minecraft server |
 | **A script author** | Rarely, but for an hour | Write or change a script; check it; try it on a bot and read its log; make it available to others |
 
-One person can be several of these. The owner is all four.
+One person can be several of these. The owner is all four. There is no "script author" role today: writing a script needs an Admin's rights.
 
 ## What needs a place
 
@@ -40,145 +42,188 @@ One person can be several of these. The owner is all four.
 | My bots and their state | everyone | every visit |
 | One bot: what it does, its health, hunger, inventory, HUD values, chat, timeline, live view, takeover | everyone | every visit |
 | Quick actions | everyone | often |
+| What needs me: a bot's sign-in that ended, wrong 2FA codes on my account, recovery codes running low, a link waiting for approval | everyone | when it happens, and then it must not be missed |
 | Choosing and setting up what a bot does (D3) | everyone | sometimes |
 | Minecraft accounts: link, state, sharing | everyone | rarely |
 | Minecraft servers: the saved list, presets | everyone picks one; admins edit | rarely |
-| Scripts and custom modes | script authors | rarely |
+| My own step modes; scripts and shared modes | everyone; admins | rarely |
 | People: users, invites, rights | admins | rarely |
 | Agents | admins | when something is wrong |
 | The audit log | admins | when something is wrong |
 | My profile: theme, password, 2FA, sessions, updates | everyone | rarely |
-| The connection to the fleet's server | everyone | once |
+| The connection to the fleet's server | everyone, also before signing in | once |
 
-## What all three options share
+## What all options share
 These don't differ between the options, so they don't help to choose. Each is still open and gets its own question.
 
-- **One word per thing.** "Servers" always means Minecraft servers. The fleet's own server is called "Connection" and moves out of the main navigation.
+- **One word per thing.** "Servers" always means Minecraft servers. The fleet's own server is called "Connection" and moves out of the main navigation. It stays reachable before signing in.
 - **Rare things leave the top level.** Profile, Connection and updates sit behind the user's name.
-- **The admin's screens become one area,** "Admin", with its own inner navigation: People (users, invites and rights together), Agents, Audit log. A normal user never sees it.
-- **Servers are a saved list** with each server's icon, MOTD, ping, a version check and its preset (the brief's polish target). Everyone can read it, because everyone picks a server for a bot; only admins edit.
-- **The audit log is a timeline:** grouped by day, an icon per kind of event, plain sentences, with filters for the person, the bot and the kind.
-- **"What a bot does" has one working name, "Job",** until D3 decides. Scripts and custom modes live in a "Workshop" that only script authors see.
-- **Java and Bedrock look the same everywhere.** An account carries a small edition mark, and nothing else changes.
-- **The first run** (welcome, connect, sign in, "Where do your bots play?", link an account, ready) is the same in all three. D6 designs it; here it's a stub.
+- **The admin's screens become one area,** "Admin", with its own inner navigation: People (users and invites), Agents, Audit log. A normal user never sees it. Hiding it protects nothing: the server decides who may read what, as today.
+- **Servers are a saved list** with each server's icon, MOTD, ping, a version check and its preset (the brief's polish target). Who may read it is an open question: see "Conflicts with recorded decisions".
+- **The audit log is a timeline:** grouped by day, an icon per kind of event, a plain sentence per event, with filters. An entry opens to show what today's table shows: the address it came from, the outcome and the details.
+- **"What a bot does" has one working name, "Job",** until D3 decides. A person's own step modes stay theirs to edit, as today; scripts and shared modes are the admins'. Where both live is a question for D3.
+- **Java and Bedrock bots sit side by side.** The edition is shown on the bot's page, in Accounts, while linking, and wherever two bots would otherwise look the same (a Java name and a Bedrock gamertag can be equal).
+- **A bot that needs its person says so everywhere it appears,** with a second mark beside its state, and the things that need the person (the list above) have one fixed place.
+- **The first run** (welcome, connect, sign in, "Where do your bots play?", link an account, ready) is the same in all. D6 designs it; here it's a stub.
 
 ## The options
 
 ### Option A: "Bots home"
 The list of bots is the home screen, and a bot's page is the hub.
 
-- **Navigation:** a short sidebar with **Bots**, **Accounts**, **Servers**, then **Workshop** and **Admin** for those who have them. The user's name at the bottom opens Profile and Connection.
+- **Navigation:** a short sidebar with **Bots**, **Accounts**, **Servers**, then **Workshop** and **Admin** for those who have them. The user's name at the bottom opens Profile and Connection. In a narrow window the sidebar shows only icons.
 - **Home:** one large card per bot: its state, its job, health and hunger, the balance, and one or two quick actions right on the card.
-- **A bot:** a click opens its page, with a way back. The page has sections for the job, the inventory, the chat and the timeline.
-- **For 1 bot:** home still shows one card.
+- **A bot:** a click opens its page, with a way back.
 
-**Good:**
-- Familiar: it's today's app with the clutter removed, so nobody has to relearn it.
-- Every bot's details are readable at one glance, without a click.
-- It still reads well with 20 bots.
+**Good:** familiar; every bot readable by name at one glance; Start and Sell now one click from the home screen, with no way to hit the wrong bot; still reads well with 20 bots.
 
-**Bad:**
-- Every visit costs a click and a way back; moving from one bot to the next goes through home.
-- The sidebar takes about 200 px of a small window (or collapses to icons, as today).
-- The cards and the bot's page show the same facts twice, and both need polish.
+**Bad:** moving from one bot to the next goes through home; in a small window the navigation is icons without words, and the mark that something waits sits on a small icon; five cards don't fit at 800×600.
 
 ### Option B: "Bot rail"
 There is no home. The bots themselves are the navigation.
 
-- **Navigation:** a narrow rail at the left edge shows one tile per bot, with its picture and a state dot. Under them is **+** (add a bot), and at the bottom one **gear** for everything else.
-- **A bot:** the app always shows one bot's page, filling the window. Switching bots is one click on the rail and never needs a way back. The app opens on the bot you looked at last.
-- **Everything else:** the gear opens a settings-like area with its own list: Accounts, Servers, Workshop, Admin, Profile, Connection.
-- **For 0 bots:** the rail shows only **+**, and the page is the invitation to link an account.
+- **Navigation:** a narrow rail at the left edge shows one tile per bot, with a state dot. Under them is **+** (add a bot), and at the bottom one **gear** for everything else.
+- **A bot:** the app always shows one bot's page. Switching bots is one click and never needs a way back.
+- **Everything else:** the gear opens a settings-like area with its own list.
 
-**Good:**
-- No click to reach what you came for, and the bot's page gets the whole window. That matters as the page gains the inventory, the HUD values and the live view.
-- The rail takes about 56 px. Every bot's state stays visible on every screen, the settings included.
-- The fewest things to learn: bots on the left, everything else under the gear.
+**Good:** the bot's page is there when the app opens, chat box included; switching is one click; the best option for someone with exactly one bot.
 
 **Bad:**
-- No glance over all bots' details. The rail shows a state, not a balance or a job.
-- It stops working at about 8 bots: the rail scrolls and the pictures look alike.
-- Admins and script authors go through the gear each time, one click more than today.
-- The tiles need a picture that tells bots apart. Player heads come from Mojang's skin servers, so that needs its own decision (see the open questions).
+- It doesn't answer "are they all running?" in words. Bots are two letters and a dot, and a name is only in a tooltip.
+- No total, no overview, and no place for the warnings today's Home shows.
+- For an admin, the gear's area has three levels, and the audit log is three clicks away instead of one.
+- It breaks first for the Owner, whose rail holds everyone's bots: about 10 tiles fit.
+- "Opens on the bot you looked at last" needs something stored, which the app's rules don't allow today.
+- It gains 8 px for the bot's page over A in a small window, and loses 150 px on every other screen.
 
 ### Option C: "Server board"
 The place where the bots play is the frame, and everything about it is on one board.
 
 - **Navigation:** a bar at the top names the server ("HugoSMP") and has three tabs: **Board**, **Activity** and **Setup**. There is no sidebar.
-- **Board:** at the top, the server's totals (the balance of all bots together, how many are online) and quick actions that go to one bot or to all. Below, the bots as a column of compact rows. A click opens that bot **beside** the list, so the others stay visible; in a small window the list shrinks to a strip.
-- **Activity:** what happened while you were away, across all your bots: sales, payouts, kicks, restarts. For admins it's also the audit log.
-- **Setup:** Accounts, Servers, Workshop, Admin, Profile, Connection.
-- **For two servers:** the name in the bar becomes a switcher.
+- **Board:** the server's totals, quick actions that go to one bot or to all, and the bots as rows. A click opens that bot beside the list; in a small window the list shrinks to a strip.
+- **Activity:** what happened across your bots; for admins also the audit log.
 
-**Good:**
-- The best overview: the totals, every bot and the open bot on one screen.
-- The preset has a natural home. A HugoSMP user sees HugoSMP's actions and values first, which is what the brief's "the choice changes the navigation" asks for.
-- "What happened while I was away" has its own place.
+**Good:** one line answers "is everything fine, and how much do we have?"; the preset has a natural home; switching bots is easy in a wide window; "Activity" is the word people look for.
 
 **Bad:**
-- It's cramped at 800×600: two columns don't fit, so the list becomes a strip and the option loses its point there.
-- The server as the frame is weight nobody needs while all friends play on one server, and it's awkward with bots on two.
-- The most new things to build and polish: the totals, actions on all bots, the two-column bot page, the feed.
-- Actions on all bots at once go against D1-1 (nothing is designed for acting on many bots).
+- "Sell now" and "Pay out now" are set to all bots by default, and in a wide window the same buttons stand on the screen twice. People will press the wrong one.
+- A person with bots on two servers never sees all of them at once, and a bot shared with View only has no board at all: its server isn't told to that person.
+- The server's name stands over Setup and the audit log, which belong to no server. In the prototype the audit log even lost the other server's entries.
+- "Setup" hides the password, the accounts and the servers behind a word that sounds like something done once.
+- The most to build: a stored activity feed, actions on several bots with partial results, totals that say how old they are.
+
+### Option D: "Bots list" (the mix)
+A's home, with the three things the reviews asked for.
+
+- **Navigation:** A's sidebar, **always with words**. Under **Bots** it lists the person's own bots by name, each with its state and a mark when it needs its person; bots shared by others follow under a small heading. More than eight are reached through the home screen.
+- **Home:** one line on top ("Online 2 of 3 · Together 286,56M · 1 bot needs you"), then the cards, those that need their person first, with the button that fixes it on the card ("Sign in again").
+- **A bot:** one click from anywhere, as on B's rail, and by name.
+
+**Good:**
+- It answers the first question (all running? anything need me?) in words on the home screen and in the sidebar on every other screen.
+- Switching is one click, as in B; a name is always written out; nothing has to be stored to open the app.
+- It keeps the home screen for the warnings and for the Owner's long list, and the audit log at two clicks.
+- It keeps the sidebar and the home screen the user already decided on (see the conflicts below), so the least has to be re-decided.
+
+**Bad:**
+- The sidebar takes 176 px at 800×600, so the bot's page gets 624 px there. That matters less than it sounds: by the app's own rule a bot's page stacks into one column under 848 px in every option.
+- An admin with five bots just fits; about eleven entries fit in the sidebar at 600 px of height.
+- With exactly one bot, the home screen is a detour. (The app could open on the bot then.)
+- It is the least new of the four. If the app should feel like a new app, this doesn't.
 
 ## Side by side
 
-| | A: Bots home | B: Bot rail | C: Server board |
-|---|---|---|---|
-| Clicks to my bot when the app opens | 1 | 0 | 1 |
-| Switching to another bot | 2 (back, then the bot) | 1 | 1 |
-| All bots' details at a glance | yes | no, only their state | yes |
-| Room for the bot's page at 800×600 | 736 px (the sidebar as icons) | 744 px | 800 px, under a strip of tiles |
-| Good up to | 20 bots and more | about 8 | about 10 |
-| For a new friend | familiar | least to learn | most to take in |
-| An admin's way to the audit log | 2 clicks | 3 clicks | 1 click |
-| New things to build | few | some | most |
+| | A: Bots home | B: Bot rail | C: Server board | D: Bots list |
+|---|---|---|---|---|
+| "Are they all running?" when the app opens | yes, by name | only dots and letters | yes, with a total | yes, by name, with a total |
+| Clicks to a bot when the app opens | 1 | 0 if it's the one that opens, else 1 | 1 | 1 |
+| Switching to another bot | 2 | 1 | 1 | 1 |
+| Start a stopped bot from the first screen | 1 click | 2 | 2 | 1 click |
+| Room for the bot's page at 800×600 | 736 px | 744 px | 800 px, under a strip | 624 px |
+| Room for every other screen at 800×600 | 736 px | 584 px | 800 px | 624 px |
+| Good up to | 20 bots and more | about 10 tiles | about 10 rows | 8 named, then the home screen |
+| An admin's way to the audit log | 2 clicks | 3 clicks | 1 click, to a mixed feed | 2 clicks |
+| Needs something new stored or sent | no | the last bot, a colour per bot | a feed, the bots' servers, actions on several bots | no |
+| Conflicts with recorded decisions | Back | sidebar, Home, Back | sidebar, one scroller, Back, column switching | none found |
 
 ## What building the prototypes showed
-Found while the three were built (2026-12-23), before any review. The screenshots are made by `prototypes/scripts/shots.mjs`.
+Found while the first three were built (2026-12-23). The screenshots are made by `prototypes/scripts/shots.mjs`.
 
-**Option A**
-- At 800×600 an admin's five cards don't fit: two rows show and the fifth card is cut off. Three bots fit.
-- With the sidebar as icons, the count that says "something waits" sits on a small icon and is easy to miss.
-- A bot's page also opens from Accounts, Admin and the audit log, so Back leads to where you came from and not always to Bots.
+- **A:** five cards don't fit at 800×600. With the sidebar as icons, the count that says "something waits" is easy to miss. A bot's page also opens from Accounts, Admin and the audit log, so Back leads to where you came from.
+- **B:** a bot whose Microsoft sign-in has ended has a green dot like any other. For an admin the gear's area has three levels, with 584 px left for the screen. The logo has no place.
+- **C:** an admin with bots on two servers never sees all of them. The server's name is wrong for two of three tabs. The same quick actions stand on the screen twice. At 800×600 with a bot open it looks like B with a bar on top. A server without a preset has a bare list.
 
-**Option B**
-- **The rail can't show that an online bot needs its person.** A bot whose Microsoft sign-in has ended has a green dot like any other; only the gear gets a dot, and that doesn't say what waits.
-- For an admin the gear's area has three levels: the rail, the list, then Admin's own tabs. At 800 px that leaves 584 px for the screen.
-- The logo and the app's name have no place after the first run.
+## What the reviews found
+Two reviewers who hadn't seen the work, on 2026-12-23. Both reviewed A, B and C; D came out of their reports.
 
-**Option C**
-- **An admin with bots on two servers never sees all of them at once:** the board shows one server's bots, and the others are behind the switcher.
-- **The server's name in the bar is wrong for two of the three tabs.** Setup belongs to no server, and the audit log is the whole fleet's.
-- At 1100×720 with a bot open, the same three quick actions stand on the screen twice: for all bots and for this one.
-- At 800×600 with a bot open, the totals and the actions for all bots have to go. The option then looks like B with a bar on top.
-- A server without a preset has no totals and no actions, so its board is a bare list.
+**A friend who has never seen the app and can't code** (from 96 screenshots with the clicks that led to each, not from clicking; in the order B, C, A):
+- **Ranking for a normal user in a small window: A, C, B.** A because looking, starting and selling take no click or one, with no way to hit the wrong bot. C is the fastest to read and the only one with the total. B is last because it's the only one that doesn't say in words whether all bots run; "with just one bot, I'd put B first".
+- **What they'd change in A:** words on the menu; C's line on top; a jump from one bot to another; bots with a problem first, with the button that fixes it.
+- **Words they didn't understand:** agent, preset, audit log ("History would do"), Take over ("do I play as the bot? does it stop its job?"), Pay out now ("to whom?"), Check balance ("it's already there"), Link an account ("I wanted 'add a bot'"), Setup, Connection, Workshop, and the dot in `.SpareAlt`.
+- **Questions nobody answers:** "Every bot plays with an account of its own: do I have to buy a second one? Can I still play myself?" and "Will an admin have to approve my account?"
+- **Numbers:** `270,30M` and `1.284` read the wrong way round beside English words.
+
+**Architecture, security, and Java and Bedrock alike:**
+- **Ranking: A with the bots in its sidebar, then A, then B, then C.** That mix is option D.
+- Its findings on the options are in "Bad" above. Those on the shared parts are in the next two sections.
+- **Checked and found right:** hiding Admin changes no protection; B's live data is cheap; "Connection" and "Servers" solve a real clash; the prototype requests nothing from a network.
+
+## Conflicts with recorded decisions
+Each of these is a decision of the user's in ADR-0020 or the threat model. A conflict isn't a veto; the user may change a decision. None is changed until they say so.
+
+| Decision | What it says | Where D1 touches it |
+|---|---|---|
+| S75 | Only Admins read servers' settings; a list for everyone was rejected, because it shows where other people's bots play | "Everyone can read the saved servers." If Members get a list, it's a new, smaller answer: the name, icon, version check and preset of servers an admin published. Never an address, and never a row made from other people's bots |
+| S92 | The app keeps exactly one thing on the PC: the theme | B's "the bot you looked at last", and the first run's "Where do your bots play?" |
+| U91, U98 | A sidebar, with Profile in it and Log out at its foot | B and C drop the sidebar. All options move Log out behind the user's name |
+| U35, U88 | Home is the dashboard, and where warnings can't be missed | B removes it |
+| U111, S126 | One Back, in the frame | The prototype draws its own back links. Whichever option wins uses the frame's Back |
+| U105, U113 | A bot's page stacks under 848 px, and widening never goes back to stacked | The prototype switches earlier, so its 800×600 pictures show two columns where the app would stack. C switches back and forth |
+| S11, S54 | A bot's owner and its agent's name aren't told to everyone who sees the bot | The prototype's "Shared by sam" and "agent-2 went offline" on a bot's page |
+
+## What this needs that doesn't exist
+**Told to the user before they decide,** as the track's rules say. The build track delivers the bots' live facts (health, hunger, inventory, position); everything below is beyond that.
+
+**In every option:**
+- **A status question to a Minecraft server** (ping, MOTD, icon, version) is a new outside connection: nothing in the system asks a server for its status today. Someone has to ask: an agent (which already refuses internal addresses), the fleet's server, or the app. The icon is a picture a stranger's server chose and needs its own limits.
+- **A servers list for everyone** (see S75 above): a permission, a route, and a name, an icon and a preset per server, none of which a server's settings hold today.
+- **Quick actions:** a route, a permission, a limit, an audit entry, a message to the agent, progress and a result. **Who may press "Pay out now"** is open: a command that gives money away needs Manage today, a plain action only Control.
+- **The audit log's filters** by person and by kind, and bots' names in its sentences (the log holds IDs).
+- **The edition of an account** and its name in the game (`.Name` isn't a valid Minecraft name to the app today).
+- **Three more states** than the prototype shows: paused (someone is playing on the account, which a takeover also causes), failed (banned, wrong version, crash loop), and "last known" while live updates are down.
+
+**Only if chosen:**
+- **An activity feed for normal users** ("what happened while I was away"). It can't be the audit log opened up: that holds addresses, other people's names and failed logins, and it has no sales, payouts or kicks in it. The bots' timelines exist only in the app's memory. A feed is a new stored thing with its own rights and retention.
+- **Player heads** as bots' pictures: a fetch from Mojang's skin servers, which don't have Bedrock accounts' heads at all. That rules heads out as the thing that tells bots apart.
+- **A stored "last bot",** and a colour or picture per bot that stays when bots are added (B).
+- **Totals and actions over several bots** with per-bot rights, limits, audit entries and partial results (C).
 
 ## Recommendation
-**Option B, the bot rail,** with one thing taken from A if the reviews and the friends miss it: a first tile on the rail that shows all bots at a glance.
+**Option D, the bots list.**
 
-Why:
-1. The decided scale is 1 to 5 bots. A rail holds that easily, and a home screen for three cards is a detour.
-2. The window is small and the visits are short. B spends the least room on navigation and no click on getting there.
-3. The bot's page is about to carry much more (inventory, HUD values, the job, the live view, the takeover). It should get the whole window.
-4. It hides everything a normal user doesn't need behind one gear, which is what "a normal user must never feel the system underneath" asks for.
+Before the reviews this document recommended B. Both reviews ranked B third or last, for a reason the first draft got wrong: the first thing a person wants to know is whether all their bots are running and whether one needs them, and B is the only option that doesn't say it in words. B's advantage, one click to any bot, can be had in a sidebar that names the bots.
 
-What speaks against it, and what the reviews and the friends' test must show: whether people find the gear, whether the missing overview hurts, and whether bots can be told apart on the rail.
+Why D:
+1. It answers the first question in words, on the first screen and beside every other screen.
+2. It makes the frequent actions (start, sell now, sign in again) one click from the first screen.
+3. It needs nothing new stored and nothing new from the server beyond what every option needs.
+4. It conflicts with none of the decisions already made, so the user re-decides the least.
 
-This is a recommendation before anyone has clicked through the prototypes. It may change after the reviews.
+What speaks against it: it's the least new of the four, and 176 px of sidebar is a lot of an 800 px window. If the user wants the app to feel new, the place to get that is the bot's page (D4) and the look and motion (D2), not the navigation.
+
+**What only friends can show:** whether people find Profile behind their name, whether "Link an account" reads as "add a bot", and whether the sidebar's list is noticed at all.
 
 ## Open questions for the user
-Asked one at a time, after the reviews.
-1. Which option, or which mix.
-2. Is the server preset chosen per app user or per fleet? (The brief proposes per user.)
-3. May a normal user read an activity feed of their own bots, or does the audit log stay the admin's only?
-4. What tells bots apart in a list or on a rail: the account's player head (fetched from Mojang's skin servers, so a new outside connection and a privacy question), a colour and initials we draw ourselves, or a picture the user picks?
-5. The names: "Job", "Workshop", "Connection", "Admin", "People".
-6. Where the saved servers live for a normal user: a top-level entry, or only inside a bot's setup.
+Asked one at a time.
+1. Which option.
+2. May Members read a list of servers, and which of its facts? (Changes S75.)
+3. May the status of a Minecraft server be asked for (ping, MOTD, icon), and by whom? (A new outside connection.)
+4. Is the server preset chosen per app user, per fleet, or does it simply belong to the server a bot plays on? (The brief proposes per user. The prototype shows per server, the only one that works for bots on two servers.)
+5. A feed of "what happened while I was away" for normal users: now, later, or never? (A new stored thing.)
+6. What tells bots apart beside their names: a colour and initials we draw, or a picture the person picks? (Player heads are out: they don't exist for Bedrock.)
+7. Who may use a quick action that pays money out: Control or Manage?
+8. The names: "Job", "Workshop", "Connection", "Admin", "People", "Audit log" or "History", "Link an account" or "Add a bot".
+9. Numbers: `270,30M` as the server writes it, or in the app's own English form?
 
-## What this needs from the build track
-Nothing new for the structure itself. Two of the open questions would, if answered that way:
-- an activity feed for normal users needs the audit log (or the bots' timelines) readable by non-admins, filtered to what they may view;
-- player heads need a fetch from Mojang's skin servers. The app's window can't make it (its CSP allows images only from the app itself), so the Rust side or the fleet's server would fetch them: a new outside connection either way.
-
-Both go to the user before they decide, as the track's rules say.
+## How this will be tested
+Written once the option is approved: acceptance criteria, and one task a friend must manage without help.

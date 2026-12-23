@@ -57,6 +57,8 @@ const WAY = {
     audit: [/^Activity/],
   },
 };
+// D keeps A's sidebar, so its ways are A's.
+WAY.d = WAY.a;
 const PERSON = { new: "robin", user: "kim", admin: "alex" };
 
 /** One picture: a fresh page, the clicks, an optional last step, then the app window. */
@@ -102,7 +104,7 @@ const scroll = (to, words) => async ({ win }) => {
   return words;
 };
 
-for (const o of ["a", "b", "c"]) {
+for (const o of ["a", "b", "c", "d"]) {
   const way = WAY[o];
   index.push("", `## Option ${o.toUpperCase()}`, "", "### A new friend (no bots yet)");
   await shot(o, "new", 800, "01-welcome", []);

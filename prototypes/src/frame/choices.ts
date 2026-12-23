@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Persona } from "../shared/world/types";
 
-/** The three structures of D1. */
-export type OptionId = "a" | "b" | "c";
+/** The structures of D1: the first three, and D, the mix their reviews pointed to. */
+export type OptionId = "a" | "b" | "c" | "d";
 /** The app window's size. */
 export type WindowSize = "800" | "1100" | "fill";
 /** The app's theme. */
@@ -27,6 +27,7 @@ export const OPTIONS: Values<OptionId> = [
   { value: "a", label: "A · Bots home" },
   { value: "b", label: "B · Bot rail" },
   { value: "c", label: "C · Server board" },
+  { value: "d", label: "D · Bots list" },
 ];
 export const PEOPLE: Values<Persona> = [
   { value: "new", label: "New friend" },
