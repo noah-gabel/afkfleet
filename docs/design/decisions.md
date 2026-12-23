@@ -20,6 +20,15 @@ Every decision here is the user's, asked one question at a time. Each entry has 
 ### T-4. The order after D3 (2026-12-23)
 - **Chosen:** D2, the look, comes right after D3, before the other topics.
 
+### T-5. Real textures in the user's own prototype file, and nowhere else (2026-12-23)
+- **Chosen:** in the file the user plays themselves, hearts, hunger and items use Mojang's own textures, read from the 26.4.1 client jar downloaded from Mojang's server by the URL and hash in its version manifest (as spike S3 did), into a gitignored `target/`. The pixels stay sharp, never smoothed.
+- **The limits, in the user's words:** "Never open a launcher's folder." "Nothing of Mojang's goes into git, a PR or a file for friends; the friends' file gets our own icons."
+- **What it binds:** two builds of every prototype file from the same source, the user's and the friends'. This replaces, for the user's own file only, the earlier rule that a prototype uses no Mojang texture. Screenshots that show such a texture stay local too.
+
+### T-6. Motion is chosen by comparing styles on the same moments (2026-12-23)
+- **Chosen:** "The current animations aren't good enough." D2 shows two or three motion styles side by side on the same six moments: a sheet opens and closes; an item arrives in a slot; an item moves between slots; hearts change; "Pay out now" goes from button to progress to result; a line is added to a list. Calm, Apple-like, interruptible, and "Reduce motion" respected.
+- **What it binds:** D2's motion isn't decided from a description or from one implementation. A motion style is a choice of its own, beside the look.
+
 ## D1: structure and navigation
 
 ### D1-1. The app is built and polished for a few bots per person (2026-12-23)

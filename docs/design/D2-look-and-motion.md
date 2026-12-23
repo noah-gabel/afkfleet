@@ -39,6 +39,18 @@ The app works and passes its checks (contrast, focus, both themes), and the user
 - **State is never colour alone:** a shape and a word go with it, as today.
 - **The numbers are the tuning panel's:** a look is a set of values (durations, a spring, a spacing scale, corner sizes, colours), and the user can change each and hand the set back.
 
+## The motion styles
+By the user's word (T-6), the motion is chosen by comparing styles on the same six moments, in a "Motion lab" of the prototype: a sheet opens and closes; an item arrives in a slot; an item moves between slots; hearts change; "Pay out now" goes from button to progress to result; a line is added to a list. Three styles, each a whole, independent of the look:
+
+- **Travel:** things move from where they come from to where they belong, on a spring with no overshoot. It shows origin and destination best, and has the most movement on the screen.
+- **Settle:** things arrive with a little depth (a small scale and lift) and a hint of overshoot that dies at once. It feels the most physical, and is the easiest to overdo.
+- **Dissolve:** things change in place, by opacity and a very small scale, with almost no travel. The quietest and the cheapest, and the least able to show what turned into what.
+
+In every style a motion can be interrupted and keeps its speed when it turns around, only position, scale and opacity move, and "Reduce motion" keeps the meaning without the travel. The names and the exact character are the prototype's to settle; what the user picks, and the values they tune, replace this section.
+
+## The textures
+By the user's word (T-5), the hearts, the hunger and the items look like the game's own. In the user's own prototype file they are the game's own, read from the client jar downloaded from Mojang's server; in a file for friends, and in everything that goes into git, they are our drawn ones. In the real app the textures come from the person's own Minecraft, as the live view's do (the build track's spike S3), with our drawn ones as the fallback: a look must work with both. Pixels are never smoothed: a sprite is scaled by whole numbers only.
+
 ## The looks
 
 ### Look 1: "Graphite", today's look made consistent
