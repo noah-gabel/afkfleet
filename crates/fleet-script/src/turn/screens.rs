@@ -117,7 +117,12 @@ impl Turn {
     /// Of a press that isn't known to have gone out after it, nobody can say
     /// for certain that it went down before: the news that the screen was gone
     /// may have crossed it. So if such an input isn't pressed again at once,
-    /// it's released, and the session holds nothing the script believes is up.
+    /// it's released, and once the session has taken that release it holds
+    /// nothing the script believes is up. One it doesn't take, too busy or too
+    /// slow to answer, is skipped like any action of a script's and not tried
+    /// again: then the input can stay down though the script reads it as up
+    /// (ADR-0061).
+    ///
     /// Between worlds the session takes no release, and whatever puts the bot
     /// into the next one releases everything first.
     fn a_screen_is_gone(&mut self, opened: ScreenId) {
