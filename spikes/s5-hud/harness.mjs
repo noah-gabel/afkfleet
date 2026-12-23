@@ -19,7 +19,13 @@ const team = process.argv[2] === "team";
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // The container's own password, new at each of its starts; never printed.
-const password = execFileSync("docker", [...COMPOSE, "sed", "-n", "s/^rcon.password=//p", "server.properties"])
+const password = execFileSync("docker", [
+  ...COMPOSE,
+  "sed",
+  "-n",
+  "s/^rcon.password=//p",
+  "server.properties",
+])
   .toString()
   .trim();
 const tunnel = spawn(
@@ -46,8 +52,14 @@ function send(type, body) {
   packet.writeInt32LE(type, 8);
   text.copy(packet, 12);
   return new Promise((done, failed) => {
-    const timer = setTimeout(() => failed(new Error(`no answer to: ${type === 2 ? body : "the password"}`)), 10_000);
-    answered = (answer) => (clearTimeout(timer), done(answer));
+    const timer = setTimeout(
+      () => failed(new Error(`no answer to: ${type === 2 ? body : "the password"}`)),
+      10_000,
+    );
+    answered = (answer) => {
+      clearTimeout(timer);
+      done(answer);
+    };
     tunnel.stdin.write(packet);
   });
 }
@@ -58,7 +70,8 @@ async function run(command) {
   const before = Date.now();
   const { body } = await send(2, command);
   done.push({ before, after: Date.now(), command, answer: body });
-  if (/Unknown|Incorrect|Expected|Invalid|error|<--/i.test(body)) console.log(`? ${command}\n  ${body}`);
+  if (/Unknown|Incorrect|Expected|Invalid|error|<--/i.test(body))
+    console.log(`? ${command}\n  ${body}`);
   return body;
 }
 const text = (component) => JSON.stringify(component);
@@ -70,29 +83,57 @@ const line = async (owner, score, name, format) => {
   if (name) await run(`scoreboard players display name ${owner} hud ${text(name)}`);
   if (format) await run(`scoreboard players display numberformat ${owner} hud ${format}`);
 };
-for (const objective of ["hud", "red", "ticks"]) await run(`scoreboard objectives remove ${objective}`);
+for (const objective of ["hud", "red", "ticks"])
+  await run(`scoreboard objectives remove ${objective}`);
 await run("bossbar remove s5:bar");
 for (const name of ["line", "red"]) await run(`team remove ${name}`);
 
-await run(`scoreboard objectives add hud dummy ${text(["", { text: "\ue000", font: "example:hud" }, " Title 1"])}`);
+await run(
+  `scoreboard objectives add hud dummy ${text(["", { text: "\ue000", font: "example:hud" }, " Title 1"])}`,
+);
 await run("scoreboard objectives setdisplay sidebar hud");
 await line("Plain_Entry", 15);
 await line("shown", 14, { text: "Label 123,45M", color: "gold" });
 await line("fixed", 13, "Fixed", `fixed ${text({ text: "67,8K", color: "aqua" })}`);
 await line("blank", 12, "Blank label", "blank");
-await line("styled", 11, "Styled", `styled ${text({ color: "red", bold: true, font: "example:digits" })}`);
+await line(
+  "styled",
+  11,
+  "Styled",
+  `styled ${text({ color: "red", bold: true, font: "example:digits" })}`,
+);
 await run("team add line");
 await run(`team modify line prefix ${text({ text: "Team label ", color: "gray" })}`);
 await run(`team modify line suffix ${text({ text: "9,87M", color: "green" })}`);
 await run("team join line §a§r");
 await line("§a§r", 10, null, "blank");
-await line("glyph", 9, [{ text: "\ue001\uf801", font: "example:hud" }, " Glyph label 12,34B"], "blank");
+await line(
+  "glyph",
+  9,
+  [{ text: "\ue001\uf801", font: "example:hud" }, " Glyph label 12,34B"],
+  "blank",
+);
 await line("changing", 8, "Changing 0,00M", "blank");
 await line("names", 7, "S5Probe and S5Other: 42", "blank");
-await line("translated", 6, { translate: "hud.example.money", fallback: "Money %s", with: ["1,2M"] }, "blank");
+await line(
+  "translated",
+  6,
+  { translate: "hud.example.money", fallback: "Money %s", with: ["1,2M"] },
+  "blank",
+);
 // Three kinds of icons that need no font. Each line's packet is one azalea has to read.
-await line("sprite", 5, ["", { object: "atlas", atlas: "minecraft:blocks", sprite: "block/stone" }, " Sprite 3"], "blank");
-await line("item", 5, ["", { object: "atlas", atlas: "minecraft:items", sprite: "item/diamond" }, " Item 3"], "blank");
+await line(
+  "sprite",
+  5,
+  ["", { object: "atlas", atlas: "minecraft:blocks", sprite: "block/stone" }, " Sprite 3"],
+  "blank",
+);
+await line(
+  "item",
+  5,
+  ["", { object: "atlas", atlas: "minecraft:items", sprite: "item/diamond" }, " Item 3"],
+  "blank",
+);
 await line("head", 5, ["", { object: "player", player: { name: "S5Other" } }, " Head 3"], "blank");
 await line("legacy", 4, "§6Legacy §l7,5K", "blank");
 await line("Owner_0,1M", 3, null, "blank");
@@ -113,8 +154,19 @@ if (team) {
 mkdirSync(OUT, { recursive: true });
 const tool = (name, seconds, out) =>
   new Promise((ended) => {
-    const args = ["--server", "127.0.0.1:25567", "--offline", name, "--seconds", `${seconds}`, "--out", out];
-    const child = spawn(TOOL, args, { stdio: ["ignore", name === "S5Probe" ? "inherit" : "ignore", "inherit"] });
+    const args = [
+      "--server",
+      "127.0.0.1:25567",
+      "--offline",
+      name,
+      "--seconds",
+      `${seconds}`,
+      "--out",
+      out,
+    ];
+    const child = spawn(TOOL, args, {
+      stdio: ["ignore", name === "S5Probe" ? "inherit" : "ignore", "inherit"],
+    });
     child.on("exit", ended);
   });
 // A second player, so that the tab list holds another name.
@@ -134,9 +186,11 @@ for (let second = 1; second <= 27; second++) {
   await sleep(Math.max(0, start + second * 1_000 - Date.now()));
   const value = `${second},${String((second * 37) % 100).padStart(2, "0")}M`;
   await run(`scoreboard players display name changing hud ${text(`Changing ${value}`)}`);
-  if (second % 5 === 0) await run(`title S5Probe actionbar ${text({ text: `Bar ${second}/100`, color: "yellow" })}`);
+  if (second % 5 === 0)
+    await run(`title S5Probe actionbar ${text({ text: `Bar ${second}/100`, color: "yellow" })}`);
   if (second % 3 === 0) await run(`bossbar set s5:bar value ${second}`);
-  if (second === 9) await run(`bossbar set s5:bar name ${text(["Event ", { text: "44", color: "red" }])}`);
+  if (second === 9)
+    await run(`bossbar set s5:bar name ${text(["Event ", { text: "44", color: "red" }])}`);
   if (second % 4 === 0) {
     await run(`team modify line suffix ${text({ text: `${second},5M`, color: "green" })}`);
     // The classic way to change a line whose text is its owner: a new owner at the same score.
