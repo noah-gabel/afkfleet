@@ -371,11 +371,12 @@ mod tests {
     }
 
     #[test]
-    fn azaleas_bot_plugins_and_the_liveness_plugin_are_added() {
+    fn azaleas_bot_plugins_the_liveness_and_the_unread_plugin_are_added() {
         let app = app();
 
         assert!(app.is_plugin_added::<azalea::bot::BotPlugin>());
         assert!(app.is_plugin_added::<PacketLivenessPlugin>());
+        assert!(app.is_plugin_added::<UnreadPlugin>());
     }
 
     /// Bevy warns, at a schedule's first run, about every pair of systems

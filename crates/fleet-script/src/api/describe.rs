@@ -795,7 +795,7 @@ pub const fn reason_meaning(reason: Refusal) -> &'static str {
             "No answer came within 5 s: the server may or may not have done it. The screen takes no click until it's opened again."
         }
         Refusal::ScreenUnsure => {
-            "The server sent something about the screen, the cursor or the inventory that the bot couldn't read, so what it shows may be gone. No click goes out until the server opens a screen again, or sends the whole content of the open one; after a lost opening, only until the next opening. The screen can be closed."
+            "The bot couldn't read something the server sent about the screen, so what it shows may be gone. A new screen helps."
         }
         Refusal::NoSign => "No sign editor waits for an answer.",
         Refusal::SignChanged => "Another sign editor is open than the one the hook saw.",
@@ -804,7 +804,7 @@ pub const fn reason_meaning(reason: Refusal) -> &'static str {
             "The server corrected the screen: it put things back or did otherwise. A plugin's button answers so though it acted; judge by the screen that follows."
         }
         Refusal::Unclear => {
-            "The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name: it may have done it, once or more. Judge by the screen."
+            "The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name, or sent something the bot couldn't read: it may have done it, once or more. Judge by the screen."
         }
         Refusal::Replaced => {
             "The screen closed, or another opened, before the answer: the server may have done it."

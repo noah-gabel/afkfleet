@@ -16,6 +16,11 @@
 //!   the content and slot packets a vanilla client applies to it: azalea
 //!   keeps one for every window, set only from a slot packet of the window
 //!   it has open (window 0 while none is) and never from a whole content.
+//! - **What azalea couldn't read** ([`Unread`], ADR-0062) comes in its place
+//!   among them. If it's about the bot's screens ([`lost`]), the gate lets
+//!   no action out until the server opens a screen again or sends the whole
+//!   content of the open one, as it says: the bot is still shown what was
+//!   there before, and may close it.
 //! - **What azalea leaves out is put right** on its `Inventory`, so the
 //!   snapshot and the prediction start from what a vanilla client shows:
 //!   the cursor that a whole content or `SetCursorItem` carries, a
@@ -59,7 +64,7 @@
 //!   pins the order). Every way a screen ends ends it, its barrier sent then
 //!   ([`Menus::end_batch`]): the server's close, another screen, a sign
 //!   editor, a death, a world change; the bot's own close sends it before
-//!   the close.
+//!   the close. A packet of the screen's that couldn't be read ends it too.
 //! - **Unanswered** ([`expire`], every game tick): an action whose
 //!   barrier had no reply in 5 s.
 //!
@@ -76,8 +81,10 @@ mod send;
 #[cfg(test)]
 mod tests;
 
+use core::iter::Peekable;
 use std::time::{Duration, Instant};
 
+use azalea::InGameState;
 use azalea::app::{App, Plugin, Update};
 use azalea::core::tick::GameTick;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
@@ -91,9 +98,9 @@ use azalea::ecs::entity::Entity;
 use azalea::ecs::lifecycle::Add;
 use azalea::ecs::message::MessageReader;
 use azalea::ecs::observer::On;
-use azalea::ecs::query::With;
+use azalea::ecs::query::{Has, With};
 use azalea::ecs::schedule::IntoScheduleConfigs as _;
-use azalea::ecs::system::{Commands, Query};
+use azalea::ecs::system::{Commands, Query, Res};
 use azalea::ecs::world::World;
 use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
@@ -111,8 +118,8 @@ use azalea::registry::item::ItemStack;
 use chrono::{DateTime, Utc};
 use fleet_core::mode::GameAction;
 use fleet_core::script::menu::{
-    ClickGate, Opening, Screen, ScreenId, ScreenKind, SignDesk, SignSide, StateId, TradeOffer,
-    WindowId,
+    ClickGate, Lost, Opening, Screen, ScreenId, ScreenKind, SignDesk, SignSide, StateId,
+    TradeOffer, WindowId,
 };
 use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
@@ -123,6 +130,7 @@ pub(crate) use self::send::command;
 #[cfg(test)]
 pub(crate) use self::send::perform;
 use crate::events::{BridgeControl, MenuReport, render_within};
+use crate::unread::Unread;
 
 /// The OS's monotonic clock, from the moment a bot's [`Menus`] are made.
 #[derive(Debug)]
@@ -378,6 +386,25 @@ impl Menus {
         }
     }
 
+    /// The server sent the packet `name`, which is about the bot's screens
+    /// and which azalea couldn't read (ADR-0062): what `lost` says is no
+    /// longer known, and the gate lets nothing out but a close until it is.
+    /// A batch spread over ticks ends first, its barrier queued on
+    /// `commands`: its next move would go onto a slot nobody knows.
+    fn unreadable(&mut self, name: Option<&str>, lost: Lost, commands: &mut Commands, bot: Entity) {
+        self.end_batch(commands, bot);
+        self.gate.unreadable(lost);
+        // A content makes the screen sure again, and no content brings a
+        // merchant's trades: the ones before are gone for good.
+        if name == Some(lost::TRADES)
+            && let Some(open) = &mut self.screen
+            && !open.offers.is_empty()
+        {
+            open.offers.clear();
+            self.updated();
+        }
+    }
+
     /// A whole content: azalea put the items in; the state and the cursor
     /// are fleet-mc's.
     fn content(&mut self, inventory: &mut Inventory, content: &ClientboundContainerSetContent) {
@@ -564,6 +591,7 @@ impl Plugin for MenuPlugin {
         // lets the plugin work on its own.
         app.add_message::<ReceiveGamePacketEvent>()
             .add_message::<DeathEvent>()
+            .init_resource::<Unread>()
             .add_observer(
                 move |spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                     commands
@@ -607,15 +635,19 @@ impl Plugin for MenuPlugin {
 }
 
 /// Reads the frame's packets for the bot's screens, in the order they
-/// came, after azalea's own handlers.
+/// came, after azalea's own handlers; and in their places among them, the
+/// ones azalea couldn't read ([`Unread`]), which are its one bot's.
 fn read_packets(
     mut commands: Commands,
     mut packets: MessageReader<ReceiveGamePacketEvent>,
-    mut bots: Query<(&mut Menus, &mut Inventory), With<LocalEntity>>,
+    unread: Res<Unread>,
+    mut bots: Query<Screens, With<LocalEntity>>,
 ) {
-    for received in packets.read() {
+    let mut lost = unread.into_inner().places().peekable();
+    for (before, received) in packets.read().enumerate() {
+        read_lost(&mut lost, before, &mut commands, &mut bots);
         let bot = received.entity;
-        let Ok((mut menus, mut inventory)) = bots.get_mut(bot) else {
+        let Ok((_, mut menus, mut inventory, _)) = bots.get_mut(bot) else {
             continue;
         };
         match &*received.packet {
@@ -692,6 +724,43 @@ fn read_packets(
                 ended(&mut menus, &mut commands, bot);
             }
             _ => {}
+        }
+    }
+    read_lost(&mut lost, usize::MAX, &mut commands, &mut bots);
+}
+
+/// What [`read_packets`] reads and writes of a bot.
+type Screens = (
+    Entity,
+    &'static mut Menus,
+    &'static mut Inventory,
+    Has<InGameState>,
+);
+
+/// The packets azalea couldn't read that came before the frame's game
+/// packet `until`, and that are about the bot's screens. An App's reader
+/// reads its one bot's connection, so they're that bot's. One without a name
+/// counts only in the game: no screen is open before it, or while the server
+/// configures the bot anew.
+fn read_lost<'a>(
+    lost: &mut Peekable<impl Iterator<Item = (usize, Option<&'a str>)>>,
+    until: usize,
+    commands: &mut Commands,
+    bots: &mut Query<Screens, With<LocalEntity>>,
+) {
+    while let Some((_, name)) = lost.next_if(|(before, _)| *before <= until) {
+        let Some(what) = lost::lost(name) else {
+            continue;
+        };
+        for (bot, mut menus, _, in_game) in &mut *bots {
+            if name.is_none() && !in_game {
+                continue;
+            }
+            debug!(
+                packet = name,
+                "the screen is unsure: a packet of it couldn't be read"
+            );
+            menus.unreadable(name, what, commands, bot);
         }
     }
 }

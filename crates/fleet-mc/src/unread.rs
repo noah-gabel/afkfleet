@@ -89,6 +89,7 @@ impl Unread {
     }
 
     /// How many packets of each name.
+    #[cfg(test)]
     pub(crate) fn counts(&self) -> impl Iterator<Item = (Option<&str>, u32)> {
         self.counts
             .iter()
@@ -173,7 +174,7 @@ fn heard(
     drop(LISTENING.take());
     let game = packets.len();
     packets.clear();
-    *unread = core::mem::take(&mut *ear.hearing()).unread(game);
+    *unread = core::mem::take(&mut *ear.into_inner().hearing()).unread(game);
 }
 
 /// The `tracing` subscriber that stands before the thread's own while
@@ -574,8 +575,9 @@ mod tests {
         }
     }
 
-    fn named(name: &str) -> Name {
-        Some(name.into())
+    /// A packet's name as [`Unread`] keeps it.
+    fn boxed(name: &str) -> Box<str> {
+        name.into()
     }
 
     // --- What is heard, with azalea's own reader ---
@@ -592,7 +594,7 @@ mod tests {
 
         let heard = reader.frame([unread(&packet)]);
 
-        assert_eq!(heard.counts, [(named(name), 1)]);
+        assert_eq!(heard.counts, [(Some(boxed(name)), 1)]);
     }
 
     #[test]
@@ -605,7 +607,7 @@ mod tests {
 
         let heard = reader.frame([bytes]);
 
-        assert_eq!(heard.counts, [(named("login_disconnect"), 1)]);
+        assert_eq!(heard.counts, [(Some(boxed("login_disconnect")), 1)]);
     }
 
     #[rstest]
@@ -648,17 +650,17 @@ mod tests {
         assert_eq!(
             heard.places,
             [
-                (0, named("open_screen")),
-                (1, named("container_set_content")),
-                (3, named("container_set_content")),
-                (3, named("open_screen")),
+                (0, Some(boxed("open_screen"))),
+                (1, Some(boxed("container_set_content"))),
+                (3, Some(boxed("container_set_content"))),
+                (3, Some(boxed("open_screen"))),
             ]
         );
         assert_eq!(
             heard.counts,
             [
-                (named("open_screen"), 2),
-                (named("container_set_content"), 3)
+                (Some(boxed("open_screen")), 2),
+                (Some(boxed("container_set_content")), 3)
             ]
         );
     }
@@ -677,7 +679,7 @@ mod tests {
             heard = reader.unread();
         }
 
-        assert_eq!(heard.counts, [(named("container_set_content"), 1)]);
+        assert_eq!(heard.counts, [(Some(boxed("container_set_content")), 1)]);
     }
 
     #[test]
@@ -782,8 +784,8 @@ mod tests {
         let first = reader.frame([read(), unread(&opening())]);
         let second = reader.frame([unread(&content())]);
 
-        assert_eq!(first.places, [(1, named("open_screen"))]);
-        assert_eq!(second.counts, [(named("container_set_content"), 1)]);
+        assert_eq!(first.places, [(1, Some(boxed("open_screen")))]);
+        assert_eq!(second.counts, [(Some(boxed("container_set_content")), 1)]);
     }
 
     /// Notes the target and the level of every event that reaches it, of
@@ -832,7 +834,7 @@ mod tests {
             (heard, dispatcher::get_default(Dispatch::is::<Noting>))
         });
 
-        assert_eq!(heard.places, [(1, named("open_screen"))]);
+        assert_eq!(heard.places, [(1, Some(boxed("open_screen")))]);
         assert!(after, "the log is the thread's own again");
         assert_eq!(
             *log.0.lock().unwrap(),
@@ -871,7 +873,7 @@ mod tests {
             [frames(opening()), frames(team())].map(|thread| thread.join().unwrap())
         });
 
-        assert_eq!(one.counts, [(named("open_screen"), 1)]);
+        assert_eq!(one.counts, [(Some(boxed("open_screen")), 1)]);
         assert_eq!(other, Unread::default());
         assert_eq!(apart, [100, 100]);
     }
@@ -892,7 +894,7 @@ mod tests {
 
         let heard = reader.frame(flood);
 
-        assert_eq!(heard.counts, [(named("set_player_team"), 5_000)]);
+        assert_eq!(heard.counts, [(Some(boxed("set_player_team")), 5_000)]);
         assert_eq!(heard.places, []);
     }
 
@@ -915,8 +917,8 @@ mod tests {
         assert_eq!(
             heard.counts,
             [
-                (named("container_set_content"), 10_000),
-                (named("open_screen"), 10_000)
+                (Some(boxed("container_set_content")), 10_000),
+                (Some(boxed("open_screen")), 10_000)
             ]
         );
     }
@@ -925,7 +927,7 @@ mod tests {
     #[test]
     fn a_name_that_first_comes_past_the_bound_has_its_places_too() {
         let mut hearing = Hearing::default();
-        for _ in 0..MOST_PLACES + 1 {
+        for _ in 0..=MOST_PLACES {
             hearing.lost(Some("container_set_content"), true);
             hearing.read += 1;
         }
@@ -941,8 +943,10 @@ mod tests {
     /// count doesn't fit.
     #[test]
     fn places_that_dont_fit_what_the_session_got_are_both_ends_of_the_frame() {
-        let mut hearing = Hearing::default();
-        hearing.read = 2;
+        let mut hearing = Hearing {
+            read: 2,
+            ..Hearing::default()
+        };
         hearing.lost(Some("container_set_content"), true);
         hearing.lost(Some("open_screen"), true);
 
@@ -953,10 +957,10 @@ mod tests {
 
     fn both_ends() -> [(usize, Name); 4] {
         [
-            (0, named("container_set_content")),
-            (0, named("open_screen")),
-            (usize::MAX, named("container_set_content")),
-            (usize::MAX, named("open_screen")),
+            (0, Some(boxed("container_set_content"))),
+            (0, Some(boxed("open_screen"))),
+            (usize::MAX, Some(boxed("container_set_content"))),
+            (usize::MAX, Some(boxed("open_screen"))),
         ]
     }
 

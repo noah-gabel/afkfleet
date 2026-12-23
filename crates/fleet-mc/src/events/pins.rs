@@ -10,8 +10,9 @@
 //!   without the kind azalea asks for.
 //!
 //! azalea then drops the whole packet, whatever else it holds, with an
-//! `error` line of its own ("Error reading packet"). The session hears
-//! nothing: no event, no counter.
+//! `error` line of its own ("Error reading packet"). The session gets no
+//! event and no counter of azalea's: fleet-mc hears of it from that line
+//! ([`crate::unread`], ADR-0062), and knows its name and nothing it held.
 //!
 //! A test here fails when azalea reads such a text, and the pin's bump then
 //! takes that text out of these tests' values:
@@ -25,8 +26,11 @@
 //!   asks for the kind, which a server leaves out
 //!   ([`azalea_asks_for_an_icons_kind`]).
 //!
-//! The worst of it is held where the clicks are, in
-//! `menu::tests::a_page_azalea_cant_read_leaves_the_page_before_and_a_click_on_it_goes_out`.
+//! The worst of it is held where the clicks are: a lost page leaves the page
+//! before in the bot's screen
+//! (`menu::tests::azalea_still_shows_the_page_before_when_it_cant_read_the_next`),
+//! and no click goes out onto it
+//! (`menu::tests::a_click_on_the_page_before_one_azalea_couldnt_read_is_refused`).
 
 use std::io::Cursor;
 

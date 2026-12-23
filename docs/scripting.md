@@ -145,11 +145,12 @@ if !mouse.left.tap().ok {
 | `slot_changed` | A slot the click touches holds something else than the hook or the slot saw. |
 | `click_pending` | An earlier action's fate hasn't come yet. |
 | `unanswered` | No answer came within 5 s: the server may or may not have done it. The screen takes no click until it's opened again. |
+| `screen_unsure` | The bot couldn't read something the server sent about the screen, so what it shows may be gone. A new screen helps. |
 | `no_sign` | No sign editor waits for an answer. |
 | `sign_changed` | Another sign editor is open than the one the hook saw. |
 | `sign_answered` | The sign editor was answered already. |
 | `rejected` | The server corrected the screen: it put things back or did otherwise. A plugin's button answers so though it acted; judge by the screen that follows. |
-| `unclear` | The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name: it may have done it, once or more. Judge by the screen. |
+| `unclear` | The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name, or sent something the bot couldn't read: it may have done it, once or more. Judge by the screen. |
 | `replaced` | The screen closed, or another opened, before the answer: the server may have done it. |
 <!-- end of generated table -->
 
@@ -733,14 +734,23 @@ Every action a hook was given `ok` for gets exactly one `on_click(result)`: the 
 |---|---|
 | (none) | Nothing: the server did what a vanilla client predicts |
 | `rejected` | The server corrected the screen: it put things back, or did otherwise. **A plugin's buttons answer so though they acted:** a plugin cancels the click on its own button and puts the item back, then does its work |
-| `unclear` | The server corrected the screen after a click on a result slot (a trade's, an anvil's, a craft's), after a shift-click on a screen whose moves the bot can't follow exactly, or after a screen's button, a trade or a name: it may have done what was asked, once or more. A shift-click on a villager's result trades as long as the payment lasts, and an anvil asks the levels the server decides. The bot follows a shift-click on the chests, the barrel, the dispenser, the dropper, the hopper, the inventory, the crafting table and a merchant; on any other screen (a furnace, a shulker box, an anvil, a brewing stand, …) a corrected one is `unclear` |
+| `unclear` | The server corrected the screen after a click on a result slot (a trade's, an anvil's, a craft's), after a shift-click on a screen whose moves the bot can't follow exactly, or after a screen's button, a trade or a name, or it sent something about the screen that the bot couldn't read: it may have done what was asked, once or more. A shift-click on a villager's result trades as long as the payment lasts, and an anvil asks the levels the server decides. The bot follows a shift-click on the chests, the barrel, the dispenser, the dropper, the hopper, the inventory, the crafting table and a merchant; on any other screen (a furnace, a shulker box, an anvil, a brewing stand, …) a corrected one is `unclear` |
 | `replaced` | The screen closed, or another opened, before the answer: the server may have done it |
 | `unanswered` | No answer came within 5 seconds: the server may have done it. The screen takes no click until it's opened again; close it and open it anew |
+| `screen_unsure` | It wasn't sent: the server sent something about the screen that the bot couldn't read. See [below](#a-screen-the-bot-couldnt-read) |
 | `screen_changed`, `slot_changed`, … | It wasn't sent after all: the screen changed between the hook and the moment of sending |
 
 **A fate never decides a repeat. Judge a step by the screen that follows it:** the confirm screen that opens, the listing that's gone, the items in the inventory. A script that clicks again because a click came back `rejected`, `unclear`, `replaced` or `unanswered` can buy twice. Every example below reads the next screen or the inventory instead.
 
 **Every click that wasn't sent, came back other than `ok` or got no answer is a line in the script's log,** written by the runtime, and so is every click a hook was refused: the click limit bounds them, so none is ever dropped. The app labels them "Click": what was clicked, what came of it in words, and the name `on_click` reads, as in "a click on slot 13 may have worked: the script checks the next screen (unclear)".
+
+#### A screen the bot couldn't read
+The bot can't read every packet a server sends: some texts with newer styles (a shadow's color, an icon, a player's head) are beyond the library it's built on, and it then loses the whole packet they came in. When what was lost belongs to the screen, the cursor or the inventory, what the script sees may be a page that's gone, so **no click, button, trade or name goes out:** each is refused as `screen_unsure`, a refusal like any other, and nothing of a script's code has to change for it.
+
+- **The screen is good again** when the server opens a screen, or when it sends the open one's whole content once more (the next page, say). If the opening itself was lost, only the next opening helps: the bot doesn't know what the server has open. The bot's own inventory waits for the same.
+- **`menu.close()` always goes out.** It's the way on: close the screen and ask the server for it anew.
+- **A script that always waits for the next page** and gets `screen_unsure` every time is on a menu the bot can't read. Stop after a few tries.
+- A sidebar, a chat line, the tab list or a title that couldn't be read never holds a click back.
 
 **What a server can notice.** After every click and every close the bot asks the server for its statistics, as a vanilla client's statistics screen does: the server's answer to that request is how the runtime knows the click or the close was handled. A vanilla client never asks for statistics while a container is open, so a server's anti-cheat could notice it. Whether that matters is yours to weigh per server; try a new server with one bot first.
 

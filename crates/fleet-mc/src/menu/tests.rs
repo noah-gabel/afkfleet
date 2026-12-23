@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use azalea::FormattedText;
+use azalea::InGameState;
 use azalea::app::App;
 use azalea::connection::RawConnection;
 use azalea::core::tick::GameTick;
@@ -117,6 +118,7 @@ impl Scene {
                 PlayerAbilities::default(),
                 overworld,
                 RawConnection::new_networkless(ConnectionProtocol::Game),
+                InGameState,
             ))
             .id();
         let sent = Arc::new(Mutex::new(Vec::new()));
@@ -1346,6 +1348,33 @@ fn a_packet_azalea_cant_name_makes_the_screen_unsure() {
     scene.frame([vec![0xff, 0x7f]]);
 
     assert_eq!(scene.click(&screen, ClickKind::Left, 0), UNSURE);
+}
+
+/// No screen is open before the game, or while the server configures the bot
+/// anew: a packet of those phases that azalea has no name for (a proxy's own,
+/// say) is none of a screen's, and the game that follows starts sure.
+#[test]
+fn a_packet_without_a_name_before_the_game_makes_nothing_unsure() {
+    let mut scene = Scene::new();
+    let bot = scene.bot;
+    let phase = |scene: &mut Scene, phase| {
+        let mut bot = scene.app.world_mut().entity_mut(bot);
+        bot.get_mut::<RawConnection>().unwrap().state = phase;
+        if phase == ConnectionProtocol::Game {
+            bot.insert(InGameState);
+        } else {
+            bot.remove::<InGameState>();
+        }
+    };
+
+    phase(&mut scene, ConnectionProtocol::Configuration);
+    scene.frame([vec![0xff, 0x7f]]);
+    let heard = scene.app.world().resource::<Unread>().counts().count();
+    phase(&mut scene, ConnectionProtocol::Game);
+    let own = own_inventory(&mut scene);
+
+    assert_eq!(heard, 1);
+    assert_eq!(scene.click(&own, ClickKind::Left, 45), Ok(()));
 }
 
 /// Sure again after the whole content came, whichever frame it came in, and

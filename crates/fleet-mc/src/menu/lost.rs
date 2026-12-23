@@ -13,13 +13,37 @@ use fleet_core::script::menu::Lost;
 /// azalea's names, with what's lost when one can't be read. A new packet
 /// that [`read_packets`](super::read_packets) reads joins them, or the
 /// tests' list of those left out with its reason.
-const CHANGES: [(&str, Lost); 0] = [];
+const CHANGES: [(&str, Lost); 12] = [
+    // Which screen is open. A sign editor takes the place of the client's
+    // screen, and a login or a world change ends it.
+    ("open_screen", Lost::Opening),
+    ("mount_screen_open", Lost::Opening),
+    ("open_sign_editor", Lost::Opening),
+    ("container_close", Lost::Opening),
+    ("login", Lost::Opening),
+    ("respawn", Lost::Opening),
+    // What the open one, the cursor or the inventory holds.
+    ("container_set_content", Lost::Content),
+    ("container_set_slot", Lost::Content),
+    ("container_set_data", Lost::Content),
+    ("set_cursor_item", Lost::Content),
+    ("set_player_inventory", Lost::Content),
+    (TRADES, Lost::Content),
+];
+
+/// A merchant's trades, which no content brings again.
+pub(super) const TRADES: &str = "merchant_offers";
 
 /// What a packet with this name takes with it when it can't be read, or
 /// `None` for one that isn't about the bot's screens.
 pub(super) fn lost(name: Option<&str>) -> Option<Lost> {
-    let _ = (name, CHANGES);
-    None
+    let Some(name) = name else {
+        // It may have been any packet, so an opening too.
+        return Some(Lost::Opening);
+    };
+    CHANGES
+        .iter()
+        .find_map(|(changes, lost)| (*changes == name).then_some(*lost))
 }
 
 /// Whether the place of an unread packet with this name matters among the
@@ -118,7 +142,6 @@ mod tests {
         let names = azaleas_names();
 
         assert!(names.contains("set_player_team"), "{names:?}");
-        assert!(!CHANGES.is_empty());
         for (name, _) in CHANGES {
             assert!(names.contains(name), "azalea has no {name}");
         }

@@ -1156,8 +1156,11 @@ mod tests {
         (gate, screen)
     }
 
+    /// Makes an action on a screen.
+    type Makes = fn(&Screen) -> MenuAction;
+
     /// One of each kind of action, on a screen that takes it.
-    fn every_action() -> Vec<(ScreenKind, fn(&Screen) -> MenuAction)> {
+    fn every_action() -> Vec<(ScreenKind, Makes)> {
         vec![
             (ScreenKind::Generic9x3, |screen| left(screen, 0)),
             (ScreenKind::Enchantment, |screen| {
@@ -2302,6 +2305,15 @@ mod tests {
             }
         }
 
+        /// The whole content of the server's window 1 came.
+        fn content(&mut self) {
+            let window = WindowId::new(1);
+            self.gate.content(window);
+            if self.now.as_ref().map(|now| now.id().window()) == Some(window) {
+                self.lost.take_if(|lost| *lost == Lost::Content);
+            }
+        }
+
         fn step(&mut self, step: Step) -> Result<(), TestCaseError> {
             match step {
                 Step::Open(window) => {
@@ -2387,13 +2399,7 @@ mod tests {
                     self.lost = self.lost.max(Some(lost));
                 }
                 Step::Correction(what, slot) => match what {
-                    0 => {
-                        self.gate.content(WindowId::new(1));
-                        let shown = self.now.as_ref().map(|now| now.id().window());
-                        if shown == Some(WindowId::new(1)) {
-                            self.lost.take_if(|lost| *lost == Lost::Content);
-                        }
-                    }
+                    0 => self.content(),
                     1 => self.gate.slot(WindowId::new(1), slot),
                     _ => self.gate.cursor(),
                 },

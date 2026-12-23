@@ -620,6 +620,11 @@ mod tests {
         false,
         "a batch of shift-clicks from slot 27 wasn't sent: another screen is open than the one the hook saw, or than the one the slot was read on (screen_changed)"
     )]
+    #[case::the_longest_reason(
+        Refusal::ScreenUnsure,
+        false,
+        "a batch of shift-clicks from slot 27 wasn't sent: the bot couldn't read something the server sent about the screen, so what it shows may be gone. A new screen helps (screen_unsure)"
+    )]
     fn a_batchs_line_names_it_and_its_first_slot(
         #[case] reason: Refusal,
         #[case] sent: bool,
@@ -669,6 +674,10 @@ mod tests {
             (
                 menu_line(Asked::Click, Some(0), Refusal::SlotChanged, false),
                 "a click on slot 0 wasn't sent: a slot the click touches holds something else than the hook or the slot saw (slot_changed)",
+            ),
+            (
+                menu_line(Asked::Click, Some(0), Refusal::ScreenUnsure, false),
+                "a click on slot 0 wasn't sent: the bot couldn't read something the server sent about the screen, so what it shows may be gone. A new screen helps (screen_unsure)",
             ),
             (
                 menu_line(Asked::Click, None, Refusal::NoMenu, false),
