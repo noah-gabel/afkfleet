@@ -655,6 +655,7 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
       who: "user",
       time: "real",
       ...choices,
+      ...(file === "changed" ? { alt: "tight,inventory,fix,labels,result" } : {}),
       m: 3,
       look,
       t: theme,
@@ -826,6 +827,8 @@ const settings = [];
 for (const [file, look] of [
   ["friends'", 2],
   ["mine", 2],
+  // The friends' file with every alternative of the tuning panel on.
+  ["changed", 2],
   ["friends'", 1],
   ["friends'", 3],
 ]) {
@@ -876,7 +879,14 @@ const hex = (colour) =>
 /** The same thing on several screens is one finding. */
 const findings = new Map();
 for (const one of all.filter(isBad)) {
-  const key = [one.look, one.theme, one.kind, one.where, one.text.replace(/\d+/g, "0")].join("|");
+  const key = [
+    one.file === "changed",
+    one.look,
+    one.theme,
+    one.kind,
+    one.where,
+    one.text.replace(/\d+/g, "0"),
+  ].join("|");
   const known = findings.get(key);
   if (known === undefined) {
     findings.set(key, { ...one, on: new Set([`${one.screen} ${one.size}`]) });
@@ -929,7 +939,7 @@ const unseen = all.length - measured.length;
 say(
   "# The contrast, measured",
   "",
-  `Written by \`scripts/contrast.mjs\` on ${new Date().toISOString().slice(0, 10)}, in ${Math.round((Date.now() - began) / 1000)} s: ${measured.length} things on ${screens.length} screens, with the user's values (hue 262, cool, type 1.07, state 1, blur 5; looks 1 and 3 with their own type size), each in dark and light, at the widths of 800×600 and 1100×720. "mine" is the user's own file with Mojang's textures.`,
+  `Written by \`scripts/contrast.mjs\` on ${new Date().toISOString().slice(0, 10)}, in ${Math.round((Date.now() - began) / 1000)} s: ${measured.length} things on ${screens.length} screens, with the user's values (hue 262, cool, type 1.07, state 1, blur 5; looks 1 and 3 with their own type size), each in dark and light, at the widths of 800×600 and 1100×720. "mine" is the user's own file with Mojang's textures, and "changed" has every alternative of the tuning panel on.`,
   "",
   "Every value comes from the screen's own pixels: what a thing looks like against what's really behind it, its worst pixel. The window was made taller for it, so that everything on a screen is in sight at once; its width decides how dense it is. A window that covers something while it's scrolled isn't in here.",
   "",
@@ -939,7 +949,7 @@ say(
   "",
 );
 const columns = settings.map(({ file, look, theme, size }) => ({
-  label: `${look} ${theme} ${size}${file === "mine" ? " mine" : ""}`,
+  label: `${look} ${theme} ${size}${{ mine: " mine", changed: " changed" }[file] ?? ""}`,
   is: (one) => one.file === file && one.look === look && one.theme === theme && one.size === size,
 }));
 say(
@@ -971,7 +981,7 @@ if (findings.size === 0) {
       .toSorted((one, other) => one.look - other.look || one.ratio - other.ratio)
       .map(
         (one) =>
-          `| ${one.look} | ${one.theme} | ${one.kind} | “${one.text.replaceAll("|", "/")}” in \`${one.where}\` | ${one.ratio.toFixed(2)} | ${KINDS[one.kind].limit} | ${hex(one.ink)} on ${hex(one.ground)} | ${[...one.on].slice(0, 5).join(", ")}${one.on.size > 5 ? ` and ${one.on.size - 5} more` : ""} | \`${one.picture}\` |`,
+          `| ${one.look}${one.file === "changed" ? " changed" : ""} | ${one.theme} | ${one.kind} | “${one.text.replaceAll("|", "/")}” in \`${one.where}\` | ${one.ratio.toFixed(2)} | ${KINDS[one.kind].limit} | ${hex(one.ink)} on ${hex(one.ground)} | ${[...one.on].slice(0, 5).join(", ")}${one.on.size > 5 ? ` and ${one.on.size - 5} more` : ""} | \`${one.picture}\` |`,
       ),
   );
 }
