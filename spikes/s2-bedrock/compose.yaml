@@ -38,9 +38,9 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/19132"]
-      interval: 2s
-      timeout: 5s
-      retries: 60
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
   translator:
     build: translator
     image: afkfleet-s2-translator:test
@@ -51,6 +51,30 @@ services:
     depends_on:
       geyser:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/25568"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
+  # The same with the click prototype on (translator/plugin/src/s2/Clicks.java):
+  # `--profile clicks` starts it, and has to be there to take it down again.
+  translator-clicks:
+    profiles: [clicks]
+    image: afkfleet-s2-translator:test
+    environment:
+      S2_CLICKS: "1"
+    ports:
+      - "127.0.0.1:25572:25568"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    depends_on:
+      geyser:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/25568"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
 
 volumes:
   # The key Floodgate made for itself at its first start: it never leaves the rig.

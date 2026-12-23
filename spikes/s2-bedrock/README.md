@@ -4,22 +4,35 @@ The answer is in [docs/spikes/S2.md](../../docs/spikes/S2.md); this folder is wh
 measured with. Throwaway code (ADR-0060, T2): outside the workspace, not linted, not tested,
 never part of a release.
 
-- `server/`: the Paper harness (`afkfleet-paper:test`) with Geyser, Floodgate, ViaVersion and
-  ViaBackwards.
-- `translator/`: ViaProxy with ViaBedrock, and a plugin of ours that gives a connection its login.
+- `server/`: the Paper harness (`afkfleet-paper:test`) with Floodgate, ViaVersion and
+  ViaBackwards. The bots' direct way in, 127.0.0.1:25570.
+- `geyser/`: Geyser beside it, as a program of its own: as a plugin it doesn't start on Paper
+  26.4.1. `Discovery.java` answers, inside the rig, for the two public documents Geyser reads at
+  the first login. `en_us.json` has the five chat formats Geyser would download.
+- `translator/`: ViaProxy with ViaBedrock, 127.0.0.1:25571, and a plugin of ours:
+  `LoginPlugin.java` gives a connection its login; `Clicks.java` is the prototype of what
+  ViaBedrock leaves out of menus, on only in the second translator, 127.0.0.1:25572 (the
+  `clicks` profile).
 - `src/main.rs`: a bot of fleet-mc's own session code that runs the same steps on either way in.
+- `kicks.sh`: how a second login, a ban, the whitelist and a stop reach the bot.
 
-No account is involved: the rig's Geyser accepts a login nobody signed. Everything listens on
-127.0.0.1 alone, and the containers can't call out.
+No account is involved: the rig's Geyser accepts a login nobody signed. That setting
+(`validate-bedrock-login: false`) belongs in this rig alone. Everything listens on 127.0.0.1, and
+the containers can't call out.
 
 ```sh
 just paper-image
 (cd spikes/s2-bedrock && cargo build)
-docker compose -f spikes/s2-bedrock/compose.yaml up --build --wait
+rig="docker compose -f spikes/s2-bedrock/compose.yaml --profile clicks"
+$rig build
+$rig up --detach --wait
 bot=spikes/s2-bedrock/target/debug/s2-bedrock
-$bot direct 127.0.0.1:25570 AfkBot1  identity moves chat latency menus chest shift batch button
-$bot chain  127.0.0.1:25571 .AfkBot1 identity moves chat latency menus chest shift batch button
+steps="identity moves chat latency menus inventory chest takeout shift batch button refused"
+$bot direct 127.0.0.1:25570 AfkBot1  $steps
+$bot chain  127.0.0.1:25571 .AfkBot1 $steps
+$bot clicks 127.0.0.1:25572 .AfkBot1 $steps
 $bot chain  127.0.0.1:25571 .AfkBot1 afk:660
 $bot chain  127.0.0.1:25571 x        many:10:60
-docker compose -f spikes/s2-bedrock/compose.yaml down --volumes
+bash spikes/s2-bedrock/kicks.sh
+$rig down --volumes
 ```

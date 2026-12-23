@@ -38,6 +38,9 @@ public final class LoginPlugin extends ViaProxyPlugin {
     @Override
     public void onEnable() {
         ViaProxy.EVENT_MANAGER.register(this);
+        if ("1".equals(System.getenv("S2_CLICKS"))) {
+            ViaProxy.EVENT_MANAGER.register(new Clicks());
+        }
     }
 
     /** The transport's identity: set before the channel connects. The player's name isn't known yet. */

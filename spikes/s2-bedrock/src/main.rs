@@ -596,6 +596,18 @@ impl Bot {
         self.close("the sell menu after the batch").await;
     }
 
+    /// A click the plugin refuses, with nothing opened for it: the fate a script relies on.
+    async fn refused(&self) {
+        self.clean().await;
+        let Some(house) = self.open("/ah", "Auction House").await else { return };
+        for slot in [45, 46, 51] {
+            self.click(&format!("click on the glass pane in slot {slot}"), &house, ClickKind::Left, slot).await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        self.show_log("harness-click").await;
+        self.close("the auction house").await;
+    }
+
     /// Point 6: a button the plugin answers, a purchase, and a close.
     async fn button(&self) {
         self.clean().await;
@@ -676,6 +688,7 @@ async fn main() {
             "takeout" => bot.takeout().await,
             "inventory" => bot.inventory().await,
             "button" => bot.button().await,
+            "refused" => bot.refused().await,
             other => println!("no step {other}"),
         }
         if !bot.alive() {
