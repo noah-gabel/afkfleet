@@ -1,8 +1,17 @@
-// The prototype's own bar: which option, for whom, how large the window is, the theme, and Start
-// over. It has a surface of its own, so nobody takes it for a part of the app.
-import { RotateCcwIcon } from "lucide-react";
+// The prototype's own bar: which topic and option, for whom, how large the window is, the theme, D3's
+// preset switch, and Start over. It has a surface of its own, so nobody takes it for a part of the app.
+import { FastForwardIcon, RotateCcwIcon } from "lucide-react";
 import { useId } from "react";
-import { type Choices, OPTIONS, PEOPLE, SIZES, THEMES, type Values } from "./choices";
+import {
+  type Choices,
+  optionsOf,
+  PEOPLE,
+  PRESETS,
+  SIZES,
+  THEMES,
+  TOPICS,
+  type Values,
+} from "./choices";
 
 export function Bar({
   choices,
@@ -13,6 +22,7 @@ export function Bar({
   onChange: (change: Partial<Choices>) => void;
   onStartOver: () => void;
 }) {
+  const activity = choices.topic === "d3";
   return (
     <header
       data-slot="prototype-bar"
@@ -20,12 +30,20 @@ export function Bar({
     >
       <p className="font-mono font-semibold">Prototype, fake data</p>
       {choices.only === null ? (
-        <Choice
-          name="Option"
-          values={OPTIONS}
-          value={choices.option}
-          onChange={(option) => onChange({ option })}
-        />
+        <>
+          <Choice
+            name="Topic"
+            values={TOPICS}
+            value={choices.topic}
+            onChange={(topic) => onChange({ topic })}
+          />
+          <Choice
+            name="Option"
+            values={optionsOf(choices.topic)}
+            value={choices.option}
+            onChange={(option) => onChange({ option })}
+          />
+        </>
       ) : null}
       <Choice
         name="Who"
@@ -33,6 +51,14 @@ export function Bar({
         value={choices.who}
         onChange={(who) => onChange({ who })}
       />
+      {activity ? (
+        <Choice
+          name="Preset"
+          values={PRESETS}
+          value={choices.preset}
+          onChange={(preset) => onChange({ preset })}
+        />
+      ) : null}
       <Choice
         name="Window"
         values={SIZES}
@@ -45,10 +71,15 @@ export function Bar({
         value={choices.theme}
         onChange={(theme) => onChange({ theme })}
       />
+      {activity ? (
+        <p className="ml-auto inline-flex items-center gap-1.5 text-frame-muted">
+          <FastForwardIcon aria-hidden className="size-3" />5 minutes pass in 20 seconds
+        </p>
+      ) : null}
       <button
         type="button"
         onClick={onStartOver}
-        className="ml-auto inline-flex h-6 items-center gap-1.5 rounded-md border border-frame-muted px-2 font-semibold hover:bg-frame-accent"
+        className={`inline-flex h-6 items-center gap-1.5 rounded-md border border-frame-muted px-2 font-semibold hover:bg-frame-accent ${activity ? "" : "ml-auto"}`}
       >
         <RotateCcwIcon aria-hidden className="size-3" />
         Start over

@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(here, "../../apps/desktop/package.json"));
 const { chromium } = require("@playwright/test");
 
-const FILE = pathToFileURL(join(here, "../target/afkfleet-prototype-d1.html")).href;
+const FILE = pathToFileURL(join(here, "../target/afkfleet-prototype.html")).href;
 const OUT = join(here, "../target/shots/d1");
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
@@ -70,7 +70,7 @@ async function shot(option, who, width, screen, clicks, { theme = "light", after
   const win = page.locator('[data-slot="app-window"]');
   const said = [];
   try {
-    await page.goto(`${FILE}#o=${option}&who=${who}&w=${width}&t=${theme}`);
+    await page.goto(`${FILE}#topic=d1&o=${option}&who=${who}&w=${width}&t=${theme}`);
     for (const click of clicks) {
       const button = win.getByRole("button", { name: click }).filter({ visible: true }).first();
       said.push(await button.evaluate((el) => el.getAttribute("aria-label") ?? el.textContent));
