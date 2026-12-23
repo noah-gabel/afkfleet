@@ -17,11 +17,14 @@
 //! - **Screens, clicks and sign editors are bounded as fleet-mc's bridge
 //!   bounds them** (ADR-0051, C2): a screen that opens drops what's unread
 //!   of the screens before it, all but the close of one whose opening was
-//!   read; a screen that closes before its opening was read takes the
-//!   opening and its update with it and is never heard of; an update waits
-//!   once a screen; a sign editor replaces one unread. A click's fate is
-//!   always kept: no action goes out while one is unread. So at most an
-//!   opening, an update, a close, a fate and a sign editor wait at once.
+//!   read; a screen that closes before its opening was read takes its
+//!   update with it and leaves one mark in the opening's place,
+//!   [`Life::MenuMissed`]: the session let go of everything there, and no
+//!   later event says so (ADR-0061). The next opening drops the mark. An
+//!   update waits once a screen; a sign editor replaces one unread. A
+//!   click's fate is always kept: no action goes out while one is unread. So
+//!   at most an opening or a mark, an update, a close, a fate and a sign
+//!   editor wait at once.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -45,6 +48,10 @@ pub enum Life {
     /// A screen opened: the server's or the bot's own inventory. Every key
     /// and button was let go (ADR-0036, M8).
     MenuOpened(ScreenId),
+    /// A screen opened and closed again before the script read either: all
+    /// that's left of it is that every key and button was let go when it
+    /// opened (ADR-0061).
+    MenuMissed(ScreenId),
     /// The open screen's content changed.
     MenuUpdated(ScreenId),
     /// The screen closed.
@@ -72,6 +79,10 @@ struct State {
     wants_chat: bool,
     /// The chat lines dropped since the runner last asked.
     dropped: u64,
+    /// The last opening whose screen is known to be gone, counted as the
+    /// session does; 0 for none. It's of the session, not of what waits: it
+    /// stays whatever is read, dropped or forgotten.
+    gone: u64,
 }
 
 #[derive(Debug)]
@@ -129,6 +140,9 @@ impl ScriptFeed {
     pub fn life(&self, event: Life) {
         {
             let mut state = self.shared.lock();
+            if let Life::MenuClosed(screen) = event {
+                state.gone = state.gone.max(screen.opening());
+            }
             push_life(&mut state.life, event);
         }
         self.shared.ready.notify_one();
@@ -169,18 +183,23 @@ fn push_life(life: &mut VecDeque<Life>, event: Life) {
                 })
                 .collect();
             life.retain(|pending| match pending {
-                Life::MenuOpened(_) | Life::MenuUpdated(_) | Life::SignOpened(_) => false,
+                Life::MenuOpened(_)
+                | Life::MenuMissed(_)
+                | Life::MenuUpdated(_)
+                | Life::SignOpened(_) => false,
                 Life::MenuClosed(screen) => !unread.contains(screen),
                 _ => true,
             });
         }
         Life::MenuClosed(closed) => {
-            let opening_unread = life.contains(&Life::MenuOpened(closed));
-            life.retain(|pending| {
-                !matches!(pending, Life::MenuOpened(screen) | Life::MenuUpdated(screen) if *screen == closed)
-            });
-            if opening_unread {
-                // Never heard of: it opened and closed unread.
+            life.retain(|pending| *pending != Life::MenuUpdated(closed));
+            let opening = life
+                .iter_mut()
+                .find(|pending| **pending == Life::MenuOpened(closed));
+            if let Some(opening) = opening {
+                // It opened and closed unread: what's left is its let-go,
+                // where that was.
+                *opening = Life::MenuMissed(closed);
                 return;
             }
         }
@@ -235,6 +254,20 @@ impl ScriptInbox {
         let mut state = self.shared.lock();
         state.chat.clear();
         state.wants_chat = false;
+    }
+
+    /// The last opening of the session whose screen is known to be gone
+    /// ([`ScreenId::opening`]), read or not; 0 for none. What the session
+    /// presses from now on goes down after it.
+    pub(crate) fn gone(&self) -> u64 {
+        self.shared.lock().gone
+    }
+
+    /// The session itself said that `screen` isn't open any more: known before
+    /// the news of its close comes.
+    pub(crate) fn screen_is_gone(&mut self, screen: ScreenId) {
+        let mut state = self.shared.lock();
+        state.gone = state.gone.max(screen.opening());
     }
 
     /// How many chat lines were dropped since this was last asked.
@@ -394,8 +427,10 @@ mod tests {
         let _ = &mut inbox;
     }
 
+    /// The session let go of everything when it opened, which no later event
+    /// says.
     #[test]
-    fn a_screen_that_closes_before_its_opening_was_read_is_never_heard_of() {
+    fn a_screen_that_closes_before_its_opening_was_read_leaves_a_mark() {
         let (feed, inbox) = script_feed(4);
         let [first, ..] = screens();
 
@@ -403,7 +438,90 @@ mod tests {
         feed.life(Life::MenuUpdated(first));
         feed.life(Life::MenuClosed(first));
 
-        assert_eq!(lives(&inbox), []);
+        assert_eq!(lives(&inbox), [Life::MenuMissed(first)]);
+    }
+
+    /// The let-go was at the opening: what came after it, comes after it.
+    #[test]
+    fn the_mark_waits_where_the_opening_did() {
+        let (feed, inbox) = script_feed(4);
+        let [first, ..] = screens();
+
+        feed.life(Life::Respawned);
+        feed.life(Life::MenuOpened(first));
+        feed.life(Life::WorldChanged);
+        feed.life(Life::MenuClosed(first));
+
+        assert_eq!(
+            lives(&inbox),
+            [Life::Respawned, Life::MenuMissed(first), Life::WorldChanged]
+        );
+    }
+
+    /// The next opening let go of everything again.
+    #[test]
+    fn a_screen_that_opens_takes_the_place_of_a_mark() {
+        let (feed, inbox) = script_feed(4);
+        let [first, second, _] = screens();
+        feed.life(Life::MenuOpened(first));
+        feed.life(Life::MenuClosed(first));
+
+        feed.life(Life::MenuOpened(second));
+        let open = {
+            let state = inbox.shared.lock();
+            state.life.iter().copied().collect::<Vec<_>>()
+        };
+        feed.life(Life::MenuClosed(second));
+
+        assert_eq!(open, [Life::MenuOpened(second)]);
+        assert_eq!(lives(&inbox), [Life::MenuMissed(second)]);
+    }
+
+    /// Which screens are gone is the session's to say, whatever the runner
+    /// read of them: a press after that went down after them.
+    #[test]
+    fn the_last_screen_that_is_gone_is_known_read_or_not() {
+        let (feed, mut inbox) = script_feed(4);
+        let [first, second, third] = screens();
+        let mut gone = vec![inbox.gone()];
+
+        feed.life(Life::MenuOpened(first));
+        gone.push(inbox.gone());
+        feed.life(Life::MenuClosed(first));
+        gone.push(inbox.gone());
+        inbox.start(false);
+        gone.push(inbox.gone());
+        feed.life(Life::MenuOpened(second));
+        gone.push(inbox.gone());
+        feed.life(Life::MenuClosed(second));
+        gone.push(inbox.gone());
+        // News of the first, late.
+        feed.life(Life::MenuClosed(first));
+        gone.push(inbox.gone());
+        // The session's own word, before the news.
+        inbox.screen_is_gone(third);
+        gone.push(inbox.gone());
+        inbox.screen_is_gone(first);
+        gone.push(inbox.gone());
+
+        assert_eq!(gone, [0, 0, 1, 1, 1, 2, 2, 3, 3]);
+    }
+
+    #[test]
+    fn a_server_that_opens_and_closes_screens_in_a_loop_leaves_one_mark() {
+        use fleet_core::script::menu::{ClickGate, WindowId};
+        let (feed, inbox) = script_feed(4);
+        let mut gate = ClickGate::new();
+        let mut last = None;
+
+        for n in 0..10_000 {
+            let screen = gate.opened(WindowId::new(n % 100 + 1));
+            feed.life(Life::MenuOpened(screen));
+            feed.life(Life::MenuClosed(screen));
+            last = Some(Life::MenuMissed(screen));
+        }
+
+        assert_eq!(lives(&inbox), Vec::from_iter(last));
     }
 
     #[test]

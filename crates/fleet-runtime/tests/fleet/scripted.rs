@@ -42,13 +42,13 @@ const LEFT: Input = Input::Mouse(MouseButton::Left);
 
 const RELEASE_ALL: Performed = Performed::Action(GameAction::ReleaseAll);
 
-const fn ms(ms: u64) -> Duration {
+pub(crate) const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
 
 /// Lets `length` of paused time pass, waiting for a script that's being
 /// compiled first.
-async fn pass(length: Duration) {
+pub(crate) async fn pass(length: Duration) {
     tokio::time::sleep(length).await;
     settle().await;
 }
@@ -56,7 +56,7 @@ async fn pass(length: Duration) {
 // --- Scripts ---
 
 /// A scripted mode's body with nothing declared.
-fn draft(source: &str) -> ScriptDraft {
+pub(crate) fn draft(source: &str) -> ScriptDraft {
     ScriptDraft {
         api: 1,
         source: source.to_owned(),
@@ -131,7 +131,7 @@ fn scripted_mode(draft: ScriptDraft) -> ModeDefinition {
 }
 
 /// A bot that should run the script of `draft`.
-fn scripted(draft: ScriptDraft) -> BotSpec {
+pub(crate) fn scripted(draft: ScriptDraft) -> BotSpec {
     BotSpec {
         mode: scripted_mode(draft),
         ..running(BOT, "AfkBot1")
@@ -176,7 +176,7 @@ async fn join(harness: &Harness, index: usize) -> SessionController {
 }
 
 /// A fleet whose one bot runs `draft`'s script, online in session 0.
-async fn online(draft: ScriptDraft) -> (Harness, SessionController) {
+pub(crate) async fn online(draft: ScriptDraft) -> (Harness, SessionController) {
     let harness = Setup::new().start().await;
     harness.apply(scripted(draft)).await;
     let controller = join(&harness, 0).await;
@@ -262,7 +262,7 @@ fn done(controller: &SessionController) -> Vec<Performed> {
 }
 
 /// The game actions the session performed, in order.
-fn actions(controller: &SessionController) -> Vec<GameAction> {
+pub(crate) fn actions(controller: &SessionController) -> Vec<GameAction> {
     controller
         .log()
         .into_iter()
@@ -295,7 +295,7 @@ fn script_events(harness: &mut Harness) -> Vec<ScriptEvent> {
 }
 
 /// The script's log since the last call, in order.
-fn logged(harness: &mut Harness) -> Vec<ScriptLog> {
+pub(crate) fn logged(harness: &mut Harness) -> Vec<ScriptLog> {
     script_events(harness)
         .into_iter()
         .filter_map(|event| match event {
@@ -306,7 +306,7 @@ fn logged(harness: &mut Harness) -> Vec<ScriptLog> {
 }
 
 /// The lines the script wrote itself since the last call.
-fn lines(harness: &mut Harness) -> Vec<String> {
+pub(crate) fn lines(harness: &mut Harness) -> Vec<String> {
     logged(harness)
         .into_iter()
         .filter_map(|entry| match entry {
@@ -1882,6 +1882,97 @@ mod menus {
                 .count(),
             2
         );
+    }
+
+    /// The screen opens while `on_join` waits for the bot's placement.
+    #[tokio::test(start_paused = true)]
+    async fn a_farm_met_by_an_open_screen_at_its_join_holds_its_button_in_the_end() {
+        let harness = Setup::new().start().await;
+        harness.apply(scripted(draft(FARM))).await;
+        let controller = harness.session(0).await;
+        emit(&controller, SessionEvent::Joined);
+        pass(ms(10)).await;
+        let screen = chest(&mut ClickGate::new());
+
+        controller.show(showing(&screen));
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(ms(200)).await;
+        let commands = menu_commands(&controller);
+        controller.show(seen());
+        pass(secs(60)).await;
+
+        assert_eq!(commands, [MenuCommand::Close(screen.id())]);
+        assert_eq!(controller.held(), [RIGHT]);
+    }
+
+    /// The opening comes right behind the join.
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_opens_right_behind_the_join_is_closed() {
+        let harness = Setup::new().start().await;
+        harness.apply(scripted(draft(FARM))).await;
+        let controller = harness.session(0).await;
+        let screen = chest(&mut ClickGate::new());
+        controller.show(showing(&screen));
+
+        emit(&controller, SessionEvent::Joined);
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(secs(60)).await;
+
+        assert_eq!(
+            menu_commands(&controller),
+            [MenuCommand::Close(screen.id())]
+        );
+    }
+
+    /// The session is too busy to observe when the opening is read.
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_opens_while_the_session_is_busy_is_closed_once_it_answers() {
+        let (_harness, controller) = online(draft(FARM)).await;
+        pass(secs(2)).await;
+        let screen = chest(&mut ClickGate::new());
+        controller.show(showing(&screen));
+        controller.fail_actions(SessionError::TimedOut);
+
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(ms(10)).await;
+        controller.succeed_actions();
+        pass(secs(60)).await;
+
+        assert_eq!(
+            menu_commands(&controller),
+            [MenuCommand::Close(screen.id())]
+        );
+    }
+
+    /// The screen is gone again when the runner looks: it closes while the
+    /// session is still answering what the bot sees.
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_is_gone_when_the_runner_looks_leaves_the_button_down() {
+        let (_harness, controller) = online(draft(FARM)).await;
+        pass(secs(2)).await;
+        let screen = chest(&mut ClickGate::new());
+        controller.delay_observe(ms(20));
+
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(ms(10)).await;
+        emit(&controller, SessionEvent::MenuClosed(screen.id()));
+        pass(secs(60)).await;
+
+        assert_eq!(controller.held(), [RIGHT]);
+    }
+
+    /// The screen opens and closes before the runner reads either.
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_opens_and_closes_unread_leaves_the_button_down() {
+        let (_harness, controller) = online(draft(FARM)).await;
+        pass(secs(2)).await;
+        let screen = chest(&mut ClickGate::new());
+
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        emit(&controller, SessionEvent::MenuClosed(screen.id()));
+        pass(secs(60)).await;
+
+        assert_eq!(controller.held(), [RIGHT]);
     }
 
     #[tokio::test(start_paused = true)]

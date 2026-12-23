@@ -1,7 +1,8 @@
 //! [`Turn`]: what a running hook sees and what it leaves behind, and the
 //! rules every action of a script passes (ADR-0036, D4, D7 to D11, M8;
 //! ADR-0037, C4). What a hook does in a screen and a sign editor is
-//! [`menu`]'s.
+//! [`menu`]'s, and what the engine does about a server's screen for a script
+//! without a hook for it is [`screens`]'.
 //!
 //! No Rhai type is named here. The API's functions ([`crate::api`]) turn a
 //! script's values into this module's calls and its answers into the
@@ -14,6 +15,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::chat::ChatMessage;
 use fleet_core::mc::MenuView;
 use fleet_core::mode::HotbarSlot;
+use fleet_core::script::menu::ScreenId;
 use fleet_core::script::{
     ActionLimiter, ChatWatch, Given, HoldTracker, Ident, Identifier, Input, Key, Leash, Limited,
     LookingAt, MouseButton, Position, Press, Refusal, ScriptApiLevel, SendId, Snapshot, TimerName,
@@ -30,6 +32,7 @@ use crate::instance::{Moment, Presence};
 use crate::timers::{TimerError, Timers};
 
 mod menu;
+mod screens;
 
 pub(crate) use menu::{ItemView, Pace, Target, kept_lore, number_key};
 
@@ -136,6 +139,10 @@ pub(crate) struct Turn {
     /// The presses a screen's let-go left to be made again, once the
     /// limiter allows them. An input is never both held and owed.
     owed: Vec<Owed>,
+    /// Where among the session's openings each press went down ([`screens`]).
+    /// It counts only while the input is held: a new press forgets the one
+    /// before.
+    downs: Vec<Down>,
 
     // The running hook's own, set by `begin`.
     facts: Option<Snapshot>,
@@ -170,6 +177,11 @@ struct Lasting {
     awaiting: bool,
     /// Whether the right button is held until the item is used up once.
     until_used: bool,
+    /// The last opening whose let-go a script without `on_menu_open` has got
+    /// over ([`screens`]), counted as the session does; 0 for none.
+    over: u64,
+    /// The last server's screen the engine closed for the script.
+    closed: Option<ScreenId>,
 }
 
 /// An input as a script held it when a screen let go of it.
@@ -190,6 +202,15 @@ struct Owed {
     held: Held,
     /// When the limiter allows the press.
     due: DateTime<Utc>,
+}
+
+/// Where among the session's openings an input the script holds went down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Down {
+    input: Input,
+    /// The last opening whose screen was known to be gone when the press was
+    /// sent, counted as the session does; 0 for none.
+    after: u64,
 }
 
 /// What the running hook did to the screen and the sign editor it was
@@ -216,6 +237,7 @@ impl Turn {
             next_send: 0,
             lasting: Lasting::default(),
             owed: Vec::new(),
+            downs: Vec::new(),
             facts: None,
             now: DateTime::<Utc>::MIN_UTC,
             presence: Presence::NotInWorld,
@@ -428,6 +450,7 @@ impl Turn {
             }
             self.limit(Limited::of_press(input, Press::Hold))?;
             self.actions.push(Action::Press { input, kind });
+            self.pressed_anew(input);
         }
         if input == Input::Mouse(MouseButton::Right) {
             self.lasting.until_used = kind == PressKind::HoldUntilUsed;
@@ -477,18 +500,29 @@ impl Turn {
     /// returns it as the script held it: what was down, and what was up only
     /// because its press after an earlier screen is still owed.
     pub(crate) fn let_go_for_a_screen(&mut self) -> Vec<Held> {
+        self.let_go_but(|_| false)
+    }
+
+    /// Lets go of every input but those that `stand`, and returns it as
+    /// [`let_go_for_a_screen`](Self::let_go_for_a_screen) does. What's owed
+    /// is up, so it goes whatever stands.
+    fn let_go_but(&mut self, stands: impl Fn(Input) -> bool) -> Vec<Held> {
         let until_used = self.lasting.until_used;
         let mut held: Vec<Held> = self
             .holds
             .holds()
+            .filter(|(input, _)| !stands(*input))
             .map(|(input, until)| Held {
                 input,
                 until,
                 until_used: until_used && input == Input::Mouse(MouseButton::Right),
             })
             .collect();
-        held.extend(self.owed.iter().map(|owed| owed.held));
-        self.let_go_of_everything();
+        for held in &held {
+            self.holds.release(held.input);
+        }
+        self.downs.retain(|down| stands(down.input));
+        held.extend(self.owed.drain(..).map(|owed| owed.held));
         held
     }
 
