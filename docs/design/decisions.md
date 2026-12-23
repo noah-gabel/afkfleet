@@ -209,3 +209,15 @@ All of 2026-12-23, after the user had tuned the prototype in their own file, wit
 
 ### D2-6. A value that causes a real problem is shown with its alternative
 - **Chosen:** "If one of these values causes a real problem, tell me which one and show me the alternative in the prototype."
+
+### D2-7. Sheets for choosing, inline for confirming
+Asked because the prototype opens sheets, the app has none, and ADR-0017 records "inline confirmations, no dialog" as the user's choice.
+- **Chosen:** a sheet opens where something is picked or set up (items, a job, a schedule, adding a bot). A confirmation (stop, remove, pay out) stays in place on the page, as today. A sheet that shows a secret, such as a Microsoft link's code, closes at once with no fade.
+- **Not chosen:** sheets for everything; no sheets.
+- **What it binds:** ADR-0017's decision stands in what it was about, confirmations. The sheet is a component of the app's own (the usual library's adds styles the app's policy blocks): focus kept inside, the page behind inert, Escape, focus back to what opened it.
+
+### D2-8. Nothing moves by itself under the pointer
+Asked because a bot that starts to need its person moved to the front by itself, and could put another bot's button under a press.
+- **Chosen:** the order of cards and rows changes by itself only while the pointer and the keyboard focus are elsewhere. While the person is on the list it stays still, and a small line offers the new order ("1 bot needs you: show it first"). A number that changes by itself changes in place without rolling; it rolls only after the person's own action. Chat and timeline get one "Pause updates" control.
+- **Not chosen:** an order that never changes; everything moving as in the prototype.
+- **What it binds:** no motion may change what is under a press. It also answers the standard's rule that content updating by itself can be paused (WCAG 2.2.2).
