@@ -366,8 +366,9 @@ impl Redactor {
     }
 
     /// With each word of `shown`, the tab list's display names, as a player's name: some servers
-    /// write the name there alone. A word of up to three characters isn't one, nor a number with
-    /// its unit ("250K"), whose digits are hidden anyway; an ordinary word counts by itself only.
+    /// write the name there alone. A word of up to three characters isn't one, nor one that reads as
+    /// an amount or a level: it would take the sidebar's amounts with it. An ordinary word counts by
+    /// itself only.
     pub fn with_words_of(mut self, shown: impl Iterator<Item = Pieces>) -> Self {
         for pieces in shown {
             let (text, _) = searched_text(pieces.iter());
@@ -654,11 +655,13 @@ fn is_ordinary(name: &[char]) -> bool {
         .any(|word| word.chars().eq(name.iter().copied()))
 }
 
-/// Whether `word` is a number with a unit of one or two letters.
+/// Whether `word` reads as an amount or a level: a number with one unit of any length
+/// ("1250Coins", so a name like "7Steve" too), several with known ones ("12h30m"), "Lvl50".
 fn is_amount(word: &[char]) -> bool {
     let digits = word.iter().take_while(|c| c.is_ascii_digit()).count();
-    let unit = &word[digits..];
-    digits > 0 && unit.len() < 3 && unit.iter().all(|c| c.is_alphabetic())
+    (digits > 0 && word[digits..].iter().all(|c| c.is_alphabetic()))
+        || has_known_units(word)
+        || is_level(word)
 }
 
 /// The IDs in `text` beside the hexadecimal ones, as ranges: a word of eight characters or more

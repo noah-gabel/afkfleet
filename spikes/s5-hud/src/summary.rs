@@ -975,6 +975,17 @@ mod tests {
         );
     }
 
+    /// How the summary lists `text` if the action bar shows it after `records`.
+    fn action_bar(records: &[Value], text: &str) -> String {
+        let mut records = records.to_vec();
+        records
+            .push(json!({"ms": 12, "type": "action_bar", "packet": "x", "content": shown(text)}));
+        let summary = summary(&records);
+        let bar = summary.split("## The action bar").nth(1).unwrap();
+        let bar = bar.lines().find(|line| line.starts_with("  - ")).unwrap();
+        bar.to_owned()
+    }
+
     #[test]
     fn a_word_that_only_a_display_name_holds_is_a_name_everywhere() {
         let mut records = sidebar();
@@ -1004,15 +1015,35 @@ mod tests {
             // The other tokens say more.
             ("AfkBot1 on Example", "<me> on <server>"),
         ] {
-            let mut records = records.clone();
-            records.push(
-                json!({"ms": 12, "type": "action_bar", "packet": "x", "content": shown(text)}),
-            );
+            let bar = action_bar(&records, text);
 
-            let summary = summary(&records);
+            if bar != format!("  - `{shape}`") {
+                wrong.push(format!("{text}: {bar}, not {shape}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
 
-            let bar = summary.split("## The action bar").nth(1).unwrap();
-            let bar = bar.lines().find(|line| line.starts_with("  - ")).unwrap();
+    /// Else the sidebar's amount with the same unit would lose its form.
+    #[test]
+    fn an_amount_or_a_level_in_a_display_name_is_no_name() {
+        let mut records = sidebar();
+        records.extend([
+            made_up_entry("|slot_1", json!("2,5Mio, 1250Coins")),
+            made_up_entry("|slot_2", json!("Lvl50 12h30m Steve42")),
+        ]);
+        let mut wrong = Vec::new();
+        for (text, shape) in [
+            ("3,5Mio", "0,0Mio"),
+            ("5Mio", "0Mio"),
+            ("1250 Coins, 1250Coins", "0000 Coins, 0000Coins"),
+            ("Lvl: 50, Lvl50", "Lvl: 00, Lvl00"),
+            ("12h 30m", "00h 00m"),
+            // Many a player is called so.
+            ("Top: Steve42 7", "Top: <player> 0"),
+        ] {
+            let bar = action_bar(&records, text);
+
             if bar != format!("  - `{shape}`") {
                 wrong.push(format!("{text}: {bar}, not {shape}"));
             }
