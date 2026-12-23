@@ -1,10 +1,16 @@
 // The prototype's own bar: which topic and option, for whom, how large the window is, the theme, D3's
-// preset switch, and Start over. It has a surface of its own, so nobody takes it for a part of the app.
-import { FastForwardIcon, RotateCcwIcon } from "lucide-react";
-import { useId } from "react";
+// preset switch and its time, and Start over. It has a surface of its own, so nobody takes it for a part
+// of the app.
+import { ChevronsRightIcon, RotateCcwIcon } from "lucide-react";
+import { type ReactNode, useId } from "react";
+import { timeOfDay } from "../shared/format";
+import { dateOf } from "../shared/world/events";
+import { useWorld } from "../shared/world/world";
 import {
   type Choices,
   optionsOf,
+  PACES,
+  type Pace,
   PEOPLE,
   PRESETS,
   SIZES,
@@ -71,20 +77,56 @@ export function Bar({
         value={choices.theme}
         onChange={(theme) => onChange({ theme })}
       />
-      {activity ? (
-        <p className="ml-auto inline-flex items-center gap-1.5 text-frame-muted">
-          <FastForwardIcon aria-hidden className="size-3" />5 minutes pass in 20 seconds
-        </p>
-      ) : null}
-      <button
-        type="button"
-        onClick={onStartOver}
-        className={`inline-flex h-6 items-center gap-1.5 rounded-md border border-frame-muted px-2 font-semibold hover:bg-frame-accent ${activity ? "" : "ml-auto"}`}
-      >
-        <RotateCcwIcon aria-hidden className="size-3" />
-        Start over
-      </button>
+      {activity ? <Time pace={choices.time} onPace={(time) => onChange({ time })} /> : null}
+      <span className="ml-auto flex gap-1.5">
+        <BarButton onClick={onStartOver}>
+          <RotateCcwIcon aria-hidden className="size-3" />
+          Start over
+        </BarButton>
+      </span>
     </header>
+  );
+}
+
+/** The fake world's clock: how fast it runs, what it shows, and a day more at once. */
+function Time({ pace, onPace }: { pace: Pace; onPace: (pace: Pace) => void }) {
+  const { world, act } = useWorld();
+  return (
+    <span className="flex items-center gap-1.5">
+      <Choice name="Time" values={PACES} value={pace} onChange={onPace} />
+      <BarButton
+        title="Everything that comes due on the way happens"
+        onClick={() => act({ type: "skip-day" })}
+      >
+        Skip a day
+        <ChevronsRightIcon aria-hidden className="size-3" />
+      </BarButton>
+      <span className="font-mono whitespace-nowrap text-frame-muted">
+        {dateOf(world.clock, 0, true)}, {timeOfDay(world.clock)}
+      </span>
+    </span>
+  );
+}
+
+/** A button of the bar that does something, not one of a choice's. */
+function BarButton({
+  title,
+  onClick,
+  children,
+}: {
+  title?: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      className="inline-flex h-6 items-center gap-1.5 rounded-md border border-frame-muted px-2 font-semibold whitespace-nowrap hover:bg-frame-accent"
+    >
+      {children}
+    </button>
   );
 }
 

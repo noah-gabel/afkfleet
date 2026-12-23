@@ -2,9 +2,11 @@
 import { UserPlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { plural, span } from "../format";
 import { type AdminPart, useShell } from "../shell";
 import { Badge, Button, CountBadge, EditionMark, Rows, ScreenTitle, StatusLine } from "../ui";
 import { isAudited } from "../world/events";
+import type { Invite, Person } from "../world/types";
 import { useWorld } from "../world/world";
 import { FilteredEvents } from "./EventTimeline";
 
@@ -63,6 +65,20 @@ function Block({
   );
 }
 
+/** When `person` was here last, in a few words. */
+function seen({ seenAt }: Person, clock: number): string {
+  if (seenAt === null) {
+    return "That's you";
+  }
+  const ago = clock - seenAt;
+  return ago < 60 ? "Here now" : `Seen ${span(ago)} ago`;
+}
+
+function expires({ expiresAt }: Invite, clock: number): string {
+  const days = Math.ceil((expiresAt - clock) / (24 * 3_600));
+  return days > 0 ? `Expires in ${plural(days, "day")}` : "Expired";
+}
+
 function People() {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
@@ -81,7 +97,9 @@ function People() {
                     <span className="font-mono font-semibold">{approval.name}</span>
                   </span>
                   <EditionMark edition={approval.edition} />
-                  <span className="text-[0.8rem] text-muted-foreground">{approval.when}</span>
+                  <span className="text-[0.8rem] text-muted-foreground">
+                    {span(world.clock - approval.at)} ago
+                  </span>
                 </span>
                 <span className="flex gap-1.5">
                   <Button
@@ -122,7 +140,9 @@ function People() {
                 </span>
                 <span className="text-[0.8rem] text-muted-foreground">{person.bots}</span>
               </span>
-              <span className="text-[0.8rem] text-muted-foreground">{person.seen}</span>
+              <span className="text-[0.8rem] text-muted-foreground">
+                {seen(person, world.clock)}
+              </span>
               <Button
                 variant="outline"
                 size="sm"
@@ -158,7 +178,9 @@ function People() {
                   <span>
                     For a new {invite.role}, by {invite.by}
                   </span>
-                  <span className="text-[0.8rem] text-muted-foreground">{invite.expires}</span>
+                  <span className="text-[0.8rem] text-muted-foreground">
+                    {expires(invite, world.clock)}
+                  </span>
                 </span>
                 <Button
                   variant="outline"
@@ -176,6 +198,10 @@ function People() {
   );
 }
 
+/** When agent-1 came back, yesterday at 06:12, and when agent-2 went, today at 09:41. */
+const CAME_BACK = 6.2 * 3_600 - 24 * 3_600;
+const WENT = 9 * 3_600 + 41 * 60;
+
 function Agents() {
   const { world } = useWorld();
   const { openBot } = useShell();
@@ -183,14 +209,14 @@ function Agents() {
     {
       name: "agent-1",
       online: true,
-      state: "Online for 1 d 8 h, version 0.4.1",
+      state: `Online for ${span(world.clock - CAME_BACK)}, version 0.4.1`,
       means: "Runs these bots:",
       bots: world.bots.filter((bot) => bot.agent === "agent-1").map((bot) => bot.name),
     },
     {
       name: "agent-2",
       online: false,
-      state: "Last seen today at 09:41, version 0.4.1",
+      state: `Last seen ${span(world.clock - WENT)} ago, version 0.4.1`,
       means:
         "Its bots wait until it's back, then go on by themselves. Nothing is lost. Look whether its computer is on. It runs:",
       bots: world.bots.filter((bot) => bot.agent === "agent-2").map((bot) => bot.name),

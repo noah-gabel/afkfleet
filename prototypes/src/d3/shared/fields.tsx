@@ -3,8 +3,8 @@
 // at once, and leaving it brings the last valid value back.
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
-import { amount, parseAmount } from "../../shared/format";
-import { Button, cx } from "../../shared/ui";
+import { amount, parseAmount, UNITS, type Unit, unitOf } from "../../shared/format";
+import { Button, cx, Segmented } from "../../shared/ui";
 import { useWorld } from "../../shared/world/world";
 
 const INPUT =
@@ -60,6 +60,7 @@ export function NumberField({
   label,
   hideLabel = false,
   unit,
+  units,
   value,
   min,
   max,
@@ -71,6 +72,8 @@ export function NumberField({
   label: string;
   hideLabel?: boolean;
   unit: string;
+  /** A control to choose the unit with, in its place. */
+  units?: ReactNode;
   value: number;
   min: number;
   max: number;
@@ -114,7 +117,7 @@ export function NumberField({
   return (
     <Field label={label} hideLabel={hideLabel} hint={hint} problem={problem}>
       {({ id, describedBy, invalid }) => (
-        <span className="flex items-center gap-1.5">
+        <span className="flex flex-wrap items-center gap-1.5">
           <Button variant="outline" size="icon" aria-label={`Less, ${label}`} onClick={down}>
             <MinusIcon aria-hidden />
           </Button>
@@ -141,10 +144,64 @@ export function NumberField({
           <Button variant="outline" size="icon" aria-label={`More, ${label}`} onClick={up}>
             <PlusIcon aria-hidden />
           </Button>
-          <span className="text-muted-foreground">{unit}</span>
+          {units ?? <span className="text-muted-foreground">{unit}</span>}
         </span>
       )}
     </Field>
+  );
+}
+
+const MOST: Record<Unit, number> = { minutes: 720, hours: 72, days: 30 };
+
+/** How often something comes round: a whole number of minutes, hours or days. */
+export function IntervalField({
+  label,
+  hideLabel = false,
+  minutes,
+  tooLow,
+  hint,
+  onChange,
+}: {
+  label: string;
+  hideLabel?: boolean;
+  minutes: number;
+  /** What's said when somebody goes under one minute. */
+  tooLow?: string;
+  hint?: ReactNode;
+  onChange: (minutes: number) => void;
+}) {
+  // What was chosen here stays while the field is open: 60 minutes don't turn into an hour under it.
+  const [chosen, setChosen] = useState(() => unitOf(minutes));
+  const unit = Number.isInteger(minutes / UNITS[chosen]) ? chosen : unitOf(minutes);
+  const many = minutes / UNITS[unit];
+  return (
+    <NumberField
+      label={label}
+      hideLabel={hideLabel}
+      unit={many === 1 ? unit.slice(0, -1) : unit}
+      units={
+        <Segmented
+          label={`${label}: minutes, hours or days`}
+          values={[
+            { value: "minutes", label: "minutes" },
+            { value: "hours", label: "hours" },
+            { value: "days", label: "days" },
+          ]}
+          value={unit}
+          onChange={(next) => {
+            setChosen(next);
+            onChange(Math.min(many, MOST[next]) * UNITS[next]);
+          }}
+        />
+      }
+      value={many}
+      min={1}
+      max={MOST[unit]}
+      step={unit === "minutes" ? 5 : 1}
+      {...(tooLow === undefined || unit !== "minutes" ? {} : { tooLow })}
+      hint={hint}
+      onChange={(next) => onChange(next * UNITS[unit])}
+    />
   );
 }
 
@@ -199,7 +256,7 @@ export function AmountField({
   );
 }
 
-const PLAYER = /^\.?\w{3,16}$/;
+const PLAYER = /^\w{3,16}$/;
 
 /** A player's name, with who was paid before one click away. */
 export function PlayerField({
@@ -242,7 +299,7 @@ export function PlayerField({
             placeholder="A player's name"
             spellCheck={false}
             autoComplete="off"
-            maxLength={17}
+            maxLength={16}
             aria-describedby={describedBy}
             aria-invalid={invalid}
             value={shown}

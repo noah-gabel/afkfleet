@@ -3,7 +3,7 @@ import { PlusIcon } from "lucide-react";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem } from "../../shared/bot/Problem";
 import { QuickAction } from "../../shared/bot/QuickAction";
-import { STATE, stateSince } from "../../shared/bot/state";
+import { isHere, STATE, stateSince } from "../../shared/bot/state";
 import { Vitals } from "../../shared/bot/Vitals";
 import { money } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
@@ -98,7 +98,7 @@ function BotCard({ bot }: { bot: Bot }) {
           <Badge>{serverOf(bot.server).name}</Badge>
         )}
       </div>
-      {preset && bot.state === "online" ? (
+      {preset && isHere(bot) ? (
         <div className="relative flex flex-wrap gap-2 self-start">
           {actionsOf(bot).map((action) => (
             <QuickAction

@@ -1,12 +1,14 @@
 // The fake fleet's types. They're the prototype's own and mirror nothing of the server's API.
 import type { ItemIconName } from "../itemDrawings";
+import type { Life } from "./life";
 import type { BotTurns } from "./turnTypes";
 
 /** Whose eyes the prototype is seen through. */
 export type Persona = "new" | "user" | "admin";
-export type Edition = "java" | "bedrock";
-/** `waiting`: it should run, but its agent is offline. */
-export type BotState = "online" | "starting" | "stopping" | "stopped" | "waiting";
+/** The Minecraft edition of an account. There's one so far; the field keeps the place for another. */
+export type Edition = "java";
+/** `reconnecting`: kicked, and on its way back. `waiting`: it should run, but its agent is offline. */
+export type BotState = "online" | "reconnecting" | "starting" | "stopping" | "stopped" | "waiting";
 /** What a bot does ("Job" is a working name until D3). */
 export type JobId = "afk" | "sell" | "auction" | "click" | "mine" | "place";
 export type ActionId = "sell" | "payout" | "balance";
@@ -40,7 +42,7 @@ export interface Bot {
   /** Who shared it with the person, if it isn't theirs. */
   sharedBy: string | null;
   state: BotState;
-  /** While starting or stopping: when that's done, on the world's clock. */
+  /** While starting, stopping or reconnecting: when that's done, on the world's clock. */
   settlesAt: number;
   /** Since when it's in its state, on the world's clock; negative before today. */
   since: number;
@@ -49,6 +51,8 @@ export interface Bot {
   nextSale: number;
   /** What it did today at its job: sold, mined, placed or clicked. */
   done: number;
+  /** The part of the next one it's at, from 0 to 1. */
+  part: number;
   /** What it earned today. */
   earned: number;
   balance: number;
@@ -84,7 +88,8 @@ export interface Approval {
   name: string;
   edition: Edition;
   by: string;
-  when: string;
+  /** When, on the world's clock. */
+  at: number;
 }
 
 export interface Server {
@@ -93,7 +98,6 @@ export interface Server {
   /** Null where the preset keeps it. */
   address: string | null;
   motd: string;
-  ping: number;
   version: string;
   preset: boolean;
 }
@@ -140,14 +144,16 @@ export interface Person {
   name: string;
   role: "Owner" | "Admin" | "Member";
   bots: string;
-  seen: string;
+  /** When they were here last, on the world's clock; null for the person themselves. */
+  seenAt: number | null;
 }
 
 export interface Invite {
   id: string;
   role: "Admin" | "Member";
   by: string;
-  expires: string;
+  /** On the world's clock. */
+  expiresAt: number;
 }
 
 /** Everything the prototype knows. */
@@ -155,10 +161,14 @@ export interface World {
   persona: Persona;
   /** The signed-in app user. */
   me: string;
-  /** Seconds since today's midnight: a clock of its own, so every text agrees with it. */
+  /**
+   * Seconds since the midnight before the prototype opened: a clock of its own, so every text agrees
+   * with it. It goes on past the next midnight.
+   */
   clock: number;
-  /** How many of the clock's seconds pass in a real one: 1, and 15 in D3, where waiting would bore. */
+  /** How many of the clock's seconds pass in a real one. */
   speed: number;
+  life: Life;
   nextId: number;
   bots: readonly Bot[];
   accounts: readonly Account[];
@@ -171,8 +181,6 @@ export interface World {
   ready: boolean;
   /** Where the person's bots play, from the first run. */
   playsOn: ServerId;
-  /** The edition picked in the first run, which the linking starts with. */
-  edition: Edition;
   /** D3: what a newly linked bot carries and starts with. */
   fresh: Pick<Bot, "slots" | "turns"> | null;
 }

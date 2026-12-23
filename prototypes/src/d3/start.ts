@@ -12,9 +12,6 @@ import { PLAIN_TEMPLATES, planOfTemplates } from "./b/templates";
 import { newLine, PLAIN_ROUTINE, planOfRoutine } from "./c/lines";
 import type { JobSetup, Own, RoutineSetup, TemplateSetup } from "./own";
 
-/** How fast the clock runs: five minutes pass in twenty seconds. */
-export const SPEED = 15;
-
 const BERRIES = ["Sweet berries"];
 const MAIN = "AfkMain";
 
@@ -36,7 +33,7 @@ const JOBS: Record<string, Partial<JobSetup>> = {
     known: ["afk", "sell"],
     spots: { sell: { x: 131, y: 64, z: -298 } },
     sell: { items: BERRIES, every: 5, meanwhile: "right" },
-    payout: { on: true, to: MAIN, above: 300_000_000 },
+    payout: { ...PLAIN_JOBS.payout, on: true, to: MAIN, above: 300_000_000 },
     eat: { on: true, below: 14 },
   },
   SpareAlt: {
@@ -44,7 +41,7 @@ const JOBS: Record<string, Partial<JobSetup>> = {
     known: ["afk", "place"],
     spots: { place: { x: -40, y: 71, z: 220 } },
     place: { block: "Stone", everyS: 2 },
-    payout: { on: true, to: MAIN, above: 2_000_000 },
+    payout: { ...PLAIN_JOBS.payout, on: true, to: MAIN, above: 2_000_000 },
   },
   Miner_2: {
     job: "mine",
@@ -69,7 +66,7 @@ const TEMPLATE_SETUPS: Record<string, Partial<TemplateSetup>> = {
     values: {
       "farm-and-sell": {
         items: BERRIES,
-        payout: true,
+        payout: "above",
         to: MAIN,
         above: 300_000_000,
         position: { x: 131, y: 64, z: -298 },
@@ -149,7 +146,7 @@ const DONE: Record<string, Partial<BotTurns>> = {
     at: { x: 131, y: 64, z: -298 },
   },
   SpareAlt: {
-    front: { use: null, block: "Stone" },
+    front: { use: null, block: "Stone", falls: null },
     at: { x: -40, y: 71, z: 220 },
     willHang: true,
   },
@@ -157,14 +154,14 @@ const DONE: Record<string, Partial<BotTurns>> = {
     tally: Object.fromEntries(
       ["mine", "cobble-gen", "first:mine"].map((key) => [key, tally(24_310, 0, 0)]),
     ),
-    front: { use: null, block: "Stone" },
+    front: { use: null, block: "Stone", falls: null },
     at: { x: 512, y: 12, z: 77 },
   },
   StarCollector: {
     tally: Object.fromEntries(
       ["click", "mob-grinder", "first:hit"].map((key) => [key, tally(0, 0, 4_020)]),
     ),
-    front: { use: null, block: "Stone" },
+    front: { use: null, block: "Stone", falls: null },
     at: { x: 9, y: 80, z: 14 },
   },
 };
@@ -200,7 +197,6 @@ export function startActivity(persona: Persona, option: ActivityOption): World {
   const emptySlots = Array.from({ length: 31 }, () => null);
   return {
     ...world,
-    speed: SPEED,
     bots: world.bots.map((bot) => ({
       ...bot,
       slots: carried(bot),

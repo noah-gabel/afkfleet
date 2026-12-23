@@ -52,7 +52,7 @@ export function Accounts() {
       </ScreenHead>
       {world.accounts.length === 0 ? (
         <Empty title="No account yet" action={<Button onClick={openLink}>{addBot}</Button>}>
-          Every bot plays with a Minecraft account of its own. Link one, Java or Bedrock.
+          Every bot plays with a Minecraft account of its own. Link one, and its bot appears.
         </Empty>
       ) : (
         <Rows>

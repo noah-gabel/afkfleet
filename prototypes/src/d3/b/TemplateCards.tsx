@@ -6,7 +6,8 @@ import { useState } from "react";
 import { useAppWindow, useTip } from "../../frame/window";
 import type { Activity } from "../../shared/activity";
 import { openProblem, Problem } from "../../shared/bot/Problem";
-import { capital, count, countdown, money } from "../../shared/format";
+import { isHere } from "../../shared/bot/state";
+import { amount, capital, count, countdown, money } from "../../shared/format";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Button, cx, Panel, Switch } from "../../shared/ui";
@@ -52,10 +53,20 @@ function templateLine(bot: Bot, clock: number): string {
     : template.status.replace("{next}", countdown(due - clock));
 }
 
-function counted(bot: Bot, template: Template): { label: string; value: string }[] {
-  return template.counters.map(({ label, key, of }) => {
-    const value = tallyOf(bot, key)[of];
-    return { label, value: of === "money" ? money(value) : count(value) };
+function counted(bot: Bot, template: Template, clock: number): { label: string; value: string }[] {
+  return template.counters.flatMap(({ label, key, of }) => {
+    if (of !== "next") {
+      const value = tallyOf(bot, key)[of];
+      return [{ label, value: of === "money" ? money(value) : count(value) }];
+    }
+    const when = bot.turns?.plan.tasks.find((task) => task.key === key)?.when;
+    const due = bot.turns?.due[key];
+    if (when === undefined || when.at === "asked" || due === undefined) {
+      return [];
+    }
+    return [
+      { label, value: when.at === "level" ? `at ${amount(when.value)}` : countdown(due - clock) },
+    ];
   });
 }
 
@@ -79,7 +90,7 @@ function TemplateCard({ bot }: { bot: Bot }) {
   const [open, setOpen] = useState<"choose" | "edit" | null>(null);
   const template = templateOf(setup.template);
   const locked = template.needsPreset && preset !== "on";
-  const online = bot.state === "online";
+  const online = isHere(bot);
   const save = (next: Template, values: Values) => {
     change(
       { ...withValues(setup, next, values), template: next.id },
@@ -107,7 +118,7 @@ function TemplateCard({ bot }: { bot: Bot }) {
       <div className="flex flex-col gap-3">
         <SetUpLikeNote bot={bot} />
         <Doing bot={bot} idle={templateLine(bot, world.clock)} />
-        <Counters all={counted(bot, template)} />
+        <Counters all={counted(bot, template, world.clock)} />
         <TaskProblem bot={bot} task={template.id} />
         <TaskProblem bot={bot} task={`${template.id}:payout`} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
@@ -210,7 +221,7 @@ function Background({ bot }: { bot: Bot }) {
             const template = templateOf(id);
             const state = taskState(bot, id, world.clock);
             const locked = template.needsPreset && preset !== "on";
-            const today = counted(bot, template)
+            const today = counted(bot, template, world.clock)
               .map((one) => `${one.label}: ${one.value}`)
               .join(", ");
             return (

@@ -2,6 +2,7 @@
 // set up before shows what it had and starts from there, so going back to it takes one click.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useAppWindow } from "../../frame/window";
+import { isHere } from "../../shared/bot/state";
 import { capital, listed } from "../../shared/format";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
@@ -9,7 +10,7 @@ import { Sheet } from "../../shared/Sheet";
 import { Button, Segmented, Switch } from "../../shared/ui";
 import type { Bot, JobId } from "../../shared/world/types";
 import type { JobSetup } from "../own";
-import { NumberField } from "../shared/fields";
+import { IntervalField, NumberField } from "../shared/fields";
 import { ItemPicker } from "../shared/ItemPicker";
 import { PriceList } from "../shared/Prices";
 import { SpotPicker } from "../shared/Spot";
@@ -40,7 +41,7 @@ export function SetUpJob({
   const [at, setAt] = useState<At>(
     edit ? { view: "step", job: setup.job, step: 0 } : { view: "catalogue" },
   );
-  const on = bot.state === "online";
+  const on = isHere(bot);
 
   const finish = (job: JobId) => {
     const next: JobSetup = {
@@ -256,13 +257,9 @@ function Step({
       return (
         <>
           <StepHead title="How often?" />
-          <NumberField
+          <IntervalField
             label="Sell every"
-            unit="minutes"
-            value={draft.sell.every}
-            min={1}
-            max={720}
-            step={5}
+            minutes={draft.sell.every}
             tooLow="At least 1 minute, so the bot gets on with its job."
             onChange={(every) => onChange({ ...draft, sell: { ...draft.sell, every } })}
           />
@@ -303,13 +300,9 @@ function Step({
       return (
         <>
           <StepHead title="How often?" line="Each time it lists every item it carries once." />
-          <NumberField
+          <IntervalField
             label="List every"
-            unit="minutes"
-            value={draft.auction.every}
-            min={1}
-            max={720}
-            step={5}
+            minutes={draft.auction.every}
             tooLow="At least 1 minute, so the bot gets on with its job."
             onChange={(every) => onChange({ ...draft, auction: { ...draft.auction, every } })}
           />

@@ -163,6 +163,7 @@ function Sidebar({ view, onHome }: { view: View; onHome: () => void }) {
 /** A state as a small shape, as the tiles' dots are: full, hollow, or a diamond. */
 const MARK: Record<BotState, string> = {
   online: "rounded-full bg-success",
+  reconnecting: "rounded-full border-2 border-warning",
   starting: "rounded-full border-2 border-info",
   stopping: "rounded-full border-2 border-info",
   stopped: "rounded-full border-2 border-muted-foreground",

@@ -69,6 +69,8 @@ export function notOnline(bot: Bot): string | null {
   switch (bot.state) {
     case "online":
       return null;
+    case "reconnecting":
+      return "Goes on as soon as it's back";
     case "waiting":
       return `Goes on when ${bot.agent} is back`;
     case "starting":

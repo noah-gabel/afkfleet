@@ -8,7 +8,7 @@ export type Field = { id: string; label: string; hint?: string; optional?: boole
   | { type: "items" }
   | { type: "prices" }
   | { type: "position" }
-  | { type: "duration"; unit: "minutes" | "s" }
+  | { type: "interval" }
   | { type: "number"; unit: string; min: number; max: number }
   | { type: "player" }
   | { type: "amount" }
@@ -20,7 +20,8 @@ export type Field = { id: string; label: string; hint?: string; optional?: boole
 export interface DeclaredCounter {
   label: string;
   key: string;
-  of: keyof Tally;
+  /** What's counted, or when the task comes next. */
+  of: keyof Tally | "next";
 }
 
 export interface Template {
@@ -67,6 +68,9 @@ const task = (key: string, kind: TaskKind, when: When, more: Partial<Task> = {})
 });
 const every = (minutes: number): When => ({ at: "every", minutes });
 const level = (value: number): When => ({ at: "level", value });
+/** When a payout goes out: every so often, or above an amount. */
+const payWhen = (by?: FieldValue, above?: FieldValue, minutes?: FieldValue): When =>
+  text(by) === "every" ? every(number(minutes, 24 * 60)) : level(number(above, 10_000_000));
 const ASKED: When = { at: "asked" };
 const stand = (key: string, moves = false): Main => ({ kind: "stand", key, moves });
 
@@ -80,7 +84,7 @@ export const TEMPLATES: readonly Template[] = [
     needsPreset: true,
     fields: [
       { id: "items", label: "Items", type: "items", hint: "Everything else stays with the bot." },
-      { id: "every", label: "Every", type: "duration", unit: "minutes" },
+      { id: "every", label: "Every", type: "interval" },
       {
         id: "meanwhile",
         label: "While waiting",
@@ -132,25 +136,36 @@ export const TEMPLATES: readonly Template[] = [
         ],
       },
       { id: "items", label: "What to sell", type: "items" },
-      { id: "every", label: "Sell every", type: "duration", unit: "minutes" },
-      { id: "payout", label: "Pay out too", type: "switch" },
+      { id: "every", label: "Sell every", type: "interval" },
+      {
+        id: "payout",
+        label: "Pay out too",
+        type: "choice",
+        values: [
+          { value: "no", label: "No" },
+          { value: "above", label: "Above an amount" },
+          { value: "every", label: "By time" },
+        ],
+      },
       {
         id: "to",
         label: "Pay out to",
         type: "player",
         optional: true,
-        hint: "Only with “Pay out too”.",
+        hint: "Not with “No”.",
       },
-      { id: "above", label: "Pay out above", type: "amount", hint: "Only with “Pay out too”." },
+      { id: "above", label: "Pay out above", type: "amount", hint: "Only with “Above an amount”." },
+      { id: "payEvery", label: "Pay out every", type: "interval", hint: "Only with “By time”." },
       { id: "position", label: "Position", type: "position", optional: true },
     ],
     defaults: {
       button: "right",
       items: [],
       every: 5,
-      payout: false,
+      payout: "no",
       to: "",
       above: 10_000_000,
+      payEvery: 24 * 60,
       position: null,
     },
     status: "Farming, next sale in {next}",
@@ -158,6 +173,7 @@ export const TEMPLATES: readonly Template[] = [
       { label: "Sold today", key: "farm-and-sell", of: "count" },
       { label: "Earned today", key: "farm-and-sell", of: "money" },
       { label: "Paid out today", key: "farm-and-sell:payout", of: "money" },
+      { label: "Next payout", key: "farm-and-sell:payout", of: "next" },
     ],
     plan: (values) => ({
       main: {
@@ -171,11 +187,14 @@ export const TEMPLATES: readonly Template[] = [
         task("farm-and-sell", "sell", every(number(values.every, 5)), {
           items: names(values.items),
         }),
-        ...(values.payout === true && text(values.to) !== ""
+        ...(text(values.payout) !== "no" && text(values.to) !== ""
           ? [
-              task("farm-and-sell:payout", "payout", level(number(values.above, 10_000_000)), {
-                to: text(values.to),
-              }),
+              task(
+                "farm-and-sell:payout",
+                "payout",
+                payWhen(values.payout, values.above, values.payEvery),
+                { to: text(values.to) },
+              ),
             ]
           : []),
       ],
@@ -190,7 +209,7 @@ export const TEMPLATES: readonly Template[] = [
     needsPreset: true,
     fields: [
       { id: "prices", label: "Items and prices", type: "prices", hint: "For up to 64 together." },
-      { id: "every", label: "List every", type: "duration", unit: "minutes" },
+      { id: "every", label: "List every", type: "interval" },
     ],
     defaults: { prices: {}, every: 30 },
     status: "Waiting, next listing in {next}",
@@ -287,14 +306,31 @@ export const TEMPLATES: readonly Template[] = [
     needsPreset: true,
     fields: [
       { id: "to", label: "To", type: "player" },
-      { id: "above", label: "When it has more than", type: "amount" },
+      {
+        id: "when",
+        label: "When",
+        type: "choice",
+        values: [
+          { value: "above", label: "Above an amount" },
+          { value: "every", label: "By time" },
+        ],
+      },
+      {
+        id: "above",
+        label: "When it has more than",
+        type: "amount",
+        hint: "Only with “Above an amount”.",
+      },
+      { id: "every", label: "Every", type: "interval", hint: "Only with “By time”." },
     ],
-    defaults: { to: "", above: 10_000_000 },
+    defaults: { to: "", when: "above", above: 10_000_000, every: 24 * 60 },
     status: "Paying out",
     counters: [{ label: "Paid out today", key: "pay-out", of: "money" }],
     plan: (values) => ({
       tasks: [
-        task("pay-out", "payout", level(number(values.above, 10_000_000)), { to: text(values.to) }),
+        task("pay-out", "payout", payWhen(values.when, values.above, values.every), {
+          to: text(values.to),
+        }),
       ],
     }),
   },

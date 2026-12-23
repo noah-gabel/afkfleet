@@ -27,14 +27,23 @@ const FIRST = 45;
 const REST = 60;
 /** When a task that failed is tried again. */
 const RETRY = 5 * 60;
-/** Its hunger falls by one in this time. */
-const HUNGER_EVERY = 4 * 60;
+/** A task that comes round less often than this waits its whole time first, in minutes. */
+const LONG = 60;
 const TOOL_WORN = 5;
+/** What one second of the main activity gives: a stack a minute off a farm, and blocks. */
+const HARVEST = 64 / 60;
+const MINED = 1.2;
+/** What falls onto a bot that only stands at a farm's end. */
+const FALLS = 24 / 60;
+/** What one mined block takes off a pickaxe, in percent. */
+const WEAR = 0.016;
 
 /** Something for the bot's timeline. */
 export interface Happened {
   kind: EventKind;
   phrase: string;
+  /** What was sold, so the sales of a skipped day can be added up. */
+  sale?: { what: string; count: number; money: number };
 }
 
 /** A bot while a step works on it: the step replaces its parts. */
@@ -45,6 +54,8 @@ interface Hand {
   /** The clock's seconds in one step. */
   step: number;
   speed: number;
+  /** A day is skipped: whole turns fit into a step. */
+  skips: boolean;
   happened: Happened[];
   /** What the server says in the chat about it. */
   said: string[];
@@ -57,12 +68,15 @@ export interface Stepped {
   said: readonly string[];
 }
 
-/** `bot` one step later. */
-export function stepTurns(bot: Bot, clock: number, step: number, speed: number): Stepped {
+/** `bot` one step of `step` seconds later. */
+export function stepTurns(
+  bot: Bot,
+  { clock, step, speed, skips }: Pick<Hand, "clock" | "step" | "speed" | "skips">,
+): Stepped {
   if (bot.turns === null) {
     return { bot, happened: [], said: [] };
   }
-  const hand: Hand = { bot, run: bot.turns, clock, step, speed, happened: [], said: [] };
+  const hand: Hand = { bot, run: bot.turns, clock, step, speed, skips, happened: [], said: [] };
   if (bot.state !== "online") {
     // A turn is cut when the bot goes, and what it was for is due again once it's back.
     if (hand.run.turn !== null || hand.run.waiting.length > 0) {
@@ -72,9 +86,8 @@ export function stepTurns(bot: Bot, clock: number, step: number, speed: number):
   }
   if (bot.since === clock) {
     // It has just joined: everything comes soon, and nothing at once.
-    hand.run = { ...hand.run, due: firstDue(hand.run.plan, clock) };
+    hand.run = { ...hand.run, due: firstDue(hand.run.plan, clock, hand.run.due) };
   }
-  getHungry(hand);
   sellListings(hand);
   const { turn } = hand.run;
   if (turn !== null) {
@@ -86,6 +99,10 @@ export function stepTurns(bot: Bot, clock: number, step: number, speed: number):
   }
   queueDue(hand);
   beginNext(hand);
+  while (skips && hand.run.turn !== null) {
+    endTurn(hand, hand.run.turn);
+    beginNext(hand);
+  }
   if (hand.run.turn === null) {
     doMain(hand);
   }
@@ -106,10 +123,14 @@ export function withPlan(run: BotTurns, plan: Plan, clock: number): BotTurns {
       continue;
     }
     if (was === undefined || before === undefined || before.when.at !== task.when.at) {
-      due[task.key] = clock + FIRST;
+      due[task.key] = clock + firstWait(task);
+    } else if (task.when.at !== "every" || before.when.at !== "every") {
+      due[task.key] = was;
     } else {
-      due[task.key] =
-        task.when.at === "every" ? Math.min(was, clock + task.when.minutes * 60) : was;
+      // Another time for a long one counts from now: "every 2 days" never comes tomorrow.
+      const changed = task.when.minutes !== before.when.minutes && task.when.minutes > LONG;
+      const next = clock + task.when.minutes * 60;
+      due[task.key] = changed ? next : Math.min(was, next);
     }
   }
   const has = (key: string) => plan.tasks.some((task) => task.key === key);
@@ -133,11 +154,29 @@ export function askedNow(run: BotTurns, key: string): BotTurns {
   return { ...run, waiting: [...clicks, { key, clicked: true }, ...others] };
 }
 
-function firstDue(plan: Plan, clock: number): Record<string, number> {
+/** How long `task` waits for its first turn: a short while, or its whole time where that's long. */
+function firstWait(task: Task): number {
+  return task.when.at === "every" && task.when.minutes > LONG ? task.when.minutes * 60 : FIRST;
+}
+
+/** When each task comes first. One with a long time keeps what it has waited, whatever came between. */
+function firstDue(
+  plan: Plan,
+  clock: number,
+  was: Readonly<Record<string, number>> = {},
+): Record<string, number> {
   return Object.fromEntries(
     plan.tasks
       .filter((task) => task.when.at !== "asked")
-      .map((task, at) => [task.key, clock + FIRST + at * 30]),
+      .map((task, at) => {
+        const wait = firstWait(task);
+        return [
+          task.key,
+          wait === FIRST
+            ? clock + FIRST + at * 30
+            : Math.max(clock + FIRST, was[task.key] ?? clock + wait),
+        ];
+      }),
   );
 }
 
@@ -365,6 +404,7 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       hand.happened.push({
         kind: "sale",
         phrase: `sold ${count(done.count)} ${what} for ${money(done.money)}`,
+        sale: { what, count: done.count, money: done.money },
       });
       hand.said.push(`You sold ${count(done.count)} ${what} for ${money(done.money)}`);
       return { text: `Sold ${count(done.count)} for ${money(done.money)}`, good: true };
@@ -504,47 +544,54 @@ function sellListings(hand: Hand) {
   }
 }
 
-function getHungry(hand: Hand) {
-  if (hand.clock >= hand.run.hungryAt) {
-    hand.run = { ...hand.run, hungryAt: hand.clock + HUNGER_EVERY };
-    hand.bot = { ...hand.bot, hunger: Math.max(3, hand.bot.hunger - 1) };
-  }
+/** The whole ones of what the main activity does at `pace` a second; the rest is for the next step. */
+function whole(hand: Hand, pace: number): number {
+  const made = hand.bot.part + pace * hand.step;
+  const many = Math.floor(made);
+  hand.bot = { ...hand.bot, part: made - many };
+  return many;
 }
 
 /** One step of the main activity. */
 function doMain(hand: Hand) {
   const { main } = hand.run.plan;
   switch (main.kind) {
-    case "stand":
+    case "stand": {
+      const { falls } = hand.run.front;
+      if (falls !== null) {
+        const { slots } = withMore(hand.bot.slots, falls, whole(hand, FALLS));
+        hand.bot = { ...hand.bot, slots };
+      }
       return;
+    }
     case "click": {
       takeInHand(hand, main.holds);
       const { use } = hand.run.front;
-      const clicks = main.everyMs === null ? 0 : Math.round((hand.step * 1000) / main.everyMs);
       if (main.button === "right" && use !== null) {
-        const { slots, over } = withMore(hand.bot.slots, use, 4);
+        // What it holds down doesn't matter to a berry bush: it gives what has grown.
+        const many = whole(hand, HARVEST);
+        const { slots, over } = withMore(hand.bot.slots, use, many);
         hand.bot = { ...hand.bot, slots };
-        tallied(hand, main.key, { count: 4 - over, money: 0, times: clicks });
-      } else {
-        tallied(hand, main.key, { count: 0, money: 0, times: clicks });
+        const times = main.everyMs === null ? 0 : Math.round((hand.step * 1000) / main.everyMs);
+        tallied(hand, main.key, { count: many - over, money: 0, times });
+      } else if (main.everyMs !== null) {
+        tallied(hand, main.key, { count: 0, money: 0, times: whole(hand, 1000 / main.everyMs) });
       }
       return;
     }
     case "mine": {
-      if (mainProblem(hand.bot, main) !== null) {
+      if (mainProblem(hand.bot, main, hand.run) !== null) {
         return;
       }
-      const { slots, over } = withMore(hand.bot.slots, hand.run.front.block, 3);
-      hand.run = { ...hand.run, tool: Math.max(0, hand.run.tool - 0.2) };
+      const many = whole(hand, MINED);
+      const { slots } = withMore(hand.bot.slots, hand.run.front.block, many);
+      hand.run = { ...hand.run, tool: Math.max(0, hand.run.tool - many * WEAR) };
       hand.bot = { ...hand.bot, slots: worn(slots, hand.run.tool) };
-      tallied(hand, main.key, { count: 3 - over, money: 0, times: 0 });
+      tallied(hand, main.key, { count: many, money: 0, times: 0 });
       return;
     }
     case "place": {
-      const many = Math.min(
-        Math.max(1, Math.round(hand.step / main.everyS)),
-        countOf(hand.bot.slots, main.block),
-      );
+      const many = Math.min(whole(hand, 1 / main.everyS), countOf(hand.bot.slots, main.block));
       hand.bot = { ...hand.bot, slots: without(hand.bot.slots, main.block, many) };
       tallied(hand, main.key, { count: many, money: 0, times: 0 });
       return;
@@ -553,8 +600,7 @@ function doMain(hand: Hand) {
 }
 
 /** Why the main activity stands still, in plain words; null while it goes on. */
-export function mainProblem(bot: Bot, main: Main): string | null {
-  const { turns } = bot;
+export function mainProblem(bot: Bot, main: Main, turns = bot.turns): string | null {
   if (turns === null) {
     return null;
   }
@@ -620,9 +666,8 @@ export function freshTurns(
     nothing: {},
     listings: [],
     at: { x: 128, y: 64, z: -312 },
-    front: { use: "Sweet berries", block: "Stone" },
+    front: { use: "Sweet berries", block: "Stone", falls: "Sweet berries" },
     tool: 62,
-    hungryAt: clock + HUNGER_EVERY,
     willHang: false,
     moved: null,
     ...given,

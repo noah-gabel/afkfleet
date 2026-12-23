@@ -17,6 +17,9 @@ export type Theme = "light" | "dark";
 /** Whether the person switched the HugoSMP preset on in their app (D1-3). */
 export type PresetSwitch = "on" | "off";
 
+/** How fast the fake world's clock runs. */
+export type Pace = "fast" | "real";
+
 /** What the bar holds. */
 export interface Choices {
   topic: Topic;
@@ -27,6 +30,8 @@ export interface Choices {
   theme: Theme;
   /** D3 only: D1 looks as if it were on. */
   preset: PresetSwitch;
+  /** D3 only: D1 always goes at the real pace. */
+  time: Pace;
   /** With `only=a` the bar hides the topic and the option: a friend tests one and sees no other. */
   only: OptionId | null;
 }
@@ -69,6 +74,13 @@ export const PRESETS: Values<PresetSwitch> = [
   { value: "off", label: "off" },
 ];
 
+export const PACES: Values<Pace> = [
+  { value: "fast", label: "Fast" },
+  { value: "real", label: "Real" },
+];
+/** How many of the clock's seconds pass in a real one: fast, five minutes pass in twenty seconds. */
+export const SPEEDS: Record<Pace, number> = { fast: 15, real: 1 };
+
 function known<T extends string>(values: Values<T>, raw: string | null): T | null {
   return values.find((one) => one.value === raw)?.value ?? null;
 }
@@ -95,15 +107,16 @@ export function parseChoices(hash: string): Choices {
     size: known(SIZES, given.get("w")) ?? "1100",
     theme: known(THEMES, given.get("t")) ?? "light",
     preset: known(PRESETS, given.get("p")) ?? "on",
+    time: known(PACES, given.get("time")) ?? "fast",
     only,
   };
 }
 
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
-  const { topic, option, only, who, size, theme, preset } = choices;
+  const { topic, option, only, who, size, theme, preset, time } = choices;
   const first = only === null ? `o=${option}` : `only=${only}`;
-  const last = topic === "d3" ? `&p=${preset}` : "";
+  const last = topic === "d3" ? `&p=${preset}&time=${time}` : "";
   return `#topic=${topic}&${first}&who=${who}&w=${size}&t=${theme}${last}`;
 }
 

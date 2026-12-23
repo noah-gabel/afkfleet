@@ -7,7 +7,7 @@ import { Sheet } from "../../shared/Sheet";
 import { Button, Segmented, Switch } from "../../shared/ui";
 import type { Bot } from "../../shared/world/types";
 import type { FieldValue, Values } from "../own";
-import { AmountField, NumberField, PlayerField } from "../shared/fields";
+import { AmountField, IntervalField, NumberField, PlayerField } from "../shared/fields";
 import { ItemWindow } from "../shared/ItemPicker";
 import { PriceList } from "../shared/Prices";
 import { spotWords } from "../shared/Spot";
@@ -167,16 +167,11 @@ function FieldControl({
           </p>
         </Labelled>
       );
-    case "duration":
+    case "interval":
       return (
-        <NumberField
+        <IntervalField
           label={field.label}
-          unit={field.unit}
-          value={typeof value === "number" ? value : 1}
-          min={1}
-          max={720}
-          step={5}
-          tooLow={`At least 1 ${field.unit === "s" ? "second" : "minute"}.`}
+          minutes={typeof value === "number" ? value : 1}
           hint={field.hint}
           onChange={onChange}
         />

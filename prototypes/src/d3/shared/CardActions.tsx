@@ -1,5 +1,6 @@
 // The one or two things a bot's card on the overview can do right away, the same in every option: what
 // the bot is already set up to sell, list or pay out.
+import { isHere } from "../../shared/bot/state";
 import type { TaskKind } from "../../shared/world/turnTypes";
 import type { Bot } from "../../shared/world/types";
 import { NowButton } from "./NowButton";
@@ -10,7 +11,7 @@ const OFFERED: readonly TaskKind[] = ["sell", "auction", "payout"];
 export function CardActions({ bot }: { bot: Bot }) {
   const tasks = bot.turns?.plan.tasks ?? [];
   const offered = OFFERED.flatMap((kind) => tasks.find((task) => task.kind === kind) ?? []);
-  return offered.length === 0 || bot.state !== "online" ? null : (
+  return offered.length === 0 || !isHere(bot) ? null : (
     <div className="relative flex flex-wrap gap-2 self-start">
       {offered.slice(0, 2).map((task) => (
         <NowButton

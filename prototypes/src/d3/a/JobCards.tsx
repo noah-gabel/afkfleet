@@ -6,19 +6,20 @@ import { type ReactNode, useState } from "react";
 import { useAppWindow } from "../../frame/window";
 import type { Activity } from "../../shared/activity";
 import { openProblem, Problem } from "../../shared/bot/Problem";
+import { isHere } from "../../shared/bot/state";
 import { amount, count } from "../../shared/format";
 import { ItemIcon } from "../../shared/icons";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Sheet } from "../../shared/Sheet";
-import { Button, cx, Panel, Switch } from "../../shared/ui";
+import { Button, cx, Panel, Segmented, Switch } from "../../shared/ui";
 import { priceOf, SPAWNER_STARS } from "../../shared/world/items";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import type { JobSetup } from "../own";
 import { CardActions } from "../shared/CardActions";
 import { Counters, Doing, TaskProblem } from "../shared/Doing";
-import { AmountField, NumberField, PlayerField } from "../shared/fields";
+import { AmountField, IntervalField, NumberField, PlayerField } from "../shared/fields";
 import { ItemWindow } from "../shared/ItemPicker";
 import { NowButton } from "../shared/NowButton";
 import { SetUpLike, SetUpLikeNote } from "../shared/SetUpLike";
@@ -26,7 +27,15 @@ import { setupOf, useSetup } from "../shared/useSetup";
 import { doneToday, lower, TASKS, taskState } from "../shared/words";
 import { JobExample } from "./JobExample";
 import { JobPicture } from "./JobPicture";
-import { jobCounters, jobInfo, jobStatus, needsPreset, settingsLine, wholeSetup } from "./jobs";
+import {
+  jobCounters,
+  jobInfo,
+  jobStatus,
+  needsPreset,
+  payoutWhen,
+  settingsLine,
+  wholeSetup,
+} from "./jobs";
 import { SetUpJob } from "./SetUpJob";
 
 function Cards({ bot }: { bot: Bot }) {
@@ -144,9 +153,7 @@ function BackgroundTasks({ bot }: { bot: Bot }) {
 function taskSettings(setup: JobSetup, id: TaskId): string {
   switch (id) {
     case "payout":
-      return setup.payout.to === ""
-        ? `to nobody yet, above ${amount(setup.payout.above)}`
-        : `to ${setup.payout.to}, above ${amount(setup.payout.above)}`;
+      return `to ${setup.payout.to === "" ? "nobody yet" : setup.payout.to}, ${payoutWhen(setup.payout)}`;
     case "eat":
       return `below ${setup.eat.below} of 20 hunger`;
     case "stars":
@@ -236,22 +243,45 @@ function TaskFields({
   onChange: (setup: JobSetup) => void;
 }) {
   switch (id) {
-    case "payout":
+    case "payout": {
+      const { payout } = setup;
+      const set = (more: Partial<JobSetup["payout"]>) =>
+        onChange({ ...setup, payout: { ...payout, ...more } });
       return (
         <>
-          <PlayerField
-            label="To"
-            value={setup.payout.to}
-            onChange={(to) => onChange({ ...setup, payout: { ...setup.payout, to } })}
-          />
-          <AmountField
-            label="When it has more than"
-            hint="It then sends everything it has."
-            value={setup.payout.above}
-            onChange={(above) => onChange({ ...setup, payout: { ...setup.payout, above } })}
-          />
+          <PlayerField label="To" value={payout.to} onChange={(to) => set({ to })} />
+          <div className="flex flex-col gap-1">
+            <span className="text-[0.8rem] font-semibold">When</span>
+            <span className="self-start">
+              <Segmented
+                label="When it pays out"
+                values={[
+                  { value: "above", label: "Above an amount" },
+                  { value: "every", label: "By time" },
+                ]}
+                value={payout.by}
+                onChange={(by) => set({ by })}
+              />
+            </span>
+          </div>
+          {payout.by === "above" ? (
+            <AmountField
+              label="When it has more than"
+              hint="It then sends everything it has."
+              value={payout.above}
+              onChange={(above) => set({ above })}
+            />
+          ) : (
+            <IntervalField
+              label="Every"
+              hint="It sends everything it has."
+              minutes={payout.every}
+              onChange={(every) => set({ every })}
+            />
+          )}
         </>
       );
+    }
     case "eat":
       return (
         <NumberField
@@ -302,7 +332,7 @@ function QuickActions({ bot }: { bot: Bot }) {
       </Panel>
     );
   }
-  if (bot.state !== "online") {
+  if (!isHere(bot)) {
     return (
       <Panel title="Quick actions">
         <p className="text-muted-foreground">Sell, pay out and check while the bot is online.</p>

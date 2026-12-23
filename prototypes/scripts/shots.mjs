@@ -92,7 +92,7 @@ async function shot(option, who, width, screen, clicks, { theme = "light", after
 }
 
 const RUN = [/^Next/, /^Next/, /^Next/];
-const RUN_END = [/^Next/, /^Next/, /^Next/, /^Next/, /^Next/, /^(Next|Open the app)/];
+const RUN_END = [/^Next/, /^Next/, /^Next/, /^Next/, /^Open the app/];
 const scroll =
   (to, words) =>
   async ({ win }) => {
@@ -116,8 +116,7 @@ for (const o of ["a", "b", "c", "d", "e"]) {
   await shot(o, "new", 800, "02-where-do-your-bots-play", RUN);
   await shot(o, "new", 800, "03-after-the-welcome", RUN_END);
   await shot(o, "new", 800, "04-link-an-account", [...RUN_END, /^Link an account/]);
-  await shot(o, "new", 800, "05-the-code", [...RUN_END, /^Link an account/, /^Next/]);
-  await shot(o, "new", 800, "06-the-first-bot", [...RUN_END, /^Link an account/, /^Next/, /^Done/]);
+  await shot(o, "new", 800, "05-the-first-bot", [...RUN_END, /^Link an account/, /^Done/]);
 
   index.push("", "### A normal user (3 bots), 800×600");
   await shot(o, "user", 800, "01-as-it-opens", []);

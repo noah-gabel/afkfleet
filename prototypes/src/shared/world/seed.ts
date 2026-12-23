@@ -1,11 +1,11 @@
 // The fake fleet each person starts with: no bot for the new friend, three for the normal user, five
 // for the admin. Every name, number and address is made up.
 import { pastEvents } from "./events";
+import { LIFE } from "./life";
 import type {
   Account,
   Bot,
   ChatLine,
-  Edition,
   Item,
   Person,
   Persona,
@@ -86,8 +86,8 @@ const QUIET_CHAT: readonly [string, string | null, string][] = [
 ];
 
 const OLD_CHAT: readonly [string, string | null, string][] = [
-  ["21:02", null, "Welcome back, .SpareAlt!"],
-  ["21:05", "Player_7", "hi .SpareAlt"],
+  ["21:02", null, "Welcome back, SpareAlt!"],
+  ["21:05", "Player_7", "hi SpareAlt"],
   ["21:09", "Trader22", "selling stone bricks"],
   ["21:15", null, "The next restart is at 23:20"],
   ["21:22", "NightOwl", "good night"],
@@ -127,6 +127,7 @@ const PLAIN = {
   job: "afk",
   nextSale: 0,
   done: 0,
+  part: 0,
   earned: 0,
   balance: 0,
   stars: 0,
@@ -205,7 +206,6 @@ const AFK_BOT: Bot = {
 const SPARE_ALT: Bot = {
   ...PLAIN,
   name: "SpareAlt",
-  edition: "bedrock",
   tile: 3,
   since: at(22, 14) - 24 * 3600,
   job: "place",
@@ -302,15 +302,15 @@ const STAR_COLLECTOR: Bot = {
 };
 
 const PEOPLE: readonly Person[] = [
-  { name: "sam", role: "Owner", bots: "Owns Miner_2, sees every bot", seen: "Seen 20 min ago" },
-  { name: "alex", role: "Admin", bots: "Owns 4 bots, may control Miner_2", seen: "That's you" },
+  { name: "sam", role: "Owner", bots: "Owns Miner_2, sees every bot", seenAt: at(14, 12) },
+  { name: "alex", role: "Admin", bots: "Owns 4 bots, may control Miner_2", seenAt: null },
   {
     name: "kim",
     role: "Member",
     bots: "Owns no bot here, may see StarCollector",
-    seen: "Seen yesterday",
+    seenAt: at(21, 48) - 24 * 3600,
   },
-  { name: "robin", role: "Member", bots: "No bot yet", seen: "Seen 18 min ago" },
+  { name: "robin", role: "Member", bots: "No bot yet", seenAt: at(14, 14) },
 ];
 
 /** The account of `bot`, linked. */
@@ -359,17 +359,17 @@ export function seed(persona: Persona): World {
     me,
     clock: NOW,
     speed: 1,
+    life: LIFE,
     nextId: 1000,
     bots,
     accounts,
-    approvals: [{ name: "AfkBot4", edition: "bedrock", by: "robin", when: "20 min ago" }],
+    approvals: [{ name: "AfkBot4", edition: "java", by: "robin", at: at(14, 12) }],
     people: PEOPLE,
-    invites: [{ id: "invite-1", role: "Member", by: "alex", expires: "Expires in 2 days" }],
+    invites: [{ id: "invite-1", role: "Member", by: "alex", expiresAt: NOW + 2 * 24 * 3600 }],
     events: persona === "new" ? [] : pastEvents(me, persona === "admin"),
     running: {},
     ready: persona !== "new",
     playsOn: "hugo",
-    edition: "java",
     fresh: null,
   };
 }
@@ -388,17 +388,10 @@ export function nextName(world: World): string {
 }
 
 /** The bot a newly linked account becomes: stopped, with nothing done yet. */
-export function newBot(
-  name: string,
-  edition: Edition,
-  server: ServerId,
-  clock: number,
-  at: number,
-): Bot {
+export function newBot(name: string, server: ServerId, clock: number, at: number): Bot {
   return {
     ...PLAIN,
     name,
-    edition,
     server,
     since: clock,
     tile: tileFor(at),

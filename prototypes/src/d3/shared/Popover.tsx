@@ -107,7 +107,7 @@ export function Popover({
           tabIndex={-1}
           onKeyDown={onKeyDown}
           className={cx(
-            "absolute top-full left-0 z-30 mt-1.5 flex w-80 animate-note flex-col gap-3 rounded-lg border border-input bg-popover p-3 text-left text-sm font-normal text-popover-foreground shadow-lg outline-none",
+            "absolute top-full left-0 z-30 mt-1.5 flex w-88 max-w-[80vw] animate-note flex-col gap-3 rounded-lg border border-input bg-popover p-3 text-left text-sm font-normal text-popover-foreground shadow-lg outline-none",
           )}
         >
           {children(() => close(true))}

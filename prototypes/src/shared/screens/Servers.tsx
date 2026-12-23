@@ -51,7 +51,7 @@ export function Servers() {
                 </span>
               </div>
               <div className="flex w-36 shrink-0 flex-col gap-0.5">
-                <span className="font-mono text-xs">{server.ping} ms</span>
+                <span className="font-mono text-xs">{world.life.pings[server.id]} ms</span>
                 <span
                   className={`text-[0.8rem] ${matches ? "text-muted-foreground" : "text-warning"}`}
                 >

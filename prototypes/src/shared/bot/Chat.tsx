@@ -3,26 +3,34 @@ import { SendHorizontalIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Panel } from "../ui";
 import type { Bot } from "../world/types";
-import { gameName, useWorld } from "../world/world";
+import { useWorld } from "../world/world";
+import { isHere } from "./state";
 
 export function Chat({ bot }: { bot: Bot }) {
   const { act } = useWorld();
   const [text, setText] = useState("");
   const list = useRef<HTMLOListElement>(null);
-  const lines = bot.chat.length;
-  const online = bot.state === "online";
+  const online = isHere(bot);
+  const last = bot.chat.at(-1)?.id;
+  // Whoever has scrolled up reads: only a list that's at its end follows the chat.
+  const follows = useRef(true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new line scrolls the list to its end
   useEffect(() => {
-    list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [lines]);
+    if (follows.current) {
+      list.current?.scrollTo({ top: list.current.scrollHeight });
+    }
+  }, [last]);
   return (
     <Panel title="Chat">
       <ol
         ref={list}
         aria-label={`Chat of ${bot.name}`}
+        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
+          follows.current = scrollHeight - scrollTop - clientHeight < 24;
+        }}
         className="flex h-52 flex-col gap-0.5 overflow-y-auto rounded-md bg-console-bg p-2 font-mono text-xs leading-5 text-console-fg"
       >
-        {lines === 0 ? (
+        {last === undefined ? (
           <li className="text-console-muted">Nothing yet. Start the bot to read the chat.</li>
         ) : null}
         {bot.chat.map((line) => (
@@ -32,7 +40,7 @@ export function Chat({ bot }: { bot: Bot }) {
               <span className="text-console-accent">{line.text}</span>
             ) : (
               <>
-                <span className={line.from === gameName(bot) ? "font-semibold" : undefined}>
+                <span className={line.from === bot.name ? "font-semibold" : undefined}>
                   {line.from}:
                 </span>{" "}
                 {line.text}
@@ -46,7 +54,8 @@ export function Chat({ bot }: { bot: Bot }) {
         onSubmit={(event) => {
           event.preventDefault();
           const said = text.trim();
-          if (said !== "" && online) {
+          if (said !== "" && bot.state === "online") {
+            follows.current = true;
             act({ type: "say", bot: bot.name, text: said });
             setText("");
           }
@@ -55,7 +64,7 @@ export function Chat({ bot }: { bot: Bot }) {
         <input
           type="text"
           aria-label={`Say something as ${bot.name}`}
-          placeholder={online ? `Say something as ${gameName(bot)}` : "Only while it's online"}
+          placeholder={online ? `Say something as ${bot.name}` : "Only while it's online"}
           disabled={!online}
           value={text}
           maxLength={256}

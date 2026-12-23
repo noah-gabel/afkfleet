@@ -1,5 +1,5 @@
 // Option A's six jobs: what each is called, what it needs, how it says that it runs, and its counters.
-import { amount, count, listed, money } from "../../shared/format";
+import { amount, count, interval, listed, money } from "../../shared/format";
 import { countOf } from "../../shared/world/items";
 import type { Bot, JobId, World } from "../../shared/world/types";
 import type { JobSetup } from "../own";
@@ -95,6 +95,11 @@ export function jobInfo(id: JobId): JobInfo {
 const clickWords = ({ button, everyMs: ms }: JobSetup["click"]) =>
   ms === null ? `${button}-click, held` : `${button}-click every ${everyMs(ms)}`;
 
+/** When a payout goes out: `above 10M`, `every 2 days`. */
+export function payoutWhen({ by, above, every }: JobSetup["payout"]): string {
+  return by === "above" ? `above ${amount(above)}` : `every ${interval(every)}`;
+}
+
 /** What's set for `job`, in one line. */
 export function settingsLine(setup: JobSetup, job: JobId): string {
   switch (job) {
@@ -103,11 +108,11 @@ export function settingsLine(setup: JobSetup, job: JobId): string {
     case "sell": {
       const { items, every, meanwhile } = setup.sell;
       const what = items.length === 0 ? "no items yet" : listed(items);
-      return `${what}, every ${every} min, ${meanwhile === "right" ? "holds right-click meanwhile" : "stands still meanwhile"}`;
+      return `${what}, every ${interval(every)}, ${meanwhile === "right" ? "holds right-click meanwhile" : "stands still meanwhile"}`;
     }
     case "auction": {
       const names = Object.keys(setup.auction.prices);
-      return `${names.length === 0 ? "no items yet" : listed(names)}, every ${setup.auction.every} min`;
+      return `${names.length === 0 ? "no items yet" : listed(names)}, every ${interval(setup.auction.every)}`;
     }
     case "click":
       return `${clickWords(setup.click)}, with ${setup.click.holds?.toLowerCase() ?? "what's in its hand"}`;
@@ -201,7 +206,7 @@ export function jobCounters(bot: Bot, world: World): { label: string; value: str
 /** Everything `setup` makes a bot do, in one line, for "Set up like …". */
 export function wholeSetup(setup: JobSetup): string {
   const others = [
-    setup.payout.on ? `pays out above ${amount(setup.payout.above)}` : null,
+    setup.payout.on ? `pays out ${payoutWhen(setup.payout)}` : null,
     setup.eat.on ? "eats" : null,
     setup.stars.on ? "turns stars into spawners" : null,
   ].filter((one) => one !== null);

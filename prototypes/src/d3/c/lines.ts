@@ -1,14 +1,12 @@
 // Option C's lines: what each one is called, where it comes from, and what its blanks hold at first.
 // The engine sees the first line as the main activity and every other line as a task.
-import { amount, count, listed, plural } from "../../shared/format";
+import { amount, count, interval, listed } from "../../shared/format";
 import { SPAWNER_STARS } from "../../shared/world/items";
 import type { Main, Plan, Task, When } from "../../shared/world/turnTypes";
 import type { FirstLine, LineKind, RoutineLine, RoutineSetup } from "../own";
 
 /** The most lines beside the first: more would leave the first one no time. */
 export const MOST_LINES = 6;
-/** No line comes round more often than this, in minutes. */
-export const SHORTEST = 1;
 
 export interface LineDef {
   kind: LineKind;
@@ -18,7 +16,7 @@ export interface LineDef {
   from: "afkfleet" | "HugoSMP preset" | "alex";
   /** What the line does, where the sentence doesn't say it. */
   about: string;
-  /** Whether it comes at an interval or at a level. */
+  /** Whether it comes at an interval or at a level, until somebody chooses. */
   trigger: "every" | "level";
   /** Whether a bot can have it more than once, with other blanks. */
   many: boolean;
@@ -44,7 +42,7 @@ export const LINES: readonly LineDef[] = [
     about: "Sends everything it has to one player.",
     trigger: "level",
     many: false,
-    minutes: 0,
+    minutes: 24 * 60,
     level: 10_000_000,
   },
   {
@@ -124,12 +122,17 @@ export function emptyBlank(line: RoutineLine): "items" | "prices" | "to" | null 
 }
 
 function whenOf(line: RoutineLine): When {
-  if (line.asked || !line.on) {
+  if (!line.on) {
     return { at: "asked" };
   }
-  return lineDef(line.kind).trigger === "every"
-    ? { at: "every", minutes: line.minutes }
-    : { at: "level", value: line.level };
+  switch (line.by) {
+    case "asked":
+      return { at: "asked" };
+    case "every":
+      return { at: "every", minutes: line.minutes };
+    case "level":
+      return { at: "level", value: line.level };
+  }
 }
 
 function mainOf(setup: RoutineSetup): Main {
@@ -180,7 +183,7 @@ export function planOfRoutine(setup: RoutineSetup): Plan {
 
 /** A line of `kind` with its blanks as they come. */
 export function newLine(kind: LineKind, id: string, more: Partial<RoutineLine> = {}): RoutineLine {
-  const { minutes, level } = lineDef(kind);
+  const { trigger, minutes, level } = lineDef(kind);
   return {
     id,
     kind,
@@ -188,7 +191,7 @@ export function newLine(kind: LineKind, id: string, more: Partial<RoutineLine> =
     items: [],
     prices: {},
     to: "",
-    asked: false,
+    by: trigger,
     minutes,
     level,
     ...more,
@@ -238,9 +241,7 @@ export function sentenceOf(line: RoutineLine): readonly Piece[] {
     text: line.items.length === 0 ? "which items?" : listed(line.items),
     empty: line.items.length === 0,
   };
-  const when: Piece[] = line.asked
-    ? [{ blank: "when", text: "only when I press it", empty: false }]
-    : whenPieces(line);
+  const when = whenPieces(line);
   switch (line.kind) {
     case "sell":
       return ["Sell", items, ...when];
@@ -276,6 +277,12 @@ export function sentenceOf(line: RoutineLine): readonly Piece[] {
 
 function whenPieces(line: RoutineLine): Piece[] {
   const blank = (text: string): Piece => ({ blank: "when", text, empty: false });
+  if (line.by === "asked") {
+    return [blank("only when I press it")];
+  }
+  if (line.by === "every") {
+    return ["every", blank(interval(line.minutes))];
+  }
   switch (line.kind) {
     case "payout":
       return ["when it has more than", blank(amount(line.level))];
@@ -284,7 +291,7 @@ function whenPieces(line: RoutineLine): Piece[] {
     case "eat":
       return [blank("when hungry")];
     default:
-      return ["every", blank(plural(line.minutes, "minute"))];
+      return [];
   }
 }
 

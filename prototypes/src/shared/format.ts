@@ -50,9 +50,14 @@ export function plural(many: number, one: string, more = `${one}s`): string {
   return `${many} ${many === 1 ? one : more}`;
 }
 
-/** What's left until something, as a countdown: `4:12`, `1:02:30`. */
+/** What's left until something, as a countdown: `4:12`, `1:02:30`, `1 d 5 h`, `2 days`. */
 export function countdown(seconds: number): string {
   const whole = Math.max(0, Math.ceil(seconds));
+  const hoursLeft = Math.ceil(whole / 3_600);
+  if (hoursLeft >= 24) {
+    const days = Math.floor(hoursLeft / 24);
+    return hoursLeft % 24 === 0 ? plural(days, "day") : `${days} d ${hoursLeft % 24} h`;
+  }
   const pad = (part: number) => String(part).padStart(2, "0");
   const minutes = Math.floor(whole / 60);
   return minutes < 60
@@ -92,4 +97,20 @@ export function listed(names: readonly string[], what = "items"): string {
         .join(" and ")
         .toLowerCase()
     : `${names.length} ${what}`;
+}
+
+/** The units an interval is set in, each in minutes. */
+export const UNITS = { minutes: 1, hours: 60, days: 24 * 60 } as const;
+export type Unit = keyof typeof UNITS;
+
+/** The largest unit `minutes` are whole ones of. */
+export function unitOf(minutes: number): Unit {
+  return minutes % UNITS.days === 0 ? "days" : minutes % UNITS.hours === 0 ? "hours" : "minutes";
+}
+
+/** An interval as it stands after "every": `5 minutes`, `hour`, `2 days`. */
+export function interval(minutes: number): string {
+  const unit = unitOf(minutes);
+  const many = minutes / UNITS[unit];
+  return many === 1 ? unit.slice(0, -1) : `${many} ${unit}`;
 }

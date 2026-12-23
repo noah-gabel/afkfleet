@@ -1,6 +1,7 @@
 // The jobs, the quick actions and the servers: what every person's fake fleet shares. The jobs'
 // list is a placeholder until D3 decides what a job is and how one is set up.
 import { count, money, span } from "../format";
+import { countOf } from "./items";
 import type { ActionId, Bot, JobId, Server, ServerId } from "./types";
 
 export interface Counter {
@@ -74,10 +75,10 @@ const JOB_LIST: readonly Job[] = [
     id: "place",
     name: "Place",
     about: "Places what it holds in front of it, until it has none left.",
-    now: () => "Placing stone, 512 left",
+    now: (bot) => `Placing stone, ${count(countOf(bot.slots, "Stone"))} left`,
     counters: (bot) => [
       { label: "Placed today", value: count(bot.done) },
-      { label: "Left to place", value: "512" },
+      { label: "Left to place", value: count(countOf(bot.slots, "Stone")) },
     ],
   },
 ];
@@ -99,6 +100,8 @@ export function jobLine(bot: Bot, clock: number): string {
   switch (bot.state) {
     case "online":
       return jobOf(bot.job).now(bot, clock);
+    case "reconnecting":
+      return "Goes on as soon as it's back";
     case "waiting":
       return `Goes on when ${bot.agent} is back`;
     case "starting":
@@ -127,7 +130,6 @@ export const SERVERS: readonly Server[] = [
     name: "HugoSMP",
     address: null,
     motd: "Survival with a shop, an auction house and stars",
-    ping: 24,
     version: "26.4.1",
     preset: true,
   },
@@ -136,7 +138,6 @@ export const SERVERS: readonly Server[] = [
     name: "Example Survival",
     address: "play.example.com",
     motd: "A quiet survival world. Be kind.",
-    ping: 41,
     version: "26.4.1",
     preset: false,
   },
@@ -145,7 +146,6 @@ export const SERVERS: readonly Server[] = [
     name: "Example Creative",
     address: "play.example.com:25570",
     motd: "Plots for everyone, new season soon",
-    ping: 63,
     version: "26.3",
     preset: false,
   },

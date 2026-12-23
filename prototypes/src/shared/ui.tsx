@@ -131,7 +131,7 @@ export function Badge({ children, strong = false }: { children: ReactNode; stron
   );
 }
 
-/** The one thing that tells a Java account from a Bedrock one. */
+/** The Minecraft edition of an account, in a small box. */
 export function EditionMark({ edition }: { edition: Edition }) {
   return <Badge>{editionName(edition)}</Badge>;
 }

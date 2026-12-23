@@ -13,14 +13,14 @@ import { Badge, Button, EditionMark, Panel, ScreenTitle, StatusLine } from "../u
 import { dayName, sentence } from "../world/events";
 import { ACTION_IDS, serverOf } from "../world/jobs";
 import type { Bot } from "../world/types";
-import { gameName, useWorld } from "../world/world";
+import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
 import { Inventory } from "./Inventory";
 import { JobCard } from "./JobCard";
 import { PowerButton } from "./PowerButton";
 import { openProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
-import { STATE, stateSince } from "./state";
+import { isHere, STATE, stateSince } from "./state";
 import { Vitals } from "./Vitals";
 
 export function BotPage({ bot }: { bot: Bot }) {
@@ -77,7 +77,6 @@ function Header({ bot }: { bot: Bot }) {
           <StatusLine tone={tone}>{word}</StatusLine>
           <span className="text-muted-foreground">
             {stateSince(bot, world.clock)} · {serverOf(bot.server).name}
-            {bot.edition === "bedrock" ? ` · ${gameName(bot)} in the game` : null}
           </span>
         </div>
       </div>
@@ -108,7 +107,7 @@ function QuickActions({ bot }: { bot: Bot }) {
   }
   return (
     <Panel title="Quick actions">
-      {bot.state === "online" ? (
+      {isHere(bot) ? (
         <div className="flex flex-wrap gap-2">
           {ACTION_IDS.map((action) => (
             <QuickAction
@@ -204,7 +203,7 @@ function BotTimeline({ bot }: { bot: Bot }) {
               {event.who === null ? ownPhrase(event.phrase) : sentence(event)}
             </span>
             <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
-              {event.day === 0 ? event.time : `${dayName(event.day)}, ${event.time}`}
+              {event.day === 0 ? event.time : `${dayName(event.day, world.clock)}, ${event.time}`}
             </span>
           </li>
         ))}

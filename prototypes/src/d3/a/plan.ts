@@ -57,9 +57,11 @@ export function planOfJobs(setup: JobSetup): Plan {
     );
   }
   if (payout.to !== "") {
-    tasks.push(
-      task("payout", payout.on ? { at: "level", value: payout.above } : ASKED, { to: payout.to }),
-    );
+    const when: When =
+      payout.by === "above"
+        ? { at: "level", value: payout.above }
+        : { at: "every", minutes: payout.every };
+    tasks.push(task("payout", payout.on ? when : ASKED, { to: payout.to }));
   }
   if (eat.on) {
     tasks.push(task("eat", { at: "level", value: eat.below }));
@@ -85,7 +87,7 @@ export const PLAIN_JOBS: JobSetup = {
   click: { button: "right", everyMs: null, holds: null },
   mine: { blocks: [], sparesTool: true },
   place: { block: null, everyS: 2 },
-  payout: { on: false, to: "", above: 10_000_000 },
+  payout: { on: false, to: "", by: "above", above: 10_000_000, every: 24 * 60 },
   eat: { on: false, below: 14 },
   stars: { on: false, from: 64 },
   heldPrices: {},

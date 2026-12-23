@@ -7,11 +7,11 @@ import { Button, cx, Segmented } from "../../shared/ui";
 import { SPAWNER_STARS } from "../../shared/world/items";
 import type { Bot } from "../../shared/world/types";
 import type { RoutineLine } from "../own";
-import { AmountField, NumberField, PlayerField } from "../shared/fields";
+import { AmountField, IntervalField, NumberField, PlayerField } from "../shared/fields";
 import { ItemWindow } from "../shared/ItemPicker";
 import { Popover } from "../shared/Popover";
 import { PriceList } from "../shared/Prices";
-import { type BlankId, SHORTEST, sentenceOf } from "./lines";
+import { type BlankId, sentenceOf } from "./lines";
 
 /** How a blank looks: a word that can be changed, or a gap that wants filling. */
 export function blankLook(empty: boolean): string {
@@ -152,14 +152,23 @@ export function Sentence({
   );
 }
 
-const BY_ITSELF: Record<RoutineLine["kind"], string> = {
-  sell: "Again and again",
-  auction: "Again and again",
-  drop: "Again and again",
-  vendor: "Again and again",
-  payout: "By its balance",
-  eat: "When hungry",
-  stars: "By its stars",
+type By = RoutineLine["by"];
+const ON_PRESS: { value: By; label: string } = { value: "asked", label: "Only when I press it" };
+const AGAIN = [{ value: "every", label: "Again and again" }, ON_PRESS] as const;
+
+/** What makes each line come round, in its own words. */
+const WAYS: Record<RoutineLine["kind"], readonly { value: By; label: string }[]> = {
+  sell: AGAIN,
+  auction: AGAIN,
+  drop: AGAIN,
+  vendor: AGAIN,
+  payout: [
+    { value: "level", label: "By balance" },
+    { value: "every", label: "By time" },
+    { value: "asked", label: "When I press it" },
+  ],
+  eat: [{ value: "level", label: "When hungry" }, ON_PRESS],
+  stars: [{ value: "level", label: "By its stars" }, ON_PRESS],
 };
 
 /** What the "when" of `line` can be: by itself, with its number, or only on a press. */
@@ -175,18 +184,22 @@ function WhenFields({
       <span className="self-start">
         <Segmented
           label="When"
-          values={[
-            { value: "itself", label: BY_ITSELF[line.kind] },
-            { value: "asked", label: "Only when I press it" },
-          ]}
-          value={line.asked ? "asked" : "itself"}
-          onChange={(next) => onChange({ ...line, asked: next === "asked" })}
+          values={WAYS[line.kind]}
+          value={line.by}
+          onChange={(by) => onChange({ ...line, by })}
         />
       </span>
-      {line.asked ? (
+      {line.by === "asked" ? (
         <span className="text-[0.8rem] text-muted-foreground">
           It waits for “Do it now” on its line.
         </span>
+      ) : line.by === "every" ? (
+        <IntervalField
+          label="Every"
+          minutes={line.minutes}
+          tooLow="Not under 1 minute: the first line needs its time too."
+          onChange={(minutes) => onChange({ ...line, minutes })}
+        />
       ) : (
         <LevelField line={line} onChange={onChange} />
       )}
@@ -237,17 +250,6 @@ function LevelField({
         />
       );
     default:
-      return (
-        <NumberField
-          label="Every"
-          unit={line.minutes === 1 ? "minute" : "minutes"}
-          value={line.minutes}
-          min={SHORTEST}
-          max={720}
-          step={5}
-          tooLow="Not under 1 minute: the first line needs its time too."
-          onChange={(minutes) => onChange({ ...line, minutes })}
-        />
-      );
+      return null;
   }
 }

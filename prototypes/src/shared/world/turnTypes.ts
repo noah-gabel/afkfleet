@@ -119,12 +119,10 @@ export interface BotTurns {
   listings: readonly Listing[];
   /** Where it stands now. */
   at: Spot;
-  /** What using and mining what's in front of it brings. */
-  front: { use: string | null; block: string };
+  /** What using and mining what's in front of it brings, and what a farm drops onto it as it stands. */
+  front: { use: string | null; block: string; falls: string | null };
   /** What's left of its tool, in percent. */
   tool: number;
-  /** When its hunger falls next. */
-  hungryAt: number;
   /** Whether its next payout is the one that hangs. */
   willHang: boolean;
   /** The last change of its balance. */

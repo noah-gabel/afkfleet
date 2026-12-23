@@ -74,13 +74,14 @@ function Sentence({ event }: { event: FleetEvent }) {
 
 /** `events`, the latest first, under their days. */
 export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
+  const { world } = useWorld();
   const days = [...new Set(events.map((event) => event.day))];
   return (
     <div className="flex flex-col gap-4">
       {days.map((day) => (
-        <section key={day} aria-label={dayName(day)}>
+        <section key={day} aria-label={dayName(day, world.clock)}>
           <h2 className="mb-1.5 text-[0.8rem] font-semibold text-muted-foreground">
-            {dayName(day)}
+            {dayName(day, world.clock)}
           </h2>
           <ol className="divide-y rounded-lg border bg-card">
             {events

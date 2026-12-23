@@ -9,14 +9,15 @@ import { seed } from "../shared/world/seed";
 import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
 import { Bar } from "./Bar";
-import { activityOption, useChoices } from "./choices";
+import { activityOption, SPEEDS, useChoices } from "./choices";
 import { PresetContext } from "./preset";
 import { ThemeContext } from "./theme";
 
 export function Prototype() {
   const [choices, change] = useChoices();
+  const { topic, option, who, size, theme, preset, time } = choices;
+  // A number for each start: the same person's data can be made again.
   const [run, setRun] = useState(0);
-  const { topic, option, who, size, theme, preset } = choices;
 
   // `.light` as well: without either class the stylesheet follows the system.
   useEffect(() => {
@@ -25,6 +26,7 @@ export function Prototype() {
     classes.toggle("light", theme === "light");
   }, [theme]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another run is a reason for new worlds
   const start = useCallback(
     () => ({
       d1: seed(who),
@@ -32,7 +34,7 @@ export function Prototype() {
       b: startActivity(who, "b"),
       c: startActivity(who, "c"),
     }),
-    [who],
+    [who, run],
   );
   const inD1 = topic === "d1";
   const activity = activityOption(option);
@@ -44,16 +46,20 @@ export function Prototype() {
           setOn: (on) => change({ preset: on ? "on" : "off" }),
         }}
       >
-        <div className="flex h-dvh flex-col bg-desk">
-          <Bar choices={choices} onChange={change} onStartOver={() => setRun((now) => now + 1)} />
-          <div className="flex min-h-0 flex-1 overflow-auto">
-            <WorldProvider key={`${who} ${run}`} start={start} at={inD1 ? "d1" : activity}>
-              <AppWindow key={`${topic} ${option}`} size={size}>
+        <WorldProvider
+          start={start}
+          at={inD1 ? "d1" : activity}
+          speed={inD1 ? SPEEDS.real : SPEEDS[time]}
+        >
+          <div className="flex h-dvh flex-col bg-desk">
+            <Bar choices={choices} onChange={change} onStartOver={() => setRun((now) => now + 1)} />
+            <div className="flex min-h-0 flex-1 overflow-auto">
+              <AppWindow key={`${topic} ${option} ${who} ${run}`} size={size}>
                 {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
               </AppWindow>
-            </WorldProvider>
+            </div>
           </div>
-        </div>
+        </WorldProvider>
       </PresetContext>
     </ThemeContext>
   );

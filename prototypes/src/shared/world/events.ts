@@ -54,9 +54,9 @@ function ownBots(me: string): Draft[] {
     by(1, "17:19", "job", me, "changed SpareAlt's job from AFK to Place", "SpareAlt"),
     own(2, "20:10", "payout", "SpareAlt", "paid out 800,0K"),
     by(2, "19:02", "bot", me, "started SpareAlt", "SpareAlt"),
-    by(2, "18:58", "account", me, "linked the Bedrock account SpareAlt", "SpareAlt"),
-    by(5, "18:31", "account", me, "linked the Java account AfkBot1", "AfkBot1"),
-    by(5, "18:20", "account", me, "linked the Java account BerryBot", "BerryBot"),
+    by(2, "18:58", "account", me, "linked the account SpareAlt", "SpareAlt"),
+    by(5, "18:31", "account", me, "linked the account AfkBot1", "AfkBot1"),
+    by(5, "18:20", "account", me, "linked the account BerryBot", "BerryBot"),
   ];
 }
 
@@ -71,7 +71,7 @@ const WHOLE_FLEET: readonly Draft[] = [
   own(1, "19:20", "bot", "Miner_2", "changed to its second pickaxe"),
   by(1, "18:30", "access", "sam", "gave alex the right to control Miner_2", "Miner_2"),
   by(2, "20:15", "bot", "sam", "started Miner_2", "Miner_2"),
-  by(2, "20:12", "account", "sam", "linked the Java account Miner_2", "Miner_2"),
+  by(2, "20:12", "account", "sam", "linked the account Miner_2", "Miner_2"),
   own(0, "09:41", "connection", "StarCollector", "waits: its agent went offline"),
   own(0, "09:00", "sale", "StarCollector", "collected 48 stars in an hour"),
   own(0, "08:00", "sale", "StarCollector", "collected 51 stars in an hour"),
@@ -86,18 +86,12 @@ const WHOLE_FLEET: readonly Draft[] = [
     "changed StarCollector's job from AFK to Click-farm",
     "StarCollector",
   ),
-  by(2, "16:40", "account", "alex", "linked the Java account StarCollector", "StarCollector"),
+  by(2, "16:40", "account", "alex", "linked the account StarCollector", "StarCollector"),
   // Nobody's bot.
   { ...by(0, "09:41", "agent", "agent-2", "went offline"), who: null },
   { ...by(1, "06:12", "agent", "agent-1", "came back online"), who: null },
   { ...by(1, "06:10", "agent", "agent-1", "went offline"), who: null },
-  by(
-    0,
-    "14:12",
-    "account",
-    "robin",
-    "linked the Bedrock account AfkBot4, which waits for approval",
-  ),
+  by(0, "14:12", "account", "robin", "linked the account AfkBot4, which waits for approval"),
   by(0, "13:55", "sign-in", "robin", "signed in from a new device"),
   by(0, "13:50", "people", "robin", "joined with alex's invite"),
   by(0, "10:31", "people", "alex", "invited someone as a Member"),
@@ -132,9 +126,24 @@ export function pastEvents(me: string, wholeFleet: boolean): FleetEvent[] {
   return newestFirst(wholeFleet ? [...ownBots(me), ...WHOLE_FLEET] : ownBots(me));
 }
 
-/** A day's name: today is Wednesday, 23 December. */
-export function dayName(day: number): string {
-  return day === 0 ? "Today" : day === 1 ? "Yesterday" : `${23 - day} December`;
+/** The midnight before the prototype opened: Wednesday, 23 December. */
+const START = Date.UTC(2026, 11, 23);
+const DAY = 24 * 3_600;
+
+/** The date `day` days before the one of the world's `clock`: `23 December`. */
+export function dateOf(clock: number, day = 0, weekday = false): string {
+  const date = new Date(START + (Math.floor(clock / DAY) - day) * DAY * 1_000);
+  return date.toLocaleDateString("en-GB", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "long",
+    ...(weekday ? { weekday: "long" } : {}),
+  });
+}
+
+/** A day's name, `day` days before the one of the world's `clock`. */
+export function dayName(day: number, clock: number): string {
+  return day === 0 ? "Today" : day === 1 ? "Yesterday" : dateOf(clock, day);
 }
 
 /** What `event` says in full. */

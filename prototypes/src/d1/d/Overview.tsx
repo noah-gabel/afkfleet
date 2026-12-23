@@ -5,7 +5,7 @@ import { useActivity, useAddLabel, useDoing } from "../../shared/activity";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { QuickAction } from "../../shared/bot/QuickAction";
-import { STATE, stateSince } from "../../shared/bot/state";
+import { isHere, STATE, stateSince } from "../../shared/bot/state";
 import { Vitals } from "../../shared/bot/Vitals";
 import { money, plural } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
@@ -138,7 +138,7 @@ function BotCard({ bot }: { bot: Bot }) {
         )}
       </div>
       {activity !== null && preset ? <activity.CardActions bot={bot} /> : null}
-      {activity === null && preset && bot.state === "online" ? (
+      {activity === null && preset && isHere(bot) ? (
         <div className="relative flex flex-wrap gap-2 self-start">
           {actionsOf(bot).map((action) => (
             <QuickAction
