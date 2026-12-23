@@ -1012,8 +1012,10 @@ async function textures() {
       channel: "msedge",
       args: [`--force-device-scale-factor=${ratio}`, "--window-size=1500,1000"],
     });
+    // In real time: a fast farm changes the inventory between the picture and the comparison.
+    const still = { topic: "d3", o: "a", time: "real" };
     const page = await openBot(
-      { topic: "d3", o: "a", look, m: 1, w, ...(room ? { tune: "type:1.12;density:1.2" } : {}) },
+      { ...still, look, m: 1, w, ...(room ? { tune: "type:1.12;density:1.2" } : {}) },
       { file: MINE, scaled },
     );
     const inventory = named(page, "inventory").first();
