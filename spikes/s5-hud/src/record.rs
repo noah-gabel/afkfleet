@@ -44,12 +44,15 @@ use crate::{
 /// The raw log stops growing here.
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 
-/// What the plugin tells the tool while it runs.
+/// What the plugin and the rest of the tool tell each other while azalea runs.
 #[derive(Default)]
 pub struct Progress {
     /// When the bot was in the world first.
     pub joined: Option<Instant>,
     pub ended: Option<Ended>,
+    /// Whether the tool ends without waiting for azalea: nothing more is recorded then, so that
+    /// the log is free for its end after one packet, not after all that wait.
+    pub cut: bool,
 }
 
 /// How the session ended without the tool ending it.
@@ -565,6 +568,46 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The tool's other thread writes the end while azalea's still has packets to record.
+    #[test]
+    fn nothing_is_recorded_once_the_tool_ends_without_azalea() {
+        let path = std::env::temp_dir().join(format!("s5-hud-cut-{}", std::process::id()));
+        let log = Arc::new(Mutex::new(Log::new(File::create(&path).unwrap())));
+        let mut app = App::new();
+        app.add_message::<ReceiveConfigPacketEvent>()
+            .add_message::<ReceiveGamePacketEvent>()
+            .add_message::<DisconnectEvent>()
+            .add_message::<ConnectionFailedEvent>()
+            .add_plugins(RecordPlugin {
+                log: Arc::clone(&log),
+                progress: Arc::new(Mutex::new(Progress {
+                    cut: true,
+                    ..Progress::default()
+                })),
+            });
+        let bar = ClientboundSetActionBarText {
+            text: "words".into(),
+        };
+        app.world_mut().write_message(ReceiveGamePacketEvent {
+            entity: Entity::PLACEHOLDER,
+            packet: Arc::new(ClientboundGamePacket::SetActionBarText(bar)),
+        });
+
+        app.update();
+        let mut log = log.lock().unwrap();
+        log.finish("it left after its time", &BTreeMap::new());
+        log.write(1, "late", json!({}));
+        log.file.flush().unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let types: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["type"].clone())
+            .collect();
+        assert_eq!(types, ["start", "end"]);
     }
 
     /// The harness has no command that sends the action bar as a chat packet, and nothing else

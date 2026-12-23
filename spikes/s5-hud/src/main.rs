@@ -20,7 +20,7 @@ use std::{
     fs::{self, File},
     io::Cursor,
     path::{Path, PathBuf},
-    process::{Command, ExitCode},
+    process::{self, Command, ExitCode},
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -68,6 +68,8 @@ const WHOLE_PACKETS: &str = "AZALEA_DO_NOT_CUT_OFF_PACKET_LOGS";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the way into the world may take, a queue or a lobby's checks included.
 const JOIN_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long azalea's thread gets to end a session that is over, before the watch does.
+const LATE: Duration = Duration::from_secs(1);
 /// Room for a deeply nested text: azalea reads one by recursion (fleet-mc's `HOST_STACK`).
 const STACK: usize = 16 * 1024 * 1024;
 
@@ -135,21 +137,30 @@ fn main() -> ExitCode {
     }));
     tracing::subscriber::set_global_default(Faults).unwrap();
 
-    let thread = thread::Builder::new().stack_size(STACK).spawn(move || {
-        let runtime = runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        LocalSet::new().block_on(&runtime, run(args))
-    });
+    let thread = thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(move || block_on(run(args)));
     match thread.unwrap().join() {
-        Ok(Ok(())) => ExitCode::SUCCESS,
-        Ok(Err(failure)) => {
-            eprintln!("s5-hud: {failure}");
-            ExitCode::FAILURE
-        }
-        Err(_) => ExitCode::FAILURE,
+        Ok(result) if is_done(&result) => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
     }
+}
+
+/// Runs azalea and all of the tool but its watch on this thread.
+fn block_on<T>(future: impl Future<Output = T>) -> T {
+    let runtime = runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    LocalSet::new().block_on(&runtime, future)
+}
+
+/// Whether the tool did all it had to; else it says why not.
+fn is_done(result: &Result<(), String>) -> bool {
+    if let Err(failure) = result {
+        eprintln!("s5-hud: {failure}");
+    }
+    result.is_ok()
 }
 
 async fn run(args: Args) -> Result<(), String> {
@@ -170,33 +181,126 @@ async fn run(args: Args) -> Result<(), String> {
     let raw = args.out.join(format!("raw-{time}.jsonl"));
     let file = File::create_new(&raw)
         .map_err(|error| format!("couldn't make the raw log: {}", error.kind()))?;
-    let log = Arc::new(Mutex::new(Log::new(file)));
 
     println!("Joining, then standing still for {} s.", args.seconds);
-    let reason = stay(account, address, args.seconds, &log).await;
-    println!("The end: {reason}.");
-    let unreadable = UNREADABLE.lock().unwrap().clone();
-    let (_, bytes) = log.lock().unwrap().finish(&reason, &unreadable);
+    let session = Arc::new(Session {
+        started: Instant::now(),
+        seconds: args.seconds,
+        progress: Arc::default(),
+        log: Arc::new(Mutex::new(Log::new(file))),
+        raw,
+        summary: args.out.join(format!("summary-{time}.md")),
+        me,
+        host: args.server.host,
+        ended: Mutex::new(false),
+    });
+    // The process's end is the connection's too.
+    let leave = |result| process::exit(i32::from(!is_done(&result)));
+    attend(app(&session), account, address, &session, leave).await
+}
 
-    let text = fs::read_to_string(&raw)
-        .map_err(|error| format!("couldn't read the raw log: {}", error.kind()))?;
-    let records = records(&text);
-    let redactor = summary::redactor(&records, &me, &args.server.host);
-    for words in summary::kicks(&records, &redactor) {
-        println!("Its words, redacted as in the summary: {words}");
+/// One stay on the server, which azalea's thread and the watch over it share.
+struct Session {
+    started: Instant,
+    /// How long it stays in the world.
+    seconds: u64,
+    progress: Arc<Mutex<Progress>>,
+    log: Arc<Mutex<Log>>,
+    raw: PathBuf,
+    summary: PathBuf,
+    /// The account's name, and the server's as it was given.
+    me: String,
+    host: String,
+    /// Whether one of the two threads has come to write the end. It holds this until it's written.
+    ended: Mutex<bool>,
+}
+
+impl Session {
+    /// Why it's over, if it is; never in the server's words.
+    fn over(&self, now: Instant) -> Option<String> {
+        let progress = self.progress.lock().unwrap();
+        match &progress.ended {
+            Some(Ended::NoConnection(kind)) => return Some(format!("couldn't connect ({kind})")),
+            Some(Ended::Kicked(true)) => return Some("the server kicked it".to_owned()),
+            Some(Ended::Kicked(false)) => {
+                return Some("the server closed the connection".to_owned());
+            }
+            None => {}
+        }
+        let refused = |fault: &Fault| fault.packet == NO_SESSION;
+        if UNREADABLE.lock().unwrap().keys().any(refused) {
+            return Some("Mojang's session server refused the join".to_owned());
+        }
+        let (since, limit, reason) = match progress.joined {
+            Some(joined) => (
+                joined,
+                Duration::from_secs(self.seconds),
+                "it left after its time",
+            ),
+            None => (
+                self.started,
+                JOIN_TIMEOUT,
+                "it didn't get into the world in time",
+            ),
+        };
+        (now.duration_since(since) >= limit).then(|| reason.to_owned())
     }
-    let summary = args.out.join(format!("summary-{time}.md"));
-    fs::write(&summary, summary::write(&records, &me, &redactor, bytes))
+
+    /// Writes the raw log's last record and the summary.
+    fn write_end(&self, reason: &str) -> Result<(), String> {
+        println!("The end: {reason}.");
+        let unreadable = UNREADABLE.lock().unwrap().clone();
+        let (_, bytes) = self.log.lock().unwrap().finish(reason, &unreadable);
+
+        let text = fs::read_to_string(&self.raw)
+            .map_err(|error| format!("couldn't read the raw log: {}", error.kind()))?;
+        let records = records(&text);
+        let redactor = summary::redactor(&records, &self.me, &self.host);
+        for words in summary::kicks(&records, &redactor) {
+            println!("Its words, redacted as in the summary: {words}");
+        }
+        fs::write(
+            &self.summary,
+            summary::write(&records, &self.me, &redactor, bytes),
+        )
         .map_err(|error| format!("couldn't write the summary: {}", error.kind()))?;
-    println!(
-        "The summary, to read before you share it: {}",
-        summary.display()
-    );
-    println!(
-        "The raw log, never to be shared:          {}",
-        raw.display()
-    );
-    Ok(())
+        println!(
+            "The summary, to read before you share it: {}",
+            self.summary.display()
+        );
+        println!(
+            "The raw log, never to be shared:          {}",
+            self.raw.display()
+        );
+        Ok(())
+    }
+
+    /// Ends the session if azalea doesn't let its own thread end it: that one can't look at the time
+    /// as long as azalea reads packets, and azalea reads until none is left. `leave` ends the
+    /// process.
+    fn watch(&self, leave: impl FnOnce(Result<(), String>)) {
+        let _ = (LATE, leave);
+    }
+}
+
+/// Stays and writes the end, on this thread or, if azalea holds it for too long, on the watch's.
+async fn attend(
+    app: App,
+    account: Account,
+    address: ResolvedAddr,
+    session: &Arc<Session>,
+    leave: impl FnOnce(Result<(), String>) + Send + 'static,
+) -> Result<(), String> {
+    let watched = Arc::clone(session);
+    thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(move || watched.watch(leave))
+        .unwrap();
+    let reason = stay(app, account, address, session).await;
+    // If the watch was first, this waits until the process has ended.
+    let mut ended = session.ended.lock().unwrap();
+    *ended = true;
+    session.write_end(&reason)
 }
 
 /// The raw log's records. serde_json refuses a component nested deeper than 128 levels: of such a
@@ -208,15 +312,8 @@ fn records(text: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Joins once, stays for `seconds` in the world and leaves. Says why it ended, never in the
-/// server's words.
-async fn stay(
-    account: Account,
-    address: ResolvedAddr,
-    seconds: u64,
-    log: &Arc<Mutex<Log>>,
-) -> String {
-    let progress = Arc::new(Mutex::new(Progress::default()));
+/// azalea with what the tool records.
+fn app(session: &Session) -> App {
     let mut app = App::new();
     app.add_plugins((
         DefaultPlugins,
@@ -228,14 +325,19 @@ async fn stay(
             .disable::<AutoReconnectPlugin>()
             .disable::<AutoRespawnPlugin>(),
         RecordPlugin {
-            log: Arc::clone(log),
-            progress: Arc::clone(&progress),
+            log: Arc::clone(&session.log),
+            progress: Arc::clone(&session.progress),
         },
     ));
     // Every system on this thread, whose stack is large enough (as fleet-mc's sessions).
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
     }
+    app
+}
+
+/// Joins once, stays for the session's time in the world and leaves. Says why it ended.
+async fn stay(mut app: App, account: Account, address: ResolvedAddr, session: &Session) -> String {
     let (ecs, start, exit) = azalea::start_ecs_runner(app.main_mut());
     start();
     let (entity_tx, mut entity_rx) = mpsc::unbounded_channel();
@@ -252,35 +354,15 @@ async fn stay(
         return "azalea didn't start".to_owned();
     };
 
-    let started = Instant::now();
     let mut said = false;
     let end = loop {
         time::sleep(Duration::from_millis(50)).await;
-        let progress = progress.lock().unwrap();
-        match &progress.ended {
-            Some(Ended::NoConnection(kind)) => break format!("couldn't connect ({kind})"),
-            Some(Ended::Kicked(true)) => break "the server kicked it".to_owned(),
-            Some(Ended::Kicked(false)) => break "the server closed the connection".to_owned(),
-            None => {}
+        if !said && session.progress.lock().unwrap().joined.is_some() {
+            println!("In the world.");
+            said = true;
         }
-        let refused = |fault: &Fault| fault.packet == NO_SESSION;
-        if UNREADABLE.lock().unwrap().keys().any(refused) {
-            break "Mojang's session server refused the join".to_owned();
-        }
-        match progress.joined {
-            Some(joined) => {
-                if !said {
-                    println!("In the world.");
-                    said = true;
-                }
-                if joined.elapsed() >= Duration::from_secs(seconds) {
-                    break "it left after its time".to_owned();
-                }
-            }
-            None if started.elapsed() >= JOIN_TIMEOUT => {
-                break "it didn't get into the world in time".to_owned();
-            }
-            None => {}
+        if let Some(reason) = session.over(Instant::now()) {
+            break reason;
         }
     };
 
@@ -553,6 +635,8 @@ fn date(days: u64) -> (u64, u64, u64) {
 
 #[cfg(test)]
 mod tests {
+    use azalea::app::First;
+
     use super::*;
 
     fn parse(line: &str) -> Option<Args> {
@@ -737,6 +821,86 @@ mod tests {
         let line = format!("Reading packet with bytes: {:?}", vec![200_u8; 700_000]);
         assert_eq!(traced(&line, longest("player_info_update")).len(), 700_000);
         assert!(traced(&line, longest("set_score")).is_empty());
+    }
+
+    /// A session whose files are in a folder of its own.
+    fn session(name: &str) -> Session {
+        let folder = std::env::temp_dir().join(format!("s5-hud-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let raw = folder.join("raw.jsonl");
+        Session {
+            started: Instant::now(),
+            seconds: 60,
+            progress: Arc::default(),
+            log: Arc::new(Mutex::new(Log::new(File::create(&raw).unwrap()))),
+            raw,
+            summary: folder.join("summary.md"),
+            me: "AfkBot1".to_owned(),
+            host: "mc.example.org".to_owned(),
+            ended: Mutex::new(false),
+        }
+    }
+
+    #[test]
+    fn a_session_is_over_after_its_time_or_when_the_server_ends_it() {
+        let session = session("over");
+        let after = |seconds| session.over(session.started + Duration::from_secs(seconds));
+        let over = |reason: &str| Some(reason.to_owned());
+        assert_eq!(after(119), None);
+        assert_eq!(after(120), over("it didn't get into the world in time"));
+
+        session.progress.lock().unwrap().joined = Some(session.started + Duration::from_secs(100));
+        assert_eq!(after(159), None);
+        assert_eq!(after(160), over("it left after its time"));
+
+        session.progress.lock().unwrap().ended = Some(Ended::Kicked(true));
+        assert_eq!(after(101), over("the server kicked it"));
+        fs::remove_dir_all(session.raw.parent().unwrap()).unwrap();
+    }
+
+    /// azalea reads packets until none is left, and nothing else on its thread gets a turn before.
+    /// Here a frame that never ends stands in for a server that never stops sending: it comes
+    /// before the one that would join, so nothing is connected to.
+    #[test]
+    fn a_session_ends_on_time_and_has_its_summary_while_azalea_still_reads() {
+        let session = Session {
+            seconds: 0,
+            ..session("time")
+        };
+        session.progress.lock().unwrap().joined = Some(session.started);
+        let session = Arc::new(session);
+        let (left, leaves) = std::sync::mpsc::channel();
+        let azaleas = Arc::clone(&session);
+        thread::Builder::new()
+            .stack_size(STACK)
+            .spawn(move || {
+                let mut app = app(&azaleas);
+                app.add_systems(First, || {
+                    loop {
+                        thread::park();
+                    }
+                });
+                let address = ResolvedAddr {
+                    server: ServerAddr::try_from("127.0.0.1:1").unwrap(),
+                    socket: ([127, 0, 0, 1], 1).into(),
+                };
+                let leave = move |result| left.send(result).unwrap();
+                block_on(attend(
+                    app,
+                    Account::offline("AfkBot1"),
+                    address,
+                    &azaleas,
+                    leave,
+                ))
+            })
+            .unwrap();
+
+        let result = leaves.recv_timeout(Duration::from_secs(20));
+
+        assert_eq!(result, Ok(Ok(())), "it's still there");
+        let summary = fs::read_to_string(&session.summary).unwrap();
+        assert!(summary.contains("it left after its time"), "{summary}");
+        fs::remove_dir_all(session.raw.parent().unwrap()).unwrap();
     }
 
     /// serde_json refuses what nests too deep, and the line can hold a name.
