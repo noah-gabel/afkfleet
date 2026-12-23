@@ -419,6 +419,10 @@ pub(crate) mod tests {
     /// What the tool makes of a packet: azalea's reading of it, else of the repaired one, else
     /// azalea's error.
     fn tools(name: &str, packet: &[u8]) -> Result<ClientboundGamePacket, String> {
+        assert!(
+            packet.len() <= crate::longest(name),
+            "{name} isn't looked at"
+        );
         let read = |packet: &[u8]| {
             deserialize_packet::<ClientboundGamePacket>(Ctx::default(), &mut Cursor::new(packet))
         };

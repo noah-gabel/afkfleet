@@ -52,7 +52,7 @@ use tracing::{
     span,
 };
 
-use faults::{Fault, NO_SESSION, Times, fault, why};
+use faults::{Fault, NO_SESSION, TOO_MUCH, Times, fault, why};
 use record::{Ended, Log, Progress, RecordPlugin};
 use repair::{first_unread, repair};
 
@@ -365,6 +365,28 @@ static REPAIRED: Mutex<Vec<ClientboundGamePacket>> = Mutex::new(Vec::new());
 const LONGEST: usize = 64 * 1024;
 /// But the tab list's holds every player with their skin: up to the protocol's own limit.
 const LONGEST_TAB_LIST: usize = 8 * 1024 * 1024;
+/// So much of all unreadable packets is looked at within a second, and one packet more. A server's
+/// whole HUD and tab list at a join are less.
+const A_SECOND: usize = 1024 * 1024;
+
+/// How much was looked at in the second that began last. A flood of unreadable packets would hold
+/// azalea's thread otherwise.
+struct Budget {
+    second: Option<Instant>,
+    bytes: usize,
+}
+
+static BUDGET: Mutex<Budget> = Mutex::new(Budget {
+    second: None,
+    bytes: 0,
+});
+
+impl Budget {
+    /// Whether another packet is looked at.
+    fn is_open(&mut self, _now: Instant) -> bool {
+        self.bytes < usize::MAX
+    }
+}
 
 /// The process's only `tracing` subscriber. azalea reports an unreadable packet and a refused
 /// session nowhere but in its log, so this listens to those two modules' errors, keeps what
@@ -405,8 +427,8 @@ impl Subscriber for Faults {
             return;
         }
         if let Some(fault) = fault(&message.0) {
-            let packet = traced(&LAST_PACKET.lock().unwrap(), longest(&fault.packet));
-            unreadable(fault, &packet);
+            let line = std::mem::take(&mut *LAST_PACKET.lock().unwrap());
+            unreadable(fault, &line);
         }
     }
 
@@ -420,19 +442,8 @@ impl Subscriber for Faults {
 }
 
 /// Counts a packet azalea couldn't read, and keeps it for the log if it can be repaired.
-fn unreadable(mut fault: Fault, packet: &[u8]) {
-    let repaired = repair(&fault.packet, packet);
-    let read = repaired
-        .as_deref()
-        .and_then(|packet| deserialize_packet(Ctx::default(), &mut Cursor::new(packet)).ok());
-    // At fault is what the repair was for, or what is left if that wasn't enough.
-    let faulty = match &repaired {
-        Some(repaired) if read.is_none() => repaired,
-        _ => packet,
-    };
-    if let Some(error) = first_unread(&fault.packet, faulty) {
-        (fault.kind, fault.field) = why(&error);
-    }
+fn unreadable(mut fault: Fault, line: &str) {
+    let read = look(&BUDGET, Instant::now(), &mut fault, line);
     let mut unreadable = UNREADABLE.lock().unwrap();
     let times = unreadable.entry(fault).or_default();
     times.seen += 1;
@@ -440,11 +451,51 @@ fn unreadable(mut fault: Fault, packet: &[u8]) {
     REPAIRED.lock().unwrap().extend(read);
 }
 
-/// The most bytes of the packet `name` that are looked at.
+/// Looks for the packet's fault in its trace line, and reads the packet if it can be repaired.
+fn look(
+    budget: &Mutex<Budget>,
+    now: Instant,
+    fault: &mut Fault,
+    line: &str,
+) -> Option<ClientboundGamePacket> {
+    let longest = longest(&fault.packet);
+    if longest == 0 {
+        return None;
+    }
+    if !budget.lock().unwrap().is_open(now) {
+        (fault.kind, fault.field) = (TOO_MUCH, None);
+        return None;
+    }
+    let packet = traced(line, longest);
+    budget.lock().unwrap().bytes += packet.len();
+    let repaired = repair(&fault.packet, &packet);
+    let read = repaired
+        .as_deref()
+        .and_then(|packet| deserialize_packet(Ctx::default(), &mut Cursor::new(packet)).ok());
+    // At fault is what the repair was for, or what is left if that wasn't enough.
+    let faulty = match &repaired {
+        Some(repaired) if read.is_none() => repaired,
+        _ => &packet,
+    };
+    if let Some(error) = first_unread(&fault.packet, faulty) {
+        (fault.kind, fault.field) = why(&error);
+    }
+    read
+}
+
+/// The most bytes of the packet `name` that are looked at: none if `repair` has no layout of it.
 fn longest(name: &str) -> usize {
     match name {
         "player_info_update" => LONGEST_TAB_LIST,
-        _ => LONGEST,
+        "set_score"
+        | "set_objective"
+        | "set_player_team"
+        | "boss_event"
+        | "tab_list"
+        | "set_action_bar_text"
+        | "system_chat"
+        | "server_data" => LONGEST,
+        _ => 0,
     }
 }
 
@@ -615,6 +666,51 @@ mod tests {
             assert!(summary.contains(row), "{row} not in {summary}");
         }
         assert_eq!(REPAIRED.lock().unwrap().len(), 2);
+    }
+
+    /// A server can send unreadable packets without an end. A second's worth of them is looked at,
+    /// and every other one is only counted.
+    #[test]
+    fn a_flood_of_unreadable_packets_is_only_counted() {
+        // An action bar of small texts, one of them with a dark shadow: it can be repaired.
+        let mut packet = b"Z\x09\x0a\0\0\x08\x01\x08\x00\x04text\x00\x01a".to_vec();
+        packet.extend(b"\x03\x00\x0cshadow_color\xff\0\0\0\x00");
+        packet.extend(b"\x08\x00\x04text\x00\x01a\x00".repeat(2048));
+        let line = format!("Reading packet with bytes: {packet:?}");
+        let budget = Mutex::new(Budget {
+            second: None,
+            bytes: 0,
+        });
+        let look = |now, name: &str| {
+            let mut fault = Fault {
+                packet: name.to_owned(),
+                kind: "azalea's",
+                field: Some("extra"),
+            };
+            let read = look(&budget, now, &mut fault, &line);
+            (fault.kind, fault.field, read.is_some())
+        };
+        let start = Instant::now();
+        let most = A_SECOND / packet.len() + 1;
+
+        for second in [0, 1, 60] {
+            let at = |ms: u64| start + Duration::from_millis(1000 * second + ms);
+            let seen: Vec<_> = (0..200)
+                .map(|ms| look(at(ms), "set_action_bar_text"))
+                .collect();
+
+            let range = ("a number out of its range", Some("shadow_color"), true);
+            let counted = ("too much to look at", None, false);
+            let looked_at = seen.iter().filter(|seen| **seen == range).count();
+            assert!(
+                (1..=most).contains(&looked_at),
+                "{looked_at}, not up to {most}"
+            );
+            assert!(seen[looked_at..].iter().all(|seen| *seen == counted));
+            // One the tool has no repair for costs nothing, and its fault is known.
+            let other = look(at(999), "level_chunk_with_light");
+            assert_eq!(other, ("azalea's", Some("extra"), false));
+        }
     }
 
     #[test]

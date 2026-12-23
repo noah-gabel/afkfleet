@@ -39,6 +39,8 @@ const LEFT: &str = "bytes left over";
 const PACKET: &str = "an unknown packet";
 const FRAME: &str = "a packet it couldn't unpack";
 const OTHER: &str = "other";
+/// Of a packet that wasn't looked at, since too many came at once.
+pub const TOO_MUCH: &str = "too much to look at";
 
 /// The names of a text's fields and types in azalea's code. A key in an error can be the server's
 /// own, so a name that isn't here is left out.
