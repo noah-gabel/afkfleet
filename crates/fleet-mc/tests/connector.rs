@@ -14,6 +14,7 @@
 use core::future::Future;
 use core::num::NonZeroUsize;
 use core::time::Duration;
+use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::sync::mpsc as std_mpsc;
 use std::time::Instant;
@@ -27,6 +28,7 @@ use fleet_core::mc::{
 use fleet_core::mode::GameAction;
 use fleet_core::net::{PrivateTargets, TargetPolicy};
 use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession, ShutdownOutcome};
+use rstest::rstest;
 
 const BOT: &str = "018bcfe5-6800-7bab-abab-abababababab";
 
@@ -201,6 +203,60 @@ async fn a_mapped_loopback_literal_is_judged_as_loopback() {
         Some(SessionEvent::ConnectionFailed(ConnectFailure::Blocked))
     );
     within(session.disconnect()).await;
+}
+
+// --- Kicks (ADR-0062) ---
+
+/// A server that reads what the bot sends first, its handshake and its
+/// hello, answers with the login's kick with `reason`, a text as JSON, and
+/// closes the connection as a server does.
+fn kicking_server(reason: &'static str) -> (std::thread::JoinHandle<()>, u16) {
+    let (listener, port) = silent_server();
+    let server = std::thread::spawn(move || {
+        let (mut bot, _) = listener.accept().unwrap();
+        bot.set_read_timeout(Some(WITHIN)).unwrap();
+        for _ in ["handshake", "hello"] {
+            let mut length = [0];
+            bot.read_exact(&mut length).unwrap();
+            assert!(length[0] < 0x80, "one byte holds the length");
+            bot.read_exact(&mut vec![0; usize::from(length[0])])
+                .unwrap();
+        }
+        let text = u8::try_from(reason.len()).unwrap();
+        assert!(text < 0x7e, "one byte holds each length");
+        bot.write_all(&[&[text + 2, 0, text], reason.as_bytes()].concat())
+            .unwrap();
+        bot.shutdown(std::net::Shutdown::Write).unwrap();
+        // Until the bot closes too: a socket closed on unread bytes can
+        // take back what it sent.
+        let _ = std::io::copy(&mut bot, &mut std::io::sink());
+    });
+    (server, port)
+}
+
+/// The whole way, with a session as the actor gets it: a kick azalea can
+/// read ends it with its text, one it can't read as a kick without one, and
+/// never as a closed connection.
+#[rstest]
+#[case::read(r#"{"text":"x"}"#, DisconnectReason::kicked(None, "x"))]
+#[case::not_read(
+    r#"{"text":"x","shadow_color":-16777216}"#,
+    DisconnectReason::KickUnread
+)]
+#[tokio::test]
+async fn a_kick_at_the_login_ends_the_session_as_a_kick(
+    #[case] reason: &'static str,
+    #[case] expected: DisconnectReason,
+) {
+    let connector = connector();
+    let (server, port) = kicking_server(reason);
+    let (session, mut events) = connect(&connector, params(port, LONG_CONNECT)).await;
+
+    let event = within(events.next()).await;
+
+    assert_eq!(event, Some(SessionEvent::Disconnected(expected)));
+    within(session.disconnect()).await;
+    server.join().unwrap();
 }
 
 // --- Teardown ---

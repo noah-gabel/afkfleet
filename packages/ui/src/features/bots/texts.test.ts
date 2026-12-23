@@ -71,6 +71,7 @@ describe("a bot's reason", () => {
     ["auth", "Microsoft refused sign-in: link the account again"],
     ["session_denied", "Session refused: link the account again, then Reset"],
     ["crash_loop", "Crash loop"],
+    ["kick_unread", "Kicked, the reason couldn't be read"],
     ["a_newer_reason", "a_newer_reason"],
   ] as [BotStatus["reason"] & string, string][])(
     "paused or failed for %s reads %s",
@@ -181,6 +182,7 @@ describe("a bot's last disconnect", () => {
     [{ kind: "watchdog_timeout" }, "Stopped responding"],
     [{ kind: "liveness_timeout" }, "Server stopped answering"],
     [{ kind: "respawn_failed" }, "Couldn't respawn"],
+    [{ kind: "kick_unread" }, "Kicked, the reason couldn't be read"],
     [{ kind: "a_newer_kind" }, "a_newer_kind"],
   ] as [LastDisconnect, string][])("%o reads %s", (last, text) => {
     expect(disconnectText(last)).toBe(text);

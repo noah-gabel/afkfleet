@@ -4,7 +4,9 @@ use core::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
 
-use super::{BotEvent, BotNotification, BotRules, BotState, Effect, FailReason, PauseReason};
+use super::{
+    BotEvent, BotNotification, BotRules, BotState, Effect, FailReason, PauseReason, UnreadKicks,
+};
 use crate::disconnect::{DisconnectClass, DisconnectReason};
 use crate::resilience::RetryPolicy;
 
@@ -107,10 +109,15 @@ fn stop(state: BotState, now: DateTime<Utc>, policy: &RetryPolicy) -> Transition
 /// `SessionReady`: connect with the credentials.
 fn session_ready(state: BotState) -> Transition {
     match state {
-        BotState::AwaitingSession { attempt, fresh } => Transition {
+        BotState::AwaitingSession {
+            attempt,
+            fresh,
+            unread_kicks,
+        } => Transition {
             state: BotState::Connecting {
                 attempt,
                 auth_retried: fresh,
+                unread_kicks,
             },
             effects: vec![Effect::Connect],
         },
@@ -123,9 +130,11 @@ fn session_ready(state: BotState) -> Transition {
 /// the rejected one, so the next attempt asks fresh again (ADR-0020, S1).
 fn session_unavailable(state: BotState, retryable: bool) -> Transition {
     match state {
-        BotState::AwaitingSession { attempt, fresh } if retryable => {
-            back_off(attempt, fresh, Vec::new())
-        }
+        BotState::AwaitingSession {
+            attempt,
+            fresh,
+            unread_kicks,
+        } if retryable => back_off(attempt, fresh, unread_kicks, Vec::new()),
         BotState::AwaitingSession { .. } => fail(FailReason::SessionDenied, Vec::new()),
         _ => unchanged(state),
     }
@@ -134,10 +143,15 @@ fn session_unavailable(state: BotState, retryable: bool) -> Transition {
 /// `Joined`: the bot is online, and its mode starts.
 fn joined(state: BotState, now: DateTime<Utc>) -> Transition {
     match state {
-        BotState::Connecting { attempt, .. } => Transition {
+        BotState::Connecting {
+            attempt,
+            unread_kicks,
+            ..
+        } => Transition {
             state: BotState::Online {
                 since: now,
                 attempt,
+                unread_kicks,
             },
             effects: vec![Effect::StartMode],
         },
@@ -160,9 +174,11 @@ fn died(state: BotState) -> Transition {
 /// says so.
 fn retry_due(state: BotState) -> Transition {
     match state {
-        BotState::Backoff { attempt, fresh } => {
-            request_session(attempt.saturating_add(1), fresh, Vec::new())
-        }
+        BotState::Backoff {
+            attempt,
+            fresh,
+            unread_kicks,
+        } => request_session(attempt.saturating_add(1), fresh, unread_kicks, Vec::new()),
         _ => unchanged(state),
     }
 }
@@ -172,7 +188,9 @@ fn retry_due(state: BotState) -> Transition {
 /// as a crash.
 fn session_closed(state: BotState, now: DateTime<Utc>, policy: &RetryPolicy) -> Transition {
     match state {
-        BotState::Stopping { restart: true } => request_session(NonZeroU32::MIN, false, Vec::new()),
+        BotState::Stopping { restart: true } => {
+            request_session(NonZeroU32::MIN, false, UnreadKicks::NONE, Vec::new())
+        }
         BotState::Stopping { restart: false } => Transition {
             state: BotState::Stopped,
             effects: Vec::new(),
@@ -197,8 +215,13 @@ fn session_ended(
         BotState::Connecting {
             attempt,
             auth_retried,
-        } => connecting_ended(attempt, auth_retried, class),
-        BotState::Online { since, attempt } => {
+            unread_kicks,
+        } => connecting_ended(attempt, auth_retried, unread_kicks, class),
+        BotState::Online {
+            since,
+            attempt,
+            unread_kicks,
+        } => {
             let effects = leave(state, now, policy);
             match class {
                 // The session was accepted when the bot joined, so a rejected
@@ -206,10 +229,14 @@ fn session_ended(
                 // backoff would let a server drive reconnects.
                 DisconnectClass::Transient | DisconnectClass::AuthInvalid => {
                     if policy.is_stable(since, now) {
-                        back_off(NonZeroU32::MIN, false, effects)
+                        back_off(NonZeroU32::MIN, false, UnreadKicks::NONE, effects)
                     } else {
                         failed_attempt(attempt, effects)
                     }
+                }
+                DisconnectClass::KickUnread => {
+                    let _ = unread_kicks;
+                    failed_attempt(attempt, effects)
                 }
                 DisconnectClass::Permanent { kind } => {
                     fail(FailReason::Permanent { kind }, effects)
@@ -224,16 +251,25 @@ fn session_ended(
 }
 
 /// Connecting ended for a reason of class `class`.
-fn connecting_ended(attempt: NonZeroU32, auth_retried: bool, class: DisconnectClass) -> Transition {
+fn connecting_ended(
+    attempt: NonZeroU32,
+    auth_retried: bool,
+    unread_kicks: UnreadKicks,
+    class: DisconnectClass,
+) -> Transition {
     let effects = vec![Effect::Disconnect];
     match class {
         DisconnectClass::Transient => failed_attempt(attempt, effects),
+        DisconnectClass::KickUnread => {
+            let _ = unread_kicks;
+            failed_attempt(attempt, effects)
+        }
         DisconnectClass::Permanent { kind } => fail(FailReason::Permanent { kind }, effects),
         DisconnectClass::Conflict { kind } => pause(PauseReason::Conflict { kind }, effects),
         // The first rejected session is retried at once with a fresh one; the
         // second fails the bot (ADR-0010).
         DisconnectClass::AuthInvalid if auth_retried => fail(FailReason::Auth, effects),
-        DisconnectClass::AuthInvalid => request_session(attempt, true, effects),
+        DisconnectClass::AuthInvalid => request_session(attempt, true, UnreadKicks::NONE, effects),
     }
 }
 
@@ -252,14 +288,28 @@ fn leave(state: BotState, now: DateTime<Utc>, policy: &RetryPolicy) -> Vec<Effec
 
 /// A deliberate start: a new run with a closed circuit breaker.
 fn begin_run() -> Transition {
-    request_session(NonZeroU32::MIN, false, vec![Effect::ResetBreaker])
+    request_session(
+        NonZeroU32::MIN,
+        false,
+        UnreadKicks::NONE,
+        vec![Effect::ResetBreaker],
+    )
 }
 
 /// Asks for a session for `attempt`, after `effects`.
-fn request_session(attempt: NonZeroU32, fresh: bool, mut effects: Vec<Effect>) -> Transition {
+fn request_session(
+    attempt: NonZeroU32,
+    fresh: bool,
+    unread_kicks: UnreadKicks,
+    mut effects: Vec<Effect>,
+) -> Transition {
     effects.push(Effect::RequestSession { fresh });
     Transition {
-        state: BotState::AwaitingSession { attempt, fresh },
+        state: BotState::AwaitingSession {
+            attempt,
+            fresh,
+            unread_kicks,
+        },
         effects,
     }
 }
@@ -269,15 +319,25 @@ fn request_session(attempt: NonZeroU32, fresh: bool, mut effects: Vec<Effect>) -
 /// fresh.
 fn failed_attempt(attempt: NonZeroU32, mut effects: Vec<Effect>) -> Transition {
     effects.push(Effect::RecordFailure);
-    back_off(attempt, false, effects)
+    back_off(attempt, false, UnreadKicks::NONE, effects)
 }
 
 /// Backs off after attempt `attempt`, after `effects`; the next request asks
-/// for a fresh session if `fresh`.
-fn back_off(attempt: NonZeroU32, fresh: bool, mut effects: Vec<Effect>) -> Transition {
+/// for a fresh session if `fresh`. While the last session ended with a kick
+/// that couldn't be read, every wait is [`UnreadKicks::WAIT`].
+pub(super) fn back_off(
+    attempt: NonZeroU32,
+    fresh: bool,
+    unread_kicks: UnreadKicks,
+    mut effects: Vec<Effect>,
+) -> Transition {
     effects.push(Effect::ScheduleRetry { attempt });
     Transition {
-        state: BotState::Backoff { attempt, fresh },
+        state: BotState::Backoff {
+            attempt,
+            fresh,
+            unread_kicks,
+        },
         effects,
     }
 }
@@ -420,6 +480,7 @@ mod tests {
         BotState::AwaitingSession {
             attempt: n(attempt),
             fresh,
+            unread_kicks: UnreadKicks::NONE,
         }
     }
 
@@ -427,6 +488,7 @@ mod tests {
         BotState::Connecting {
             attempt: n(attempt),
             auth_retried,
+            unread_kicks: UnreadKicks::NONE,
         }
     }
 
@@ -435,6 +497,7 @@ mod tests {
         BotState::Online {
             since: at(NOW - 10),
             attempt: n(attempt),
+            unread_kicks: UnreadKicks::NONE,
         }
     }
 
@@ -443,6 +506,7 @@ mod tests {
         BotState::Online {
             since: at(NOW - 300),
             attempt: n(attempt),
+            unread_kicks: UnreadKicks::NONE,
         }
     }
 
@@ -450,6 +514,7 @@ mod tests {
         BotState::Backoff {
             attempt: n(attempt),
             fresh: false,
+            unread_kicks: UnreadKicks::NONE,
         }
     }
 
@@ -458,6 +523,7 @@ mod tests {
         BotState::Backoff {
             attempt: n(attempt),
             fresh: true,
+            unread_kicks: UnreadKicks::NONE,
         }
     }
 
@@ -493,6 +559,20 @@ mod tests {
 
     fn fail(reason: FailReason) -> Effect {
         Effect::Notify(BotNotification::Failed { reason })
+    }
+
+    /// The wait after a kick that couldn't be read.
+    fn long_wait() -> Effect {
+        Effect::ScheduleRetryIn {
+            wait: UnreadKicks::WAIT,
+        }
+    }
+
+    fn is_a_retry(effect: &Effect) -> bool {
+        matches!(
+            effect,
+            Effect::ScheduleRetry { .. } | Effect::ScheduleRetryIn { .. }
+        )
     }
 
     fn pause() -> Effect {
@@ -562,6 +642,7 @@ mod tests {
             DisconnectReason::WatchdogTimeout,
             DisconnectReason::LivenessTimeout,
             DisconnectReason::RespawnFailed,
+            DisconnectReason::KickUnread,
             banned(),
             not_whitelisted(),
             wrong_version(),
@@ -593,6 +674,7 @@ mod tests {
             BotEvent::Disconnected(banned()),
             BotEvent::Disconnected(duplicate_login()),
             BotEvent::Disconnected(DisconnectReason::AuthRejected),
+            BotEvent::Disconnected(DisconnectReason::KickUnread),
             BotEvent::RetryDue,
             BotEvent::WatchdogTimeout,
             BotEvent::Died,
@@ -736,7 +818,7 @@ mod tests {
     #[case::joined(
         connecting(3, true),
         BotEvent::Joined,
-        to(BotState::Online { since: at(NOW), attempt: n(3) }, &[StartMode])
+        to(BotState::Online { since: at(NOW), attempt: n(3), unread_kicks: UnreadKicks::NONE }, &[StartMode])
     )]
     #[case::died(online(3), BotEvent::Died, to(online(3), &[Respawn]))]
     #[case::retry_due(backoff(3), BotEvent::RetryDue, to(awaiting(4, false), &[request(false)]))]
@@ -1110,6 +1192,7 @@ mod tests {
         let state = BotState::Online {
             since: at(1_000),
             attempt: n(4),
+            unread_kicks: UnreadKicks::NONE,
         };
         let event = BotEvent::Disconnected(transient());
 
@@ -1284,6 +1367,161 @@ mod tests {
         }
     }
 
+    // Kicks that couldn't be read (ADR-0062).
+
+    const ONCE: UnreadKicks = UnreadKicks::COUNTS[1];
+    const TWICE: UnreadKicks = UnreadKicks::COUNTS[2];
+
+    fn kick_unread() -> BotEvent {
+        BotEvent::Disconnected(DisconnectReason::KickUnread)
+    }
+
+    #[rstest]
+    #[case::the_first_while_connecting(
+        connecting(2, false),
+        to(backoff(2).after(ONCE), &[Disconnect, RecordFailure, long_wait()])
+    )]
+    #[case::the_second(
+        connecting(2, true).after(ONCE),
+        to(backoff(2).after(TWICE), &[Disconnect, RecordFailure, long_wait()])
+    )]
+    #[case::the_third(
+        connecting(2, false).after(TWICE),
+        to(failed(FailReason::KickUnread), &[Disconnect, fail(FailReason::KickUnread)])
+    )]
+    #[case::the_first_while_online(
+        online(2),
+        to(backoff(2).after(ONCE), &[StopMode, Disconnect, RecordFailure, long_wait()])
+    )]
+    // The join alone doesn't start the count again: a server that kicks the
+    // bot right after every join, or a player it kicks each time it comes
+    // back, would never stop it.
+    #[case::the_third_right_after_a_join(
+        online(2).after(TWICE),
+        to(
+            failed(FailReason::KickUnread),
+            &[StopMode, Disconnect, fail(FailReason::KickUnread)]
+        )
+    )]
+    #[case::the_first_again_after_the_stable_period(
+        stable_online(2).after(TWICE),
+        to(backoff(1).after(ONCE), &[StopMode, Disconnect, RecordSuccess, long_wait()])
+    )]
+    fn a_kick_that_couldnt_be_read_waits_long_and_the_third_in_a_row_fails_the_bot(
+        #[case] state: BotState,
+        #[case] expected: Transition,
+    ) {
+        assert_eq!(apply(state, kick_unread()), expected);
+    }
+
+    /// The user's case: a server that restarts with a styled message keeps
+    /// no bot offline for good, one that never stops kicking doesn't get
+    /// a bot for ever, and only a Reset starts it anew.
+    #[test]
+    fn three_unreadable_kicks_in_a_row_stop_the_bot_until_its_reset() {
+        let kicked = || [BotEvent::RetryDue, BotEvent::SessionReady, kick_unread()];
+        let (after_two, _) = run(
+            BotState::Stopped,
+            [BotEvent::Start, BotEvent::SessionReady, kick_unread()]
+                .into_iter()
+                .chain(kicked()),
+        );
+
+        let (after_three, effects) = run(after_two, kicked());
+        let (ignored, none) = run(after_three, [BotEvent::RetryDue, BotEvent::Start]);
+        let (reset, _) = run(ignored, [BotEvent::Reset]);
+
+        assert_eq!(after_two, backoff(2).after(TWICE));
+        assert_eq!(after_three, failed(FailReason::KickUnread));
+        assert_eq!(effects.last(), Some(&fail(FailReason::KickUnread)));
+        assert_eq!((ignored, none), (after_three, vec![]));
+        assert_eq!(reset, awaiting(1, false));
+    }
+
+    /// The way to the next session: nothing on it is an end the server had
+    /// a say in, so nothing on it changes the count, and a wait on it is as
+    /// long.
+    #[rstest]
+    #[case::retry_due(backoff(3), BotEvent::RetryDue, to(awaiting(4, false).after(TWICE), &[request(false)]))]
+    #[case::session_ready(awaiting(3, false), BotEvent::SessionReady, to(connecting(3, false).after(TWICE), &[Connect]))]
+    #[case::session_unavailable(
+        awaiting(3, true),
+        BotEvent::SessionUnavailable { retryable: true },
+        to(fresh_backoff(3).after(TWICE), &[long_wait()])
+    )]
+    #[case::joined(
+        connecting(3, false),
+        BotEvent::Joined,
+        to(
+            BotState::Online { since: at(NOW), attempt: n(3), unread_kicks: TWICE },
+            &[StartMode]
+        )
+    )]
+    #[case::died(online(3), BotEvent::Died, to(online(3).after(TWICE), &[Respawn]))]
+    fn the_count_goes_on_to_the_next_session(
+        #[case] state: BotState,
+        #[case] event: BotEvent,
+        #[case] expected: Transition,
+    ) {
+        assert_eq!(apply(state.after(TWICE), event), expected);
+    }
+
+    /// Every other end of a session is as it would be without the kicks
+    /// before it, and starts the count again: a readable duplicate login
+    /// pauses the bot at once, a ban fails it, a lost connection backs off
+    /// as ever.
+    #[rstest]
+    fn any_other_end_of_a_session_is_unchanged_and_starts_the_count_again(
+        #[values(connecting(2, false), connecting(2, true), online(2), stable_online(2))]
+        state: BotState,
+        #[values(ONCE, TWICE)] kicks: UnreadKicks,
+    ) {
+        let ends = all_events()
+            .into_iter()
+            .filter(|event| {
+                !matches!(event, BotEvent::Joined | BotEvent::Died) && *event != kick_unread()
+            })
+            .chain(
+                reasons()
+                    .into_iter()
+                    .filter(|reason| *reason != DisconnectReason::KickUnread)
+                    .map(BotEvent::Disconnected),
+            );
+        for end in ends {
+            let before = apply(state, end.clone());
+            if before.state == state {
+                continue;
+            }
+            assert_eq!(apply(state.after(kicks), end.clone()), before, "{end:?}");
+        }
+    }
+
+    #[rstest]
+    #[case::connecting(connecting(2, false), to(paused(), &[Disconnect, pause()]))]
+    #[case::online(online(2), to(paused(), &[StopMode, Disconnect, pause()]))]
+    fn a_readable_duplicate_login_pauses_the_bot_at_once_after_an_unreadable_kick(
+        #[case] state: BotState,
+        #[case] expected: Transition,
+    ) {
+        let event = BotEvent::Disconnected(duplicate_login());
+
+        assert_eq!(apply(state.after(ONCE), event), expected);
+    }
+
+    #[test]
+    fn a_deliberate_start_begins_without_kicks() {
+        for (state, event) in [
+            (failed(FailReason::KickUnread), BotEvent::Reset),
+            (paused(), BotEvent::Resume),
+            (BotState::Stopped, BotEvent::Start),
+        ] {
+            assert_eq!(
+                apply(state, event),
+                to(awaiting(1, false), &[ResetBreaker, request(false)])
+            );
+        }
+    }
+
     // Property tests.
 
     fn attempt_strategy() -> impl Strategy<Value = NonZeroU32> {
@@ -1304,46 +1542,77 @@ mod tests {
             Just(FailReason::Auth),
             Just(FailReason::SessionDenied),
             Just(FailReason::CrashLoop),
+            Just(FailReason::KickUnread),
         ]
     }
 
+    fn unread_kicks_strategy() -> impl Strategy<Value = UnreadKicks> {
+        proptest::sample::select(UnreadKicks::COUNTS.to_vec())
+    }
+
     fn state_strategy() -> impl Strategy<Value = BotState> {
-        prop_oneof![
+        let state = prop_oneof![
             Just(BotState::Stopped),
-            (attempt_strategy(), any::<bool>())
-                .prop_map(|(attempt, fresh)| BotState::AwaitingSession { attempt, fresh }),
+            (attempt_strategy(), any::<bool>()).prop_map(|(attempt, fresh)| {
+                BotState::AwaitingSession {
+                    attempt,
+                    fresh,
+                    unread_kicks: UnreadKicks::NONE,
+                }
+            }),
             (attempt_strategy(), any::<bool>()).prop_map(|(attempt, auth_retried)| {
                 BotState::Connecting {
                     attempt,
                     auth_retried,
+                    unread_kicks: UnreadKicks::NONE,
                 }
             }),
-            (time_strategy(), attempt_strategy())
-                .prop_map(|(since, attempt)| BotState::Online { since, attempt }),
-            (attempt_strategy(), any::<bool>())
-                .prop_map(|(attempt, fresh)| BotState::Backoff { attempt, fresh }),
+            (time_strategy(), attempt_strategy()).prop_map(|(since, attempt)| BotState::Online {
+                since,
+                attempt,
+                unread_kicks: UnreadKicks::NONE,
+            }),
+            (attempt_strategy(), any::<bool>()).prop_map(|(attempt, fresh)| BotState::Backoff {
+                attempt,
+                fresh,
+                unread_kicks: UnreadKicks::NONE,
+            }),
             Just(paused()),
             fail_reason_strategy().prop_map(failed),
             any::<bool>().prop_map(stopping),
-        ]
+        ];
+        (state, unread_kicks_strategy()).prop_map(|(state, kicks)| state.after(kicks))
     }
 
     /// The states a bot backs off from, and `Backoff` itself.
     fn running_state_strategy() -> impl Strategy<Value = BotState> {
-        prop_oneof![
-            (attempt_strategy(), any::<bool>())
-                .prop_map(|(attempt, fresh)| BotState::AwaitingSession { attempt, fresh }),
+        let state = prop_oneof![
+            (attempt_strategy(), any::<bool>()).prop_map(|(attempt, fresh)| {
+                BotState::AwaitingSession {
+                    attempt,
+                    fresh,
+                    unread_kicks: UnreadKicks::NONE,
+                }
+            }),
             (attempt_strategy(), any::<bool>()).prop_map(|(attempt, auth_retried)| {
                 BotState::Connecting {
                     attempt,
                     auth_retried,
+                    unread_kicks: UnreadKicks::NONE,
                 }
             }),
-            (time_strategy(), attempt_strategy())
-                .prop_map(|(since, attempt)| BotState::Online { since, attempt }),
-            (attempt_strategy(), any::<bool>())
-                .prop_map(|(attempt, fresh)| BotState::Backoff { attempt, fresh }),
-        ]
+            (time_strategy(), attempt_strategy()).prop_map(|(since, attempt)| BotState::Online {
+                since,
+                attempt,
+                unread_kicks: UnreadKicks::NONE,
+            }),
+            (attempt_strategy(), any::<bool>()).prop_map(|(attempt, fresh)| BotState::Backoff {
+                attempt,
+                fresh,
+                unread_kicks: UnreadKicks::NONE,
+            }),
+        ];
+        (state, unread_kicks_strategy()).prop_map(|(state, kicks)| state.after(kicks))
     }
 
     /// The events that end an attempt, and `RetryDue`.
@@ -1385,6 +1654,20 @@ mod tests {
     /// outlast the stable period.
     fn steps_strategy() -> impl Strategy<Value = Vec<(BotEvent, u64)>> {
         proptest::collection::vec((event_strategy(), 0..=400_u64), 0..100)
+    }
+
+    /// Steps of a bot that is mostly on its way to a server which mostly
+    /// kicks it unreadably.
+    fn kicking_steps_strategy() -> impl Strategy<Value = Vec<(BotEvent, u64)>> {
+        let event = prop_oneof![
+            6 => Just(BotEvent::SessionReady),
+            6 => Just(BotEvent::RetryDue),
+            6 => Just(kick_unread()),
+            3 => Just(BotEvent::Joined),
+            2 => prop_oneof![Just(BotEvent::Start), Just(BotEvent::Reset)],
+            1 => event_strategy(),
+        ];
+        proptest::collection::vec((event, 0..=400_u64), 0..100)
     }
 
     fn count(effects: &[Effect], effect: Effect) -> usize {
@@ -1489,7 +1772,7 @@ mod tests {
                 retry: RetryPolicy::try_new(secs(5), secs(300), secs(stable_after)).unwrap(),
                 conflict_texts: ConflictTexts::default(),
             };
-            let state = BotState::Online { since: at(since), attempt };
+            let state = BotState::Online { since: at(since), attempt, unread_kicks: UnreadKicks::NONE };
 
             let next = transition(
                 &state,
@@ -1500,7 +1783,7 @@ mod tests {
 
             let stable = u64::try_from(online_for).is_ok_and(|online_for| online_for >= stable_after);
             let expected = if stable { NonZeroU32::MIN } else { attempt };
-            prop_assert_eq!(next.state, BotState::Backoff { attempt: expected, fresh: false });
+            prop_assert_eq!(next.state, BotState::Backoff { attempt: expected, fresh: false, unread_kicks: UnreadKicks::NONE });
         }
 
         #[test]
@@ -1583,12 +1866,17 @@ mod tests {
             let retries: Vec<_> = next
                 .effects
                 .iter()
-                .filter(|effect| matches!(effect, Effect::ScheduleRetry { .. }))
+                .filter(|effect| is_a_retry(effect))
                 .copied()
                 .collect();
             match next.state {
-                BotState::Backoff { attempt, .. } if next.state != state => {
-                    prop_assert_eq!(retries, vec![Effect::ScheduleRetry { attempt }]);
+                BotState::Backoff { attempt, unread_kicks, .. } if next.state != state => {
+                    let expected = if unread_kicks == UnreadKicks::NONE {
+                        Effect::ScheduleRetry { attempt }
+                    } else {
+                        long_wait()
+                    };
+                    prop_assert_eq!(retries, vec![expected]);
                     let reports =
                         count(&next.effects, RecordFailure) + count(&next.effects, RecordSuccess);
                     prop_assert_eq!(reports, usize::from(has_session(state)));
@@ -1607,7 +1895,7 @@ mod tests {
             prop_assert!(count(&next.effects, RecordFailure) <= 1);
             if let Some(position) = next.effects.iter().position(|&effect| effect == RecordFailure) {
                 prop_assert!(
-                    matches!(next.effects.get(position + 1), Some(Effect::ScheduleRetry { .. })),
+                    next.effects.get(position + 1).is_some_and(is_a_retry),
                     "RecordFailure without a retry: {:?}",
                     next.effects
                 );
@@ -1632,11 +1920,50 @@ mod tests {
         }
 
         #[test]
-        fn a_retry_asks_as_its_backoff_says(attempt in attempt_strategy(), fresh in any::<bool>()) {
-            let next = apply(BotState::Backoff { attempt, fresh }, BotEvent::RetryDue);
+        fn a_retry_asks_as_its_backoff_says(
+            attempt in attempt_strategy(),
+            fresh in any::<bool>(),
+            unread_kicks in unread_kicks_strategy(),
+        ) {
+            let next = apply(BotState::Backoff { attempt, fresh, unread_kicks, }, BotEvent::RetryDue);
 
-            let expected = BotState::AwaitingSession { attempt: attempt.saturating_add(1), fresh };
+            let expected = BotState::AwaitingSession { attempt: attempt.saturating_add(1), fresh, unread_kicks, };
             prop_assert_eq!(next, to(expected, &[request(fresh)]));
+        }
+
+        /// Whatever else happens, a bot that wasn't started on purpose since
+        /// has had fewer than three unreadable kicks in a row, counted here
+        /// from the outside: a stable session or any other end starts them
+        /// again.
+        #[test]
+        fn a_bot_goes_on_only_after_fewer_than_three_unreadable_kicks_in_a_row(
+            steps in kicking_steps_strategy(),
+        ) {
+            let mut state = BotState::Stopped;
+            let mut now = at(0);
+            let mut kicks = 0_u8;
+            for (event, pause) in steps {
+                now = time::add(now, secs(pause));
+                let next = transition(&state, event.clone(), now, &rules());
+                let stable = matches!(
+                    state,
+                    BotState::Online { since, .. } if policy().is_stable(since, now)
+                );
+                if has_session(state) && !has_session(next.state) {
+                    let so_far = if stable { 0 } else { kicks };
+                    kicks = if event == kick_unread() { so_far + 1 } else { 0 };
+                }
+                if next.effects.contains(&ResetBreaker) {
+                    kicks = 0;
+                }
+                state = next.state;
+                if kicks == UnreadKicks::MOST {
+                    prop_assert_eq!(state, failed(FailReason::KickUnread));
+                    kicks = 0;
+                } else if let Some(counted) = state.unread_kicks() {
+                    prop_assert_eq!(counted.get(), kicks);
+                }
+            }
         }
 
         #[test]

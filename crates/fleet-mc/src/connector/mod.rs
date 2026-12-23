@@ -36,6 +36,8 @@ use fleet_core::net::TargetPolicy;
 use tokio::sync::{oneshot, watch};
 use tracing::warn;
 
+#[cfg(test)]
+pub(crate) use self::app::event_channel;
 use self::driver::{ClientSlot, Driver, Worlds};
 use self::items::ItemTable;
 pub use self::session::McSession;

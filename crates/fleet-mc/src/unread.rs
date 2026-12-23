@@ -89,7 +89,6 @@ impl Unread {
     }
 
     /// How many packets of each name.
-    #[cfg(test)]
     pub(crate) fn counts(&self) -> impl Iterator<Item = (Option<&str>, u32)> {
         self.counts
             .iter()

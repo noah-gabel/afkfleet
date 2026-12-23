@@ -5,4 +5,4 @@
  * This union lists the values this version knows; a newer server may send
  * others, so code that branches on it keeps a default branch.
  */
-export type DisconnectKind = "kicked" | "connection_closed" | "connect_failed" | "auth_rejected" | "account_restricted" | "session_server_failed" | "session_crashed" | "watchdog_timeout" | "liveness_timeout" | "respawn_failed";
+export type DisconnectKind = "kicked" | "connection_closed" | "connect_failed" | "auth_rejected" | "account_restricted" | "session_server_failed" | "session_crashed" | "watchdog_timeout" | "liveness_timeout" | "respawn_failed" | "kick_unread";

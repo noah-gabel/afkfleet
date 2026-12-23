@@ -168,6 +168,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             Effect::Connect => self.connect().await,
             Effect::Disconnect => self.disconnect(),
             Effect::ScheduleRetry { attempt } => self.schedule_retry(attempt, now),
+            Effect::ScheduleRetryIn { .. } => self.schedule_retry(NonZeroU32::MIN, now),
             Effect::RecordFailure => self.breaker_effect(|breaker| breaker.record_failure(now)),
             // A closed breaker with no failures is what a new one is, so a
             // reset is a recorded success.
@@ -217,6 +218,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         if let BotState::Connecting {
             attempt,
             auth_retried,
+            ..
         } = self.state
             && (attempt.get() > 1 || auth_retried)
         {

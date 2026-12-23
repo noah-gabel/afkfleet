@@ -23,7 +23,7 @@ use azalea::{DefaultPlugins, Event};
 use tokio::sync::mpsc;
 use tracing::warn;
 
-use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin};
+use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
 use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
 use crate::script::ScriptPlugin;
@@ -36,7 +36,7 @@ use crate::unread::UnreadPlugin;
     clippy::disallowed_methods,
     reason = "azalea's LocalPlayerEvents takes an unbounded sender; the session loop drains it into the bounded bridge at once (ADR-0011, approved)"
 )]
-pub(super) fn event_channel() -> (mpsc::UnboundedSender<Event>, mpsc::UnboundedReceiver<Event>) {
+pub(crate) fn event_channel() -> (mpsc::UnboundedSender<Event>, mpsc::UnboundedReceiver<Event>) {
     mpsc::unbounded_channel()
 }
 
@@ -74,6 +74,7 @@ fn build_app_on<E: SystemExecutor + 'static>(
     let script = ScriptPlugin(respawns.0.clone());
     // Its screens, clicks and sign editors (ADR-0036, ADR-0050, ADR-0051).
     let menus = MenuPlugin(respawns.0.clone());
+    let kicks = UnreadKickPlugin(respawns.0.clone());
     let mut app = App::new();
     app.add_plugins((
         DefaultPlugins,
@@ -89,6 +90,7 @@ fn build_app_on<E: SystemExecutor + 'static>(
         UnreadPlugin {
             placed: menu::placed,
         },
+        kicks,
         // What azalea lacks for a bot in a minecart (ADR-0026).
         RidingPlugin,
         script,
@@ -377,6 +379,7 @@ mod tests {
         assert!(app.is_plugin_added::<azalea::bot::BotPlugin>());
         assert!(app.is_plugin_added::<PacketLivenessPlugin>());
         assert!(app.is_plugin_added::<UnreadPlugin>());
+        assert!(app.is_plugin_added::<UnreadKickPlugin>());
     }
 
     /// Bevy warns, at a schedule's first run, about every pair of systems

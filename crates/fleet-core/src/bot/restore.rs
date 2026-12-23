@@ -4,7 +4,8 @@ use core::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
 
-use super::{BotRules, BotState, Effect, Transition};
+use super::transition::back_off;
+use super::{BotRules, BotState, Effect, Transition, UnreadKicks};
 
 /// Returns where a bot's restarted actor starts, from the last state its
 /// crashed actor published at `now` (Plan.md §6 row 7; ADR-0013).
@@ -17,6 +18,9 @@ use super::{BotRules, BotState, Effect, Transition};
 ///   other way.
 /// - A fresh request, waited for or due after a backoff, stays fresh: no
 ///   session arrived since the rejected one (ADR-0020, S1).
+/// - The kicks in a row that couldn't be read stay counted, and the bot waits
+///   their long wait again ([`UnreadKicks`]); a stable session starts them
+///   again.
 /// - `Paused`, `Failed` and `Stopped` stay as they are.
 /// - `Stopping` becomes `Stopped`: the old actor's session is gone.
 ///
@@ -24,14 +28,34 @@ use super::{BotRules, BotState, Effect, Transition};
 /// then applies the spec's desired state.
 pub fn restore(state: &BotState, now: DateTime<Utc>, rules: &BotRules) -> Transition {
     match *state {
-        BotState::Online { since, .. } if rules.retry.is_stable(since, now) => {
-            back_off(NonZeroU32::MIN, false, vec![Effect::RecordSuccess])
+        BotState::Online { since, .. } if rules.retry.is_stable(since, now) => back_off(
+            NonZeroU32::MIN,
+            false,
+            UnreadKicks::NONE,
+            vec![Effect::RecordSuccess],
+        ),
+        BotState::AwaitingSession {
+            attempt,
+            fresh,
+            unread_kicks,
         }
-        BotState::AwaitingSession { attempt, fresh } | BotState::Backoff { attempt, fresh } => {
-            back_off(attempt, fresh, Vec::new())
+        | BotState::Backoff {
+            attempt,
+            fresh,
+            unread_kicks,
+        } => back_off(attempt, fresh, unread_kicks, Vec::new()),
+        BotState::Connecting {
+            attempt,
+            unread_kicks,
+            ..
         }
-        BotState::Connecting { attempt, .. } | BotState::Online { attempt, .. } => {
-            back_off(attempt, false, Vec::new())
+        | BotState::Online {
+            attempt,
+            unread_kicks,
+            ..
+        } => {
+            let _ = unread_kicks;
+            back_off(attempt, false, UnreadKicks::NONE, Vec::new())
         }
         BotState::Stopping { .. } => Transition {
             state: BotState::Stopped,
@@ -41,16 +65,6 @@ pub fn restore(state: &BotState, now: DateTime<Utc>, rules: &BotRules) -> Transi
             state: *state,
             effects: Vec::new(),
         },
-    }
-}
-
-/// Backs off after attempt `attempt`, after `effects`; the next request asks
-/// for a fresh session if `fresh`.
-fn back_off(attempt: NonZeroU32, fresh: bool, mut effects: Vec<Effect>) -> Transition {
-    effects.push(Effect::ScheduleRetry { attempt });
-    Transition {
-        state: BotState::Backoff { attempt, fresh },
-        effects,
     }
 }
 
@@ -95,6 +109,7 @@ mod tests {
         BotState::Backoff {
             attempt: n(attempt),
             fresh: false,
+            unread_kicks: UnreadKicks::NONE,
         }
     }
 
@@ -103,6 +118,7 @@ mod tests {
         BotState::Backoff {
             attempt: n(attempt),
             fresh: true,
+            unread_kicks: UnreadKicks::NONE,
         }
     }
 
@@ -127,33 +143,33 @@ mod tests {
 
     #[rstest]
     #[case::awaiting_session(
-        BotState::AwaitingSession { attempt: n(3), fresh: false },
+        BotState::AwaitingSession { attempt: n(3), fresh: false, unread_kicks: UnreadKicks::NONE },
         to(backoff(3), &[retry(3)])
     )]
     // No session arrived after the rejected one, so the next request stays
     // fresh (ADR-0020, S1).
     #[case::awaiting_a_fresh_session(
-        BotState::AwaitingSession { attempt: n(3), fresh: true },
+        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE },
         to(fresh_backoff(3), &[retry(3)])
     )]
     #[case::connecting(
-        BotState::Connecting { attempt: n(4), auth_retried: false },
+        BotState::Connecting { attempt: n(4), auth_retried: false, unread_kicks: UnreadKicks::NONE },
         to(backoff(4), &[retry(4)])
     )]
     #[case::connecting_with_a_fresh_session(
-        BotState::Connecting { attempt: n(4), auth_retried: true },
+        BotState::Connecting { attempt: n(4), auth_retried: true, unread_kicks: UnreadKicks::NONE },
         to(backoff(4), &[retry(4)])
     )]
     #[case::online_before_the_stable_period(
-        BotState::Online { since: at(NOW - 299), attempt: n(5) },
+        BotState::Online { since: at(NOW - 299), attempt: n(5), unread_kicks: UnreadKicks::NONE },
         to(backoff(5), &[retry(5)])
     )]
     #[case::online_for_exactly_the_stable_period(
-        BotState::Online { since: at(NOW - 300), attempt: n(5) },
+        BotState::Online { since: at(NOW - 300), attempt: n(5), unread_kicks: UnreadKicks::NONE },
         to(backoff(1), &[Effect::RecordSuccess, retry(1)])
     )]
     #[case::online_when_the_clock_went_backwards(
-        BotState::Online { since: at(NOW + 10), attempt: n(5) },
+        BotState::Online { since: at(NOW + 10), attempt: n(5), unread_kicks: UnreadKicks::NONE },
         to(backoff(5), &[retry(5)])
     )]
     #[case::backoff(backoff(6), to(backoff(6), &[retry(6)]))]
@@ -180,6 +196,57 @@ mod tests {
         assert_eq!(restore(&state, at(NOW), &rules()), expected);
     }
 
+    /// The wait after a kick that couldn't be read (ADR-0062).
+    const LONG_WAIT: Effect = Effect::ScheduleRetryIn {
+        wait: UnreadKicks::WAIT,
+    };
+
+    fn is_a_retry(effect: &Effect) -> bool {
+        matches!(
+            effect,
+            Effect::ScheduleRetry { .. } | Effect::ScheduleRetryIn { .. }
+        )
+    }
+
+    /// The actor's crash neither forgets a kick nor counts one, and the bot
+    /// waits as long again.
+    #[rstest]
+    #[case::awaiting_session(
+        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE },
+        fresh_backoff(3)
+    )]
+    #[case::connecting(
+        BotState::Connecting { attempt: n(3), auth_retried: false, unread_kicks: UnreadKicks::NONE },
+        backoff(3)
+    )]
+    #[case::online_before_the_stable_period(
+        BotState::Online { since: at(NOW - 299), attempt: n(3), unread_kicks: UnreadKicks::NONE },
+        backoff(3)
+    )]
+    #[case::backoff(backoff(3), backoff(3))]
+    fn a_restart_keeps_the_unreadable_kicks(#[case] state: BotState, #[case] expected: BotState) {
+        for kicks in [UnreadKicks::COUNTS[1], UnreadKicks::COUNTS[2]] {
+            assert_eq!(
+                restore(&state.after(kicks), at(NOW), &rules()),
+                to(expected.after(kicks), &[LONG_WAIT])
+            );
+        }
+    }
+
+    #[test]
+    fn a_restart_after_a_stable_session_starts_the_unreadable_kicks_again() {
+        let online = BotState::Online {
+            since: at(NOW - 300),
+            attempt: n(3),
+            unread_kicks: UnreadKicks::COUNTS[2],
+        };
+
+        assert_eq!(
+            restore(&online, at(NOW), &rules()),
+            to(backoff(1), &[Effect::RecordSuccess, retry(1)])
+        );
+    }
+
     fn attempt_strategy() -> impl Strategy<Value = NonZeroU32> {
         (1..=u32::MAX).prop_map(n)
     }
@@ -202,29 +269,44 @@ mod tests {
                 FailReason::Auth,
                 FailReason::SessionDenied,
                 FailReason::CrashLoop,
+                FailReason::KickUnread,
             ])
             .prop_map(|reason| BotState::Failed { reason }),
         ]
     }
 
     fn state_strategy() -> impl Strategy<Value = BotState> {
-        prop_oneof![
+        let state = prop_oneof![
             Just(BotState::Stopped),
-            (attempt_strategy(), any::<bool>())
-                .prop_map(|(attempt, fresh)| BotState::AwaitingSession { attempt, fresh }),
+            (attempt_strategy(), any::<bool>()).prop_map(|(attempt, fresh)| {
+                BotState::AwaitingSession {
+                    attempt,
+                    fresh,
+                    unread_kicks: UnreadKicks::NONE,
+                }
+            }),
             (attempt_strategy(), any::<bool>()).prop_map(|(attempt, auth_retried)| {
                 BotState::Connecting {
                     attempt,
                     auth_retried,
+                    unread_kicks: UnreadKicks::NONE,
                 }
             }),
-            (time_strategy(), attempt_strategy())
-                .prop_map(|(since, attempt)| BotState::Online { since, attempt }),
-            (attempt_strategy(), any::<bool>())
-                .prop_map(|(attempt, fresh)| BotState::Backoff { attempt, fresh }),
+            (time_strategy(), attempt_strategy()).prop_map(|(since, attempt)| BotState::Online {
+                since,
+                attempt,
+                unread_kicks: UnreadKicks::NONE,
+            }),
+            (attempt_strategy(), any::<bool>()).prop_map(|(attempt, fresh)| BotState::Backoff {
+                attempt,
+                fresh,
+                unread_kicks: UnreadKicks::NONE,
+            }),
             sticky_strategy(),
             any::<bool>().prop_map(|restart| BotState::Stopping { restart }),
-        ]
+        ];
+        let kicks = proptest::sample::select(UnreadKicks::COUNTS.to_vec());
+        (state, kicks).prop_map(|(state, kicks)| state.after(kicks))
     }
 
     proptest! {
@@ -237,7 +319,7 @@ mod tests {
 
             for effect in &restored.effects {
                 prop_assert!(
-                    matches!(effect, Effect::ScheduleRetry { .. } | Effect::RecordSuccess),
+                    is_a_retry(effect) || *effect == Effect::RecordSuccess,
                     "unexpected effect {:?}",
                     effect
                 );
@@ -265,13 +347,18 @@ mod tests {
             let retries: Vec<_> = restored
                 .effects
                 .iter()
-                .filter(|effect| matches!(effect, Effect::ScheduleRetry { .. }))
+                .filter(|effect| is_a_retry(effect))
                 .copied()
                 .collect();
             match restored.state {
-                BotState::Backoff { attempt, .. } => {
-                    prop_assert_eq!(retries, vec![Effect::ScheduleRetry { attempt }]);
-                    prop_assert_eq!(restored.effects.last(), Some(&Effect::ScheduleRetry { attempt }));
+                BotState::Backoff { attempt, unread_kicks, .. } => {
+                    let expected = if unread_kicks == UnreadKicks::NONE {
+                        Effect::ScheduleRetry { attempt }
+                    } else {
+                        LONG_WAIT
+                    };
+                    prop_assert_eq!(retries, vec![expected]);
+                    prop_assert_eq!(restored.effects.last(), Some(&expected));
                 }
                 _ => prop_assert!(restored.effects.is_empty()),
             }

@@ -12,12 +12,15 @@
 //! - `respawn` reads the bot's deaths inside the frame, and confirms a
 //!   respawn the session asked for once a Respawn removed the bot's `Dead`
 //!   and the client loaded again (ADR-0020, S22, S27).
+//! - `kick` tells the bridge of a kick azalea couldn't read, so the closed
+//!   connection after it ends the session as one (ADR-0062).
 //! - `liveness` holds the session's tick and packet stamps. Ticks and received
 //!   packets only stamp liveness; they're never queued.
 //! - `render` turns server text into plain text within a fixed budget, since
 //!   azalea's own rendering of nested translations grows exponentially.
 
 mod bridge;
+mod kick;
 mod liveness;
 mod map;
 #[cfg(test)]
@@ -29,6 +32,7 @@ pub use bridge::McEvents;
 pub(crate) use bridge::{
     BridgeControl, EventCounters, EventSink, MenuReport, Phase, WorldPacket, bridge,
 };
+pub(crate) use kick::UnreadKickPlugin;
 pub(crate) use liveness::{LivenessStamps, PacketLivenessPlugin};
 pub(crate) use map::Terminal;
 pub(crate) use render::render_within;

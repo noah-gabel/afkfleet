@@ -18,7 +18,9 @@ impl From<DisconnectReason> for wire::DisconnectReason {
                 key: kick.key().map(|key| key.as_str().to_owned()),
                 message: kick.message().to_owned(),
             }),
-            DisconnectReason::ConnectionClosed => Reason::ConnectionClosed(unit),
+            DisconnectReason::ConnectionClosed | DisconnectReason::KickUnread => {
+                Reason::ConnectionClosed(unit)
+            }
             DisconnectReason::ConnectFailed { failure } => {
                 Reason::ConnectFailed(connect_failure_to_wire(failure).into())
             }
@@ -36,6 +38,7 @@ impl From<DisconnectReason> for wire::DisconnectReason {
         };
         Self {
             reason: Some(reason),
+            kick_unread: false,
         }
     }
 }

@@ -140,6 +140,11 @@ impl Wire {
 
     /// Gives `bot` in `world` a game connection to a new peer.
     pub(crate) fn connect(world: &mut World, bot: Entity) -> Self {
+        Self::connect_in(world, bot, ConnectionProtocol::Game)
+    }
+
+    /// [`connect`](Self::connect), with the connection in `phase`.
+    pub(crate) fn connect_in(world: &mut World, bot: Entity, phase: ConnectionProtocol) -> Self {
         IoTaskPool::get_or_init(TaskPool::new);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
@@ -173,7 +178,7 @@ impl Wire {
                 compression_threshold: None,
                 enc_cipher: None,
             },
-            ConnectionProtocol::Game,
+            phase,
         ));
         Self {
             peer,

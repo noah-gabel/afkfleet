@@ -3,6 +3,7 @@
 
 use core::future::Future;
 use core::num::NonZeroUsize;
+use core::time::Duration;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -19,6 +20,11 @@ use tracing::{debug, warn};
 
 use super::liveness::LivenessStamps;
 use super::map::{Mapped, Terminal, map_event};
+
+/// How soon after a kick azalea couldn't read the connection closes: a server
+/// closes it with the packet, and anything later is an end of its own
+/// (ADR-0062).
+const KICK_CLOSES_WITHIN: Duration = Duration::from_secs(10);
 
 /// Counts what the bridges of one connector set aside. Shared by every
 /// session, so the counts survive the sessions (P3.4 exposes them, P4.9
@@ -541,6 +547,11 @@ impl Shared {
         delivery
     }
 
+    /// A packet a kick comes in was lost at `now`.
+    fn kick_lost(&self, _now: Instant) -> Delivery {
+        self.respawn_signal(|_| Delivery::Ignored)
+    }
+
     fn close(&self) {
         self.lock().close();
         self.ready.notify_one();
@@ -691,6 +702,13 @@ impl BridgeControl {
         self.shared.respawn_signal(|state| state.menu(report))
     }
 
+    /// azalea couldn't read a packet a kick comes in: a connection that
+    /// closes within [`KICK_CLOSES_WITHIN`] was a kick whose reason couldn't
+    /// be read (ADR-0062).
+    pub(crate) fn kick_lost(&self) -> Delivery {
+        self.shared.kick_lost(Instant::now())
+    }
+
     /// Whether an action's fate is queued and not yet read: no action
     /// goes out until it is (ADR-0051).
     pub(crate) fn fate_unread(&self) -> bool {
@@ -759,7 +777,6 @@ impl SessionEvents for McEvents {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::time::Duration;
     use fleet_core::chat::IncomingChat;
     use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
     use rstest::rstest;
@@ -803,6 +820,82 @@ mod tests {
             out.push(event);
         }
         out
+    }
+
+    // --- A kick that couldn't be read (ADR-0062) ---
+
+    /// What a session reports that lost a kick at one moment and ended with
+    /// `terminal` `after` it.
+    fn ends(terminal: Terminal, after: Duration) -> Vec<SessionEvent> {
+        let (sink, events, ..) = start(1);
+        let lost = Instant::now();
+        let shared = &sink.source.shared;
+        assert_eq!(shared.kick_lost(lost), Delivery::Ignored);
+
+        shared.apply(Mapped::Terminal(terminal), lost + after);
+
+        queued(&events)
+    }
+
+    #[rstest]
+    #[case::at_once(Duration::ZERO)]
+    #[case::at_the_bound(KICK_CLOSES_WITHIN)]
+    fn a_connection_that_closes_right_after_a_lost_kick_was_kicked(#[case] after: Duration) {
+        assert_eq!(
+            ends(kicked(), after),
+            [SessionEvent::Disconnected(DisconnectReason::KickUnread)]
+        );
+    }
+
+    #[test]
+    fn a_connection_that_closes_later_only_closed() {
+        assert_eq!(
+            ends(kicked(), KICK_CLOSES_WITHIN + Duration::from_millis(1)),
+            [SessionEvent::Disconnected(
+                DisconnectReason::ConnectionClosed
+            )]
+        );
+    }
+
+    /// Whatever else is known of the end says more than a lost kick does.
+    #[rstest]
+    #[case::a_readable_kick(DisconnectReason::kicked(
+        Some("multiplayer.disconnect.duplicate_login"),
+        "You logged in from another location"
+    ))]
+    #[case::a_rejected_login(DisconnectReason::AuthRejected)]
+    #[case::a_crash(DisconnectReason::SessionCrashed)]
+    fn any_other_end_after_a_lost_kick_keeps_its_reason(#[case] reason: DisconnectReason) {
+        assert_eq!(
+            ends(Terminal::Disconnected(reason.clone()), Duration::ZERO),
+            [SessionEvent::Disconnected(reason)]
+        );
+    }
+
+    #[test]
+    fn a_failed_connect_after_a_lost_kick_is_still_a_failed_connect() {
+        let failure = ConnectFailure::Refused;
+
+        assert_eq!(
+            ends(Terminal::ConnectionFailed(failure), Duration::ZERO),
+            [SessionEvent::ConnectionFailed(failure)]
+        );
+    }
+
+    #[test]
+    fn a_kick_lost_after_the_end_changes_nothing() {
+        let (sink, events, ..) = start(1);
+        apply(&sink, Mapped::Terminal(kicked()));
+
+        let delivery = sink.control().kick_lost();
+
+        assert_eq!(delivery, Delivery::SessionEnded);
+        assert_eq!(
+            queued(&events),
+            [SessionEvent::Disconnected(
+                DisconnectReason::ConnectionClosed
+            )]
+        );
     }
 
     // --- Order and lifecycle ---

@@ -4,7 +4,7 @@ use core::num::NonZeroU32;
 
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason,
-    PauseReason, StickyState,
+    PauseReason, StickyState, UnreadKicks,
 };
 use fleet_core::chat::{ChatFormats, ChatRate, ChatRateError};
 use fleet_core::disconnect::{ConflictKind, ConflictTexts, PermanentKind};
@@ -151,7 +151,7 @@ const fn fail_to_wire(reason: FailReason) -> wire::FailReason {
         },
         FailReason::Auth => wire::FailReason::Auth,
         FailReason::SessionDenied => wire::FailReason::SessionDenied,
-        FailReason::CrashLoop => wire::FailReason::CrashLoop,
+        FailReason::CrashLoop | FailReason::KickUnread => wire::FailReason::CrashLoop,
     }
 }
 
@@ -177,7 +177,7 @@ impl TryFrom<BotState> for wire::BotState {
         use wire::bot_state::{self, State};
         let state = match state {
             BotState::Stopped => State::Stopped(wire::Unit {}),
-            BotState::AwaitingSession { attempt, fresh } => {
+            BotState::AwaitingSession { attempt, fresh, .. } => {
                 State::AwaitingSession(bot_state::AwaitingSession {
                     attempt: attempt.get(),
                     fresh,
@@ -186,15 +186,16 @@ impl TryFrom<BotState> for wire::BotState {
             BotState::Connecting {
                 attempt,
                 auth_retried,
+                ..
             } => State::Connecting(bot_state::Connecting {
                 attempt: attempt.get(),
                 auth_retried,
             }),
-            BotState::Online { since, attempt } => State::Online(bot_state::Online {
+            BotState::Online { since, attempt, .. } => State::Online(bot_state::Online {
                 since_unix_ms: Some(time_to_wire("BotState.Online.since_unix_ms", since)?),
                 attempt: attempt.get(),
             }),
-            BotState::Backoff { attempt, fresh } => State::Backoff(bot_state::Backoff {
+            BotState::Backoff { attempt, fresh, .. } => State::Backoff(bot_state::Backoff {
                 attempt: attempt.get(),
                 fresh,
             }),
@@ -202,7 +203,10 @@ impl TryFrom<BotState> for wire::BotState {
             BotState::Failed { reason } => State::Failed(fail_to_wire(reason).into()),
             BotState::Stopping { restart } => State::Stopping(bot_state::Stopping { restart }),
         };
-        Ok(Self { state: Some(state) })
+        Ok(Self {
+            state: Some(state),
+            kick_unread: false,
+        })
     }
 }
 
@@ -216,18 +220,22 @@ impl TryFrom<wire::BotState> for BotState {
             State::AwaitingSession(awaiting) => Self::AwaitingSession {
                 attempt: attempt_from_wire("BotState.AwaitingSession.attempt", awaiting.attempt)?,
                 fresh: awaiting.fresh,
+                unread_kicks: UnreadKicks::NONE,
             },
             State::Connecting(connecting) => Self::Connecting {
                 attempt: attempt_from_wire("BotState.Connecting.attempt", connecting.attempt)?,
                 auth_retried: connecting.auth_retried,
+                unread_kicks: UnreadKicks::NONE,
             },
             State::Online(online) => Self::Online {
                 since: time_from_wire("BotState.Online.since_unix_ms", online.since_unix_ms)?,
                 attempt: attempt_from_wire("BotState.Online.attempt", online.attempt)?,
+                unread_kicks: UnreadKicks::NONE,
             },
             State::Backoff(backoff) => Self::Backoff {
                 attempt: attempt_from_wire("BotState.Backoff.attempt", backoff.attempt)?,
                 fresh: backoff.fresh,
+                unread_kicks: UnreadKicks::NONE,
             },
             State::Paused(reason) => Self::Paused {
                 reason: pause_from_wire("BotState.paused", reason)?,
@@ -250,6 +258,7 @@ impl From<StickyState> for wire::StickyState {
                 StickyState::Paused(reason) => State::Paused(pause_to_wire(reason).into()),
                 StickyState::Failed(reason) => State::Failed(fail_to_wire(reason).into()),
             }),
+            kick_unread: false,
         }
     }
 }
@@ -278,6 +287,7 @@ impl From<BotNotification> for wire::BotNotification {
                     Notification::Failed(fail_to_wire(reason).into())
                 }
             }),
+            kick_unread: false,
         }
     }
 }

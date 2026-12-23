@@ -15,7 +15,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, Effect,
-    FailReason, PauseReason, Transition,
+    FailReason, PauseReason, Transition, UnreadKicks,
 };
 use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::disconnect::{
@@ -142,13 +142,18 @@ const DUPLICATE_LOGIN: BotState = BotState::Paused {
 };
 
 const fn online(since: DateTime<Utc>, attempt: NonZeroU32) -> BotState {
-    BotState::Online { since, attempt }
+    BotState::Online {
+        since,
+        attempt,
+        unread_kicks: UnreadKicks::NONE,
+    }
 }
 
 const fn awaiting(attempt: NonZeroU32) -> BotState {
     BotState::AwaitingSession {
         attempt,
         fresh: false,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 
@@ -156,6 +161,7 @@ const fn connecting(attempt: NonZeroU32) -> BotState {
     BotState::Connecting {
         attempt,
         auth_retried: false,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 
@@ -163,6 +169,7 @@ const fn backoff(attempt: NonZeroU32) -> BotState {
     BotState::Backoff {
         attempt,
         fresh: false,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 
@@ -507,6 +514,121 @@ async fn a_kick_text_on_the_conflict_list_pauses_the_bot() {
     settle().await;
 
     assert_eq!(bot.state(), DUPLICATE_LOGIN);
+}
+
+// --- Kicks that couldn't be read (ADR-0062) ---
+
+fn kick_unread() -> SessionEvent {
+    SessionEvent::Disconnected(DisconnectReason::KickUnread)
+}
+
+/// The count of a state that has one.
+fn unread_kicks(state: BotState) -> u8 {
+    match state {
+        BotState::AwaitingSession { unread_kicks, .. }
+        | BotState::Connecting { unread_kicks, .. }
+        | BotState::Online { unread_kicks, .. }
+        | BotState::Backoff { unread_kicks, .. } => unread_kicks.get(),
+        other => panic!("{other:?} counts no kicks"),
+    }
+}
+
+/// The user's numbers: five minutes before each attempt, to the
+/// millisecond, and no fourth connect.
+#[tokio::test(start_paused = true)]
+async fn a_kick_that_couldnt_be_read_waits_five_minutes_and_the_third_stops_the_bot() {
+    let (mut bot, controller) = Bot::online(Setup::new(running())).await;
+
+    emit(&controller, kick_unread());
+    settle().await;
+    for connects in [1, 2] {
+        assert!(matches!(bot.state(), BotState::Backoff { .. }));
+        assert_eq!(unread_kicks(bot.state()), u8::try_from(connects).unwrap());
+        assert_eq!(bot.last_disconnect(), Some(DisconnectReason::KickUnread));
+        advance(secs(5 * 60).checked_sub(ms(1)).unwrap()).await;
+        assert_eq!(bot.connects(), connects, "it waits its five minutes");
+        advance(ms(1)).await;
+        assert_eq!(bot.connects(), connects + 1);
+        let controller = bot.session(connects).await;
+        emit(&controller, SessionEvent::Joined);
+        settle().await;
+        emit(&controller, kick_unread());
+        settle().await;
+    }
+    advance(secs(3_600)).await;
+
+    let reason = FailReason::KickUnread;
+    assert_eq!(bot.state(), BotState::Failed { reason });
+    assert_eq!(bot.connects(), 3);
+    assert!(matches!(
+        &bot.kinds()[..],
+        [
+            ..,
+            FleetEventKind::StateChanged(snapshot),
+            FleetEventKind::Alert(BotNotification::Failed { reason: alerted }),
+        ] if snapshot.state == BotState::Failed { reason } && *alerted == reason
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_readable_duplicate_login_after_an_unread_kick_pauses_the_bot_at_once() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    emit(&controller, kick_unread());
+    settle().await;
+    advance(secs(5 * 60)).await;
+    let controller = bot.session(1).await;
+
+    emit(&controller, duplicate_login());
+    settle().await;
+    advance(secs(3_600)).await;
+
+    assert_eq!(bot.state(), DUPLICATE_LOGIN);
+    assert_eq!(bot.connects(), 2);
+}
+
+/// The supervisor restarts a crashed actor with `restore()` of its last
+/// snapshot: the kicks are still counted, and the wait begins again.
+#[tokio::test(start_paused = true)]
+async fn a_restarted_actor_still_knows_the_unread_kicks_and_waits_as_long() {
+    let (first, controller) = Bot::online(Setup::new(running())).await;
+    emit(&controller, kick_unread());
+    settle().await;
+    let last = first.snapshot.borrow().clone();
+    assert_eq!(first.exit().await, ActorExit::Stopped);
+    let mut setup = Setup::new(running());
+    setup.start = fleet_core::bot::restore(
+        &last.state,
+        anchor(),
+        &fleet_core::bot::BotRules {
+            retry: setup.retry,
+            conflict_texts: ConflictTexts::default(),
+        },
+    );
+    setup.previous = last;
+
+    let bot = setup.start().await;
+
+    assert_eq!(unread_kicks(bot.state()), 1);
+    advance(secs(5 * 60).checked_sub(ms(1)).unwrap()).await;
+    assert_eq!(bot.connects(), 0);
+    advance(ms(1)).await;
+    assert_eq!(bot.connects(), 1);
+}
+
+/// The breaker's own pause is still held to where it's the longer one.
+#[tokio::test(start_paused = true)]
+async fn an_open_breaker_holds_a_bot_longer_than_an_unread_kick_does() {
+    let mut setup = Setup::new(running());
+    setup.circuit = circuit(1);
+    let (bot, controller) = Bot::online(setup).await;
+
+    emit(&controller, kick_unread());
+    settle().await;
+    advance(secs(900).checked_sub(ms(1)).unwrap()).await;
+    assert_eq!(bot.connects(), 1, "the breaker is still open");
+    advance(ms(2)).await;
+
+    assert_eq!(bot.connects(), 2);
 }
 
 #[tokio::test(start_paused = true)]
@@ -872,7 +994,8 @@ async fn a_rejected_session_is_retried_once_with_a_fresh_token_then_fails() {
     );
     assert!(bot.states().contains(&BotState::AwaitingSession {
         attempt: n(1),
-        fresh: true
+        fresh: true,
+        unread_kicks: UnreadKicks::NONE,
     }));
 }
 
@@ -923,6 +1046,7 @@ async fn a_refused_logins_requests_stay_fresh_through_its_backoffs_until_a_grant
         let backoff = BotState::Backoff {
             attempt,
             fresh: true,
+            unread_kicks: UnreadKicks::NONE,
         };
         assert!(states.contains(&backoff), "{backoff:?} in {states:?}");
     }

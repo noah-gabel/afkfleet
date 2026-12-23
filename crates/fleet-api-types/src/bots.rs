@@ -202,6 +202,9 @@ pub enum BotStateReason {
     SessionDenied,
     /// Failed: it crashed too often.
     CrashLoop,
+    /// Failed: the server kicked it several times in a row, and the bot
+    /// couldn't read why.
+    KickUnread,
 }
 
 impl OpenEnum for BotStateReason {
@@ -215,6 +218,7 @@ impl OpenEnum for BotStateReason {
         Self::Auth,
         Self::SessionDenied,
         Self::CrashLoop,
+        Self::KickUnread,
     ];
 
     fn as_str(self) -> &'static str {
@@ -228,6 +232,7 @@ impl OpenEnum for BotStateReason {
             Self::Auth => "auth",
             Self::SessionDenied => "session_denied",
             Self::CrashLoop => "crash_loop",
+            Self::KickUnread => "kick_unread",
         }
     }
 }
@@ -249,7 +254,7 @@ impl BotStateReason {
             },
             LastState::Failed(FailReason::Auth) => Self::Auth,
             LastState::Failed(FailReason::SessionDenied) => Self::SessionDenied,
-            LastState::Failed(FailReason::CrashLoop) => Self::CrashLoop,
+            LastState::Failed(FailReason::CrashLoop | FailReason::KickUnread) => Self::CrashLoop,
             LastState::Stopped
             | LastState::AwaitingSession
             | LastState::Connecting
@@ -360,6 +365,8 @@ pub enum DisconnectKind {
     LivenessTimeout,
     /// It couldn't respawn.
     RespawnFailed,
+    /// The Minecraft server kicked it, and the bot couldn't read why.
+    KickUnread,
 }
 
 impl OpenEnum for DisconnectKind {
@@ -374,6 +381,7 @@ impl OpenEnum for DisconnectKind {
         Self::WatchdogTimeout,
         Self::LivenessTimeout,
         Self::RespawnFailed,
+        Self::KickUnread,
     ];
 
     fn as_str(self) -> &'static str {
@@ -388,6 +396,7 @@ impl OpenEnum for DisconnectKind {
             Self::WatchdogTimeout => "watchdog_timeout",
             Self::LivenessTimeout => "liveness_timeout",
             Self::RespawnFailed => "respawn_failed",
+            Self::KickUnread => "kick_unread",
         }
     }
 }
@@ -576,7 +585,9 @@ impl From<&DisconnectReason> for LastDisconnect {
                 message: Some(BoundedText::new(kick.message())),
                 ..bare(DisconnectKind::Kicked)
             },
-            DisconnectReason::ConnectionClosed => bare(DisconnectKind::ConnectionClosed),
+            DisconnectReason::ConnectionClosed | DisconnectReason::KickUnread => {
+                bare(DisconnectKind::ConnectionClosed)
+            }
             DisconnectReason::ConnectFailed { failure } => Self {
                 connect_failure: Some(ConnectFailure::from(*failure).into()),
                 ..bare(DisconnectKind::ConnectFailed)
@@ -966,6 +977,7 @@ mod tests {
     #[case(DisconnectReason::WatchdogTimeout, "watchdog_timeout")]
     #[case(DisconnectReason::LivenessTimeout, "liveness_timeout")]
     #[case(DisconnectReason::RespawnFailed, "respawn_failed")]
+    #[case(DisconnectReason::KickUnread, "kick_unread")]
     fn a_bare_end_has_only_its_kind(#[case] reason: DisconnectReason, #[case] name: &str) {
         let shown = LastDisconnect::from(&reason);
 

@@ -34,7 +34,7 @@ use fleet_core::audit::{AuditAction, AuditOutcome, RecordedValue};
 use fleet_core::authz::{Actor, AuthzError, CommandAllowlist, Role};
 use fleet_core::bot::{
     BotSnapshot, BotState, ChatRefusal, CommandRefusal, DesiredRunState, LastReport, LastState,
-    Lifecycle, PauseReason, ShownState, StickyState, UnplacedWhy,
+    Lifecycle, PauseReason, ShownState, StickyState, UnplacedWhy, UnreadKicks,
 };
 use fleet_core::chat::ChatMessage;
 use fleet_core::disconnect::ConflictKind;
@@ -1501,6 +1501,7 @@ fn online() -> BotState {
     BotState::Online {
         since: at(T0),
         attempt: NonZeroU32::MIN,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 
@@ -1650,6 +1651,7 @@ async fn a_bot_that_isnt_online_refuses_a_line_before_anything_is_written(
             BotState::Connecting {
                 attempt: NonZeroU32::MIN,
                 auth_retried: false,
+                unread_kicks: UnreadKicks::NONE,
             },
         )
         .await;
