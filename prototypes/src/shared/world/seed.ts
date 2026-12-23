@@ -368,6 +368,7 @@ export function seed(persona: Persona): World {
     invites: [{ id: "invite-1", role: "Member", by: "alex", expiresAt: NOW + 2 * 24 * 3600 }],
     events: persona === "new" ? [] : pastEvents(me, persona === "admin"),
     running: {},
+    open: null,
     ready: persona !== "new",
     playsOn: "hugo",
     fresh: null,

@@ -30,6 +30,8 @@ export interface ChatLine {
   /** Null for a line of the server itself. */
   from: string | null;
   text: string;
+  /** The server's lines for an hour's sales are one line: this is the last of them. */
+  many?: { from: number; lines: readonly { time: string; text: string }[] };
 }
 
 export interface Bot {
@@ -129,6 +131,8 @@ export interface FleetEvent {
   /** The app user behind it; null for what a bot or an agent did by itself. */
   who: string | null;
   bot: string | null;
+  /** What's sold in an hour that isn't over: one line that goes on. */
+  sums?: { from: number; what: string; count: number; money: number };
 }
 
 /** A quick action under way, or its result while that still shows. */
@@ -138,6 +142,8 @@ export interface Running {
   startedAt: number;
   doneAt: number;
   result: string | null;
+  /** The bots of the one press that waits its turn; every further one is refused. */
+  again: readonly string[] | null;
 }
 
 export interface Person {
@@ -181,6 +187,8 @@ export interface World {
   ready: boolean;
   /** Where the person's bots play, from the first run. */
   playsOn: ServerId;
+  /** The bot whose page is open: the prototype's bar acts on it. */
+  open: string | null;
   /** D3: what a newly linked bot has, carries and starts with. */
   fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

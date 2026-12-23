@@ -143,12 +143,6 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       name: "Become",
       says: "A quick action runs, in its button",
       play: () => (press(quick, null, 0) ? null : noAction),
-      turn: () => {
-        const button = control(...quick);
-        button?.click();
-        later(1_100, () => button?.click());
-        return button === null ? noAction : null;
-      },
     },
     {
       name: "Become: start and stop",

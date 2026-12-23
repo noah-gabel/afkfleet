@@ -4,7 +4,19 @@
 // reason. Everything here is pure: a bot and the clock in, the bot a moment later out.
 import { amount, count, money, plural, UNITS, unitOf } from "../format";
 import { countOf, FOOD, made, priceOf, SPAWNER, SPAWNER_STARS, withMore, without } from "./items";
-import type { BotTurns, Main, Plan, Tally, Task, TaskKind, Turn } from "./turnTypes";
+import { FARM_WORLD, isOnSpot, putBack } from "./post";
+import { cityOf, clockAt, momentAt, nextRun, PC_ZONE, scheduleWords } from "./schedule";
+import type {
+  BotTurns,
+  Exchange,
+  Main,
+  Plan,
+  Tally,
+  Task,
+  TaskKind,
+  Turn,
+  When,
+} from "./turnTypes";
 import type { Bot, EventKind } from "./types";
 
 /** How long a turn takes, in real seconds. */
@@ -19,8 +31,17 @@ const TAKES: Record<TaskKind, number> = {
   drop: 2,
   vendor: 3,
 };
+/** The same for a sale that comes many times a minute: over before it's worth a word. */
+const BRIEF = 0.5;
 /** How long one takes that the server never answers. */
 const HANGS = 4;
+/** After how long without a sale something must be wrong, in minutes. */
+const NO_SALE = 5;
+const HOUR = 3_600;
+/** How much of what a job sent and read is kept. */
+const EXCHANGES_KEPT = 600;
+/** What acts in the world: it rests while the bot isn't on its spot, or its job is broken. */
+const ACTS: readonly TaskKind[] = ["sell", "auction", "held", "drop"];
 /** When a new or a returned task has its first turn, on the clock, so nobody waits a whole interval. */
 const FIRST = 45;
 /**
@@ -49,8 +70,8 @@ const WEAR = 0.016;
 export interface Happened {
   kind: EventKind;
   phrase: string;
-  /** What was sold, so the sales of a skipped day can be added up. */
-  sale?: { what: string; count: number; money: number };
+  /** What was sold, so sales can be added up; `sums` where an hour's are one line at once. */
+  sale?: { what: string; count: number; money: number; sums: boolean };
 }
 
 /** A bot while a step works on it: the step replaces its parts. */
@@ -65,14 +86,20 @@ interface Hand {
   skips: boolean;
   happened: Happened[];
   /** What the server says in the chat about it. */
-  said: string[];
+  said: Said[];
+}
+
+/** A line of the server's; `sums` where all of its kind are one line. */
+export interface Said {
+  text: string;
+  sums: boolean;
 }
 
 /** The bot after one step, with what happened to it. */
 export interface Stepped {
   bot: Bot;
   happened: readonly Happened[];
-  said: readonly string[];
+  said: readonly Said[];
 }
 
 /** `bot` one step of `step` seconds later. */
@@ -86,15 +113,23 @@ export function stepTurns(
   const hand: Hand = { bot, run: bot.turns, clock, step, speed, skips, happened: [], said: [] };
   if (bot.state !== "online") {
     // A turn is cut when the bot goes, and what it was for is due again once it's back.
-    if (hand.run.turn !== null || hand.run.waiting.length > 0) {
-      hand.run = { ...hand.run, turn: null, waiting: [] };
+    if (hand.run.turn !== null || hand.run.waiting.length > 0 || hand.run.goesOnAt !== null) {
+      hand.run = { ...hand.run, turn: null, waiting: [], goesOnAt: null };
     }
     return { bot: { ...bot, turns: hand.run }, happened: [], said: [] };
   }
   if (bot.since === clock) {
-    // It has just joined: everything comes soon, and nothing at once.
-    hand.run = { ...hand.run, due: firstDue(hand.run.plan, clock, hand.run.due) };
+    // It has just joined: everything comes soon, and nothing at once. A broken job begins again.
+    hand.run = {
+      ...hand.run,
+      due: firstDue(hand.run.plan, clock, hand.run.due),
+      sellsSince: clock,
+      needs: null,
+      fault: null,
+    };
   }
+  keepToSpot(hand);
+  watchSales(hand);
   sellListings(hand);
   const { turn } = hand.run;
   if (turn !== null) {
@@ -110,7 +145,7 @@ export function stepTurns(
     endTurn(hand, hand.run.turn);
     beginNext(hand);
   }
-  if (hand.run.turn === null) {
+  if (hand.run.turn === null && !rests(hand.run)) {
     doMain(hand);
   }
   return {
@@ -120,17 +155,130 @@ export function stepTurns(
   };
 }
 
+/** Off its spot the job rests, with what acts in the world; in another world nothing can be sent. */
+function keepToSpot(hand: Hand) {
+  const { clock, speed } = hand;
+  if (hand.run.away?.backAt != null && clock >= hand.run.away.backAt) {
+    hand.run = putBack(hand.run);
+    hand.said.push({ text: "The server is back. Welcome!", sums: false });
+  }
+  const { run } = hand;
+  if (!isOnSpot(run)) {
+    if (run.offAt === null) {
+      hand.happened.push({ kind: "bot", phrase: "paused its job: it isn't on its spot" });
+    }
+    if (run.offAt === null || run.goesOnAt !== null) {
+      const cut = run.turn !== null && ACTS.includes(run.turn.kind);
+      hand.run = {
+        ...run,
+        offAt: run.offAt ?? clock,
+        goesOnAt: null,
+        turn: cut ? null : run.turn,
+        waiting: run.waiting.filter((one) => !ACTS.includes(kindOf(run.plan, one.key))),
+      };
+    }
+  } else if (run.offAt !== null && run.goesOnAt === null) {
+    hand.run = { ...run, goesOnAt: clock + (run.plan.post?.waitS ?? 0) * speed };
+  } else if (run.goesOnAt !== null && clock >= run.goesOnAt) {
+    hand.run = { ...run, offAt: null, goesOnAt: null };
+    hand.happened.push({ kind: "bot", phrase: "went on with its job, back on its spot" });
+  }
+}
+
+const kindOf = (plan: Plan, key: string): TaskKind =>
+  plan.tasks.find((one) => one.key === key)?.kind ?? "balance";
+
+/** Whether the job rests, or `kind` with it: off its spot, or broken. */
+export function rests(run: BotTurns, kind?: TaskKind): boolean {
+  if (kind === undefined || ACTS.includes(kind)) {
+    return run.offAt !== null || run.fault !== null;
+  }
+  // Food is in its bag wherever it is; a command works only in the world it belongs to.
+  const { post } = run.plan;
+  return run.offAt !== null && kind !== "eat" && post !== undefined && run.world !== post.world;
+}
+
+/** A sale by itself, many times a minute or every few minutes; null if the bot has none. */
+export function sellsByItself(plan: Plan): Task | null {
+  return plan.tasks.find((one) => one.kind === "sell" && one.when.at !== "asked") ?? null;
+}
+
+/** Whether `bot` has no free slot left. */
+export const isFull = (bot: Pick<Bot, "slots">): boolean =>
+  bot.slots.every((slot) => slot !== null);
+
+/** How long without a sale is too long for `when`, in minutes. */
+const tooLong = (when: When) => NO_SALE + (when.at === "every" ? when.minutes : 0);
+
+/** No sale for minutes though it should have sold: that's for the bot's person, and nothing else is. */
+function watchSales(hand: Hand) {
+  const task = sellsByItself(hand.run.plan);
+  const { run, clock } = hand;
+  if (task === null || !hand.run.plan.sums) {
+    return;
+  }
+  if (rests(run, "sell")) {
+    hand.run = { ...run, sellsSince: clock };
+    return;
+  }
+  const minutes = tooLong(task.when);
+  if (run.needs !== null || clock - (run.sellsSince ?? clock) < minutes * 60) {
+    return;
+  }
+  const has = task.items.some((name) => countOf(hand.bot.slots, name) > 0);
+  const why = !isFull(hand.bot)
+    ? "nothing new comes into its inventory. Check what it stands in front of."
+    : has
+      ? "its inventory is full, but the server took nothing. Its chat may say why."
+      : "its inventory is full, and there's nothing in it that it sells.";
+  hand.run = {
+    ...run,
+    needs: { key: task.key, text: `No sale for ${minutes} minutes: ${why}`, at: clock },
+  };
+  hand.happened.push({ kind: "bot", phrase: `hasn't sold anything for ${minutes} minutes` });
+}
+
+/** Writes down that the job sent or read something. */
+function exchanged(hand: Hand, one: Omit<Exchange, "id" | "at">) {
+  const { exchanges } = hand.run;
+  const id = (exchanges[0]?.id ?? 0) + 1;
+  hand.run = {
+    ...hand.run,
+    exchanges: [{ ...one, id, at: hand.clock }, ...exchanges.slice(0, EXCHANGES_KEPT)],
+  };
+}
+const sent = (hand: Hand, command: string, detail: string | null = null) =>
+  exchanged(hand, { sent: true, kind: command, text: command, detail });
+const read = (hand: Hand, kind: string, text: string, detail: string | null = null) =>
+  exchanged(hand, { sent: false, kind, text, detail });
+
+/** Every task that's switched on, whether the job has room for it or not. */
+const allOf = (plan: Plan) => [...plan.tasks, ...(plan.resting ?? [])];
+
 /** `run` with another plan at `clock`: what's new comes soon, what went is forgotten. */
 export function withPlan(run: BotTurns, plan: Plan, clock: number): BotTurns {
   const due: Record<string, number> = {};
+  const ready: Record<string, number> = {};
   const settling = new Set<string>();
-  for (const task of plan.tasks) {
-    const before = run.plan.tasks.find((one) => one.key === task.key);
+  const selling = sellsByItself(plan);
+  const sold = sellsByItself(run.plan);
+  for (const task of plan.resting ?? []) {
+    // It goes on by the clock: what comes due meanwhile has its turn once its job is back.
     const was = run.due[task.key];
+    const isKnown = same(find(run.plan, task.key), task) && was !== undefined;
+    due[task.key] = isKnown ? was : nextDue(task, clock);
+  }
+  for (const task of plan.tasks) {
+    const before = find(run.plan, task.key);
+    const was = run.due[task.key];
+    const could = run.plan.tasks.some((one) => one.key === task.key);
+    ready[task.key] = could ? (run.ready[task.key] ?? 0) : clock;
     if (task.when.at === "asked") {
       continue;
     }
-    if (task.kind === "payout" && !same(before, task)) {
+    if (task.when.at === "schedule") {
+      due[task.key] = same(before, task) && was !== undefined ? was : nextDue(task, clock);
+    } else if (task.kind === "payout" && !same(before, task)) {
       settling.add(task.key);
       due[task.key] = settled(task, before, was ?? clock, clock);
     } else if (was === undefined || before === undefined || before.when.at !== task.when.at) {
@@ -145,10 +293,18 @@ export function withPlan(run: BotTurns, plan: Plan, clock: number): BotTurns {
     }
   }
   const has = (key: string) => plan.tasks.some((task) => task.key === key);
+  const isNewJob = JSON.stringify(plan.main) !== JSON.stringify(run.plan.main);
   return {
     ...run,
     plan,
     due,
+    ready,
+    // What was wrong with a sale may be right now, and gets its time again.
+    needs: same(sold ?? undefined, selling) ? run.needs : null,
+    sellsSince: same(sold ?? undefined, selling) ? run.sellsSince : clock,
+    fault: isNewJob ? null : run.fault,
+    // Only being away from the new job's spot keeps it waiting.
+    ...(plan.post === undefined ? { offAt: null, goesOnAt: null } : {}),
     turn: run.turn !== null && has(run.turn.key) ? run.turn : null,
     waiting: run.waiting.filter((one) => has(one.key) && (one.clicked || !settling.has(one.key))),
     nothing: {},
@@ -165,8 +321,13 @@ export function askedNow(run: BotTurns, key: string): BotTurns {
   return { ...run, waiting: [...clicks, { key, clicked: true }, ...others] };
 }
 
+const find = (plan: Plan, key: string) => allOf(plan).find((one) => one.key === key);
+
 /** How long `task` waits for its first turn: a short while, or its whole time where that's long. */
 function firstWait(task: Task): number {
+  if (task.when.at === "full") {
+    return 0;
+  }
   return task.when.at === "every" && task.when.minutes > LONG ? task.when.minutes * 60 : FIRST;
 }
 
@@ -182,7 +343,8 @@ function settled(task: Task, before: Task | undefined, was: number, clock: numbe
 }
 
 /** Whether `one` and `other` say the same; both are plain values. */
-const same = (one: Task | undefined, other: Task) => JSON.stringify(one) === JSON.stringify(other);
+const same = (one: Task | undefined, other: Task | null) =>
+  JSON.stringify(one ?? null) === JSON.stringify(other);
 
 /** When each task comes first. One with a long time keeps what it has waited, whatever came between. */
 function firstDue(
@@ -191,10 +353,17 @@ function firstDue(
   was: Readonly<Record<string, number>> = {},
 ): Record<string, number> {
   return Object.fromEntries(
-    plan.tasks
+    allOf(plan)
       .filter((task) => task.when.at !== "asked")
       .map((task, at) => {
         const wait = firstWait(task);
+        if (task.when.at === "schedule") {
+          // Also one that's over: what came due while the bot was off has its turn now, once.
+          return [task.key, was[task.key] ?? nextDue(task, clock)];
+        }
+        if (task.when.at === "full") {
+          return [task.key, clock];
+        }
         return [
           task.key,
           wait === FIRST
@@ -208,10 +377,20 @@ function firstDue(
 /** Whether `task`'s time has come. */
 function isDue(hand: Hand, task: Task): boolean {
   const at = hand.run.due[task.key];
-  if (at === undefined || hand.clock < at) {
+  if (at === undefined || hand.clock < at || rests(hand.run, task.kind)) {
     return false;
   }
-  return task.when.at !== "level" || reached(hand.bot, task);
+  if (task.kind === "sell" && hand.run.noSales) {
+    return false;
+  }
+  switch (task.when.at) {
+    case "level":
+      return reached(hand.bot, task);
+    case "full":
+      return isFull(hand.bot);
+    default:
+      return true;
+  }
 }
 
 /** Whether `bot` has what a task waits for that acts at a level. */
@@ -280,12 +459,22 @@ function queueDue(hand: Hand) {
   }
 }
 
-function nextDue(task: Task, clock: number): number {
-  return clock + (task.when.at === "every" ? task.when.minutes * 60 : REST);
+/** When `task`'s next turn may come after one at `clock`. */
+export function nextDue({ when }: Pick<Task, "when">, clock: number): number {
+  switch (when.at) {
+    case "every":
+      return clock + when.minutes * 60;
+    case "schedule":
+      return clockAt(nextRun(when.schedule, momentAt(clock)));
+    case "full":
+      return clock;
+    default:
+      return clock + REST;
+  }
 }
 
 /** What makes `task` pay out now, so nobody takes one reason for another; null for any other task. */
-function causeOf(task: Task, clicked: boolean): string | null {
+function causeOf({ run, bot }: Hand, task: Task, clicked: boolean): string | null {
   const { when } = task;
   if (task.kind !== "payout") {
     return null;
@@ -296,6 +485,21 @@ function causeOf(task: Task, clicked: boolean): string | null {
   if (when.at === "level") {
     return `it had more than ${amount(when.value)}`;
   }
+  if (when.at === "full") {
+    return "its inventory was full";
+  }
+  if (when.at === "schedule") {
+    const due = run.due[task.key] ?? 0;
+    if (due < bot.since) {
+      return "it was due while the bot was off";
+    }
+    if (due < (run.ready[task.key] ?? 0)) {
+      return "it was due while the bot had another job";
+    }
+    const { zone } = when.schedule.at;
+    const where = zone === PC_ZONE ? "" : ` (${cityOf(zone)})`;
+    return `its schedule is ${scheduleWords(when.schedule)}${where}`;
+  }
   const unit = unitOf(when.minutes);
   const many = when.minutes / UNITS[unit];
   return `${plural(many, unit.slice(0, -1))} ${many === 1 ? "was" : "were"} over`;
@@ -303,30 +507,38 @@ function causeOf(task: Task, clicked: boolean): string | null {
 
 /** The first in the line gets the bot, once it's free. */
 function beginNext(hand: Hand) {
-  const [next, ...rest] = hand.run.waiting;
-  if (hand.run.turn !== null || next === undefined) {
+  const { run } = hand;
+  // What can't go on now lets the others past: a payout waits for its world, food doesn't.
+  const next = run.waiting.find((one) => !rests(run, kindOf(run.plan, one.key)));
+  if (run.turn !== null || next === undefined) {
     return;
   }
+  const rest = run.waiting.filter((one) => one !== next);
   const task = hand.run.plan.tasks.find((one) => one.key === next.key);
   if (task === undefined) {
     hand.run = { ...hand.run, waiting: rest };
     return;
   }
   const hangs = task.kind === "payout" && hand.run.willHang;
+  const quiet = task.when.at === "full" && !next.clicked;
   hand.run = {
     ...hand.run,
     waiting: rest,
     turn: {
       key: task.key,
       kind: task.kind,
-      why: causeOf(task, next.clicked),
+      why: causeOf(hand, task, next.clicked),
       startedAt: hand.clock,
-      doneAt: hand.clock + (hangs ? HANGS : TAKES[task.kind]) * hand.speed,
+      doneAt: hand.clock + (hangs ? HANGS : quiet ? BRIEF : TAKES[task.kind]) * hand.speed,
       hangs,
+      quiet,
       count: 0,
       money: 0,
     },
   };
+  if (task.kind === "payout") {
+    sent(hand, "/balance");
+  }
 }
 
 /** The balance changes by `amount`, which the page shows beside it for a moment. */
@@ -371,6 +583,15 @@ function sellSlots(hand: Hand, turn: Turn, task: Task, many: number) {
     tallied(hand, task.key, { count: sold, money: earned, times: 0 });
     hand.run = {
       ...hand.run,
+      sales: [
+        ...hand.run.sales.filter((one) => hand.clock - one.at <= HOUR),
+        { at: hand.clock, count: sold, money: earned },
+      ],
+      soldAt: hand.clock,
+      sellsSince: hand.clock,
+      needs: null,
+      // Somebody sold by hand, and the server took it: whatever it was is over.
+      noSales: false,
       turn: { ...turn, count: turn.count + sold, money: turn.money + earned },
     };
   }
@@ -416,6 +637,7 @@ function endTurn(hand: Hand, turn: Turn) {
       },
     };
     hand.happened.push({ kind: "payout", phrase: "couldn't pay out: the server didn't answer" });
+    read(hand, "silence", "No answer in time");
     return;
   }
   const { text, good } = effect(hand, turn, task);
@@ -443,13 +665,17 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       sellSlots(hand, turn, task, Number.POSITIVE_INFINITY);
       const done = hand.run.turn ?? turn;
       const what = task.items.length === 1 ? (task.items[0]?.toLowerCase() ?? "") : "items";
+      const sums = hand.run.plan.sums === true;
+      const text = `You sold ${count(done.count)} ${what} for ${money(done.money)}`;
       tallied(hand, task.key, { ...NONE, times: 1 });
       hand.happened.push({
         kind: "sale",
         phrase: `sold ${count(done.count)} ${what} for ${money(done.money)}`,
-        sale: { what, count: done.count, money: done.money },
+        sale: { what, count: done.count, money: done.money, sums },
       });
-      hand.said.push(`You sold ${count(done.count)} ${what} for ${money(done.money)}`);
+      hand.said.push({ text, sums });
+      sent(hand, "/sell");
+      read(hand, "sold", text);
       return { text: `Sold ${count(done.count)} for ${money(done.money)}`, good: true };
     }
     case "payout": {
@@ -465,7 +691,10 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
         kind: "payout",
         phrase: `paid out ${money(all)} to ${task.to}: ${why}`,
       });
-      hand.said.push(`You paid ${task.to} ${money(all)}`);
+      hand.said.push({ text: `You paid ${task.to} ${money(all)}`, sums: false });
+      read(hand, "balance", "It read its balance", `Balance: ${money(all)}`);
+      sent(hand, "/pay", `/pay ${task.to} ${all}`);
+      read(hand, "paid", "The server confirmed the payout", `You paid ${task.to} ${money(all)}`);
       return { text: `Paid out ${money(all)}`, good: true };
     }
     case "eat": {
@@ -492,6 +721,8 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       };
       tallied(hand, task.key, { count: many, money: 0, times: 1 });
       const what = `${count(many)} ${many === 1 ? "spawner" : "spawners"}`;
+      sent(hand, "/stars");
+      read(hand, "spawners", `You got ${what} for ${count(many * SPAWNER_STARS)} stars`);
       hand.happened.push({
         kind: "sale",
         phrase: `turned ${count(many * SPAWNER_STARS)} stars into ${what}`,
@@ -505,6 +736,8 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       });
       for (const one of listed) {
         list(hand, one.name, one.many, one.price);
+        sent(hand, "/ah");
+        read(hand, "listed", `${one.many} ${one.name.toLowerCase()} are up for auction`);
       }
       tallied(hand, task.key, { count: listed.length, money: 0, times: 1 });
       const what = `${listed.length} ${listed.length === 1 ? "listing" : "listings"}`;
@@ -526,6 +759,8 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       return { text: `Listed ${what}`, good: true };
     }
     case "balance":
+      sent(hand, "/balance");
+      read(hand, "balance", "It read its balance", `Balance: ${money(hand.bot.balance)}`);
       return { text: money(hand.bot.balance), good: true };
     case "drop": {
       const many = task.items.reduce((sum, name) => sum + countOf(hand.bot.slots, name), 0);
@@ -603,24 +838,31 @@ function whole(hand: Hand, pace: number): number {
   return many;
 }
 
+/** What the farm gives: `usual`, or what the bot is to sell, one kind after the other. */
+function crop({ run, clock }: Hand, usual: string | null): string | null {
+  const items = run.plan.sums === true ? (sellsByItself(run.plan)?.items ?? []) : [];
+  return usual === null ? null : (items[Math.floor(clock / 60) % items.length] ?? usual);
+}
+
 /** One step of the main activity. */
 function doMain(hand: Hand) {
   const { main } = hand.run.plan;
   switch (main.kind) {
     case "stand": {
-      const { falls } = hand.run.front;
+      const falls = crop(hand, hand.run.front.falls);
       if (falls !== null) {
-        const { slots } = withMore(hand.bot.slots, falls, whole(hand, FALLS));
+        const pace = sellsByItself(hand.run.plan) === null ? undefined : hand.run.front.pace;
+        const { slots } = withMore(hand.bot.slots, falls, whole(hand, pace ?? FALLS));
         hand.bot = { ...hand.bot, slots };
       }
       return;
     }
     case "click": {
       takeInHand(hand, main.holds);
-      const { use } = hand.run.front;
+      const use = crop(hand, hand.run.front.use);
       if (main.button === "right" && use !== null) {
         // What it holds down doesn't matter to a berry bush: it gives what has grown.
-        const many = whole(hand, HARVEST);
+        const many = whole(hand, hand.run.front.pace ?? HARVEST);
         const { slots, over } = withMore(hand.bot.slots, use, many);
         hand.bot = { ...hand.bot, slots };
         const times = main.everyMs === null ? 0 : Math.round((hand.step * 1000) / main.everyMs);
@@ -711,6 +953,18 @@ export function freshTurns(
     turn: null,
     waiting: [],
     due: firstDue(given.plan, clock),
+    ready: {},
+    world: FARM_WORLD,
+    away: null,
+    offAt: null,
+    goesOnAt: null,
+    sales: [],
+    soldAt: null,
+    sellsSince: clock,
+    noSales: false,
+    needs: null,
+    fault: null,
+    exchanges: [],
     tally: {},
     outcome: {},
     problem: {},

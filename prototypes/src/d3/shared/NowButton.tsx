@@ -2,36 +2,36 @@
 // click waits; the next is refused at once and says so. While its turn runs the button fills up, and
 // after it the button says for a moment what came of it.
 import { CheckIcon } from "lucide-react";
-import { useEffect, useState } from "react";
 import { useAppWindow } from "../../frame/window";
+import { useRefusal } from "../../shared/bot/QuickAction";
 import { Become } from "../../shared/motion/Become";
 import { ProgressFill } from "../../shared/motion/ProgressFill";
 import { Button, cx } from "../../shared/ui";
+import { rests } from "../../shared/world/turns";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { notOnline, TASKS } from "./words";
 
-/** How long a refused click and an outcome are shown, in real seconds. */
-const REFUSED_MS = 1600;
+/** How long an outcome is shown, in real seconds. */
 const OUTCOME_S = 4;
 
 /** How the task `key` of `bot` stands with "Do it now", and the click. */
 export function useNow(bot: Bot, key: string) {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
-  const [refused, setRefused] = useState(0);
-  useEffect(() => {
-    if (refused === 0) {
-      return;
-    }
-    const timer = window.setTimeout(() => setRefused(0), REFUSED_MS);
-    return () => window.clearTimeout(timer);
-  }, [refused]);
+  const [refused, refuse] = useRefusal();
   const turns = bot.turns;
   const turn = turns?.turn?.key === key ? turns.turn : null;
   const waits = turns?.waiting.some((one) => one.key === key && one.clicked) === true;
   const outcome = turns?.outcome[key];
-  const away = notOnline(bot);
+  const kind = turns?.plan.tasks.find((one) => one.key === key)?.kind;
+  const off =
+    turns === null || kind === undefined || !rests(turns, kind)
+      ? null
+      : turns.fault === null
+        ? "It isn't on its spot. Nothing is sold or sent until it's back"
+        : "Its job has a fault";
+  const away = notOnline(bot) ?? off;
   return {
     away,
     /** From 0 to 1, or null when it hasn't got the bot. */
@@ -40,14 +40,14 @@ export function useNow(bot: Bot, key: string) {
         ? null
         : Math.min(1, (world.clock - turn.startedAt) / (turn.doneAt - turn.startedAt)),
     waits,
-    refused: refused > 0 && waits,
+    refused: refused && waits,
     outcome:
       outcome !== undefined && world.clock - outcome.at < OUTCOME_S * world.speed ? outcome : null,
     press: () => {
       if (away !== null) {
         note(`${away}.`);
       } else if (waits) {
-        setRefused((now) => now + 1);
+        refuse();
       } else {
         act({ type: "now", bot: bot.name, task: key });
       }

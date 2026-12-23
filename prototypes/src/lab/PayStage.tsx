@@ -1,5 +1,6 @@
 // The quick action's own button with a payout that isn't one: it runs, says what came of it, and is a
-// button again. Pressed while it runs, it's taken back.
+// button again. Pressed while it runs, it's taken back: that shows the motion turning around, and no
+// button of the app does it.
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { ActionButton } from "../shared/bot/QuickAction";
 import { Moves } from "../shared/motion/Moves";
@@ -43,6 +44,7 @@ export function PayStage({ there, slow, onPress, onThere }: StageProps) {
           progress={step === null || isDone ? null : step / STEPS}
           result={isDone ? "Paid 270,30M" : null}
           ofWhat="BerryBot"
+          says="Press again to take it back"
           onPress={onPress}
         />
         <span data-key="balance" className="inline-flex">

@@ -1,7 +1,7 @@
 // The small changes everything in the fake world is made of: a bot replaced, an event more, chat lines
 // more. Nothing here knows why.
-import { timeOfDay } from "../format";
-import type { Bot, EventKind, World } from "./types";
+import { count, money, timeOfDay } from "../format";
+import type { Bot, ChatLine, EventKind, FleetEvent, World } from "./types";
 
 /** How many of the latest events and chat lines are kept: D3's bots are busy, and a day can be skipped. */
 const EVENTS_KEPT = 500;
@@ -40,6 +40,73 @@ export function happened(world: World, event: Event): World {
       ...world.events.slice(0, EVENTS_KEPT),
     ],
   };
+}
+
+/** The hour the clock is in, by its beginning. */
+export const hourOf = (clock: number) => Math.floor(clock / 3_600) * 3_600;
+
+interface Sold {
+  what: string;
+  count: number;
+  money: number;
+}
+
+const soldWords = ({ what, ...sold }: Sold, when: string) =>
+  `sold ${count(sold.count)} ${what} ${when} for ${money(sold.money)}`;
+
+/**
+ * `world` with one more sale of the bot `name`: an hour's sales are one line, which goes on and stands
+ * where the latest of them would.
+ */
+export function soldMore(world: World, name: string, sale: Sold): World {
+  const from = hourOf(world.clock);
+  const line = world.events.find((one) => one.bot === name && one.sums?.from === from);
+  const sums = {
+    from,
+    what: line?.sums === undefined || line.sums.what === sale.what ? sale.what : "items",
+    count: (line?.sums?.count ?? 0) + sale.count,
+    money: (line?.sums?.money ?? 0) + sale.money,
+  };
+  const phrase = soldWords(sums, "this hour");
+  if (line === undefined) {
+    const next = happened(world, { kind: "sale", phrase, bot: name, byItself: true });
+    return {
+      ...next,
+      events: next.events.map((one, at) => (at === 0 ? { ...one, sums } : one)),
+    };
+  }
+  const now = { ...line, phrase, sums, time: timeOfDay(world.clock) };
+  return { ...world, events: [now, ...world.events.filter((one) => one !== line)] };
+}
+
+/** `world` once an hour is over: what was sold in it reads as the hours before do. */
+export function hourOver(world: World): World {
+  const over = ({ sums, ...event }: FleetEvent): FleetEvent =>
+    sums === undefined ? event : { ...event, phrase: soldWords(sums, "in an hour") };
+  return world.events.some((one) => one.sums !== undefined)
+    ? { ...world, events: world.events.map(over) }
+    : world;
+}
+
+/** How many of an hour's lines can still be read one by one. */
+const SINGLES_KEPT = 80;
+
+/** `world` with the server's line for one more sale, put together with the hour's others. */
+export function soldInChat(world: World, name: string, text: string): World {
+  const from = hourOf(world.clock);
+  const time = timeOfDay(world.clock);
+  const more = (chat: readonly ChatLine[]): readonly ChatLine[] => {
+    const line = chat.find((one) => one.many?.from === from);
+    const lines = [...(line?.many?.lines ?? []), { time, text }].slice(-SINGLES_KEPT);
+    return [
+      ...chat.filter((one) => one !== line),
+      { id: line?.id ?? world.nextId, time, from: null, text, many: { from, lines } },
+    ].slice(-LINES_KEPT);
+  };
+  return withBot({ ...world, nextId: world.nextId + 1 }, name, (bot) => ({
+    ...bot,
+    chat: more(bot.chat),
+  }));
 }
 
 /** `world` with `lines` more in the chat of each bot `reads` names, all of them said now. */

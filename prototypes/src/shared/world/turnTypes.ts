@@ -2,12 +2,28 @@
 // turns with it, one owner of the bot at a time (spike S6). D3's three options are three ways to fill
 // the same plan; what each option itself remembers is its `own` setup.
 import type { Own } from "../../d3/own";
+import type { Schedule } from "./schedule";
 
 /** A place in the world. */
 export interface Spot {
   x: number;
   y: number;
   z: number;
+}
+
+/**
+ * Where a job belongs: a world, coordinates in it and some room around them. A bot that isn't there
+ * mustn't click or sell, and never walks back by itself.
+ */
+export interface Post {
+  world: string;
+  spot: Spot;
+  /** Whether `spot` is the block it looks at, and not where it stands. */
+  block: boolean;
+  /** How far from it still counts, in blocks. */
+  room: number;
+  /** How long it waits once it's back before it goes on, in seconds. */
+  waitS: number;
 }
 
 /** What a bot does all the time. */
@@ -38,10 +54,15 @@ export type TaskKind =
   /** The star vendor: a script of the Workshop's. */
   | "vendor";
 
-/** When a task wants its turn. `level` is a balance, a hunger or a number of stars, by its kind. */
+/**
+ * When a task wants its turn. `level` is a balance, a hunger or a number of stars, by its kind; `full`
+ * is the moment the inventory has no free slot.
+ */
 export type When =
   | { at: "every"; minutes: number }
   | { at: "level"; value: number }
+  | { at: "full" }
+  | { at: "schedule"; schedule: Schedule }
   | { at: "asked" };
 
 /** Something that takes turns with the main activity. */
@@ -62,6 +83,12 @@ export interface Task {
 export interface Plan {
   main: Main;
   tasks: readonly Task[];
+  /** Switched on, but nothing this job can have: their schedules go on, and none has a turn. */
+  resting?: readonly Task[];
+  /** Where the job belongs, if it has such a place. */
+  post?: Post;
+  /** Whether an hour's sales are one line, in the timeline as in the chat. */
+  sums?: boolean;
 }
 
 /** The task that has the bot right now. */
@@ -74,6 +101,8 @@ export interface Turn {
   why: string | null;
   /** The server won't answer this one. */
   hangs: boolean;
+  /** One of many a minute: nothing the status line needs to say. */
+  quiet?: boolean;
   /** What it did so far. */
   count: number;
   money: number;
@@ -98,6 +127,20 @@ export interface Outcome {
   text: string;
   at: number;
   good: boolean;
+}
+
+/** One command the job sent, or one line of the server it did something with. */
+export interface Exchange {
+  id: number;
+  /** On the world's clock. */
+  at: number;
+  sent: boolean;
+  /** What's alike has the same, and is one line together. */
+  kind: string;
+  /** What anyone may see: the command's name, or the server's line. */
+  text: string;
+  /** What only somebody with Manage sees too: who got it, and how much. */
+  detail: string | null;
 }
 
 /** Something up for auction. */
@@ -129,7 +172,13 @@ export interface BotTurns {
   /** Where it stands now. */
   at: Spot;
   /** What using and mining what's in front of it brings, and what a farm drops onto it as it stands. */
-  front: { use: string | null; block: string; falls: string | null };
+  front: {
+    use: string | null;
+    block: string;
+    falls: string | null;
+    /** How much of it a second, where that isn't a small farm's stack a minute. */
+    pace?: number;
+  };
   /** What's left of its tool, in percent. */
   tool: number;
   /** Whether its next payout is the one that hangs. */
@@ -138,4 +187,28 @@ export interface BotTurns {
   paid: Readonly<Record<string, Payment>>;
   /** The last change of its balance. */
   moved: { amount: number; at: number } | null;
+  /** The world it's in now. */
+  world: string;
+  /** Where it was before something moved it, and when it's brought back, if that's by itself. */
+  away: { world: string; at: Spot; backAt: number | null } | null;
+  /** Since when it hasn't been on its spot; null while it is and its wait is over. */
+  offAt: number | null;
+  /** It's back on its spot, and goes on then. */
+  goesOnAt: number | null;
+  /** The sales of the last hour, the oldest first. */
+  sales: readonly { at: number; count: number; money: number }[];
+  /** Its last sale, whenever that was. */
+  soldAt: number | null;
+  /** Since when it could have sold: its last sale, or later, when it began to be able to. */
+  sellsSince: number | null;
+  /** The fake server takes no sale. */
+  noSales: boolean;
+  /** What only its person can put right, in plain words. */
+  needs: { key: string; text: string; at: number } | null;
+  /** The job broke: when, and the number an admin finds the reason under. */
+  fault: { at: number; id: string } | null;
+  /** What the job sent and read, the newest first. */
+  exchanges: readonly Exchange[];
+  /** Since when each task could have had its turn: the bot was on, and its job had it. */
+  ready: Readonly<Record<string, number>>;
 }

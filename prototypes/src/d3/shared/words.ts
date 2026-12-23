@@ -1,7 +1,8 @@
 // The words for what a bot is doing, the same in all three options: who has the bot, what's paused
 // meanwhile, and when each thing comes next. No word of a script's own is ever among them.
 import { amount, count, countdown, money, span } from "../../shared/format";
-import { mainProblem } from "../../shared/world/turns";
+import { awayWords, cityOf, momentAt, momentWords } from "../../shared/world/schedule";
+import { mainProblem, rests } from "../../shared/world/turns";
 import type { BotTurns, Main, Tally, Task, TaskKind, Turn } from "../../shared/world/turnTypes";
 import type { Bot } from "../../shared/world/types";
 
@@ -129,6 +130,9 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
     const by = turns.turn === null ? null : lower(TASKS[turns.turn.kind].doing);
     return { phase: "waiting", text: by === null ? "waiting" : `waiting: the bot is ${by}` };
   }
+  if (rests(turns, task.kind)) {
+    return { phase: "away", text: "waits until the bot is back on its spot" };
+  }
   const due = turns.due[key];
   const nothing = turns.nothing[key];
   const next = due === undefined ? "" : countdown(due - clock);
@@ -145,7 +149,20 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
       return { phase: "next", text: `next in ${next}` };
     case "level":
       return { phase: "next", text: levelWords(bot, task, task.when.value, next) };
+    case "full":
+      return { phase: "next", text: "when the inventory is full" };
+    case "schedule":
+      return {
+        phase: "next",
+        text: due === undefined ? "" : lower(nextWords(due, clock, task.when.schedule.at.zone)),
+      };
   }
+}
+
+/** `Friday 25 Dec, 18:00 (Berlin), in 2 days`: when something comes, in the zone it was set in. */
+export function nextWords(due: number, clock: number, zone: string): string {
+  const [at, now] = [momentAt(due), momentAt(clock)];
+  return `${momentWords(at, zone)} (${cityOf(zone)}), ${awayWords(at, now, zone)}`;
 }
 
 /** How far a bot is from the level a task waits for; `next` is when it may act. */
