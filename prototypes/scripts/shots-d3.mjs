@@ -62,7 +62,11 @@ async function walk(
           .or(top.getByRole("switch", { name: step }))
           .filter({ visible: true })
           .first();
-        said.push(await button.evaluate((el) => el.getAttribute("aria-label") ?? el.textContent));
+        said.push(
+          await button.evaluate(
+            (el) => el.getAttribute("aria-label") ?? el.innerText.split("\n")[0],
+          ),
+        );
         await button.click({ timeout: 4000 });
         clicks += 1;
         await page.waitForTimeout(300);
