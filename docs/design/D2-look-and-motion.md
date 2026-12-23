@@ -106,10 +106,40 @@ Content first: no cards at all. Space and type do the grouping.
 | Distance from today | none | large | large |
 | Risk | still feels like a tool | overdone, cramped at 800×600 | falls apart on busy screens |
 
+## What changed after the first draft, and what building showed
+**The user's values (D3-9) are every look's starting point:** accent hue 262, a cool background, 8 px corners, a spring with 35 % bounce at stiffness 0.5, speed and spacing 1. So what the looks above say about their own corners, colour temperature and spring no longer holds: look 1 has 8 px corners and the same spring, look 2 is cool, not warm. The three now differ in their surfaces, depth, type, room and structure.
+
+**Found while the prototype was built** (2026-12-23; measured in Edge on the user's PC, at about 165 frames a second):
+
+*The looks*
+- **Look 1** still reads as a tool: the summary, a card and a log line have nearly the same weight. With the user's corners and spring it's nearer to the others than drawn.
+- **Look 2 is tight at 800×600:** the admin's overview shows two whole bots and the top of two more, where looks 1 and 3 show four. Its compact setting takes back the room, not the shadows' margins. A bot's page is nine cards of about the same weight. The column as a "translucent pane" hardly shows, since nothing passes behind it.
+- **Look 3 nearly falls apart on the bot's page,** as feared: with the inventory, chat and timeline nothing says where a section ends; at 800×600 one has to look for its start. Things that can be pressed keep a line around them, or nothing says they can be.
+- **Contrast:** 1,078 texts per look and theme, none below AA; the accent at hue 262 passes everywhere with its lightness set per look and theme.
+- **Blur behind sheets cost no frames** on this PC. A weak PC wasn't tried.
+
+*The motion*
+- **An engine of the prototype's own** (a spring stepped per frame, no library) keeps a motion's speed when it's turned around: at most 0.09 px of jump at the press, and a sheet moving 1.28 px in the millisecond before the press moves 1.22 px in the one after.
+- **Each moment is "there" within 174 to 353 ms** in all three styles; the last swing of the user's spring, under a pixel wide, ends later.
+- **Nothing blocks a press:** the sheet's close button worked 66 of 66 times at eleven moments of its opening. It didn't at first in Travel: about one press in 30 was lost because the sheet slid under the pointer; a larger press area fixed it.
+- **The column's fold is the one motion that lays the page out at every step,** about 65 times, because the page beside it reflows.
+- **Travel's cost:** a sheet's words are scaled while it grows and aren't sharp for about 100 ms; closing, it's an empty box for about 60 ms.
+- **Dissolve's cost:** an item that moves between slots is in both at once for a moment.
+- **The browser's view-transition call was no way:** it takes a picture of the page and blocks clicks while it runs. It's used nowhere.
+- **Two limits put on the user's spring:** a long way swings at most 5 px past its end, and the fold and rolling numbers don't swing (a balance would show more than there is).
+- **The coder's own choice:** Travel, because it's the only one that shows what turned into what; Settle as the safe second.
+
+*The textures (T-5)*
+- The user's own file reads 66 textures from the 26.4.1 client (42,629,497 bytes, checked against the manifest's hash) and shows them at whole multiples: 0 pixels differ from the enlarged texture at 100, 125, 150 and 200 % Windows scaling.
+- The friends' file's build proves it holds none (454 pieces of the 66 textures searched for; it fails on five kinds of smuggled copies).
+- Seventeen items are blocks and are shown by the block's own texture as a flat face. A number over a texture needs a thin rim to be read over stone or coal.
+
+*Not tried:* the real app's check build and its Content-Security-Policy (the motion sets styles through the element's style object, which the policy allows, but that isn't proven there); a weak PC; a screen reader.
+
 ## How the motion is built
 A question for the build, decided here because it changes what's possible.
 
-- **Proposed: no animation library.** CSS transitions and the browser's own animation and view-transition calls cover the whole vocabulary: a spring is a computed easing curve (the prototype's tuning panel already does it), a move is measured and played (first position, last position, play the difference), and a sheet's origin is its button's rectangle. It keeps the app's rule that nothing adds styles at runtime that the Content-Security-Policy doesn't allow; each technique has to be tried in the real app's check build, not only in a browser.
+- **Proposed: no animation library.** The prototype shows it can be done: a small spring of our own, stepped per frame, moves position, scale and opacity, and keeps its speed when a motion is turned around (plain CSS transitions lose it). In the first draft's words: CSS transitions and the browser's own animation and view-transition calls cover the whole vocabulary: a spring is a computed easing curve (the prototype's tuning panel already does it), a move is measured and played (first position, last position, play the difference), and a sheet's origin is its button's rectangle. It keeps the app's rule that nothing adds styles at runtime that the Content-Security-Policy doesn't allow; each technique has to be tried in the real app's check build, not only in a browser.
 - **The alternative:** a library (Motion, formerly Framer Motion) makes interruptible springs and layout moves easy, and is one more dependency with its own way of writing styles, which the app's policy may refuse. Only if the first way fails a real case.
 
 ## Recommendation
