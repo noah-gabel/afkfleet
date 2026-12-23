@@ -564,8 +564,9 @@ impl Instance {
     }
 
     /// When the script wants to be woken next: its next timer, the end of a
-    /// `hold_for`, or a press that was too soon after a screen. Timers don't count while the bot is dead or
-    /// between worlds, as the instance last heard.
+    /// `hold_for`, or a press that was too soon after a screen. Timers don't
+    /// count while the bot is dead or between worlds, as the instance last
+    /// heard.
     #[must_use]
     pub fn next_wake(&self) -> Option<DateTime<Utc>> {
         if self.status != Status::Running {
