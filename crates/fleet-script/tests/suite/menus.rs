@@ -17,7 +17,7 @@ use fleet_core::script::{
 };
 use fleet_core::time;
 use fleet_script::{
-    Action, CompileErrorKind, Instance, Misuse, Outcome, PressKind, ScriptErrorKind, compile,
+    Action, CompileErrorKind, Instance, Misuse, Outcome, PressKind, Ran, ScriptErrorKind, compile,
 };
 
 use crate::support::{World, draft, id, logged, program_of, script_of, still};
@@ -1178,6 +1178,7 @@ fn farm(level: u8, source: &str) -> Instance {
 }
 
 const FARM: &str = "fn on_join(first) { mouse.right.hold(); keys.sneak.hold_for(60000); }";
+const LEFT: Input = Input::Mouse(MouseButton::Left);
 const RIGHT: Input = Input::Mouse(MouseButton::Right);
 const SNEAK: Input = Input::Key(Key::Sneak);
 
@@ -1235,6 +1236,67 @@ fn a_level_1_script_hears_the_screen_as_a_let_go_even_when_a_press_is_refused() 
         ran.refused.first().map(|refused| refused.reason),
         Some(Refusal::TooSoon)
     );
+}
+
+/// A level-1 farm whose `on_join` runs `holds`, and a server's screen that
+/// opens `ms` milliseconds after the join: the world with that screen closed
+/// again, as the engine asked, the farm, and what it did at the opening.
+fn farm_met_by_a_screen(holds: &str, ms: u64) -> (World, Instance, Ran) {
+    let mut world = World::new();
+    let mut instance = farm(1, &format!("fn on_join(first) {{ {holds} }}"));
+    world.run(&mut instance, &HookEvent::Join { first: true });
+    world.now = time::add(world.now, Duration::from_millis(ms));
+    let ran = a_screen_opens(&mut world, &mut instance);
+    (world, instance, ran)
+}
+
+/// A server's screen opens and `instance` hears of it; the close it asks for
+/// is carried out.
+fn a_screen_opens(world: &mut World, instance: &mut Instance) -> Ran {
+    let screen = auction(&mut ClickGate::new());
+    world.menu.screen = Some(screen.clone());
+    let ran = world.run(instance, &HookEvent::MenuOpen);
+    if menu_actions(&ran.actions).contains(&&MenuCommand::Close(screen.id())) {
+        world.menu.screen = None;
+    }
+    ran
+}
+
+/// A button goes down at most once in 500 ms. A screen that opens 300 ms
+/// after the farm pressed its button leaves the press to be made again too
+/// soon: it's made when those 500 ms are over, never forgotten.
+#[rstest::rstest]
+#[case::the_left_button("mouse.left.hold();", LEFT, PressKind::Hold)]
+#[case::the_right_button("mouse.right.hold();", RIGHT, PressKind::Hold)]
+#[case::the_right_button_until_used(
+    "mouse.right.hold_until_used();",
+    RIGHT,
+    PressKind::HoldUntilUsed
+)]
+#[case::a_hold_for_with_time_left("mouse.right.hold_for(60000);", RIGHT, PressKind::Hold)]
+fn a_press_too_soon_after_a_screen_is_made_once_the_limiter_allows_it(
+    #[case] holds: &str,
+    #[case] input: Input,
+    #[case] kind: PressKind,
+) {
+    let (mut world, mut instance, ran) = farm_met_by_a_screen(holds, 300);
+    let closed = world.menu.screen.is_none();
+    let at_the_screen = instance.is_held(input);
+
+    world.pass(&mut instance, Duration::from_millis(199));
+    let a_millisecond_early = instance.is_held(input);
+    world.pass(&mut instance, Duration::from_millis(1));
+
+    assert_eq!(ran.outcome, Outcome::NotDefined);
+    assert!(closed, "the screen is closed at once");
+    assert!(!at_the_screen);
+    assert!(!a_millisecond_early);
+    assert!(
+        instance.is_held(input),
+        "the button is still up 500 ms after its first press; presses: {:?}",
+        world.presses()
+    );
+    assert_eq!(world.presses(), [(input, kind), (input, kind)]);
 }
 
 #[test]
