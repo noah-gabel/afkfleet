@@ -1630,10 +1630,9 @@ fn judge(
         now,
     } = stream;
     match message {
-        AgentMessage::Hello(_) | AgentMessage::Heartbeat => Verdict::Pass,
         // No stream is asked for a bot's live facts yet (P18.7's group C):
         // what one sends unasked goes nowhere.
-        AgentMessage::Facts(_) => Verdict::Pass,
+        AgentMessage::Hello(_) | AgentMessage::Heartbeat | AgentMessage::Facts(_) => Verdict::Pass,
         // Its waiter gets it, if it's the answer to a request this stream
         // was sent about this bot; nothing else goes anywhere.
         AgentMessage::Screen(answer) => {
