@@ -28,8 +28,7 @@ use azalea::protocol::packets::game::{
     ClientboundDisconnect, ClientboundDisguisedChat, ClientboundGamePacket, ClientboundKeepAlive, ClientboundPlayerInfoRemove,
     ClientboundPlayerPosition, ServerboundAcceptTeleportation,
     ServerboundChunkBatchReceived, ServerboundClientCommand, ServerboundContainerClose, ServerboundGamePacket, ServerboundPlayerAction,
-    ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundPong, ServerboundResourcePack, s_player_action,
-    s_client_command, s_player_command, s_resource_pack,
+    ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundPong, s_client_command, s_player_action, s_player_command,
 };
 use azalea::protocol::write::serialize_packet;
 use tokio::sync::{mpsc, oneshot};
@@ -150,8 +149,6 @@ pub struct Inner {
     pub session_id: Uuid,
     game: bool,
     pub cache: Cache,
-    /// The number of a client's packet that answers a resource pack.
-    pack_answer: u32,
     /// The bot lies dead and waits for somebody to ask for its respawn.
     dead: bool,
     seq: u64,
@@ -159,6 +156,9 @@ pub struct Inner {
     backlog: Vec<Raw>,
     pub gate: Gate,
     settled: u8,
+    /// How many frames without anything new a change of hands takes. A check makes it longer, so
+    /// that what the server does falls into it.
+    pub settle: u8,
     config_wanted: Option<oneshot::Sender<Vec<Raw>>>,
     waiting: Option<ClientLeg>,
     pub client: Option<ClientLeg>,
@@ -214,16 +214,13 @@ impl Hub {
             session_id,
             game: false,
             cache: Cache::default(),
-            pack_answer: packet_id(&encode::<ServerboundGamePacket>(Ctx::default(), ServerboundResourcePack {
-                id: Uuid::nil(),
-                action: s_resource_pack::Action::Accepted,
-            })),
             dead: false,
             seq: 0,
             queue: VecDeque::new(),
             backlog: Vec::new(),
             gate: Gate::Free,
             settled: 0,
+            settle: 2,
             config_wanted: None,
             waiting: None,
             client: None,
@@ -546,12 +543,6 @@ impl Inner {
 
     fn client_packet(&mut self, raw: Raw) -> bool {
         use ServerboundGamePacket as P;
-        // The bot has answered its packs already, and azalea can't read each of a client's words
-        // on one (`listener::ACCEPTED`).
-        if packet_id(&raw) == self.pack_answer {
-            count(&mut self.tally.client_swallowed, "resource_pack");
-            return true;
-        }
         let packet = match decode::<P>(Ctx::new(&self.cache.registries), &raw) {
             Ok(packet) => packet,
             Err(e) => {
@@ -881,10 +872,10 @@ impl Link for Hub {
             while h.queue.front().is_some_and(|(seq, _)| *seq <= limit) {
                 inject.push(Box::from(&*h.queue.pop_front().unwrap().1));
             }
-            h.settled = if inject.is_empty() { h.settled + 1 } else { 0 };
+            h.settled = if inject.is_empty() { h.settled.saturating_add(1) } else { 0 };
             // Two frames without anything new: whatever azalea does because of a packet, in the
             // same frame or in the tick after it, is done.
-            if h.settled >= 2 {
+            if h.settled >= h.settle {
                 h.settled = 0;
                 match h.gate {
                     Gate::Attaching { .. } => h.attach(world, entity),

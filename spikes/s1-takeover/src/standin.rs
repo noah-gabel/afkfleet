@@ -184,6 +184,13 @@ impl Direct {
     }
 }
 
+/// A client's answer to a resource pack, with another word on it: the packet's last number.
+fn with_word(raw: &Raw, word: u8) -> Raw {
+    let mut bytes = raw.to_vec();
+    *bytes.last_mut().unwrap() = word;
+    Raw::from(bytes)
+}
+
 impl Link for Direct {
     fn pump(&self, _: &mut World, _: Entity) -> Vec<Box<[u8]>> {
         self.inbound.lock().unwrap().drain(..).map(|raw| Box::from(&*raw)).collect()
@@ -200,10 +207,13 @@ impl Link for Direct {
     }
 
     fn bot_config_packet(&self, raw: Raw) {
-        // A person takes a moment to answer a server's resource pack.
-        if let Ok(ServerboundConfigPacket::ResourcePack(p)) = decode::<ServerboundConfigPacket>(Ctx::default(), &raw)
-            && p.action != s_resource_pack::Action::Accepted
-        {
+        // A person takes a moment to answer a server's resource pack, and a vanilla client says
+        // "downloaded" on the way, which azalea has no name for.
+        if let Ok(ServerboundConfigPacket::ResourcePack(p)) = decode::<ServerboundConfigPacket>(Ctx::default(), &raw) {
+            if p.action == s_resource_pack::Action::Accepted {
+                self.send(raw.clone());
+                return self.send(with_word(&raw, 4));
+            }
             std::thread::sleep(std::time::Duration::from_millis(800));
             self.tap.lock().unwrap().pack_answered_at = Some(Instant::now());
         }
