@@ -689,7 +689,8 @@ for n in menu.slots {
 - **While a screen is open, nothing else of the player's moves:** keys, buttons, looks, the hotbar and vehicles answer `screen_open`, as a vanilla player's hands are on the screen. A release is never refused.
 - **A screen that opens lets go of every key and button,** as in a vanilla client, and the script hears it as a let-go: `held` is `false` again. A script that defines `on_menu_open` handles the screen itself, and holds again what it wants once the screen has closed (`on_menu_close`). **A script that doesn't define it, at level 1 or 2, has a server's screen closed at once and what it held pressed again,** past the same limits as any press, so a farm that holds a button from `on_join` farms on. The bot's own inventory is only opened by a script, and never closed for it.
   - **A press that comes too soon for its limit is made as soon as it's allowed:** a button 500 ms after its last press, a key 250 ms. Until then the input is up: `held` is `false`, and a hold your script asks for itself answers `too_soon` and changes nothing. What was left of a `hold_for` still ends when it was to end.
-  - **It isn't made any more** once your script has tapped, held or released that input itself, another screen has opened, the bot has died, changed worlds or reconnected, or the script is over.
+  - **Another server's screen in that time changes nothing:** it's closed too, and the press still comes when it's allowed.
+  - **It isn't made any more** once your script has tapped, held or released that input itself or opened the inventory, the bot has died, changed worlds or reconnected, or the script is over.
   - A press the leash or a guard refuses stays up.
 - **A merchant's trades** are read one by one: `menu.trades` is how many, `menu.trade(n)` one, as a flat map.
 
