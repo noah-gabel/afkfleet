@@ -65,23 +65,3 @@ export function askedOf(all, given) {
   }
   return given.length === 0 ? all : all.filter((one) => given.includes(one));
 }
-
-/** The screens a look is measured on: a name, what to open, and the buttons to press. */
-export const WALKS = [
-  ["overview", { topic: "d1", o: "e" }, []],
-  ["bot page", { topic: "d1", o: "e" }, [/^BerryBot/]],
-  ["job sheet", { topic: "d1", o: "e" }, [/^BerryBot/, /^Change job/]],
-  ["menu", { topic: "d1", o: "e" }, [/^kim/]],
-  ["first run", { topic: "d1", o: "e", who: "new" }, []],
-  ["audit log", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Audit log/]],
-  ["agents", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Agents/]],
-  ["D3 A", { topic: "d3", o: "a" }, [/^BerryBot/]],
-  ["D3 A, jobs", { topic: "d3", o: "a" }, [/^BerryBot/, /^Change job/]],
-  ["D3 A, spot", { topic: "d3", o: "a" }, [/^AfkBot1/, /^Change job/, /^Click-farm/]],
-  ["D3 A, schedule", { topic: "d3", o: "a" }, [/^BerryBot/, /^Settings of Pay/, /^On a sch/]],
-  ["D3 A, sent and read", { topic: "d3", o: "a" }, [/^BerryBot/, /^What it sent/, /\/sell/]],
-  ["D3 A, Control", { topic: "d3", o: "a", who: "admin" }, [/^Miner_2/, /^Settings of Pay/]],
-  ["Workshop", { topic: "d3", o: "a", who: "admin" }, [/^Workshop/]],
-  ["D3 B", { topic: "d3", o: "b" }, [/^BerryBot/]],
-  ["D3 C", { topic: "d3", o: "c" }, [/^BerryBot/]],
-];

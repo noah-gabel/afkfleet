@@ -23,9 +23,9 @@ import {
   named,
   OUT,
   STYLES,
-  WALKS,
   walkTo,
 } from "./edge.mjs";
+import { WALKS } from "./screens.mjs";
 
 mkdirSync(OUT, { recursive: true });
 

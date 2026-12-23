@@ -17,56 +17,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { app, chromium, FILE, load, MINE, named, OUT, WALKS, walkTo } from "./edge.mjs";
+import { app, chromium, FILE, load, MINE, OUT, walkTo } from "./edge.mjs";
+import { SCREENS } from "./screens.mjs";
 
 const PICTURES = join(OUT, "contrast");
 const MOJANG = join(dirname(fileURLToPath(import.meta.url)), "../target/mojang");
 mkdirSync(PICTURES, { recursive: true });
-
-// ---- the screens
-
-const press =
-  (name, nth = 0) =>
-  (page) =>
-    named(page, name).nth(nth).click();
-const type = (name, text) => (page) => named(page, name).first().fill(text);
-const wait = (ms) => (page) => page.waitForTimeout(ms);
-const d1 = { topic: "d1", o: "e" };
-const a = { topic: "d3", o: "a" };
-const AUCTION = [/^BerryBot/, /^Change job/, /^Auction/, /^Pick items/, /^Sweet berries/, /^Bread/];
-
-/** More screens than the other measurements need: everything one can open. */
-const SCREENS = [
-  ...WALKS,
-  ["overview, admin", { ...a, who: "admin" }, []],
-  ["bot page, a chat line typed", d1, [/^BerryBot/, type("chat-input", "/bal")]],
-  [
-    "bot page, the pointer on Stop",
-    d1,
-    [/^BerryBot/, (page) => named(page, "power-button").hover()],
-  ],
-  ["bot page, starting", d1, [/^SpareAlt/, press("power-button"), wait(300)]],
-  ["bot page, a tip", d1, [/^BerryBot/, (page) => named(page, "item-slot").first().hover()]],
-  ["bot page, updates paused", d1, [/^BerryBot/, press("switch")]],
-  ["column folded", d1, [press("column-fold")]],
-  ["accounts", d1, [/^Accounts/]],
-  ["add a bot", d1, [press("add-bot")]],
-  ["servers", d1, [/^Servers/]],
-  ["profile", d1, [press("user-menu"), /^Profile/]],
-  ["people", { ...d1, who: "admin" }, [/^Admin/]],
-  ["D3 A, a task paused", a, [/^BerryBot/, press("switch")]],
-  ["D3 A, a payout by hand", a, [/^BerryBot/, /^Pay out now/, wait(900)]],
-  ["D3 A, the item window", a, AUCTION],
-  ["D3 A, an auction's prices", a, [...AUCTION, /^Done/]],
-  ["D3 A, time zones", a, [/^BerryBot/, /^Settings of Pay/, /^On a sch/, press("zone-picker")]],
-  ["D3 B, templates", { topic: "d3", o: "b" }, [/^BerryBot/, press("change-template")]],
-  ["D3 C, a line off", { topic: "d3", o: "c" }, [/^BerryBot/, press("line-switch")]],
-  ["D3 C, add a line", { topic: "d3", o: "c" }, [/^BerryBot/, press("add-line")]],
-  ...["a", "b", "c", "d"].flatMap((o) => [
-    [`D1 ${o.toUpperCase()}`, { topic: "d1", o }, []],
-    [`D1 ${o.toUpperCase()}, admin`, { topic: "d1", o, who: "admin" }, []],
-  ]),
-];
 
 const isOne = process.argv.includes("--one");
 const asked = process.argv.slice(2).filter((word) => word !== "--one");
@@ -806,7 +762,16 @@ async function everyTexture(judge, setting, take) {
     .newPage({ viewport: { width: 1420, height: 2700 } });
   await page.clock.install();
   const { look, theme, size } = setting;
-  await load(page, MINE, { ...a, who: "user", time: "real", m: 3, look, t: theme, w: size });
+  await load(page, MINE, {
+    topic: "d3",
+    o: "a",
+    who: "user",
+    time: "real",
+    m: 3,
+    look,
+    t: theme,
+    w: size,
+  });
   await page.addStyleTag({ content: TALL });
   await page.addStyleTag({ content: "/* probing */" }).then((tag) =>
     tag.evaluate((one) => {
