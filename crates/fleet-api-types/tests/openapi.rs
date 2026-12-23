@@ -1308,7 +1308,6 @@ fn the_new_open_fields_list_exactly_their_known_values(
         "ScriptLogKind" => names(ScriptLogKind::ALL),
         "BotScreenKind" => names(BotScreenKind::ALL),
         "WatchStatus" => names(WatchStatus::ALL),
-        "FactsPart" => names(FactsPart::ALL),
         _ => InviteState::ALL
             .iter()
             .map(|state| state.as_str())
@@ -1320,6 +1319,26 @@ fn the_new_open_fields_list_exactly_their_known_values(
         format!("#/components/schemas/{enumeration}")
     );
     assert_eq!(components[enumeration]["enum"], json!(known));
+}
+
+/// A part of a bot's live facts is only ever listed in an array.
+#[rstest]
+#[case::watched("WatchBotRequest", "parts")]
+#[case::forgotten("BotFacts", "forgotten")]
+fn a_list_of_a_bots_parts_names_exactly_the_parts_there_are(
+    #[case] component: &str,
+    #[case] field: &str,
+) {
+    let components = components_json();
+
+    assert_eq!(
+        property(&components, component, field)["items"]["$ref"],
+        "#/components/schemas/FactsPart"
+    );
+    assert_eq!(
+        components["FactsPart"]["enum"],
+        json!(names(FactsPart::ALL))
+    );
 }
 
 /// The names of an open enum's known values.
