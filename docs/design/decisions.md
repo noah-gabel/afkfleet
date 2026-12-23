@@ -65,3 +65,9 @@ Not decisions. Each gets its question in its topic.
 - **Not chosen:** the width deciding every time; always open with names.
 - **Reason:** an app that forgets how it was arranged feels unfinished.
 - **What it binds:** **it amends decision S92** (ADR-0020: the app keeps exactly one thing in `localStorage`, the theme). The second is a flag, open or folded: a closed list, no secret, nothing personal. The amendment is written into the ADR when the UI is built, with the guard that holds the list of keys. Nothing else is stored: not the last bot, not the first run's answers.
+
+### D1-10. Three words change (2026-12-23)
+- **Chosen:** "Add a bot" for the button that starts linking a Minecraft account (the steps behind it still say a Microsoft account is linked); "Connection" for the fleet server's address, so "Servers" always means Minecraft servers; "Workshop" for the place of scripts and custom modes.
+- **Not chosen:** "History" for the admins' audit log: it stays "Audit log".
+- **Reason:** the reviewer who played a new friend looked for "add a bot" and couldn't tell the two "servers" apart; only admins see the audit log, and its name says what it is.
+- **What it binds:** the three words, wherever the new UI is built. "Job" for what a bot does is D3's question; what lives in the Workshop is too.
