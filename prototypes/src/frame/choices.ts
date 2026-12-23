@@ -6,7 +6,7 @@ import type { MovesId } from "../shared/motion/styles";
 import { STYLES } from "../shared/motion/styles";
 import type { Persona } from "../shared/world/types";
 import { LOOK_NAMES, type LookId, PC_REDUCES } from "./looks";
-import { formatTuning, parseTuning, type Tuning } from "./tuning";
+import { formatTuning, parseTuning, type Tuning, unreadTuning } from "./tuning";
 
 /** What is being chosen between: D1's structures, or D3's ways to say what a bot does. */
 export type Topic = "d1" | "d3";
@@ -155,6 +155,36 @@ export function parseChoices(hash: string): Choices {
   };
 }
 
+const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boolean>> = {
+  topic: (value) => known(TOPICS, value) !== null,
+  o: (value, topic) => known(optionsOf(topic), value) !== null,
+  only: (value, topic) => known(optionsOf(topic), value) !== null,
+  look: (value) => known(LOOK_NAMES, value) !== null,
+  m: (value) => known(MOVES, value) !== null,
+  who: (value) => known(PEOPLE, value) !== null,
+  w: (value) => known(SIZES, value) !== null,
+  t: (value) => known(THEMES, value) !== null,
+  p: (value) => known(PRESETS, value) !== null,
+  right: (value) => known(RIGHTS, value) !== null,
+  time: (value) => known(PACES, value) !== null,
+  tune: (value) => unreadTuning(value).length === 0,
+  lab: (value) => value === "open",
+  panel: (value) => value === "open",
+  names: (value) => value === "on",
+};
+
+/**
+ * What `hash` says that isn't understood. A person's old link still opens, without it; a script that
+ * measures or takes pictures must stop, or it would show something else than it says.
+ */
+export function unreadOf(hash: string): readonly string[] {
+  const given = new URLSearchParams(hash.replace(/^#/, ""));
+  const topic = known(TOPICS, given.get("topic")) ?? "d3";
+  return [...given]
+    .filter(([key, value]) => PARAMETERS[key]?.(value, topic) !== true)
+    .map(([key, value]) => `${key}=${value}`);
+}
+
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
@@ -182,6 +212,10 @@ export function useChoices(): [Choices, (change: Partial<Choices>) => void] {
       setChoices((now) => ({ ...now, tuning: { ...now.tuning, reduceMotion: matches } }));
     PC_REDUCES.addEventListener("change", follow);
     return () => PC_REDUCES.removeEventListener("change", follow);
+  }, []);
+  // For the scripts (scripts/edge.mjs), before the address is written anew.
+  useEffect(() => {
+    document.documentElement.dataset.unread = unreadOf(window.location.hash).join(" ");
   }, []);
   // Replaced, not pushed: the browser's Back leaves the prototype instead of undoing the bar.
   useEffect(() => {

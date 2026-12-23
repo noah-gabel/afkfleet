@@ -5,15 +5,9 @@
 //
 // Run `pnpm single` first, then: `node scripts/check-d2.mjs [name …]`, with no name for all of them, or
 // `--file=<path>` for another build. It ends with an error if one doesn't hold.
-import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const { chromium } = createRequire(join(here, "../../apps/desktop/package.json"))(
-  "@playwright/test",
-);
+import { app, askedOf, chromium, FILE as FRIENDS, linkTo, load, named } from "./edge.mjs";
 
 const checks = {
   still,
@@ -31,23 +25,19 @@ const checks = {
   titles,
   payout,
   "auction-time": auctionTime,
+  settings,
 };
 
 const given = process.argv.slice(2);
 const names = given.filter((one) => !one.startsWith("--"));
 const [option, ...more] = given.filter((one) => one.startsWith("--"));
-const wrong = names.find((one) => !(one in checks));
-if (
-  wrong !== undefined ||
-  more.length > 0 ||
-  (option !== undefined && !option.startsWith("--file="))
-) {
-  throw new Error(`no check ${wrong ?? option}: there are ${Object.keys(checks).join(", ")}`);
+if (more.length > 0 || (option !== undefined && !option.startsWith("--file="))) {
+  throw new Error(`there's no ${[option, ...more].join(" ")}: there's only --file=<path>`);
 }
-const FILE =
-  option === undefined
-    ? join(here, "../target/afkfleet-prototype.html")
-    : resolve(option.slice("--file=".length));
+const asked = askedOf(Object.keys(checks), names);
+/** An older build doesn't say which settings it knows. */
+const isOther = option !== undefined;
+const FILE = isOther ? resolve(option.slice("--file=".length)) : FRIENDS;
 
 const browser = await chromium.launch({ channel: "msedge" });
 
@@ -58,14 +48,11 @@ async function open(choices, { reduced = false } = {}) {
     reducedMotion: reduced ? "reduce" : "no-preference",
   });
   page.on("pageerror", (error) => process.stdout.write(`an error on the page: ${error}\n`));
-  await page.goto(
-    `${pathToFileURL(FILE).href}#${new URLSearchParams({ topic: "d3", o: "a", who: "admin", w: 1100, ...choices })}`,
-  );
+  const all = { topic: "d3", o: "a", who: "admin", w: 1100, ...choices };
+  await (isOther ? page.goto(linkTo(FILE, all)) : load(page, FILE, all));
   await page.waitForTimeout(400);
   return page;
 }
-const app = (page) => page.locator('[data-slot="app-window"]');
-const named = (page, name) => app(page).locator(`[data-name="${name}"]`).filter({ visible: true });
 const button = (page, name) =>
   app(page).getByRole("button", { name }).filter({ visible: true }).first();
 /** Presses a motion's Play in the tuning panel without the pointer, which stays where it is. */
@@ -120,7 +107,7 @@ async function still() {
       [OVERVIEW, "overview-summary"],
       [COLUMN, "all-bots"],
     ]) {
-      const page = await open({ w, tune: "open", panel: "open" });
+      const page = await open({ w, panel: "open" });
       await showPanel(page);
       await named(page, over).first().hover();
       await page.waitForTimeout(200);
@@ -812,22 +799,45 @@ async function auctionTime() {
   return found;
 }
 
-let failed = 0;
-for (const [name, check] of Object.entries(checks)) {
-  if (names.length === 0 || names.includes(name)) {
-    let found;
-    try {
-      found = await check();
-    } catch (error) {
-      found = [String(error.message).split("\n")[0]];
-    }
-    failed += found.length === 0 ? 0 : 1;
-    process.stdout.write(
-      found.length === 0
-        ? `ok     ${name}\n`
-        : `FAILS  ${name}\n${found.map((one) => `         ${one}\n`).join("")}`,
+/** A setting that doesn't exist is told from one that does, so a script can stop at it. */
+async function settings() {
+  const page = await browser.newPage();
+  const found = [];
+  for (const [choices, isKnown] of [
+    [{ tune: "blur:0,type:1.12,spacing:1.2" }, true],
+    [{ topic: "d1", o: "e", look: 3, m: 1, lab: "open" }, true],
+    [{ tune: "sheet:0;overlay:0" }, false],
+    [{ tune: "type:1.12;density:1.2" }, false],
+    [{ tune: "blur:50" }, false],
+    [{ topic: "d3", o: "e" }, false],
+    [{ room: "compact" }, false],
+  ]) {
+    const taken = await load(page, FILE, choices).then(
+      () => true,
+      () => false,
     );
+    if (taken !== isKnown) {
+      found.push(`${new URLSearchParams(choices)} is ${taken ? "taken" : "refused"}`);
+    }
   }
+  await page.close();
+  return found;
+}
+
+let failed = 0;
+for (const name of asked) {
+  let found;
+  try {
+    found = await checks[name]();
+  } catch (error) {
+    found = [String(error.message).split("\n")[0]];
+  }
+  failed += found.length === 0 ? 0 : 1;
+  process.stdout.write(
+    found.length === 0
+      ? `ok     ${name}\n`
+      : `FAILS  ${name}\n${found.map((one) => `         ${one}\n`).join("")}`,
+  );
 }
 await browser.close();
 process.stdout.write(failed === 0 ? "\nAll of it holds.\n" : `\n${failed} don't hold.\n`);

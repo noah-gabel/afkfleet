@@ -1,28 +1,34 @@
 // Measures the D2 prototype in the installed Edge and writes what it found to
 // target/shots/d2/measured.md: how long each motion really takes beside its designed time, whether one
 // that's turned around keeps its place and its speed, whether anything can't be clicked meanwhile, how
-// many frames are dropped, how often the page is laid out, the contrast of every text and every focus
-// ring, and, in the user's own file, whether each texture is drawn in whole pixels.
+// many frames are dropped, how often the page is laid out, whether every button does something, and, in
+// the user's own file, whether each texture is drawn in whole pixels. The contrast is measured by
+// contrast.mjs, the blur in a real window by measure-blur.mjs.
 //
 // Run `pnpm single` first (and `pnpm mine` for the last part), then: `node scripts/measure-d2.mjs [part …]`,
-// with none of the parts for all: times turns clicks frames contrast textures reduced.
+// with none of the parts for all: times turns clicks frames reduced controls textures. A part or a setting
+// that doesn't exist is an error.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  app,
+  askedOf,
+  chromium,
+  FILE,
+  LOOKS,
+  linkTo,
+  load,
+  MINE,
+  named,
+  OUT,
+  STYLES,
+  WALKS,
+  walkTo,
+} from "./edge.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const { chromium } = createRequire(join(here, "../../apps/desktop/package.json"))(
-  "@playwright/test",
-);
-const FILE = join(here, "../target/afkfleet-prototype.html");
-const MINE = join(here, "../target/afkfleet-prototype-mine.html");
-const OUT = join(here, "../target/shots/d2");
 mkdirSync(OUT, { recursive: true });
 
-const STYLES = { 1: "Travel", 2: "Settle", 3: "Dissolve" };
-const LOOKS = { 1: "Graphite", 2: "Soft depth", 3: "Quiet" };
 /** When the sheet's × is pressed, in milliseconds after the press that opens it. */
 const PRESSES = [40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 260];
 /** From src/shared/motion/styles.ts: until it's first at its end, and until a fade is over. */
@@ -82,7 +88,7 @@ async function open(choices, { file = FILE, scaled = null, reduced = false, byHa
     await page.addInitScript(clockByHand);
   }
   page.on("pageerror", (error) => say(`**An error on the page:** ${error}`));
-  await page.goto(`${pathToFileURL(file).href}#${new URLSearchParams(choices)}`);
+  await load(page, file, choices);
   await page.waitForTimeout(400);
   await page.evaluate(() => {
     window.rests = [];
@@ -90,9 +96,6 @@ async function open(choices, { file = FILE, scaled = null, reduced = false, byHa
   });
   return page;
 }
-const app = (page) => page.locator('[data-slot="app-window"]');
-const named = (page, name) => app(page).locator(`[data-name="${name}"]`).filter({ visible: true });
-
 const BOT = { topic: "d1", o: "e", who: "user", w: 1100, t: "light" };
 async function openBot(choices, options) {
   const page = await open({ ...BOT, ...choices }, options);
@@ -119,69 +122,18 @@ const play = (name) => (page) =>
     [...row.querySelectorAll("button")].at(-1).click();
   }, name);
 
-/** The screens every look is measured on: a name, what to open, and the buttons to press. */
-const WALKS = [
-  ["overview", { topic: "d1", o: "e" }, []],
-  ["bot page", { topic: "d1", o: "e" }, [/^BerryBot/]],
-  ["job sheet", { topic: "d1", o: "e" }, [/^BerryBot/, /^Change job/]],
-  ["menu", { topic: "d1", o: "e" }, [/^kim/]],
-  ["first run", { topic: "d1", o: "e", who: "new" }, []],
-  ["audit log", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Audit log/]],
-  ["agents", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Agents/]],
-  ["D3 A", { topic: "d3", o: "a" }, [/^BerryBot/]],
-  ["D3 A, jobs", { topic: "d3", o: "a" }, [/^BerryBot/, /^Change job/]],
-  ["D3 A, spot", { topic: "d3", o: "a" }, [/^AfkBot1/, /^Change job/, /^Click-farm/]],
-  ["D3 A, schedule", { topic: "d3", o: "a" }, [/^BerryBot/, /^Settings of Pay/, /^On a sch/]],
-  ["D3 A, sent and read", { topic: "d3", o: "a" }, [/^BerryBot/, /^What it sent/, /\/sell/]],
-  ["D3 A, Control", { topic: "d3", o: "a", who: "admin" }, [/^Miner_2/, /^Settings of Pay/]],
-  ["Workshop", { topic: "d3", o: "a", who: "admin" }, [/^Workshop/]],
-  ["D3 B", { topic: "d3", o: "b" }, [/^BerryBot/]],
-  ["D3 C", { topic: "d3", o: "c" }, [/^BerryBot/]],
-];
-
-async function walkTo(page, steps) {
-  for (const step of steps) {
-    await app(page)
-      .getByRole("button", { name: step })
-      .filter({ visible: true })
-      .first()
-      .click({ timeout: 30_000 });
-    await page.waitForTimeout(450);
-  }
-}
-
-/** Waits until nothing fades or moves any more: a colour read half way through a fade isn't the design's. */
-async function settled(page) {
-  await page.waitForFunction(
-    () =>
-      document
-        .getAnimations()
-        .every(
-          (one) => one.playState !== "running" || one.effect?.getTiming().iterations === Infinity,
-        ) &&
-      document.querySelector(
-        '[data-slot="app-window"] [style*="will-change: transform, opacity"]',
-      ) === null,
-    null,
-    { timeout: 30_000, polling: 100 },
-  );
-}
-
 const parts = {
   times,
   turns,
   clicks,
   frames,
   reduced,
-  contrast,
   controls,
   textures,
 };
 const asked = process.argv.slice(2);
-for (const [name, measure] of Object.entries(parts)) {
-  if (asked.length === 0 || asked.includes(name)) {
-    await measure();
-  }
+for (const name of askedOf(Object.keys(parts), asked)) {
+  await parts[name]();
 }
 await browser.close();
 writeFileSync(
@@ -464,7 +416,13 @@ async function clicks() {
       const box = await locator.boundingBox();
       return [box.x + box.width / 2, box.y + box.height / 2];
     };
-    const live = () => page.locator('[role="dialog"]:not([inert] *)').count();
+    // What a press did is asked for up to a second: on a busy PC its first frame can come 150 ms after it,
+    // and a press that was only slow isn't one that was lost.
+    const soon = (there) =>
+      page.waitForFunction(there, null, { timeout: 1_000, polling: "raf" }).then(
+        () => true,
+        () => false,
+      );
     const change = await centre(named(page, "change-job").first());
     await page.mouse.click(...change);
     await page.waitForTimeout(500);
@@ -478,8 +436,9 @@ async function clicks() {
         await page.mouse.click(...change);
         await page.waitForTimeout(wait);
         await page.mouse.click(...(where === "seen" ? await centre(cross) : there));
-        await page.waitForTimeout(30);
-        const isClosed = (await live()) === 0;
+        const isClosed = await soon(
+          () => document.querySelector('[role="dialog"]:not([inert] *)') === null,
+        );
         tries[where].push(isClosed ? "closes" : "**not**");
         await page.waitForTimeout(500);
         if (!isClosed) {
@@ -495,21 +454,23 @@ async function clicks() {
     await page.mouse.click(...there);
     await page.waitForTimeout(30);
     await page.mouse.click(...fold);
-    await page.waitForTimeout(50);
-    const folding = await page
-      .locator('[data-name="column"]')
-      .evaluate((el) => Number(el.style.getPropertyValue("--fold")) < 1);
+    const folding = await soon(
+      () =>
+        Number(document.querySelector('[data-name="column"]').style.getPropertyValue("--fold")) < 1,
+    );
     // While the column folds, a bot in it.
     await page.mouse.click(...(await centre(named(page, "bot-row").nth(0))));
-    await page.waitForTimeout(40);
-    const opened = await named(page, "bot-header").first().innerText();
+    const opened = await soon(
+      () =>
+        !document.querySelector('[data-name="bot-header"] h1')?.textContent.includes("BerryBot"),
+    );
     rows.push([
       STYLES[style],
       ...[tries.seen, tries.there].map(
         (all) => `closes ${all.filter((one) => one === "closes").length} of ${all.length}`,
       ),
       folding ? "folds" : "**nothing**",
-      opened.includes("BerryBot") ? "**nothing**" : "opens it",
+      opened ? "opens it" : "**nothing**",
     ]);
     await page.close();
   }
@@ -541,11 +502,11 @@ async function frames() {
       "",
       press('[data-name="change-job"]'),
     ],
-    ["The sheet opens, blur off", press('[data-name="change-job"]'), "sheet:0;overlay:0"],
+    ["The sheet opens, blur off", press('[data-name="change-job"]'), "blur:0"],
     [
       "The sheet closes, blur off",
       press('[role="dialog"] button[aria-label="Close"]'),
-      "sheet:0;overlay:0",
+      "blur:0",
       press('[data-name="change-job"]'),
     ],
     ["The column folds", press('[data-name="column-fold"]'), ""],
@@ -647,82 +608,6 @@ async function reduced() {
   table(["Moment", ...Object.values(STYLES)], rows);
 }
 
-/** Every text and every focus ring on every screen, in each look and theme, against what's behind it. */
-async function contrast() {
-  say("## Contrast");
-  say();
-  say(
-    "Every visible text on the overview, a bot's page, a sheet, a menu, the first run, the admin's audit log and agents, and D3's three options (its option A also with its jobs, a spot, a schedule, what a bot sent and a shared bot), with the colours the browser computed, laid over each other. AA asks for 4.5, for large text (24 px, or 19 px bold) for 3; a focus ring and a control's line for 3. Disabled controls aren't measured.",
-  );
-  say();
-  const rows = [];
-  const bad = [];
-  const strong = { tune: "state:1.75" };
-  for (const [look, more] of [[1], [2], [3], [1, strong], [2, strong], [3, strong]]) {
-    for (const theme of ["light", "dark"]) {
-      let texts = 0;
-      let lines = 99;
-      let least = { ratio: 99, text: "" };
-      let rings = 99;
-      let words = 99;
-      for (const [name, choices, steps] of WALKS) {
-        const page = await open({
-          who: "user",
-          w: 1100,
-          m: 3,
-          ...choices,
-          ...more,
-          look,
-          t: theme,
-        });
-        await walkTo(page, steps);
-        await settled(page);
-        const found = await page.evaluate(measureContrast);
-        texts += found.texts;
-        rings = Math.min(rings, found.ring);
-        words = Math.min(words, found.state);
-        lines = Math.min(lines, found.line);
-        if (found.least.ratio < least.ratio) {
-          least = { ...found.least, text: `“${found.least.text}”, ${name}` };
-        }
-        for (const one of found.bad) {
-          bad.push([`${look} ${theme}`, name, one]);
-        }
-        await page.close();
-      }
-      rows.push([
-        `${look} · ${LOOKS[look]}${more ? ", state colours at their strongest" : ""}`,
-        theme,
-        texts,
-        `${least.ratio.toFixed(2)} (${least.text})`,
-        words.toFixed(2),
-        rings.toFixed(2),
-        lines.toFixed(2),
-      ]);
-    }
-  }
-  table(
-    [
-      "Look",
-      "Theme",
-      "Texts",
-      "Least of the texts",
-      "Least of the states' words",
-      "Least of the focus ring",
-      "Least of a field's line",
-    ],
-    rows,
-  );
-  if (bad.length === 0) {
-    say("None below its AA limit.");
-  } else {
-    say(`**${bad.length} below AA:**`);
-    say();
-    table(["Look", "Screen", "What"], bad.slice(0, 40));
-  }
-  say();
-}
-
 /** Whether every button does something, and whether the keyboard reaches and shows every control. */
 async function controls() {
   say("## Every control");
@@ -736,7 +621,7 @@ async function controls() {
   for (const [name, choices, steps] of WALKS) {
     const row = [name];
     const page = await browser.newPage({ viewport: { width: 1420, height: 900 } });
-    const url = `${pathToFileURL(FILE).href}#${new URLSearchParams({ who: "user", w: 1100, m: 3, look: 2, t: "light", ...choices })}`;
+    const url = linkTo(FILE, { who: "user", w: 1100, m: 3, look: 2, t: "light", ...choices });
     const reach = async () => {
       await page.goto("about:blank");
       await page.goto(url);
@@ -886,104 +771,6 @@ function focused() {
   };
 }
 
-/** Runs in the page. */
-function measureContrast() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const pen = canvas.getContext("2d", { willReadFrequently: true });
-  const parse = (colour) => {
-    pen.clearRect(0, 0, 1, 1);
-    pen.fillStyle = colour;
-    pen.fillRect(0, 0, 1, 1);
-    const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
-    return [r, g, b, a / 255];
-  };
-  const over = (top, below) =>
-    [0, 1, 2].map((i) => top[i] * top[3] + below[i] * (1 - top[3])).concat(1);
-  const light = ([r, g, b]) => {
-    const [x, y, z] = [r, g, b].map((v) => {
-      const c = v / 255;
-      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * x + 0.7152 * y + 0.0722 * z;
-  };
-  const ratio = (one, other) => {
-    const [a, b] = [light(one), light(other)].sort((x, y) => y - x);
-    return (a + 0.05) / (b + 0.05);
-  };
-  const app = document.querySelector('[data-slot="app-window"]');
-  /** What's painted behind `element`, itself included. */
-  const ground = (element) => {
-    const layers = [];
-    for (let one = element; one !== null; one = one.parentElement) {
-      const colour = parse(getComputedStyle(one).backgroundColor);
-      if (colour[3] > 0) {
-        layers.push(colour);
-        if (colour[3] === 1) {
-          break;
-        }
-      }
-    }
-    return layers.reverse().reduce((below, top) => over(top, below), [255, 255, 255, 1]);
-  };
-  const dialog = [...app.querySelectorAll('[role="dialog"][aria-modal]')].at(-1);
-  const out = { texts: 0, least: { ratio: 99, text: "" }, ring: 99, line: 99, state: 99, bad: [] };
-  const walker = document.createTreeWalker(dialog ?? app, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    const text = node.textContent.trim();
-    const element = node.parentElement;
-    if (text === "" || element.closest("[inert], .sr-only, [hidden], svg, option") !== null) {
-      continue;
-    }
-    const box = element.getBoundingClientRect();
-    const style = getComputedStyle(element);
-    if (box.width < 2 || box.height < 2 || style.visibility === "hidden") {
-      continue;
-    }
-    let seen = 1;
-    let isOff = false;
-    for (let one = element; one !== null; one = one.parentElement) {
-      seen *= Number(getComputedStyle(one).opacity);
-      isOff ||= one.matches(":disabled, [aria-disabled=true]");
-    }
-    if (isOff || seen < 0.99) {
-      continue;
-    }
-    const behind = ground(element);
-    const value = ratio(over(parse(style.color), behind), behind);
-    const size = Number.parseFloat(style.fontSize);
-    const needs = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5;
-    out.texts += 1;
-    if (element.closest('[data-name="state"]') !== null) {
-      out.state = Math.min(out.state, value);
-    }
-    if (value < out.least.ratio && needs === 4.5) {
-      out.least = { ratio: value, text: text.slice(0, 40) };
-    }
-    if (value < needs) {
-      out.bad.push(`${value.toFixed(2)} “${text.slice(0, 40)}”`);
-    }
-  }
-  const ring = parse(getComputedStyle(app).getPropertyValue("--ring"));
-  for (const one of (dialog ?? app).querySelectorAll("button, input, select, a")) {
-    if (one.closest("[inert]") === null && one.getBoundingClientRect().width > 0) {
-      const behind = ground(one.parentElement);
-      out.ring = Math.min(out.ring, ratio(over(ring, behind), behind));
-    }
-  }
-  for (const field of (dialog ?? app).querySelectorAll("input:not([type=range]), select")) {
-    const box = field.getBoundingClientRect();
-    if (field.closest("[inert]") === null && box.width > 0 && !field.disabled) {
-      const behind = ground(field.parentElement);
-      const line = parse(getComputedStyle(field).borderTopColor);
-      if (line[3] > 0 && Number.parseFloat(getComputedStyle(field).borderTopWidth) > 0) {
-        out.line = Math.min(out.line, ratio(over(line, behind), behind));
-      }
-    }
-  }
-  return out;
-}
-
 /** In the user's own file: each texture as it's on the screen beside the same one enlarged by the sum. */
 async function textures() {
   say("## The textures' pixels");
@@ -1015,7 +802,7 @@ async function textures() {
     // In real time: a fast farm changes the inventory between the picture and the comparison.
     const still = { topic: "d3", o: "a", time: "real" };
     const page = await openBot(
-      { ...still, look, m: 1, w, ...(room ? { tune: "type:1.12;density:1.2" } : {}) },
+      { ...still, look, m: 1, w, ...(room ? { tune: "type:1.12,spacing:1.2" } : {}) },
       { file: MINE, scaled },
     );
     const inventory = named(page, "inventory").first();

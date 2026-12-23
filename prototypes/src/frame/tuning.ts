@@ -64,6 +64,18 @@ export function inRange(of: Slider, value: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** The settings of `text` from the hash that aren't understood, or lie outside their slider's range. */
+export function unreadTuning(text: string): readonly string[] {
+  return text.split(",").filter((part) => {
+    const [key = "", raw = ""] = part.split(":");
+    return !(
+      (key === "tint" && isTint(raw)) ||
+      (key === "reduceMotion" && ["true", "false"].includes(raw)) ||
+      (isSlider(key) && raw !== "" && inRange(key, Number(raw)) === Number(raw))
+    );
+  });
+}
+
 /** What `text` from the hash sets (`speed:1.5,tint:warm`), over the designed values. */
 export function parseTuning(text: string | null, look: LookId): Tuning {
   let tuning = designedOf(look);
