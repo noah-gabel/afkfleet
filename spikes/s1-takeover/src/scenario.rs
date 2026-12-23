@@ -863,6 +863,7 @@ pub async fn run(way: Way, hub: Arc<Hub>, bot: Client, long: bool) -> bool {
         let word = rcon::run("list");
         r.check("still there after 70 s", word.contains(BOT), word);
     }
+    let earlier = visitor.direct.tap.lock().unwrap().acks.iter().copied().max().unwrap_or(0);
     println!("== step 3: the hand-back");
     hand_back(r, &hub, &bot, visitor).await;
 
@@ -894,6 +895,19 @@ pub async fn run(way: Way, hub: Arc<Hub>, bot: Client, long: bool) -> bool {
     r.check("the client is in play again", again, format!("{:?}", hub.with(|h| h.gate)));
     let (server, here) = (rcon::position(BOT).unwrap(), position(&visitor.client));
     r.check("the client stands where the server has it", near(here, server, 0.05), format!("{here:?} and {server:?}"));
+    // This client counts its changes of blocks from the start again, in a session where an
+    // earlier one has counted further.
+    let feet = here.to_block_pos_floor();
+    let ground = BlockPos::new(feet.x + 1, feet.y - 1, feet.z + 1);
+    let was = block(&visitor.client, ground);
+    visitor.client.start_mining(ground);
+    let gone = wait(S5, || block(&bot, ground).is_some_and(|state| state.is_air())).await;
+    sleep(Duration::from_millis(300)).await;
+    let word = rcon::run(&format!("execute if block {} {} {} minecraft:air", ground.x, ground.y, ground.z));
+    let acks = visitor.direct.tap.lock().unwrap().acks.clone();
+    r.check("a later client's changes of blocks count from the start, and the server takes them",
+        was.is_some_and(|b| !b.is_air()) && gone && word.contains("passed") && acks.first().is_some_and(|first| *first <= earlier),
+        format!("acknowledged {acks:?}, an earlier client up to {earlier}, server: {word}"));
     visitor.leave();
     let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
     r.check("the bot has the session again", free, free);

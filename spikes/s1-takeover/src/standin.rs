@@ -47,6 +47,8 @@ pub struct Tap {
     pub packs: Vec<(bool, bool)>,
     pub pack_answered_at: Option<Instant>,
     pub configured_at: Option<Instant>,
+    /// The server's acknowledgements of changed blocks: the numbers the client gave them.
+    pub acks: Vec<u32>,
     /// The dimension of the last login or respawn.
     pub dimension: String,
 }
@@ -107,6 +109,7 @@ impl Direct {
                                 tap.strangers.push(p.uuid);
                             }
                         }
+                        ClientboundGamePacket::BlockChangedAck(p) => tap.acks.push(p.seq),
                         ClientboundGamePacket::ResourcePackPush(p) => tap.packs.push((true, p.required)),
                         ClientboundGamePacket::LevelChunkWithLight(_) => tap.chunks_at = Some(now),
                         ClientboundGamePacket::PlayerPosition(_) => {

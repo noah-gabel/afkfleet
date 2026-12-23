@@ -1,8 +1,9 @@
 //! Way B: what the server sent, kept so that a joining client can be sent it again.
 //!
 //! Bytes are kept as they came wherever one packet replaces the last (chunks, abilities, the
-//! commands, a boss bar's name). Only what is a *change* is kept decoded and written new: an
-//! entity's position and data, the blocks and the light that changed in a chunk.
+//! commands, a boss bar's name), and so is each item of an entity's data and equipment. Only
+//! what else is a *change* is kept decoded and written new: an entity's position and
+//! attributes, the blocks and the light that changed in a chunk.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -651,7 +652,7 @@ impl Cache {
         };
         let mut login = self.login.clone().unwrap();
         login.common = self.spawn.clone().unwrap();
-        // This leg signs nothing, so the client must not warn that chat can't be verified.
+        // This leg signs nothing. A vanilla client may say at the join that chat can't be verified.
         login.enforces_secure_chat = false;
         let own = login.entity_id;
         out.push(game(ClientboundGamePacket::Login(login)));
