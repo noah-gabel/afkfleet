@@ -251,7 +251,7 @@ struct Track {
     sets: u64,
     changes: Vec<u64>,
     places: Vec<String>,
-    shapes: Vec<(String, u64)>,
+    shapes: Vec<String>,
     /// A sidebar line's score, and when the line went away.
     value: i64,
     gone_ms: Option<u64>,
@@ -261,6 +261,11 @@ impl Track {
     /// Takes the text as it is at `ms`. A change is one of the text a player sees, not of its
     /// colour alone.
     fn set(&mut self, ms: u64, parts: Vec<(String, Pieces)>, redactor: &Redactor) {
+        if self.sets > 0 && self.parts == parts {
+            // As at most lines whenever one of them changes: searching them again takes seconds.
+            self.sets += 1;
+            return;
+        }
         let text = |parts: &[(String, Pieces)]| {
             parts
                 .iter()
@@ -281,9 +286,8 @@ impl Track {
             }
         }
         let shape = self.shape(redactor);
-        match self.shapes.iter_mut().find(|(known, _)| *known == shape) {
-            Some((_, times)) => *times += 1,
-            None => self.shapes.push((shape, 1)),
+        if !self.shapes.contains(&shape) {
+            self.shapes.push(shape);
         }
     }
 
@@ -323,7 +327,7 @@ impl Track {
     fn write(&self, out: &mut String, what: &str) {
         let _ = writeln!(out, "- **Changed** {}.", self.changed());
         let _ = writeln!(out, "- **{what}**");
-        for (shape, _) in self.shapes.iter().take(MAX_SHAPES) {
+        for shape in self.shapes.iter().take(MAX_SHAPES) {
             let _ = writeln!(out, "  - {shape}");
         }
         if self.shapes.len() > MAX_SHAPES {
