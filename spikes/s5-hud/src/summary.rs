@@ -7,7 +7,10 @@ use std::{
 
 use serde_json::Value;
 
-use crate::text::{Piece, Pieces, Redactor, flatten, flatten_name, plain};
+use crate::{
+    faults::UNNAMED,
+    text::{Piece, Pieces, Redactor, flatten, flatten_name, plain},
+};
 
 /// At most this many shapes of one text are listed.
 const MAX_SHAPES: usize = 40;
@@ -596,18 +599,7 @@ pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> St
     for words in kicks(records, redactor) {
         let _ = writeln!(out, "- The server's reason: `{words}`.");
     }
-    let unreadable = counts(&end["unreadable"]);
-    if !unreadable.is_empty() {
-        let _ = writeln!(
-            out,
-            "- **Packets azalea couldn't read:** {unreadable}. Repaired by this tool, and so in here \
-             all the same: {}. Any other of them is missing.",
-            match counts(&end["repaired"]) {
-                repaired if repaired.is_empty() => "none".to_owned(),
-                repaired => repaired,
-            }
-        );
-    }
+    unreadable(&mut out, end);
 
     out.push_str("\n## The sidebar\n\n");
     if lines.lines.is_empty() {
@@ -739,14 +731,38 @@ fn counts(counts: &Value) -> String {
         .join(", ")
 }
 
-/// Whether a name of the tab list can be missing: in a packet that stayed unreadable, in a record
-/// that is lost, or behind the raw log's end.
+/// The packets azalea couldn't read, and why as a kind: words of `faults` alone, none of the
+/// server's.
+fn unreadable(out: &mut String, end: &Value) {
+    let faults = end["unreadable"].as_array().map_or(&[][..], Vec::as_slice);
+    if faults.is_empty() {
+        return;
+    }
+    out.push_str(
+        "- **Packets azalea couldn't read.** What this tool repaired of the HUD's and the tab \
+         list's is in here all the same. Any other of them is missing.\n\n  \
+         | Packet | Why | At | How often | Repaired |\n  |---|---|---|---:|---:|\n",
+    );
+    for fault in faults {
+        let _ = writeln!(
+            out,
+            "  | {} | {} | {} | {} | {} |",
+            string(fault, "packet"),
+            string(fault, "kind"),
+            string(fault, "field"),
+            fault["times"],
+            fault["repaired"]
+        );
+    }
+}
+
+/// Whether a name of the tab list can be missing: in a packet that stayed unreadable (one whose
+/// name isn't known, too), in a record that is lost, or behind the raw log's end.
 fn names_are_missing(records: &[Value], end: &Value) -> bool {
-    let packets = |counts: &str| {
-        let times = &end[counts]["player_info_update"];
-        times.as_u64().unwrap_or_default()
-    };
-    packets("unreadable") > packets("repaired")
+    let faults = end["unreadable"].as_array().into_iter().flatten();
+    faults
+        .filter(|fault| fault["packet"] == "player_info_update" || fault["packet"] == UNNAMED)
+        .any(|fault| fault["times"] != fault["repaired"])
         || end["cut"] == true
         || records.iter().any(|record| record["type"] == "lost")
 }
@@ -1171,21 +1187,27 @@ mod tests {
     /// The names are what other players are known by.
     #[test]
     fn its_top_says_so_if_the_tab_lists_names_are_not_all_known() {
-        let end = |unreadable: Value, repaired: Value, cut: bool| {
+        let end = |unreadable: Value, cut: bool| {
             json!({"ms": 60_000, "type": "end", "reason": "it left after its time",
-                "unreadable": unreadable, "repaired": repaired, "cut": cut})
+                "unreadable": unreadable, "cut": cut})
         };
-        let tab = |times: u64| json!({"player_info_update": times, "set_score": 1});
+        let packet = |name: &str, times: u64, repaired: u64| {
+            json!({"packet": name, "kind": "other", "field": null, "times": times,
+                "repaired": repaired})
+        };
+        let tab = |times, repaired| packet("player_info_update", times, repaired);
         let lost = json!({"type": "lost"});
         let mut wrong = Vec::new();
         for (warned, records) in [
-            (true, vec![end(tab(1), json!({}), false)]),
-            (true, vec![end(tab(3), tab(2), false)]),
-            (true, vec![lost, end(json!({}), json!({}), false)]),
-            (true, vec![end(json!({}), json!({}), true)]),
-            (false, vec![end(tab(2), tab(2), false)]),
-            (false, vec![end(json!({"set_score": 1}), json!({}), false)]),
-            (false, vec![end(json!({}), json!({}), false)]),
+            (true, vec![end(json!([tab(1, 0)]), false)]),
+            (true, vec![end(json!([tab(2, 2), tab(3, 2)]), false)]),
+            // One whose name isn't known can be the tab list's.
+            (true, vec![end(json!([packet(UNNAMED, 1, 0)]), false)]),
+            (true, vec![lost, end(json!([]), false)]),
+            (true, vec![end(json!([]), true)]),
+            (false, vec![end(json!([tab(2, 2)]), false)]),
+            (false, vec![end(json!([packet("set_score", 1, 0)]), false)]),
+            (false, vec![end(json!([]), false)]),
         ] {
             let summary = summary(&records);
             let begins =
@@ -1195,6 +1217,34 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn its_table_says_why_packets_were_unreadable() {
+        let end = json!({"ms": 60_000, "type": "end", "reason": "it left after its time",
+        "unreadable": [
+            {"packet": "server_data", "kind": "other", "field": null, "times": 1, "repaired": 0},
+            {"packet": "set_player_team", "kind": "a number out of its range",
+                "field": "shadow_color", "times": 896, "repaired": 895},
+        ]});
+
+        let summary = summary(&[end]);
+
+        let table: Vec<&str> = summary
+            .lines()
+            .skip_while(|line| !line.starts_with("- **Packets azalea couldn't read."))
+            .take_while(|line| !line.starts_with("## "))
+            .filter(|line| line.starts_with("  |"))
+            .collect();
+        assert_eq!(
+            table,
+            [
+                "  | Packet | Why | At | How often | Repaired |",
+                "  |---|---|---|---:|---:|",
+                "  | server_data | other |  | 1 | 0 |",
+                "  | set_player_team | a number out of its range | shadow_color | 896 | 895 |",
+            ]
+        );
     }
 
     #[test]
@@ -1382,7 +1432,8 @@ mod tests {
                 "reason": shown("\u{1b}[2JAfkBot1 (2001:db8:85a3::8a2e), see \
                     hoster.example/ban/0a1b2c3d-4e5f")}),
             json!({"ms": 60_000, "type": "end", "reason": "the server kicked it",
-                "unreadable": {"player_info_update": 2}, "repaired": {"player_info_update": 1}}),
+                "unreadable": [{"packet": "player_info_update", "kind": "the data ended early", "field": null,
+                    "times": 2, "repaired": 1}]}),
         ]);
         let host = "play.myserver.hoster.example";
         let redactor = redactor(&records, "AfkBot1", host);
