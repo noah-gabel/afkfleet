@@ -73,6 +73,7 @@
 
 mod canon;
 mod lost;
+mod own;
 #[cfg(test)]
 mod pins;
 mod quick;
@@ -125,7 +126,9 @@ use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
 pub(crate) use self::lost::placed;
-pub(crate) use self::read::{live_item, view};
+use self::own::OwnSlots;
+pub(crate) use self::own::own_slots;
+pub(crate) use self::read::view;
 pub(crate) use self::send::command;
 #[cfg(test)]
 pub(crate) use self::send::perform;
@@ -172,6 +175,9 @@ pub(crate) struct Menus {
     /// goes out over the game ticks to come ([`pace`]); while it's kept, the
     /// gate owes its barrier.
     batch: Option<Box<send::Paced>>,
+    /// Which of the bot's own slots the server told, and where, for its live
+    /// facts.
+    own: OwnSlots,
 }
 
 /// A screen the server opened before the reply to the bot's own close, as
@@ -263,6 +269,7 @@ impl Menus {
             kept: None,
             closing_too: None,
             batch: None,
+            own: OwnSlots::default(),
         }
     }
 
@@ -366,6 +373,7 @@ impl Menus {
             state: StateId::new(0),
             offers: Vec::new(),
         });
+        self.own.opened(kind);
         self.reports.menu(MenuReport::Opened(id));
         Some(id)
     }
@@ -377,6 +385,7 @@ impl Menus {
     fn gone(&mut self, commands: &mut Commands, bot: Entity) -> bool {
         self.end_batch(commands, bot);
         self.gate.closed();
+        self.own.closed();
         match self.screen.take() {
             Some(old) => {
                 self.reports.menu(MenuReport::Closed(old.id));
@@ -394,6 +403,7 @@ impl Menus {
     fn unreadable(&mut self, name: Option<&str>, lost: Lost, commands: &mut Commands, bot: Entity) {
         self.end_batch(commands, bot);
         self.gate.unreadable(lost);
+        self.own.lost(name);
         // A content makes the screen sure again, and no content brings a
         // merchant's trades: the ones before are gone for good.
         if name == Some(lost::TRADES)
@@ -420,9 +430,11 @@ impl Menus {
         {
             too.shows_bots_slots = true;
         }
+        let slots = content.items.len();
         // The bot's slots in the content, as the server numbers them.
         let bots = if window == WindowId::INVENTORY {
             self.inventory_state = state;
+            self.own.told_window_0(slots > Player::OFFHAND_SLOT);
             // A vanilla client's window 0 carries its own cursor; it's the
             // one shown while no server screen is open.
             if self.container().is_none() {
@@ -436,9 +448,18 @@ impl Menus {
         {
             open.state = state;
             inventory.carried = content.carried_item.clone();
-            (!open.kind.shows_slots())
+            let kept = (!open.kind.shows_slots())
                 .then(|| servers_bots_slots(open.kind))
-                .flatten()
+                .flatten();
+            // Where the bot's slots start in what the server sent.
+            let first = if open.kind.shows_slots() {
+                (inventory.container_menu.as_deref()).map(|menu| *menu.player_slots_range().start())
+            } else {
+                kept
+            };
+            self.own
+                .told_container(first.is_some_and(|first| slots >= first + BOTS_SLOTS));
+            kept
         } else {
             return;
         };
@@ -484,8 +505,10 @@ impl Menus {
             0 => {
                 let hotbar = Player::is_hotbar_slot(index);
                 if self.container().is_some() && !hotbar {
+                    self.worn_behind_a_screen(inventory, index, &packet.item_stack);
                     return;
                 }
+                self.own.told_slot(index);
                 self.inventory_state = state;
                 if hotbar {
                     // A vanilla client's screens show the bot's own slots,
@@ -508,11 +531,41 @@ impl Menus {
                 if let Some(kept) = self.open_kind().and_then(|kind| of_screen(kind, index)) {
                     self.keep(kept, &packet.item_stack);
                 }
+                if let Some(bots) = self.bots_slot(inventory, index) {
+                    self.own.told_in_container(bots);
+                }
                 self.gate.slot(window, packet.slot);
                 self.updated();
             }
             _ => {}
         }
+    }
+
+    /// Which slot of window 0 the open screen's slot `index` is, as the
+    /// server numbers the screen; `None` for one of the screen's own.
+    fn bots_slot(&self, inventory: &Inventory, index: usize) -> Option<usize> {
+        let kind = self.open_kind()?;
+        if !kind.shows_slots() {
+            return Some(WINDOW_0_FIRST + of_screen(kind, index)?);
+        }
+        let bots = inventory.container_menu.as_deref()?.player_slots_range();
+        let of_36 = index.checked_sub(*bots.start())?;
+        (index <= *bots.end()).then_some(WINDOW_0_FIRST + of_36)
+    }
+
+    /// A slot of window 0 that isn't the hotbar's while a server's screen is
+    /// open: the armor's and the offhand's, which a Paper server tells there
+    /// when they change. azalea leaves them out. Window 0 takes them, for
+    /// the bot's live facts and for what a script sees after the close;
+    /// nothing of the open screen or of its clicks hears of it.
+    fn worn_behind_a_screen(&mut self, inventory: &mut Inventory, index: usize, stack: &ItemStack) {
+        if !Player::ARMOR_SLOTS.contains(&index) && index != Player::OFFHAND_SLOT {
+            return;
+        }
+        if let Some(slot) = inventory.inventory_menu.slot_mut(index) {
+            *slot = stack.clone();
+        }
+        self.own.told_slot(index);
     }
 
     /// A slot of the bot's own inventory, which azalea leaves out: it's
@@ -531,6 +584,7 @@ impl Menus {
         if let Some(kept) = of_window_0(own) {
             self.keep(kept, &packet.contents);
         }
+        self.own.told_slot(own);
         let in_screen = if own == Player::OFFHAND_SLOT || own < *Player::INVENTORY_SLOTS.start() {
             None
         } else {
@@ -722,7 +776,10 @@ fn read_packets(
             }
             ClientboundGamePacket::Login(_) | ClientboundGamePacket::Respawn(_) => {
                 ended(&mut menus, &mut commands, bot);
+                menus.own.entered_a_world();
             }
+            // A mount's, which azalea leaves out: the bot has no such window.
+            ClientboundGamePacket::MountScreenOpen(_) => menus.own.opened_unseen(),
             _ => {}
         }
     }

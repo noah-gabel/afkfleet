@@ -184,7 +184,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(read.len(), 11, "{read:?}");
+        assert_eq!(read.len(), 12, "{read:?}");
         for name in read {
             assert!(
                 lost(Some(&name)).is_some() != LEFT_OUT.iter().any(|(left, _)| *left == name),

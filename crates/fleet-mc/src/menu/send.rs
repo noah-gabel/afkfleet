@@ -687,6 +687,7 @@ fn close(world: &mut World, bot: Entity, seen: ScreenId) -> Result<(), MenuError
         let closing = menus.gate.send_close(seen, at)?;
         menus.batch = None;
         menus.screen = None;
+        menus.own.closed();
         menus.reports.menu(MenuReport::Closed(seen));
         closing
     };

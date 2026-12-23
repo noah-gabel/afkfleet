@@ -30,6 +30,7 @@ async fn slow_live_facts_on_vanilla() {
 
     the_slots_while_a_container_is_open(&mut bench).await;
     the_vitals_and_the_place(&bench).await;
+    a_maximum_that_isnt_20_after_a_join(&mut bench).await;
     another_world(&bench).await;
 
     within("disconnect", bench.session.disconnect()).await;
@@ -42,6 +43,7 @@ async fn slow_live_facts_on_paper() {
 
     the_slots_while_a_container_is_open(&mut bench).await;
     the_vitals_and_the_place(&bench).await;
+    a_maximum_that_isnt_20_after_a_join(&mut bench).await;
 
     within("disconnect", bench.session.disconnect()).await;
 }
@@ -110,7 +112,7 @@ fn holds(known: &LiveFacts, index: u16, what: &str) -> bool {
 
 /// What the server said since `before` lines were heard.
 fn heard_since(bench: &Bench, before: usize) -> Vec<String> {
-    lock(&bench.wire).heard.split_off(before)
+    (lock(&bench.wire).heard.iter().skip(before).cloned()).collect()
 }
 
 fn heard_so_far(bench: &Bench) -> usize {
@@ -312,6 +314,31 @@ async fn the_vitals_and_the_place(bench: &Bench) {
         heard_so_far(bench) - from
     );
     assert_eq!(most(&alive), Some(30.0), "a base outlives a death");
+}
+
+/// A bot whose maximum the server set to 30 before it joined: the first
+/// maximum that's known is 30, never a player's 20.
+async fn a_maximum_that_isnt_20_after_a_join(bench: &mut Bench) {
+    let before = heard_so_far(bench);
+    bench.rejoin().await;
+
+    let known = until(bench, "a maximum after the join", |known| {
+        known
+            .vitals()
+            .is_some_and(|vitals| vitals.max_health.is_some())
+    })
+    .await;
+
+    eprintln!(
+        "MEASURE {} live facts: after joining again {}; the server said {:?}",
+        bench.name,
+        shown(&known),
+        heard_since(bench, before)
+    );
+    assert_eq!(
+        known.vitals().unwrap().max_health.map(|most| most.get()),
+        Some(30.0)
+    );
 }
 
 /// The nether, on its roof: another dimension's name, and everything known

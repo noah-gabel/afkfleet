@@ -174,17 +174,24 @@ pub(crate) struct Bench {
     pub(crate) name: &'static str,
 }
 
+/// A session of the bot's that has joined `server`, its wire recorded in
+/// `wire`.
+async fn join(server: &Server, wire: &Arc<Mutex<Wire>>) -> (McSession, McEvents) {
+    let connector = AzaleaConnector::new(&McConfig::default())
+        .with_targets(TargetPolicy::Unchecked)
+        .with_app_hook(record(bot(1), wire));
+    let (session, mut events) = connect(&connector, server, bot(1), offline(NAME)).await;
+    wait_for(&mut events, "the join", |event| {
+        *event == SessionEvent::Joined
+    })
+    .await;
+    (session, events)
+}
+
 impl Bench {
     pub(crate) async fn new(server: Server, name: &'static str) -> Self {
         let wire = Arc::new(Mutex::new(Wire::default()));
-        let connector = AzaleaConnector::new(&McConfig::default())
-            .with_targets(TargetPolicy::Unchecked)
-            .with_app_hook(record(bot(1), &wire));
-        let (session, mut events) = connect(&connector, &server, bot(1), offline(NAME)).await;
-        wait_for(&mut events, "the join", |event| {
-            *event == SessionEvent::Joined
-        })
-        .await;
+        let (session, events) = join(&server, &wire).await;
         let bench = Self {
             server,
             session,
@@ -195,6 +202,13 @@ impl Bench {
         bench.rcon(&format!("clear {NAME}")).await;
         bench.put(0.5, 0.5, -90.0).await;
         bench
+    }
+
+    /// The bot leaves and joins again: a session of its own, on the same
+    /// wire's record.
+    pub(crate) async fn rejoin(&mut self) {
+        within("disconnect", self.session.disconnect()).await;
+        (self.session, self.events) = join(&self.server, &self.wire).await;
     }
 
     pub(crate) async fn rcon(&self, command: &str) -> String {
