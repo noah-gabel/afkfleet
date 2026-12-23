@@ -43,6 +43,7 @@ export function Sheet({
   mark,
   onClose,
   wide = false,
+  secret = false,
   footer,
   children,
 }: {
@@ -53,6 +54,8 @@ export function Sheet({
   mark?: string;
   onClose: () => void;
   wide?: boolean;
+  /** It shows a secret: it closes at once, with no fade and nothing of it left on the page (D2-7). */
+  secret?: boolean;
   /** What stays at the sheet's foot while the rest scrolls. */
   footer?: ReactNode;
   children: ReactNode;
@@ -86,8 +89,9 @@ export function Sheet({
       inner: inner.current,
       shade: behind.current,
       source: stage === null ? sourceNow() : stage.current,
+      secret,
     });
-  }, [layer, stage, name]);
+  }, [layer, stage, name, secret]);
   useEffect(() => {
     const release = hold();
     const uncover = coverBelow();

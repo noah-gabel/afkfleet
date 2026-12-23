@@ -277,6 +277,5 @@ function Agents() {
 }
 
 function AuditLog() {
-  const { world } = useWorld();
-  return <FilteredEvents events={world.events.filter(isAudited)} />;
+  return <FilteredEvents isShown={isAudited} />;
 }

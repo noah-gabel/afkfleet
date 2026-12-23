@@ -7,6 +7,7 @@ import { CheckIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Become } from "../motion/Become";
 import { ProgressFill } from "../motion/ProgressFill";
+import { useWidest } from "../motion/useWidest";
 import { Button, cx } from "../ui";
 import { ACTIONS } from "../world/jobs";
 import type { ActionId } from "../world/types";
@@ -105,6 +106,8 @@ export function ActionButton({
   onPress: () => void;
 }) {
   const aboutId = useId();
+  const box = useRef<HTMLSpanElement>(null);
+  useWidest(box, '[data-name="bot-card"], [data-name="quick-actions"]');
   const isBusy = progress !== null;
   const text = refused ? "Already waiting" : waits ? "Waiting…" : isBusy ? busy : (result ?? name);
   const was = useRef({ isBusy, back: false });
@@ -114,7 +117,7 @@ export function ActionButton({
   }
   return (
     // Beside others in a row, these make room when it gets wider for its result.
-    <span data-key={name} className="relative inline-flex">
+    <span ref={box} data-key={name} className="relative inline-grid">
       <Button
         data-name="quick-action"
         variant="outline"

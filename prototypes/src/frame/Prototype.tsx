@@ -7,6 +7,7 @@ import { OptionApp } from "../d1/OptionApp";
 import { D3App } from "../d3/D3App";
 import { startActivity } from "../d3/start";
 import { MotionLab } from "../lab/MotionLab";
+import { OrderProvider } from "../shared/order";
 import { usePixels } from "../shared/pictures/Pixels";
 import { seed } from "../shared/world/seed";
 import { WorldProvider } from "../shared/world/world";
@@ -115,7 +116,9 @@ export function Prototype() {
                       tuning={tuning}
                       slow={slow}
                     >
-                      {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
+                      <OrderProvider>
+                        {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
+                      </OrderProvider>
                     </AppWindow>
                   )}
                 </div>

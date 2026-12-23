@@ -1,16 +1,20 @@
-// A number that changes where it stands: a balance, a counter. It counts to its new value, in a style
-// where things travel; in the others, or with less motion, the new number takes the old one's place. A
-// value that comes while it counts is taken from where the number is, with its speed.
+// A number that changes where it stands: a balance, a counter. After something the person did it counts to
+// its new value, in a style where things travel; in the others, or with less motion, the new number takes
+// the old one's place. What changes by itself is simply there (D2-8). A value that comes while it counts
+// is taken from where the number is, with its speed.
 import { useLayoutEffect, useRef } from "react";
 import { arrive, leaveFrom, placeOf } from "./acts";
-import { driveNumber } from "./engine";
+import { driveNumber, isMoving, seen } from "./engine";
 import { FOREVER, mannerOf } from "./styles";
 
 export function Rolling({
   value,
+  own,
   format,
 }: {
   value: number;
+  /** Whether this value came of something the person did. */
+  own: boolean;
   /** How the number is written, on its way too. */
   format: (value: number) => string;
 }) {
@@ -19,12 +23,18 @@ export function Rolling({
   /** What's written, and the number behind it. */
   const last = useRef({ value, text: format(value) });
   const way = useRef({});
+  const isOwn = useRef(own);
+  isOwn.current = own;
   const text = format(value);
   useLayoutEffect(() => {
     const [around, element] = [box.current, face.current];
     const before = last.current;
     last.current = { value, text };
     if (around === null || element === null || before.text === text) {
+      return;
+    }
+    const isCounting = isMoving(way.current);
+    if (!isOwn.current && !isCounting) {
       return;
     }
     const manner = mannerOf(element);
@@ -35,15 +45,17 @@ export function Rolling({
       }
     };
     if (manner.id !== "3" && !manner.reduced) {
-      // It never shows more than there is, also when it's turned around with some speed.
-      const [least, most] = [Math.min(before.value, value), Math.max(before.value, value)];
+      // It never shows more than there is, also when it's turned around with some speed. From where it's
+      // seen: a second change in the same direction finds it still on its way to the first.
+      const from = isCounting ? seen(way.current, "number").value : before.value;
+      const [least, most] = [Math.min(from, value), Math.max(from, value)];
       driveNumber(
         way.current,
         {
-          from: before.value,
+          from,
           to: value,
           spring: manner.spring("go", 1.3, FOREVER),
-          near: (most - least) / 500,
+          near: Math.max(1, most - least) / 500,
         },
         (now) => write(format(Math.min(most, Math.max(least, now)))),
       );

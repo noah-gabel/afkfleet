@@ -11,6 +11,7 @@ import { Moves } from "../../shared/motion/Moves";
 import { Rolling } from "../../shared/motion/Rolling";
 import { useShell } from "../../shared/shell";
 import { Badge, Button, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
+import { wasAsked } from "../../shared/world/change";
 import { jobLine, jobOf, serverOf } from "../../shared/world/jobs";
 import type { ActionId, Bot } from "../../shared/world/types";
 import { hasPreset, useWorld } from "../../shared/world/world";
@@ -96,7 +97,7 @@ function BotCard({ bot }: { bot: Bot }) {
           <span data-name="balance" className="flex flex-col items-end">
             <span className="text-note text-muted-foreground">Balance</span>
             <span className="type-figure">
-              <Rolling value={bot.balance} format={money} />
+              <Rolling value={bot.balance} own={wasAsked(world, [bot])} format={money} />
             </span>
           </span>
         ) : (

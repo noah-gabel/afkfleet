@@ -12,12 +12,14 @@ import { Moves } from "../motion/Moves";
 import { Rolling } from "../motion/Rolling";
 import { useComing } from "../motion/useComing";
 import { PresetOff } from "../PresetOff";
+import { PauseUpdates, useUpdates } from "../pause";
 import { usePreset } from "../preset";
 import { EventIcon } from "../screens/EventTimeline";
 import { Badge, Button, cx, EditionMark, Panel, ScreenTitle, StatusLine } from "../ui";
+import { wasAsked } from "../world/change";
 import { dayName, sentence } from "../world/events";
 import { ACTION_IDS, serverOf } from "../world/jobs";
-import type { Bot } from "../world/types";
+import type { Bot, FleetEvent } from "../world/types";
 import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
 import { Inventory } from "./Inventory";
@@ -60,18 +62,27 @@ export function BotPage({ bot }: { bot: Bot }) {
             <Has bot={bot} />
             <Inventory bot={bot} />
           </Moves>
-          <Moves key="said" part="said" className="flex min-w-0 flex-col gap-cards">
-            <Panel name="live-view" title="Live view">
-              <div className="flex h-32 items-center justify-center rounded-md border border-dashed border-input px-4 text-center text-muted-foreground">
-                Live view, designed later (D7)
-              </div>
-            </Panel>
-            <Chat bot={bot} />
-            <BotTimeline bot={bot} />
-          </Moves>
+          <Said key="said" bot={bot} />
         </Moves>
       </Moves>
     </div>
+  );
+}
+
+/** What's seen and said around it. The chat and the timeline stand still together, by one control. */
+function Said({ bot }: { bot: Bot }) {
+  const updates = useUpdates(bot, (event) => event.bot === bot.name);
+  return (
+    <Moves part="said" className="flex min-w-0 flex-col gap-cards">
+      <Panel name="live-view" title="Live view">
+        <div className="flex h-32 items-center justify-center rounded-md border border-dashed border-input px-4 text-center text-muted-foreground">
+          Live view, designed later (D7)
+        </div>
+      </Panel>
+      <PauseUpdates paused={updates} className="px-1" />
+      <Chat bot={bot} lines={updates.chat} clock={updates.clock} />
+      <BotTimeline bot={bot} events={updates.events.slice(0, SHOWN)} />
+    </Moves>
   );
 }
 
@@ -178,14 +189,14 @@ function Has({ bot }: { bot: Bot }) {
               <div data-name="balance">
                 <dt className="text-note text-muted-foreground">Balance</dt>
                 <dd className="flex items-baseline gap-2 type-figure">
-                  <Rolling value={bot.balance} format={money} />
+                  <Rolling value={bot.balance} own={wasAsked(world, [bot])} format={money} />
                   {shown === null ? null : <Moved amount={shown} />}
                 </dd>
               </div>
               <div data-name="stars">
                 <dt className="text-note text-muted-foreground">Stars</dt>
                 <dd className="type-figure">
-                  <Rolling value={bot.stars} format={count} />
+                  <Rolling value={bot.stars} own={wasAsked(world, [bot])} format={count} />
                 </dd>
               </div>
               <div className="ml-auto">
@@ -228,11 +239,10 @@ function ownPhrase(phrase: string): string {
   return capital(phrase.replace(/^(?:is|was) /, ""));
 }
 
-function BotTimeline({ bot }: { bot: Bot }) {
+function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetEvent[] }) {
   const { world } = useWorld();
   const words = useEventWords();
   const More = useActivity()?.More;
-  const events = world.events.filter((event) => event.bot === bot.name).slice(0, SHOWN);
   return (
     <Panel
       name="timeline"

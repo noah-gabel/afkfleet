@@ -130,6 +130,7 @@ const PLAIN = {
   part: 0,
   earned: 0,
   balance: 0,
+  askedAt: null,
   stars: 0,
   health: 20,
   hunger: 20,

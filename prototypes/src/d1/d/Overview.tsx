@@ -1,7 +1,9 @@
 // Option D's home: one line that answers "is everything fine, and how much do we have?", then a
-// card for each bot, those that need their person first, with the button that fixes it on the card.
+// card for each bot, those that need their person first, with the button that fixes it on the card. While
+// the person is on it, no card changes its place or its height by itself: a bot that begins to need them
+// says so with a mark on its head, and a line at the top offers the new order.
 import { PlusIcon, TriangleAlertIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useActivity, useAddLabel, useDoing } from "../../shared/activity";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem, Problem } from "../../shared/bot/Problem";
@@ -12,9 +14,11 @@ import { money, plural } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
 import { Moves } from "../../shared/motion/Moves";
 import { Rolling } from "../../shared/motion/Rolling";
+import { NeedsYou, OrderOffer, useOffered, useOrder, useStillness } from "../../shared/order";
 import { usePreset } from "../../shared/preset";
 import { useShell } from "../../shared/shell";
 import { Badge, Button, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
+import { wasAsked } from "../../shared/world/change";
 import { serverOf } from "../../shared/world/jobs";
 import type { ActionId, Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
@@ -24,6 +28,9 @@ export function Overview() {
   const { openLink } = useShell();
   const presetOf = usePreset();
   const addBot = useAddLabel();
+  const { sorted, since } = useOrder(world.bots);
+  const still = useStillness("overview");
+  const isOffered = useOffered("overview");
   if (world.bots.length === 0) {
     return (
       <div className="flex flex-col gap-3">
@@ -35,12 +42,11 @@ export function Overview() {
     );
   }
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null);
-  const fine = world.bots.filter((bot) => openProblem(bot, world) === null);
   const online = world.bots.filter((bot) => bot.state === "online").length;
   const withMoney = world.bots.filter((bot) => presetOf(bot) === "on");
   const total = withMoney.reduce((sum, bot) => sum + bot.balance, 0);
   return (
-    <div data-name="overview" className="@container/home flex flex-col gap-cards">
+    <div data-name="overview" {...still} className="@container/home flex flex-col gap-cards">
       <ScreenHead title="Bots">
         <Button data-name="add-bot" variant="outline" onClick={openLink}>
           <PlusIcon aria-hidden />
@@ -53,9 +59,14 @@ export function Overview() {
       >
         <Fact name="Online" value={`${online} of ${world.bots.length}`} />
         {withMoney.length > 0 ? (
-          <Fact name="Together" value={<Rolling value={total} format={money} />} />
+          <Fact
+            name="Together"
+            value={<Rolling value={total} own={wasAsked(world, withMoney)} format={money} />}
+          />
         ) : null}
-        {needy.length > 0 ? (
+        {isOffered ? (
+          <OrderOffer spot="overview" className="self-center" />
+        ) : needy.length > 0 ? (
           <div
             data-name="needs-you"
             className="flex items-center gap-1.5 self-center tone-warning tone-word"
@@ -70,9 +81,9 @@ export function Overview() {
         as="ul"
         className="grid gap-cards @min-[34rem]/home:grid-cols-2 @min-[80rem]/home:grid-cols-3"
       >
-        {[...needy, ...fine].map((bot) => (
+        {sorted.map((bot) => (
           <li key={bot.name} data-key={bot.name} className="min-w-0">
-            <BotCard bot={bot} />
+            <BotCard bot={bot} isNew={since.includes(bot.name)} />
           </li>
         ))}
       </Moves>
@@ -94,7 +105,41 @@ function actionsOf(bot: Bot): readonly ActionId[] {
   return bot.job === "afk" ? ["payout", "balance"] : ["sell", "payout"];
 }
 
-function BotCard({ bot }: { bot: Bot }) {
+/**
+ * A bot's problem on its card. One that's over by itself while the person is here leaves its room: the
+ * cards below would move up under the pointer.
+ */
+function CardProblem({ bot, shown }: { bot: Bot; shown: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const height = useRef(0);
+  const { isFirst } = useOrder([]);
+  useLayoutEffect(() => {
+    if (shown) {
+      height.current = box.current?.offsetHeight ?? 0;
+    }
+  });
+  if (shown) {
+    return (
+      <div ref={box} className="relative">
+        <Problem bot={bot} />
+      </div>
+    );
+  }
+  return height.current > 0 && isFirst(bot) ? (
+    <p className="rule-t pt-2.5 text-muted-foreground" style={{ minHeight: height.current }}>
+      It's fine again.
+    </p>
+  ) : null;
+}
+
+function BotCard({
+  bot,
+  isNew,
+}: {
+  bot: Bot;
+  /** It needs its person only since they've been on this screen: the card keeps its height for now. */
+  isNew: boolean;
+}) {
   const { world } = useWorld();
   const { openBot } = useShell();
   const { word, tone } = STATE[bot.state];
@@ -108,7 +153,10 @@ function BotCard({ bot }: { bot: Bot }) {
       className="relative flex h-full flex-col gap-2.5 surface-card surface-live pad-card"
     >
       <div className="flex items-start gap-3">
-        <BotTile name={bot.name} colour={bot.tile} size="md" />
+        <span className="relative inline-flex shrink-0">
+          <BotTile name={bot.name} colour={bot.tile} size="md" />
+          {isNew ? <NeedsYou /> : null}
+        </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <h2 className="font-mono text-base font-semibold">
@@ -132,22 +180,19 @@ function BotCard({ bot }: { bot: Bot }) {
           <PowerButton bot={bot} size="sm" />
         </span>
       </div>
-      <p data-name="bot-doing">
+      {/* Two lines in any case: one that's longer for a moment would move everything under it. */}
+      <p data-name="bot-doing" className="line-clamp-2 min-h-[2lh]">
         <span className="font-semibold">{doing.name}</span>
         <span className="text-muted-foreground"> · {doing.line}</span>
       </p>
-      {needsYou ? (
-        <div className="relative">
-          <Problem bot={bot} />
-        </div>
-      ) : null}
+      <CardProblem bot={bot} shown={needsYou && !isNew} />
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <Vitals bot={bot} short />
         {preset ? (
           <span data-name="balance" className="flex flex-col items-end">
             <span className="text-note text-muted-foreground">Balance</span>
             <span className="type-figure">
-              <Rolling value={bot.balance} format={money} />
+              <Rolling value={bot.balance} own={wasAsked(world, [bot])} format={money} />
             </span>
           </span>
         ) : (

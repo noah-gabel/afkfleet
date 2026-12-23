@@ -1,10 +1,13 @@
 // Option E, "Rail and list": the user's own idea, B's rail and D's list as one thing. The left
 // column belongs to the bots: each with its head, and in a wide window also its name, its state and
 // its job. In a narrow window, or when the person folds it, it's a rail of heads: the heads stay where
-// they are, the names come and go beside them, and the page takes the room. "All bots" on top
+// they are, the names come and go beside them, and the page takes the room at once. "All bots" on top
 // is the overview; everything else sits at the column's foot. With exactly one bot the app opens on
-// that bot, otherwise on the overview, so nothing has to be remembered between visits.
+// that bot, otherwise on the overview, so nothing has to be remembered between visits. One row over the
+// content holds the way back, as in the app today: it keeps its height with nothing to go back to, so a
+// screen's heading is at the same place on every screen, and it never scrolls away.
 import {
+  ArrowLeftIcon,
   ChevronsUpDownIcon,
   LayoutGridIcon,
   PanelLeftCloseIcon,
@@ -12,7 +15,7 @@ import {
   PlusIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useTip } from "../../frame/window";
 import { useDoing } from "../../shared/activity";
 import { Logo, Wordmark } from "../../shared/Brand";
@@ -24,12 +27,14 @@ import { BotTile, HeadsContext } from "../../shared/icons";
 import { Menu } from "../../shared/Menu";
 import { Moves } from "../../shared/motion/Moves";
 import { useFold } from "../../shared/motion/useFold";
+import { NeedsYou, OrderOffer, useOrder, useStillness } from "../../shared/order";
 import { PlaceIcon } from "../../shared/PlaceIcon";
 import { PlaceCount } from "../../shared/PlaceList";
 import { LinkAccount } from "../../shared/screens/LinkAccount";
 import { PlaceScreen } from "../../shared/screens/PlaceScreen";
 import {
   type AdminPart,
+  KeptContext,
   PLACE_NAMES,
   type Place,
   placesOf,
@@ -37,31 +42,54 @@ import {
   ShellContext,
   useShell,
 } from "../../shared/shell";
-import { BackButton, cx, StatusLine } from "../../shared/ui";
+import { Button, cx, StatusLine } from "../../shared/ui";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { Overview } from "../d/Overview";
+import { useBack } from "./useBack";
 
 type View =
   | { at: "home" }
-  | { at: "bot"; name: string; from: Place | null }
+  | { at: "bot"; name: string }
   | { at: "place"; place: Place; part: AdminPart };
+
+const HOME: View = { at: "home" };
+
+/** What tells one screen from another. */
+function keyOf(view: View): string {
+  switch (view.at) {
+    case "home":
+      return "home";
+    case "bot":
+      return `bot ${view.name}`;
+    case "place":
+      return view.place === "admin" ? `admin ${view.part}` : view.place;
+  }
+}
+const isSame = (one: View, other: View) => keyOf(one) === keyOf(other);
 
 /** From this width of the window on, the column shows names by itself. */
 const WIDE = 960;
 
 export function Dock() {
   const { world } = useWorld();
-  const [view, setView] = useState<View>(() => {
-    const [only, ...others] = world.bots;
-    return only !== undefined && others.length === 0
-      ? { at: "bot", name: only.name, from: null }
-      : { at: "home" };
-  });
+  const frame = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const { step, go, goBack, canGoBack } = useBack<View>(
+    () => {
+      const [only, ...others] = world.bots;
+      return only !== undefined && others.length === 0 ? { at: "bot", name: only.name } : HOME;
+    },
+    {
+      page,
+      same: isSame,
+      isGone: (one) => one.at === "bot" && !world.bots.some(({ name }) => name === one.name),
+    },
+  );
+  const view = step?.view ?? HOME;
   const [linking, setLinking] = useState(false);
   // What the person chose with the fold button; until then the window's width decides.
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(WIDE);
   useEffect(() => {
     const element = frame.current;
@@ -79,12 +107,11 @@ export function Dock() {
   const open = chosen ?? width >= WIDE;
   const shell = useMemo<Shell>(
     () => ({
-      openBot: (name) =>
-        setView((now) => ({ at: "bot", name, from: now.at === "place" ? now.place : null })),
-      openPlace: (place, part = "people") => setView({ at: "place", place, part }),
+      openBot: (name) => go({ at: "bot", name }),
+      openPlace: (place, part = "people") => go({ at: "place", place, part }),
       openLink: () => setLinking(true),
     }),
-    [],
+    [go],
   );
   const bot = view.at === "bot" ? world.bots.find((one) => one.name === view.name) : undefined;
   return (
@@ -93,35 +120,40 @@ export function Dock() {
         <div ref={frame} className="flex h-full">
           <Column
             view={view}
+            page={page}
             open={open}
             onFold={() => setChosen(!open)}
-            onHome={() => setView({ at: "home" })}
+            onHome={() => go(HOME)}
           />
-          <main
-            key={view.at === "home" ? "home" : view.at === "bot" ? `bot ${view.name}` : view.place}
-            className="min-w-0 flex-1 overflow-y-auto p-4"
-          >
-            {view.at === "place" ? (
-              <div className="mx-auto max-w-3xl">
-                <PlaceScreen place={view.place} part={view.part} />
-              </div>
-            ) : view.at === "bot" && bot !== undefined ? (
-              <div className="flex flex-col gap-2">
-                {view.from === null ? null : (
-                  <BackButton
-                    to={PLACE_NAMES[view.from]}
-                    onClick={() => shell.openPlace(view.from ?? "accounts")}
-                  />
+          <div ref={page} className="flex min-w-0 flex-1 flex-col">
+            <div data-name="back-row" className="flex h-[40px] shrink-0 items-center px-4">
+              {canGoBack ? (
+                <Button data-name="back" variant="ghost" size="sm" onClick={goBack}>
+                  <ArrowLeftIcon aria-hidden />
+                  Back
+                </Button>
+              ) : null}
+            </div>
+            <main
+              key={view.at === "place" ? view.place : keyOf(view)}
+              className="relative min-h-0 flex-1 overflow-y-auto p-4 pt-1"
+            >
+              <KeptContext value={step?.kept ?? null}>
+                {view.at === "place" ? (
+                  <div className="mx-auto max-w-3xl">
+                    <PlaceScreen place={view.place} part={view.part} />
+                  </div>
+                ) : bot !== undefined ? (
+                  <BotPage bot={bot} />
+                ) : (
+                  <Overview />
                 )}
-                <BotPage bot={bot} />
-              </div>
-            ) : (
-              <Overview />
-            )}
-          </main>
+              </KeptContext>
+            </main>
+          </div>
         </div>
         {linking ? (
-          <LinkAccount onClose={() => setLinking(false)} onLinked={() => setView({ at: "home" })} />
+          <LinkAccount onClose={() => setLinking(false)} onLinked={() => go(HOME)} />
         ) : null}
       </ShellContext>
     </HeadsContext>
@@ -137,11 +169,14 @@ const CORNER = "fold-corner";
 
 function Column({
   view,
+  page,
   open,
   onFold,
   onHome,
 }: {
   view: View;
+  /** What's beside the column. */
+  page: RefObject<HTMLElement | null>;
   open: boolean;
   onFold: () => void;
   onHome: () => void;
@@ -149,153 +184,150 @@ function Column({
   const { world } = useWorld();
   const { openBot, openLink, openPlace } = useShell();
   const column = useRef<HTMLElement>(null);
-  useFold(column, open);
+  useFold(column, page, open);
+  const still = useStillness("column");
   const tip = useTip();
   const places = placesOf(world.persona).filter(
     (place) => place !== "profile" && place !== "connection",
   );
-  const place = view.at === "place" ? view.place : view.at === "bot" ? view.from : null;
+  const place = view.at === "place" ? view.place : null;
   // Who needs their person stands first, among their own and among the shared ones.
-  const needs = (bot: Bot) => (openProblem(bot, world) === null ? 1 : 0);
-  const sorted = world.bots.toSorted((one, other) => needs(one) - needs(other));
+  const { sorted } = useOrder(world.bots);
   const own = sorted.filter((bot) => bot.sharedBy === null);
   const shared = sorted.filter((bot) => bot.sharedBy !== null);
   const online = world.bots.filter((bot) => bot.state === "online").length;
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null).length;
   return (
-    <aside
-      ref={column}
-      data-name="column"
-      className="group/column flex w-[calc(var(--spacing)*(14+38*var(--fold)))] shrink-0 flex-col gap-2 surface-column p-1 pt-2 control-size"
+    // The room it takes in the end, at once; the column itself goes there over the page.
+    <div
+      style={{ "--open": open ? 1 : 0 } as CSSProperties}
+      className="relative z-10 w-[calc(var(--column-inset)+var(--spacing)*(14+38*var(--open)))] shrink-0 control-size"
     >
-      <div className="relative h-[calc(var(--spacing)*(16-7*var(--fold)))] shrink-0">
-        <span className="absolute top-0 left-0 flex h-9 w-full items-center gap-2 overflow-hidden pl-3">
-          <Logo />
-          <span className={cx(NAME, "text-base tracking-tight")}>
-            <Wordmark />
-          </span>
-        </span>
-        <button
-          type="button"
-          data-name="column-fold"
-          aria-label={open ? "Show only the heads" : "Show the bots' names"}
-          onClick={onFold}
-          className="absolute top-[calc(var(--spacing)*(9-8*var(--fold)))] right-[calc(var(--spacing)*(2.5-1.5*var(--fold)))] rounded-md p-1.5 text-muted-foreground motion-fade hover:bg-accent"
-          {...tip(open ? "Show only the heads" : "Show the bots' names")}
-        >
-          {open ? (
-            <PanelLeftCloseIcon aria-hidden className="size-4" />
-          ) : (
-            <PanelLeftOpenIcon aria-hidden className="size-4" />
-          )}
-        </button>
-      </div>
-      <nav
-        aria-label="Bots"
-        className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1"
+      <aside
+        ref={column}
+        data-name="column"
+        {...still}
+        className="group/column absolute inset-y-0 left-0 flex w-[calc(var(--spacing)*(14+38*var(--fold)))] flex-col gap-2 surface-column p-1 pt-2"
       >
-        {world.bots.length === 0 ? null : (
-          <button
-            type="button"
-            data-name="all-bots"
-            aria-current={view.at === "home" ? "page" : undefined}
-            aria-label={`All bots, ${online} of ${world.bots.length} online${needy > 0 ? `, ${needy} need you` : ""}`}
-            onClick={onHome}
-            className={cx(ROW, "p-1.5")}
-            {...(open ? {} : tip(`All bots, ${online} of ${world.bots.length} online`))}
-          >
-            <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg border control-plain">
-              <LayoutGridIcon aria-hidden className="size-4.5" />
-              {needy > 0 ? <NeedsYou /> : null}
+        <div className="relative h-[calc(var(--spacing)*(16-7*var(--fold)))] shrink-0">
+          <span className="absolute top-0 left-0 flex h-9 w-full items-center gap-2 overflow-hidden pl-3">
+            <Logo />
+            <span className={cx(NAME, "text-base tracking-tight")}>
+              <Wordmark />
             </span>
-            <span className={cx(NAME, "flex flex-col")}>
-              <span className="font-semibold">All bots</span>
-              <span className="text-note text-muted-foreground">
-                {online} of {world.bots.length} online
-              </span>
-            </span>
-            {needy > 0 ? <NeedsYouBeside /> : null}
-          </button>
-        )}
-        <Moves as="ul" className="flex flex-col gap-1">
-          {[...own, ...shared].map((bot, at) => (
-            <li key={bot.name} data-key={bot.name}>
-              {at === own.length && own.length > 0 ? (
-                // A line under the heads, a heading beside the names, in the same room.
-                <span className="relative flex h-5 items-center px-1.5">
-                  <span aria-hidden="true" className={cx(CORNER, "absolute inset-x-2 border-t")} />
-                  <span className={cx(NAME, "text-mark text-muted-foreground")}>
-                    Shared with you
-                  </span>
-                </span>
-              ) : null}
-              <BotRow
-                bot={bot}
-                open={open}
-                current={view.at === "bot" && view.name === bot.name}
-                onOpen={() => openBot(bot.name)}
-              />
-            </li>
-          ))}
-        </Moves>
-        <button
-          type="button"
-          data-name="add-bot"
-          aria-label="Add a bot"
-          onClick={openLink}
-          className={cx(ROW, "p-1.5 text-muted-foreground")}
-          {...(open ? {} : tip("Add a bot"))}
-        >
-          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-dashed">
-            <PlusIcon aria-hidden className="size-4" />
           </span>
-          <span className={NAME}>Add a bot</span>
-        </button>
-      </nav>
-      <nav aria-label="Everything else" className="flex shrink-0 flex-col gap-0.5 border-t pt-2">
-        {places.map((one) => (
           <button
-            key={one}
             type="button"
-            data-name={`nav-${one}`}
-            aria-current={place === one ? "page" : undefined}
-            aria-label={PLACE_NAMES[one]}
-            onClick={() => openPlace(one)}
-            className={cx(ROW, "gap-4 py-1.5 pl-4")}
-            {...(open ? {} : tip(PLACE_NAMES[one]))}
+            data-name="column-fold"
+            aria-label={open ? "Show only the heads" : "Show the bots' names"}
+            onClick={onFold}
+            className="absolute top-[calc(var(--spacing)*(9-8*var(--fold)))] right-[calc(var(--spacing)*(2.5-1.5*var(--fold)))] rounded-md p-1.5 text-muted-foreground motion-fade hover:bg-accent"
+            {...tip(open ? "Show only the heads" : "Show the bots' names")}
           >
-            <PlaceIcon place={one} />
-            <span className={NAME}>{PLACE_NAMES[one]}</span>
-            <span
-              // Beside the name, or on the icon's corner.
-              className="absolute top-[calc(50%*var(--fold))] right-[calc(var(--spacing)*(0.5+1.5*var(--fold)))] -translate-y-[calc(50%*var(--fold))]"
-            >
-              <PlaceCount place={one} />
-            </span>
+            {open ? (
+              <PanelLeftCloseIcon aria-hidden className="size-4" />
+            ) : (
+              <PanelLeftOpenIcon aria-hidden className="size-4" />
+            )}
           </button>
-        ))}
-        <User place={view.at === "place" ? view.place : null} />
-      </nav>
-    </aside>
+        </div>
+        <nav
+          aria-label="Bots"
+          className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1"
+        >
+          {world.bots.length === 0 ? null : (
+            <button
+              type="button"
+              data-name="all-bots"
+              aria-current={view.at === "home" ? "page" : undefined}
+              aria-label={`All bots, ${online} of ${world.bots.length} online${needy > 0 ? `, ${needy} need you` : ""}`}
+              onClick={onHome}
+              className={cx(ROW, "p-1.5")}
+              {...(open ? {} : tip(`All bots, ${online} of ${world.bots.length} online`))}
+            >
+              <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg border control-plain">
+                <LayoutGridIcon aria-hidden className="size-4.5" />
+                {needy > 0 ? <NeedsYou className={CORNER} /> : null}
+              </span>
+              <span className={cx(NAME, "flex flex-col")}>
+                <span className="font-semibold">All bots</span>
+                <span className="text-note text-muted-foreground">
+                  {online} of {world.bots.length} online
+                </span>
+              </span>
+              {needy > 0 ? <NeedsYouBeside /> : null}
+            </button>
+          )}
+          <Moves as="ul" className="flex flex-col gap-1">
+            {[...own, ...shared].map((bot, at) => (
+              <li key={bot.name} data-key={bot.name}>
+                {at === own.length && own.length > 0 ? (
+                  // A line under the heads, a heading beside the names, in the same room.
+                  <span className="relative flex h-5 items-center px-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={cx(CORNER, "absolute inset-x-2 border-t")}
+                    />
+                    <span className={cx(NAME, "text-mark text-muted-foreground")}>
+                      Shared with you
+                    </span>
+                  </span>
+                ) : null}
+                <BotRow
+                  bot={bot}
+                  open={open}
+                  current={view.at === "bot" && view.name === bot.name}
+                  onOpen={() => openBot(bot.name)}
+                />
+              </li>
+            ))}
+          </Moves>
+          <button
+            type="button"
+            data-name="add-bot"
+            aria-label="Add a bot"
+            onClick={openLink}
+            className={cx(ROW, "p-1.5 text-muted-foreground")}
+            {...(open ? {} : tip("Add a bot"))}
+          >
+            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-dashed">
+              <PlusIcon aria-hidden className="size-4" />
+            </span>
+            <span className={NAME}>Add a bot</span>
+          </button>
+        </nav>
+        {/* It takes room from under the list, so no row moves. */}
+        <OrderOffer spot="column" open={open} className="shrink-0 px-3.5 py-2 text-note" />
+        <nav aria-label="Everything else" className="flex shrink-0 flex-col gap-0.5 border-t pt-2">
+          {places.map((one) => (
+            <button
+              key={one}
+              type="button"
+              data-name={`nav-${one}`}
+              aria-current={place === one ? "page" : undefined}
+              aria-label={PLACE_NAMES[one]}
+              onClick={() => openPlace(one)}
+              className={cx(ROW, "gap-4 py-1.5 pl-4")}
+              {...(open ? {} : tip(PLACE_NAMES[one]))}
+            >
+              <PlaceIcon place={one} />
+              <span className={NAME}>{PLACE_NAMES[one]}</span>
+              <span
+                // Beside the name, or on the icon's corner.
+                className="absolute top-[calc(50%*var(--fold))] right-[calc(var(--spacing)*(0.5+1.5*var(--fold)))] -translate-y-[calc(50%*var(--fold))]"
+              >
+                <PlaceCount place={one} />
+              </span>
+            </button>
+          ))}
+          <User place={place} />
+        </nav>
+      </aside>
+    </div>
   );
 }
 
-/** The mark of a bot that needs its person, on a head's corner. */
-function NeedsYou() {
-  return (
-    <span
-      data-name="needs-you"
-      className={cx(
-        CORNER,
-        "absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-full bg-background",
-      )}
-    >
-      <TriangleAlertIcon aria-hidden className="size-3 text-warning" />
-    </span>
-  );
-}
-
-/** The same at a row's end, beside the names. */
+/** That a bot needs its person, at its row's end beside the names; folded, it's on the head's corner. */
 function NeedsYouBeside() {
   return (
     <TriangleAlertIcon aria-hidden className={cx(NAME, "mr-1 size-4 flex-none text-warning")} />
@@ -332,7 +364,7 @@ function BotRow({
       <span className="relative inline-flex shrink-0">
         <BotTile name={bot.name} colour={bot.tile} />
         <StateDot state={bot.state} />
-        {needsYou ? <NeedsYou /> : null}
+        {needsYou ? <NeedsYou className={CORNER} /> : null}
       </span>
       <span className={cx(NAME, "flex flex-col gap-0.5")}>
         <span className="truncate font-mono text-note font-semibold">{bot.name}</span>

@@ -532,6 +532,7 @@ function beginNext(hand: Hand) {
       doneAt: hand.clock + (hangs ? HANGS : quiet ? BRIEF : TAKES[task.kind]) * hand.speed,
       hangs,
       quiet,
+      clicked: next.clicked,
       count: 0,
       money: 0,
     },
@@ -545,7 +546,11 @@ function beginNext(hand: Hand) {
 function pay(hand: Hand, amount: number) {
   const { moved } = hand.run;
   const same = moved !== null && moved.amount > 0 === amount > 0 && hand.clock - moved.at < REST;
-  hand.bot = { ...hand.bot, balance: hand.bot.balance + amount };
+  hand.bot = {
+    ...hand.bot,
+    balance: hand.bot.balance + amount,
+    askedAt: hand.run.turn?.clicked === true ? hand.clock : hand.bot.askedAt,
+  };
   hand.run = {
     ...hand.run,
     moved: { amount: amount + (same ? moved.amount : 0), at: hand.clock },
@@ -660,7 +665,10 @@ function endTurn(hand: Hand, turn: Turn) {
     outcome:
       turn.quiet === true
         ? hand.run.outcome
-        : { ...hand.run.outcome, [task.key]: { text, at: hand.clock, good } },
+        : {
+            ...hand.run.outcome,
+            [task.key]: { text, at: hand.clock, good, clicked: turn.clicked },
+          },
     due: task.when.at === "asked" ? due : { ...due, [task.key]: nextDue(task, hand.clock) },
   };
 }

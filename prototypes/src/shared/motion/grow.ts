@@ -31,6 +31,8 @@ export interface Opening {
   shade: HTMLElement | null;
   /** The control it comes from. */
   source: HTMLElement | null;
+  /** It shows a secret: closed, it's gone in the same moment, and no ghost of it stays on the page. */
+  secret?: boolean;
 }
 
 /** The rectangle of `source`; a small one in the middle of the window around `panel` if it's gone. */
@@ -149,6 +151,16 @@ function open(opening: Opening, isBefore: boolean) {
   }
 }
 
+/** The control a sheet grew out of is there again, `wait` after: when the sheet has come back into it. */
+function comeBack(source: HTMLElement, wait = 0) {
+  if (seen(source, "opacity").value < 1) {
+    const manner = mannerOf(source);
+    drive(source, {
+      opacity: { spring: manner.spring("fade"), wait: manner.beat(wait), late: true },
+    });
+  }
+}
+
 /** Closes `opening`; `done` once it's gone. */
 function close(opening: Opening, done: () => void) {
   const { panel, inner, shade, source } = opening;
@@ -164,11 +176,7 @@ function close(opening: Opening, done: () => void) {
     drive(shade, { opacity: fade(1.2) });
   }
   if (source !== null) {
-    // The control is there again when the sheet comes back into it.
-    const back = { spring: manner.spring("fade"), wait: manner.beat(110), late: true };
-    if (seen(source, "opacity").value < 1) {
-      drive(source, { opacity: back });
-    }
+    comeBack(source, 110);
   }
   if (manner.reduced) {
     drive(panel, { opacity: fade() }, done);
@@ -248,6 +256,16 @@ export function grow(given: Opening): () => void {
     drive(panel, { opacity: { from: 0, spring: mannerOf(panel).spring("fade") } });
   } else {
     open(opening, false);
+  }
+  if (opening.secret === true) {
+    return () => {
+      queueMicrotask(() => {
+        // React only ran its effects again, or it's gone, and only its control comes back.
+        if (!around.isConnected && opening.source !== null) {
+          comeBack(opening.source);
+        }
+      });
+    };
   }
   return () => {
     const parent = around.parentElement;

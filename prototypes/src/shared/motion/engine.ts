@@ -48,7 +48,7 @@ interface Body {
   held: Map<string, Moment>;
   write: (body: Body, now: number) => void;
   isThere: () => boolean;
-  /** What to do once all of it is at rest. */
+  /** What to do once all of it is at rest, or gone from the page. */
   after: (() => void) | null;
   /** What's inside a stretched thing and isn't stretched with it. */
   inner: { element: HTMLElement; fit: "cover" | "own" } | null;
@@ -166,8 +166,10 @@ function step(now: number) {
   frame = 0;
   for (const [owner, body] of [...moving]) {
     if (!body.isThere()) {
+      // Whatever it was in is gone, and it with it: nobody sees it end, but it has ended.
       moving.delete(owner);
       bodies.delete(owner);
+      body.after?.();
       continue;
     }
     for (const [channel, run] of [...body.runs]) {
@@ -244,7 +246,8 @@ function aim(body: Body, channel: string, goal: Goal, now: number, near: number)
 
 /**
  * Sends `element` to `goals`. A channel under way goes on from where it is, with its speed; the others
- * start as told. `after` is called once all of it is at rest, unless it's sent elsewhere before.
+ * start as told. `after` is called once all of it is at rest or it's gone from the page, unless it's sent
+ * elsewhere before.
  */
 export function drive(element: HTMLElement, goals: Goals, after: (() => void) | null = null) {
   const now = performance.now();

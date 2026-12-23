@@ -14,6 +14,7 @@ import { BotTile } from "../../shared/icons";
 import { Rolling } from "../../shared/motion/Rolling";
 import { useShell } from "../../shared/shell";
 import { Button, cx, Empty, ScreenTitle, Select, StatusLine } from "../../shared/ui";
+import { wasAsked } from "../../shared/world/change";
 import { ACTION_IDS, jobLine, jobOf, serverOf } from "../../shared/world/jobs";
 import type { Bot, ServerId } from "../../shared/world/types";
 import { hasPreset, useWorld } from "../../shared/world/world";
@@ -194,7 +195,7 @@ function Row({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen: () 
       </span>
       {hasPreset(bot) ? (
         <span data-name="balance" className="shrink-0 font-mono font-semibold">
-          <Rolling value={bot.balance} format={money} />
+          <Rolling value={bot.balance} own={wasAsked(world, [bot])} format={money} />
         </span>
       ) : null}
     </button>
