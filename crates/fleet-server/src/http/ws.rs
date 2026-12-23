@@ -56,6 +56,7 @@ use tracing::info;
 use crate::app::auth::{SocketCheckError, SocketSession, TokenService};
 use crate::app::event_tickets::EventTickets;
 use crate::app::events::{BusEvent, EVENT_BUS_CAPACITY, EventBus, LiveRights};
+use crate::app::live_facts::LiveFactsService;
 use crate::http::error::ApiError;
 use crate::http::rate_limit::SocketSlot;
 
@@ -175,33 +176,36 @@ impl LiveSockets {
 }
 
 /// What the live events routes share: the tickets, the bus, the sockets'
-/// owner, the rights every socket judges its events on, and the sockets'
-/// timings. Clones share them.
+/// owner, the rights every socket judges its events on, the watches of the
+/// bots' live facts, and the sockets' timings. Clones share them.
 #[derive(Debug, Clone)]
 pub struct LiveEvents {
     pub(crate) tickets: EventTickets,
     pub(crate) bus: EventBus,
     pub(crate) sockets: LiveSockets,
     pub(crate) rights: LiveRights,
+    pub(crate) facts: LiveFactsService,
     pub(crate) timings: SocketTimings,
 }
 
 impl LiveEvents {
     /// The live events over `tickets` and `bus`, their sockets owned by
-    /// `sockets` and judging what they send on `rights`, with the default
-    /// timings.
+    /// `sockets` and judging what they send on `rights`, with the bots' live
+    /// facts of `facts` and the default timings.
     #[must_use]
     pub fn new(
         tickets: EventTickets,
         bus: EventBus,
         sockets: LiveSockets,
         rights: LiveRights,
+        facts: LiveFactsService,
     ) -> Self {
         Self {
             tickets,
             bus,
             sockets,
             rights,
+            facts,
             timings: SocketTimings::default(),
         }
     }
@@ -216,6 +220,12 @@ impl LiveEvents {
     #[must_use]
     pub fn sockets(&self) -> &LiveSockets {
         &self.sockets
+    }
+
+    /// The watches of the bots' live facts, and the facts kept (P18.7).
+    #[must_use]
+    pub const fn facts(&self) -> &LiveFactsService {
+        &self.facts
     }
 
     /// The rights every socket judges what it sends on (S30).

@@ -1,0 +1,400 @@
+//! `PUT /api/v1/events/watch` (Plan.md P18.7; ADR-0063, F6): who may watch
+//! what, what a watch answers, what's refused and changes nothing, and the
+//! limit of its own.
+
+use core::num::NonZeroU32;
+
+use fleet_core::authz::{GrantLevel, Role};
+use fleet_core::id::BotId;
+use fleet_core::live::{LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place};
+use fleet_core::mode::HotbarSlot;
+use fleet_core::script::Position;
+use fleet_core::script::menu::{Item, ItemData};
+use fleet_server::app::live_facts::LEASES_PER_USER;
+use fleet_server::config::{Rate, RateLimitConfig};
+use serde_json::{Value, json};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+use super::super::support::{Options, Person, T0, at, redacted, setup, setup_with};
+use super::facts::{WATCH, asked, body, vitals};
+
+const VITALS: &[&str] = &["vitals"];
+
+fn parts(parts: impl IntoIterator<Item = LivePart>) -> LiveParts {
+    LiveParts::of(parts)
+}
+
+/// A bot nobody made.
+fn unknown() -> BotId {
+    BotId::new_v7(at(T0), [0xAB; 10]).unwrap()
+}
+
+/// A place in the Nether, a sword in the hand and 32 of what a server named.
+fn close_facts() -> LiveUpdate {
+    let sword = Item::new(
+        "minecraft:diamond_sword".parse().unwrap(),
+        NonZeroU32::MIN,
+        ItemData::new(Vec::new()),
+    )
+    .with_enchantments([("minecraft:sharpness", 5)]);
+    let named = Item::new(
+        "minecraft:paper".parse().unwrap(),
+        NonZeroU32::new(32).unwrap(),
+        ItemData::new(Vec::new()),
+    )
+    .named("Shop <b>token</b>");
+    let place = Place::try_new(
+        Position::try_new(-120.5, 64.0, 33.25).unwrap(),
+        90.0,
+        -10.0,
+        "minecraft:the_nether".parse().unwrap(),
+    )
+    .unwrap();
+    LiveUpdate::default()
+        .with_place(place)
+        .with_held(HotbarSlot::try_from(0).unwrap())
+        .with_slot(
+            LiveSlot::try_new(36).unwrap(),
+            Some(LiveItem::new(sword, Some(1561))),
+        )
+        .with_slot(
+            LiveSlot::try_new(37).unwrap(),
+            Some(LiveItem::new(named, None)),
+        )
+        .with_slot(LiveSlot::try_new(38).unwrap(), None)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_watch_needs_a_session(_pool: SqlitePoolOptions, options: SqliteConnectOptions) {
+    let setup = setup(options).await;
+
+    let seen = setup
+        .request(axum::http::Method::PUT, WATCH, None, Some(body(&[])))
+        .await;
+
+    assert_eq!(seen.status, 401, "{}", seen.text);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_watch_lasts_30_s_and_answers_every_bot_in_the_requests_order(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, first) = setup.bot_of(owner.id, 10).await;
+    let (_, second) = setup.bot_of(owner.id, 11).await;
+    let mut stream = setup.holding_facts(1, 1, &[first, second]);
+
+    let answer = setup
+        .watch(&owner, &[(second, &["vitals", "place"]), (first, VITALS)])
+        .await;
+
+    assert_eq!(answer["expires_in"], 30);
+    assert_eq!(
+        answer["bots"],
+        json!([
+            { "bot_id": second.to_string(), "status": "watching", "facts": {} },
+            { "bot_id": first.to_string(), "status": "watching", "facts": {} },
+        ])
+    );
+    let mut asked = asked(&mut stream);
+    asked.sort_unstable_by_key(|(bot, _)| *bot);
+    assert_eq!(
+        asked,
+        [
+            (first, parts([LivePart::Vitals])),
+            (second, parts([LivePart::Vitals, LivePart::Place])),
+        ]
+    );
+}
+
+/// Whoever watches second gets the whole state from the server, of the
+/// parts they name alone, and the agent isn't asked again.
+#[sqlx::test(migrations = false)]
+async fn a_second_viewer_is_answered_with_what_is_known_without_the_agent(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let viewer = setup.person(3, "viewer", Role::Member).await;
+    let (account, bot) = setup.bot_of(owner.id, 10).await;
+    setup
+        .share(account, viewer.id, GrantLevel::View, owner.id)
+        .await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    let every = ["vitals", "place", "inventory"].as_slice();
+    setup.watch(&owner, &[(bot, every)]).await;
+    setup.tell(&stream, bot, vitals(17.5));
+    setup.tell(&stream, bot, close_facts());
+    assert_eq!(asked(&mut stream).len(), 1);
+
+    let whole = setup.watch(&viewer, &[(bot, every)]).await;
+    let vitals_alone = setup.watch(&viewer, &[(bot, VITALS)]).await;
+
+    insta::with_settings!({ sort_maps => true }, {
+        insta::assert_json_snapshot!("watch_answer", redacted(&whole, &[(bot.to_string(), "bot")]));
+    });
+    assert_eq!(
+        vitals_alone["bots"][0]["facts"],
+        json!({ "vitals": { "health": 17.5, "food": 20 } })
+    );
+    assert_eq!(asked(&mut stream), [], "the agent was asked again");
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_empty_watch_ends_it_and_the_agent_is_asked_for_nothing(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    setup.watch(&owner, &[(bot, VITALS)]).await;
+
+    let answer = setup.watch(&owner, &[]).await;
+
+    assert_eq!(answer, json!({ "expires_in": 0, "bots": [] }));
+    assert_eq!(
+        asked(&mut stream),
+        [(bot, parts([LivePart::Vitals])), (bot, LiveParts::NONE)]
+    );
+}
+
+/// An agent of the last release has no level for facts in its hello: it's
+/// never sent a watch, which would end its stream.
+#[sqlx::test(migrations = false)]
+async fn a_bot_on_an_agent_of_the_last_release_answers_agent_too_old(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, old) = setup.bot_of(owner.id, 10).await;
+    let (_, nowhere) = setup.bot_of(owner.id, 11).await;
+    let mut stream = setup.holding_facts(1, 0, &[old]);
+
+    let answer = setup
+        .watch(&owner, &[(old, VITALS), (nowhere, VITALS)])
+        .await;
+
+    assert_eq!(answer["bots"][0]["status"], "agent_too_old");
+    assert_eq!(answer["bots"][0]["facts"], json!({}));
+    assert_eq!(answer["bots"][1]["status"], "watching");
+    assert_eq!(asked(&mut stream), []);
+}
+
+/// One bot the caller may not see makes the whole request 404, whether it
+/// exists or not and wherever it stands; the watch before it runs on.
+#[sqlx::test(migrations = false)]
+async fn a_bot_the_caller_may_not_see_is_404_for_the_whole_watch_and_changes_nothing(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let stranger = setup.person(3, "stranger", Role::Member).await;
+    let (_, mine) = setup.bot_of(owner.id, 10).await;
+    let (_, theirs) = setup.bot_of(stranger.id, 11).await;
+    let mut stream = setup.holding_facts(1, 1, &[mine, theirs]);
+    setup.watch(&owner, &[(mine, VITALS)]).await;
+    setup.tell(&stream, mine, vitals(9.0));
+    asked(&mut stream);
+
+    let place = ["place"].as_slice();
+    let refused = [
+        setup
+            .watch_as(&owner, body(&[(mine, place), (theirs, VITALS)]))
+            .await,
+        setup
+            .watch_as(&owner, body(&[(theirs, VITALS), (mine, place)]))
+            .await,
+        setup
+            .watch_as(&owner, body(&[(mine, place), (unknown(), VITALS)]))
+            .await,
+    ];
+
+    for seen in &refused {
+        assert_eq!(seen.status, 404, "{}", seen.text);
+        assert_eq!(seen.code(), "not_found");
+        for id in [mine, theirs, unknown()] {
+            assert!(!seen.text.contains(&id.to_string()), "{}", seen.text);
+        }
+    }
+    let same: Vec<_> = refused
+        .iter()
+        .map(|seen| seen.body["error"]["message"].clone())
+        .collect();
+    assert_eq!(same[0], same[1]);
+    assert_eq!(same[0], same[2]);
+    assert_eq!(asked(&mut stream), [], "the watch before it runs on");
+    let still = setup.watch(&owner, &[(mine, VITALS)]).await;
+    assert_eq!(still["bots"][0]["facts"]["vitals"]["health"], 9.0);
+}
+
+/// A body the DTO's rules refuse, and one that isn't its shape.
+fn refused_bodies(bot: BotId, other: BotId) -> Vec<(&'static str, Value, u16)> {
+    let one = |parts: Value| json!({ "bots": [{ "bot_id": bot.to_string(), "parts": parts }] });
+    let many: Vec<_> = (0..=u8::MAX)
+        .map(|n| BotId::new_v7(at(T0), [n; 10]).unwrap())
+        .chain([bot])
+        .map(|bot| json!({ "bot_id": bot.to_string(), "parts": ["vitals"] }))
+        .collect();
+    vec![
+        ("257 bots", json!({ "bots": many }), 422),
+        ("one twice", body(&[(bot, VITALS), (bot, VITALS)]), 422),
+        ("no part", one(json!([])), 422),
+        ("a part twice", one(json!(["vitals", "vitals"])), 422),
+        (
+            "two close",
+            body(&[(bot, &["place"]), (other, &["inventory"])]),
+            422,
+        ),
+        ("a part nobody knows", one(json!(["hunger"])), 400),
+        ("no bots", json!({}), 400),
+        ("one field too many", json!({ "bots": [], "for": 5 }), 400),
+        (
+            "no ID",
+            json!({ "bots": [{ "bot_id": "x", "parts": ["vitals"] }] }),
+            400,
+        ),
+    ]
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_watch_that_breaks_a_rule_is_refused_and_changes_nothing(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let (_, other) = setup.bot_of(owner.id, 11).await;
+    let mut stream = setup.holding_facts(1, 1, &[bot, other]);
+    setup.watch(&owner, &[(bot, &["place"])]).await;
+    asked(&mut stream);
+
+    for (case, body, status) in refused_bodies(bot, other) {
+        let seen = setup.watch_as(&owner, body).await;
+
+        assert_eq!(seen.status, status, "{case}: {}", seen.text);
+        if status == 422 {
+            let fields = seen.body["error"]["fields"].as_array().unwrap();
+            assert_eq!(fields.len(), 1, "{case}: {}", seen.text);
+            assert_eq!(fields[0]["path"], "bots", "{case}: {}", seen.text);
+        }
+        assert_eq!(asked(&mut stream), [], "{case}");
+    }
+}
+
+/// A watch spends its own limit and nothing of its user's other requests,
+/// and they nothing of it (F6).
+#[sqlx::test(migrations = false)]
+async fn watches_have_a_limit_of_their_own(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let count = |n| NonZeroU32::new(n).unwrap();
+    let setup = setup_with(
+        options,
+        Options {
+            limits: RateLimitConfig {
+                per_user: Rate::per_minute(count(1)),
+                facts_watches: Rate::per_minute(count(2)),
+                ..RateLimitConfig::default()
+            },
+            ..Options::default()
+        },
+    )
+    .await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let other = setup.person(3, "other", Role::Member).await;
+
+    let watches = [
+        setup.watch_as(&owner, body(&[])).await,
+        setup.watch_as(&owner, body(&[])).await,
+        setup.watch_as(&owner, body(&[])).await,
+    ];
+    let reads = [
+        setup.get("/api/v1/me", Some(&owner.token)).await,
+        setup.get("/api/v1/me", Some(&owner.token)).await,
+    ];
+    let others = setup.watch_as(&other, body(&[])).await;
+
+    assert_eq!(watches.each_ref().map(|seen| seen.status), [200, 200, 429]);
+    assert_eq!(watches[2].code(), "rate_limited");
+    assert_eq!(watches[2].headers["retry-after"], "30");
+    assert_eq!(reads.each_ref().map(|seen| seen.status), [200, 429]);
+    assert_eq!(others.status, 200, "{}", others.text);
+}
+
+/// One more session of a user whose sessions that watch are at their most
+/// is 429 with when the first of them ends, and none of them ends for it.
+#[sqlx::test(migrations = false)]
+async fn one_session_too_many_that_watches_is_429(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    let mut sessions = Vec::new();
+    for _ in 0..=LEASES_PER_USER {
+        let (session, token) = setup.session_of(owner.id).await;
+        sessions.push(Person {
+            id: owner.id,
+            session,
+            token,
+        });
+    }
+    let last = sessions.pop().unwrap();
+    for one in &sessions {
+        setup.watch(one, &[(bot, VITALS)]).await;
+    }
+    assert_eq!(asked(&mut stream).len(), 1);
+
+    let refused = setup.watch_as(&last, body(&[(bot, &["place"])])).await;
+
+    assert_eq!(refused.status, 429, "{}", refused.text);
+    assert_eq!(refused.code(), "rate_limited");
+    assert_eq!(refused.headers["retry-after"], "30");
+    assert_eq!(asked(&mut stream), []);
+    setup.watch(&sessions[0], &[]).await;
+    setup.watch(&last, &[(bot, &["place"])]).await;
+}
+
+/// Rights that can't be read refuse the watch, whatever it names.
+#[sqlx::test(migrations = false)]
+async fn a_watch_is_503_while_the_rights_cant_be_read(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    setup.hooked.fail_rights_reads();
+
+    let seen = setup.watch_as(&owner, body(&[(bot, VITALS)])).await;
+
+    assert_eq!(seen.status, 503, "{}", seen.text);
+    assert_eq!(seen.code(), "busy");
+    assert_eq!(asked(&mut stream), []);
+}
+
+/// Nothing is stored and nothing of a bot changes, so nothing is audited.
+#[sqlx::test(migrations = false)]
+async fn a_watch_is_not_audited(_pool: SqlitePoolOptions, options: SqliteConnectOptions) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let before = setup.audit().await.len();
+
+    let answer = setup.watch(&owner, &[(bot, VITALS)]).await;
+
+    assert_eq!(answer["bots"][0]["bot_id"], bot.to_string());
+    assert_eq!(setup.audit().await.len(), before);
+}

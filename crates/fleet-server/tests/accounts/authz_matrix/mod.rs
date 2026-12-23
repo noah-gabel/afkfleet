@@ -36,7 +36,7 @@ use fleet_server::http::routes::{Access, RouteEntry, Routes};
 use fleet_testkit::system::ManualClock;
 use futures_util::StreamExt as _;
 
-use self::rows::{Row, Scenario, arrange, rows};
+use self::rows::{Fleet, Row, Scenario, arrange, rows};
 use self::world::{Cast, Cell, Shared, World};
 use crate::support::service::{T0, at};
 
@@ -91,11 +91,13 @@ fn route(row: &Row) -> String {
 }
 
 /// The routes the second block asks again, and the ones a Member without
-/// a grant must be answered 404 on: everything under a bot or an account.
+/// a grant must be answered 404 on: everything under a bot or an account,
+/// and the watch that names a bot in its body.
 fn under_a_bot_or_an_account(row: &Row) -> bool {
-    ["/api/v1/bots/{id}", "/api/v1/accounts/{id}"]
-        .iter()
-        .any(|prefix| row.path.starts_with(prefix))
+    row.scenario == Scenario::Fleet(Fleet::WatchBot)
+        || ["/api/v1/bots/{id}", "/api/v1/accounts/{id}"]
+            .iter()
+            .any(|prefix| row.path.starts_with(prefix))
 }
 
 /// Every route the server registers: the API's and the metrics port's.

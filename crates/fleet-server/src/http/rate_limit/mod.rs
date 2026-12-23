@@ -189,6 +189,8 @@ pub struct Refusals {
     pub grant_candidates: u64,
     /// The per-user limit of looks at what a bot sees.
     pub screen_reads: u64,
+    /// The per-user limit of watches of the bots' live facts.
+    pub facts_watches: u64,
     /// The per-IP limit of `Enroll` calls on the gRPC port.
     pub enroll: u64,
     /// The per-certificate limit of `Connect` calls on the gRPC port.
@@ -217,6 +219,7 @@ impl Refusals {
             && self.grants_by_name == 0
             && self.grant_candidates == 0
             && self.screen_reads == 0
+            && self.facts_watches == 0
             && self.enroll == 0
             && self.connect == 0
             && self.bot_actions == 0
@@ -238,6 +241,7 @@ struct Counters {
     grants_by_name: AtomicU64,
     grant_candidates: AtomicU64,
     screen_reads: AtomicU64,
+    facts_watches: AtomicU64,
     enroll: AtomicU64,
     connect: AtomicU64,
     bot_actions: AtomicU64,
@@ -258,6 +262,7 @@ struct Limiters {
     grants_by_name: Limiter<UserId>,
     grant_candidates: Limiter<UserId>,
     screen_reads: Limiter<UserId>,
+    facts_watches: Limiter<UserId>,
     enroll: Limiter<IpAddr>,
     connect: Limiter<CertFingerprint>,
     bot_actions: Limiter<BotId>,
@@ -309,6 +314,7 @@ impl RateLimits {
                 grants_by_name: limiter(config.grants_by_name, &clock),
                 grant_candidates: limiter(config.grant_candidates, &clock),
                 screen_reads: limiter(config.screen_reads, &clock),
+                facts_watches: limiter(config.facts_watches, &clock),
                 enroll: limiter(config.enroll, &clock),
                 connect: limiter(config.connect, &clock),
                 bot_actions: limiter(config.bot_actions, &clock),
@@ -363,7 +369,7 @@ impl RateLimits {
     pub fn check_class(&self, class: RateClass, ip: IpAddr) -> Result<(), Refused> {
         let limits = &self.0;
         let (limiter, refused, limit) = match class {
-            RateClass::Standard => return Ok(()),
+            RateClass::Standard | RateClass::Watch => return Ok(()),
             RateClass::Login => (&limits.login, &limits.refused.login, Limit::Login),
             RateClass::Refresh => (&limits.refresh, &limits.refused.refresh, Limit::Refresh),
             RateClass::Register => (&limits.register, &limits.refused.register, Limit::Register),
@@ -429,6 +435,17 @@ impl RateLimits {
                 &limits.refused.screen_reads,
             ),
         )
+    }
+
+    /// Spends one of `user`'s watches of the bots' live facts, sent or
+    /// renewed, which `AuthUser` does on a [`RateClass::Watch`] route in
+    /// place of [`check_user`](Self::check_user) (Plan.md P18.7).
+    ///
+    /// # Errors
+    /// [`Refused`] when their bucket is empty.
+    pub fn check_facts_watch(&self, user: UserId) -> Result<(), Refused> {
+        let _ = (&self.0.facts_watches, &self.0.refused.facts_watches, user);
+        Ok(())
     }
 
     /// Spends one of `ip`'s `Enroll` calls, which the gRPC port's
@@ -578,6 +595,7 @@ impl RateLimits {
         limits.grants_by_name.retain_recent();
         limits.grant_candidates.retain_recent();
         limits.screen_reads.retain_recent();
+        limits.facts_watches.retain_recent();
         limits.enroll.retain_recent();
         limits.connect.retain_recent();
         limits.bot_actions.retain_recent();
@@ -623,6 +641,7 @@ impl RateLimits {
             + limits.grants_by_name.len()
             + limits.grant_candidates.len()
             + limits.screen_reads.len()
+            + limits.facts_watches.len()
             + limits.enroll.len()
             + limits.connect.len()
             + limits.bot_actions.len()
@@ -645,6 +664,7 @@ impl RateLimits {
             grants_by_name: take(&refused.grants_by_name),
             grant_candidates: take(&refused.grant_candidates),
             screen_reads: take(&refused.screen_reads),
+            facts_watches: take(&refused.facts_watches),
             enroll: take(&refused.enroll),
             connect: take(&refused.connect),
             bot_actions: take(&refused.bot_actions),
@@ -776,6 +796,7 @@ mod tests {
             grants_by_name: rate,
             grant_candidates: rate,
             screen_reads: rate,
+            facts_watches: rate,
             enroll: rate,
             connect: rate,
             bot_actions: rate,
@@ -882,6 +903,30 @@ mod tests {
         assert_eq!(limits.check_user(user(1)), Ok(()));
         clock.advance(Duration::from_millis(500));
         assert_eq!(limits.check_grant_by_name(user(1)), Ok(()));
+    }
+
+    #[test]
+    fn watches_of_live_facts_have_a_users_limit_of_their_own() {
+        let clock = ManualClock::new(start());
+        let limits = RateLimits::new(&tight(), Arc::new(clock.clone()));
+        for _ in 0..2 {
+            limits.check_facts_watch(user(1)).unwrap();
+        }
+
+        let refused = limits.check_facts_watch(user(1));
+
+        assert_eq!(
+            refused,
+            Err(Refused {
+                retry_after: Duration::from_millis(500)
+            })
+        );
+        assert_eq!(limits.check_facts_watch(user(2)), Ok(()));
+        assert_eq!(limits.check_user(user(1)), Ok(()));
+        assert_eq!(limits.check_screen_read(user(1)), Ok(()));
+        assert_eq!(limits.take_refusals().facts_watches, 1);
+        clock.advance(Duration::from_millis(500));
+        assert_eq!(limits.check_facts_watch(user(1)), Ok(()));
     }
 
     #[test]
@@ -1129,6 +1174,9 @@ mod tests {
         for _ in 0..10 {
             let _ = limits.check_chat_bot(bot(1));
         }
+        for _ in 0..11 {
+            let _ = limits.check_facts_watch(user(1));
+        }
         let _held = [limits.open_socket(user(1)), limits.open_socket(user(1))];
         for _ in 0..8 {
             let _ = limits.open_socket(user(1));
@@ -1146,6 +1194,7 @@ mod tests {
                 grants_by_name: 2,
                 grant_candidates: 0,
                 screen_reads: 0,
+                facts_watches: 9,
                 enroll: 1,
                 connect: 4,
                 bot_actions: 5,
@@ -1311,14 +1360,14 @@ mod tests {
         assert_eq!(limits.tracked(), 0);
     }
 
-    /// Every limiter's keys, each counted once: the thirteen hold 1 to 13
-    /// keys here, 91 together, so a limiter that's left out, taken off or
+    /// Every limiter's keys, each counted once: the fourteen hold 1 to 14
+    /// keys here, 105 together, so a limiter that's left out, taken off or
     /// multiplied in gives another number.
     #[test]
     fn tracked_is_every_limiters_keys_together() {
         let limits = RateLimits::new(&tight(), Arc::new(ManualClock::new(start())));
         let nth_ip = |n: u8| IpAddr::from([192, 0, 2, n]);
-        let limiters: [&dyn Fn(u8) -> Result<(), Refused>; 13] = [
+        let limiters: [&dyn Fn(u8) -> Result<(), Refused>; 14] = [
             &|n| limits.check_ip(nth_ip(n)),
             &|n| limits.check_class(RateClass::Login, nth_ip(n)),
             &|n| limits.check_class(RateClass::Refresh, nth_ip(n)),
@@ -1332,6 +1381,7 @@ mod tests {
             &|n| limits.check_fresh_session(bot(n)),
             &|n| limits.check_chat_user(user(n)),
             &|n| limits.check_chat_bot(bot(n)),
+            &|n| limits.check_facts_watch(user(n)),
         ];
 
         for (keys, spend) in (1_u8..).zip(limiters) {
@@ -1340,7 +1390,7 @@ mod tests {
             }
         }
 
-        assert_eq!(limits.tracked(), 91);
+        assert_eq!(limits.tracked(), 105);
     }
 
     #[test]

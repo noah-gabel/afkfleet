@@ -17,8 +17,10 @@ use chrono::DateTime;
 use fleet_core::auth::{LockoutPolicy, SessionPolicy};
 use fleet_core::retention::RetentionPolicy;
 use fleet_core::system::Clock;
+use fleet_server::app::auth::TokenService;
 use fleet_server::app::challenges::Challenges;
 use fleet_server::app::event_tickets::EventTickets;
+use fleet_server::app::live_facts::{LiveFactsService, LiveFactsSweep};
 use fleet_server::app::lockout::LockoutService;
 use fleet_server::app::retention::{RetentionService, RetentionTimings};
 use fleet_server::cli::housekeeping::Housekeeping;
@@ -398,6 +400,17 @@ pub(crate) fn app_of(router: Router, database: &Database) -> App {
         ),
         RetentionTimings::default(),
     );
+    let facts = LiveFactsService::new(
+        Arc::clone(&clock),
+        Arc::new(AgentRegistry::new(Arc::clone(&clock))),
+    );
+    let tokens = TokenService::new(
+        Arc::clone(&clock),
+        Arc::new(SeededRandom::new(11)),
+        Arc::new(database.clone()),
+        Arc::new(Sha256Tokens::new(Arc::new(SeededRandom::new(12)))),
+        SessionPolicy::default(),
+    );
     App {
         router,
         metrics: Router::new(),
@@ -419,6 +432,7 @@ pub(crate) fn app_of(router: Router, database: &Database) -> App {
         sockets: fleet_server::http::ws::LiveSockets::new(
             tokio_util::sync::CancellationToken::new(),
         ),
+        facts: LiveFactsSweep::new(facts, tokens),
         shutdown: tokio_util::sync::CancellationToken::new(),
     }
 }

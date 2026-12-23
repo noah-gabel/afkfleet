@@ -35,6 +35,7 @@ use fleet_server::app::event_tickets::EventTickets;
 use fleet_server::app::events::{EventBus, LiveRights};
 use fleet_server::app::health::HealthService;
 use fleet_server::app::invites::InviteService;
+use fleet_server::app::live_facts::LiveFactsService;
 use fleet_server::app::lockout::LockoutService;
 use fleet_server::app::login::LoginService;
 use fleet_server::app::mfa::{MfaPorts, MfaService};
@@ -1350,7 +1351,7 @@ pub(crate) async fn setup_with(options: SqliteConnectOptions, settings: Options)
     let live_events = build_live_events(
         &clock,
         (token_port, &hooked),
-        &events,
+        (&events, &registry),
         (settings.sockets, settings.limits.ws_connections_per_user),
     );
     let state = AppState::new(Services {
@@ -1442,19 +1443,23 @@ fn token_service(
 }
 
 /// The live events as serve builds them: tickets on `clock`, as many a user
-/// as their sockets, the bus chat waits on, an owner of their own, and the
-/// rights read through `hooked`, with `timings`.
+/// as their sockets, the bus chat waits on, an owner of their own, the
+/// rights read through `hooked`, and the live facts `registry`'s streams
+/// tell (P18.7), with `timings`.
 fn build_live_events(
     clock: &ManualClock,
     (tokens, hooked): (Arc<Sha256Tokens>, &HookedStore),
-    bus: &EventBus,
+    (bus, registry): (&EventBus, &AgentRegistry),
     (timings, per_user): (SocketTimings, core::num::NonZeroU32),
 ) -> LiveEvents {
+    let facts = LiveFactsService::new(Arc::new(clock.clone()), Arc::new(registry.clone()));
+    registry.keep_facts_in(&facts.keeper());
     LiveEvents::new(
         EventTickets::new(Arc::new(clock.clone()), tokens).with_per_user(per_user),
         bus.clone(),
         LiveSockets::new(tokio_util::sync::CancellationToken::new()),
         LiveRights::new(Arc::new(hooked.clone())),
+        facts,
     )
     .with_timings(timings)
 }

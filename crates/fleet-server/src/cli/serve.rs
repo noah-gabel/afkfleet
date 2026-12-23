@@ -32,6 +32,8 @@
 //!   [`serve`]'s `JoinSet`, with or without the control plane, and stop at the
 //!   first signal through a child of the shutdown token; the retention
 //!   records its summary at the stop, before the database closes.
+//! - **The live facts' sweep** (P18.7; ADR-0063) is one more of them: every
+//!   second it ends the watches nobody renewed and those of ended sessions.
 //! - **The link flows** (P9.4) poll Microsoft on their service's own
 //!   tasks; a task on the same `JoinSet` stops them at the first signal and
 //!   waits for them (ADR-0018).
@@ -110,6 +112,7 @@ use crate::app::grants::GrantService;
 use crate::app::health::HealthService;
 use crate::app::invites::InviteService;
 use crate::app::link_flows::{LinkFlowPorts, LinkFlowService, LinkFlowSettings};
+use crate::app::live_facts::{LiveFactsService, LiveFactsSweep};
 use crate::app::lockout::LockoutService;
 use crate::app::login::LoginService;
 use crate::app::mfa::{MfaPorts, MfaService};
@@ -345,6 +348,10 @@ pub struct App {
     /// and waits for them, within the drain, before the database closes
     /// (P11.5; ADR-0020, S35).
     pub sockets: LiveSockets,
+    /// The background task that looks over who watches the bots' live facts:
+    /// it ends the watches nobody renews and those of ended sessions
+    /// (P18.7; ADR-0063).
+    pub facts: LiveFactsSweep,
     /// The shutdown's token, which [`serve`] cancels at the first signal:
     /// the session-token service keeps a child of it (ADR-0019, S64).
     pub shutdown: CancellationToken,
@@ -549,7 +556,9 @@ pub fn app_with(
     let fleet = fleet_services(config, shared, &hints, &events, reconcile);
     let retention = retention(config, &ports.clock, &store).with_metrics(metrics.clone());
     let shutdown = CancellationToken::new();
-    let (sockets, live) = live_events(&auth.tickets, &events, &store, &shutdown);
+    let facts = live_facts(&ports.clock, &fleet.registry);
+    let facts_sweep = LiveFactsSweep::new(facts.clone(), auth.tokens.clone());
+    let (sockets, live) = live_events(&auth.tickets, &events, &store, facts, &shutdown);
     let grpc = control_plane_services(
         config,
         ca,
@@ -606,6 +615,7 @@ pub fn app_with(
         grpc,
         events,
         sockets,
+        facts: facts_sweep,
         shutdown,
     }
 }
@@ -628,12 +638,22 @@ fn routers(
     (api, metrics)
 }
 
+/// The bots' live facts, asked of `registry`'s streams, which tell them
+/// what their agents said (P18.7).
+fn live_facts(clock: &Arc<dyn Clock>, registry: &AgentRegistry) -> LiveFactsService {
+    let facts = LiveFactsService::new(Arc::clone(clock), Arc::new(registry.clone()));
+    registry.keep_facts_in(&facts.keeper());
+    facts
+}
+
 /// The live events over `tickets` and `events`, their rights read through
-/// `store`, and their sockets' owner, stopped with `shutdown`.
+/// `store`, with the bots' live facts of `facts`, and their sockets'
+/// owner, stopped with `shutdown`.
 fn live_events(
     tickets: &EventTickets,
     events: &EventBus,
     store: &Arc<dyn Store>,
+    facts: LiveFactsService,
     shutdown: &CancellationToken,
 ) -> (LiveSockets, LiveEvents) {
     let sockets = LiveSockets::new(shutdown.child_token());
@@ -642,6 +662,7 @@ fn live_events(
         events.clone(),
         sockets.clone(),
         LiveRights::new(Arc::clone(store)),
+        facts,
     );
     (sockets, live)
 }
@@ -1425,6 +1446,7 @@ pub async fn serve<S: ShutdownSignals>(
     let mut background = JoinSet::new();
     background.spawn(app.housekeeping.run(shutdown.child_token()));
     background.spawn(app.retention.run(shutdown.child_token()));
+    background.spawn(app.facts.run(shutdown.child_token()));
     let flows_stop = shutdown.child_token();
     let link_flows = app.link_flows;
     background.spawn(async move {

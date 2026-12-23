@@ -12,6 +12,7 @@
 mod bots;
 mod chat;
 mod cost;
+mod facts;
 mod hidden;
 mod hints;
 mod limits;
@@ -19,6 +20,7 @@ mod liveness;
 mod modes;
 mod rights;
 mod tickets;
+mod watch;
 
 use core::pin::Pin;
 use core::task::{Context, Poll};

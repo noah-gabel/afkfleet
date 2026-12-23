@@ -129,6 +129,8 @@ pub enum Limit {
     GrantCandidates,
     /// The per-user limit of looks at what a bot sees.
     ScreenReads,
+    /// The per-user limit of watches of the bots' live facts.
+    FactsWatches,
     /// The per-IP limit of `Enroll` calls.
     Enroll,
     /// The per-certificate limit of `Connect` calls.
@@ -147,7 +149,7 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::PerIp,
         Self::Login,
         Self::Refresh,
@@ -156,6 +158,7 @@ impl Limit {
         Self::GrantsByName,
         Self::GrantCandidates,
         Self::ScreenReads,
+        Self::FactsWatches,
         Self::Enroll,
         Self::Connect,
         Self::BotActions,
@@ -177,6 +180,7 @@ impl Limit {
             Self::GrantsByName => "grants_by_name",
             Self::GrantCandidates => "grant_candidates",
             Self::ScreenReads => "screen_reads",
+            Self::FactsWatches => "facts_watches",
             Self::Enroll => "enroll",
             Self::Connect => "connect",
             Self::BotActions => "bot_actions",

@@ -93,7 +93,7 @@ pub const STEP_UP_EXTENSION: &str = "x-step-up";
 
 /// Which of §7.4's request limits a route spends, besides the global
 /// per-IP limit every request spends (Plan.md P7.10). Every authed route
-/// also spends its user's limit.
+/// also spends its user's limit, or [`Watch`](Self::Watch) its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RateClass {
     /// Only the global per-IP limit.
@@ -105,6 +105,11 @@ pub enum RateClass {
     Refresh,
     /// `POST /auth/register`: 5 an hour per IP by default.
     Register,
+    /// `PUT /events/watch`: its user's own limit of watches, 60 a minute
+    /// by default, in place of the one their other requests spend, so a
+    /// page that renews its watch every ten seconds never competes with
+    /// them (Plan.md P18.7; ADR-0063, F6).
+    Watch,
 }
 
 /// One method and path the router serves, with who may call it and the
@@ -241,7 +246,7 @@ impl Routes {
                 }));
         }
         let method_router = match class {
-            RateClass::Standard => method_router,
+            RateClass::Standard | RateClass::Watch => method_router,
             RateClass::Login | RateClass::Refresh | RateClass::Register => method_router
                 .route_layer(from_fn_with_state(
                     ClassLayer::new(class, self.limits.clone()),
