@@ -322,7 +322,7 @@ fn facts_of_any_other_bot_go_nowhere_and_never_end_the_stream() {
         .admit(&lease, &AgentMessage::Facts(facts(bot(3))))
         .0;
     let running = ended.try_recv().is_err();
-    registry.end(agent(1), StreamEnd::Disabled);
+    assert!(registry.end(agent(1), StreamEnd::Disabled));
     let after_the_end = registry
         .admit(&lease, &AgentMessage::Facts(facts(bot(1))))
         .0;
