@@ -9,9 +9,10 @@
 use core::time::Duration;
 
 use fleet_core::id::{AgentId, BotId};
+use fleet_core::live::LiveParts;
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
-use fleet_proto::control::{AgentMessage, Hello, ServerMessage, Welcome};
+use fleet_proto::control::{AgentMessage, Hello, ServerMessage, WatchFacts, Welcome};
 use fleet_proto::generated as wire;
 use fleet_server::ports::vault::header_of;
 use prost::Message as _;
@@ -272,7 +273,8 @@ fn texts(texts: &[&str]) -> Vec<Vec<u8>> {
     texts.iter().map(|text| text.as_bytes().to_vec()).collect()
 }
 
-/// A hello, a heartbeat and an enrollment request, as an agent sends them.
+/// A hello, a heartbeat, a script's reports, a bot's live facts and an
+/// enrollment request, as an agent sends them.
 fn agent_messages() -> Vec<Vec<u8>> {
     let hello = AgentName::try_from("agent-1")
         .ok()
@@ -299,6 +301,7 @@ fn agent_messages() -> Vec<Vec<u8>> {
         .into_iter()
         .chain([AgentMessage::Heartbeat])
         .chain(scripts)
+        .chain(live_facts())
         .filter_map(|message| wire::AgentMessage::try_from(message).ok())
         .map(|message| message.encode_to_vec())
         .chain([enroll.encode_to_vec()])
@@ -335,6 +338,47 @@ fn script_reports() -> Vec<AgentMessage> {
     ]
 }
 
+/// A watched bot's live facts with every kind of value: each part forgotten
+/// and told anew, a slot with a worn item and an empty one (P18.7).
+fn live_facts() -> Option<AgentMessage> {
+    use core::num::NonZeroU32;
+
+    use fleet_core::live::{Food, Health, LiveItem, LiveSlot, LiveUpdate, Place, Vitals};
+    use fleet_core::mode::HotbarSlot;
+    use fleet_core::script::Position;
+    use fleet_core::script::menu::{Item, ItemData};
+    use fleet_proto::control::BotFacts;
+
+    let position = Position::try_new(10.5, 64.0, -3.25).ok()?;
+    let dimension = "minecraft:the_nether".parse().ok()?;
+    let pickaxe = Item::new(
+        "minecraft:diamond_pickaxe".parse().ok()?,
+        NonZeroU32::MIN,
+        ItemData::default(),
+    )
+    .with_durability(Some(1200))
+    .named("Pick")
+    .with_lore(["Mined 64"])
+    .with_enchantments([("minecraft:efficiency", 5)]);
+    let update = LiveUpdate::forgetting(LiveParts::ALL)
+        .with_vitals(Vitals {
+            health: Some(Health::try_new(35.5).ok()?),
+            max_health: Some(Health::try_new(40.0).ok()?),
+            food: Some(Food::try_new(18).ok()?),
+        })
+        .with_place(Place::try_new(position, 90.0, -12.5, dimension).ok()?)
+        .with_held(HotbarSlot::FIRST)
+        .with_slot(
+            LiveSlot::try_new(36).ok()?,
+            Some(LiveItem::new(pickaxe, Some(1561))),
+        )
+        .with_slot(LiveSlot::LAST, None);
+    Some(AgentMessage::Facts(BotFacts {
+        bot_id: BotId::try_from(ID).ok()?,
+        update,
+    }))
+}
+
 /// The scripted mode with every kind of declaration, as a mode stores it.
 const SCRIPTED: &str = r#"{"script":{"api":1,"source":"fn on_join(first) {\n    chat.send(\"balance\");\n}\n","leash":8,"tool_guard":2,"block_guard":["minecraft:cobblestone"],"messages":[{"key":"balance","text":"/balance","values":[]},{"key":"pay","text":"/pay {to} {amount} x{n}","values":[{"name":"to","type":"word","options":["AfkMain","AfkBot2"]},{"name":"amount","type":"decimal","min":0.01,"max":1000000.0,"places":2},{"name":"n","type":"integer","min":1,"max":64}]}],"patterns":[{"key":"balance","when":"reply","text":"Balance: ${amount}","captures":[{"name":"amount","type":"amount","min":0,"max":1000000000,"decimal_mark":"."}]}]}}"#;
 
@@ -361,8 +405,8 @@ fn scripted_assignment() -> Option<ServerMessage> {
     }))
 }
 
-/// A welcome, an unassignment and a scripted bot's assignment, as the
-/// server sends them.
+/// A welcome, an unassignment, a scripted bot's assignment and a watch of a
+/// bot's live facts, as the server sends them.
 fn server_messages() -> Vec<Vec<u8>> {
     let welcome = AgentId::try_from(ID).ok().map(|agent_id| {
         ServerMessage::Welcome(Welcome {
@@ -371,10 +415,17 @@ fn server_messages() -> Vec<Vec<u8>> {
         })
     });
     let unassign = BotId::try_from(ID).ok().map(ServerMessage::Unassign);
+    let watch = BotId::try_from(ID).ok().map(|bot_id| {
+        ServerMessage::WatchFacts(WatchFacts {
+            bot_id,
+            parts: LiveParts::ALL,
+        })
+    });
     welcome
         .into_iter()
         .chain(unassign)
         .chain(scripted_assignment())
+        .chain(watch)
         .filter_map(|message| wire::ServerMessage::try_from(message).ok())
         .map(|message| message.encode_to_vec())
         .collect()
@@ -487,12 +538,32 @@ mod tests {
 
     #[test]
     fn the_message_seeds_are_whole_messages() {
-        // A hello, a heartbeat, a script's status and a line of its log, and
-        // an enrollment request.
-        assert_eq!(agent_messages().len(), 5);
-        // A welcome, an unassignment and a scripted bot's assignment.
+        // A hello, a heartbeat, a script's status and a line of its log, a
+        // bot's live facts, and an enrollment request.
+        let agent = agent_messages();
+        assert_eq!(agent.len(), 6);
+        let facts = wire::AgentMessage::decode(agent[4].as_slice()).unwrap();
+        let Ok(AgentMessage::Facts(facts)) = AgentMessage::try_from(facts) else {
+            panic!("live facts");
+        };
+        assert_eq!(facts.update.forgotten(), LiveParts::ALL);
+        assert!(facts.update.vitals().is_some() && facts.update.place().is_some());
+        assert!(facts.update.held().is_some());
+        let filled: Vec<bool> = facts
+            .update
+            .slots()
+            .map(|(_, item)| item.is_some())
+            .collect();
+        assert_eq!(filled, [true, false]);
+        // A welcome, an unassignment, a scripted bot's assignment and a
+        // watch of every part.
         let server = server_messages();
-        assert_eq!(server.len(), 3);
+        assert_eq!(server.len(), 4);
+        let watch = wire::ServerMessage::decode(server[3].as_slice()).unwrap();
+        let Ok(ServerMessage::WatchFacts(watch)) = ServerMessage::try_from(watch) else {
+            panic!("a watch");
+        };
+        assert_eq!(watch.parts, LiveParts::ALL);
         let assigned = wire::ServerMessage::decode(server[2].as_slice()).unwrap();
         let Ok(ServerMessage::Assign(assignment)) = ServerMessage::try_from(assigned) else {
             panic!("an assignment");
