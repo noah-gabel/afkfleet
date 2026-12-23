@@ -101,10 +101,10 @@ export function SetUpJob({
     const offered = JOBS.filter((job) => preset === "on" || !job.needsPreset);
     const choose = (job: JobId) => {
       setDraft(withSpot(draft, job, bot));
-      if (draft.known.includes(job)) {
-        setAt({ view: "saved", job });
-      } else if (jobInfo(job).settings.length === 0) {
+      if (jobInfo(job).settings.length === 0) {
         finish(job);
+      } else if (draft.known.includes(job)) {
+        setAt({ view: "saved", job });
       } else {
         setAt({ view: "step", job, step: 0 });
       }
@@ -113,7 +113,8 @@ export function SetUpJob({
       <Sheet name="job-choices" title={`What is ${bot.name}'s job?`} wide onClose={onClose}>
         <ul className="flex flex-col gap-2">
           {offered.map((job) => {
-            const saved = draft.known.includes(job.id) && job.settings.length > 0;
+            const isNow = job.id === setup.job;
+            const saved = !isNow && draft.known.includes(job.id) && job.settings.length > 0;
             // Only its owner can give it what it needs, a price for example.
             const waits =
               !manages &&
@@ -123,7 +124,7 @@ export function SetUpJob({
                 <button
                   type="button"
                   data-name="job-choice"
-                  aria-current={job.id === setup.job ? "true" : undefined}
+                  aria-current={isNow ? "true" : undefined}
                   disabled={waits}
                   onClick={() => choose(job.id)}
                   className="flex w-full items-center gap-3 surface-choice p-2.5 text-left disabled:opacity-60"
@@ -132,7 +133,7 @@ export function SetUpJob({
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="font-semibold">
                       {job.name}
-                      {job.id === setup.job ? (
+                      {isNow ? (
                         <span className="font-normal text-muted-foreground"> · its job now</span>
                       ) : null}
                     </span>
@@ -159,7 +160,7 @@ export function SetUpJob({
   }
 
   const { job } = at;
-  const { name, line, settings } = jobInfo(job);
+  const { name, settings } = jobInfo(job);
   const back = () => setAt({ view: "catalogue" });
   const start = on && !(edit && job === setup.job) ? "Start" : "Save";
 
@@ -183,10 +184,7 @@ export function SetUpJob({
       >
         <div className="flex items-start gap-3">
           <JobSlot bot={bot} setup={draft} job={job} />
-          <StepHead
-            title={settings.length === 0 ? name : "As you left it"}
-            line={settings.length === 0 ? line : `${capital(settingsLine(draft, job))}.`}
-          />
+          <StepHead title="As you left it" line={`${capital(settingsLine(draft, job))}.`} />
         </div>
         {beside === "" ? null : (
           <p data-name="comes-back" className="text-muted-foreground">
@@ -196,15 +194,13 @@ export function SetUpJob({
             {beside}.
           </p>
         )}
-        {settings.length === 0 ? null : (
-          <Button
-            variant="outline"
-            className="self-start"
-            onClick={() => setAt({ view: "all", job })}
-          >
-            Change the settings
-          </Button>
-        )}
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={() => setAt({ view: "all", job })}
+        >
+          Change the settings
+        </Button>
       </Sheet>
     );
   }

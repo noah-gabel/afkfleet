@@ -82,7 +82,9 @@ export function soldMore(world: World, name: string, sale: Sold): World {
 /** `world` once an hour is over: what was sold in it reads as the hours before do. */
 export function hourOver(world: World): World {
   const over = ({ sums, ...event }: FleetEvent): FleetEvent =>
-    sums === undefined ? event : { ...event, phrase: soldWords(sums, "in an hour") };
+    sums === undefined
+      ? event
+      : { ...event, phrase: soldWords(sums, "in an hour"), time: timeOfDay(sums.from + 3_600) };
   return world.events.some((one) => one.sums !== undefined)
     ? { ...world, events: world.events.map(over) }
     : world;

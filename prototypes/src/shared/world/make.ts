@@ -101,7 +101,7 @@ export function cannotMake(world: World, what: Made, name: string): string | nul
     case "no-sale":
       return sellsByItself(turns.plan) === null ? "Its job doesn't sell" : null;
     case "sells-again":
-      return turns.noSales ? null : "It sells";
+      return turns.noSales ? null : "It already does";
     case "off":
     case "lobby":
       if (turns.plan.post === undefined) {

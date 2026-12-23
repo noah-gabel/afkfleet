@@ -2,7 +2,7 @@
 // a number with the motion style's own spring. Whatever happens to it on its way starts from where it
 // is and as fast as it goes, so it can be caught, thrown again or sent elsewhere at any time.
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { driveNumber, isMoving, seen } from "./engine";
+import { driveNumber, isMoving } from "./engine";
 import { mannerOf } from "./styles";
 
 /** A row's height, in pixels, and how many are drawn: one more on each side than can be seen. */
@@ -22,8 +22,8 @@ export interface Wheel {
   goTo: (value: number) => void;
   /** The number it's going to, or stands on. */
   aim: () => number;
-  /** A hand takes it, `y` down the page: it stops where it is. */
-  take: (y: number) => void;
+  /** A hand takes it, `y` down the page: it stops where it is. Says whether it was still going. */
+  take: (y: number) => boolean;
   /** The hand moves. */
   drag: (y: number) => void;
   /** The hand lets go, with its speed. Says how far it was dragged in all, in pixels. */
@@ -138,12 +138,12 @@ export function useWheel(
       [send, size],
     ),
     take: useCallback((y) => {
-      const { value: now } = isMoving(way.current)
-        ? seen(way.current, "number")
-        : { value: at.current.now };
+      const goes = isMoving(way.current);
       way.current = {};
-      at.current.now = now;
+      // From where it was last drawn, not where it would be by now: that's what the hand took.
+      const { now, to } = at.current;
       hand.current = { from: now, y, last: [[y, performance.now()]] };
+      return goes && Math.abs(to - now) > 0.1;
     }, []),
     drag: useCallback(
       (y) => {

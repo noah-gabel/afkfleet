@@ -192,7 +192,10 @@ function Has({ bot }: { bot: Bot }) {
                 <Badge>{serverOf(bot.server).name} preset</Badge>
               </div>
             </dl>
-            <LastPayout bot={bot} />
+            {/* A job without a payout says nothing of one, not even of an old one. */}
+            {bot.turns?.plan.tasks.some((task) => task.kind === "payout") === false ? null : (
+              <LastPayout bot={bot} />
+            )}
           </div>
         ) : (
           <p className="rule-t pt-2.5 text-muted-foreground">

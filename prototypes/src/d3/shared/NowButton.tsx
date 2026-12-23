@@ -21,7 +21,7 @@ export function useNow(bot: Bot, key: string) {
   const { note } = useAppWindow();
   const [refused, refuse] = useRefusal();
   const turns = bot.turns;
-  const turn = turns?.turn?.key === key ? turns.turn : null;
+  const turn = turns?.turn?.key === key && turns.turn.quiet !== true ? turns.turn : null;
   const waits = turns?.waiting.some((one) => one.key === key && one.clicked) === true;
   const outcome = turns?.outcome[key];
   const kind = turns?.plan.tasks.find((one) => one.key === key)?.kind;

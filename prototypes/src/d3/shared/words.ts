@@ -120,7 +120,10 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
   }
   const away = notOnline(bot);
   if (away !== null) {
-    return { phase: "away", text: lower(away) };
+    return {
+      phase: "away",
+      text: task.when.at === "schedule" ? whileOff(turns, task, clock) : lower(away),
+    };
   }
   if (turns.turn?.key === key) {
     const again = turns.waiting.some((one) => one.key === key);
@@ -160,6 +163,18 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
         text: due === undefined ? "" : `next: ${nextWords(due, clock, task.when.schedule.at.zone)}`,
       };
   }
+}
+
+/** A schedule goes on while the bot is off: what comes due then has its turn once it's back. */
+function whileOff({ due }: BotTurns, { key, when }: Task, clock: number): string {
+  const at = due[key];
+  if (at === undefined || when.at !== "schedule") {
+    return "";
+  }
+  const { zone } = when.schedule.at;
+  return at > clock
+    ? `next: ${nextWords(at, clock, zone)}`
+    : `was due ${momentWords(momentAt(at), zone)} (${cityOf(zone)}): it comes as soon as the bot is back`;
 }
 
 /** `Friday 25 Dec, 18:00 (Berlin), in 2 days`: when something comes, in the zone it was set in. */

@@ -1,8 +1,11 @@
 // Numbers and times as the prototype writes them. Money and stars follow the server's own way
 // ("270,30M", "1.284"), so a value reads the same here and in the game.
 
-/** `value` as the server writes money: `270,30M`, `41,6K`, `900`. */
+/** `value` as the server writes money: `1,28B`, `270,30M`, `41,6K`, `900`. */
 export function money(value: number, digits = 2): string {
+  if (value >= 1_000_000_000) {
+    return `${(value / 1_000_000_000).toFixed(2).replace(".", ",")}B`;
+  }
   if (value >= 1_000_000) {
     return `${(value / 1_000_000).toFixed(digits).replace(".", ",")}M`;
   }
@@ -33,9 +36,10 @@ export function span(seconds: number): string {
     : `${Math.floor(hours / 24)} d ${hours % 24} h`;
 }
 
-/** The world's `clock` as a time of day: `14:32`. */
+/** The world's `clock` as a time of day: `14:32`. Before today it's negative. */
 export function timeOfDay(clock: number): string {
-  const minutes = Math.floor(clock / 60) % (24 * 60);
+  const day = 24 * 60;
+  const minutes = ((Math.floor(clock / 60) % day) + day) % day;
   const pad = (part: number) => String(part).padStart(2, "0");
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
@@ -69,6 +73,9 @@ export function countdown(seconds: number): string {
 export function amount(value: number): string {
   const short = (part: number, unit: string) =>
     `${String(Math.round(part * 100) / 100).replace(".", ",")}${unit}`;
+  if (value >= 1_000_000_000) {
+    return short(value / 1_000_000_000, "B");
+  }
   if (value >= 1_000_000) {
     return short(value / 1_000_000, "M");
   }

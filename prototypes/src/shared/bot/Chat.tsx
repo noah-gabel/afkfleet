@@ -29,13 +29,13 @@ function Sales({
   const isNow = hourOf(world.clock) === from;
   const when = isNow ? `since ${first.time}` : `from ${first.time} to ${line.time}`;
   return (
-    <>
+    <div className="flex min-w-0 flex-1 flex-col">
       <button
         type="button"
         data-name="chat-sales"
         aria-expanded={open}
         onClick={() => onOpen(from)}
-        className="inline text-left text-console-accent underline-offset-4 hover:underline"
+        className="rounded-sm text-left text-console-accent underline-offset-4 hover:underline"
       >
         {line.text}{" "}
         <span className="whitespace-nowrap text-console-muted">
@@ -47,7 +47,7 @@ function Sales({
         </span>
       </button>
       {open ? (
-        <ol className="ml-3 flex flex-col border-l border-console-muted pl-2">
+        <ol className="flex flex-col border-l border-console-muted pl-2">
           {lines.map((one, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: they never change their places
             <li key={at}>
@@ -57,7 +57,7 @@ function Sales({
           ))}
         </ol>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -110,7 +110,12 @@ export function Chat({ bot }: { bot: Bot }) {
           <li className="text-console-muted">Nothing yet. Start the bot to read the chat.</li>
         ) : null}
         {bot.chat.map((line) => (
-          <li data-name="chat-line" key={line.id} data-line={line.id} className="break-words">
+          <li
+            data-name="chat-line"
+            key={line.id}
+            data-line={line.id}
+            className={cx("break-words", line.many !== undefined && "flex gap-[1ch]")}
+          >
             <span className="text-console-muted">{line.time}</span>{" "}
             {line.many !== undefined ? (
               <Sales

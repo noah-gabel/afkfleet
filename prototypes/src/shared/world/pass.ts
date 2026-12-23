@@ -96,19 +96,28 @@ export function skipToPayout(world: World, name: string): World {
   return next;
 }
 
-/** The payout of the bot `name` that comes by itself; null if there's none. */
+/**
+ * The payout of the bot `name` that comes by itself; null if there's none. `rests`: it's set up, but the
+ * bot's job has no payout, so it's kept and nothing is paid out.
+ */
 export function nextPayout(
   world: World,
   name: string,
-): { key: string; when: "schedule" | "level"; at: number } | null {
+): { key: string; when: "schedule" | "level"; at: number; rests: boolean } | null {
   const turns = world.bots.find((bot) => bot.name === name)?.turns;
-  const task = [...(turns?.plan.tasks ?? []), ...(turns?.plan.resting ?? [])].find(
+  const resting = turns?.plan.resting ?? [];
+  const task = [...(turns?.plan.tasks ?? []), ...resting].find(
     (one) => one.kind === "payout" && (one.when.at === "schedule" || one.when.at === "level"),
   );
   const at = task === undefined ? undefined : turns?.due[task.key];
   return task === undefined || at === undefined
     ? null
-    : { key: task.key, when: task.when.at === "schedule" ? "schedule" : "level", at };
+    : {
+        key: task.key,
+        when: task.when.at === "schedule" ? "schedule" : "level",
+        at,
+        rests: resting.includes(task),
+      };
 }
 
 /** The bot `name` is stopped, and its payout comes due without it. */

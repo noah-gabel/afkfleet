@@ -164,7 +164,18 @@ export function Bar({
 function Time({ pace, onPace }: { pace: Pace; onPace: (pace: Pace) => void }) {
   const { world, act } = useWorld();
   const { open } = world;
-  const paysBy = open === null ? null : nextPayout(world, open);
+  const payout = open === null ? null : nextPayout(world, open);
+  const isOn = world.bots.some((one) => one.name === open && one.state === "online");
+  const why =
+    open === null
+      ? "Open a bot's page first: it goes to that bot's next payout"
+      : payout === null
+        ? `${open} has no payout set up`
+        : payout.rests
+          ? `${open}'s job has no payout. What was set up waits for a job that has`
+          : isOn
+            ? null
+            : `${open} isn't online`;
   return (
     <span className="flex items-center gap-1.5">
       <Choice name="Time" values={PACES} value={pace} onChange={onPace} />
@@ -177,13 +188,9 @@ function Time({ pace, onPace }: { pace: Pace; onPace: (pace: Pace) => void }) {
       </BarButton>
       <BarButton
         title={
-          open === null
-            ? "Open a bot's page first: it goes to that bot's next payout"
-            : paysBy === null
-              ? `${open} has no payout set up`
-              : `To just before ${open} pays out. Everything that comes due on the way happens`
+          why ?? `To just before ${open} pays out. Everything that comes due on the way happens`
         }
-        disabled={paysBy === null}
+        disabled={why !== null}
         onClick={() => {
           if (open !== null) {
             act({ type: "skip-to-payout", bot: open });

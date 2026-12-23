@@ -656,7 +656,11 @@ function endTurn(hand: Hand, turn: Turn) {
     turn: null,
     problem,
     nothing,
-    outcome: { ...hand.run.outcome, [task.key]: { text, at: hand.clock, good } },
+    // One of many a minute isn't news: the button that asks for one more stays as it is.
+    outcome:
+      turn.quiet === true
+        ? hand.run.outcome
+        : { ...hand.run.outcome, [task.key]: { text, at: hand.clock, good } },
     due: task.when.at === "asked" ? due : { ...due, [task.key]: nextDue(task, hand.clock) },
   };
 }

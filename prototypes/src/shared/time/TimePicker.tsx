@@ -93,6 +93,8 @@ function Wheel({
   const own = useRef<HTMLDivElement>(null);
   const box = given ?? own;
   const typed = useRef("");
+  /** Whether the hand that has it took it while it was still going. */
+  const caught = useRef(false);
   /** The number that will count, once it's left alone. */
   const waits = useRef<{ value: number; timer: number } | null>(null);
   const change = useRef(onChange);
@@ -204,14 +206,15 @@ function Wheel({
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     typed.current = "";
-    take(event.clientY);
+    caught.current = take(event.clientY);
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
       return;
     }
     event.currentTarget.releasePointerCapture(event.pointerId);
-    if (letGo() < CLICK) {
+    // A press that caught it on its way only stops it.
+    if (letGo() < CLICK && !caught.current) {
       // A click on a number beside the middle one goes there.
       const { top, height } = event.currentTarget.getBoundingClientRect();
       const row = Math.round((event.clientY - top - height / 2) / ROW);

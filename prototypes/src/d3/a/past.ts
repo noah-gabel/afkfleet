@@ -15,11 +15,11 @@ const HOUR = 3_600;
 const DAY = 24 * HOUR;
 
 /** What the farm gives a second, and what fits into BerryBot's bag beside what it keeps. */
-export const FARM_PACE = 10;
+export const FARM_PACE = 32 / 3;
 const FULL = 1_920;
 const EVERY = FULL / FARM_PACE;
 /** Since its last sale it has filled what lies in its bag now. */
-const LAST = 111;
+const LAST = 104;
 
 const post = (spot: Spot, block = false): Post => ({
   world: FARM_WORLD,
