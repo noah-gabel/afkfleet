@@ -13,6 +13,7 @@ use fleet_core::mc::{
     SessionEvents, SessionHandle,
 };
 use fleet_core::mode::GameAction;
+use fleet_core::script::menu::{MenuRefusal, Screen, ScreenId};
 use fleet_core::script::{Input, MouseButton};
 use tokio::sync::Notify;
 
@@ -103,6 +104,26 @@ struct State {
     /// What [`SessionHandle::menu`] answers with instead of carrying a
     /// command out, until the test lets it again.
     refusing_menu: Option<MenuError>,
+    /// The server's screen, once the test opened one with
+    /// [`SessionController::open_screen`].
+    server: ServerScreen,
+    /// How often [`SessionHandle::observe`] was asked.
+    asked: u64,
+}
+
+/// The server's screen as [`SessionController::open_screen`] keeps it: what
+/// the session shows, what it reports and what it takes agree, as in
+/// fleet-mc.
+#[derive(Debug, Default)]
+enum ServerScreen {
+    /// The test opened none this way: it says itself what the session shows
+    /// and reports.
+    #[default]
+    Unset,
+    /// None is open now.
+    Closed,
+    /// This one is.
+    Open(Box<Screen>),
 }
 
 /// Where a session is in its life.
@@ -189,6 +210,37 @@ impl State {
         }
     }
 
+    /// The server's screen that's open, if the test opened it whole.
+    const fn server_screen(&self) -> Option<&Screen> {
+        match &self.server {
+            ServerScreen::Open(screen) => Some(screen),
+            ServerScreen::Closed | ServerScreen::Unset => None,
+        }
+    }
+
+    /// Ends the server's screen that's open, and queues its `MenuClosed`.
+    /// Returns whether there was one.
+    fn end_screen(&mut self) -> bool {
+        let Some(screen) = self.server_screen().map(Screen::id) else {
+            return false;
+        };
+        self.server = ServerScreen::Closed;
+        self.screen_open = false;
+        self.queue.push_back(SessionEvent::MenuClosed(screen));
+        true
+    }
+
+    /// Whether the bot may close `screen`, as fleet-mc's gate answers: only
+    /// the one that's open.
+    fn may_close(&self, screen: ScreenId) -> Result<(), MenuRefusal> {
+        match &self.server {
+            ServerScreen::Unset => Ok(()),
+            ServerScreen::Closed => Err(MenuRefusal::NoMenu),
+            ServerScreen::Open(open) if open.id() == screen => Ok(()),
+            ServerScreen::Open(_) => Err(MenuRefusal::ScreenChanged),
+        }
+    }
+
     /// Whether a handle call runs now, and the error it fails with if not.
     fn ready(&self) -> Result<(), SessionError> {
         // A torn-down session answers at once, even when it hung: fleet-mc
@@ -258,11 +310,15 @@ impl Shared {
     /// has a bot that isn't placed in its world yet.
     fn observe(&self) -> Result<Observation, SessionError> {
         let mut state = self.lock();
+        state.asked = state.asked.saturating_add(1);
         state.ready()?;
         if let Some(error) = state.failing_actions {
             return Err(error);
         }
-        let seen = state.shown.clone().ok_or(SessionError::NotInWorld)?;
+        let mut seen = state.shown.clone().ok_or(SessionError::NotInWorld)?;
+        if !matches!(state.server, ServerScreen::Unset) {
+            seen.menu.screen = state.server_screen().cloned();
+        }
         state.log.push(Performed::Observed);
         Ok(seen)
     }
@@ -279,11 +335,18 @@ impl Shared {
             return Err(refusal);
         }
         // The bot's own close ends the screen, as fleet-mc's does: keys go
-        // down again.
-        if matches!(command, MenuCommand::Close(_)) {
+        // down again, and a screen opened whole is reported as closed.
+        let mut reported = false;
+        if let MenuCommand::Close(screen) = &command {
+            state.may_close(*screen)?;
             state.screen_open = false;
+            reported = state.end_screen();
         }
         state.log.push(Performed::Menu(command));
+        drop(state);
+        if reported {
+            self.events_ready.notify_one();
+        }
         Ok(())
     }
 
@@ -525,6 +588,52 @@ impl SessionController {
         self.shared.lock().shown = Some(observation);
     }
 
+    /// Opens `screen` as a server does, with everything that goes with it, as
+    /// in fleet-mc: everything held is let go of, nothing goes down while
+    /// it's open, [`SessionHandle::observe`] shows it, and its `MenuOpened`
+    /// is queued. One that's open is replaced: its `MenuClosed` goes first.
+    ///
+    /// From then on the session keeps its screen by itself. It ends with
+    /// [`close_screen`](Self::close_screen) or with the bot's own close,
+    /// which queues its `MenuClosed` too, and a close of any other screen is
+    /// refused. So a test may let the server, the bot and the bot's slowness
+    /// take any turn, where [`emit`](Self::emit) and [`show`](Self::show)
+    /// only say what the test says at that moment. The bot must have been
+    /// shown its world first.
+    pub fn open_screen(&self, screen: Screen) {
+        let opened = SessionEvent::MenuOpened(screen.id());
+        {
+            let mut state = self.shared.lock();
+            state.end_screen();
+            state.server = ServerScreen::Open(Box::new(screen));
+        }
+        // Lets go of everything and queues the opening. A session that has
+        // ended has no reader to miss it.
+        let _ = self.emit(opened);
+    }
+
+    /// Closes the screen that [`open_screen`](Self::open_screen) opened, as a
+    /// server does; nothing happens if none is open.
+    pub fn close_screen(&self) {
+        if self.shared.lock().end_screen() {
+            self.shared.events_ready.notify_one();
+        }
+    }
+
+    /// Returns the screen that [`open_screen`](Self::open_screen) opened, if
+    /// it's still open.
+    #[must_use]
+    pub fn screen(&self) -> Option<ScreenId> {
+        self.shared.lock().server_screen().map(Screen::id)
+    }
+
+    /// Returns how often the code under test asked what the bot sees
+    /// ([`SessionHandle::observe`]), whether the session answered or not.
+    #[must_use]
+    pub fn asked(&self) -> u64 {
+        self.shared.lock().asked
+    }
+
     /// Stops the tick stamp where it is now, as if the session hung. A stamp
     /// that's already frozen stays where it was.
     pub fn freeze_ticks(&self) {
@@ -686,5 +795,167 @@ impl SessionController {
     #[must_use]
     pub fn is_torn_down(&self) -> bool {
         self.shared.lock().phase == Phase::TornDown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fleet_core::mc::MenuView;
+    use fleet_core::script::Snapshot;
+    use fleet_core::script::menu::{ClickGate, MenuRefusal, ScreenKind, StateId, WindowId};
+
+    use super::*;
+
+    const RIGHT: Input = Input::Mouse(MouseButton::Right);
+
+    /// A chest the server opens in `gate`.
+    fn chest(gate: &mut ClickGate) -> Screen {
+        let id = gate.opened(WindowId::new(1));
+        let kind = ScreenKind::Generic9x3;
+        Screen::new(id, StateId::new(1), kind, "Rules", Vec::new(), None)
+    }
+
+    /// A session whose bot is in its world and holds the right button, with
+    /// its `Joined` read.
+    async fn holding() -> (FakeSession, SessionController) {
+        let (session, _events, controller) = start(8);
+        assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
+        assert_eq!(reported(&controller), [SessionEvent::Joined]);
+        controller.show(Observation {
+            facts: Snapshot::nowhere(),
+            anchor: None,
+            menu: MenuView::default(),
+        });
+        session.perform(GameAction::Press(RIGHT)).await.unwrap();
+        (session, controller)
+    }
+
+    /// What the session has reported since this was last asked. It never
+    /// waits, so an event that's missing fails the test and doesn't hang it.
+    fn reported(controller: &SessionController) -> Vec<SessionEvent> {
+        controller.shared.lock().queue.drain(..).collect()
+    }
+
+    /// The screen the session shows.
+    async fn shown(session: &FakeSession) -> Option<ScreenId> {
+        let seen = session.observe().await.unwrap();
+        seen.menu.screen.map(|screen| screen.id())
+    }
+
+    #[tokio::test]
+    async fn a_server_that_opens_a_screen_shows_it_reports_it_and_lets_go() {
+        let (session, controller) = holding().await;
+        let screen = chest(&mut ClickGate::new());
+
+        controller.open_screen(screen.clone());
+        session.perform(GameAction::Press(RIGHT)).await.unwrap();
+
+        assert_eq!(controller.held(), [], "nothing goes down meanwhile");
+        assert_eq!(controller.screen(), Some(screen.id()));
+        assert_eq!(shown(&session).await, Some(screen.id()));
+        assert_eq!(
+            reported(&controller),
+            [SessionEvent::MenuOpened(screen.id())]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_closes_its_screen_shows_none_and_reports_it_once() {
+        let (session, controller) = holding().await;
+        let screen = chest(&mut ClickGate::new());
+        controller.open_screen(screen.clone());
+        reported(&controller);
+
+        controller.close_screen();
+        controller.close_screen();
+        session.perform(GameAction::Press(RIGHT)).await.unwrap();
+
+        assert_eq!(controller.held(), [RIGHT]);
+        assert_eq!(controller.screen(), None);
+        assert_eq!(shown(&session).await, None);
+        assert_eq!(
+            reported(&controller),
+            [SessionEvent::MenuClosed(screen.id())]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_bots_own_close_ends_the_servers_screen_and_is_reported() {
+        let (session, controller) = holding().await;
+        let screen = chest(&mut ClickGate::new());
+        controller.open_screen(screen.clone());
+        reported(&controller);
+
+        let closed = session.menu(MenuCommand::Close(screen.id())).await;
+
+        assert_eq!(closed, Ok(()));
+        assert_eq!(shown(&session).await, None);
+        assert_eq!(
+            reported(&controller),
+            [SessionEvent::MenuClosed(screen.id())]
+        );
+    }
+
+    /// As fleet-mc's gate answers: a close names the screen it's for.
+    #[tokio::test]
+    async fn a_close_of_a_screen_that_isnt_open_is_refused_and_changes_nothing() {
+        let (session, controller) = holding().await;
+        let mut gate = ClickGate::new();
+        let first = chest(&mut gate);
+        let second = chest(&mut gate);
+        controller.open_screen(first.clone());
+        controller.open_screen(second.clone());
+
+        let of_the_first = session.menu(MenuCommand::Close(first.id())).await;
+        let still_open = controller.screen();
+        controller.close_screen();
+        let of_none = session.menu(MenuCommand::Close(second.id())).await;
+
+        assert_eq!(
+            of_the_first,
+            Err(MenuError::Refused(MenuRefusal::ScreenChanged))
+        );
+        assert_eq!(still_open, Some(second.id()));
+        assert_eq!(of_none, Err(MenuError::Refused(MenuRefusal::NoMenu)));
+        assert!(
+            !controller
+                .log()
+                .contains(&Performed::Menu(MenuCommand::Close(first.id())))
+        );
+    }
+
+    /// The second screen takes the first's place: its close comes before the
+    /// second's opening.
+    #[tokio::test]
+    async fn a_second_screen_replaces_the_first() {
+        let (session, controller) = holding().await;
+        let mut gate = ClickGate::new();
+        let first = chest(&mut gate);
+        let second = chest(&mut gate);
+
+        controller.open_screen(first.clone());
+        controller.open_screen(second.clone());
+
+        assert_eq!(shown(&session).await, Some(second.id()));
+        assert_eq!(
+            reported(&controller),
+            [
+                SessionEvent::MenuOpened(first.id()),
+                SessionEvent::MenuClosed(first.id()),
+                SessionEvent::MenuOpened(second.id()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_question_what_the_bot_sees_counts_answered_or_not() {
+        let (session, controller) = holding().await;
+
+        let answered = session.observe().await;
+        controller.fail_actions(SessionError::QueueFull);
+        let busy = session.observe().await;
+
+        assert!(answered.is_ok() && busy.is_err());
+        assert_eq!(controller.asked(), 2);
     }
 }
