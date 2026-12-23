@@ -22,7 +22,7 @@ use crate::compile::{Program, message, position};
 use crate::engine::{self, STATE};
 use crate::error::{Limit, Misuse, ScriptError, ScriptErrorKind};
 use crate::state::{self, Checked, Fault};
-use crate::turn::{SharedTurn, Turn, lock};
+use crate::turn::{Held, SharedTurn, Turn, lock};
 
 /// Whether a bot can act right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -451,7 +451,7 @@ impl Instance {
     /// screen it has no hook for. A press that comes too soon for the limiter
     /// is made by the [`wake`](Self::wake) at the moment it's allowed,
     /// unless the script pressed or let go of that input, or anything else
-    /// let go of it, before. The bot's own inventory only a script opens, and
+    /// but another such screen let go of it, before. The bot's own inventory only a script opens, and
     /// it's never closed for it (ADR-0052).
     ///
     /// [`HookEvent::Click`] tells the script that its action's fate came,
@@ -478,7 +478,7 @@ impl Instance {
         }
         match event {
             HookEvent::MenuOpen => {
-                let held = self.let_go_for_a_screen();
+                let held = lock(&self.turn).let_go_for_a_screen();
                 if !self.program.defines(Hook::MenuOpen) {
                     return self.screen_without_a_hook(moment, limiter, &held);
                 }
@@ -582,24 +582,14 @@ impl Instance {
             .min()
     }
 
-    /// Lets go of everything the script holds, as the session did when a
-    /// screen opened: what was held, with when each was to be let go, and
-    /// whether the right button was held until used.
-    fn let_go_for_a_screen(&self) -> Held {
-        let mut turn = lock(&self.turn);
-        let holds = turn.holds.holds().collect();
-        let until_used = turn.held_until_used();
-        turn.let_go_of_everything();
-        Held { holds, until_used }
-    }
-
     /// A screen opened for a script with no `on_menu_open`: a server's is
-    /// closed at once, and what the script held is pressed again.
+    /// closed at once, and what the script held is pressed again, with what
+    /// was still to be pressed after a screen before.
     fn screen_without_a_hook(
         &mut self,
         moment: &Moment<'_>,
         limiter: &mut ActionLimiter,
-        held: &Held,
+        held: &[Held],
     ) -> Ran {
         let servers = moment
             .menu
@@ -610,7 +600,7 @@ impl Instance {
             if servers {
                 // A close is never refused while a screen is open.
                 let _ = turn.close_screen();
-                turn.press_again(&held.holds, held.until_used);
+                turn.press_again(held);
             }
         });
         Ran {
@@ -938,12 +928,6 @@ fn close_left_open(moment: &Moment<'_>, actions: &mut Vec<Action>) {
     if !closes {
         actions.push(Action::Menu(MenuCommand::Close(screen.id())));
     }
-}
-
-/// What a script held when a screen let go of it.
-struct Held {
-    holds: Vec<(Input, Option<DateTime<Utc>>)>,
-    until_used: bool,
 }
 
 /// What `on_click(result)` is told: `ok`, `reason` (empty for `ok`), and
