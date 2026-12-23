@@ -1,0 +1,296 @@
+// The prototype's primitives, in the look of the app's own (packages/ui/src/components/ui at
+// cd560975): the button, the card, the state line and a few more, on plain React and the tokens.
+import { ArrowLeftIcon, CheckIcon } from "lucide-react";
+import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from "react";
+import type { Edition } from "./world/types";
+import { editionName } from "./world/world";
+
+/** `parts` that are set, as one class list. */
+export function cx(...parts: readonly (string | false | null | undefined)[]): string {
+  return parts.filter(Boolean).join(" ");
+}
+
+const BUTTON =
+  "inline-flex shrink-0 items-center justify-center gap-1.5 border font-semibold whitespace-nowrap transition-colors duration-150 select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default [&_svg]:pointer-events-none [&_svg]:shrink-0";
+const VARIANT = {
+  default: "border-transparent bg-primary text-primary-foreground hover:bg-primary/90",
+  outline: "border-border bg-background hover:bg-accent dark:bg-secondary",
+  secondary: "border-transparent bg-secondary text-secondary-foreground hover:bg-accent",
+  ghost: "border-transparent hover:bg-accent",
+  destructive: "border-transparent bg-destructive/10 text-destructive hover:border-destructive",
+  link: "border-transparent text-primary underline-offset-4 hover:underline",
+} as const;
+const SIZE = {
+  default: "h-8 rounded-lg px-2.5 text-sm [&_svg]:size-4",
+  sm: "h-7 rounded-md px-2.5 text-[0.8rem] [&_svg]:size-3.5",
+  lg: "h-9 rounded-lg px-3.5 text-sm [&_svg]:size-4",
+  icon: "size-8 rounded-lg [&_svg]:size-4",
+  "icon-sm": "size-7 rounded-md [&_svg]:size-3.5",
+} as const;
+
+/** The app's button. */
+export function Button({
+  variant = "default",
+  size = "default",
+  className,
+  ...props
+}: Omit<ComponentProps<"button">, "type"> & {
+  variant?: keyof typeof VARIANT;
+  size?: keyof typeof SIZE;
+}) {
+  return (
+    <button
+      type="button"
+      className={cx(BUTTON, VARIANT[variant], SIZE[size], className)}
+      {...props}
+    />
+  );
+}
+
+/** A box with a hairline, the app's card. */
+export function Card({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div className={cx("rounded-lg border bg-card text-card-foreground", className)} {...props} />
+  );
+}
+
+/** A titled box of a screen, a region with `title` as its name. */
+export function Panel({
+  title,
+  aside,
+  children,
+  className,
+}: {
+  title: string;
+  /** What stands at the title's right. */
+  aside?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  const titleId = useId();
+  return (
+    <section
+      aria-labelledby={titleId}
+      className={cx("min-w-0 rounded-lg border bg-card p-3 text-card-foreground", className)}
+    >
+      <div className="mb-2 flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 id={titleId} className="font-semibold">
+          {title}
+        </h2>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** What a state means at a glance. */
+export type Tone = "success" | "info" | "warning" | "destructive" | "neutral";
+
+const WORD: Record<Tone, string> = {
+  success: "text-success",
+  info: "text-info",
+  warning: "text-warning",
+  destructive: "text-destructive",
+  neutral: "text-muted-foreground",
+};
+const SQUARE: Record<Tone, string> = {
+  success: "bg-success",
+  info: "bg-info",
+  warning: "bg-warning",
+  destructive: "bg-destructive",
+  neutral: "border border-muted-foreground",
+};
+
+/** A state: a small square and an uppercase mono word, as in the app. */
+export function StatusLine({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center gap-1.5 font-mono text-[0.6875rem] font-semibold tracking-wider whitespace-nowrap uppercase",
+        WORD[tone],
+      )}
+    >
+      <span aria-hidden="true" className={cx("size-2 shrink-0 rounded-sm", SQUARE[tone])} />
+      {children}
+    </span>
+  );
+}
+
+/** A small label in a hairline box. */
+export function Badge({ children, strong = false }: { children: ReactNode; strong?: boolean }) {
+  return (
+    <span
+      className={cx(
+        "inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-[0.6875rem] whitespace-nowrap",
+        strong ? "border-primary text-primary" : "text-muted-foreground",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** The one thing that tells a Java account from a Bedrock one. */
+export function EditionMark({ edition }: { edition: Edition }) {
+  return <Badge>{editionName(edition)}</Badge>;
+}
+
+/** How many things wait behind a control, beside its name. `what` says it to a screen reader. */
+export function CountBadge({ count, what }: { count: number; what: string }) {
+  return count === 0 ? null : (
+    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 font-mono text-[0.6875rem] font-semibold text-primary-foreground">
+      <span aria-hidden="true">{count}</span>
+      <span className="sr-only">{what}</span>
+    </span>
+  );
+}
+
+/**
+ * A screen's heading. When the control that led here is gone, so the focus fell back to the page,
+ * the heading takes it: the keyboard goes on from the screen that opened.
+ */
+export function ScreenTitle({ children, className }: { children: ReactNode; className?: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      heading.current?.focus({ preventScroll: true });
+    }
+  }, []);
+  return (
+    <h1
+      ref={heading}
+      tabIndex={-1}
+      className={cx("text-lg font-semibold tracking-tight outline-none", className)}
+    >
+      {children}
+    </h1>
+  );
+}
+
+/** A screen's title row, with what stands at its right. */
+export function ScreenHead({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+      <ScreenTitle>{title}</ScreenTitle>
+      {children}
+    </div>
+  );
+}
+
+/** The way back to where this screen was opened from. */
+export function BackButton({ to, onClick }: { to: string; onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" onClick={onClick} className="-ml-1.5 self-start">
+      <ArrowLeftIcon aria-hidden />
+      {to}
+    </Button>
+  );
+}
+
+/** What stands where nothing is yet, with the one next step. */
+export function Empty({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-input px-6 py-12 text-center">
+      <p className="text-base font-semibold">{title}</p>
+      <p className="max-w-sm text-muted-foreground">{children}</p>
+      {action}
+    </div>
+  );
+}
+
+/** One of a few values, each a button. */
+export function Segmented<T extends string>({
+  label,
+  values,
+  value,
+  onChange,
+}: {
+  label: string;
+  values: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset aria-label={label} className="flex rounded-lg border bg-background p-0.5">
+      {values.map((one) => (
+        <button
+          key={one.value}
+          type="button"
+          aria-pressed={one.value === value}
+          onClick={() => onChange(one.value)}
+          className="h-6.5 rounded-md px-2.5 text-[0.8rem] font-semibold text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-primary"
+        >
+          {one.label}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/** A native select in the app's look. */
+export function Select({
+  label,
+  hideLabel = false,
+  children,
+  ...props
+}: Omit<ComponentProps<"select">, "className"> & { label: string; hideLabel?: boolean }) {
+  return (
+    <label className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
+      <span className={hideLabel ? "sr-only" : undefined}>{label}</span>
+      <select
+        className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm text-foreground [&_option]:bg-popover [&_option]:text-popover-foreground"
+        {...props}
+      >
+        {children}
+      </select>
+    </label>
+  );
+}
+
+/** A choice among a few, large enough to read what it means. */
+export function ChoiceCard({
+  title,
+  about,
+  chosen,
+  onChoose,
+  children,
+}: {
+  title: string;
+  about: string;
+  chosen: boolean;
+  onChoose: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={chosen}
+      onClick={onChoose}
+      className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left hover:bg-accent aria-pressed:border-primary"
+    >
+      {children}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-semibold">{title}</span>
+        <span className="text-[0.8rem] text-muted-foreground">{about}</span>
+      </span>
+      <CheckIcon
+        aria-hidden
+        className={cx("size-4 shrink-0 text-primary", chosen ? null : "invisible")}
+      />
+    </button>
+  );
+}
+
+/** A list in one box, a hairline between its rows. */
+export function Rows({ children }: { children: ReactNode }) {
+  return <ul className="divide-y overflow-hidden rounded-lg border bg-card">{children}</ul>;
+}

@@ -1,0 +1,171 @@
+// The fake fleet's types. They're the prototype's own and mirror nothing of the server's API.
+import type { ItemIconName } from "../icons";
+
+/** Whose eyes the prototype is seen through. */
+export type Persona = "new" | "user" | "admin";
+export type Edition = "java" | "bedrock";
+/** `waiting`: it should run, but its agent is offline. */
+export type BotState = "online" | "starting" | "stopping" | "stopped" | "waiting";
+/** What a bot does ("Job" is a working name until D3). */
+export type JobId = "afk" | "sell" | "auction" | "click" | "mine" | "place";
+export type ActionId = "sell" | "payout" | "balance";
+export type ServerId = "hugo" | "example" | "creative";
+/** A tile's colour, one of the `--tile-*` tokens. */
+export type TileColour = 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface Item {
+  icon: ItemIconName;
+  name: string;
+  count: number;
+  /** What the panel under the grid adds about it. */
+  about: string;
+}
+
+export interface ChatLine {
+  id: number;
+  time: string;
+  /** Null for a line of the server itself. */
+  from: string | null;
+  text: string;
+}
+
+export interface Bot {
+  /** Its account's name, which no other bot has. */
+  name: string;
+  edition: Edition;
+  tile: TileColour;
+  server: ServerId;
+  agent: string;
+  /** Who shared it with the person, if it isn't theirs. */
+  sharedBy: string | null;
+  state: BotState;
+  /** While starting or stopping: when that's done, on the world's clock. */
+  settlesAt: number;
+  /** Since when it's in its state, on the world's clock; negative before today. */
+  since: number;
+  job: JobId;
+  /** When the Sell job sells next, on the world's clock. */
+  nextSale: number;
+  /** What it did today at its job: sold, mined, placed or clicked. */
+  done: number;
+  /** What it earned today. */
+  earned: number;
+  balance: number;
+  stars: number;
+  health: number;
+  hunger: number;
+  /** The last problem, in plain words. */
+  problem: string | null;
+  /** The hotbar's held slot, 0 to 8. */
+  held: number;
+  /** The hotbar's nine slots, then the 27 above it. */
+  slots: readonly (Item | null)[];
+  /** Head, chest, legs, feet, offhand. */
+  worn: readonly (Item | null)[];
+  chat: readonly ChatLine[];
+}
+
+export type AccountState = "linked" | "sign-in" | "approval";
+
+export interface Account {
+  name: string;
+  edition: Edition;
+  tile: TileColour;
+  state: AccountState;
+  sharedBy: string | null;
+  sharedWith: readonly { who: string; may: string }[];
+}
+
+/** A link that waits for an admin. */
+export interface Approval {
+  name: string;
+  edition: Edition;
+  by: string;
+  when: string;
+}
+
+export interface Server {
+  id: ServerId;
+  name: string;
+  /** Null where the preset keeps it. */
+  address: string | null;
+  motd: string;
+  ping: number;
+  version: string;
+  preset: boolean;
+}
+
+export type EventKind =
+  | "bot"
+  | "job"
+  | "sale"
+  | "payout"
+  | "connection"
+  | "account"
+  | "access"
+  | "people"
+  | "server"
+  | "agent"
+  | "script"
+  | "sign-in";
+
+/** Something that happened, one plain sentence: `subject` and `phrase` together. */
+export interface FleetEvent {
+  id: number;
+  /** 0 is today, 1 yesterday, and so on. */
+  day: number;
+  time: string;
+  kind: EventKind;
+  /** Who or what did it. */
+  subject: string;
+  phrase: string;
+  /** The app user behind it; null for what a bot or an agent did by itself. */
+  who: string | null;
+  bot: string | null;
+}
+
+/** A quick action under way, or its result while that still shows. */
+export interface Running {
+  action: ActionId;
+  bots: readonly string[];
+  startedAt: number;
+  doneAt: number;
+  result: string | null;
+}
+
+export interface Person {
+  name: string;
+  role: "Owner" | "Admin" | "Member";
+  bots: string;
+  seen: string;
+}
+
+export interface Invite {
+  id: string;
+  role: "Admin" | "Member";
+  by: string;
+  expires: string;
+}
+
+/** Everything the prototype knows. */
+export interface World {
+  persona: Persona;
+  /** The signed-in app user. */
+  me: string;
+  /** Seconds since today's midnight: a clock of its own, so every text agrees with it. */
+  clock: number;
+  nextId: number;
+  bots: readonly Bot[];
+  accounts: readonly Account[];
+  approvals: readonly Approval[];
+  people: readonly Person[];
+  invites: readonly Invite[];
+  events: readonly FleetEvent[];
+  running: Readonly<Record<string, Running>>;
+  /** Whether the first run is over. */
+  ready: boolean;
+  /** Where the person's bots play, from the first run. */
+  playsOn: ServerId;
+  /** The edition picked in the first run, which the linking starts with. */
+  edition: Edition;
+}
