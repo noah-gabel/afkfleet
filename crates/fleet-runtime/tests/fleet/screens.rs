@@ -473,6 +473,75 @@ async fn a_servers_screen_with_the_inventorys_number_is_got_over_too(#[case] sta
     assert_eq!(logged(&mut harness), []);
 }
 
+/// How a server makes the engine's close come too late.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TooLate {
+    /// It closes the screen itself while the close is on its way.
+    Closed,
+    /// It opens another in its place.
+    Replaced,
+}
+
+/// A server decides how often the engine's close comes too late, and the
+/// script never asked for it: none of them is a line in the script's log. The
+/// button is down again after the last.
+#[rstest::rstest]
+#[case::the_server_closes_the_screen_first(TooLate::Closed)]
+#[case::the_server_opens_another_first(TooLate::Replaced)]
+#[tokio::test(start_paused = true)]
+async fn a_close_that_comes_too_late_again_and_again_writes_no_line(#[case] how: TooLate) {
+    let (mut harness, controller) = farming(FARM).await;
+    let mut gate = ClickGate::new();
+    controller.delay_answer(ms(20));
+    let tried = 5 * fleet_core::script::limits::LOG_LINES_PER_MINUTE;
+
+    for _ in 0..tried {
+        controller.open_screen(server_screen(&mut gate));
+        pass(ms(10)).await;
+        match how {
+            TooLate::Closed => controller.close_screen(),
+            TooLate::Replaced => controller.open_screen(server_screen(&mut gate)),
+        }
+        pass(ms(100)).await;
+    }
+    pass(secs(1)).await;
+
+    let closes = u32::try_from(closed(&controller).len()).unwrap();
+    assert_eq!(closes, if how == TooLate::Closed { 0 } else { tried });
+    assert_eq!(logged(&mut harness).len(), 0);
+    assert_eq!(
+        (controller.screen(), controller.held()),
+        (None, vec![RIGHT])
+    );
+}
+
+/// A close the script asked for itself is its own to hear of: refused, it's a
+/// line in its log.
+#[tokio::test(start_paused = true)]
+async fn a_scripts_own_close_that_comes_too_late_is_in_its_log() {
+    let source = "fn on_join(first) { timer.after(2100, \"open\"); timer.after(3000, \"close\"); }\nfn on_timer(name) { if name == \"open\" { inventory.open(); } else { menu.close(); } }";
+    let (mut harness, controller) = farming(source).await;
+    controller.inventory_opens(own_inventory(&mut ClickGate::new()));
+    controller.delay_answer(ms(50));
+
+    // The hook that closes it was shown it open.
+    pass(ms(1_020)).await;
+    controller.close_screen();
+    pass(secs(1)).await;
+
+    assert_eq!(closed(&controller), []);
+    assert_eq!(
+        logged(&mut harness),
+        [ScriptLog::Menu {
+            asked: Asked::Screen,
+            slot: None,
+            batch: false,
+            reason: Refusal::NoMenu,
+            sent: false,
+        }]
+    );
+}
+
 /// At the script's end nobody tries again, so the log says what the session
 /// left undone, as for every script.
 #[tokio::test(start_paused = true)]
