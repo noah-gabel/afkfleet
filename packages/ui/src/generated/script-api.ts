@@ -1090,6 +1090,7 @@ export const SCRIPT_API: ScriptApi = {
     "slot_changed",
     "click_pending",
     "unanswered",
+    "screen_unsure",
     "no_sign",
     "sign_changed",
     "sign_answered",

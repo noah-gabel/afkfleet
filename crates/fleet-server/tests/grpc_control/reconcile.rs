@@ -14,7 +14,7 @@ use fleet_core::agent::AgentStatus;
 use fleet_core::audit::AuditAction;
 use fleet_core::bot::{
     BotAccount, BotState, DesiredRunState, LastState, Lifecycle, PauseReason, ShownState,
-    StickyState, UnplacedWhy,
+    StickyState, UnplacedWhy, UnreadKicks,
 };
 use fleet_core::disconnect::ConflictKind;
 use fleet_core::id::BotId;
@@ -45,6 +45,7 @@ fn online() -> BotState {
     BotState::Online {
         since: DateTime::from_timestamp_millis(1_790_000_000_000).unwrap(),
         attempt: NonZeroU32::MIN,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 

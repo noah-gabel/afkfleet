@@ -71,6 +71,7 @@ message fleet.v1.BotFacts
 message fleet.v1.BotNotification
   1 paused: fleet.v1.PauseReason (oneof notification)
   2 failed: fleet.v1.FailReason (oneof notification)
+  3 kick_unread: bool
 message fleet.v1.BotSnapshot
   1 bot_id: bytes
   2 state: fleet.v1.BotState
@@ -94,6 +95,7 @@ message fleet.v1.BotState
   6 paused: fleet.v1.PauseReason (oneof state)
   7 failed: fleet.v1.FailReason (oneof state)
   8 stopping: fleet.v1.BotState.Stopping (oneof state)
+  9 kick_unread: bool
 message fleet.v1.BotState.AwaitingSession
   1 attempt: uint32
   2 fresh: bool
@@ -152,6 +154,7 @@ message fleet.v1.DisconnectReason
   8 watchdog_timeout: fleet.v1.Unit (oneof reason)
   9 liveness_timeout: fleet.v1.Unit (oneof reason)
   10 respawn_failed: fleet.v1.Unit (oneof reason)
+  11 kick_unread: bool
 message fleet.v1.EnrollRequest
   1 token: string
   2 name: string
@@ -327,6 +330,7 @@ message fleet.v1.Step
 message fleet.v1.StickyState
   1 paused: fleet.v1.PauseReason (oneof state)
   2 failed: fleet.v1.FailReason (oneof state)
+  3 kick_unread: bool
 message fleet.v1.UnassignBot
   1 bot_id: bytes
 message fleet.v1.Unit

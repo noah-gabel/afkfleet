@@ -797,6 +797,9 @@ pub const fn reason_meaning(reason: Refusal) -> &'static str {
         Refusal::Unanswered => {
             "No answer came within 5 s: the server may or may not have done it. The screen takes no click until it's opened again."
         }
+        Refusal::ScreenUnsure => {
+            "The bot couldn't read something the server sent about the screen, so what it shows may be gone. A new screen helps."
+        }
         Refusal::NoSign => "No sign editor waits for an answer.",
         Refusal::SignChanged => "Another sign editor is open than the one the hook saw.",
         Refusal::SignAnswered => "The sign editor was answered already.",
@@ -804,7 +807,7 @@ pub const fn reason_meaning(reason: Refusal) -> &'static str {
             "The server corrected the screen: it put things back or did otherwise. A plugin's button answers so though it acted; judge by the screen that follows."
         }
         Refusal::Unclear => {
-            "The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name: it may have done it, once or more. Judge by the screen."
+            "The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name, or sent something the bot couldn't read: it may have done it, once or more. Judge by the screen."
         }
         Refusal::Replaced => {
             "The screen closed, or another opened, before the answer: the server may have done it."
@@ -1007,6 +1010,7 @@ mod tests {
                 "slot_changed",
                 "click_pending",
                 "unanswered",
+                "screen_unsure",
                 "no_sign",
                 "sign_changed",
                 "sign_answered",

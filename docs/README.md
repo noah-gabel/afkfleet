@@ -93,4 +93,5 @@ Each architecture decision record (ADR) holds one decision with its context, its
 - [0059. A push the registry fails is tried again; v0.4.0 is never released](adr/0059-a-push-the-registry-fails-is-tried-again.md)
 - [0060. After Phase 17: a build track and a design track, spikes before anything is built, and presets that may name public servers](adr/0060-the-build-track-and-the-design-track.md) (Phases 18 and 19; amends ADR-0056's model)
 - [0061. A server's screen and a script without a hook for it: however late it's heard, the screen is closed and the button is down](adr/0061-a-servers-screen-and-a-script-without-a-hook-for-it.md) (amends ADR-0052's G5 and G6)
+- [0062. A packet azalea can't read: the screen is unsure, a kick waits, and the log counts](adr/0062-a-packet-azalea-cant-read.md)
 - [0063. A bot's live facts: a watch, values that merge and split, and a lease](adr/0063-a-bots-live-facts.md) (P18.7's contract: three parts, values and never steps, an update bounded by its weight, the hello's facts level, `PUT /events/watch` as a lease whose answer holds the facts whole)

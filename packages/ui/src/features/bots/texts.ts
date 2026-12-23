@@ -40,6 +40,12 @@ export const MODE_LOADING = "…";
 /** A mode's name when the modes couldn't be read. */
 export const MODE_FAILED = "Couldn't load mode";
 
+/**
+ * A kick whose text the bot couldn't read (ADR-0062): how its last session ended, and, after three in
+ * a row, why it failed.
+ */
+const KICK_UNREAD = "Kicked, the reason couldn't be read";
+
 /** The facts' labels, on the cards and on a bot's screen. */
 export const LABEL = {
   server: "Server",
@@ -152,6 +158,8 @@ export function stateReasonText(reason: BotStateReason): string {
       return "Session refused: link the account again, then Reset";
     case "crash_loop":
       return "Crash loop";
+    case "kick_unread":
+      return KICK_UNREAD;
     default:
       return String(reason);
   }
@@ -254,6 +262,8 @@ export function disconnectText(last: LastDisconnect): string {
       return "Server stopped answering";
     case "respawn_failed":
       return "Couldn't respawn";
+    case "kick_unread":
+      return KICK_UNREAD;
     default:
       return String(last.kind);
   }

@@ -118,6 +118,9 @@ pub enum SessionServerFailure {
 pub enum DisconnectReason {
     /// The server kicked the bot.
     Kicked(Kick),
+    /// The server kicked the bot, and the adapter couldn't read what it said
+    /// (ADR-0062): only that it was a kick is known.
+    KickUnread,
     /// The connection closed without a reason.
     ConnectionClosed,
     /// Connecting failed.
@@ -174,6 +177,10 @@ pub enum DisconnectClass {
     },
     /// The Minecraft session isn't valid.
     AuthInvalid,
+    /// A kick that couldn't be read: it may heal, or it may be someone who
+    /// logged in to the account. Worth a few retries, each after a long wait
+    /// ([`UnreadKicks`](crate::bot::UnreadKicks), ADR-0062).
+    KickUnread,
 }
 
 /// Why a disconnect is permanent.
@@ -216,8 +223,9 @@ impl DisconnectReason {
     /// Kicks are classified by translation key; a kick without a known key
     /// (plain text, or a key this version doesn't know) is transient. A
     /// rejected session is [`DisconnectClass::AuthInvalid`], and an account
-    /// the session server restricts is permanent. Every other reason is
-    /// transient, including a session server that couldn't confirm the join.
+    /// the session server restricts is permanent. A kick that couldn't be
+    /// read is a class of its own. Every other reason is transient, including
+    /// a session server that couldn't confirm the join.
     #[must_use]
     pub fn classify(&self) -> DisconnectClass {
         match self {
@@ -232,6 +240,7 @@ impl DisconnectReason {
                     AccountRestriction::MultiplayerDisabled => PermanentKind::MultiplayerDisabled,
                 },
             },
+            Self::KickUnread => DisconnectClass::KickUnread,
             Self::ConnectionClosed
             | Self::ConnectFailed { .. }
             | Self::SessionServerFailed { .. }
@@ -593,6 +602,7 @@ mod tests {
     #[case::watchdog_timeout(DisconnectReason::WatchdogTimeout, DisconnectClass::Transient)]
     #[case::liveness_timeout(DisconnectReason::LivenessTimeout, DisconnectClass::Transient)]
     #[case::respawn_failed(DisconnectReason::RespawnFailed, DisconnectClass::Transient)]
+    #[case::kick_unread(DisconnectReason::KickUnread, DisconnectClass::KickUnread)]
     fn classifies_other_reasons(
         #[case] reason: DisconnectReason,
         #[case] expected: DisconnectClass,
@@ -821,6 +831,7 @@ mod tests {
     #[case::session_crashed(DisconnectReason::SessionCrashed)]
     #[case::liveness_timeout(DisconnectReason::LivenessTimeout)]
     #[case::respawn_failed(DisconnectReason::RespawnFailed)]
+    #[case::kick_unread(DisconnectReason::KickUnread)]
     fn reasons_other_than_kicks_are_never_compared(#[case] reason: DisconnectReason) {
         assert_eq!(texts(&[PROXY_TEXT]).classify(&reason), reason.classify());
     }

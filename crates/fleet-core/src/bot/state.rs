@@ -4,6 +4,7 @@ use core::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
 
+use super::UnreadKicks;
 use crate::disconnect::{ConflictKind, PermanentKind};
 
 /// Where a bot is in its lifecycle (Plan.md Appendix E; ADR-0010).
@@ -23,6 +24,8 @@ pub enum BotState {
         /// Whether a fresh session was requested, bypassing any token cache,
         /// because the previous one was rejected.
         fresh: bool,
+        /// How many kicks in a row couldn't be read, up to now.
+        unread_kicks: UnreadKicks,
     },
     /// Connecting to the Minecraft server; a session exists.
     Connecting {
@@ -31,6 +34,8 @@ pub enum BotState {
         /// Whether this attempt already uses a fresh session after an auth
         /// failure. Another one then fails the bot.
         auth_retried: bool,
+        /// How many kicks in a row couldn't be read, up to now.
+        unread_kicks: UnreadKicks,
     },
     /// Joined the server; a session exists and the mode runs.
     Online {
@@ -38,6 +43,8 @@ pub enum BotState {
         since: DateTime<Utc>,
         /// The attempt that got the bot online.
         attempt: NonZeroU32,
+        /// How many kicks in a row couldn't be read, up to now.
+        unread_kicks: UnreadKicks,
     },
     /// Waiting before the next attempt.
     Backoff {
@@ -47,6 +54,8 @@ pub enum BotState {
         /// rejected the bot's last session, and no session has arrived since
         /// (ADR-0020, S1).
         fresh: bool,
+        /// How many kicks in a row couldn't be read, up to now.
+        unread_kicks: UnreadKicks,
     },
     /// Stopped by itself because a human is playing on the account. Only
     /// `Resume` lets it connect again.
@@ -83,6 +92,9 @@ pub enum FailReason {
     SessionDenied,
     /// The bot's actor crashed too often.
     CrashLoop,
+    /// The server kicked the bot [`UnreadKicks::MOST`] times in a row, and
+    /// none of the reasons could be read (ADR-0062).
+    KickUnread,
 }
 
 /// Why a bot is [`BotState::Paused`].
