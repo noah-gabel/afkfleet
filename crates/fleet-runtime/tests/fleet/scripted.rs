@@ -131,7 +131,7 @@ fn scripted_mode(draft: ScriptDraft) -> ModeDefinition {
 }
 
 /// A bot that should run the script of `draft`.
-fn scripted(draft: ScriptDraft) -> BotSpec {
+pub(crate) fn scripted(draft: ScriptDraft) -> BotSpec {
     BotSpec {
         mode: scripted_mode(draft),
         ..running(BOT, "AfkBot1")

@@ -6,6 +6,8 @@
 //! ([`SessionController::open_screen`]): what it shows, reports and takes
 //! agree, whoever closes the screen and whenever.
 
+use core::time::Duration;
+
 use fleet_core::bot::BotSpec;
 use fleet_core::mc::{MenuCommand, MenuError, SessionError, SessionEvent};
 use fleet_core::mode::{GameAction, ModeDefinition};
@@ -14,9 +16,10 @@ use fleet_core::script::{Input, MouseButton, Refusal, ScriptDraft};
 use fleet_runtime::ScriptLog;
 use fleet_script::Asked;
 use fleet_testkit::mc::{Performed, SessionController};
+use proptest::prelude::*;
 
-use crate::harness::{BOT, Harness, emit, running, secs};
-use crate::scripted::{actions, draft, lines, logged, ms, online, pass};
+use crate::harness::{BOT, Harness, Setup, emit, running, secs};
+use crate::scripted::{actions, draft, lines, logged, ms, online, pass, scripted, seen};
 
 /// A farm: it holds its button from `on_join`, and that's all it does.
 const FARM: &str = "fn on_join(first) { mouse.right.hold(); }";
@@ -457,4 +460,242 @@ async fn a_script_with_on_menu_open_never_hears_of_a_screen_that_was_gone_unread
     assert_eq!(controller.asked(), before);
     assert_eq!(lines(&mut harness), [""; 0]);
     assert_eq!(presses(&controller), 1);
+}
+
+// --- A script with `on_menu_open`, where no other test above has it (N1, N2, N4) ---
+
+/// What it writes: whether a screen is open in each hook.
+const HANDLES: &str = "fn on_join(first) { log.info(`join ${menu.open}`); }\nfn on_menu_open() { log.info(`open ${menu.open}`); }";
+
+/// A bot with `source`'s script whose session has started and not joined yet.
+async fn starting(source: &str) -> (Harness, SessionController) {
+    let harness = Setup::new().start().await;
+    harness.apply(scripted(level_2(source))).await;
+    let controller = harness.session(0).await;
+    controller.show(seen());
+    (harness, controller)
+}
+
+/// It finds the screen open in `on_join`, and hears of it after.
+#[tokio::test(start_paused = true)]
+async fn a_script_with_on_menu_open_met_by_an_open_screen_at_its_join_handles_it() {
+    let (mut harness, controller) = starting(HANDLES).await;
+    controller.delay_observe(ms(50));
+    emit(&controller, SessionEvent::Joined);
+    pass(ms(10)).await;
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    pass(secs(60)).await;
+
+    assert_eq!(lines(&mut harness), ["join true", "open true"]);
+    assert_eq!(closed(&controller), []);
+}
+
+/// An opening right behind the join is from before the script started
+/// reading: it finds the screen open in `on_join`, and that's how it knows.
+#[tokio::test(start_paused = true)]
+async fn a_script_with_on_menu_open_finds_a_screen_from_right_behind_the_join_in_on_join() {
+    let (mut harness, controller) = starting(HANDLES).await;
+
+    emit(&controller, SessionEvent::Joined);
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    pass(secs(60)).await;
+
+    assert_eq!(lines(&mut harness), ["join true"]);
+    assert_eq!(closed(&controller), []);
+}
+
+/// Its `on_menu_open` runs for a screen that's gone again, and nothing is
+/// pressed for it.
+#[tokio::test(start_paused = true)]
+async fn a_script_with_on_menu_open_hears_of_a_screen_that_is_gone_when_the_runner_looks() {
+    let source = format!("{FARM}\nfn on_menu_open() {{ log.info(`open ${{menu.open}}`); }}");
+    let (mut harness, controller) = farming(&source).await;
+    controller.delay_observe(ms(20));
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    pass(ms(10)).await;
+    controller.close_screen();
+    pass(secs(60)).await;
+
+    assert_eq!(lines(&mut harness), ["open false"]);
+    assert_eq!(controller.held(), []);
+    assert_eq!(presses(&controller), 1);
+}
+
+// --- Whatever order, and however late ---
+
+/// Something that happens in a session, some time after the last thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// The bot joins; only the first counts.
+    Join,
+    /// The server opens a screen, or another in its place.
+    Open,
+    /// The server closes the screen, if one is open.
+    Close,
+    /// The session takes this long to say what the bot sees, from now on.
+    Slow(Duration),
+    /// The session is too busy for anything, or isn't any more.
+    Busy(bool),
+    /// The session takes no close, or takes them again.
+    Stuck(bool),
+    /// Nothing: time passes.
+    Wait,
+}
+
+/// Takes `steps`, each after its pause, on a farm of `source`; then the
+/// session answers again and a minute passes. Returns the session, and how
+/// many screens opened.
+async fn live(source: &str, steps: &[(Duration, Step)]) -> (Harness, SessionController, usize) {
+    let (harness, controller) = starting(source).await;
+    let mut gate = ClickGate::new();
+    let mut joined = false;
+    let mut opened = 0;
+    for (pause, step) in steps {
+        if !pause.is_zero() {
+            pass(*pause).await;
+        }
+        match *step {
+            Step::Join => {
+                if !joined {
+                    emit(&controller, SessionEvent::Joined);
+                }
+                joined = true;
+            }
+            Step::Open => {
+                controller.open_screen(server_screen(&mut gate));
+                opened += 1;
+            }
+            Step::Close => controller.close_screen(),
+            Step::Slow(delay) => controller.delay_observe(delay),
+            Step::Busy(true) => controller.fail_actions(SessionError::QueueFull),
+            Step::Busy(false) => controller.succeed_actions(),
+            Step::Stuck(true) => {
+                controller.refuse_menu(MenuError::Session(SessionError::TimedOut));
+            }
+            Step::Stuck(false) => controller.accept_menu(),
+            Step::Wait => {}
+        }
+    }
+    if !joined {
+        emit(&controller, SessionEvent::Joined);
+    }
+    controller.succeed_actions();
+    controller.accept_menu();
+    pass(secs(60)).await;
+    (harness, controller, opened)
+}
+
+/// A join, an opening and a close in every order they can come in, any time
+/// apart, read at once or late.
+#[tokio::test(start_paused = true)]
+async fn a_farm_holds_its_button_whatever_order_a_join_an_opening_and_a_close_come_in() {
+    let orders: [&[Step]; 5] = [
+        &[Step::Join, Step::Open],
+        &[Step::Open, Step::Join],
+        &[Step::Join, Step::Open, Step::Close],
+        &[Step::Open, Step::Join, Step::Close],
+        &[Step::Open, Step::Close, Step::Join],
+    ];
+    let pauses = [0, 1, 20, 300, 2_000];
+    let delays = [0, 20, 400];
+    for order in orders {
+        for second in pauses {
+            for third in pauses {
+                for delay in delays {
+                    let mut steps = vec![(Duration::ZERO, Step::Slow(ms(delay)))];
+                    steps.extend(
+                        [0, second, third]
+                            .into_iter()
+                            .map(ms)
+                            .zip(order.iter().copied()),
+                    );
+
+                    let (_harness, controller, _) = live(FARM, &steps).await;
+
+                    assert_eq!(controller.screen(), None, "{steps:?}");
+                    assert_eq!(controller.held(), [RIGHT], "{steps:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A step of a session's life and the pause before it.
+///
+/// Everything the runner does falls on a multiple of 10 ms here, and the
+/// session starts and stops answering 5 ms beside one. So it never stops
+/// between showing the bot's screen and taking the press that follows: a
+/// press the session itself doesn't take isn't owed (ADR-0052, G5), and is no
+/// matter of when a screen's opening is read.
+fn step() -> impl Strategy<Value = Vec<(Duration, Step)>> {
+    let pause = prop_oneof![
+        3 => Just(0_u64),
+        3 => (0_u64..10).prop_map(|tens| tens * 10),
+        2 => (0_u64..200).prop_map(|tens| tens * 10),
+    ];
+    let at_a_ten = prop_oneof![
+        2 => Just(Step::Join),
+        6 => Just(Step::Open),
+        5 => Just(Step::Close),
+        1 => (0_u64..60).prop_map(|tens| Step::Slow(ms(tens * 10))),
+    ];
+    let beside = prop_oneof![
+        any::<bool>().prop_map(Step::Busy),
+        any::<bool>().prop_map(Step::Stuck),
+    ];
+    prop_oneof![
+        5 => (pause, at_a_ten).prop_map(|(pause, step)| vec![(ms(pause), step)]),
+        1 => ((0_u64..60), beside).prop_map(|(tens, step)| vec![
+            (ms(tens * 10 + 5), step),
+            // Back on a multiple of 10.
+            (ms(5), Step::Wait),
+        ]),
+    ]
+}
+
+proptest! {
+    /// Whatever a server and a slow session do: the farm's button is down in
+    /// the end, no server's screen stays open, and nothing but its button was
+    /// ever pressed, at most once for the join and once for every opening.
+    #[test]
+    fn a_farm_holds_its_button_and_no_screen_stays_open_whatever_happens(
+        steps in prop::collection::vec(step(), 1..12),
+        until_used in any::<bool>(),
+        ticks in any::<bool>(),
+    ) {
+        let hold = if until_used { "hold_until_used" } else { "hold" };
+        let timer = if ticks { " timer.every(1000, \"t\");" } else { "" };
+        let source = format!(
+            "fn on_join(first) {{ mouse.right.{hold}();{timer} }}\nfn on_timer(name) {{ }}"
+        );
+        let steps: Vec<(Duration, Step)> = steps.into_iter().flatten().collect();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
+
+        let (screen, held, pressed, opened) = runtime.block_on(async {
+            let (_harness, controller, opened) = live(&source, &steps).await;
+            let pressed: Vec<GameAction> = actions(&controller)
+                .into_iter()
+                .filter(|action| *action != GameAction::ReleaseAll)
+                .collect();
+            (controller.screen(), controller.held(), pressed, opened)
+        });
+
+        prop_assert_eq!(screen, None);
+        prop_assert_eq!(held, [RIGHT]);
+        let farms = if until_used {
+            GameAction::HoldUntilUsed
+        } else {
+            GameAction::Press(RIGHT)
+        };
+        prop_assert!(pressed.iter().all(|action| *action == farms));
+        if !steps.iter().any(|(_, step)| *step == Step::Stuck(true)) {
+            prop_assert!(pressed.len() <= 1 + opened, "{} for {opened}", pressed.len());
+        }
+    }
 }
