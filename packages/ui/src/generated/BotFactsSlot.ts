@@ -14,7 +14,8 @@ slot: number,
  */
 item?: BotScreenItem, 
 /**
- * The uses its item has when new, for an item that wears: beside the
- * item's `durability`, how worn it is.
+ * The uses its item has when new, at least 1, for an item that wears:
+ * beside the item's `durability`, how worn it is. The `durability` may
+ * be larger than it: a server sets each on its own.
  */
 max_durability?: number, };
