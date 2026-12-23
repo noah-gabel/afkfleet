@@ -334,12 +334,17 @@ pub fn compare(server: &[(&'static str, Raw)], rebuilt: &[Raw]) -> Vec<String> {
     // By registry: the same, another place in the order, other content, missing.
     let mut counts: BTreeMap<&str, [u32; 4]> = BTreeMap::new();
     let mut lost: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    let mut examples: BTreeMap<&str, String> = BTreeMap::new();
     for (key, (at, tag)) in &theirs {
         let count = counts.entry(&key.0).or_default();
         match ours.get(key) {
             None => count[3] += 1,
             Some((_, ours)) if !same(ours.as_ref(), tag.as_ref()) => {
                 count[2] += 1;
+                examples.entry(&key.0).or_insert_with(|| {
+                    let short = |tag: Option<&NbtTag>| format!("{tag:?}").chars().take(420).collect::<String>();
+                    format!("{}: the server's {} | rebuilt {}", key.1, short(tag.as_ref()), short(ours.as_ref()))
+                });
                 if let (Some(NbtTag::Compound(tag)), Some(NbtTag::Compound(ours))) = (tag, ours) {
                     for (name, value) in tag.iter() {
                         let name = name.to_string();
@@ -362,7 +367,9 @@ pub fn compare(server: &[(&'static str, Raw)], rebuilt: &[Raw]) -> Vec<String> {
             "{registry}: {good} the same, {moved} in another place, {changed} changed, {missing} missing; gone or changed: {:?}",
             lost.get(registry)))
         .collect();
-    out.push(format!("registries that came back whole: {} of {}", counts.len() - out.len(), counts.len()));
+    out.extend(examples.values().map(|example| format!("an example, {example}")));
+    let whole = counts.values().filter(|count| count[1..].iter().all(|n| *n == 0)).count();
+    out.push(format!("registries that came back whole: {whole} of {}", counts.len()));
     out.push(format!("the server's other packets: {:?}",
         server.iter().map(|(name, _)| *name).filter(|name| *name != "registry_data").collect::<Vec<_>>()));
     out

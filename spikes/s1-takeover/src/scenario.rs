@@ -90,6 +90,20 @@ fn block(client: &Client, pos: BlockPos) -> Option<BlockState> {
 
 /// Every block the bot holds, against the stand-in's: how many are the same, how many differ,
 /// how many chunks the stand-in lacks.
+/// A world that lives changes between two looks, and the two clients hear of it a frame apart.
+/// So what differs is looked at again: a real difference stays.
+async fn settled_chunks(bot: &Client, other: &Client) -> (usize, usize, usize, usize) {
+    for _ in 0..3 {
+        let found = compare_chunks(bot, other);
+        if found.1 == 0 && found.3 == 0 {
+            return found;
+        }
+        println!("  {} missing and {} different, looked at again in half a second", found.1, found.3);
+        sleep(Duration::from_millis(500)).await;
+    }
+    compare_chunks(bot, other)
+}
+
 fn compare_chunks(bot: &Client, other: &Client) -> (usize, usize, usize, usize) {
     let (mut chunks, mut missing, mut same, mut different) = (0, 0, 0, 0);
     let ours = bot.component::<WorldHolder>().unwrap().clone();
@@ -108,6 +122,10 @@ fn compare_chunks(bot: &Client, other: &Client) -> (usize, usize, usize, usize) 
                     same += 1;
                 } else {
                     different += 1;
+                    if different <= 5 {
+                        println!("  a block differs in chunk {pos:?}, at {i} of its section: the bot has {:?}, the client {:?}",
+                            a.states.get_at_index(i), b.states.get_at_index(i));
+                    }
                 }
             }
         }
@@ -216,7 +234,7 @@ async fn join(report: &mut Report, hub: &Hub, bot: &Client, name: &str, server: 
     report.check("the same health", health.0 == health.1, format!("{health:?}"));
     let (ours, theirs) = (own_slots(bot), own_slots(&visitor.client));
     report.check("the same inventory", ours == theirs, format!("bot [{}] client [{}]", show(&ours), show(&theirs)));
-    let (chunks, missing, same, different) = compare_chunks(bot, &visitor.client);
+    let (chunks, missing, same, different) = settled_chunks(bot, &visitor.client).await;
     report.check("the same chunks", missing == 0 && different == 0 && chunks > 0,
         format!("{chunks} chunks, {missing} missing, {same} blocks the same, {different} different"));
     let count = (entities(bot), entities(&visitor.client));
@@ -254,12 +272,14 @@ async fn play(report: &mut Report, hub: &Hub, bot: &Client, visitor: &StandIn) {
     client.set_selected_hotbar_slot((dirt - 36) as u8);
     sleep(Duration::from_millis(200)).await;
     let base = BlockPos::new(feet.x + 2, feet.y - 1, feet.z);
-    client.block_interact(base);
     let on = base.up(1);
+    let before = (block(client, base), block(client, on));
+    client.block_interact(base);
     let placed = wait(S5, || block(bot, on).is_some_and(|state| !state.is_air())).await;
     sleep(Duration::from_millis(300)).await;
-    let word = rcon::run(&format!("execute if block {} {} {} minecraft:dirt", on.x, on.y, on.z));
-    report.check("the client placed a block", placed && word.contains("passed"), format!("{:?}, server: {word}", block(client, on)));
+    // Not `if … dirt`: by day the grass around it grows over it, sometimes within the second.
+    let word = rcon::run(&format!("execute unless block {} {} {} minecraft:air", on.x, on.y, on.z));
+    report.check("the client placed a block", before.1.is_some_and(|b| b.is_air()) && placed && word.contains("passed"), format!("{:?}, before {before:?}, server: {word}", block(client, on)));
     let slot = bot.component::<Inventory>().unwrap().selected_hotbar_slot;
     report.check("azalea's bot holds the client's slot", usize::from(slot) == dirt - 36, slot);
 
@@ -302,9 +322,14 @@ async fn hand_back(report: &mut Report, hub: &Hub, bot: &Client, visitor: StandI
     visitor.leave();
     let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
     sleep(Duration::from_millis(700)).await;
-    let (server, here) = (rcon::position(BOT).unwrap(), position(bot));
     report.check("the bot has the session again", free, free);
-    report.check("the bot is where the client left it", near(here, server, 0.05), format!("{here:?} and {server:?}"));
+    // It walks on at once, so a position read now is already another one: what counts is the
+    // first step it told the server, against the client's last.
+    let seams = hub.with(|h| h.seams.clone());
+    report.check("the bot's first step is from where the client left it",
+        seams.last().is_some_and(|(to_client, jump)| !to_client && *jump < 0.5), format!("to the client, blocks: {seams:.3?}"));
+    let here = position(bot);
+    println!("  what the server did to the bot's body: {:#?}", hub.with(|h| h.tally.pushed.clone()));
     bot::set_walking(bot, true);
     sleep(Duration::from_secs(4)).await;
     let (server, now) = (rcon::position(BOT).unwrap(), position(bot));
@@ -552,6 +577,10 @@ async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
             println!("  round {round}: loaded {ok}, free {free}, {failed} not decoded, {here:?} and {server:?}");
         }
     }
+    let seams = hub.with(|h| h.seams.clone());
+    let worst = |to_client| seams.iter().filter(|(to, _)| *to == to_client).map(|(_, jump)| *jump).fold(0., f64::max);
+    r.check("no jump at a change of hands", worst(true) < 0.5 && worst(false) < 0.5,
+        format!("{} changes, at most {:.3} blocks to the client and {:.3} back", seams.len(), worst(true), worst(false)));
     r.check("changes of hands without a difference", good == rounds, format!("{good} of {rounds}"));
     r.check("the server corrected nothing of its own accord", teleports(hub) - before == ours,
         format!("{} teleports, {ours} of them ours", teleports(hub) - before));
@@ -570,7 +599,7 @@ async fn turns(r: &mut Report, hub: &Hub, bot: &Client) {
     sleep(Duration::from_secs(6)).await;
     let (server, there, here) = (rcon::position(BOT), position(&visitor.client), position(bot));
     r.check("both followed into the other world", server.is_some_and(|s| near(there, s, 0.5) && near(here, s, 0.5)), format!("{server:?} {there:?} {here:?}"));
-    let (chunks, missing, same, different) = compare_chunks(bot, &visitor.client);
+    let (chunks, missing, same, different) = settled_chunks(bot, &visitor.client).await;
     r.check("the same chunks there", missing == 0 && different == 0, format!("{chunks} chunks, {missing} missing, {same} the same, {different} different"));
     visitor.leave();
     let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
@@ -583,6 +612,20 @@ async fn turns(r: &mut Report, hub: &Hub, bot: &Client) {
     println!("  rcon> back: {}", rcon::run(&format!("execute in minecraft:overworld run tp {BOT} 0 -60 0")));
     sleep(Duration::from_secs(4)).await;
     println!("  rcon> pos: {:?}, bot {:?}", rcon::position(BOT), position(bot));
+}
+
+/// Joins a `serve` that runs elsewhere, as the user's own client would.
+pub async fn visit() {
+    let visitor = StandIn::join("Visitor").await;
+    let ok = wait(Duration::from_secs(10), || loaded(&visitor.client)).await;
+    println!("in play: {ok}, at {:?}", position(&visitor.client));
+    visitor.client.walk(WalkDirection::Forward);
+    sleep(Duration::from_secs(2)).await;
+    visitor.client.walk(WalkDirection::None);
+    visitor.client.chat("hello from the takeover");
+    sleep(Duration::from_secs(2)).await;
+    println!("leaves at {:?}", position(&visitor.client));
+    visitor.leave();
 }
 
 pub async fn deep(way: Way, hub: Arc<Hub>, bot: Client) -> bool {

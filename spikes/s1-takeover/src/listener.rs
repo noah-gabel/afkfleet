@@ -113,7 +113,14 @@ async fn client(hub: Arc<Hub>, stream: TcpStream, one: Arc<Mutex<()>>) -> Option
         }
         tx.send(encode::<ClientboundConfigPacket>(Ctx::default(), ClientboundFinishConfiguration)).ok()?;
         loop {
-            let raw = Raw::from(timeout(PATIENCE, reader.read()).await.ok()?.ok()?);
+            let raw = match timeout(PATIENCE, reader.read()).await {
+                Ok(Ok(raw)) => Raw::from(raw),
+                other => {
+                    // A client that refuses what it was sent says why on its own screen.
+                    println!("listener: the client left in the configuration phase: {:?}", other.map(|read| read.err()));
+                    break 'phases;
+                }
+            };
             match decode::<ServerboundConfigPacket>(Ctx::default(), &raw) {
                 Ok(ServerboundConfigPacket::FinishConfiguration(_)) => break,
                 Ok(packet) => println!("listener: in configuration the client says {}", short(&packet)),
@@ -135,9 +142,13 @@ async fn client(hub: Arc<Hub>, stream: TcpStream, one: Arc<Mutex<()>>) -> Option
             })
         };
         loop {
-            let Ok(Ok(raw)) = timeout(PATIENCE, reader.read()).await else {
-                keep.abort();
-                break 'phases;
+            let raw = match timeout(PATIENCE, reader.read()).await {
+                Ok(Ok(raw)) => raw,
+                other => {
+                    println!("listener: the client's connection ended: {:?}", other.map(|read| read.err()));
+                    keep.abort();
+                    break 'phases;
+                }
             };
             if packet_id(&raw) == acknowledged {
                 keep.abort();

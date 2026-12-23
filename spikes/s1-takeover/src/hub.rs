@@ -98,6 +98,8 @@ pub struct JoinStats {
 
 #[derive(Default, Clone, Debug)]
 pub struct Tally {
+    /// What the server did to the bot's own body: pushes and hits.
+    pub pushed: Vec<String>,
     /// What a world rebuilt from azalea's state lacks, at the last takeover.
     pub gap: Vec<String>,
     /// The server's teleports, with who had the bot and where it was.
@@ -119,6 +121,11 @@ pub struct Tally {
 }
 
 pub struct Inner {
+    /// The last position the server was told, and whether the client told it.
+    told: Option<(bool, Vec3)>,
+    /// How far the bot's body jumped at each change of hands, in blocks: client to bot, or back.
+    pub seams: Vec<(bool, f64)>,
+    started: Instant,
     pub way: Way,
     to_server: mpsc::UnboundedSender<Raw>,
     pub profile: GameProfile,
@@ -183,6 +190,9 @@ impl Hub {
             bot_input: ServerboundPlayerInput::default(),
             bot_sprinting: false,
             own_id: None,
+            started: Instant::now(),
+            told: None,
+            seams: Vec::new(),
             chat: Vec::new(),
             window_due: false,
             join: JoinStats::default(),
@@ -365,6 +375,12 @@ impl Inner {
                         let at = self.mirror.as_ref().map_or(self.here.position, |m| m.position);
                         self.tally.teleports.push(format!("{:?} at {at:?} to {:?} {:?}", self.gate, p.change.pos, p.relative));
                     }
+                    ClientboundGamePacket::SetEntityMotion(p) if Some(p.id) == self.own_id => {
+                        self.tally.pushed.push(format!("{:?} {:?} {p:?}", self.started.elapsed(), self.gate));
+                    }
+                    ClientboundGamePacket::DamageEvent(p) if Some(p.entity_id) == self.own_id => {
+                        self.tally.pushed.push(format!("{:?} {:?} {p:?}", self.started.elapsed(), self.gate));
+                    }
                     ClientboundGamePacket::SetHeldSlot(p) => self.here.slot = p.slot as u8,
                     _ => {}
                 }
@@ -378,6 +394,27 @@ impl Inner {
                 }
             }
         }
+    }
+
+    /// What the server is told of the bot's place, by the client or by azalea.
+    fn tell(&mut self, client: bool, packet: &ServerboundGamePacket) {
+        use ServerboundGamePacket as P;
+        let at = match packet {
+            P::MovePlayerPos(p) => p.pos,
+            P::MovePlayerPosRot(p) => p.pos,
+            // The server's own doing: not a jump of ours.
+            P::AcceptTeleportation(p) => {
+                self.told = Some((client, p.position));
+                return;
+            }
+            _ => return,
+        };
+        if let Some((by, last)) = self.told
+            && by != client
+        {
+            self.seams.push((client, last.distance_to(at)));
+        }
+        self.told = Some((client, at));
     }
 
     /// A server's packet on its way to the client that holds the bot.
@@ -542,6 +579,7 @@ impl Inner {
         }
         if pass {
             count(&mut self.tally.client_sent, name);
+            self.tell(true, &packet);
             let _ = self.to_server.send(raw);
         } else {
             count(&mut self.tally.client_swallowed, name);
@@ -794,6 +832,7 @@ impl Link for Hub {
                 return;
             }
             count(&mut h.tally.bot_sent, packet.name());
+            h.tell(false, packet);
             match packet {
                 P::AcceptTeleportation(p) => {
                     h.here.position = p.position;
