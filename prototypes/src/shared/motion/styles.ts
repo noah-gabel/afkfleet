@@ -14,7 +14,7 @@ export type Kind = "go" | "room" | "fade";
 /** The spring everything starts from, as the tuning panel names it. */
 export const SPRING = { bounce: 0.35, stiffness: 0.5 };
 /** How far a spring swings past the end of its way at most, in pixels: a long way isn't thrown further. */
-const PAST = 6;
+const PAST = 5;
 
 export interface Style {
   name: string;
@@ -27,7 +27,7 @@ export interface Style {
   times: Record<Kind, number>;
 }
 
-const GOES = { go: 160, room: 140 };
+const GOES = { go: 150, room: 130 };
 export const STYLES: Record<MovesId, Style> = {
   "1": {
     name: "Travel",

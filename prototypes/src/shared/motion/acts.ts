@@ -52,7 +52,7 @@ export function makeGhost(element: HTMLElement) {
 /** The ghosts around each parent, by what they were: one that comes back goes on from its ghost. */
 const ghosts = new WeakMap<Element, Map<string, HTMLElement>>();
 
-/** The box a part had in its parent. */
+/** The box a part had in its parent, from the outer edge of the parent's border: that may change. */
 export interface Place {
   left: number;
   top: number;
@@ -60,8 +60,8 @@ export interface Place {
   height: number;
 }
 export const placeOf = (element: HTMLElement): Place => ({
-  left: element.offsetLeft,
-  top: element.offsetTop,
+  left: element.offsetLeft + (element.offsetParent?.clientLeft ?? 0),
+  top: element.offsetTop + (element.offsetParent?.clientTop ?? 0),
   width: element.offsetWidth,
   height: element.offsetHeight,
 });
@@ -71,9 +71,10 @@ function placeIn(element: HTMLElement, into: Element): Place {
   const place = placeOf(element);
   let around = element.offsetParent;
   while (around instanceof HTMLElement && around !== into) {
-    place.left += around.offsetLeft + around.clientLeft;
-    place.top += around.offsetTop + around.clientTop;
-    around = around.offsetParent;
+    const outer: Element | null = around.offsetParent;
+    place.left += around.offsetLeft + (outer?.clientLeft ?? 0);
+    place.top += around.offsetTop + (outer?.clientTop ?? 0);
+    around = outer;
   }
   return place;
 }
@@ -97,15 +98,15 @@ export function leaveFrom(
   Object.assign(element.style, {
     position: "absolute",
     margin: "0",
-    left: `${place.left}px`,
-    top: `${place.top}px`,
+    left: `${place.left - parent.clientLeft}px`,
+    top: `${place.top - parent.clientTop}px`,
     width: `${place.width}px`,
     height: `${place.height}px`,
   });
   parent.append(element);
   if (what === "word" && parent instanceof HTMLElement) {
     // Words stand in the middle of their control, also of one that has another width by now.
-    element.style.left = `${(parent.offsetWidth - place.width) / 2}px`;
+    element.style.left = `${(parent.offsetWidth - place.width) / 2 - parent.clientLeft}px`;
   }
   const around = ghosts.get(parent) ?? new Map<string, HTMLElement>();
   ghosts.set(parent, around);
@@ -191,10 +192,12 @@ export function arrive(
   }: Leaving & { key?: string; into?: Element | null } = {},
 ) {
   const manner = mannerOf(element);
-  const ghost = takeGhost(into ?? element.parentElement, key);
-  if (ghost !== null) {
+  const around = into ?? element.parentElement;
+  const ghost = takeGhost(around, key);
+  if (ghost !== null && around !== null) {
     const place = into == null ? placeOf(element) : placeIn(element, into);
-    const [left, top] = [Number.parseFloat(ghost.style.left), Number.parseFloat(ghost.style.top)];
+    const left = Number.parseFloat(ghost.style.left) + around.clientLeft;
+    const top = Number.parseFloat(ghost.style.top) + around.clientTop;
     handOver(ghost, element, left - place.left, top - place.top);
     settle(element, springsOf(manner));
     return;

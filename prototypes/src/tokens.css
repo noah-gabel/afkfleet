@@ -95,6 +95,19 @@
   paint-order: stroke fill;
   -webkit-text-stroke: 3px var(--card);
 }
+/* A slot of an inventory, in the grid or standing alone: a box, a hollow or a soft patch, by the look. */
+@utility surface-slot {
+  background-color: var(--muted);
+  border: 1px solid var(--slot-line);
+  border-radius: var(--corner-small);
+  box-shadow: var(--slot-sink);
+}
+@utility surface-slot-empty {
+  background-color: color-mix(in oklab, var(--muted) var(--slot-empty), transparent);
+  border: 1px solid var(--slot-line);
+  border-radius: var(--corner-small);
+  box-shadow: var(--slot-sink);
+}
 @utility surface-card {
   background-color: var(--card-ground);
   border: var(--card-line) solid var(--border);
@@ -776,6 +789,7 @@
   --time-knob: 240ms;
   --time-fade: 140ms;
   --pixel: 2px;
+  --pixel-big: 3px;
   --tick: 500ms;
   --ease-move: ease-out;
   --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
@@ -1052,12 +1066,19 @@
   --sheet-lift:
     0 2px 6px color-mix(in srgb, var(--shade) calc(var(--shadow) * 8%), transparent),
     0 20px 56px -12px color-mix(in srgb, var(--shade) calc(var(--shadow) * 34%), transparent);
+  --slot-line: var(--border);
+  --slot-sink: none;
+  --slot-empty: 50%;
   --live-lift: var(--card-lift);
   --choice-lift: var(--card-lift);
   --column-lift: none;
   --segment-lift: none;
 }
 [data-look="2"] {
+  --slot-line: transparent;
+  --slot-sink: inset 0 1px 2px
+    color-mix(in srgb, var(--shade) calc(var(--shadow) * 13%), transparent);
+  --slot-empty: 60%;
   --column-lift: var(--card-lift);
   --segment-lift: var(--card-lift);
   --live-lift:
@@ -1065,6 +1086,8 @@
     0 10px 24px -8px color-mix(in srgb, var(--shade) calc(var(--shadow) * 24%), transparent);
 }
 [data-look="3"] {
+  --slot-line: transparent;
+  --slot-empty: 55%;
   /* A card without a box still shows where it's pressed: a soft ground that reaches past its text. */
   --live-lift: 0 0 0 calc(var(--spacing) * 3) var(--muted);
 }

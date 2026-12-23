@@ -119,7 +119,7 @@ const SLOTS = HAS_TEXTURES
   : "grid grid-cols-9 gap-1";
 
 /** The slot itself, which stays while its stack comes and goes. The held one has the accent's frame. */
-const CELL = "relative block aspect-square rounded-md";
+const CELL = "relative block aspect-square";
 
 export function SlotCell({
   slot,
@@ -138,10 +138,14 @@ export function SlotCell({
 }) {
   const tip = useTip();
   const { item } = slot;
-  const frame = held ? "border-2 border-primary" : "border";
+  const frame = held && "border-2 border-primary";
   if (item === null) {
     return (
-      <span data-cell={slot.at} data-name="item-slot" className={cx(CELL, frame, "bg-muted/50")} />
+      <span
+        data-cell={slot.at}
+        data-name="item-slot"
+        className={cx(CELL, frame, "surface-slot-empty")}
+      />
     );
   }
   const { onFocus: showName, ...hover } = tip(`${item.name} × ${item.count}`, "top");
@@ -161,7 +165,7 @@ export function SlotCell({
         }}
         {...hover}
         className={cx(
-          "absolute inset-0 rounded-md bg-muted motion-fade hover:bg-accent aria-pressed:bg-accent",
+          "absolute inset-0 surface-slot motion-fade hover:bg-accent aria-pressed:bg-accent",
           frame,
         )}
       >
@@ -182,14 +186,41 @@ function Stack({ item }: { item: Item }) {
     >
       <ItemIcon item={item} className="size-3/5" />
       {item.count === 1 ? null : (
-        <span
-          className={cx(
-            "absolute right-0.5 bottom-0 font-mono text-tiny leading-3.5 font-semibold",
-            // Over a whole picture a number needs an edge of its own.
-            HAS_TEXTURES && "text-rimmed",
-          )}
-        >
+        <span className={cx(COUNT, "text-tiny leading-3.5")}>
           <Rolling value={item.count} format={(count) => String(Math.round(count))} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** How many, in the slot's corner. Over a whole picture a number needs an edge of its own. */
+const COUNT = cx(
+  "absolute right-0.5 bottom-0 font-mono font-semibold",
+  HAS_TEXTURES && "text-rimmed",
+);
+
+/**
+ * One slot standing alone, as the picture of something: the same as the grid's, in the grid's size or
+ * large. It's no button and says nothing by itself; what stands beside it does.
+ */
+export function ItemSlot({ item, big = false }: { item: Item | null; big?: boolean }) {
+  return (
+    <span
+      data-name="lone-slot"
+      aria-hidden="true"
+      className={cx(
+        "relative inline-flex shrink-0 items-center justify-center",
+        item === null ? "surface-slot-empty" : "surface-slot",
+        big
+          ? "size-[max(3.75rem,calc(var(--pixel-big)*16+10px))]"
+          : "size-[max(2.25rem,calc(var(--pixel)*16+4px))]",
+      )}
+    >
+      {item === null ? null : <ItemIcon item={item} big={big} className="size-3/5" />}
+      {item === null || item.count === 1 ? null : (
+        <span className={cx(COUNT, big ? "right-1 bottom-0.5 text-xs" : "text-tiny leading-3.5")}>
+          {item.count}
         </span>
       )}
     </span>

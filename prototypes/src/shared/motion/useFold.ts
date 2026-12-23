@@ -24,7 +24,7 @@ export function useFold(column: RefObject<HTMLElement | null>, isOpen: boolean) 
     const manner = mannerOf(element);
     if (way.current === null || manner.reduced) {
       // As it is when it comes on the page, or at once.
-      way.current = {};
+      way.current = { name: "fold" };
       last.current = to;
       write(to);
       return;

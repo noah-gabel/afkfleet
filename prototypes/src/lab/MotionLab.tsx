@@ -13,6 +13,7 @@ import { HeartsStage } from "./HeartsStage";
 import { ListStage } from "./ListStage";
 import { PayStage } from "./PayStage";
 import { SheetStage } from "./SheetStage";
+import { SlotShow } from "./SlotShow";
 import { MoveStage, PickUpStage } from "./SlotStages";
 import type { StageProps } from "./stage";
 
@@ -135,6 +136,7 @@ export function MotionLab({
           {MOMENTS.map((moment) => (
             <Row key={moment.id} moment={moment} tuning={tuning} slow={slow} />
           ))}
+          <SlotShow />
         </div>
       </main>
     </div>

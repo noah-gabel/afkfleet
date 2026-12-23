@@ -15,10 +15,19 @@ export interface ItemLook {
  * An item's picture. Its name always stands beside it or on its control. `className` is the drawing's
  * size: a texture has one of its own, in whole pixels.
  */
-export function ItemIcon({ item, className }: { item: ItemLook; className?: string }) {
+export function ItemIcon({
+  item,
+  big = false,
+  className,
+}: {
+  item: ItemLook;
+  /** Only a texture asks for it: it has two sizes, and a drawing any. */
+  big?: boolean;
+  className?: string;
+}) {
   const texture = textureOf(item.name);
   if (texture !== null) {
-    return <Pixels name={texture} side={16} />;
+    return <Pixels name={texture} side={16} big={big} />;
   }
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" strokeLinecap="round" className={className}>

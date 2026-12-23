@@ -107,7 +107,9 @@ const nameOf = (owner: object) =>
       owner.dataset.name ??
       owner.dataset.key ??
       owner.tagName.toLowerCase())
-    : "number";
+    : "name" in owner
+      ? String(owner.name)
+      : "number";
 
 function bodyOf(owner: object, write?: Body["write"]): Body {
   const before = bodies.get(owner);

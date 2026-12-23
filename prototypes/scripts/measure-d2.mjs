@@ -23,12 +23,11 @@ mkdirSync(OUT, { recursive: true });
 
 const STYLES = { 1: "Travel", 2: "Settle", 3: "Dissolve" };
 const LOOKS = { 1: "Graphite", 2: "Soft depth", 3: "Quiet" };
-const TEMPO = { 1: 0.8, 2: 1, 3: 0.9 };
-/** From src/shared/motion/styles.ts: go, room and fade. */
+/** From src/shared/motion/styles.ts: until it's first at its end, and until a fade is over. */
 const DESIGNED = {
-  1: { go: 330, room: 290, fade: 170 },
-  2: { go: 310, room: 300, fade: 150 },
-  3: { go: 240, room: 220, fade: 240 },
+  goes: 150,
+  room: 130,
+  fades: { 1: 170, 2: 150, 3: 240 },
 };
 
 const browser = await chromium.launch({ channel: "msedge" });
@@ -46,8 +45,30 @@ const table = (head, rows) => {
   say();
 };
 
+/** In the page: its time stands still, and goes on, a frame at a time, when `stepBy` says so. */
+function clockByHand() {
+  let now = 1_000;
+  let last = 0;
+  const waiting = new Map();
+  performance.now = () => now;
+  window.requestAnimationFrame = (then) => {
+    last += 1;
+    waiting.set(last, then);
+    return last;
+  };
+  window.cancelAnimationFrame = (id) => waiting.delete(id);
+  window.stepBy = (ms) => {
+    now += ms;
+    const all = [...waiting.values()];
+    waiting.clear();
+    for (const then of all) {
+      then(now);
+    }
+  };
+}
+
 /** A page of the prototype with `choices` in its address. */
-async function open(choices, { file = FILE, scaled = null, reduced = false } = {}) {
+async function open(choices, { file = FILE, scaled = null, reduced = false, byHand = false } = {}) {
   const page =
     scaled === null
       ? await browser.newPage({
@@ -55,6 +76,9 @@ async function open(choices, { file = FILE, scaled = null, reduced = false } = {
           reducedMotion: reduced ? "reduce" : "no-preference",
         })
       : await scaled.newPage({ viewport: null });
+  if (byHand) {
+    await page.addInitScript(clockByHand);
+  }
   page.on("pageerror", (error) => say(`**An error on the page:** ${error}`));
   await page.goto(`${pathToFileURL(file).href}#${new URLSearchParams(choices)}`);
   await page.waitForTimeout(400);
@@ -88,7 +112,7 @@ const press = (selector) => (page) =>
   }, selector);
 const play = (name) => (page) =>
   page.evaluate((label) => {
-    const rows = [...document.querySelectorAll('[data-name="tuning-panel"] li')];
+    const rows = [...document.querySelectorAll('[data-slot="tuning-panel"] li')];
     const row = rows.find((one) => one.querySelector(".font-semibold")?.textContent === label);
     [...row.querySelectorAll("button")].at(-1).click();
   }, name);
@@ -118,61 +142,90 @@ function browserName() {
   return `in the installed Edge without a window (headless), on the page's own clock`;
 }
 
-/** How long each moment takes, from the click until the last of it is at rest. */
+/** How long each moment takes, from the click until it's there, and until the last of it is at rest. */
 async function times() {
   say("## How long each motion takes");
   say();
   say(
-    "From the click to the moment the last part is at rest, in milliseconds, in the motion lab at 1×. Designed is the longest of the moment's parts with the waits before it.",
+    `In milliseconds from the click, at 1×, with the user's spring (bounce 0.35, stiffness 0.5): *there*, from when on nothing is more than a pixel or 3 % of its opacity from its end, and *at rest*, when the engine stops. Designed: what goes somewhere is first at its end after ${DESIGNED.goes} ms, what makes room after ${DESIGNED.room} ms; a long way swings less and takes up to half as long again; fades take ${Object.values(DESIGNED.fades).join(" / ")} ms (Travel / Settle / Dissolve). Waits come before that: up to 130 ms between the hearts, 50 ms for a new line.`,
   );
   say();
-  const moments = ["sheet", "pickup", "move", "hearts", "pay", "list"];
-  for (const look of [1, 2, 3]) {
-    const page = await open({ ...BOT, look, m: 1, lab: "open" });
-    const rows = [];
-    for (const moment of moments) {
-      const row = [moment];
-      for (const style of [1, 2, 3]) {
-        const cell = page.locator(`[data-name="lab-${moment}-${style}"]`);
-        await cell.scrollIntoViewIfNeeded();
-        const button = page.locator(`[data-name="lab-${moment}-${style}-play"]`);
-        const measured = async () => {
-          const took = await button.evaluate(
-            (el) =>
-              new Promise((done) => {
-                window.rests = [];
-                const begin = performance.now();
-                el.click();
-                let last = 0;
-                document.addEventListener("motion-rest", ({ detail }) => {
-                  const at = detail.since + detail.took;
-                  if (at - begin < 480) {
-                    last = Math.max(last, at - begin);
-                  }
-                });
-                setTimeout(() => done(last), 700);
-              }),
-          );
-          return Math.round(took);
-        };
-        const there = await measured();
-        if (moment === "pay") {
-          await page.waitForTimeout(3000);
-          row.push(`${there}`);
-        } else {
-          const back = await measured();
-          row.push(`${there} / ${back}`);
-          await page.waitForTimeout(100);
+  const watch = `(scope, act, within) =>
+    new Promise((done) => {
+      let rest = 0;
+      const courses = new Map();
+      const begin = performance.now();
+      const onRest = ({ detail }) => {
+        const at = detail.since + detail.took - begin;
+        if (detail.name !== "number" || at < within) rest = Math.max(rest, at);
+      };
+      document.addEventListener("motion-rest", onRest);
+      act();
+      const step = () => {
+        const now = performance.now() - begin;
+        for (const one of scope.querySelectorAll("[style]")) {
+          const { transform, opacity } = one.style;
+          const [, x = 0, y = 0] = /translate\\(([-\\d.]+)px, ([-\\d.]+)px/.exec(transform) ?? [];
+          const [, wide = 1, high = 1] = /scale\\(([-\\d.]+), ([-\\d.]+)/.exec(transform) ?? [];
+          const course = courses.get(one) ?? [];
+          courses.set(one, course);
+          course.push([
+            now,
+            Number(x),
+            Number(y),
+            wide * one.offsetWidth,
+            high * one.offsetHeight,
+            (opacity === "" ? 1 : Number(opacity)) * 33,
+          ]);
         }
+        if (now < within) requestAnimationFrame(step);
+        else {
+          document.removeEventListener("motion-rest", onRest);
+          let there = 0;
+          for (const [one, course] of courses) {
+            // What's gone by now faded to nothing.
+            const last = course.at(-1);
+            const end = one.isConnected || last[5] > 6 ? last : [0, null, null, null, null, 0];
+            for (const at of course) {
+              if (at.some((value, i) => i > 0 && end[i] !== null && Math.abs(value - end[i]) > 1)) {
+                there = Math.max(there, at[0]);
+              }
+            }
+          }
+          done([Math.round(there), Math.round(rest)]);
+        }
+      };
+      requestAnimationFrame(step);
+    })`;
+  const page = await open({ ...BOT, look: 2, m: 1, lab: "open" });
+  const rows = [];
+  for (const moment of ["sheet", "pickup", "move", "hearts", "pay", "list"]) {
+    const row = [moment];
+    for (const style of [1, 2, 3]) {
+      const name = `lab-${moment}-${style}`;
+      await page.locator(`[data-name="${name}"]`).scrollIntoViewIfNeeded();
+      const measured = () =>
+        page.evaluate(
+          `(${watch})(document.querySelector('[data-name="${name}"]'), () => document.querySelector('[data-name="${name}-play"]').click(), 640)`,
+        );
+      const there = await measured();
+      if (moment === "pay") {
+        await page.waitForTimeout(3_000);
+        row.push(there.join(" / "));
+      } else {
+        await page.waitForTimeout(60);
+        const back = await measured();
+        row.push(`${there.join(" / ")}, back ${back.join(" / ")}`);
+        await page.waitForTimeout(100);
       }
-      rows.push(row);
     }
-    say(`Look ${look}, ${LOOKS[look]} (tempo ×${TEMPO[look]}); there / back:`);
-    say();
-    table(["Moment", ...Object.values(STYLES)], rows);
-    await page.close();
+    rows.push(row);
   }
-  // In the app itself.
+  await page.close();
+  say("In the motion lab, there / at rest:");
+  say();
+  table(["Moment", ...Object.values(STYLES)], rows);
+  // In the app itself, in each look: the times are the same, whatever the look.
   const inApp = [
     ["A sheet opens", press('[data-name="change-job"]')],
     ["and closes", press('[role="dialog"] button[aria-label="Close"]')],
@@ -181,40 +234,37 @@ async function times() {
     ["A quick action begins", press('[data-name="quick-action"]')],
   ];
   for (const look of [1, 2, 3]) {
-    const rows = inApp.map(([name]) => [name]);
+    const found = inApp.map(([name]) => [name]);
     for (const style of [1, 2, 3]) {
-      const page = await openBot({ look, m: style });
+      const app = await openBot({ look, m: style });
       for (const [nth, [, act]] of inApp.entries()) {
-        await page.evaluate(() => {
+        await app.evaluate(() => {
           window.rests = [];
           window.begun = performance.now();
         });
-        await act(page);
-        await page.waitForTimeout(650);
-        const took = await page.evaluate(() =>
+        await act(app);
+        await app.waitForTimeout(700);
+        // The world goes on meanwhile: a number that ticks isn't part of it, nor what begins later.
+        const took = await app.evaluate(() =>
           Math.max(
             0,
             ...window.rests
-              .map((one) => one.since + one.took - window.begun)
-              .filter((at) => at < 620),
+              .filter(
+                (one) =>
+                  one.name !== "number" &&
+                  one.since > window.begun - 1 &&
+                  one.since < window.begun + 120,
+              )
+              .map((one) => one.since + one.took - window.begun),
           ),
         );
-        rows[nth].push(String(Math.round(took)));
+        found[nth].push(String(Math.round(took)));
       }
-      await page.close();
+      await app.close();
     }
-    const { [look]: tempo } = TEMPO;
-    rows.push([
-      "*designed: goes / makes room / fades*",
-      ...[1, 2, 3].map((style) =>
-        Object.values(DESIGNED[style])
-          .map((ms) => Math.round(ms * tempo))
-          .join(" / "),
-      ),
-    ]);
-    say(`In the app, look ${look}, ${LOOKS[look]}:`);
+    say(`In the app, look ${look}, ${LOOKS[look]}, until at rest:`);
     say();
-    table(["Motion", ...Object.values(STYLES)], rows);
+    table(["Motion", ...Object.values(STYLES)], found);
   }
 }
 
@@ -223,154 +273,125 @@ async function turns() {
   say("## Turned around in the middle");
   say();
   say(
-    "Each one is set off, and set off back after about 90 ms. Compared are its place at the click and right after it, and its speed right before and right after, by the engine's own numbers read at each frame: a jump would show as a step in the place, a restart as a speed of nothing.",
+    "With the page's time stepped by hand, a millisecond at a time, so nothing else happens between two readings. Each is set off, and set off back after 90 ms. *Jump*: how far it's put at the second click itself. *Speed*: how far it goes in the millisecond before that click and in the one after it.",
   );
   say();
+  const panel = '[data-slot="app-window"] [role="dialog"]';
   const cases = [
-    ["Sheet", '[data-name="change-job"]', '[role="dialog"] button[aria-label="Close"]', "sheet"],
-    ["Fold", '[data-name="column-fold"]', '[data-name="column-fold"]', "fold"],
+    [
+      "Sheet, in the app",
+      "app",
+      '[data-name="change-job"]',
+      '[role="dialog"] button[aria-label="Close"]',
+      panel,
+    ],
+    [
+      "The column's fold",
+      "app",
+      '[data-name="column-fold"]',
+      '[data-name="column-fold"]',
+      "--fold",
+    ],
+    ["Sheet", "sheet", "", "", '[role="dialog"]'],
+    ["Item arrives", "pickup", "", "", '[data-stack="Diamond"]'],
+    ["Item moves", "move", "", "", '[data-stack="Diamond"]'],
+    ["Pay out now, its words", "pay", "", "", '[data-name="quick-action"] span span'],
+    ["A line comes", "list", "", "", "li"],
   ];
   const rows = [];
-  for (const style of [1, 2, 3]) {
-    for (const [name, there, back, what] of cases) {
-      const page = await openBot({ look: 2, m: style });
-      const track = await page.evaluate(
-        async ({ there, back, what }) => {
-          const find = (one) =>
-            [...document.querySelectorAll(`[data-slot="app-window"] ${one}`)].find(
-              (el) => el.getBoundingClientRect().width > 0 && el.closest("[inert]") === null,
-            );
-          const column = document.querySelector('[data-name="column"]');
-          const read = () => {
-            if (what === "fold") {
-              return Number(column.style.getPropertyValue("--fold"));
-            }
-            const sheet = document.querySelector(
-              '[data-slot="app-window"] [role="dialog"][aria-modal]',
-            );
-            if (sheet === null) {
-              return null;
-            }
-            // What the style moves most: the place and size, or the opacity.
-            const box = sheet.getBoundingClientRect();
-            return box.width * Number(getComputedStyle(sheet).opacity);
-          };
-          const seen = [];
-          const begin = performance.now();
-          find(there).click();
-          let turned = null;
-          await new Promise((done) => {
-            const step = () => {
-              const now = performance.now();
-              if (turned === null && now - begin > 90) {
-                seen.push([now - begin, read()]);
-                find(back).click();
-                turned = performance.now() - begin;
-                // Ghosts are put back in a microtask.
-                queueMicrotask(() => queueMicrotask(() => seen.push([turned, read()])));
-              } else {
-                seen.push([now - begin, read()]);
-              }
-              if (now - begin < 700) {
-                requestAnimationFrame(step);
-              } else {
-                done();
-              }
-            };
-            requestAnimationFrame(step);
-          });
-          return { seen, turned };
-        },
-        { there, back, what },
-      );
-      const { seen, turned } = track;
-      const at = seen.findIndex(([when]) => when === turned);
-      const [before, after] = [seen[at - 1], seen[at]];
-      const slope = (from, to) => (to[1] - from[1]) / (to[0] - from[0]);
-      const speeds = [slope(seen[at - 2], before), slope(after, seen[at + 1])];
-      const range = Math.max(...seen.map(([, value]) => value ?? 0)) || 1;
-      const furthest = seen.slice(at).findIndex(([, value], nth, all) => {
-        const next = all[nth + 1]?.[1];
-        return next != null && value !== null && Math.sign(next - value) === Math.sign(-speeds[0]);
-      });
-      rows.push([
-        STYLES[style],
-        name,
-        `${Math.round(turned)} ms`,
-        `${((Math.abs(after[1] - before[1]) / range) * 100).toFixed(2)} %`,
-        speeds.map((one) => ((one / range) * 100).toFixed(2)).join(" → "),
-        furthest < 0 ? "–" : `${Math.round(seen[at + furthest][0] - turned)} ms later`,
-      ]);
-      await page.close();
-    }
-  }
-  table(
-    [
-      "Style",
-      "What",
-      "Turned after",
-      "Jump at the click",
-      "Speed before → after, % of the way per ms",
-      "It goes back from",
-    ],
-    rows,
-  );
-  // The lab's cells: the same by the place of what moves.
-  const cells = [];
-  for (const moment of ["pickup", "move", "list"]) {
+  for (const [title, where, there, back, what] of cases) {
+    const row = [title];
     for (const style of [1, 2, 3]) {
-      const page = await open({ ...BOT, look: 2, m: 1, lab: "open" });
-      const name = `lab-${moment}-${style}`;
-      await page.locator(`[data-name="${name}"]`).scrollIntoViewIfNeeded();
-      const jump = await page.evaluate(
-        async ({ name, moment }) => {
-          const stage = document.querySelector(`[data-name="${name}"]`);
-          const button = document.querySelector(`[data-name="${name}-play"]`);
-          const what = moment === "list" ? "li" : "[data-stack]";
-          const words = moment === "list" ? "Auction" : "3";
-          const read = () => {
-            const all = [...stage.querySelectorAll(what)].filter((one) =>
-              moment === "list" ? one.textContent.includes(words) : one.textContent === words,
-            );
-            // The clearest one, where one fades out as the other fades in.
-            const [one] = all.sort(
-              (a, b) => Number(getComputedStyle(b).opacity) - Number(getComputedStyle(a).opacity),
-            );
-            if (one === undefined) {
-              return null;
-            }
-            const box = one.getBoundingClientRect();
-            return [box.left, box.top, Number(getComputedStyle(one).opacity)];
-          };
-          const frame = () => new Promise(requestAnimationFrame);
-          button.click();
-          const begin = performance.now();
-          while (performance.now() - begin < 90) {
-            await frame();
-          }
-          const before = read();
-          button.click();
-          await Promise.resolve();
-          await new Promise((done) => queueMicrotask(done));
-          const after = read();
-          return { before, after };
-        },
-        { name, moment },
+      const inApp = where === "app";
+      const page = await open(
+        { ...BOT, look: 2, m: style, ...(inApp ? {} : { lab: "open" }) },
+        { byHand: true },
       );
-      const [a, b] = [jump.before, jump.after];
-      cells.push([
-        STYLES[style],
-        moment,
-        a === null || b === null
-          ? "not there"
-          : `${Math.hypot(a[0] - b[0], a[1] - b[1]).toFixed(1)} px, opacity ${a[2]} → ${b[2]}`,
-      ]);
+      const stepped = (ms) =>
+        page.evaluate((count) => {
+          for (let i = 0; i < count; i += 1) {
+            window.stepBy(1);
+          }
+        }, ms);
+      if (inApp) {
+        await press('[data-name="bot-row"]:nth-of-type(2), [data-name="bot-row"]')(page);
+        await stepped(700);
+      } else {
+        await page.locator(`[data-name="lab-${where}-${style}"]`).scrollIntoViewIfNeeded();
+      }
+      const found = await page.evaluate(
+        async ({ inApp, where, style, there, back, what }) => {
+          const scope = inApp
+            ? document.querySelector('[data-slot="app-window"]')
+            : document.querySelector(`[data-name="lab-${where}-${style}"]`);
+          const click = (one) => {
+            const all = inApp
+              ? scope.querySelectorAll(one)
+              : document.querySelectorAll(`[data-name="lab-${where}-${style}-play"]`);
+            [...all]
+              .find((el) => el.getBoundingClientRect().width > 0 && el.closest("[inert]") === null)
+              .click();
+          };
+          const words = { pay: "Pay out now", list: "Auction" }[where];
+          const read = () => {
+            if (what === "--fold") {
+              const column = scope.querySelector('[data-name="column"]');
+              return [Number(column.style.getPropertyValue("--fold")) * 100, 0, 1];
+            }
+            const all = [
+              ...document.querySelectorAll(inApp ? what : `:is([data-stage="${style}"]) ${what}`),
+            ].filter(
+              (one) =>
+                scope.contains(one) && (words === undefined || one.textContent.startsWith(words)),
+            );
+            const seen = (one) => (one.style.opacity === "" ? 1 : Number(one.style.opacity));
+            // The one that's on its way: the other stands for what's there already.
+            const [one] = all
+              .filter((el) => el.style.opacity !== "" || el.style.transform !== "")
+              .sort((a, b) => seen(b) - seen(a));
+            const box = (one ?? all[0])?.getBoundingClientRect();
+            return box === undefined ? null : [box.left, box.top, seen(one ?? all[0])];
+          };
+          const settled = async () => {
+            await new Promise((done) => setTimeout(done, 30));
+          };
+          click(there);
+          await settled();
+          for (let i = 0; i < 89; i += 1) {
+            window.stepBy(1);
+            if (i % 30 === 0) {
+              await settled();
+            }
+          }
+          const a = read();
+          window.stepBy(1);
+          const b = read();
+          click(back);
+          // Read before the next frame, once React is done.
+          await Promise.resolve();
+          await new Promise((done) => queueMicrotask(() => queueMicrotask(done)));
+          const c = read();
+          window.stepBy(1);
+          return [a, b, c, read()];
+        },
+        { inApp, where, style, there, back, what },
+      );
+      const [a, b, c, d] = found;
+      if (found.some((one) => one === null)) {
+        row.push("not there");
+      } else {
+        const far = (one, other) => Math.hypot(one[0] - other[0], one[1] - other[1]);
+        row.push(
+          `jump ${far(b, c).toFixed(2)}, ${Math.abs(b[2] - c[2]).toFixed(3)}; speed ${far(a, b).toFixed(2)} → ${far(c, d).toFixed(2)}, ${(b[2] - a[2]).toFixed(3)} → ${(d[2] - c[2]).toFixed(3)}`,
+        );
+      }
       await page.close();
     }
+    rows.push(row);
   }
-  say("And in the lab, how far what moves jumps at the second click:");
+  say("First the place in pixels (the fold: in percent of its way), then the opacity:");
   say();
-  table(["Style", "Moment", "Jump"], cells);
+  table(["What", ...Object.values(STYLES)], rows);
 }
 
 /** Whether a press of the mouse in the middle of a motion does what it says. */
@@ -575,7 +596,7 @@ async function contrast() {
   say("## Contrast");
   say();
   say(
-    "Every visible text on the overview, a bot's page, a sheet, a menu, a note, the first run, the admin's audit log and agents, and D3's three options, with the colours the browser computed, laid over each other. AA asks for 4.5, for large text (24 px, or 19 px bold) for 3; a focus ring and a control's line for 3. Faded and disabled controls don't count and are listed apart.",
+    "Every visible text on the overview, a bot's page, a sheet, a menu, a note, the first run, the admin's audit log and agents, and D3's three options (its option A also with its jobs open), with the colours the browser computed, laid over each other. AA asks for 4.5, for large text (24 px, or 19 px bold) for 3; a focus ring and a control's line for 3. Disabled controls aren't measured.",
   );
   say();
   const walks = [
@@ -584,23 +605,33 @@ async function contrast() {
     ["job sheet", { topic: "d1", o: "e" }, [/^BerryBot/, /^Change job/]],
     ["menu", { topic: "d1", o: "e" }, [/^kim/]],
     ["first run", { topic: "d1", o: "e", who: "new" }, []],
-    ["audit log", { topic: "d1", o: "e", who: "admin" }, [/^Audit log/]],
-    ["agents", { topic: "d1", o: "e", who: "admin" }, [/^Agents/]],
+    ["audit log", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Audit log/]],
+    ["agents", { topic: "d1", o: "e", who: "admin" }, [/^Admin/, /^Agents/]],
     ["D3 A", { topic: "d3", o: "a" }, [/^BerryBot/]],
+    ["D3 A, jobs", { topic: "d3", o: "a" }, [/^BerryBot/, /^Change job/]],
     ["D3 B", { topic: "d3", o: "b" }, [/^BerryBot/]],
     ["D3 C", { topic: "d3", o: "c" }, [/^BerryBot/]],
-    ["D3 C, items", { topic: "d3", o: "c" }, [/^BerryBot/, /sweet berries/]],
   ];
   const rows = [];
   const bad = [];
-  for (const look of [1, 2, 3]) {
+  const strong = { tune: "state:1.75" };
+  for (const [look, more] of [[1], [2], [3], [1, strong], [2, strong], [3, strong]]) {
     for (const theme of ["light", "dark"]) {
       let texts = 0;
+      let lines = 99;
       let least = { ratio: 99, text: "" };
       let rings = 99;
       let words = 99;
       for (const [name, choices, steps] of walks) {
-        const page = await open({ who: "user", w: 1100, m: 3, ...choices, look, t: theme });
+        const page = await open({
+          who: "user",
+          w: 1100,
+          m: 3,
+          ...choices,
+          ...more,
+          look,
+          t: theme,
+        });
         for (const step of steps) {
           await app(page)
             .getByRole("button", { name: step })
@@ -613,6 +644,7 @@ async function contrast() {
         texts += found.texts;
         rings = Math.min(rings, found.ring);
         words = Math.min(words, found.state);
+        lines = Math.min(lines, found.line);
         if (found.least.ratio < least.ratio) {
           least = { ...found.least, text: `“${found.least.text}”, ${name}` };
         }
@@ -622,12 +654,13 @@ async function contrast() {
         await page.close();
       }
       rows.push([
-        `${look} · ${LOOKS[look]}`,
+        `${look} · ${LOOKS[look]}${more ? ", state colours at their strongest" : ""}`,
         theme,
         texts,
         `${least.ratio.toFixed(2)} (${least.text})`,
         words.toFixed(2),
         rings.toFixed(2),
+        lines.toFixed(2),
       ]);
     }
   }
@@ -639,6 +672,7 @@ async function contrast() {
       "Least of the texts",
       "Least of the states' words",
       "Least of the focus ring",
+      "Least of a field's line",
     ],
     rows,
   );
@@ -693,7 +727,7 @@ function measureContrast() {
     return layers.reverse().reduce((below, top) => over(top, below), [255, 255, 255, 1]);
   };
   const dialog = [...app.querySelectorAll('[role="dialog"][aria-modal]')].at(-1);
-  const out = { texts: 0, least: { ratio: 99, text: "" }, ring: 99, state: 99, bad: [] };
+  const out = { texts: 0, least: { ratio: 99, text: "" }, ring: 99, line: 99, state: 99, bad: [] };
   const walker = document.createTreeWalker(dialog ?? app, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const text = node.textContent.trim();
@@ -735,6 +769,16 @@ function measureContrast() {
     if (one.closest("[inert]") === null && one.getBoundingClientRect().width > 0) {
       const behind = ground(one.parentElement);
       out.ring = Math.min(out.ring, ratio(over(ring, behind), behind));
+    }
+  }
+  for (const field of (dialog ?? app).querySelectorAll("input:not([type=range]), select")) {
+    const box = field.getBoundingClientRect();
+    if (field.closest("[inert]") === null && box.width > 0 && !field.disabled) {
+      const behind = ground(field.parentElement);
+      const line = parse(getComputedStyle(field).borderTopColor);
+      if (line[3] > 0 && Number.parseFloat(getComputedStyle(field).borderTopWidth) > 0) {
+        out.line = Math.min(out.line, ratio(over(line, behind), behind));
+      }
     }
   }
   return out;
@@ -831,7 +875,7 @@ async function textures() {
                   left + x * size + (i % size),
                   top + y * size + Math.floor(i / size),
                 ];
-                if (over !== undefined && sx / ratio > over.left - 4 && sy / ratio > over.top - 3) {
+                if (over !== undefined && sx / ratio > over.left - 4 && sy / ratio > over.top - 4) {
                   continue;
                 }
                 const on = (sy * screen.width + sx) * 4;

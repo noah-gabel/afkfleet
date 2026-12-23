@@ -21,36 +21,42 @@ export function textureOf(item: string): string | null {
 
 export const VITALS = names.vitals;
 
-/** How many CSS pixels one pixel of a texture is: two, or what comes to whole ones on this screen. */
-function pixel(): number {
+/** How many CSS pixels one pixel of a texture is: `wanted`, or what comes to whole ones on this screen. */
+function pixel(wanted: number): number {
   const { devicePixelRatio: ratio } = window;
-  return Math.max(1, Math.floor(2 * ratio)) / ratio;
+  return Math.max(1, Math.floor(wanted * ratio)) / ratio;
 }
 
-/** Keeps `--pixel` right while the window moves to another screen or is zoomed. */
+/** Keeps `--pixel` and `--pixel-big` right while the window moves to another screen or is zoomed. */
 export function usePixels() {
   useLayoutEffect(() => {
     if (!HAS_TEXTURES) {
       return;
     }
-    const set = () => document.documentElement.style.setProperty("--pixel", `${pixel()}px`);
+    const set = () => {
+      const { style } = document.documentElement;
+      style.setProperty("--pixel", `${pixel(2)}px`);
+      style.setProperty("--pixel-big", `${pixel(3)}px`);
+    };
     set();
     window.addEventListener("resize", set);
     return () => window.removeEventListener("resize", set);
   }, []);
 }
 
-/** The texture `name`, `side` of its pixels wide and high. */
+/** The texture `name`, `side` of its pixels wide and high; `big` is half as large again. */
 export function Pixels({
   name,
   side,
+  big = false,
   className,
 }: {
   name: string;
   side: 9 | 16;
+  big?: boolean;
   className?: string | undefined;
 }) {
-  const size = `calc(var(--pixel) * ${side})`;
+  const size = `calc(var(${big ? "--pixel-big" : "--pixel"}) * ${side})`;
   return (
     <img
       src={`data:image/png;base64,${textures?.[name] ?? ""}`}

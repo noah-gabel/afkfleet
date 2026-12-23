@@ -29,14 +29,22 @@ export function Rolling({
     }
     const manner = mannerOf(element);
     const write = (now: string) => {
-      element.textContent = now;
+      // Between two whole numbers there's nothing to lay out again.
+      if (element.textContent !== now) {
+        element.textContent = now;
+      }
     };
     if (manner.id !== "3" && !manner.reduced) {
       // It never shows more than there is, also when it's turned around with some speed.
       const [least, most] = [Math.min(before.value, value), Math.max(before.value, value)];
       driveNumber(
         way.current,
-        { from: before.value, to: value, spring: manner.spring("go", 1.3, FOREVER), near: 0 },
+        {
+          from: before.value,
+          to: value,
+          spring: manner.spring("go", 1.3, FOREVER),
+          near: (most - least) / 500,
+        },
         (now) => write(format(Math.min(most, Math.max(least, now)))),
       );
       return;
