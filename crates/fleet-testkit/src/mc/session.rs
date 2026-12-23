@@ -309,6 +309,18 @@ impl State {
     }
 }
 
+impl State {
+    /// `parts` of what's known of the bot. One that isn't in a world yet
+    /// knows nothing, which is an answer (the port's contract).
+    fn facts(&self, parts: LiveParts) -> Result<LiveFacts, SessionError> {
+        match (self.ready(), self.failing_facts) {
+            (Err(SessionError::NotInWorld), _) => Ok(LiveFacts::new()),
+            (Err(error), _) | (Ok(()), Some(error)) => Err(error),
+            (Ok(()), None) => Ok(self.facts.only(parts)),
+        }
+    }
+}
+
 impl Shared {
     fn new(capacity: usize) -> Self {
         Self {
@@ -497,13 +509,22 @@ impl SessionHandle for FakeSession {
         async move { shared.run(Performed::Chat(message)) }
     }
 
-    /// Nothing is known yet: what a test shows of a bot's facts comes with
-    /// P18.7's group B.
     fn facts(
         &self,
-        _parts: LiveParts,
+        parts: LiveParts,
     ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
-        core::future::ready(Ok(LiveFacts::new()))
+        let shared = Arc::clone(&self.shared);
+        async move {
+            let delay = {
+                let mut state = shared.lock();
+                state.looks.push(parts);
+                state.facts_delay
+            };
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            shared.lock().facts(parts)
+        }
     }
 
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
