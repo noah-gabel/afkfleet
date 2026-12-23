@@ -47,3 +47,9 @@ Not decisions. Each gets its question in its topic.
 - **Not chosen:** also servers an admin publishes for the fleet; the whole saved list for everyone.
 - **Reason:** it leaves decision S75 (ADR-0020: only admins read servers' settings) as it is, and shows nobody where other people's bots play.
 - **What it binds:** the admins' saved servers, with their texts and chat settings, stay under Admin's rights. "Servers" is two screens by role behind one name: the presets and one's own for everyone, the fleet's settings for admins.
+
+### D1-7. An agent asks a Minecraft server for its status (2026-12-23)
+- **Chosen:** the icon, MOTD, ping and version of a server in the list come from an agent, which asks the server as a client's server list does and passes the answer on.
+- **Not chosen:** the app asking by itself; no live status.
+- **Reason:** the ping shown is the bots' own; the agent already refuses internal addresses; no friend's PC contacts a Minecraft server.
+- **What it binds:** the build track adds the question between the fleet's server and an agent, with limits on how often and how much. The icon and the MOTD are a stranger's content: cleaned and bounded like chat. What the list shows while no agent is online, or for a server no agent has asked yet, goes into `needs.md`.
