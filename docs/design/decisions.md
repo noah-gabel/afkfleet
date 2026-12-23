@@ -178,3 +178,34 @@ Asked because "a normal user never sees a script" met the user's guard 5 of ADR-
   3. **An error is one plain sentence** for a normal user: what stopped and what they can do, for example "Selling stopped because of a fault in the job. Tell an admin." The link next to it copies the time and an error ID, nothing from the script. The admin finds the full log with that ID.
 - **Not chosen:** no view at all for normal users; the full log as today.
 - **What it binds:** a receiver and an amount are shown only to Manage, on the payout's settings as in this view (the design track's reading of addition 2: everyone else sees that a payout exists and when it's next due, not to whom or how much). Every error of a job gets an ID that the script's full log carries too.
+
+## D2: the look and the motion
+
+All of 2026-12-23, after the user had tuned the prototype in their own file, with both reviews in.
+
+### D2-1. Look 2 and motion 2, with the user's values as the defaults
+- **Chosen:** "Look 2 and motion 2 as they are in the prototype, with these values as the new defaults":
+  `{"look":2,"motion":2,"density":"auto","theme":"dark","speed":1,"bounce":0.35,"stiffness":0.5,"spacing":1,"radius":8,"hue":262,"tint":"cool","type":1.07,"shadow":1,"blur":5,"state":1,"reduceMotion":false}`
+- **In words:** look 2, "Soft depth" (cards on a ground with a short soft shadow, layers for what floats); motion 2, "Settle" (things are set down where they belong, with a little depth); accent hue 262 on a cool ground; 8 px corners as the base; a spring with 35 % bounce at stiffness 0.5; type at 1.07; shadow 1; state colours at 1.
+- **One change to Settle:** "Leave out scaling the whole page while a sheet is open, as the review advises."
+- **Not chosen:** look 1 (Graphite), look 3 (Quiet); motion 1 (Travel), motion 3 (Dissolve).
+- **What it binds, and what it replaces:** this look replaces the direction chosen in Phase 11 (ADR-0020): U91 ("Bridge": small corners, hairlines), U92 (cool graphite and blue), U100 (4 px corners); and U101's corner scale changes (cards and sheets are rounder than controls, and small labels are pills). The typefaces, the wordmark and the logo stay (U93 to U95). The ADR's amendment is written when the look is built.
+
+### D2-2. Blur behind sheets, at 5, with a way to turn it off
+- **Chosen:** "Blur: I do want it, at 5. […] Measure it in a visible window, with Minecraft running next to it. It needs a setting to turn it off, and everything must stay readable without it."
+- **What it binds:** the measurement is owed before the build: in a window on the screen, beside a running Minecraft, blur on against blur off (the first measurement compared nothing: both runs had blur on, in a window nobody saw). The switch is one more thing the app keeps on the PC (S92, already amended by D1-9). Without blur, what's behind a sheet is dimmed enough that the sheet reads as on top.
+
+### D2-3. Dark is the preferred theme; light is as finished
+- **Chosen:** "Dark is my preference. Light stays available and has to look just as finished."
+- **What it binds:** dark is the theme the design is judged in first, and the prototype's default. Both themes pass every check; neither is derived carelessly from the other. Which theme the app starts in on a new PC (dark, or Windows' own setting as today) isn't said here.
+
+### D2-4. Density adapts to the window by itself
+- **Chosen:** "Density 'auto' adapts to the window size by itself. No separate setting for it in the first version."
+- **What it binds:** a small window gets the compact form without anyone choosing; nothing is stored for it.
+
+### D2-5. Contrast is checked with these values, also where it wasn't
+- **Chosen:** "Check the contrast in both themes with these values, also for placeholders, disabled text, text over textures and focused controls, since those weren't measured."
+- **What it binds:** "none below AA" may only be said of what was measured, and this is the list. Disabled text is measured and reported even though the standard exempts it.
+
+### D2-6. A value that causes a real problem is shown with its alternative
+- **Chosen:** "If one of these values causes a real problem, tell me which one and show me the alternative in the prototype."
