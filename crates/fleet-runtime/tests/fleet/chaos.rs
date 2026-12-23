@@ -559,6 +559,16 @@ const fn is_final(state: BotState) -> bool {
     )
 }
 
+/// The attempt of a state whose end backs off.
+const fn attempt_of(state: BotState) -> Option<NonZeroU32> {
+    match state {
+        BotState::AwaitingSession { attempt, .. }
+        | BotState::Connecting { attempt, .. }
+        | BotState::Online { attempt, .. } => Some(attempt),
+        _ => None,
+    }
+}
+
 impl<'r> Chaos<'r> {
     async fn start(case: &Case, recorder: &'r Recorder) -> Self {
         let config = RuntimeConfig {
@@ -771,16 +781,10 @@ impl<'r> Chaos<'r> {
                     fresh, after_a_fresh_request,
                     "{id}: Backoff{{{attempt}}}'s fresh after {previous:?}"
                 );
-                let kept = match previous {
-                    BotState::AwaitingSession { attempt: from, .. }
-                    | BotState::Connecting { attempt: from, .. }
-                    | BotState::Online { attempt: from, .. } => from == attempt,
-                    _ => false,
-                };
                 let stable = matches!(previous, BotState::Online { since, .. }
                     if attempt.get() == 1 && self.retry.is_stable(since, at));
                 assert!(
-                    kept || stable,
+                    attempt_of(previous) == Some(attempt) || stable,
                     "{id}: Backoff{{{attempt}}} after {previous:?}"
                 );
                 bot.backoff = Some((attempt, at));

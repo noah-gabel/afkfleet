@@ -235,8 +235,13 @@ fn session_ended(
                     }
                 }
                 DisconnectClass::KickUnread => {
-                    let _ = unread_kicks;
-                    failed_attempt(attempt, effects)
+                    // A session that lasted the stable period was a success,
+                    // so this is the first such kick in a row again.
+                    if policy.is_stable(since, now) {
+                        kicked_unread(NonZeroU32::MIN, UnreadKicks::NONE, effects, &[])
+                    } else {
+                        kicked_unread(attempt, unread_kicks, effects, &[Effect::RecordFailure])
+                    }
                 }
                 DisconnectClass::Permanent { kind } => {
                     fail(FailReason::Permanent { kind }, effects)
@@ -261,8 +266,7 @@ fn connecting_ended(
     match class {
         DisconnectClass::Transient => failed_attempt(attempt, effects),
         DisconnectClass::KickUnread => {
-            let _ = unread_kicks;
-            failed_attempt(attempt, effects)
+            kicked_unread(attempt, unread_kicks, effects, &[Effect::RecordFailure])
         }
         DisconnectClass::Permanent { kind } => fail(FailReason::Permanent { kind }, effects),
         DisconnectClass::Conflict { kind } => pause(PauseReason::Conflict { kind }, effects),
@@ -322,6 +326,23 @@ fn failed_attempt(attempt: NonZeroU32, mut effects: Vec<Effect>) -> Transition {
     back_off(attempt, false, UnreadKicks::NONE, effects)
 }
 
+/// The server kicked the bot on attempt `attempt`, after `so_far` such kicks
+/// in a row, and the reason couldn't be read (ADR-0062): it waits long, or
+/// fails at the last one it takes. `effects` come first, and `retrying` only
+/// if it goes on.
+fn kicked_unread(
+    attempt: NonZeroU32,
+    so_far: UnreadKicks,
+    mut effects: Vec<Effect>,
+    retrying: &[Effect],
+) -> Transition {
+    let Some(unread_kicks) = so_far.one_more() else {
+        return fail(FailReason::KickUnread, effects);
+    };
+    effects.extend_from_slice(retrying);
+    back_off(attempt, false, unread_kicks, effects)
+}
+
 /// Backs off after attempt `attempt`, after `effects`; the next request asks
 /// for a fresh session if `fresh`. While the last session ended with a kick
 /// that couldn't be read, every wait is [`UnreadKicks::WAIT`].
@@ -331,7 +352,13 @@ pub(super) fn back_off(
     unread_kicks: UnreadKicks,
     mut effects: Vec<Effect>,
 ) -> Transition {
-    effects.push(Effect::ScheduleRetry { attempt });
+    effects.push(if unread_kicks == UnreadKicks::NONE {
+        Effect::ScheduleRetry { attempt }
+    } else {
+        Effect::ScheduleRetryIn {
+            wait: UnreadKicks::WAIT,
+        }
+    });
     Transition {
         state: BotState::Backoff {
             attempt,

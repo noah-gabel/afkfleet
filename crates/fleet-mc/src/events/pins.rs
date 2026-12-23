@@ -370,7 +370,7 @@ fn azalea_reads_a_sign_whatever_its_text(
     assert!(sign.tag.compound("front_text").is_some(), "{sign:?}");
 }
 
-/// How the session ends when the server kicks the bot with `reason`: with
+/// What azalea reports when the server kicks the bot with `reason`: with
 /// a packet azalea drops, the server closes the connection next, and
 /// azalea reports a disconnect without a reason (`map`'s module docs).
 fn ends_as(reason: Result<FormattedText, String>) -> DisconnectReason {
@@ -400,12 +400,13 @@ fn refused(json: &str) -> Result<FormattedText, String> {
     }
 }
 
-/// A kick is classified by its key, and one azalea drops has none: a
-/// duplicate login or a ban is then a closed connection, which is
-/// transient, so **the bot comes back against a human who plays, or
-/// against a ban**. Vanilla's own kicks are a bare key without a shadow;
-/// only a server that dresses its texts sends one with it. The app shows a
-/// closed connection and no message.
+/// A kick is classified by its key, and one azalea drops has none: of a
+/// duplicate login or a ban azalea reports only a closed connection. The
+/// bridge makes that a kick whose reason couldn't be read
+/// ([`super::kick`], ADR-0062), which waits long and stops the bot at the
+/// third in a row: neither a human who plays nor a ban is known from it.
+/// Vanilla's own kicks are a bare key without a shadow; only a server that
+/// dresses its texts sends one with it.
 #[rstest]
 #[case::a_duplicate_login(
     "multiplayer.disconnect.duplicate_login",
@@ -415,7 +416,7 @@ fn refused(json: &str) -> Result<FormattedText, String> {
     "multiplayer.disconnect.banned",
     DisconnectClass::Permanent { kind: PermanentKind::Banned }
 )]
-fn a_kick_with_a_dark_shadow_ends_as_a_closed_connection(
+fn azalea_reports_a_kick_with_a_dark_shadow_as_a_closed_connection(
     #[case] key: &str,
     #[case] class: DisconnectClass,
 ) {

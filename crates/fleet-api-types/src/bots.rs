@@ -254,7 +254,8 @@ impl BotStateReason {
             },
             LastState::Failed(FailReason::Auth) => Self::Auth,
             LastState::Failed(FailReason::SessionDenied) => Self::SessionDenied,
-            LastState::Failed(FailReason::CrashLoop | FailReason::KickUnread) => Self::CrashLoop,
+            LastState::Failed(FailReason::CrashLoop) => Self::CrashLoop,
+            LastState::Failed(FailReason::KickUnread) => Self::KickUnread,
             LastState::Stopped
             | LastState::AwaitingSession
             | LastState::Connecting
@@ -585,9 +586,8 @@ impl From<&DisconnectReason> for LastDisconnect {
                 message: Some(BoundedText::new(kick.message())),
                 ..bare(DisconnectKind::Kicked)
             },
-            DisconnectReason::ConnectionClosed | DisconnectReason::KickUnread => {
-                bare(DisconnectKind::ConnectionClosed)
-            }
+            DisconnectReason::ConnectionClosed => bare(DisconnectKind::ConnectionClosed),
+            DisconnectReason::KickUnread => bare(DisconnectKind::KickUnread),
             DisconnectReason::ConnectFailed { failure } => Self {
                 connect_failure: Some(ConnectFailure::from(*failure).into()),
                 ..bare(DisconnectKind::ConnectFailed)

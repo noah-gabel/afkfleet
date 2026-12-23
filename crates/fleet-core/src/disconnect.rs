@@ -224,8 +224,8 @@ impl DisconnectReason {
     /// (plain text, or a key this version doesn't know) is transient. A
     /// rejected session is [`DisconnectClass::AuthInvalid`], and an account
     /// the session server restricts is permanent. A kick that couldn't be
-    /// read is a class of its own. Every other reason is
-    /// transient, including a session server that couldn't confirm the join.
+    /// read is a class of its own. Every other reason is transient, including
+    /// a session server that couldn't confirm the join.
     #[must_use]
     pub fn classify(&self) -> DisconnectClass {
         match self {
@@ -240,8 +240,8 @@ impl DisconnectReason {
                     AccountRestriction::MultiplayerDisabled => PermanentKind::MultiplayerDisabled,
                 },
             },
-            Self::KickUnread
-            | Self::ConnectionClosed
+            Self::KickUnread => DisconnectClass::KickUnread,
+            Self::ConnectionClosed
             | Self::ConnectFailed { .. }
             | Self::SessionServerFailed { .. }
             | Self::SessionCrashed

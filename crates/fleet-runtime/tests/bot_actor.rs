@@ -594,7 +594,7 @@ async fn a_restarted_actor_still_knows_the_unread_kicks_and_waits_as_long() {
     emit(&controller, kick_unread());
     settle().await;
     let last = first.snapshot.borrow().clone();
-    assert_eq!(first.exit().await, ActorExit::Stopped);
+    first.task.abort();
     let mut setup = Setup::new(running());
     setup.start = fleet_core::bot::restore(
         &last.state,

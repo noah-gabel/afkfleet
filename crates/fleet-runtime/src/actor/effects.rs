@@ -3,6 +3,7 @@
 
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicBool, Ordering};
+use core::time::Duration;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -168,7 +169,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             Effect::Connect => self.connect().await,
             Effect::Disconnect => self.disconnect(),
             Effect::ScheduleRetry { attempt } => self.schedule_retry(attempt, now),
-            Effect::ScheduleRetryIn { .. } => self.schedule_retry(NonZeroU32::MIN, now),
+            Effect::ScheduleRetryIn { wait } => self.retry_in(wait, now),
             Effect::RecordFailure => self.breaker_effect(|breaker| breaker.record_failure(now)),
             // A closed breaker with no failures is what a new one is, so a
             // reset is a recorded success.
@@ -297,7 +298,13 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
     /// ends if that's later, then sends `RetryDue` (ADR-0010).
     fn schedule_retry(&mut self, attempt: NonZeroU32, now: DateTime<Utc>) {
         let delay = self.rules.retry.delay(attempt, &mut self.rng);
-        let mut due = time::add(now, delay);
+        self.retry_in(delay, now);
+    }
+
+    /// Schedules the next attempt in `wait`, or when the circuit breaker's
+    /// cool-down ends, if that's later.
+    fn retry_in(&mut self, wait: Duration, now: DateTime<Utc>) {
+        let mut due = time::add(now, wait);
         if let Some(until) = self.breaker.open_until() {
             due = due.max(until);
         }

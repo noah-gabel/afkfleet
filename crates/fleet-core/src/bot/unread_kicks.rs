@@ -48,7 +48,12 @@ impl UnreadKicks {
     /// takes.
     #[must_use]
     pub const fn one_more(self) -> Option<Self> {
-        Some(self)
+        let kicks = self.0.saturating_add(1);
+        if kicks < Self::MOST {
+            Some(Self(kicks))
+        } else {
+            None
+        }
     }
 }
 

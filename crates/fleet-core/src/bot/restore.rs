@@ -53,10 +53,7 @@ pub fn restore(state: &BotState, now: DateTime<Utc>, rules: &BotRules) -> Transi
             attempt,
             unread_kicks,
             ..
-        } => {
-            let _ = unread_kicks;
-            back_off(attempt, false, UnreadKicks::NONE, Vec::new())
-        }
+        } => back_off(attempt, false, unread_kicks, Vec::new()),
         BotState::Stopping { .. } => Transition {
             state: BotState::Stopped,
             effects: Vec::new(),

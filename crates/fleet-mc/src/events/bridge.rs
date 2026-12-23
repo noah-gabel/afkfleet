@@ -135,6 +135,8 @@ struct State {
     opening_read: Option<ScreenId>,
     /// How many `Clicked` are queued and unread.
     fates_unread: usize,
+    /// When azalea last couldn't read a packet a kick comes in (ADR-0062).
+    kick_lost: Option<Instant>,
 }
 
 /// A packet that puts the bot into a world.
@@ -195,9 +197,15 @@ enum Death {
 }
 
 impl State {
-    /// Applies a mapped event that may be queued. Ticks, packets and ignored
-    /// events never get here.
-    fn apply(&mut self, mapped: Mapped, capacity: usize, counters: &EventCounters) -> Delivery {
+    /// Applies a mapped event that may be queued and arrived at `now`. Ticks,
+    /// packets and ignored events never get here.
+    fn apply(
+        &mut self,
+        mapped: Mapped,
+        now: Instant,
+        capacity: usize,
+        counters: &EventCounters,
+    ) -> Delivery {
         if matches!(self.phase, Phase::Ended | Phase::Closed) {
             return Delivery::SessionEnded;
         }
@@ -240,10 +248,24 @@ impl State {
                 Delivery::DeathHeld
             }
             Mapped::Terminal(terminal) => {
-                self.end(terminal);
+                self.end(self.as_a_kick(terminal, now));
                 Delivery::Queued
             }
             Mapped::Tick | Mapped::Packet | Mapped::Ignored => Delivery::Ignored,
+        }
+    }
+
+    /// `terminal`, which arrived at `now`; a connection that only closed was
+    /// a kick whose reason couldn't be read if one was lost right before
+    /// (ADR-0062). Whatever else is known of the end says more than that.
+    fn as_a_kick(&self, terminal: Terminal, now: Instant) -> Terminal {
+        let kicked = (self.kick_lost)
+            .is_some_and(|lost| now.saturating_duration_since(lost) <= KICK_CLOSES_WITHIN);
+        match terminal {
+            Terminal::Disconnected(DisconnectReason::ConnectionClosed) if kicked => {
+                Terminal::Disconnected(DisconnectReason::KickUnread)
+            }
+            terminal => terminal,
         }
     }
 
@@ -499,7 +521,9 @@ impl Shared {
             Mapped::Chat(ref chat) => self.log_chat(chat),
             _ => {}
         }
-        let delivery = self.lock().apply(mapped, self.capacity, &self.counters);
+        let delivery = self
+            .lock()
+            .apply(mapped, now, self.capacity, &self.counters);
         match delivery {
             Delivery::Queued => self.ready.notify_one(),
             Delivery::ChatDropped {
@@ -548,8 +572,13 @@ impl Shared {
     }
 
     /// A packet a kick comes in was lost at `now`.
-    fn kick_lost(&self, _now: Instant) -> Delivery {
-        self.respawn_signal(|_| Delivery::Ignored)
+    fn kick_lost(&self, now: Instant) -> Delivery {
+        let mut state = self.lock();
+        if matches!(state.phase, Phase::Ended | Phase::Closed) {
+            return Delivery::SessionEnded;
+        }
+        state.kick_lost = Some(now);
+        Delivery::Ignored
     }
 
     fn close(&self) {

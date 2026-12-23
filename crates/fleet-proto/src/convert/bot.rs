@@ -151,7 +151,27 @@ const fn fail_to_wire(reason: FailReason) -> wire::FailReason {
         },
         FailReason::Auth => wire::FailReason::Auth,
         FailReason::SessionDenied => wire::FailReason::SessionDenied,
+        // What an older peer reads a kick that couldn't be read as: a bot
+        // that stays stopped until its Reset. The message's own field beside
+        // it says which it is (ADR-0062).
         FailReason::CrashLoop | FailReason::KickUnread => wire::FailReason::CrashLoop,
+    }
+}
+
+/// Reads the field `kick_unread` beside a `reason`, if the message has one:
+/// it's only ever set with the crash loop it stands in for.
+fn unread_from_wire(
+    field: &'static str,
+    kick_unread: bool,
+    reason: Option<&mut FailReason>,
+) -> Result<(), ConvertError> {
+    match reason {
+        _ if !kick_unread => Ok(()),
+        Some(reason @ FailReason::CrashLoop) => {
+            *reason = FailReason::KickUnread;
+            Ok(())
+        }
+        _ => Err(ConvertError::new(field, Problem::Unknown)),
     }
 }
 
@@ -175,6 +195,10 @@ impl TryFrom<BotState> for wire::BotState {
 
     fn try_from(state: BotState) -> Result<Self, ConvertError> {
         use wire::bot_state::{self, State};
+        let kick_unread = state
+            == BotState::Failed {
+                reason: FailReason::KickUnread,
+            };
         let state = match state {
             BotState::Stopped => State::Stopped(wire::Unit {}),
             BotState::AwaitingSession { attempt, fresh, .. } => {
@@ -205,7 +229,7 @@ impl TryFrom<BotState> for wire::BotState {
         };
         Ok(Self {
             state: Some(state),
-            kick_unread: false,
+            kick_unread,
         })
     }
 }
@@ -213,9 +237,12 @@ impl TryFrom<BotState> for wire::BotState {
 impl TryFrom<wire::BotState> for BotState {
     type Error = ConvertError;
 
+    /// How many kicks in a row couldn't be read isn't on the wire, so a state
+    /// that counts them says none.
     fn try_from(state: wire::BotState) -> Result<Self, ConvertError> {
         use wire::bot_state::State;
-        Ok(match required("BotState.state", state.state)? {
+        let kick_unread = state.kick_unread;
+        let mut state = match required("BotState.state", state.state)? {
             State::Stopped(wire::Unit {}) => Self::Stopped,
             State::AwaitingSession(awaiting) => Self::AwaitingSession {
                 attempt: attempt_from_wire("BotState.AwaitingSession.attempt", awaiting.attempt)?,
@@ -246,7 +273,13 @@ impl TryFrom<wire::BotState> for BotState {
             State::Stopping(stopping) => Self::Stopping {
                 restart: stopping.restart,
             },
-        })
+        };
+        let reason = match &mut state {
+            Self::Failed { reason } => Some(reason),
+            _ => None,
+        };
+        unread_from_wire("BotState.kick_unread", kick_unread, reason)?;
+        Ok(state)
     }
 }
 
@@ -254,11 +287,11 @@ impl From<StickyState> for wire::StickyState {
     fn from(sticky: StickyState) -> Self {
         use wire::sticky_state::State;
         Self {
+            kick_unread: sticky == StickyState::Failed(FailReason::KickUnread),
             state: Some(match sticky {
                 StickyState::Paused(reason) => State::Paused(pause_to_wire(reason).into()),
                 StickyState::Failed(reason) => State::Failed(fail_to_wire(reason).into()),
             }),
-            kick_unread: false,
         }
     }
 }
@@ -268,10 +301,17 @@ impl TryFrom<wire::StickyState> for StickyState {
 
     fn try_from(sticky: wire::StickyState) -> Result<Self, ConvertError> {
         use wire::sticky_state::State;
-        Ok(match required("StickyState.state", sticky.state)? {
+        let kick_unread = sticky.kick_unread;
+        let mut sticky = match required("StickyState.state", sticky.state)? {
             State::Paused(reason) => Self::Paused(pause_from_wire("StickyState.paused", reason)?),
             State::Failed(reason) => Self::Failed(fail_from_wire("StickyState.failed", reason)?),
-        })
+        };
+        let reason = match &mut sticky {
+            Self::Failed(reason) => Some(reason),
+            Self::Paused(_) => None,
+        };
+        unread_from_wire("StickyState.kick_unread", kick_unread, reason)?;
+        Ok(sticky)
     }
 }
 
@@ -279,6 +319,10 @@ impl From<BotNotification> for wire::BotNotification {
     fn from(notification: BotNotification) -> Self {
         use wire::bot_notification::Notification;
         Self {
+            kick_unread: notification
+                == BotNotification::Failed {
+                    reason: FailReason::KickUnread,
+                },
             notification: Some(match notification {
                 BotNotification::Paused { reason } => {
                     Notification::Paused(pause_to_wire(reason).into())
@@ -287,7 +331,6 @@ impl From<BotNotification> for wire::BotNotification {
                     Notification::Failed(fail_to_wire(reason).into())
                 }
             }),
-            kick_unread: false,
         }
     }
 }
@@ -297,7 +340,8 @@ impl TryFrom<wire::BotNotification> for BotNotification {
 
     fn try_from(notification: wire::BotNotification) -> Result<Self, ConvertError> {
         use wire::bot_notification::Notification;
-        Ok(
+        let kick_unread = notification.kick_unread;
+        let mut notification =
             match required("BotNotification.notification", notification.notification)? {
                 Notification::Paused(reason) => Self::Paused {
                     reason: pause_from_wire("BotNotification.paused", reason)?,
@@ -305,8 +349,13 @@ impl TryFrom<wire::BotNotification> for BotNotification {
                 Notification::Failed(reason) => Self::Failed {
                     reason: fail_from_wire("BotNotification.failed", reason)?,
                 },
-            },
-        )
+            };
+        let reason = match &mut notification {
+            Self::Failed { reason } => Some(reason),
+            Self::Paused { .. } => None,
+        };
+        unread_from_wire("BotNotification.kick_unread", kick_unread, reason)?;
+        Ok(notification)
     }
 }
 
