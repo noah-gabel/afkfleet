@@ -149,3 +149,17 @@ All of 2026-12-23, after the user had played the three options with the task "ma
 ### D3-9. The user's tuning values are D2's starting point
 - **Chosen:** `{"speed":1,"bounce":0.35,"stiffness":0.5,"spacing":1,"hue":262,"tint":"cool","radius":8,"reduceMotion":false,"theme":"light"}`
 - **What it binds:** every look of D2 starts from these: the accent's hue, a cool background, 8 px corners, this spring.
+
+### D3-10. Two more controls: an item with a price, and the bot's spot
+Asked because D3-4's set of eight had neither, while the prototype's jobs use both.
+- **Chosen:** both join the set. "Item with a price" as proposed, for the auction. **The spot,** with the user's rules:
+  1. **Off its spot, the job pauses. It doesn't stop.** Once the bot is back, it waits a set time and goes on by itself. "My own scripts work like this today: a server restart or world change moves the bot, and it must not click or sell in the lobby."
+  2. **Setup takes no extra step:** the spot is filled with the bot's current position; "Use current position" updates it. The wait before it goes on is a duration, 10 seconds by default.
+  3. **A spot is the world plus coordinates with some room around them,** 1 block by default. Coordinates can be decimals and are never compared exactly.
+  4. **The same control can also take a block:** "Use the block it's looking at". Place and Mine need that.
+  5. **The script declares whether a job has a spot.** AFK doesn't need one.
+  6. **The coordinates are shown only to people with Manage.** Everyone else sees "On its spot" or "Paused, not on its spot".
+  7. **The app says honestly that the bot doesn't walk back by itself.**
+- **Not chosen:** dropping the spot (the design track's recommendation, because a script can't walk a bot back); adding neither.
+- **Reason:** the spot isn't about walking back. It keeps a bot from clicking or selling where it doesn't belong.
+- **What it binds:** "paused, not on its spot" is a state of a job, beside running and paused for a task. While it holds, the job's tasks that act in the world (Sell, the auction) rest too. The fixed set has ten controls.

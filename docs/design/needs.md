@@ -90,10 +90,11 @@ A job, a background task and a quick action are scripts, and each declares what 
 | Duration | within declared limits | A smallest value per use ("at least a minute") |
 | Choice | one of a closed list of plain-text options | |
 | Player name | 3 to 16 letters, digits and `_` | A type of its own: not today's `Word`, which allows `*`, `@a` and commas |
+| Item with a price | an item and an amount | For the auction (D3-10). Giving something away: Manage on a shared bot |
+| Spot | a world and coordinates with room around them (1 block by default), **or** a block ("the block it's looking at") | D3-10. Filled with the bot's position when the job is set up, from the build track's live facts. Coordinates are decimals and compared with the room, never exactly. Sent only to people with Manage; everyone else gets "on its spot" or "not on its spot" |
 
 - **How a value reaches the game:** the runtime puts it into the declared message below the script (`/pay {receiver} {amount}`); the script says "pay" and never builds the text. So one compiled program still serves every bot with that job.
 - **This amends guard 4 of ADR-0037** (D3-8): a receiver is a setting set by someone with Manage, never a value read from chat.
-- **Asked of the user, not answered yet:** whether the set also gets "its spot" (a position) and a price beside an item (an auction).
 
 ### When something runs: the runtime's business, not the script's
 | Trigger | Needs |
@@ -102,6 +103,7 @@ A job, a background task and a quick action are scripts, and each declares what 
 | "Every X minutes" | As S6: the job's own time, standing still in a pause |
 | "From an amount" | The balance, read by the bot itself (D1-4) |
 | A schedule: every day, every X days, chosen weekdays, at a time, in a zone (D3-3) | **Kept by the server,** see below. Summer time: a time that doesn't exist that day runs at the next possible moment; a time that comes twice runs once. "Every X days" counts from the day it was set |
+| **"Off its spot"** (D3-10) | The runtime, not the script, compares the bot's world and position with the job's spot at every join, world change and respawn, and while it runs. Off it, the job and its tasks that act in the world pause; back on it, the job waits the declared time (10 s by default) and goes on by itself. A new state of a job, reported to the app. The bot never walks back |
 | A person's click (a quick action) | A message to the agent, sent only to an agent that knows it; its answer is "runs next", "waits for …" or "already waiting" |
 
 ### The engine and the runtime
