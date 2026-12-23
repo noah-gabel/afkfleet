@@ -75,11 +75,47 @@ impl UnreadLog {
     /// Counts what `bot` lost up to `now`, and returns what is to be said.
     fn note<'a>(
         &self,
-        _bot: BotId,
-        _lost: impl Iterator<Item = (Option<&'a str>, u32)>,
-        _now: Instant,
+        bot: BotId,
+        lost: impl Iterator<Item = (Option<&'a str>, u32)>,
+        now: Instant,
     ) -> Report {
-        Report::default()
+        let mut bots = self.bots.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut lost = lost.peekable();
+        if lost.peek().is_some() {
+            bots.retain(|_, tally| now.saturating_duration_since(tally.lost) <= KEPT);
+            let tally = bots.entry(bot).or_insert_with(|| Tally {
+                counts: Vec::new(),
+                reported: None,
+                lost: now,
+            });
+            tally.lost = now;
+            for (name, count) in lost {
+                self.total.fetch_add(u64::from(count), Ordering::Relaxed);
+                add(&mut tally.counts, name, count);
+            }
+        }
+        bots.get_mut(&bot)
+            .map_or_else(Report::default, |tally| tally.report(now))
+    }
+}
+
+impl Tally {
+    /// What is to be said at `now`: everything counted, once the bot's last
+    /// report is long enough ago.
+    fn report(&mut self, now: Instant) -> Report {
+        let waits =
+            (self.reported).is_some_and(|reported| now.saturating_duration_since(reported) < EVERY);
+        if waits || self.counts.is_empty() {
+            return Report {
+                counts: Vec::new(),
+                more: !self.counts.is_empty(),
+            };
+        }
+        self.reported = Some(now);
+        Report {
+            counts: core::mem::take(&mut self.counts),
+            more: false,
+        }
     }
 }
 

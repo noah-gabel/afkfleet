@@ -33,6 +33,9 @@
 //! counts as such a packet too,** so a changed azalea makes a bot more
 //! careful, never less. The connection's end isn't one.
 //!
+//! [`log`] says how many packets were lost, by name, in place of azalea's
+//! line for each.
+//!
 //! What it rests on is held by the tests below with azalea's own reader and
 //! real bytes: an azalea bump that moves or rewords the line fails them.
 
@@ -58,8 +61,14 @@ use tracing::{Event, Level, Metadata, Subscriber, span};
 
 pub(crate) use self::log::{UnreadLog, UnreadLogPlugin};
 
-/// The target of the lines of azalea's reader.
-const READER: &str = "azalea_client::plugins::connection";
+/// The target of the lines of azalea's packet reader, which writes one at
+/// `error` for every packet it couldn't read. fleet-mc counts those packets
+/// itself ([`AzaleaConnector::unread_packets`], and a line of its own at most
+/// once a minute for each bot), so a program's log can leave the target out
+/// (ADR-0062).
+///
+/// [`AzaleaConnector::unread_packets`]: crate::AzaleaConnector::unread_packets
+pub const PACKET_READER_TARGET: &str = "azalea_client::plugins::connection";
 
 /// The most places kept of one frame. A frame with more has each packet at
 /// both its ends.
@@ -194,7 +203,7 @@ impl Listener {
     /// Whether a line is one of the reader's this listens to: what it
     /// couldn't read, and what it did.
     fn notes(metadata: &Metadata<'_>) -> bool {
-        metadata.target() == READER
+        metadata.target() == PACKET_READER_TARGET
             && metadata.is_event()
             && matches!(*metadata.level(), Level::ERROR | Level::TRACE)
     }
@@ -841,7 +850,7 @@ mod tests {
         assert_eq!(
             *log.0.lock().unwrap(),
             [
-                (READER.to_owned(), Level::ERROR),
+                (PACKET_READER_TARGET.to_owned(), Level::ERROR),
                 ("a_test".to_owned(), Level::TRACE)
             ]
         );

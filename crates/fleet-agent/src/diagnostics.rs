@@ -7,8 +7,9 @@
 //! is reached, at which point it shuts down and exits so Docker restarts it
 //! (Plan.md §6 row 8).
 //!
-//! - `afkfleet_mc_abandoned_threads_total`, `afkfleet_mc_dropped_chat_total`
-//!   and `afkfleet_mc_ignored_action_bar_total` are counters, set from
+//! - `afkfleet_mc_abandoned_threads_total`, `afkfleet_mc_dropped_chat_total`,
+//!   `afkfleet_mc_ignored_action_bar_total` and
+//!   `afkfleet_mc_unread_packets_total` (ADR-0062) are counters, set from
 //!   fleet-mc's own running totals.
 //! - `afkfleet_mc_host_threads` and `afkfleet_mc_worlds` are gauges.
 //! - A managed agent's outbox (P12.4; ADR-0019, S63): the counters
@@ -114,6 +115,10 @@ pub(crate) fn register() {
         IGNORED_ACTION_BAR,
         "Action-bar messages the Minecraft adapter ignored."
     );
+    describe_counter!(
+        UNREAD_PACKETS,
+        "Packets from the Minecraft servers that azalea couldn't read, and so left out."
+    );
     describe_gauge!(
         HOST_THREADS,
         "Running host threads, including abandoned threads that still run."
@@ -182,6 +187,7 @@ pub(crate) fn record(sample: &HostSample) {
     counter!(ABANDONED_THREADS).absolute(counter_value(sample.abandoned_threads));
     counter!(DROPPED_CHAT).absolute(sample.dropped_chat);
     counter!(IGNORED_ACTION_BAR).absolute(sample.ignored_action_bar);
+    counter!(UNREAD_PACKETS).absolute(sample.unread_packets);
     gauge!(HOST_THREADS).set(gauge_value(sample.host_threads));
     gauge!(WORLDS).set(gauge_value(sample.worlds));
 }

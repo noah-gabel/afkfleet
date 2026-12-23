@@ -20,6 +20,12 @@
 //!   it, to the most verbose level such directives set; a plain `azalea`
 //!   directive, a global level and a span directive don't. A line the cap
 //!   holds back is never formatted.
+//! - **Within it too, the lines of azalea's packet reader are held back
+//!   whole** ([`PACKET_READER_TARGET`]): it writes an `error` for every packet
+//!   it couldn't read, which a healthy server can send several times a second.
+//!   fleet-mc counts them and says so at most once a minute (ADR-0062). Only a
+//!   directive that names that target, without a span, lifts it, as for
+//!   azalea-registry.
 //! - **The fixed caps** keep `azalea_auth` at `info` whatever the filter
 //!   says (its `trace` lines hold the chat-signing private key), and
 //!   tungstenite's targets with it (ADR-0020, S56). fleet-startup applies
@@ -32,6 +38,7 @@
 
 use std::collections::BTreeMap;
 
+use fleet_mc::PACKET_READER_TARGET;
 use fleet_startup::telemetry::FilterRules;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 
@@ -84,15 +91,19 @@ fn azalea_default(filter: &LogFilter) -> Option<String> {
     Some(format!("{AZALEA}={default}"))
 }
 
-/// `warn` for every azalea target and `error` for azalea-registry's, except
-/// the ones a directive names: they get the most verbose level the
-/// directives naming them set. A span directive that names one of
-/// azalea-registry's lifts nothing: the cap can't be held to its span.
+/// `warn` for every azalea target, `error` for azalea-registry's and none for
+/// its packet reader's, except the ones a directive names: they get the most
+/// verbose level the directives naming them set. A span directive that names
+/// one of azalea-registry's or the reader's lifts nothing: the cap can't be
+/// held to its span.
 fn azalea_cap(filter: &LogFilter) -> Targets {
+    let held_lower = |target: &str| {
+        target.starts_with(AZALEA_REGISTRY) || target.starts_with(PACKET_READER_TARGET)
+    };
     let mut levels: BTreeMap<&str, LevelFilter> = BTreeMap::new();
     for directive in filter.directives() {
         if let Some(target) = directive.target.as_deref().filter(|target| {
-            target.starts_with(AZALEA) && !(directive.scoped && target.starts_with(AZALEA_REGISTRY))
+            target.starts_with(AZALEA) && !(directive.scoped && held_lower(target))
         }) {
             let level = levels.entry(target).or_insert(LevelFilter::OFF);
             *level = (*level).max(directive.level);
@@ -100,6 +111,9 @@ fn azalea_cap(filter: &LogFilter) -> Targets {
     }
     levels.entry(AZALEA).or_insert(LevelFilter::WARN);
     levels.entry(AZALEA_REGISTRY).or_insert(LevelFilter::ERROR);
+    levels
+        .entry(PACKET_READER_TARGET)
+        .or_insert(LevelFilter::OFF);
     Targets::new()
         .with_default(LevelFilter::TRACE)
         .with_targets(levels)
