@@ -27,9 +27,9 @@ use azalea::protocol::packets::game::s_container_click::{HashedStack, Serverboun
 use azalea::protocol::packets::game::{
     ClientboundDisconnect, ClientboundDisguisedChat, ClientboundGamePacket, ClientboundKeepAlive, ClientboundPlayerInfoRemove,
     ClientboundPlayerPosition, ServerboundAcceptTeleportation,
-    ServerboundChunkBatchReceived, ServerboundContainerClose, ServerboundGamePacket, ServerboundPlayerAction,
+    ServerboundChunkBatchReceived, ServerboundClientCommand, ServerboundContainerClose, ServerboundGamePacket, ServerboundPlayerAction,
     ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundPong, ServerboundResourcePack, s_player_action,
-    s_player_command, s_resource_pack,
+    s_client_command, s_player_command, s_resource_pack,
 };
 use azalea::protocol::write::serialize_packet;
 use tokio::sync::{mpsc, oneshot};
@@ -152,6 +152,8 @@ pub struct Inner {
     pub cache: Cache,
     /// The number of a client's packet that answers a resource pack.
     pack_answer: u32,
+    /// The bot lies dead and waits for somebody to ask for its respawn.
+    dead: bool,
     seq: u64,
     queue: VecDeque<(u64, Raw)>,
     backlog: Vec<Raw>,
@@ -216,6 +218,7 @@ impl Hub {
                 id: Uuid::nil(),
                 action: s_resource_pack::Action::Accepted,
             })),
+            dead: false,
             seq: 0,
             queue: VecDeque::new(),
             backlog: Vec::new(),
@@ -418,7 +421,12 @@ impl Inner {
                         self.game = false;
                         self.cache.reset();
                     }
-                    ClientboundGamePacket::Login(p) => self.own_id = Some(p.entity_id),
+                    ClientboundGamePacket::Login(p) => {
+                        self.own_id = Some(p.entity_id);
+                        self.dead = false;
+                    }
+                    ClientboundGamePacket::Respawn(_) => self.dead = false,
+                    ClientboundGamePacket::SetHealth(p) => self.dead = p.health <= 0.,
                     ClientboundGamePacket::PlayerPosition(p) => {
                         let at = self.mirror.as_ref().map_or(self.here.position, |m| m.position);
                         count(&mut self.tally.teleports_met, match self.gate {
@@ -690,7 +698,10 @@ impl Inner {
                 self.process(raw);
             }
         }
-        let Some(client) = self.client.take() else { return };
+        let Some(client) = self.client.take() else {
+            self.respawn();
+            return;
+        };
         for id in &client.pings {
             self.send(ServerboundGamePacket::Pong(ServerboundPong { id: *id }));
         }
@@ -736,9 +747,20 @@ impl Inner {
         if let Some((container_id, _, _)) = self.cache.window.take() {
             self.send(ServerboundGamePacket::ContainerClose(ServerboundContainerClose { container_id }));
         }
+        self.respawn();
         self.gate = Gate::Detaching { split: self.seq };
         self.settled = 0;
         self.resync();
+    }
+
+    /// Asks for the respawn of a bot that is dead when it changes hands: azalea asked once, at
+    /// the death, and was held back. The server ignores the question for a bot that lives.
+    fn respawn(&self) {
+        if self.dead {
+            self.send(ServerboundGamePacket::ClientCommand(ServerboundClientCommand {
+                action: s_client_command::Action::PerformRespawn,
+            }));
+        }
     }
 
     fn stop_sprinting(&self) {
@@ -769,6 +791,7 @@ impl Inner {
             for raw in std::mem::take(&mut self.backlog) {
                 self.process(raw);
             }
+            self.respawn();
             return;
         };
         let started = Instant::now();
