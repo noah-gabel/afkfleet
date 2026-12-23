@@ -1,0 +1,101 @@
+// Where a job belongs (D3-10). It's filled in with where the bot stands, so there's nothing to do; one
+// press takes the place it's at now. The coordinates are shown to who manages the bot, the rest see only
+// whether there's a spot and whether the bot is on it. It says plainly that no bot walks back.
+import { CheckIcon, MapPinIcon } from "lucide-react";
+import { useManages } from "../../frame/rights";
+import { Button } from "../../shared/ui";
+import { hereOf, postHere } from "../../shared/world/post";
+import type { Post, Spot } from "../../shared/world/turnTypes";
+import type { Bot } from "../../shared/world/types";
+import { NumberField } from "../shared/fields";
+
+const axis = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
+
+/** `farmworld, x 131,5 y 64 z -297,5`. */
+export const placeWords = ({ world, spot }: { world: string; spot: Spot }) =>
+  `${world}, x ${axis(spot.x)} y ${axis(spot.y)} z ${axis(spot.z)}`;
+
+export const NO_WAY_BACK = "The bot doesn't walk back by itself. Bring it back, or take it over.";
+
+export function SpotField({
+  bot,
+  label,
+  block,
+  post,
+  onChange,
+}: {
+  bot: Bot;
+  label: string;
+  block: boolean;
+  /** Null before somebody set the job up. */
+  post: Post | null;
+  onChange: (post: Post) => void;
+}) {
+  const manages = useManages()(bot);
+  const { turns } = bot;
+  if (turns === null) {
+    return null;
+  }
+  const here = hereOf(turns, block);
+  const now = post ?? postHere(turns, block);
+  const taken = placeWords(here) === placeWords(now);
+  return (
+    <div data-name="spot" className="flex flex-col gap-3 surface-card pad-card">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <MapPinIcon aria-hidden className="size-4 shrink-0 text-primary" />
+        <div className="flex min-w-0 flex-1 basis-44 flex-col">
+          <span className="text-note font-semibold">{label}</span>
+          {manages ? (
+            <span className="font-mono text-xs">{placeWords(now)}</span>
+          ) : (
+            <span className="text-note text-muted-foreground">
+              {taken ? "On its spot" : "Its spot is somewhere else"}
+            </span>
+          )}
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-disabled={taken}
+          onClick={() => {
+            if (!taken) {
+              onChange({ ...now, ...here, block });
+            }
+          }}
+        >
+          {taken ? <CheckIcon aria-hidden /> : null}
+          {taken
+            ? block
+              ? "The block it's looking at"
+              : "Where it stands"
+            : block
+              ? "Use the block it's looking at"
+              : "Use current position"}
+        </Button>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-3">
+        <NumberField
+          label="Room around it"
+          unit={now.room === 1 ? "block" : "blocks"}
+          value={now.room}
+          min={0}
+          max={32}
+          onChange={(room) => onChange({ ...now, room })}
+        />
+        <NumberField
+          label="Back on it, it waits"
+          unit="seconds"
+          value={now.waitS}
+          min={0}
+          max={600}
+          step={5}
+          onChange={(waitS) => onChange({ ...now, waitS })}
+        />
+      </div>
+      <p className="text-note text-muted-foreground">
+        Anywhere else the job pauses, so it never clicks or sells where it doesn't belong.{" "}
+        {NO_WAY_BACK}
+      </p>
+    </div>
+  );
+}

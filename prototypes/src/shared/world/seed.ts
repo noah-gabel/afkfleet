@@ -369,6 +369,7 @@ export function seed(persona: Persona): World {
     events: persona === "new" ? [] : pastEvents(me, persona === "admin"),
     running: {},
     open: null,
+    faults: [],
     ready: persona !== "new",
     playsOn: "hugo",
     fresh: null,

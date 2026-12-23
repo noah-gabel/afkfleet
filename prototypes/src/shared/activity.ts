@@ -11,14 +11,25 @@ export interface Activity {
   name: (bot: Bot) => string;
   /** The same for the column's row, which has room for about nine letters; without it, `name`. */
   short?: (bot: Bot) => string;
-  /** How it's going, in one line. */
-  line: (bot: Bot, clock: number) => string;
+  /** How it's going, in one line. `speed`: how many of the clock's seconds pass in a real one. */
+  line: (bot: Bot, clock: number, speed: number) => string;
   /** The cards on the bot's page, in place of D1's "Job" and "Quick actions". */
   Cards: ComponentType<{ bot: Bot }>;
   /** What a card on the overview can do right away, in place of D1's quick actions. */
   CardActions: ComponentType<{ bot: Bot }>;
-  /** What the Workshop makes, as its first line says it, and how that reaches a friend. */
-  workshop: { intro: string; row: string; about: string; Example: ComponentType };
+  /** A quiet way to more about what it did, beside the timeline of its page. */
+  More?: ComponentType<{ bot: Bot }>;
+  /**
+   * What the Workshop makes, as its first line says it, and how that reaches a friend. `Faults`: where
+   * the number of a broken job is looked up.
+   */
+  workshop: {
+    intro: string;
+    row: string;
+    about: string;
+    Example: ComponentType;
+    Faults?: ComponentType;
+  };
 }
 
 /** The open option's; null in D1. */
@@ -41,7 +52,7 @@ export function useDoing(bot: Bot): { name: string; short: string; line: string 
   return {
     name,
     short: activity.short?.(bot) ?? name,
-    line: activity.line(bot, world.clock),
+    line: activity.line(bot, world.clock, world.speed),
   };
 }
 

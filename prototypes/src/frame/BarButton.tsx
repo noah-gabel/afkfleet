@@ -7,11 +7,17 @@ import type { Values } from "./choices";
 export function BarButton({
   title,
   pressed,
+  expanded,
+  disabled = false,
   submits = false,
   onClick,
   children,
 }: {
   title?: string;
+  /** For a button that opens something under it. */
+  expanded?: boolean;
+  /** Its `title` then says why. */
+  disabled?: boolean;
   /** For a button that keeps something on. */
   pressed?: boolean;
   /** For a form's button, which has no click of its own. */
@@ -24,8 +30,10 @@ export function BarButton({
       type={submits ? "submit" : "button"}
       title={title}
       aria-pressed={pressed}
+      aria-expanded={expanded}
+      disabled={disabled}
       onClick={onClick}
-      className="inline-flex h-6 items-center gap-1.5 rounded-md border border-frame-muted px-2 font-semibold whitespace-nowrap hover:bg-frame-accent aria-pressed:bg-frame-foreground aria-pressed:text-frame"
+      className="inline-flex h-6 items-center gap-1.5 rounded-md border border-frame-muted px-2 font-semibold whitespace-nowrap enabled:hover:bg-frame-accent disabled:text-frame-muted aria-expanded:bg-frame-accent aria-pressed:bg-frame-foreground aria-pressed:text-frame"
     >
       {children}
     </button>

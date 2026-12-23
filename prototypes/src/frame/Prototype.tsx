@@ -17,6 +17,7 @@ import { LookQuestion } from "./LookQuestion";
 import { designedOf, type LookId } from "./looks";
 import { NamePicker } from "./NamePicker";
 import { PresetContext } from "./preset";
+import { RightContext } from "./rights";
 import { TuningPanel } from "./TuningPanel";
 import { ThemeContext } from "./theme";
 import { changedFrom } from "./tuning";
@@ -59,71 +60,73 @@ export function Prototype() {
           setOn: (on) => change({ preset: on ? "on" : "off" }),
         }}
       >
-        <WorldProvider
-          starts={{ d1: startD1, d3: startD3 }}
-          at={inD1 ? "d1" : "d3"}
-          speed={inD1 ? SPEEDS.real : SPEEDS[time]}
-        >
-          <div className="flex h-dvh flex-col bg-desk">
-            <Bar
-              choices={choices}
-              onChange={change}
-              onLook={(next) => {
-                if (next === look || Object.keys(changed).length === 0) {
-                  takeLook(next, true);
-                } else {
-                  setAsked(next);
-                }
-              }}
-              onMoves={(next) => change({ moves: next })}
-              onStartOver={() => setRun((now) => now + 1)}
-            />
-            {asked === null ? null : (
-              <LookQuestion
-                look={asked}
-                changed={Object.keys(changed).length}
-                onKeep={() => takeLook(asked, true)}
-                onTake={() => takeLook(asked, false)}
-                onCancel={() => setAsked(null)}
+        <RightContext value={choices.right}>
+          <WorldProvider
+            starts={{ d1: startD1, d3: startD3 }}
+            at={inD1 ? "d1" : "d3"}
+            speed={inD1 ? SPEEDS.real : SPEEDS[time]}
+          >
+            <div className="flex h-dvh flex-col bg-desk">
+              <Bar
+                choices={choices}
+                onChange={change}
+                onLook={(next) => {
+                  if (next === look || Object.keys(changed).length === 0) {
+                    takeLook(next, true);
+                  } else {
+                    setAsked(next);
+                  }
+                }}
+                onMoves={(next) => change({ moves: next })}
+                onStartOver={() => setRun((now) => now + 1)}
               />
-            )}
-            <div className="flex min-h-0 flex-1">
-              <div className="flex min-w-0 flex-1 overflow-auto">
-                {choices.lab ? (
-                  <MotionLab
-                    look={look}
-                    moves={moves}
-                    tuning={tuning}
-                    slow={slow}
-                    onSlow={setSlow}
-                  />
-                ) : (
-                  <AppWindow
-                    key={`${topic} ${option} ${who} ${run}`}
-                    size={size}
-                    look={look}
-                    moves={moves}
-                    density={choices.density}
-                    tuning={tuning}
-                    slow={slow}
-                  >
-                    {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
-                  </AppWindow>
-                )}
-              </div>
-              {choices.panel ? (
-                <TuningPanel
-                  choices={choices}
-                  slow={slow}
-                  onChange={change}
-                  onSlow={setSlow}
-                  onClose={() => change({ panel: false })}
+              {asked === null ? null : (
+                <LookQuestion
+                  look={asked}
+                  changed={Object.keys(changed).length}
+                  onKeep={() => takeLook(asked, true)}
+                  onTake={() => takeLook(asked, false)}
+                  onCancel={() => setAsked(null)}
                 />
-              ) : null}
+              )}
+              <div className="flex min-h-0 flex-1">
+                <div className="flex min-w-0 flex-1 overflow-auto">
+                  {choices.lab ? (
+                    <MotionLab
+                      look={look}
+                      moves={moves}
+                      tuning={tuning}
+                      slow={slow}
+                      onSlow={setSlow}
+                    />
+                  ) : (
+                    <AppWindow
+                      key={`${topic} ${option} ${who} ${run}`}
+                      size={size}
+                      look={look}
+                      moves={moves}
+                      density={choices.density}
+                      tuning={tuning}
+                      slow={slow}
+                    >
+                      {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
+                    </AppWindow>
+                  )}
+                </div>
+                {choices.panel ? (
+                  <TuningPanel
+                    choices={choices}
+                    slow={slow}
+                    onChange={change}
+                    onSlow={setSlow}
+                    onClose={() => change({ panel: false })}
+                  />
+                ) : null}
+              </div>
+              <NamePicker on={choices.names} />
             </div>
-            <NamePicker on={choices.names} />
-          </div>
-        </WorldProvider>
+          </WorldProvider>
+        </RightContext>
       </PresetContext>
     </ThemeContext>
   );

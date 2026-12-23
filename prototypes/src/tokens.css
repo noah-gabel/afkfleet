@@ -95,6 +95,14 @@
   paint-order: stroke fill;
   -webkit-text-stroke: 3px var(--card);
 }
+/* A wheel of numbers: the ones above and below the middle fade out towards its edges. */
+@utility wheel-box {
+  isolation: isolate;
+  mask-image: linear-gradient(transparent, black 34%, black 66%, transparent);
+  &:focus-visible {
+    mask-image: none;
+  }
+}
 /* A slot of an inventory, in the grid or standing alone: a box, a hollow or a soft patch, by the look. */
 @utility surface-slot {
   background-color: var(--muted);

@@ -133,6 +133,12 @@ export function isMoved(moment: number, { hour, minute, zone }: TimeOfDay): bool
   return wall.getUTCHours() !== hour || wall.getUTCMinutes() !== minute;
 }
 
+/** Whether the clocks in `zone` show the time of `moment` a second time soon after. */
+export function comesTwice(moment: number, zone: string): boolean {
+  const wall = wallAt(moment, zone);
+  return [30, 60, 120].some((minutes) => wallAt(moment + minutes * MINUTE, zone) === wall);
+}
+
 /** The zone's city: `New York` out of `America/New_York`. */
 export function cityOf(zone: string): string {
   return (zone.split("/").at(-1) ?? zone).replaceAll("_", " ");

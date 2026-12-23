@@ -4,7 +4,7 @@ import { happened, withBot } from "./change";
 import { kicked } from "./life";
 import { stoppedOverPayout } from "./pass";
 import { inLobby, isOnSpot, movedOff, putBack } from "./post";
-import { askedNow, sellsByItself } from "./turns";
+import { askedNow, jobDoing, sellsByItself } from "./turns";
 import type { BotTurns } from "./turnTypes";
 import type { World } from "./types";
 
@@ -51,16 +51,16 @@ export function made(world: World, what: Made, name: string): World {
       return turned(putBack);
     case "lobby":
       return turned((turns) => inLobby(turns, world.clock + LOBBY * world.speed));
-    case "fault":
+    case "fault": {
+      const plan = world.bots.find((bot) => bot.name === name)?.turns?.plan;
+      const fault = { at: world.clock, id: faultId(world) };
+      const broken = turned((turns) => ({ ...turns, turn: null, waiting: [], fault }));
+      const job = plan === undefined ? "The job" : jobDoing(plan);
       return happened(
-        turned((turns) => ({
-          ...turns,
-          turn: null,
-          waiting: [],
-          fault: { at: world.clock, id: faultId(world) },
-        })),
-        { kind: "script", phrase: "stopped its job: a fault in it", bot: name, byItself: true },
+        { ...broken, faults: [{ ...fault, bot: name, job }, ...world.faults] },
+        { kind: "bot", phrase: "stopped its job: a fault in it", bot: name, byItself: true },
       );
+    }
     case "no-answer":
       return turned((turns) => ({ ...askedNow(turns, "payout"), willHang: true }));
     case "kick":

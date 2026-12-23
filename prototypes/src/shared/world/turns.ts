@@ -581,11 +581,18 @@ function sellSlots(hand: Hand, turn: Turn, task: Task, many: number) {
     hand.bot = { ...hand.bot, slots };
     pay(hand, earned);
     tallied(hand, task.key, { count: sold, money: earned, times: 0 });
+    // What one turn sells is one sale, however many slots it takes one after the other.
+    const before = hand.run.sales.filter((one) => one.at < turn.startedAt);
+    const begun = hand.run.sales.find((one) => one.at >= turn.startedAt);
     hand.run = {
       ...hand.run,
       sales: [
-        ...hand.run.sales.filter((one) => hand.clock - one.at <= HOUR),
-        { at: hand.clock, count: sold, money: earned },
+        ...before.filter((one) => hand.clock - one.at <= HOUR),
+        {
+          at: hand.clock,
+          count: sold + (begun?.count ?? 0),
+          money: earned + (begun?.money ?? 0),
+        },
       ],
       soldAt: hand.clock,
       sellsSince: hand.clock,
@@ -862,7 +869,8 @@ function doMain(hand: Hand) {
       const use = crop(hand, hand.run.front.use);
       if (main.button === "right" && use !== null) {
         // What it holds down doesn't matter to a berry bush: it gives what has grown.
-        const many = whole(hand, hand.run.front.pace ?? HARVEST);
+        const sells = sellsByItself(hand.run.plan) !== null;
+        const many = whole(hand, (sells ? hand.run.front.pace : undefined) ?? HARVEST);
         const { slots, over } = withMore(hand.bot.slots, use, many);
         hand.bot = { ...hand.bot, slots };
         const times = main.everyMs === null ? 0 : Math.round((hand.step * 1000) / main.everyMs);
@@ -889,6 +897,26 @@ function doMain(hand: Hand) {
       tallied(hand, main.key, { count: many, money: 0, times: 0 });
       return;
     }
+  }
+}
+
+/** What a bot no longer does once its job broke: `Selling`, `Mining`. */
+export function jobDoing({ main, tasks }: Plan): string {
+  if (tasks.some((one) => one.kind === "sell")) {
+    return "Selling";
+  }
+  if (tasks.some((one) => one.kind === "auction")) {
+    return "Listing at auction";
+  }
+  switch (main.kind) {
+    case "stand":
+      return "The job";
+    case "click":
+      return "Clicking";
+    case "mine":
+      return "Mining";
+    case "place":
+      return "Placing";
   }
 }
 

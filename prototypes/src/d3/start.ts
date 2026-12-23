@@ -7,10 +7,11 @@ import { seed } from "../shared/world/seed";
 import { freshTurns, PRESSED } from "../shared/world/turns";
 import type { BotTurns, Plan, Tally } from "../shared/world/turnTypes";
 import type { Bot, FleetEvent, Item, Persona, World } from "../shared/world/types";
+import { chatOf, doneBefore, EVENING, JOB_SETUPS, pastOf } from "./a/past";
 import { PLAIN_JOBS, planOfJobs } from "./a/plan";
 import { PLAIN_TEMPLATES, planOfTemplates } from "./b/templates";
 import { newLine, PLAIN_ROUTINE, planOfRoutine } from "./c/lines";
-import type { JobSetup, Own, RoutineSetup, TemplateSetup } from "./own";
+import type { Own, RoutineSetup, TemplateSetup } from "./own";
 
 const BERRIES = ["Sweet berries"];
 const MAIN = "AfkMain";
@@ -26,37 +27,6 @@ export function planOf(own: Own): Plan {
       return planOfRoutine(own);
   }
 }
-
-const JOBS: Record<string, Partial<JobSetup>> = {
-  BerryBot: {
-    job: "sell",
-    known: ["afk", "sell"],
-    spots: { sell: { x: 131, y: 64, z: -298 } },
-    sell: { items: BERRIES, every: 5, meanwhile: "right" },
-    payout: { ...PLAIN_JOBS.payout, on: true, to: MAIN, by: "above", above: 300_000_000 },
-    eat: { on: true, below: 14 },
-  },
-  SpareAlt: {
-    job: "place",
-    known: ["afk", "place"],
-    spots: { place: { x: -40, y: 71, z: 220 } },
-    place: { block: "Stone", everyS: 2 },
-    payout: { ...PLAIN_JOBS.payout, on: true, to: MAIN, by: "above", above: 2_000_000 },
-  },
-  Miner_2: {
-    job: "mine",
-    known: ["afk", "mine"],
-    spots: { mine: { x: 512, y: 12, z: 77 } },
-    mine: { blocks: ["Stone", "Coal ore"], sparesTool: true },
-    eat: { on: true, below: 14 },
-  },
-  StarCollector: {
-    job: "click",
-    known: ["afk", "click"],
-    click: { button: "left", everyMs: 1_500, holds: null },
-    stars: { on: true, from: 6_400 },
-  },
-};
 
 const TEMPLATE_SETUPS: Record<string, Partial<TemplateSetup>> = {
   BerryBot: {
@@ -124,7 +94,7 @@ const ROUTINES: Record<string, Partial<RoutineSetup>> = {
 function ownOf(option: ActivityOption, name: string): Own {
   switch (option) {
     case "a":
-      return { ...PLAIN_JOBS, ...JOBS[name] };
+      return { ...PLAIN_JOBS, ...JOB_SETUPS[name] };
     case "b":
       return { ...PLAIN_TEMPLATES, ...TEMPLATE_SETUPS[name] };
     case "c":
@@ -134,12 +104,12 @@ function ownOf(option: ActivityOption, name: string): Own {
 
 const tally = (count: number, money: number, times: number): Tally => ({ count, money, times });
 
-/** What the busy bots did before the prototype opened, under every option's keys. */
+/** What the busy bots did before the prototype opened, under the keys of B and C. */
 const DONE: Record<string, Partial<BotTurns>> = {
   BerryBot: {
     tally: {
       ...Object.fromEntries(
-        ["sell", "farm-and-sell", "sell-1"].map((key) => [key, tally(18_432, 11_980_000, 62)]),
+        ["farm-and-sell", "sell-1"].map((key) => [key, tally(18_432, 11_980_000, 62)]),
       ),
       "first:hold": tally(18_890, 0, 0),
     },
@@ -152,15 +122,13 @@ const DONE: Record<string, Partial<BotTurns>> = {
   },
   Miner_2: {
     tally: Object.fromEntries(
-      ["mine", "cobble-gen", "first:mine"].map((key) => [key, tally(24_310, 0, 0)]),
+      ["cobble-gen", "first:mine"].map((key) => [key, tally(24_310, 0, 0)]),
     ),
     front: { use: null, block: "Stone", falls: null },
     at: { x: 512, y: 12, z: 77 },
   },
   StarCollector: {
-    tally: Object.fromEntries(
-      ["click", "mob-grinder", "first:hit"].map((key) => [key, tally(0, 0, 4_020)]),
-    ),
+    tally: Object.fromEntries(["mob-grinder", "first:hit"].map((key) => [key, tally(0, 0, 4_020)])),
     front: { use: null, block: "Stone", falls: null },
     at: { x: 9, y: 80, z: 14 },
   },
@@ -187,21 +155,36 @@ function carried(bot: Bot): readonly (Item | null)[] {
 }
 
 /**
- * An event in words that fit every option: only A calls what a bot does its job, and a payout says who
- * got it and why. BerryBot's old payouts are left out: here one sends everything, above 300M.
+ * An event in words that fit B and C: only A calls what a bot does its job, and a payout says who got it
+ * and why. BerryBot's old payouts are left out: here one sends everything, above 300M.
  */
-function reworded(event: FleetEvent, option: ActivityOption): readonly FleetEvent[] {
+function reworded(event: FleetEvent): readonly FleetEvent[] {
   if (event.kind === "payout") {
     const phrase = `${event.phrase} to ${MAIN}: ${PRESSED}`;
     return event.bot === "BerryBot" ? [] : [{ ...event, phrase }];
   }
-  return [inOwnWords(event, option)];
+  return [inOwnWords(event)];
 }
 
-function inOwnWords(event: FleetEvent, option: ActivityOption): FleetEvent {
-  return event.kind === "job" && option !== "a" && event.bot !== null
+function inOwnWords(event: FleetEvent): FleetEvent {
+  return event.kind === "job" && event.bot !== null
     ? { ...event, phrase: `changed what ${event.bot} does` }
     : event;
+}
+
+/** `bot` as option A has it: Miner_2 is on the server with a preset, since it sells for sam. */
+function sellsHere(bot: Bot, clock: number): Bot {
+  const own = { ...bot, chat: chatOf(bot, clock) };
+  return bot.name === "Miner_2"
+    ? {
+        ...own,
+        server: "hugo",
+        job: "sell",
+        balance: EVENING + (bot.turns?.tally.sell?.money ?? 0),
+        stars: 118,
+        slots: bot.slots.map((slot, at) => (at > 8 && slot?.name === "Coal" ? null : slot)),
+      }
+    : own;
 }
 
 /** The world `persona` starts D3's `option` in. */
@@ -209,18 +192,21 @@ export function startActivity(persona: Persona, option: ActivityOption): World {
   const world = seed(persona);
   const turnsOf = (name: string): BotTurns => {
     const own = ownOf(option, name);
-    return freshTurns({ own, plan: planOf(own), ...DONE[name] }, world.clock);
+    const done = option === "a" ? doneBefore(name, world.clock) : DONE[name];
+    return freshTurns({ own, plan: planOf(own), ...done }, world.clock);
   };
   const emptySlots = Array.from({ length: 31 }, () => null);
+  const bots = world.bots.map((bot) => ({
+    ...bot,
+    balance: bot.name === "AfkBot1" ? LITTLE : bot.balance,
+    slots: carried(bot),
+    turns: turnsOf(bot.name),
+  }));
   return {
     ...world,
-    bots: world.bots.map((bot) => ({
-      ...bot,
-      balance: bot.name === "AfkBot1" ? LITTLE : bot.balance,
-      slots: carried(bot),
-      turns: turnsOf(bot.name),
-    })),
-    events: world.events.flatMap((event) => reworded(event, option)),
+    bots: option === "a" ? bots.map((bot) => sellsHere(bot, world.clock)) : bots,
+    events:
+      option === "a" ? pastOf(world.events, bots, world.clock) : world.events.flatMap(reworded),
     // A new friend's first bot is called AfkBot1 too.
     fresh: {
       balance: LITTLE,

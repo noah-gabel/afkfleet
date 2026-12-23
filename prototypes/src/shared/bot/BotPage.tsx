@@ -2,6 +2,8 @@
 // what's said around it. Two columns where its own width allows, one where it doesn't: it measures
 // itself, so it fits beside a sidebar, a rail or the board's rows. Its real design is D4's.
 import { GamepadIcon } from "lucide-react";
+import { useEffect } from "react";
+import { useManages } from "../../frame/rights";
 import { useAppWindow } from "../../frame/window";
 import { useActivity } from "../activity";
 import { capital, count, money } from "../format";
@@ -22,20 +24,28 @@ import { Inventory } from "./Inventory";
 import { JobCard } from "./JobCard";
 import { LastPayout } from "./LastPayout";
 import { PowerButton } from "./PowerButton";
-import { openProblem, Problem } from "./Problem";
+import { accountProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
 import { isHere, STATE, stateSince } from "./state";
 import { Vitals } from "./Vitals";
+import { useEventWords } from "./wording";
 
 export function BotPage({ bot }: { bot: Bot }) {
-  const { world } = useWorld();
+  const { world, act } = useWorld();
   const activity = useActivity();
+  // The prototype's bar makes things happen to the bot that's open.
+  useEffect(() => {
+    act({ type: "open", bot: bot.name });
+    return () => act({ type: "open", bot: null });
+  }, [act, bot.name]);
   return (
     <div data-name="bot-page" className="@container/bot">
       <Moves className="flex flex-col gap-cards">
         <Header bot={bot} />
         {/* In D3 a card shows its own problems only; the account's stands over them. */}
-        {activity !== null && openProblem(bot, world) !== null ? <Problem bot={bot} boxed /> : null}
+        {activity !== null && accountProblem(bot, world) !== null ? (
+          <Problem bot={bot} boxed />
+        ) : null}
         {/* Two columns where there's room, and one below it: then the second goes under the first. */}
         <Moves name="bot-parts" className="grid gap-cards @min-[42rem]/bot:grid-cols-2">
           <Moves key="does" part="does" className="flex min-w-0 flex-col gap-cards">
@@ -140,9 +150,12 @@ function QuickActions({ bot }: { bot: Bot }) {
 function Has({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const preset = usePreset()(bot);
+  const manages = useManages()(bot);
   const moved = bot.turns?.moved ?? null;
   // For four real seconds: a sale or a payout is seen where the money is.
-  const shown = moved !== null && world.clock - moved.at < 4 * world.speed ? moved.amount : null;
+  const recent = moved !== null && world.clock - moved.at < 4 * world.speed ? moved.amount : null;
+  // How much went out is for who manages the bot.
+  const shown = manages || recent === null || recent > 0 ? recent : null;
   return (
     <Panel
       name="status"
@@ -214,9 +227,15 @@ function ownPhrase(phrase: string): string {
 
 function BotTimeline({ bot }: { bot: Bot }) {
   const { world } = useWorld();
+  const words = useEventWords();
+  const More = useActivity()?.More;
   const events = world.events.filter((event) => event.bot === bot.name).slice(0, SHOWN);
   return (
-    <Panel name="timeline" title="Timeline">
+    <Panel
+      name="timeline"
+      title="Timeline"
+      {...(More === undefined ? {} : { aside: <More bot={bot} /> })}
+    >
       {events.length === 0 ? <p className="text-muted-foreground">Nothing happened yet.</p> : null}
       <Moves as="ol" className="flex flex-col gap-1.5">
         {events.map((event) => (
@@ -228,7 +247,7 @@ function BotTimeline({ bot }: { bot: Bot }) {
           >
             <EventIcon kind={event.kind} />
             <span className="min-w-0 flex-1">
-              {event.who === null ? ownPhrase(event.phrase) : sentence(event)}
+              {event.who === null ? ownPhrase(words(event)) : sentence(event)}
             </span>
             <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
               {event.day === 0 ? event.time : `${dayName(event.day, world.clock)}, ${event.time}`}

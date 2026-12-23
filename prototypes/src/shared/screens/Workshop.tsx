@@ -137,6 +137,7 @@ export function Workshop() {
           ? "Scripts and custom jobs. What you make here can be chosen as a bot's job."
           : activity.workshop.intro}
       </p>
+      {activity?.workshop.Faults === undefined ? null : <activity.workshop.Faults />}
       {activity === null ? null : (
         <button
           type="button"

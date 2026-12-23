@@ -98,9 +98,11 @@ export function soldInChat(world: World, name: string, text: string): World {
   const more = (chat: readonly ChatLine[]): readonly ChatLine[] => {
     const line = chat.find((one) => one.many?.from === from);
     const lines = [...(line?.many?.lines ?? []), { time, text }].slice(-SINGLES_KEPT);
+    // The last one goes on where it is; one that others were said after comes in anew under them.
+    const id = line !== undefined && chat.at(-1) === line ? line.id : world.nextId;
     return [
       ...chat.filter((one) => one !== line),
-      { id: line?.id ?? world.nextId, time, from: null, text, many: { from, lines } },
+      { id, time, from: null, text, many: { from, lines } },
     ].slice(-LINES_KEPT);
   };
   return withBot({ ...world, nextId: world.nextId + 1 }, name, (bot) => ({

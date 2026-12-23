@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useActivity } from "../activity";
+import { useEventWords } from "../bot/wording";
 import { plural } from "../format";
 import { Moves } from "../motion/Moves";
 import { useShell } from "../shell";
@@ -51,7 +52,8 @@ export function EventIcon({ kind }: { kind: EventKind }) {
 function Sentence({ event }: { event: FleetEvent }) {
   const { world } = useWorld();
   const { openBot } = useShell();
-  const { bot, subject, phrase } = event;
+  const phrase = useEventWords()(event);
+  const { bot, subject } = event;
   const open = (name: string) => (
     <button
       type="button"

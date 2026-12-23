@@ -189,6 +189,8 @@ export interface World {
   playsOn: ServerId;
   /** The bot whose page is open: the prototype's bar acts on it. */
   open: string | null;
+  /** The jobs that broke, the last one first: what an admin looks up by its number. */
+  faults: readonly { id: string; at: number; bot: string; job: string }[];
   /** D3: what a newly linked bot has, carries and starts with. */
   fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

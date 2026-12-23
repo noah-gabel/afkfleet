@@ -89,7 +89,10 @@ function runningWords({ kind, why }: Turn): string {
 
 /** Who has the bot and what's paused: `Selling… farming is paused`. Null when nobody has it. */
 export function turnWords(turns: BotTurns): string | null {
-  return turns.turn === null ? null : `${runningWords(turns.turn)} ${pausedWords(turns.plan.main)}`;
+  // One of many a minute is over before it's read: the line stays what it was.
+  return turns.turn === null || turns.turn.quiet === true
+    ? null
+    : `${runningWords(turns.turn)} ${pausedWords(turns.plan.main)}`;
 }
 
 /** What `bot` is doing, in one line, whatever its state. */
@@ -154,7 +157,7 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
     case "schedule":
       return {
         phase: "next",
-        text: due === undefined ? "" : lower(nextWords(due, clock, task.when.schedule.at.zone)),
+        text: due === undefined ? "" : `next: ${nextWords(due, clock, task.when.schedule.at.zone)}`,
       };
   }
 }

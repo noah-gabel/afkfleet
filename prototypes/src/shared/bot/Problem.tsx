@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SignInAgain } from "../screens/LinkAccount";
 import { useShell } from "../shell";
 import { Button } from "../ui";
+import { jobDoing } from "../world/turns";
 import type { Bot, World } from "../world/types";
 import { useWorld } from "../world/world";
 
@@ -12,7 +13,7 @@ function needsSignIn(bot: Bot, world: World): boolean {
   return world.accounts.some((account) => account.name === bot.name && account.state === "sign-in");
 }
 
-/** What's wrong with `bot`, or null. */
+/** What's wrong with `bot` itself, or was the last time; null if there's nothing. */
 function problemOf(bot: Bot, world: World): string | null {
   if (needsSignIn(bot, world)) {
     return "Its Microsoft sign-in has ended. It stays online, but can't come back after a restart.";
@@ -20,9 +21,31 @@ function problemOf(bot: Bot, world: World): string | null {
   return bot.problem;
 }
 
+/** That the job of `bot` broke, in one sentence, and what to do about it. */
+export function faultWords({ turns }: Bot, { persona }: World): string {
+  const what = turns === null ? "The job" : jobDoing(turns.plan);
+  return `${what} stopped because of a fault in the job. ${
+    persona === "admin" ? "Its error ID leads to the reason." : "Tell an admin."
+  }`;
+}
+
+/** What's wrong with `bot`'s job that only its person can put right; null if there's nothing. */
+function jobProblem(bot: Bot, world: World): string | null {
+  const { turns } = bot;
+  if (turns === null || bot.state !== "online") {
+    return null;
+  }
+  return turns.fault === null ? (turns.needs?.text ?? null) : faultWords(bot, world);
+}
+
+/** What's wrong with `bot`'s account or its way online, and still open. */
+export function accountProblem(bot: Bot, world: World): string | null {
+  return needsSignIn(bot, world) || bot.state === "waiting" ? problemOf(bot, world) : null;
+}
+
 /** What's wrong with `bot` and still open; a problem that's over is only on its page. */
 export function openProblem(bot: Bot, world: World): string | null {
-  return needsSignIn(bot, world) || bot.state === "waiting" ? problemOf(bot, world) : null;
+  return accountProblem(bot, world) ?? jobProblem(bot, world);
 }
 
 export function Problem({
@@ -36,9 +59,11 @@ export function Problem({
   const { world } = useWorld();
   const { openPlace } = useShell();
   const [signingIn, setSigningIn] = useState(false);
-  const text = problemOf(bot, world);
+  // On its page a job's problem stands on the job itself.
+  const open = boxed ? accountProblem(bot, world) : openProblem(bot, world);
+  const text = open ?? problemOf(bot, world);
   const signIn = needsSignIn(bot, world);
-  const urgent = openProblem(bot, world) !== null;
+  const urgent = open !== null;
   if (text === null) {
     return null;
   }
