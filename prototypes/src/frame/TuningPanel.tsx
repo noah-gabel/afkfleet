@@ -1,28 +1,43 @@
 // The tuning panel, a part of the frame and not of the app: sliders beside the app window that change
-// how the running app moves and looks, at once. What it sets is in the URL's hash too.
-import { CheckIcon, CopyIcon, RotateCcwIcon, XIcon } from "lucide-react";
+// how the running app moves and looks, at once, over the look's own values. What it sets is in the URL's
+// hash too, and goes into one line of text and back.
+import { CheckIcon, ClipboardPasteIcon, CopyIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { BarButton, Choice } from "./BarButton";
-import { THEMES, type Theme } from "./choices";
+import { type Choices, DENSITIES, known, THEMES } from "./choices";
 import { copyText } from "./copy";
-import { DESIGNED, easingOf, RANGES, TINTS, type Tuning } from "./tuning";
+import { DESIGNED, LOOK_NAMES, type LookId } from "./looks";
+import { Motions } from "./Motions";
+import {
+  easingOf,
+  RANGES,
+  readSettings,
+  type Slider,
+  TINTS,
+  type Tuning,
+  writeSettings,
+} from "./tuning";
 
 const factor = (value: number) => `${Number(value.toFixed(2))}×`;
+/** A factor that has words for its ends. */
+const strength = (none: string) => (value: number) => (value === 0 ? none : factor(value));
 
 export function TuningPanel({
-  tuning,
-  theme,
+  choices,
+  slow,
   onChange,
-  onTheme,
+  onSlow,
   onClose,
 }: {
-  tuning: Tuning;
-  theme: Theme;
-  onChange: (tuning: Tuning) => void;
-  onTheme: (theme: Theme) => void;
+  choices: Choices;
+  slow: number;
+  onChange: (change: Partial<Choices>) => void;
+  onSlow: (slow: number) => void;
   onClose: () => void;
 }) {
-  const set = (change: Partial<Tuning>) => onChange({ ...tuning, ...change });
+  const { look, density, tuning, theme } = choices;
+  const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
+  const row = { look, tuning, onChange: set };
   return (
     <aside
       data-slot="tuning-panel"
@@ -30,7 +45,12 @@ export function TuningPanel({
       className="flex w-64 shrink-0 flex-col gap-4 overflow-y-auto border-l border-frame-accent bg-frame p-3 text-xs text-frame-foreground"
     >
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">Tuning</h2>
+        <h2 className="text-sm font-semibold">
+          Tuning{" "}
+          <span className="font-normal text-frame-muted">
+            {LOOK_NAMES.find((one) => one.value === look)?.label}
+          </span>
+        </h2>
         <button
           type="button"
           aria-label="Close the tuning panel"
@@ -41,32 +61,54 @@ export function TuningPanel({
         </button>
       </div>
 
-      <Group title="Motion">
+      <Settings
+        text={writeSettings({ look, density, theme, tuning })}
+        // Light and dark are both designed, and so is each density: Reset leaves those choices alone.
+        onReset={() => onChange({ tuning: DESIGNED[look] })}
+        onPaste={(text) => {
+          const read = readSettings(text);
+          if (read === null) {
+            return "That isn't a settings text: it starts with { and says its look.";
+          }
+          onChange({
+            look: read.look,
+            tuning: read.tuning,
+            density: known(DENSITIES, read.density) ?? density,
+            theme: known(THEMES, read.theme) ?? theme,
+          });
+          return read.skipped.length === 0
+            ? "Taken over."
+            : `Taken over, without what it doesn't know: ${read.skipped.join(", ")}.`;
+        }}
+      />
+
+      <Group title="Motions">
+        <Motions slow={slow} onSlow={onSlow} />
+      </Group>
+
+      <Group title="How it moves">
         <Row
           of="speed"
           label="Time a motion takes"
-          tuning={tuning}
           show={factor}
           ends={["quick", "slow"]}
-          onChange={set}
+          {...row}
         />
         <Row
           of="bounce"
           label="Spring: bounce"
-          tuning={tuning}
           show={(value) => (value === 0 ? "none" : `${Math.round(value * 100)} %`)}
-          ends={["plain", "soft"]}
-          onChange={set}
+          ends={["none", "soft"]}
+          {...row}
         />
         <Row
           of="stiffness"
           label="Spring: stiffness"
-          tuning={tuning}
           show={factor}
           ends={["loose", "firm"]}
-          onChange={set}
+          {...row}
         />
-        <Curve tuning={tuning} />
+        <Curve tuning={tuning} look={look} />
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -76,53 +118,53 @@ export function TuningPanel({
           />
           Reduce motion
         </label>
-        <p className="text-frame-muted">
-          Sheets, small windows, notes and switches move; buttons fade.
-        </p>
       </Group>
 
-      <Group title="Room">
+      <Group title="Room and size">
+        <Row of="spacing" label="Spacing" show={factor} ends={["tight", "roomy"]} {...row} />
+        <Row of="type" label="Type size" show={factor} ends={["small", "large"]} {...row} />
         <Row
-          of="spacing"
-          label="Spacing"
-          tuning={tuning}
-          show={factor}
-          ends={["tight", "roomy"]}
-          onChange={set}
+          of="round"
+          label="Roundness"
+          show={strength("square")}
+          ends={["square", "round"]}
+          {...row}
+        />
+      </Group>
+
+      <Group title="Depth">
+        <Row
+          of="shadow"
+          label="Shadow"
+          show={strength("none")}
+          ends={["none", "strong"]}
+          {...row}
         />
         <Row
-          of="radius"
-          label="Corners"
-          tuning={tuning}
-          show={(value) => `${value} px`}
-          ends={["square", "round"]}
-          onChange={set}
+          of="blur"
+          label="Blur behind sheets"
+          show={(value) => (value === 0 ? "off" : `${value} px`)}
+          ends={["off", "strong"]}
+          {...row}
         />
       </Group>
 
       <Group title="Colours">
-        <Row
-          of="hue"
-          label="Accent"
-          tuning={tuning}
-          show={(value) => `${value}°`}
-          onChange={set}
-          track="hue-strip"
-        />
+        <Row of="state" label="State colours" show={factor} ends={["quiet", "strong"]} {...row} />
+        <Row of="hue" label="Accent" show={(value) => `${value}°`} track="hue-strip" {...row} />
         <Choice
           name="Background"
           values={TINTS}
           value={tuning.tint}
           onChange={(tint) => set({ tint })}
         />
-        <Choice name="Theme" values={THEMES} value={theme} onChange={onTheme} />
+        <Choice
+          name="Theme"
+          values={THEMES}
+          value={theme}
+          onChange={(next) => onChange({ theme: next })}
+        />
       </Group>
-
-      <Settings
-        text={JSON.stringify({ ...tuning, theme })}
-        // Light and dark are both designed: Reset leaves that choice alone.
-        onReset={() => onChange(DESIGNED)}
-      />
     </aside>
   );
 }
@@ -140,14 +182,16 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function Row({
   of,
   label,
+  look,
   tuning,
   show,
   ends,
   track,
   onChange,
 }: {
-  of: keyof typeof RANGES;
+  of: Slider;
   label: string;
+  look: LookId;
   tuning: Tuning;
   show: (value: number) => string;
   /** What the slider's two ends mean. */
@@ -158,14 +202,15 @@ function Row({
 }) {
   const id = useId();
   const value = tuning[of];
+  const designed = DESIGNED[look][of];
   return (
     <div className="flex flex-col gap-0.5">
       <span className="flex items-baseline justify-between gap-2">
         <label htmlFor={id}>{label}</label>
         <span className="font-mono whitespace-nowrap">
-          {value === DESIGNED[of] ? null : (
+          {value === designed ? null : (
             <span title="As designed" className="text-frame-muted">
-              {show(DESIGNED[of])} →{" "}
+              {show(designed)} →{" "}
             </span>
           )}
           {show(value)}
@@ -192,8 +237,8 @@ function Row({
 }
 
 /** The curve a motion follows, and a dot that follows it at every change and at a click. */
-function Curve({ tuning }: { tuning: Tuning }) {
-  const { css, stretch, points } = easingOf(tuning);
+function Curve({ tuning, look }: { tuning: Tuning; look: LookId }) {
+  const { css, stretch, points } = easingOf(tuning, look);
   const [there, setThere] = useState(false);
   const { speed } = tuning;
   // biome-ignore lint/correctness/useExhaustiveDependencies: another curve or time sends the dot off
@@ -229,10 +274,10 @@ function Curve({ tuning }: { tuning: Tuning }) {
           className="absolute top-0 left-0 size-3 rounded-full bg-frame-foreground"
           style={{
             transform: `translateX(${there ? "9rem" : "0"})`,
-            // The sheet's designed time, twice: here one wants to see it.
+            // Twice a sheet's time or so: here one wants to see it.
             transition: tuning.reduceMotion
               ? "none"
-              : `transform ${Math.round(360 * speed * stretch)}ms ${css}`,
+              : `transform ${Math.round(600 * speed * stretch)}ms ${css}`,
           }}
         />
       </span>
@@ -240,9 +285,20 @@ function Curve({ tuning }: { tuning: Tuning }) {
   );
 }
 
-/** Every value as one short text to paste into a chat, and the way back to the designed ones. */
-function Settings({ text, onReset }: { text: string; onReset: () => void }) {
+/** Every value as one short text to paste into a chat, the way back in, and the look's own values. */
+function Settings({
+  text,
+  onReset,
+  onPaste,
+}: {
+  text: string;
+  onReset: () => void;
+  /** Takes a settings text over; the answer says how that went. */
+  onPaste: (text: string) => string;
+}) {
   const [copied, setCopied] = useState<{ text: string; worked: boolean } | null>(null);
+  const [pasted, setPasted] = useState("");
+  const [said, setSaid] = useState("");
   const now = copied?.text === text ? copied : null;
   return (
     <div className="flex flex-col gap-2">
@@ -259,7 +315,7 @@ function Settings({ text, onReset }: { text: string; onReset: () => void }) {
           )}
           {now?.worked === true ? "Copied" : "Copy settings"}
         </BarButton>
-        <BarButton onClick={onReset}>
+        <BarButton title="Back to the look's own values" onClick={onReset}>
           <RotateCcwIcon aria-hidden className="size-3" />
           Reset
         </BarButton>
@@ -268,6 +324,30 @@ function Settings({ text, onReset }: { text: string; onReset: () => void }) {
         {text}
       </output>
       {now?.worked === false ? <p>The browser didn't copy it: mark the text and copy it.</p> : null}
+      <form
+        className="flex gap-1.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSaid(onPaste(pasted));
+        }}
+      >
+        <input
+          type="text"
+          aria-label="Paste settings"
+          placeholder="Paste settings"
+          value={pasted}
+          onChange={(event) => {
+            setPasted(event.target.value);
+            setSaid("");
+          }}
+          className="h-6 min-w-0 flex-1 rounded-md border border-frame-muted bg-frame px-2 font-mono text-[0.6875rem] placeholder:text-frame-muted"
+        />
+        <BarButton submits>
+          <ClipboardPasteIcon aria-hidden className="size-3" />
+          Apply
+        </BarButton>
+      </form>
+      <output className="empty:hidden">{said}</output>
     </div>
   );
 }

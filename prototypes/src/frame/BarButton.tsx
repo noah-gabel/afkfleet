@@ -7,18 +7,21 @@ import type { Values } from "./choices";
 export function BarButton({
   title,
   pressed,
+  submits = false,
   onClick,
   children,
 }: {
   title?: string;
   /** For a button that keeps something on. */
   pressed?: boolean;
-  onClick: () => void;
+  /** For a form's button, which has no click of its own. */
+  submits?: boolean;
+  onClick?: () => void;
   children: ReactNode;
 }) {
   return (
     <button
-      type="button"
+      type={submits ? "submit" : "button"}
       title={title}
       aria-pressed={pressed}
       onClick={onClick}

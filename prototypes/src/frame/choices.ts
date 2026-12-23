@@ -1,8 +1,9 @@
-// The prototype bar's choices, kept in the URL's hash (`#topic=d3&o=c&who=user&w=800&t=dark&p=on`), so
+// The prototype bar's choices, kept in the URL's hash (`#topic=d3&o=c&look=2&who=user&w=800&t=dark`), so
 // a link or a reload keeps them, also from `file://`. A value the hash doesn't know falls back to the
 // default.
 import { useCallback, useEffect, useState } from "react";
 import type { Persona } from "../shared/world/types";
+import { LOOK_NAMES, type LookId } from "./looks";
 import { formatTuning, parseTuning, type Tuning } from "./tuning";
 
 /** What is being chosen between: D1's structures, or D3's ways to say what a bot does. */
@@ -13,6 +14,8 @@ export type OptionId = "a" | "b" | "c" | "d" | "e";
 export type ActivityOption = "a" | "b" | "c";
 /** The app window's size. */
 export type WindowSize = "800" | "1100" | "fill";
+/** How dense the app is: `auto` by the window's width, and compact for the admin's tables. */
+export type Density = "auto" | "compact" | "roomy";
 /** The app's theme. */
 export type Theme = "light" | "dark";
 /** Whether the person switched the HugoSMP preset on in their app (D1-3). */
@@ -26,6 +29,9 @@ export interface Choices {
   topic: Topic;
   /** One of the topic's options. */
   option: OptionId;
+  /** Which of D2's looks is on, over every topic and option. */
+  look: LookId;
+  density: Density;
   who: Persona;
   size: WindowSize;
   theme: Theme;
@@ -33,7 +39,7 @@ export interface Choices {
   preset: PresetSwitch;
   /** D3 only: D1 always goes at the real pace. */
   time: Pace;
-  /** How the app moves and looks, as the tuning panel sets it. */
+  /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
   tuning: Tuning;
   /** Whether the tuning panel is open. */
   panel: boolean;
@@ -72,6 +78,11 @@ export const SIZES: Values<WindowSize> = [
   { value: "1100", label: "1100×720" },
   { value: "fill", label: "Fill" },
 ];
+export const DENSITIES: Values<Density> = [
+  { value: "auto", label: "Auto" },
+  { value: "compact", label: "Compact" },
+  { value: "roomy", label: "Roomy" },
+];
 export const THEMES: Values<Theme> = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
@@ -88,7 +99,8 @@ export const PACES: Values<Pace> = [
 /** How many of the clock's seconds pass in a real one: fast, five minutes pass in twenty seconds. */
 export const SPEEDS: Record<Pace, number> = { fast: 15, real: 1 };
 
-function known<T extends string>(values: Values<T>, raw: string | null): T | null {
+/** `raw` as one of `values`, or null. */
+export function known<T extends string>(values: Values<T>, raw: unknown): T | null {
   return values.find((one) => one.value === raw)?.value ?? null;
 }
 
@@ -107,15 +119,18 @@ export function parseChoices(hash: string): Choices {
   const given = new URLSearchParams(hash.replace(/^#/, ""));
   const topic = known(TOPICS, given.get("topic")) ?? "d3";
   const only = known(optionsOf(topic), given.get("only"));
+  const look = known(LOOK_NAMES, given.get("look")) ?? "2";
   return {
     topic,
     option: only ?? known(optionsOf(topic), given.get("o")) ?? "a",
+    look,
+    density: known(DENSITIES, given.get("room")) ?? "auto",
     who: known(PEOPLE, given.get("who")) ?? "user",
     size: known(SIZES, given.get("w")) ?? "1100",
     theme: known(THEMES, given.get("t")) ?? "light",
     preset: known(PRESETS, given.get("p")) ?? "on",
     time: known(PACES, given.get("time")) ?? "fast",
-    tuning: parseTuning(given.get("tune")),
+    tuning: parseTuning(given.get("tune"), look),
     panel: given.get("panel") === "open",
     names: given.get("names") === "on",
     only,
@@ -124,12 +139,14 @@ export function parseChoices(hash: string): Choices {
 
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
-  const { topic, option, only, who, size, theme, preset, time, panel, names } = choices;
+  const { topic, option, only, look, density, who, size, theme, preset, time, panel, names } =
+    choices;
   const first = only === null ? `o=${option}` : `only=${only}`;
   const last = topic === "d3" ? `&p=${preset}&time=${time}` : "";
-  const tune = formatTuning(choices.tuning);
+  const room = density === "auto" ? "" : `&room=${density}`;
+  const tune = formatTuning(look, choices.tuning);
   const frame = `${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
-  return `#topic=${topic}&${first}&who=${who}&w=${size}&t=${theme}${last}${
+  return `#topic=${topic}&${first}&look=${look}${room}&who=${who}&w=${size}&t=${theme}${last}${
     tune === "" ? "" : `&tune=${tune}`
   }${frame}`;
 }

@@ -36,27 +36,328 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Prototype only: every motion in the app, with its designed time. How long it really takes, and on
- * which curve, comes from three variables: `:root` holds the designed values, and the tuning panel sets
- * others on the app window. A motion that moves something follows the spring and takes as long as it
- * needs to settle; a colour only fades, and a progress bar goes on evenly.
+ * Prototype only: every motion's time, as a real `<time>`, so the script that plays a move reads the
+ * same number the stylesheet's transitions use. A look designs them (below), the tuning panel scales
+ * them, and nothing in the app has a time or a curve of its own.
  */
-@utility motion-sheet {
-  animation: sheet calc(180ms * var(--motion-factor) * var(--motion-stretch)) var(--ease-move);
+@property --time-sheet {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0s;
 }
-@utility motion-note {
-  animation: note calc(150ms * var(--motion-factor) * var(--motion-stretch)) var(--ease-move);
+@property --time-small {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0s;
 }
+@property --time-move {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0s;
+}
+@property --time-arrive {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0s;
+}
+@property --time-fold {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0s;
+}
+@property --time-roll {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0s;
+}
+@property --time-knob {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0s;
+}
+@property --time-fade {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 0s;
+}
+
+/* What moves by a transition; a move that must be measured first is in shared/motion/. */
 @utility motion-knob {
-  transition: translate calc(150ms * var(--motion-factor) * var(--motion-stretch)) var(--ease-move);
+  transition: translate var(--time-knob) var(--ease-move);
 }
 @utility motion-fade {
   transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
-  transition-duration: calc(150ms * var(--motion-factor));
+  transition-duration: var(--time-fade);
   transition-timing-function: var(--ease-fade);
 }
+/* A bar that shows time goes with the world's clock, half a second each step, and not with the look. */
 @utility motion-progress {
-  transition: width calc(250ms * var(--motion-factor)) linear;
+  transition: scale 500ms linear;
+}
+/* The same bar on its way back, once its action was taken back. */
+@utility motion-return {
+  transition: scale var(--time-move) var(--ease-move);
+}
+/* The column's own size and place, and what stands in it. */
+@utility motion-fold {
+  transition-property: width, height, top, right, margin;
+  transition-duration: var(--time-fold);
+  transition-timing-function: var(--ease-move);
+}
+/* A name in the column: it comes once there's room for it, and goes before there's none. */
+@utility motion-name {
+  transition:
+    opacity calc(var(--time-fold) * 0.35) var(--ease-fade),
+    visibility 0s linear calc(var(--time-fold) * 0.35);
+  &:where([data-open="true"] *) {
+    transition:
+      opacity calc(var(--time-fold) * 0.5) var(--ease-fade) calc(var(--time-fold) * 0.5),
+      visibility 0s linear calc(var(--time-fold) * 0.5);
+  }
+}
+@utility motion-lift {
+  transition:
+    translate var(--time-knob) var(--ease-move),
+    box-shadow var(--time-knob) var(--ease-fade),
+    background-color var(--time-fade) var(--ease-fade),
+    border-color var(--time-fade) var(--ease-fade);
+}
+@utility motion-turn {
+  transition: rotate var(--time-knob) var(--ease-move);
+}
+
+/*
+ * Prototype only: what the parts of a screen are. A screen says that something is a card, a list, a
+ * choice or a floating thing, and never which border, shadow or corner that has: the look on the app
+ * window decides it, through the variables under "The looks".
+ */
+@utility surface-card {
+  background-color: var(--card-ground);
+  border: var(--card-line) solid var(--border);
+  border-radius: var(--corner-card);
+  box-shadow: var(--card-lift);
+  color: var(--card-foreground);
+}
+/* A card that is one large control. */
+@utility surface-live {
+  @apply motion-lift;
+  &:hover {
+    background-color: var(--live-ground);
+    border-color: var(--input);
+    box-shadow: var(--live-lift);
+    translate: 0 var(--live-rise);
+  }
+}
+@utility pad-card {
+  padding: calc(var(--spacing) * var(--card-steps));
+}
+@utility gap-cards {
+  gap: calc(var(--spacing) * var(--gap-steps));
+}
+@utility surface-list {
+  background-color: var(--card-ground);
+  border: var(--card-line) solid var(--border);
+  border-radius: var(--corner-card);
+  box-shadow: var(--card-lift);
+  color: var(--card-foreground);
+  margin-inline: calc(var(--spacing) * var(--list-steps));
+  --rule-in: var(--rule-steps);
+}
+/* A list inside a card: a frame, a quiet ground, or nothing but its dividers. */
+@utility surface-nest {
+  background-color: var(--nest-ground);
+  border: var(--card-line) solid var(--border);
+  border-radius: var(--corner-control);
+  margin-inline: calc(var(--spacing) * var(--nest-steps));
+  --rule-in: var(--rule-steps);
+}
+/* A hairline between the rows of a list: from edge to edge in a card, and as far from the edges as the
+   look says where the list has room of its own around its rows. */
+@utility rule-y {
+  & > :not(:first-child) {
+    background-image: linear-gradient(var(--border), var(--border));
+    background-position: top;
+    background-repeat: no-repeat;
+    background-size: calc(100% - 2 * var(--spacing) * var(--rule-in, 0)) 1px;
+  }
+}
+/* The same over one part of a card. */
+@utility rule-t {
+  background-image: linear-gradient(var(--border), var(--border));
+  background-position: top;
+  background-repeat: no-repeat;
+  background-size: 100% var(--card-rule);
+}
+/* A box to press, one of a few. */
+@utility surface-choice {
+  background-color: var(--choice-ground);
+  border-radius: var(--corner-control);
+  box-shadow:
+    inset 0 0 0 1px var(--choice-line),
+    var(--choice-lift);
+  @apply motion-lift;
+  &:hover:not(:disabled) {
+    background-color: var(--accent);
+  }
+  &:is([aria-pressed="true"], [aria-current="true"], [data-picked="true"]) {
+    box-shadow: inset 0 0 0 2px var(--primary);
+  }
+}
+@utility surface-float {
+  background-color: var(--popover);
+  border: var(--float-line) solid var(--float-edge);
+  border-radius: var(--corner-control);
+  box-shadow: var(--float-lift);
+  color: var(--popover-foreground);
+}
+@utility surface-sheet {
+  background-color: var(--sheet);
+  border: var(--float-line) solid var(--float-edge);
+  border-radius: var(--corner-sheet);
+  box-shadow: var(--sheet-lift);
+  margin: var(--sheet-inset);
+  color: var(--foreground);
+}
+@utility surface-behind {
+  background-color: var(--scrim);
+  backdrop-filter: var(--behind);
+}
+@utility surface-column {
+  background-color: var(--sidebar);
+  border-right: var(--column-line) solid var(--sidebar-border);
+  border-radius: var(--corner-column);
+  box-shadow: var(--column-lift);
+  margin: var(--column-inset) 0 var(--column-inset) var(--column-inset);
+  color: var(--sidebar-foreground);
+}
+/* What's urgent, in a box of its own. */
+@utility surface-alert {
+  background-color: var(--alert-ground);
+  border: var(--card-line) solid var(--warning);
+  border-radius: var(--corner-card);
+  padding: var(--alert-pad);
+}
+@utility surface-quiet {
+  background-color: var(--quiet-ground);
+  border-radius: var(--corner-control);
+}
+/* A button that isn't the one thing to do, and what looks like it. */
+@utility control-plain {
+  background-color: var(--control);
+  border-color: var(--control-line);
+  &:hover {
+    background-color: var(--control-hover);
+  }
+}
+/* A control and what's drawn grows less than the room around it. */
+@utility control-size {
+  --spacing: calc(0.25rem * var(--control-room));
+}
+@utility badge-box {
+  background-color: var(--badge);
+  border: 1px solid var(--badge-line);
+  border-radius: var(--corner-pill);
+  padding-inline: var(--badge-pad);
+}
+@utility segment-box {
+  background-color: var(--segment);
+  border: 1px solid var(--segment-line);
+  border-radius: var(--corner-control);
+}
+@utility segment {
+  border-radius: max(0px, var(--corner-control) - 2px);
+  @apply motion-fade;
+  &[aria-pressed="true"] {
+    background-color: var(--segment-on);
+    box-shadow: var(--segment-lift);
+    color: var(--chosen);
+  }
+}
+
+/* A state's colour: what the state's mark, word and ground are made of. */
+@utility tone-success {
+  --tone: var(--success);
+}
+@utility tone-info {
+  --tone: var(--info);
+}
+@utility tone-warning {
+  --tone: var(--warning);
+}
+@utility tone-destructive {
+  --tone: var(--destructive);
+}
+@utility tone-neutral {
+  --tone: var(--muted-foreground);
+}
+/* The words of a state, in its colour or in ink. */
+@utility tone-word {
+  color: color-mix(in oklab, var(--tone) calc(var(--word-share) * 100%), var(--word-ink));
+}
+@utility state-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+  font-family: var(--state-font);
+  font-size: var(--state-size);
+  font-weight: var(--state-weight);
+  letter-spacing: var(--state-track);
+  line-height: 1.35;
+  text-transform: var(--state-case);
+  border-radius: var(--corner-pill);
+  padding: var(--state-pad);
+  background-color: color-mix(
+    in oklab,
+    var(--tone) calc(var(--ground-share) * 1%),
+    var(--state-on)
+  );
+  @apply tone-word;
+}
+/* The same without a ground, where many stand under each other. */
+@utility state-bare {
+  padding: 0;
+  background-color: transparent;
+}
+@utility state-mark {
+  background-color: var(--tone);
+  border-radius: var(--corner-state);
+}
+
+/* The type's roles beside plain text. */
+@utility type-title {
+  font-size: var(--size-title);
+  font-weight: var(--title-weight);
+  letter-spacing: var(--title-track);
+  line-height: 1.25;
+}
+@utility type-hero {
+  font-size: var(--size-hero);
+  font-weight: var(--title-weight);
+  letter-spacing: var(--title-track);
+  line-height: 1.2;
+}
+@utility type-section {
+  font-size: var(--size-section);
+  font-weight: var(--section-weight);
+  letter-spacing: var(--section-track);
+  line-height: 1.35;
+}
+/* The one number that matters most, and the smaller ones beside it. */
+@utility type-figure {
+  font-family: var(--figure-font);
+  font-size: var(--size-figure);
+  font-weight: var(--figure-weight);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--title-track);
+  line-height: 1.2;
+}
+@utility type-value {
+  font-family: var(--figure-font);
+  font-size: var(--size-value);
+  font-weight: var(--value-weight);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
 }
 /* Prototype only: every hue at the accent's lightness, over the tuning panel's slider. */
 @utility hue-strip {
@@ -74,10 +375,25 @@
 }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) * 0.5);
-  --radius-md: calc(var(--radius) * 0.75);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-sm: var(--corner-mark);
+  --radius-md: var(--corner-small);
+  --radius-lg: var(--corner-control);
+  --radius-xl: var(--corner-card);
+  --radius-pill: var(--corner-pill);
+  /* The type's sizes: a scale of its own in rem, times the look's and the tuning panel's factor. */
+  --text-tiny: var(--size-tiny);
+  --text-mark: var(--size-mark);
+  --text-xs: var(--size-xs);
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-note: var(--size-note);
+  --text-sm: var(--size-sm);
+  --text-sm--line-height: calc(1.25 / 0.875);
+  --text-base: var(--size-base);
+  --text-base--line-height: 1.5;
+  --text-lg: var(--size-lg);
+  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-xl: var(--size-xl);
+  --text-xl--line-height: calc(1.75 / 1.25);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -118,6 +434,12 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-qr-background: var(--qr-background);
   /* Prototype only. */
+  --color-sheet: var(--sheet);
+  --color-chosen: var(--chosen);
+  --color-count: var(--count);
+  --color-count-foreground: var(--count-foreground);
+  --color-fill: var(--fill);
+  --color-here: var(--here);
   --color-desk: var(--desk);
   --color-frame: var(--frame);
   --color-frame-foreground: var(--frame-foreground);
@@ -161,12 +483,6 @@
 
 :root {
   color-scheme: light;
-  --radius: 0.25rem;
-  /* Prototype only: how a motion goes, as designed. */
-  --motion-factor: 1;
-  --motion-stretch: 1;
-  --ease-move: ease-out;
-  --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
   --background: #f4f5f6;
   --foreground: #16191c;
   --card: #ffffff;
@@ -215,6 +531,22 @@
   --frame-muted: #c0b8dd;
   --frame-accent: #4a3f73;
   --scrim: #16191c66;
+  /* Prototype only: a sheet's ground, a control's, a shadow's colour, what's chosen, a count, a bar. */
+  --sheet: #f4f5f6;
+  --shade: #16191c;
+  --control: #f4f5f6;
+  --control-line: #d7dadf;
+  --control-hover: #e1e5ea;
+  --here: #e1e5ea;
+  --chosen: #2f6291;
+  --count: #2f6291;
+  --count-foreground: #ffffff;
+  --fill: #ccd8e4;
+  --badge: #ffffff00;
+  --badge-line: #d7dadf;
+  --segment: #f4f5f6;
+  --segment-line: #d7dadf;
+  --segment-on: #e1e5ea;
   /* Prototype only: a bot's tile, with its initials over it. */
   --tile-1: #2f6291;
   --tile-2: #8a2d56;
@@ -302,6 +634,22 @@
   --frame-muted: #c0b8dd;
   --frame-accent: #4a3f73;
   --scrim: #000000a6;
+  /* Prototype only: a sheet's ground, a control's, a shadow's colour, what's chosen, a count, a bar. */
+  --sheet: #0f1113;
+  --shade: #000000;
+  --control: #25282c;
+  --control-line: #2f3338;
+  --control-hover: #2a2e33;
+  --here: #2a2e33;
+  --chosen: #8fbde3;
+  --count: #8fbde3;
+  --count-foreground: #0d2133;
+  --fill: #34475a;
+  --badge: #ffffff00;
+  --badge-line: #2f3338;
+  --segment: #0f1113;
+  --segment-line: #2f3338;
+  --segment-on: #2a2e33;
   /* Prototype only: a bot's tile, with its initials over it. */
   --tile-1: #8fbde3;
   --tile-2: #f09ac0;
@@ -338,6 +686,581 @@
   --item-pink: #e0959a;
   --item-lime: #b4d25c;
   --item-skin: #dcc29a;
+}
+
+/*
+ * Prototype only: THE LOOKS (D2). The app window carries `data-look`, and so does the element around it,
+ * which keeps the designed colours for the tuning panel. A look is its colours in both themes, its
+ * designed times, its sizes, and what a card, a list, a column and a floating thing are made of.
+ * Look 1 is the app of today: its colours are the two blocks above.
+ */
+[data-look="2"] {
+  --background: #f2efeb;
+  --foreground: #23201d;
+  --card: #fffefd;
+  --card-foreground: #23201d;
+  --popover: #fffefd;
+  --popover-foreground: #23201d;
+  --primary: #3a56b0;
+  --primary-foreground: #ffffff;
+  --secondary: #ebe6df;
+  --secondary-foreground: #23201d;
+  --muted: #f1eee9;
+  --muted-foreground: #625b53;
+  --accent: #ece7e1;
+  --accent-foreground: #23201d;
+  --destructive: #ae261c;
+  --border: #e4dfd8;
+  --input: #8f867c;
+  --ring: #3a56b0;
+  --success: #1c6843;
+  --warning: #814d00;
+  --info: #2c5f86;
+  --console-bg: #f1eee9;
+  --console-fg: #23201d;
+  --console-muted: #625b53;
+  --console-accent: #2c5f86;
+  --chart-1: #3a56b0;
+  --chart-2: #1c6843;
+  --chart-3: #814d00;
+  --chart-4: #625b53;
+  --chart-5: #ae261c;
+  --sidebar: #fffefd99;
+  --sidebar-foreground: #23201d;
+  --sidebar-primary: #3a56b0;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ece7e1;
+  --sidebar-accent-foreground: #23201d;
+  --sidebar-border: #e4dfd8;
+  --sidebar-ring: #3a56b0;
+  --scrim: #3b322833;
+  --sheet: #f8f6f3;
+  --shade: #3b2f22;
+  --control: #4a3b2a14;
+  --control-line: #ffffff00;
+  --control-hover: #4a3b2a24;
+  --here: #4a3b2a17;
+  --chosen: #23201d;
+  --count: #3a56b0;
+  --count-foreground: #ffffff;
+  --fill: #c9d2ee;
+  --badge: #4a3b2a12;
+  --badge-line: #ffffff00;
+  --segment: #4a3b2a14;
+  --segment-line: #ffffff00;
+  --segment-on: #fffefd;
+}
+[data-look="3"] {
+  --background: #ffffff;
+  --foreground: #1a1a1a;
+  --card: #ffffff;
+  --card-foreground: #1a1a1a;
+  --popover: #ffffff;
+  --popover-foreground: #1a1a1a;
+  --primary: #2455c3;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f1f0;
+  --secondary-foreground: #1a1a1a;
+  --muted: #f4f4f3;
+  --muted-foreground: #575755;
+  --accent: #f1f1ef;
+  --accent-foreground: #1a1a1a;
+  --destructive: #b42318;
+  --border: #e3e3e1;
+  --input: #878785;
+  --ring: #2455c3;
+  --success: #166c47;
+  --warning: #865000;
+  --info: #2a5c99;
+  --console-bg: #f8f8f7;
+  --console-fg: #1a1a1a;
+  --console-muted: #575755;
+  --console-accent: #2a5c99;
+  --chart-1: #2455c3;
+  --chart-2: #166c47;
+  --chart-3: #865000;
+  --chart-4: #575755;
+  --chart-5: #b42318;
+  --sidebar: #f8f8f7;
+  --sidebar-foreground: #1a1a1a;
+  --sidebar-primary: #2455c3;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f1f1ef;
+  --sidebar-accent-foreground: #1a1a1a;
+  --sidebar-border: #e3e3e1;
+  --sidebar-ring: #2455c3;
+  --scrim: #ffffffb3;
+  --sheet: #ffffff;
+  --shade: #1a1a1a;
+  --control: #ffffff00;
+  --control-line: #c9c9c6;
+  --control-hover: #f1f1ef;
+  --here: #ebebe9;
+  --chosen: #1a1a1a;
+  --count: #1a1a1a;
+  --count-foreground: #ffffff;
+  --fill: #dededb;
+  --badge: #ffffff00;
+  --badge-line: #ffffff00;
+  --segment: #f1f1f0;
+  --segment-line: #ffffff00;
+  --segment-on: #ffffff;
+}
+
+/* What the tuning panel sets on the app window, as look 1 has it: the bar and the panel use these too. */
+:root {
+  --motion-factor: 1;
+  --motion-stretch: 1;
+  --motion-slow: 1;
+  --ease-move: ease-out;
+  --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
+  --room: 1;
+  --type: 1;
+  --round: 1;
+  --shadow: 0;
+  --state: 1;
+  --behind: none;
+  --dense-room: 1;
+  --dense-type: 1;
+  --dense-figure: 1;
+}
+
+/* Which colour a part takes, where a look doesn't say another. It's worked out on the element that has
+   the look, out of that look's own colours. */
+:root,
+[data-look] {
+  --card-ground: var(--card);
+  --live-ground: var(--card);
+  --choice-ground: var(--card);
+  --choice-line: var(--border);
+  --float-edge: var(--input);
+  --alert-ground: var(--card);
+  --quiet-ground: var(--muted);
+  --word-ink: var(--foreground);
+}
+
+/* Look 1, Graphite: flat, hairlines, 4 px everywhere, dense, short and plain. */
+:root,
+[data-look="1"] {
+  --base-sheet: 180ms;
+  --base-small: 150ms;
+  --base-move: 180ms;
+  --base-arrive: 150ms;
+  --base-fold: 180ms;
+  --base-roll: 180ms;
+  --base-knob: 150ms;
+  --base-fade: 120ms;
+  /* How far a sheet or a menu starts towards what opened it: here only a few pixels. */
+  --grow: 0;
+
+  --compact-room: 0.88;
+  --compact-type: 1;
+  --compact-figure: 1;
+
+  --base-mark: 2px;
+  --base-corner-small: 3px;
+  --base-corner-control: 4px;
+  --base-corner-card: 4px;
+  --base-corner-sheet: 0px;
+  --base-corner-pill: 3px;
+  --base-corner-column: 0px;
+  --corner-state: 2px;
+
+  --card-line: 1px;
+  --card-share: 1;
+  --card-steps: 3;
+  --gap-steps: 3;
+  --card-rule: 1px;
+  --rule-steps: 0;
+  --list-steps: 0;
+  --live-rise: 0px;
+  --float-line: 1px;
+  --sheet-inset: 0px;
+  --column-line: 1px;
+  --column-inset: 0px;
+  --alert-pad: 0.5rem 0.75rem;
+  --nest-ground: transparent;
+  --nest-steps: 0;
+  --badge-pad: 0.375rem;
+
+  --base-title: 1.125rem;
+  --base-hero: 1.25rem;
+  --base-section: 0.875rem;
+  --base-figure: 1rem;
+  --base-value: 0.875rem;
+  --title-weight: 600;
+  --title-track: -0.025em;
+  --section-weight: 600;
+  --section-track: 0em;
+  --figure-font: var(--font-mono);
+  --figure-weight: 600;
+  --value-weight: 600;
+
+  /* A state: a small square and an uppercase word in its colour. A ground only once it's tuned up. */
+  --word-share: 1;
+  --ground-share: calc(max(0, var(--state) - 1) * 16);
+  --state-on: transparent;
+  --state-font: var(--font-mono);
+  --state-weight: 600;
+  --state-track: 0.05em;
+  --state-case: uppercase;
+  --state-pad: 0;
+}
+
+/* Look 2, Soft depth: cards on a ground with a short shadow and no line, sheets floating over them. */
+[data-look="2"] {
+  --base-sheet: 320ms;
+  --base-small: 240ms;
+  --base-move: 300ms;
+  --base-arrive: 260ms;
+  --base-fold: 300ms;
+  --base-roll: 320ms;
+  --base-knob: 240ms;
+  --base-fade: 160ms;
+  --grow: 1;
+
+  --compact-room: 0.84;
+  --compact-type: 0.9334;
+  --compact-figure: 0.86;
+
+  --base-mark: 3px;
+  --base-corner-small: 8px;
+  --base-corner-control: 8px;
+  --base-corner-card: 12px;
+  --base-corner-sheet: 16px;
+  --base-corner-pill: 999px;
+  --base-corner-column: 16px;
+  --corner-state: 999px;
+
+  --card-line: 0px;
+  --card-steps: 4;
+  --gap-steps: 4;
+  --rule-steps: 3;
+  --live-rise: -2px;
+  --choice-line: transparent;
+  --float-line: 0px;
+  --float-edge: transparent;
+  --sheet-inset: 0.75rem;
+  --column-line: 0px;
+  --column-inset: 0.5rem;
+  --alert-ground: color-mix(in oklab, var(--warning) calc(var(--state) * 13%), var(--card));
+  --alert-pad: 0.75rem 1rem;
+  --nest-ground: var(--muted);
+  --badge-pad: 0.5rem;
+
+  --base-title: 1.4375rem;
+  --base-hero: 1.75rem;
+  --base-section: 1rem;
+  --base-figure: 1.5rem;
+  --base-value: 1rem;
+  --title-weight: 500;
+  --title-track: -0.02em;
+  --section-weight: 500;
+  --section-track: -0.01em;
+  --figure-font: var(--font-sans);
+  --figure-weight: 500;
+  --value-weight: 500;
+
+  /* A state: a strong word on a ground tinted with its colour. */
+  --ground-share: calc(var(--state) * 13);
+  --state-on: var(--card);
+  --state-font: var(--font-sans);
+  --state-track: 0em;
+  --state-case: none;
+  --state-pad: 0.0625rem 0.5rem;
+}
+
+/* Look 3, Quiet: one ground, no cards; space, small headings and type say what belongs together. */
+[data-look="3"] {
+  --base-sheet: 260ms;
+  --base-small: 260ms;
+  --base-move: 260ms;
+  --base-arrive: 260ms;
+  --base-fold: 260ms;
+  --base-roll: 260ms;
+  --base-knob: 260ms;
+  --base-fade: 160ms;
+  --grow: 1;
+
+  --compact-room: 0.88;
+  --compact-type: 0.9334;
+  --compact-figure: 0.82;
+
+  --base-mark: 3px;
+  --base-corner-small: 6px;
+  --base-corner-control: 8px;
+  --base-corner-card: 8px;
+  --base-corner-sheet: 8px;
+  --base-corner-pill: 8px;
+  --base-corner-column: 0px;
+  --corner-state: 999px;
+
+  --card-ground: transparent;
+  --card-line: 0px;
+  --card-share: 0;
+  --card-steps: 0;
+  --gap-steps: 8;
+  --card-rule: 0px;
+  --rule-steps: 3;
+  --list-steps: -3;
+  --live-ground: var(--muted);
+  --choice-ground: transparent;
+  --choice-line: var(--control-line);
+  --float-edge: var(--border);
+  --sheet-inset: 0.5rem;
+  --column-line: 0px;
+  --column-inset: 0px;
+  --alert-ground: transparent;
+  --alert-pad: 0;
+  --nest-steps: -2.5;
+  --badge-pad: 0px;
+
+  --base-title: 1.5rem;
+  --base-hero: 2rem;
+  --base-section: 0.9375rem;
+  --base-figure: 1.75rem;
+  --base-value: 1rem;
+  --title-weight: 600;
+  --title-track: -0.03em;
+  --section-weight: 600;
+  --section-track: -0.005em;
+  --figure-font: var(--font-mono);
+  --figure-weight: 400;
+  --value-weight: 400;
+
+  /* A state: colour on its mark alone, the word in ink. Its colour comes into the word once tuned up. */
+  --word-share: clamp(0, var(--state) - 1, 1);
+  --ground-share: 0;
+  --state-on: transparent;
+  --state-font: var(--font-sans);
+  --state-weight: 500;
+  --state-track: 0em;
+  --state-case: none;
+  --state-pad: 0;
+}
+
+/* Compact, for the window or a part of it: each look says above what that means for it. */
+[data-density="roomy"] {
+  --dense-room: 1;
+  --dense-type: 1;
+  --dense-figure: 1;
+}
+[data-density="compact"] {
+  --dense-room: var(--compact-room);
+  --dense-type: var(--compact-type);
+  --dense-figure: var(--compact-figure);
+}
+
+/*
+ * Everything that's worked out of the above. It stands on each element that sets a part of it: a
+ * `calc()` in a variable is worked out where it's written, and only its result is inherited.
+ */
+:root,
+[data-look],
+[data-density] {
+  --spacing: calc(0.25rem * var(--room) * var(--dense-room));
+  --control-room: calc(1 + (var(--room) * var(--dense-room) - 1) * 0.4);
+  --scale: calc(var(--type) * var(--dense-type));
+  --size-tiny: calc(0.625rem * var(--scale));
+  --size-mark: calc(0.6875rem * var(--scale));
+  --size-xs: calc(0.75rem * var(--scale));
+  --size-note: calc(0.8rem * var(--scale));
+  --size-sm: calc(0.875rem * var(--scale));
+  --size-base: calc(1rem * var(--scale));
+  --size-lg: calc(1.125rem * var(--scale));
+  --size-xl: calc(1.25rem * var(--scale));
+  --size-title: calc(var(--base-title) * var(--scale) * var(--dense-figure));
+  --size-hero: calc(var(--base-hero) * var(--scale) * var(--dense-figure));
+  --size-section: calc(var(--base-section) * var(--scale));
+  --size-figure: calc(var(--base-figure) * var(--scale) * var(--dense-figure));
+  --size-value: calc(var(--base-value) * var(--scale));
+}
+:root,
+[data-look="1"] {
+  --state-size: var(--size-mark);
+}
+[data-look="2"],
+[data-look="2"] [data-density] {
+  --state-size: var(--size-xs);
+}
+[data-look="3"],
+[data-look="3"] [data-density] {
+  --state-size: var(--size-note);
+}
+:root,
+[data-look] {
+  --corner-mark: calc(var(--base-mark) * var(--round));
+  --corner-small: calc(var(--base-corner-small) * var(--round));
+  --corner-control: calc(var(--base-corner-control) * var(--round));
+  --corner-card: calc(var(--base-corner-card) * var(--round));
+  --corner-sheet: calc(var(--base-corner-sheet) * var(--round));
+  --corner-pill: calc(var(--base-corner-pill) * var(--round));
+  --corner-column: calc(var(--base-corner-column) * var(--round));
+
+  --pace: calc(var(--motion-factor) * var(--motion-slow));
+  --time-sheet: calc(var(--base-sheet) * var(--pace) * var(--motion-stretch));
+  --time-small: calc(var(--base-small) * var(--pace) * var(--motion-stretch));
+  --time-move: calc(var(--base-move) * var(--pace) * var(--motion-stretch));
+  --time-arrive: calc(var(--base-arrive) * var(--pace) * var(--motion-stretch));
+  --time-fold: calc(var(--base-fold) * var(--pace) * var(--motion-stretch));
+  --time-roll: calc(var(--base-roll) * var(--pace) * var(--motion-stretch));
+  --time-knob: calc(var(--base-knob) * var(--pace) * var(--motion-stretch));
+  --time-fade: calc(var(--base-fade) * var(--pace));
+
+  /* The shadows: one light from above. A card's is short, a floating thing's is long. */
+  --card-lift:
+    0 1px 2px
+    color-mix(in srgb, var(--shade) calc(var(--shadow) * var(--card-share) * 7%), transparent),
+    0 3px 10px -4px
+    color-mix(in srgb, var(--shade) calc(var(--shadow) * var(--card-share) * 14%), transparent);
+  --float-lift:
+    0 1px 3px color-mix(in srgb, var(--shade) calc(var(--shadow) * 10%), transparent),
+    0 10px 30px -8px color-mix(in srgb, var(--shade) calc(var(--shadow) * 28%), transparent);
+  --sheet-lift:
+    0 2px 6px color-mix(in srgb, var(--shade) calc(var(--shadow) * 8%), transparent),
+    0 20px 56px -12px color-mix(in srgb, var(--shade) calc(var(--shadow) * 34%), transparent);
+  --live-lift: var(--card-lift);
+  --choice-lift: var(--card-lift);
+  --column-lift: none;
+  --segment-lift: none;
+}
+[data-look="2"] {
+  --column-lift: var(--card-lift);
+  --segment-lift: var(--card-lift);
+  --live-lift:
+    0 2px 4px color-mix(in srgb, var(--shade) calc(var(--shadow) * 8%), transparent),
+    0 10px 24px -8px color-mix(in srgb, var(--shade) calc(var(--shadow) * 24%), transparent);
+}
+[data-look="3"] {
+  /* A card without a box still shows where it's pressed: a soft ground that reaches past its text. */
+  --live-lift: 0 0 0 calc(var(--spacing) * 3) var(--muted);
+}
+
+/* The looks' colours in the dark, and shadows a dark ground still shows. */
+.dark [data-look="2"] {
+  --background: #161412;
+  --foreground: #f1ede8;
+  --card: #221f1c;
+  --card-foreground: #f1ede8;
+  --popover: #2d2925;
+  --popover-foreground: #f1ede8;
+  --primary: #aabdf5;
+  --primary-foreground: #16213f;
+  --secondary: #35302b;
+  --secondary-foreground: #f1ede8;
+  --muted: #2b2723;
+  --muted-foreground: #b7aea5;
+  --accent: #3a342f;
+  --accent-foreground: #f1ede8;
+  --destructive: #ff968a;
+  --border: #38332e;
+  --input: #7d746b;
+  --ring: #aabdf5;
+  --success: #6fd3a2;
+  --warning: #edb463;
+  --info: #93c3ea;
+  --console-bg: #1b1816;
+  --console-fg: #f1ede8;
+  --console-muted: #b7aea5;
+  --console-accent: #93c3ea;
+  --chart-1: #aabdf5;
+  --chart-2: #6fd3a2;
+  --chart-3: #edb463;
+  --chart-4: #b7aea5;
+  --chart-5: #ff968a;
+  --sidebar: #ffffff0d;
+  --sidebar-foreground: #f1ede8;
+  --sidebar-primary: #aabdf5;
+  --sidebar-primary-foreground: #16213f;
+  --sidebar-accent: #3a342f;
+  --sidebar-accent-foreground: #f1ede8;
+  --sidebar-border: #38332e;
+  --sidebar-ring: #aabdf5;
+  --scrim: #0a080680;
+  --sheet: #262320;
+  --shade: #000000;
+  --control: #fff3e417;
+  --control-line: #ffffff00;
+  --control-hover: #fff3e426;
+  --here: #fff3e41a;
+  --chosen: #f1ede8;
+  --count: #aabdf5;
+  --count-foreground: #16213f;
+  --fill: #3d4a75;
+  --badge: #fff3e414;
+  --badge-line: #ffffff00;
+  --segment: #fff3e414;
+  --segment-line: #ffffff00;
+  --segment-on: #4a433c;
+}
+.dark [data-look="3"] {
+  --background: #111111;
+  --foreground: #ededec;
+  --card: #111111;
+  --card-foreground: #ededec;
+  --popover: #1d1d1d;
+  --popover-foreground: #ededec;
+  --primary: #a3bcf8;
+  --primary-foreground: #10204a;
+  --secondary: #242424;
+  --secondary-foreground: #ededec;
+  --muted: #1e1e1e;
+  --muted-foreground: #adadab;
+  --accent: #242424;
+  --accent-foreground: #ededec;
+  --destructive: #ff9488;
+  --border: #2d2d2d;
+  --input: #727270;
+  --ring: #a3bcf8;
+  --success: #66d0a0;
+  --warning: #eab365;
+  --info: #97c0f1;
+  --console-bg: #171717;
+  --console-fg: #ededec;
+  --console-muted: #adadab;
+  --console-accent: #97c0f1;
+  --chart-1: #a3bcf8;
+  --chart-2: #66d0a0;
+  --chart-3: #eab365;
+  --chart-4: #adadab;
+  --chart-5: #ff9488;
+  --sidebar: #171717;
+  --sidebar-foreground: #ededec;
+  --sidebar-primary: #a3bcf8;
+  --sidebar-primary-foreground: #10204a;
+  --sidebar-accent: #242424;
+  --sidebar-accent-foreground: #ededec;
+  --sidebar-border: #2d2d2d;
+  --sidebar-ring: #a3bcf8;
+  --scrim: #111111b3;
+  --sheet: #1a1a1a;
+  --shade: #000000;
+  --control: #ffffff00;
+  --control-line: #444443;
+  --control-hover: #262626;
+  --here: #282828;
+  --chosen: #ededec;
+  --count: #ededec;
+  --count-foreground: #111111;
+  --fill: #3a3a3a;
+  --badge: #ffffff00;
+  --badge-line: #ffffff00;
+  --segment: #242424;
+  --segment-line: #ffffff00;
+  --segment-on: #3a3a3a;
+}
+.dark [data-look] {
+  --card-lift:
+    0 1px 2px
+    color-mix(in srgb, var(--shade) calc(var(--shadow) * var(--card-share) * 30%), transparent),
+    0 4px 12px -4px
+    color-mix(in srgb, var(--shade) calc(var(--shadow) * var(--card-share) * 38%), transparent);
+  --float-lift:
+    0 1px 3px color-mix(in srgb, var(--shade) calc(var(--shadow) * 34%), transparent),
+    0 12px 32px -8px color-mix(in srgb, var(--shade) calc(var(--shadow) * 44%), transparent);
+  --sheet-lift:
+    0 2px 8px color-mix(in srgb, var(--shade) calc(var(--shadow) * 30%), transparent),
+    0 24px 60px -12px color-mix(in srgb, var(--shade) calc(var(--shadow) * 48%), transparent);
 }
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
@@ -402,6 +1325,11 @@
  */
 [data-slot="designed"] {
   --designed-primary: var(--primary);
+  --designed-fill: var(--fill);
+  --designed-success: var(--success);
+  --designed-warning: var(--warning);
+  --designed-destructive: var(--destructive);
+  --designed-sheet: var(--sheet);
   --designed-primary-foreground: var(--primary-foreground);
   --designed-ring: var(--ring);
   --designed-info: var(--info);
@@ -435,6 +1363,7 @@
 }
 [data-slot="app-window"][data-hue="tuned"] {
   --primary: oklch(from var(--designed-primary) l c var(--tune-hue));
+  --fill: oklch(from var(--designed-fill) l c var(--tune-hue));
   --primary-foreground: oklch(from var(--designed-primary-foreground) l c var(--tune-hue));
   --ring: oklch(from var(--designed-ring) l c var(--tune-hue));
   --info: oklch(from var(--designed-info) l c var(--tune-hue));
@@ -446,87 +1375,88 @@
   );
   --sidebar-ring: oklch(from var(--designed-sidebar-ring) l c var(--tune-hue));
 }
+[data-slot="app-window"][data-hue="tuned"]:not([data-look="3"]) {
+  --count: var(--primary);
+  --count-foreground: var(--primary-foreground);
+}
+[data-slot="app-window"][data-hue="tuned"][data-look="1"] {
+  --chosen: var(--primary);
+}
+/* A state's colour, quieter: some of the ink in it. Stronger adds to its ground or its word instead. */
+[data-slot="app-window"][data-states="quieter"] {
+  --state-share: calc(40% + var(--state) * 60%);
+  --success: color-mix(in oklab, var(--designed-success) var(--state-share), var(--foreground));
+  --warning: color-mix(in oklab, var(--designed-warning) var(--state-share), var(--foreground));
+  --info: color-mix(in oklab, var(--designed-info) var(--state-share), var(--foreground));
+  --destructive: color-mix(
+    in oklab,
+    var(--designed-destructive) var(--state-share),
+    var(--foreground)
+  );
+}
+[data-slot="app-window"][data-tint="cool"] {
+  --tint-chroma: 0.005;
+  --tint-hue: 249;
+}
 [data-slot="app-window"][data-tint="neutral"] {
-  --tint-strength: 0;
+  --tint-chroma: 0;
   --tint-hue: 0;
 }
 [data-slot="app-window"][data-tint="warm"] {
-  --tint-strength: 2.5;
+  --tint-chroma: 0.009;
   --tint-hue: 75;
 }
 [data-slot="app-window"][data-tint] {
-  --background: oklch(
-    from var(--designed-background) l calc(c * var(--tint-strength)) var(--tint-hue)
-  );
-  --foreground: oklch(
-    from var(--designed-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
-  );
-  --card: oklch(from var(--designed-card) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --background: oklch(from var(--designed-background) l var(--tint-chroma) var(--tint-hue));
+  --foreground: oklch(from var(--designed-foreground) l var(--tint-chroma) var(--tint-hue));
+  --sheet: oklch(from var(--designed-sheet) l var(--tint-chroma) var(--tint-hue));
+  --card: oklch(from var(--designed-card) l var(--tint-chroma) var(--tint-hue));
   --card-foreground: oklch(
-    from var(--designed-card-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+    from var(--designed-card-foreground) l var(--tint-chroma) var(--tint-hue)
   );
-  --popover: oklch(from var(--designed-popover) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --popover: oklch(from var(--designed-popover) l var(--tint-chroma) var(--tint-hue));
   --popover-foreground: oklch(
-    from var(--designed-popover-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+    from var(--designed-popover-foreground) l var(--tint-chroma) var(--tint-hue)
   );
-  --secondary: oklch(
-    from var(--designed-secondary) l calc(c * var(--tint-strength)) var(--tint-hue)
-  );
+  --secondary: oklch(from var(--designed-secondary) l var(--tint-chroma) var(--tint-hue));
   --secondary-foreground: oklch(
-    from var(--designed-secondary-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+    from var(--designed-secondary-foreground) l var(--tint-chroma) var(--tint-hue)
   );
-  --muted: oklch(from var(--designed-muted) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --muted: oklch(from var(--designed-muted) l var(--tint-chroma) var(--tint-hue));
   --muted-foreground: oklch(
-    from var(--designed-muted-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+    from var(--designed-muted-foreground) l var(--tint-chroma) var(--tint-hue)
   );
-  --accent: oklch(from var(--designed-accent) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --accent: oklch(from var(--designed-accent) l var(--tint-chroma) var(--tint-hue));
   --accent-foreground: oklch(
-    from var(--designed-accent-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+    from var(--designed-accent-foreground) l var(--tint-chroma) var(--tint-hue)
   );
-  --border: oklch(from var(--designed-border) l calc(c * var(--tint-strength)) var(--tint-hue));
-  --input: oklch(from var(--designed-input) l calc(c * var(--tint-strength)) var(--tint-hue));
-  --console-bg: oklch(
-    from var(--designed-console-bg) l calc(c * var(--tint-strength)) var(--tint-hue)
-  );
-  --console-fg: oklch(
-    from var(--designed-console-fg) l calc(c * var(--tint-strength)) var(--tint-hue)
-  );
-  --console-muted: oklch(
-    from var(--designed-console-muted) l calc(c * var(--tint-strength)) var(--tint-hue)
-  );
-  --sidebar: oklch(from var(--designed-sidebar) l calc(c * var(--tint-strength)) var(--tint-hue));
+  --border: oklch(from var(--designed-border) l var(--tint-chroma) var(--tint-hue));
+  --input: oklch(from var(--designed-input) l var(--tint-chroma) var(--tint-hue));
+  --console-bg: oklch(from var(--designed-console-bg) l var(--tint-chroma) var(--tint-hue));
+  --console-fg: oklch(from var(--designed-console-fg) l var(--tint-chroma) var(--tint-hue));
+  --console-muted: oklch(from var(--designed-console-muted) l var(--tint-chroma) var(--tint-hue));
+  --sidebar: oklch(from var(--designed-sidebar) l var(--tint-chroma) var(--tint-hue) / alpha);
   --sidebar-foreground: oklch(
-    from var(--designed-sidebar-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+    from var(--designed-sidebar-foreground) l var(--tint-chroma) var(--tint-hue)
   );
-  --sidebar-accent: oklch(
-    from var(--designed-sidebar-accent) l calc(c * var(--tint-strength)) var(--tint-hue)
-  );
+  --sidebar-accent: oklch(from var(--designed-sidebar-accent) l var(--tint-chroma) var(--tint-hue));
   --sidebar-accent-foreground: oklch(
-    from var(--designed-sidebar-accent-foreground) l calc(c * var(--tint-strength)) var(--tint-hue)
+    from var(--designed-sidebar-accent-foreground) l var(--tint-chroma) var(--tint-hue)
   );
-  --sidebar-border: oklch(
-    from var(--designed-sidebar-border) l calc(c * var(--tint-strength)) var(--tint-hue)
-  );
+  --sidebar-border: oklch(from var(--designed-sidebar-border) l var(--tint-chroma) var(--tint-hue));
 }
 
-/* Prototype only: the two short entrances, and no motion at all for who asks for none: the tuning
-   panel's switch says so, which starts as the PC is set. The rule stands outside every layer, so it
-   beats the utilities. */
-@keyframes sheet {
-  from {
-    transform: translateX(1.5rem);
-    opacity: 0;
-  }
+/*
+ * Prototype only: less motion, for who asks for it: the tuning panel's switch, which starts as the PC is
+ * set. Nothing travels: a size and a place change at once, colours and names still fade, and what
+ * shared/motion/ plays becomes a crossfade.
+ */
+[data-motion="reduce"] {
+  --live-rise: 0px;
 }
-@keyframes note {
-  from {
-    transform: translateY(0.5rem);
-    opacity: 0;
-  }
-}
-[data-motion="reduce"] *,
-[data-motion="reduce"] ::before,
-[data-motion="reduce"] ::after {
-  animation: none;
-  transition: none;
+[data-motion="reduce"] .motion-fold,
+[data-motion="reduce"] .motion-knob,
+[data-motion="reduce"] .motion-turn,
+[data-motion="reduce"] .motion-return {
+  transition-duration: 0s;
 }

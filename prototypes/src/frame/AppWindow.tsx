@@ -1,8 +1,19 @@
 // The app's window: a box of exactly the chosen size, in which the whole app renders and scrolls. It's
 // a container (`@container/app`), so the app reacts to the box's width and never to the browser's.
 import { XIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { WindowSize } from "./choices";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { arrive, leaveBehind } from "../shared/motion/play";
+import type { Density, WindowSize } from "./choices";
+import { DensityContext } from "./density";
+import type { LookId } from "./looks";
 import { type Tuning, tuned } from "./tuning";
 import { AppWindowContext, type AppWindowTools, type TipSide } from "./window";
 
@@ -11,6 +22,9 @@ const SIZE: Record<WindowSize, string> = {
   "1100": "m-auto h-[720px] w-[1100px] shrink-0",
   fill: "min-h-[25rem] min-w-[30rem] flex-1",
 };
+
+/** Below this width the window is compact by itself: where the bots' column folds too. */
+const ROOMY_FROM = 960;
 
 /** How long a note stays. */
 const NOTE_MS = 5000;
@@ -24,14 +38,36 @@ interface Tip {
 
 export function AppWindow({
   size,
+  look,
+  density,
   tuning,
+  slow,
   children,
 }: {
   size: WindowSize;
+  look: LookId;
+  density: Density;
   tuning: Tuning;
+  /** How many times slower than set every motion goes, to look at it. */
+  slow: number;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(size === "800");
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null) {
+      return;
+    }
+    const watch = new ResizeObserver(([entry]) => {
+      if (entry !== undefined) {
+        setNarrow(entry.contentRect.width < ROOMY_FROM);
+      }
+    });
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, []);
+  const compact = density === "compact" || (density === "auto" && narrow);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const [note, setNote] = useState<{ text: string; id: number } | null>(null);
@@ -126,41 +162,59 @@ export function AppWindow({
     <AppWindowContext value={tools}>
       <div
         data-slot="designed"
+        data-look={look}
         className={`flex min-w-full ${size === "fill" ? "min-h-0 flex-1 p-3" : "p-6"}`}
       >
         <div
           ref={box}
           data-slot="app-window"
-          {...tuned(tuning)}
-          className={`@container/app relative overflow-clip rounded-lg bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
+          {...tuned(look, tuning, slow)}
+          data-density={compact ? "compact" : "roomy"}
+          className={`@container/app relative overflow-clip rounded-[4px] bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
         >
           <div className="h-full" inert={held > 0}>
-            {children}
+            <DensityContext value={density}>{children}</DensityContext>
           </div>
           <div ref={setLayer} className="pointer-events-none absolute inset-0 z-40" />
           <output className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center p-4">
             {note === null ? null : (
-              <span
-                data-name="note"
-                key={note.id}
-                className="pointer-events-auto flex max-w-md motion-note items-center gap-3 rounded-lg border border-input bg-popover py-2 pr-2 pl-3 text-popover-foreground shadow-lg"
-              >
-                {note.text}
-                <button
-                  type="button"
-                  aria-label="Close the note"
-                  onClick={() => setNote(null)}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-accent"
-                >
-                  <XIcon aria-hidden className="size-3.5" />
-                </button>
-              </span>
+              <Note key={note.id} text={note.text} onClose={() => setNote(null)} />
             )}
           </output>
           {tip === null ? null : <TipLabel key={`${tip.label} ${tip.left} ${tip.top}`} tip={tip} />}
         </div>
       </div>
     </AppWindowContext>
+  );
+}
+
+/** What the app says for a moment. */
+function Note({ text, onClose }: { text: string; onClose: () => void }) {
+  const box = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null) {
+      return;
+    }
+    arrive(element);
+    return () => leaveBehind(element);
+  }, []);
+  return (
+    <span
+      ref={box}
+      data-name="note"
+      className="pointer-events-auto flex max-w-md items-center gap-3 surface-float py-2 pr-2 pl-3"
+    >
+      {text}
+      <button
+        type="button"
+        aria-label="Close the note"
+        onClick={onClose}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill hover:bg-accent"
+      >
+        <XIcon aria-hidden className="size-3.5" />
+      </button>
+    </span>
   );
 }
 
@@ -187,7 +241,7 @@ function TipLabel({ tip }: { tip: Tip }) {
     <span
       ref={keepInside}
       aria-hidden="true"
-      className={`pointer-events-none absolute z-50 rounded-md border bg-popover px-2 py-1 text-xs whitespace-nowrap text-popover-foreground shadow-sm ${TIP_SHIFT[tip.side]}`}
+      className={`pointer-events-none absolute z-50 surface-float px-2 py-1 text-xs whitespace-nowrap ${TIP_SHIFT[tip.side]}`}
       style={{ left: tip.left, top: tip.top }}
     >
       {tip.label}

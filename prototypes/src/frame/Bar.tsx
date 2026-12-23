@@ -1,6 +1,6 @@
-// The prototype's own bar: which topic and option, for whom, how large the window is, the theme, D3's
-// preset switch and its time, the element names, the tuning panel, and Start over. It has a surface of its own, so nobody takes it for a part
-// of the app.
+// The prototype's own bar: which topic and option, which look and how dense, for whom, how large the window
+// is, the theme, D3's preset switch and its time, the element names, the tuning panel, and Start over. It
+// has a surface of its own, so nobody takes it for a part of the app.
 import { ChevronsRightIcon, RotateCcwIcon, SlidersHorizontalIcon, TagIcon } from "lucide-react";
 import { timeOfDay } from "../shared/format";
 import { dateOf } from "../shared/world/events";
@@ -8,6 +8,7 @@ import { useWorld } from "../shared/world/world";
 import { BarButton, Choice } from "./BarButton";
 import {
   type Choices,
+  DENSITIES,
   optionsOf,
   PACES,
   type Pace,
@@ -17,14 +18,18 @@ import {
   THEMES,
   TOPICS,
 } from "./choices";
+import { LOOK_NAMES, type LookId } from "./looks";
 
 export function Bar({
   choices,
   onChange,
+  onLook,
   onStartOver,
 }: {
   choices: Choices;
   onChange: (change: Partial<Choices>) => void;
+  /** Another look: it brings its own values, so whoever changed some is asked first. */
+  onLook: (look: LookId) => void;
   onStartOver: () => void;
 }) {
   const activity = choices.topic === "d3";
@@ -50,6 +55,13 @@ export function Bar({
           />
         </>
       ) : null}
+      <Choice name="Look" values={LOOK_NAMES} value={choices.look} onChange={onLook} />
+      <Choice
+        name="Density"
+        values={DENSITIES}
+        value={choices.density}
+        onChange={(density) => onChange({ density })}
+      />
       <Choice
         name="Who"
         values={PEOPLE}

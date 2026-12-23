@@ -11,16 +11,29 @@ import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
 import { Bar } from "./Bar";
 import { activityOption, SPEEDS, useChoices } from "./choices";
+import { LookQuestion } from "./LookQuestion";
+import { DESIGNED, type LookId } from "./looks";
 import { NamePicker } from "./NamePicker";
 import { PresetContext } from "./preset";
 import { TuningPanel } from "./TuningPanel";
 import { ThemeContext } from "./theme";
+import { changedFrom } from "./tuning";
 
 export function Prototype() {
   const [choices, change] = useChoices();
-  const { topic, option, who, size, theme, preset, time } = choices;
+  const { topic, option, look, who, size, theme, preset, time, tuning } = choices;
   // A number for each start: the same person's data can be made again.
   const [run, setRun] = useState(0);
+
+  // How many times slower the motions go, to look at them; not a setting anybody hands on.
+  const [slow, setSlow] = useState(1);
+  // The look that was asked for while the person's own values are on.
+  const [asked, setAsked] = useState<LookId | null>(null);
+  const changed = changedFrom(look, tuning);
+  const takeLook = (next: LookId, keep: boolean) => {
+    change({ look: next, tuning: { ...DESIGNED[next], ...(keep ? changed : {}) } });
+    setAsked(null);
+  };
 
   // `.light` as well: without either class the stylesheet follows the system.
   useEffect(() => {
@@ -49,23 +62,46 @@ export function Prototype() {
           speed={inD1 ? SPEEDS.real : SPEEDS[time]}
         >
           <div className="flex h-dvh flex-col bg-desk">
-            <Bar choices={choices} onChange={change} onStartOver={() => setRun((now) => now + 1)} />
+            <Bar
+              choices={choices}
+              onChange={change}
+              onLook={(next) => {
+                if (next === look || Object.keys(changed).length === 0) {
+                  takeLook(next, true);
+                } else {
+                  setAsked(next);
+                }
+              }}
+              onStartOver={() => setRun((now) => now + 1)}
+            />
+            {asked === null ? null : (
+              <LookQuestion
+                look={asked}
+                changed={Object.keys(changed).length}
+                onKeep={() => takeLook(asked, true)}
+                onTake={() => takeLook(asked, false)}
+                onCancel={() => setAsked(null)}
+              />
+            )}
             <div className="flex min-h-0 flex-1">
               <div className="flex min-w-0 flex-1 overflow-auto">
                 <AppWindow
                   key={`${topic} ${option} ${who} ${run}`}
                   size={size}
-                  tuning={choices.tuning}
+                  look={look}
+                  density={choices.density}
+                  tuning={tuning}
+                  slow={slow}
                 >
                   {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
                 </AppWindow>
               </div>
               {choices.panel ? (
                 <TuningPanel
-                  tuning={choices.tuning}
-                  theme={theme}
-                  onChange={(tuning) => change({ tuning })}
-                  onTheme={(next) => change({ theme: next })}
+                  choices={choices}
+                  slow={slow}
+                  onChange={change}
+                  onSlow={setSlow}
                   onClose={() => change({ panel: false })}
                 />
               ) : null}
