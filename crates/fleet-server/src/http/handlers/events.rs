@@ -75,6 +75,7 @@ use crate::app::bots::{BotService, BotView};
 use crate::app::events::{
     BusEvent, LiveEvent, LiveEventKind, LiveRights, NotSent, READ_AGAIN, Rights,
 };
+use crate::app::live_facts::FactsFeed;
 use crate::app::modes::ModeService;
 use crate::http::error::ApiError;
 use crate::http::extractors::{AuthUser, ValidQuery};
@@ -204,6 +205,10 @@ pub(crate) async fn connect(
         state.events.rights.clone(),
         state.bots.clone(),
         state.modes.clone(),
+        state
+            .events
+            .facts
+            .feed(session.session_id, state.events.timings.facts_gap),
     );
     let sockets = state.events.sockets.clone();
     let span = info_span!("events_socket", user_id = %actor.id, session_id = %session.session_id);
@@ -251,6 +256,9 @@ pub(crate) struct Viewer {
     replaying: bool,
     bots: BotService,
     modes: ModeService,
+    /// What the viewer is owed of the live facts their session watches
+    /// (P18.7).
+    facts: FactsFeed,
 }
 
 /// A slot and where it came from: a replay of events that waited unjudged,
@@ -301,12 +309,13 @@ struct BotReads {
 
 impl Viewer {
     /// The viewer `actor`, judged on `live`, their bots read through `bots`
-    /// and their modes through `modes`.
+    /// and their modes through `modes`, owed the live facts of `facts`.
     pub(crate) fn new(
         actor: Actor,
         live: LiveRights,
         bots: BotService,
         modes: ModeService,
+        facts: FactsFeed,
     ) -> Self {
         Self {
             actor,
@@ -318,6 +327,7 @@ impl Viewer {
             replaying: false,
             bots,
             modes,
+            facts,
         }
     }
 
@@ -762,6 +772,18 @@ impl Project for Viewer {
         // of them would take it away again.
         drop_removals(&mut self.slots, &self.seen);
     }
+
+    fn facts_due(&self, _now: Instant) -> Option<Instant> {
+        None
+    }
+
+    async fn facts_woken(&self) {
+        self.facts.woken().await;
+    }
+
+    async fn next_facts(&mut self, _now: Instant) -> Result<Step, Unprojected> {
+        Ok(Step::Nothing)
+    }
 }
 
 /// Drops every `bot_removed` still waiting in `slots` for a bot of `shown`,
@@ -794,13 +816,16 @@ fn refuse(user: &AuthUser, reason: &str) -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use fleet_core::auth::SessionTimes;
     use fleet_core::authz::{ModeVisibility, UserRef};
-    use fleet_core::id::{AccountId, UserId};
+    use fleet_core::id::{AccountId, SessionId, UserId};
+    use fleet_core::live::{LivePart, LiveParts};
     use fleet_testkit::system::{ManualClock, SeededRandom};
     use sqlx::sqlite::SqliteConnectOptions;
 
     use super::*;
     use crate::app::events::EventBus;
+    use crate::app::live_facts::LiveFactsService;
     use crate::grpc::registry::AgentRegistry;
     use crate::infra::sqlite::{Database, DatabaseOptions};
     use crate::ports::bots::{Access, BotAccess, UserAccess};
@@ -842,8 +867,133 @@ mod tests {
             EventBus::new(),
             true,
         );
-        let modes = ModeService::new(clock, random, Arc::clone(&store));
-        (Viewer::new(actor, LiveRights::new(store), bots, modes), db)
+        let modes = ModeService::new(clock.clone(), random, Arc::clone(&store));
+        let facts = LiveFactsService::new(clock.clone(), Arc::new(AgentRegistry::new(clock)));
+        let feed = facts.feed(session(actor).session_id, Duration::ZERO);
+        (
+            Viewer::new(actor, LiveRights::new(store), bots, modes, feed),
+            db,
+        )
+    }
+
+    /// The one session of `actor`.
+    fn session(actor: Actor) -> SocketSession {
+        SocketSession {
+            actor,
+            session_id: SessionId::new_v7(at(), [9; 10]).unwrap(),
+            times: SessionTimes {
+                created_at: at(),
+                refreshed_at: at(),
+            },
+        }
+    }
+
+    /// `viewer`'s session watches the vitals of `bots`, of which nothing is
+    /// known: the viewer is owed a frame about each that says so.
+    fn owe(viewer: &mut Viewer, bots: &[BotId]) -> LiveFactsService {
+        let clock = Arc::new(ManualClock::new(at()));
+        let facts = LiveFactsService::new(clock.clone(), Arc::new(AgentRegistry::new(clock)));
+        let session = session(viewer.actor);
+        let vitals = LiveParts::of([LivePart::Vitals]);
+        let watch: Vec<_> = bots.iter().map(|bot| (*bot, vitals)).collect();
+        facts.watch(session, &watch).unwrap();
+        viewer.facts = facts.feed(session.session_id, Duration::ZERO);
+        facts
+    }
+
+    /// The rights read at the commit count `count`: `viewer` as a Member, and
+    /// the bots 1 and 2, the first theirs and the second another Member's.
+    fn two_bots(viewer: UserId, count: u64) -> Arc<Rights> {
+        let other = UserId::new_v7(at(), [7; 10]).unwrap();
+        let of = |n, owner| BotAccess {
+            bot: bot(n),
+            account: account(n),
+            owner,
+        };
+        let member = |user| UserAccess {
+            user,
+            role: Role::Member,
+            enabled: true,
+        };
+        Arc::new(Rights::new(
+            count,
+            Access {
+                bots: vec![of(1, viewer), of(2, other)],
+                users: vec![member(viewer), member(other)],
+                ..Access::default()
+            },
+        ))
+    }
+
+    /// The rights are judged when a facts frame is sent: of two bots the
+    /// session watches, one of which its user may not see any more, the one
+    /// they see is sent, and the watch loses the other.
+    #[tokio::test]
+    async fn the_facts_of_a_bot_the_viewer_may_not_see_go_nowhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let member = Actor {
+            id: UserId::new_v7(at(), [1; 10]).unwrap(),
+            role: Role::Member,
+        };
+        let (mut viewer, db) = viewer(&dir, member).await;
+        viewer.rights = two_bots(member.id, viewer.live.count());
+        let facts = owe(&mut viewer, &[bot(1), bot(2)]);
+        let now = Instant::now();
+
+        let mut sent = Vec::new();
+        let mut turns = 0;
+        while viewer.facts_due(now).is_some() && turns < 10 {
+            if let Step::Send(frame) = viewer.next_facts(now).await.unwrap() {
+                sent.push(frame.bot_id);
+            }
+            turns += 1;
+        }
+
+        assert_eq!(sent, [Some(bot(1))]);
+        assert_eq!(turns, 2);
+        let mut left = facts.feed(session(member).session_id, Duration::ZERO);
+        assert_eq!(left.take(now).map(|(bot, _)| bot), Some(bot(1)));
+        assert_eq!(left.take(now), None, "still watched");
+        drop(viewer);
+        db.close().await;
+    }
+
+    /// A viewer whose role changed is owed nothing until their session's
+    /// check: were a frame due, the socket's loop would spin on it. Once a
+    /// commit outruns the rights, they're judged anew.
+    #[tokio::test]
+    async fn no_facts_are_due_for_a_viewer_whose_role_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = UserId::new_v7(at(), [1; 10]).unwrap();
+        let (mut viewer, db) = viewer(
+            &dir,
+            Actor {
+                id,
+                role: Role::Admin,
+            },
+        )
+        .await;
+        let _facts = owe(&mut viewer, &[bot(1)]);
+        let now = Instant::now();
+
+        viewer.rights = two_bots(id, viewer.live.count());
+        let muted = viewer.facts_due(now);
+        viewer.actor.role = Role::Member;
+        let stands = viewer.facts_due(now);
+        viewer.actor.role = Role::Admin;
+        db.write()
+            .await
+            .unwrap()
+            .commit_unaudited(UnauditedWrite::EventBatch)
+            .await
+            .unwrap();
+        let outrun = viewer.facts_due(now);
+
+        assert_eq!(muted, None);
+        assert_eq!(stands, Some(now));
+        assert_eq!(outrun, Some(now));
+        drop(viewer);
+        db.close().await;
     }
 
     /// Events of two modes an Admin made, taken by a Member's viewer: each

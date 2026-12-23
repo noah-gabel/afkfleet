@@ -1,17 +1,43 @@
-//! A watched bot's live facts on the socket (Plan.md P18.7; ADR-0063, F6).
+//! A watched bot's live facts on the socket (Plan.md P18.7; ADR-0063, F6):
+//! which sockets get them, that they carry values and are merged, never
+//! queued, how much and how often one frame goes, and that a revoke ends
+//! them for its viewer alone.
 
+use core::num::NonZeroU32;
+use core::time::Duration;
+use std::collections::BTreeMap;
+
+use fleet_api_types::facts::{FACTS_EVENT_MAX_BYTES, FACTS_EVENT_MAX_WEIGHT};
+use fleet_core::authz::Role;
 use fleet_core::id::{AccountId, BotId, UserId};
-use fleet_core::live::{Food, Health, LiveParts, LiveUpdate, Vitals};
+use fleet_core::live::{
+    Food, Health, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, Vitals,
+};
+use fleet_core::mode::HotbarSlot;
+use fleet_core::script::Position;
+use fleet_core::script::menu::{Item, ItemData};
 use fleet_proto::control::{AgentMessage, BotFacts, ServerMessage, WatchFacts};
+use fleet_server::app::events::{EVENT_BUS_CAPACITY, LiveEventKind};
 use fleet_server::grpc::registry::Verdict;
+use fleet_server::http::ws::SocketTimings;
+use fleet_server::ports::live_hints::LiveHints as _;
 use fleet_server::ports::store::Store as _;
+use fleet_testkit::log_capture;
 use serde_json::{Value, json};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use tokio_tungstenite::tungstenite::Message;
 
 use super::super::bots::Stream;
-use super::super::support::{Person, Seen, Setup, setup_entry};
+use super::super::support::{Options, Person, Seen, Setup, setup, setup_entry, setup_with};
+use super::bots::{agent_event, watched};
+use super::{
+    Piped, Served, Socket, closed, next, next_event, next_event_after_pings, ready, said, ticket,
+};
 
 /// The watch's route.
 pub(super) const WATCH: &str = "/api/v1/events/watch";
+
+const VITALS: &[&str] = &["vitals"];
 
 /// `health` half hearts and 20 of food.
 pub(super) fn vitals(health: f32) -> LiveUpdate {
@@ -76,4 +102,523 @@ pub(super) fn asked(stream: &mut Stream) -> Vec<(BotId, LiveParts)> {
             other => panic!("not a watch: {other:?}"),
         })
         .collect()
+}
+
+/// The frame that says `bot` has `health` half hearts and 20 of food.
+fn vitals_frame(bot: BotId, health: f32) -> Value {
+    json!({
+        "type": "bot_facts",
+        "bot_id": bot.to_string(),
+        "facts": { "vitals": { "health": health, "food": 20 } },
+    })
+}
+
+/// The frame that says `bot` is no longer seen.
+fn removed(bot: BotId) -> Value {
+    json!({ "type": "bot_removed", "bot_id": bot.to_string() })
+}
+
+/// The app whose sockets take a bot's next facts frame `gap` after the last.
+async fn setup_with_gap(options: SqliteConnectOptions, gap: Duration) -> Setup {
+    setup_with(
+        options,
+        Options {
+            sockets: SocketTimings {
+                facts_gap: gap,
+                ..SocketTimings::default()
+            },
+            ..Options::default()
+        },
+    )
+    .await
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_comes_to_every_socket_of_the_session_that_watches_and_to_no_other(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let (session, token) = setup.session_of(watched.viewer.id).await;
+    let another = Person {
+        id: watched.viewer.id,
+        session,
+        token,
+    };
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut first = ready(&setup, &served, &watched.viewer.token).await;
+    let mut second = ready(&setup, &served, &watched.viewer.token).await;
+    let mut others = [
+        ready(&setup, &served, &another.token).await,
+        ready(&setup, &served, &watched.member.token).await,
+    ];
+
+    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+    setup.tell(&stream, watched.bot, vitals(9.5));
+
+    for socket in [&mut first, &mut second] {
+        assert_eq!(
+            next_event_after_pings(socket).await,
+            vitals_frame(watched.bot, 9.5)
+        );
+    }
+    setup.events.bots(&[watched.bot]);
+    for socket in &mut others {
+        assert_eq!(next_event_after_pings(socket).await["type"], "bot");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_socket_that_opens_on_a_live_watch_first_gets_what_is_known(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let mut stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    setup
+        .watch(&watched.viewer, &[(watched.bot, &["vitals", "place"])])
+        .await;
+    setup.tell(&stream, watched.bot, vitals(9.5));
+    asked(&mut stream);
+
+    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+
+    assert_eq!(
+        next_event_after_pings(&mut socket).await,
+        json!({
+            "type": "bot_facts",
+            "bot_id": watched.bot.to_string(),
+            "facts": { "forgotten": ["place"], "vitals": { "health": 9.5, "food": 20 } },
+        })
+    );
+    assert_eq!(asked(&mut stream), [], "the agent was asked again");
+}
+
+/// A revoke stops the facts of the viewer it's about, who hears
+/// `bot_removed` and nothing more of the bot, while the other viewer of the
+/// same bot goes on. Once that one stops too, nobody is left who watches.
+#[sqlx::test(migrations = false)]
+async fn a_revoke_ends_the_facts_of_one_viewer_while_the_others_go_on(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let (_, marker) = setup.bot_of(watched.viewer.id, 30).await;
+    let mut stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut revoked = ready(&setup, &served, &watched.viewer.token).await;
+    let mut other = ready(&setup, &served, &watched.controller.token).await;
+    for person in [&watched.viewer, &watched.controller] {
+        setup.watch(person, &[(watched.bot, VITALS)]).await;
+    }
+    setup.tell(&stream, watched.bot, vitals(9.0));
+    for socket in [&mut revoked, &mut other] {
+        assert_eq!(
+            next_event_after_pings(socket).await,
+            vitals_frame(watched.bot, 9.0)
+        );
+    }
+
+    setup.revoke(watched.account, watched.viewer.id).await;
+    setup.tell(&stream, watched.bot, vitals(8.0));
+
+    assert_eq!(
+        next_event_after_pings(&mut revoked).await,
+        removed(watched.bot)
+    );
+    assert_eq!(
+        next_event_after_pings(&mut other).await,
+        vitals_frame(watched.bot, 8.0)
+    );
+    setup.tell(&stream, watched.bot, vitals(7.0));
+    assert_eq!(
+        next_event_after_pings(&mut other).await,
+        vitals_frame(watched.bot, 7.0)
+    );
+    setup.events.bots(&[marker]);
+    assert_eq!(
+        next_event_after_pings(&mut revoked).await["bot_id"],
+        json!(marker.to_string()),
+        "nothing more of the bot came"
+    );
+    asked(&mut stream);
+    setup.watch(&watched.controller, &[]).await;
+    assert_eq!(
+        asked(&mut stream),
+        [(watched.bot, LiveParts::NONE)],
+        "the revoked viewer still watches"
+    );
+}
+
+/// What waits for a bot's next frame when a revoke lands never goes out:
+/// the rights are judged when a frame is sent.
+#[sqlx::test(migrations = false)]
+async fn facts_that_wait_when_a_revoke_lands_never_reach_its_viewer(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::from_millis(500)).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+    setup.tell(&stream, watched.bot, vitals(9.0));
+    assert_eq!(
+        next_event_after_pings(&mut socket).await,
+        vitals_frame(watched.bot, 9.0)
+    );
+
+    setup.tell(&stream, watched.bot, vitals(8.0));
+    setup.revoke(watched.account, watched.viewer.id).await;
+
+    assert_eq!(
+        next_event_after_pings(&mut socket).await,
+        removed(watched.bot)
+    );
+}
+
+/// Between the change of a viewer's role and their session's check nothing
+/// goes out to them (R31), the facts among it.
+#[sqlx::test(migrations = false)]
+async fn a_lowered_role_mutes_the_facts_until_the_4001(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with(
+        options,
+        Options {
+            sockets: SocketTimings {
+                check_gap: Duration::from_secs(1),
+                ..SocketTimings::default()
+            },
+            ..Options::default()
+        },
+    )
+    .await;
+    let watched = watched(&setup).await;
+    setup
+        .share(
+            watched.account,
+            watched.admin.id,
+            fleet_core::authz::GrantLevel::View,
+            watched.member.id,
+        )
+        .await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.admin.token).await;
+    setup.watch(&watched.admin, &[(watched.bot, VITALS)]).await;
+    // The connect's check, then the socket's own after a commit: the next
+    // one waits for the gap.
+    super::commit_anything(&setup).await;
+    setup.hooked.until_socket_checks(2, super::PATIENCE).await;
+
+    let mut tx = setup.db.write().await.unwrap();
+    assert!(
+        tx.users()
+            .set_role(watched.admin.id, Role::Member)
+            .await
+            .unwrap()
+    );
+    tx.commit(setup_entry()).await.unwrap();
+    setup.tell(&stream, watched.bot, vitals(9.0));
+
+    assert_eq!(
+        closed(&mut socket).await,
+        said(fleet_api_types::events::SocketClose::Unauthenticated)
+    );
+}
+
+/// While a client doesn't read, what changes is merged into the newest
+/// value: it's never queued, and no value in between is sent.
+#[sqlx::test(migrations = false)]
+async fn what_waits_for_a_slow_viewer_is_merged(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::ZERO).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let piped = Piped::start(&setup);
+    let ticket = ticket(&setup, &watched.viewer.token).await;
+    let mut socket = piped.open(&watched.viewer.token, &ticket).await;
+    assert_eq!(next_event(&mut socket).await, json!({ "type": "ready" }));
+    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+
+    // The first frame doesn't fit the pipe, so the socket is held up in its
+    // send while the rest is told.
+    setup.tell(&stream, watched.bot, vitals(20.0));
+    socket.get_mut().written().await;
+    for health in [19.0, 18.0, 17.0, 16.0] {
+        setup.tell(&stream, watched.bot, vitals(health));
+    }
+    setup.events.bots(&[watched.bot]);
+
+    assert_eq!(
+        next_event(&mut socket).await,
+        vitals_frame(watched.bot, 20.0)
+    );
+    let mut rest = [next_event(&mut socket).await, next_event(&mut socket).await];
+    rest.sort_by_key(|event| event["type"].as_str().map(str::to_owned));
+    assert_eq!(rest[0]["type"], "bot", "nothing else on the socket changed");
+    assert_eq!(rest[1], vitals_frame(watched.bot, 16.0));
+}
+
+/// At most one frame for one bot in the gap; an event that isn't its facts
+/// goes out meanwhile.
+#[sqlx::test(migrations = false)]
+async fn a_bot_has_one_facts_frame_in_the_gap(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::from_secs(1)).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+    setup.tell(&stream, watched.bot, vitals(20.0));
+    assert_eq!(
+        next_event_after_pings(&mut socket).await,
+        vitals_frame(watched.bot, 20.0)
+    );
+
+    setup.tell(&stream, watched.bot, vitals(19.0));
+    agent_event(&setup, watched.bot, watched.agent, LiveEventKind::Died);
+    let meanwhile = next_event_after_pings(&mut socket).await;
+    setup.tell(&stream, watched.bot, vitals(18.0));
+    let after = next_event_after_pings(&mut socket).await;
+
+    assert_eq!(meanwhile["type"], "bot_died");
+    assert_eq!(after, vitals_frame(watched.bot, 18.0));
+}
+
+/// An item with as much lore as one keeps.
+fn heavy() -> LiveItem {
+    LiveItem::new(
+        Item::new(
+            "minecraft:dirt".parse().unwrap(),
+            NonZeroU32::MIN,
+            ItemData::new(Vec::new()),
+        )
+        .with_lore(vec!["𝕏".repeat(128); 16]),
+        None,
+    )
+}
+
+/// The heaviest inventory comes in frames no larger than the contract says,
+/// one after the other, and they say each slot once.
+#[sqlx::test(migrations = false)]
+async fn a_heavy_inventory_comes_in_bounded_frames(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::ZERO).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    setup
+        .watch(&watched.viewer, &[(watched.bot, &["inventory"])])
+        .await;
+    let inventory = LiveParts::of([LivePart::Inventory]);
+    let whole = LiveFacts::new()
+        .with_known_slots(
+            Some(HotbarSlot::try_from(3).unwrap()),
+            LiveSlot::all().map(|slot| (slot, Some(heavy()))),
+        )
+        .whole(inventory);
+    let weight = whole.weight();
+    let mut answer = LiveUpdate::forgetting(inventory);
+    answer.merge(whole);
+
+    for piece in answer.split() {
+        setup.tell(&stream, watched.bot, piece);
+    }
+
+    let mut slots: BTreeMap<u64, usize> = BTreeMap::new();
+    let mut held = Vec::new();
+    let mut frames = 0;
+    while slots.len() < LiveSlot::all().count() {
+        let text = match next(&mut socket).await {
+            Some(Message::Text(text)) => text,
+            Some(Message::Ping(_)) => continue,
+            other => panic!("not an event: {other:?}"),
+        };
+        assert!(text.len() <= FACTS_EVENT_MAX_BYTES, "{} bytes", text.len());
+        let frame: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(frame["type"], "bot_facts");
+        frames += 1;
+        held.extend(frame["facts"]["held"].as_u64());
+        for slot in frame["facts"]["slots"].as_array().into_iter().flatten() {
+            *slots.entry(slot["slot"].as_u64().unwrap()).or_default() += 1;
+        }
+    }
+    assert!(slots.values().all(|times| *times == 1), "{slots:?}");
+    assert_eq!(held, [3]);
+    assert!(
+        frames >= weight.div_ceil(FACTS_EVENT_MAX_WEIGHT),
+        "{frames}"
+    );
+}
+
+/// The place in `events` of the first of `kind`.
+fn first_of(events: &[Value], kind: &str) -> Option<usize> {
+    events.iter().position(|event| event["type"] == kind)
+}
+
+/// Every event `socket` sends until one of each of `kinds` came.
+async fn until_each(socket: &mut Socket, kinds: [&str; 2]) -> Vec<Value> {
+    let mut events = Vec::new();
+    while kinds.iter().any(|kind| first_of(&events, kind).is_none()) {
+        events.push(next_event_after_pings(socket).await);
+    }
+    events
+}
+
+/// A stream of events never holds the facts up.
+#[sqlx::test(migrations = false)]
+async fn facts_come_between_the_events_that_wait(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::ZERO).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+
+    for _ in 0..EVENT_BUS_CAPACITY / 2 {
+        agent_event(&setup, watched.bot, watched.agent, LiveEventKind::Died);
+    }
+    setup.tell(&stream, watched.bot, vitals(9.0));
+    let events = until_each(&mut socket, ["bot_facts", "bot_died"]).await;
+
+    assert!(events.len() <= 4, "{} events came first", events.len());
+}
+
+/// Nor do the facts of many bots hold an event up.
+#[sqlx::test(migrations = false)]
+async fn an_event_comes_between_the_facts_that_wait(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::ZERO).await;
+    let watched = watched(&setup).await;
+    let mut bots = Vec::new();
+    for n in 30..80 {
+        bots.push(setup.bot_of(watched.member.id, n).await.1);
+    }
+    let stream = setup.holding_facts(1, 1, &bots);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.member.token).await;
+    let parts: Vec<_> = bots.iter().map(|bot| (*bot, VITALS)).collect();
+    setup.watch(&watched.member, &parts).await;
+
+    for bot in &bots {
+        setup.tell(&stream, *bot, vitals(9.0));
+    }
+    agent_event(&setup, watched.bot, watched.agent, LiveEventKind::Died);
+    let mut events = until_each(&mut socket, ["bot_facts", "bot_died"]).await;
+
+    assert!(events.len() <= 4, "{} events came first", events.len());
+    while events.len() <= bots.len() {
+        events.push(next_event_after_pings(&mut socket).await);
+    }
+    let mut told: Vec<_> = events
+        .iter()
+        .filter(|event| event["type"] == "bot_facts")
+        .map(|event| event["bot_id"].as_str().unwrap().to_owned())
+        .collect();
+    told.sort_unstable();
+    let mut every: Vec<_> = bots.iter().map(ToString::to_string).collect();
+    every.sort_unstable();
+    assert_eq!(told, every, "each bot's facts came once");
+}
+
+/// The facts aren't on the bus, so a socket that lagged behind it says
+/// `resync` as ever and still gets the newest facts.
+#[sqlx::test(migrations = false)]
+async fn a_socket_that_lagged_behind_the_bus_still_gets_the_facts(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::ZERO).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+
+    setup.tell(&stream, watched.bot, vitals(9.0));
+    for _ in 0..=EVENT_BUS_CAPACITY {
+        agent_event(&setup, watched.bot, watched.agent, LiveEventKind::Died);
+    }
+    setup.tell(&stream, watched.bot, vitals(8.0));
+    let events = until_each(&mut socket, ["bot_facts", "resync"]).await;
+
+    let facts = first_of(&events, "bot_facts").unwrap();
+    assert_eq!(events[facts], vitals_frame(watched.bot, 8.0));
+}
+
+/// Where a bot stands and what its items say is in no line of the server's,
+/// at any level.
+#[sqlx::test(migrations = false)]
+async fn no_log_line_holds_a_coordinate_or_an_items_text(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    const NAME: &str = "canary item name";
+    log_capture::install().unwrap();
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    let close = ["place", "inventory"].as_slice();
+    setup.watch(&watched.viewer, &[(watched.bot, close)]).await;
+    let place = Place::try_new(
+        Position::try_new(48_151.625, 64.0, -16_233.5).unwrap(),
+        90.0,
+        0.0,
+        "minecraft:overworld".parse().unwrap(),
+    )
+    .unwrap();
+    let item = Item::new(
+        "minecraft:paper".parse().unwrap(),
+        NonZeroU32::MIN,
+        ItemData::new(Vec::new()),
+    )
+    .named(NAME);
+
+    setup.tell(
+        &stream,
+        watched.bot,
+        LiveUpdate::default().with_place(place).with_slot(
+            LiveSlot::try_new(36).unwrap(),
+            Some(LiveItem::new(item, None)),
+        ),
+    );
+    let frame = next_event_after_pings(&mut socket).await;
+    let answer = setup.watch(&watched.viewer, &[(watched.bot, close)]).await;
+    // Told faster than anyone may: those are lost, which has a line.
+    for _ in 0..40 {
+        setup.tell(&stream, watched.bot, vitals(9.0));
+    }
+
+    assert_eq!(frame["facts"]["place"]["x"], 48_151.625);
+    assert_eq!(answer["bots"][0]["facts"]["slots"][0]["item"]["name"], NAME);
+    for canary in ["48151.6", "16233.5", NAME] {
+        // The test's own client logs what it reads, in tungstenite.
+        log_capture::find(|line| line.contains(canary) && line.contains("fleet"))
+            .and_then(|()| log_capture::check_absent_except(canary, "tungstenite::protocol"))
+            .unwrap();
+    }
 }

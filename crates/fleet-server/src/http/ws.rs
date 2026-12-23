@@ -44,6 +44,7 @@ use axum::body::Bytes;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use fleet_api_types::events::{EventMessage, SocketClose};
+use fleet_core::live::FASTEST;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::watch;
@@ -104,6 +105,8 @@ pub struct SocketTimings {
     pub resync_gap: Duration,
     /// The gap between two checks of the session ([`CHECK_GAP`]).
     pub check_gap: Duration,
+    /// The gap between two frames of one bot's live facts ([`FASTEST`]).
+    pub facts_gap: Duration,
 }
 
 impl Default for SocketTimings {
@@ -116,6 +119,7 @@ impl Default for SocketTimings {
             close_timeout: CLOSE_TIMEOUT,
             resync_gap: RESYNC_GAP,
             check_gap: CHECK_GAP,
+            facts_gap: FASTEST,
         }
     }
 }
@@ -300,6 +304,24 @@ pub(crate) trait Project: Send + 'static {
 
     /// The socket said `resync`: its viewer fetches everything again.
     fn resynced(&mut self);
+
+    /// When its next frame of the bots' live facts may be built: `now` when
+    /// one is due already, `None` while none is owed.
+    fn facts_due(&self, now: Instant) -> Option<Instant>;
+
+    /// Waits until more of the facts is owed. Cancel-safe: what was owed
+    /// while nobody waited ends the next wait at once.
+    fn facts_woken(&self) -> impl Future<Output = ()> + Send;
+
+    /// Its next frame of the facts due at `now`, built on the rights as they
+    /// are now.
+    ///
+    /// # Errors
+    /// [`Unprojected`] when a read fails: the socket closes with 1013.
+    fn next_facts(
+        &mut self,
+        now: Instant,
+    ) -> impl Future<Output = Result<Step, Unprojected>> + Send;
 }
 
 /// What taking an event did, for [`MERGE_MAX`] (R48).
@@ -973,6 +995,21 @@ mod tests {
         }
 
         fn resynced(&mut self) {}
+
+        fn facts_due(&self, _now: Instant) -> Option<Instant> {
+            None
+        }
+
+        fn facts_woken(&self) -> impl Future<Output = ()> + Send {
+            future::pending()
+        }
+
+        fn next_facts(
+            &mut self,
+            _now: Instant,
+        ) -> impl Future<Output = Result<Step, Unprojected>> + Send {
+            future::ready(Ok(Step::Nothing))
+        }
     }
 
     /// A wake over `waiting` events, each answered `taken`, in a bus that
