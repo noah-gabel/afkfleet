@@ -383,8 +383,15 @@ static BUDGET: Mutex<Budget> = Mutex::new(Budget {
 
 impl Budget {
     /// Whether another packet is looked at.
-    fn is_open(&mut self, _now: Instant) -> bool {
-        self.bytes < usize::MAX
+    fn is_open(&mut self, now: Instant) -> bool {
+        let passed = |second| now.duration_since(second) >= Duration::from_secs(1);
+        if self.second.is_none_or(passed) {
+            *self = Self {
+                second: Some(now),
+                bytes: 0,
+            };
+        }
+        self.bytes < A_SECOND
     }
 }
 
