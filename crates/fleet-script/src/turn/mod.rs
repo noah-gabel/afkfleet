@@ -1,7 +1,8 @@
 //! [`Turn`]: what a running hook sees and what it leaves behind, and the
 //! rules every action of a script passes (ADR-0036, D4, D7 to D11, M8;
 //! ADR-0037, C4). What a hook does in a screen and a sign editor is
-//! [`menu`]'s.
+//! [`menu`]'s, and what the engine does about a server's screen for a script
+//! without a hook for it is [`screens`]'.
 //!
 //! No Rhai type is named here. The API's functions ([`crate::api`]) turn a
 //! script's values into this module's calls and its answers into the
@@ -14,6 +15,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::chat::ChatMessage;
 use fleet_core::mc::MenuView;
 use fleet_core::mode::HotbarSlot;
+use fleet_core::script::menu::ScreenId;
 use fleet_core::script::{
     ActionLimiter, ChatWatch, Given, HoldTracker, Ident, Identifier, Input, Key, Leash, Limited,
     LookingAt, MouseButton, Position, Press, Refusal, ScriptApiLevel, SendId, Snapshot, TimerName,
@@ -30,6 +32,7 @@ use crate::instance::{Moment, Presence};
 use crate::timers::{TimerError, Timers};
 
 mod menu;
+mod screens;
 
 pub(crate) use menu::{ItemView, Pace, Target, kept_lore, number_key};
 
@@ -170,6 +173,9 @@ struct Lasting {
     awaiting: bool,
     /// Whether the right button is held until the item is used up once.
     until_used: bool,
+    /// The last screen whose let-go a script without `on_menu_open` has got
+    /// over ([`screens`]).
+    over: Option<ScreenId>,
 }
 
 /// An input as a script held it when a screen let go of it.

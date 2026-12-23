@@ -12,7 +12,7 @@ use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat};
 use fleet_core::id::BotId;
 use fleet_core::mc::{Guards, MenuCommand, MenuError, MenuView, SessionError, SessionHandle};
 use fleet_core::mode::{GameAction, ModeDefinition};
-use fleet_core::script::menu::MenuAction;
+use fleet_core::script::menu::{MenuAction, ScreenId};
 use fleet_core::script::{
     ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Leash, Observed, Position, Refusal,
     Script, SendId, Snapshot, Stopwatch, candidate_line,
@@ -161,8 +161,21 @@ enum Unseen {
 /// Which call on the instance a turn makes.
 enum Call<'a> {
     Event(&'a HookEvent),
+    /// This screen opened.
+    Opened(ScreenId),
     /// A wake the script asked for at this time.
     Wake(DateTime<Utc>),
+}
+
+impl Call<'_> {
+    /// The hook it's counted as.
+    const fn hook(&self) -> Hook {
+        match self {
+            Self::Event(event) => event.hook(),
+            Self::Opened(_) => Hook::MenuOpen,
+            Self::Wake(_) => Hook::Timer,
+        }
+    }
 }
 
 /// Runs a bot's script in one session, from the mode runner's task.
@@ -570,9 +583,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                     .turn(|instance, _| instance.let_go(reason.inputs()));
                 ControlFlow::Continue(())
             }
-            Life::MenuOpened(_) => {
+            Life::MenuOpened(screen) => {
                 self.update_waits = false;
-                self.menu_hook(HookEvent::MenuOpen).await
+                self.menu_call(&Call::Opened(screen)).await
             }
             Life::MenuUpdated(_) => {
                 let now = self.clock.now();
@@ -620,6 +633,11 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// busy to say what the bot sees skips it, as a match's hook is; the
     /// next event, or the script's own timer, sees the screen as it is.
     async fn menu_hook(&mut self, event: HookEvent) -> ControlFlow<Ended> {
+        self.menu_call(&Call::Event(&event)).await
+    }
+
+    /// [`menu_hook`](Self::menu_hook), for the call that tells the instance.
+    async fn menu_call(&mut self, call: &Call<'_>) -> ControlFlow<Ended> {
         if !self.runs() {
             return ControlFlow::Continue(());
         }
@@ -629,14 +647,14 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             Err(Unseen::NotInWorld) => self.unplaced(),
             Err(Unseen::Busy) => {
                 debug!(
-                    hook = event.hook().name(),
+                    hook = call.hook().name(),
                     "the session was too busy to say what the bot sees; the hook is skipped"
                 );
                 return ControlFlow::Continue(());
             }
         };
         let presence = self.presence(seen.placed);
-        let ran = self.turn(&Call::Event(&event), &seen, presence).await;
+        let ran = self.turn(call, &seen, presence).await;
         self.after(ran, false).await
     }
 
@@ -839,13 +857,15 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             name: &self.parts.name,
         };
         // How long after the time it asked for a wake's hook begins.
-        let (hook, late) = match call {
-            Call::Event(event) => (event.hook(), Duration::ZERO),
-            Call::Wake(due) => (Hook::Timer, time::elapsed(*due, moment.now)),
+        let hook = call.hook();
+        let late = match call {
+            Call::Event(_) | Call::Opened(_) => Duration::ZERO,
+            Call::Wake(due) => time::elapsed(*due, moment.now),
         };
         let before = self.parts.stopwatch.elapsed();
         let ran = self.parts.slot.turn(|instance, limiter| match call {
             Call::Event(event) => instance.handle(event, &moment, limiter),
+            Call::Opened(screen) => instance.screen_opened(*screen, &moment, limiter),
             Call::Wake(_) => instance.wake(&moment, limiter),
         })?;
         let took = self.parts.stopwatch.elapsed().saturating_sub(before);
