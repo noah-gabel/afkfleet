@@ -82,6 +82,7 @@ fn largest_hello() -> AgentMessage {
         capacity: AgentCapacity::try_from(1000_u32).unwrap(),
         running: (0..MAX_BOTS).map(largest_snapshot).collect(),
         script_api: u32::MAX,
+        facts: u32::MAX,
     })
 }
 

@@ -89,6 +89,7 @@ fn hello() -> wire::Hello {
         capacity: 50,
         running: vec![wire_snapshot()],
         script_api: 1,
+        facts: 1,
     }
 }
 

@@ -254,7 +254,7 @@ fn enchantments_to_wire(
         .collect()
 }
 
-fn item_to_wire(item: &Item) -> wire::SeenItem {
+pub(super) fn item_to_wire(item: &Item) -> wire::SeenItem {
     wire::SeenItem {
         id: item.id().as_str().to_owned(),
         count: item.count().get(),
@@ -389,7 +389,7 @@ fn items_from_wire(
     Ok(items)
 }
 
-fn item_from_wire(item: &wire::SeenItem) -> Result<Item, ConvertError> {
+pub(super) fn item_from_wire(item: &wire::SeenItem) -> Result<Item, ConvertError> {
     let id = Identifier::try_from(item.id.as_str())
         .map_err(|_| ConvertError::new("SeenItem.id", Problem::NotAnIdentifier))?;
     let count =

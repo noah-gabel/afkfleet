@@ -614,15 +614,17 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
         1..=1000_u32,
         running(),
         any::<u32>(),
+        any::<u32>(),
     )
         .prop_map(
-            |(name, version, protocol_version, capacity, running, script_api)| Hello {
+            |(name, version, protocol_version, capacity, running, script_api, facts)| Hello {
                 name: name.parse().unwrap(),
                 agent_version: version.parse().unwrap(),
                 protocol_version,
                 capacity: AgentCapacity::try_from(capacity).unwrap(),
                 running,
                 script_api,
+                facts,
             },
         )
 }

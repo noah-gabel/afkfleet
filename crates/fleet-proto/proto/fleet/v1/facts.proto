@@ -1,0 +1,87 @@
+// A bot's live facts, while someone watches (Plan.md P18.7; ADR-0063): the
+// server tells an agent which parts of a bot's facts are wanted now, and the
+// agent sends the values that changed. A message carries values, never steps:
+// what each changed thing is now. So the agent may merge two messages that
+// wait into one, and the server can hand a viewer who joins later the whole
+// of what it was told. Every text is a Minecraft server's: the server cleans
+// and bounds it again as fleet-core does, and shows it only as plain text.
+syntax = "proto3";
+
+package fleet.v1;
+
+import "fleet/v1/screen.proto";
+
+// One part of a bot's live facts.
+enum FactsPart {
+  // Not set; never valid.
+  FACTS_PART_UNSPECIFIED = 0;
+  // Health and food.
+  FACTS_PART_VITALS = 1;
+  // Where the bot is and where it looks.
+  FACTS_PART_PLACE = 2;
+  // Its armour, its 36 slots, its offhand and the selected hotbar slot.
+  FACTS_PART_INVENTORY = 3;
+}
+
+// The parts of a bot's facts that are watched now. It replaces what was
+// watched before; no part ends the watch. An agent forgets every watch when
+// its stream ends, and the server says them again after a reconnect.
+message WatchFacts {
+  // The bot's ID, a version 7 UUID.
+  bytes bot_id = 1;
+  // The parts wanted now, each at most once.
+  repeated FactsPart parts = 2;
+}
+
+// What changed in a bot's facts: the value each changed thing has now.
+message BotFacts {
+  // The bot's ID, a version 7 UUID.
+  bytes bot_id = 1;
+  // The parts that are no longer known: the bot left its world, or its
+  // session can't tell. They are forgotten before the values below are taken.
+  repeated FactsPart forgotten = 2;
+  // Its health and food, if they changed.
+  FactsVitals vitals = 3;
+  // Where it is, if that changed.
+  FactsPlace place = 4;
+  // The selected hotbar slot, 0 to 8, if it changed.
+  optional uint32 held = 5;
+  // The slots that changed, each at most once, numbered as the bot's
+  // inventory screen numbers them: its armour 5 to 8, its 36 slots 9 to 44,
+  // its offhand 45.
+  repeated FactsSlot slots = 6;
+}
+
+// A bot's health and food. A value that is absent isn't known.
+message FactsVitals {
+  // Health, 0 to 20.
+  optional float health = 1;
+  // Food, 0 to 20.
+  optional uint32 food = 2;
+}
+
+// Where a bot is and where it looks.
+message FactsPlace {
+  // Its feet: x.
+  double x = 1;
+  // Its feet: y.
+  double y = 2;
+  // Its feet: z.
+  double z = 3;
+  // Where it looks, left and right, in degrees.
+  float yaw = 4;
+  // Where it looks, up (negative) and down.
+  float pitch = 5;
+  // The world it's in, as a registry identifier: `minecraft:overworld`.
+  string dimension = 6;
+}
+
+// What one of a bot's own slots holds now.
+message FactsSlot {
+  // Its number, 5 to 45.
+  uint32 index = 1;
+  // What it holds; absent for an empty slot.
+  SeenItem item = 2;
+  // The uses the item has when it's new, for an item that wears.
+  optional uint32 max_durability = 3;
+}

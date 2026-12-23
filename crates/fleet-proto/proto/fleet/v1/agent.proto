@@ -7,6 +7,7 @@ package fleet.v1;
 import "fleet/v1/bot.proto";
 import "fleet/v1/chat.proto";
 import "fleet/v1/common.proto";
+import "fleet/v1/facts.proto";
 import "fleet/v1/screen.proto";
 
 // The service an enrolled agent calls with its client certificate.
@@ -49,6 +50,10 @@ message AgentMessage {
     SessionRequest session_request = 5;
     // What a bot sees, as the server asked (Plan.md P16.20).
     ScreenAnswer screen = 6;
+    // What changed in a bot's facts, for a bot the server watches (P18.7).
+    // Sent only to a server that sent `WatchFacts`, which it does only for an
+    // agent whose hello names a `facts` level.
+    BotFacts facts = 7;
   }
 }
 
@@ -68,6 +73,11 @@ message Hello {
   // before scripts. The server never sends it a scripted mode of a higher
   // level (ADR-0036, D13).
   uint32 script_api = 6;
+  // The level of live facts the agent can send: 0, or absent, for an agent
+  // from before them. The server sends `WatchFacts` only to an agent that
+  // names a level of at least 1 (ADR-0063): an older agent ends its stream
+  // at a message it can't read.
+  uint32 facts = 7;
 }
 
 // A sign of life. It carries no time: the server stamps it with its own clock.
@@ -305,6 +315,9 @@ message ServerMessage {
     // whose hello says it runs script API level 2: an older one would end
     // its stream on a message it can't read.
     ScreenRequest screen_request = 11;
+    // Which parts of a bot's facts are watched now (P18.7). Only for an agent
+    // whose hello names a `facts` level.
+    WatchFacts watch_facts = 12;
   }
 }
 
