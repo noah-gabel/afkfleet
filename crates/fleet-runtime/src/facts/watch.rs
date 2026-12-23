@@ -63,6 +63,11 @@ impl FactsWatch {
         self.parts
     }
 
+    /// Holds the bot's next message back until `due`, unless it waits longer
+    /// already: for whoever sent one of the bot's from a slot before this
+    /// one, since F3 counts the bot's messages and not a slot's.
+    pub const fn rest_until(&mut self, _due: Instant) {}
+
     /// The next update once it may go; `None` when the watch has ended: a
     /// later one took its place, or the bot was removed.
     ///
@@ -111,5 +116,50 @@ impl fmt::Debug for FactsWatch {
         f.debug_struct("FactsWatch")
             .field("parts", &named(self.parts))
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+
+    use super::super::FactsSlot;
+    use super::*;
+
+    /// How long until the watch's first update came, after `rests`.
+    async fn first_after(rests: impl IntoIterator<Item = Duration>) -> Duration {
+        let begun = Instant::now();
+        let mut watch = FactsSlot::new().watch(LiveParts::ALL);
+        for rest in rests {
+            watch.rest_until(begun + rest);
+        }
+        let first = watch.next().await;
+        assert_eq!(first, Some(LiveUpdate::forgetting(LiveParts::ALL)));
+        begun.elapsed()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_watch_told_to_rest_holds_its_update_back_until_the_latest_time_named() {
+        let later = Duration::from_millis(170);
+        let sooner = Duration::from_millis(90);
+
+        assert_eq!(first_after([]).await, Duration::ZERO);
+        assert_eq!(first_after([later]).await, later);
+        assert_eq!(first_after([later, sooner]).await, later);
+    }
+
+    /// Its slot's watch is another one now: it holds up nothing.
+    #[tokio::test(start_paused = true)]
+    async fn a_watch_that_was_replaced_holds_nothing_back() {
+        let slot = FactsSlot::new();
+        let mut before = slot.watch(LiveParts::ALL);
+        let mut now = slot.watch(LiveParts::ALL);
+        let begun = Instant::now();
+
+        before.rest_until(begun + Duration::from_mins(1));
+        let first = now.next().await;
+
+        assert_eq!(first, Some(LiveUpdate::forgetting(LiveParts::ALL)));
+        assert_eq!(begun.elapsed(), Duration::ZERO);
     }
 }
