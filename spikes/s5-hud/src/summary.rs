@@ -574,7 +574,12 @@ pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> St
     if !unreadable.is_empty() {
         let _ = writeln!(
             out,
-            "- **Packets azalea couldn't read, missing here:** {unreadable}."
+            "- **Packets azalea couldn't read:** {unreadable}. Repaired by this tool, and so in here \
+             all the same: {}. Any other of them is missing.",
+            match counts(&end["repaired"]) {
+                repaired if repaired.is_empty() => "none".to_owned(),
+                repaired => repaired,
+            }
         );
     }
 

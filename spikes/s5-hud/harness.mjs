@@ -131,7 +131,7 @@ if (team) {
 
 let owner = "Owner_0,1M";
 for (let second = 1; second <= 27; second++) {
-  await sleep(start + second * 1_000 - Date.now());
+  await sleep(Math.max(0, start + second * 1_000 - Date.now()));
   const value = `${second},${String((second * 37) % 100).padStart(2, "0")}M`;
   await run(`scoreboard players display name changing hud ${text(`Changing ${value}`)}`);
   if (second % 5 === 0) await run(`title S5Probe actionbar ${text({ text: `Bar ${second}/100`, color: "yellow" })}`);

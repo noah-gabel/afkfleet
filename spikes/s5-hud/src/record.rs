@@ -4,7 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fs::File,
-    io::{BufWriter, Write as _},
+    io::{BufWriter, Cursor, Write as _},
     sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -12,6 +12,7 @@ use std::{
 use azalea::{
     FormattedText,
     app::{App, Plugin, Update},
+    buf::Ctx,
     codec::Codec,
     disconnect::DisconnectEvent,
     ecs::{self as bevy_ecs, prelude::*},
@@ -31,11 +32,12 @@ use azalea::{
                 c_boss_event::Operation, c_set_objective, c_set_player_team,
             },
         },
+        read::deserialize_packet,
     },
 };
 use serde_json::{Map, Value, json};
 
-use crate::text;
+use crate::{REPAIRED, text};
 
 /// The raw log stops growing here.
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
@@ -87,6 +89,7 @@ pub struct Log {
     bytes: u64,
     records: u64,
     received: BTreeMap<String, u64>,
+    repaired: BTreeMap<String, u64>,
     sent: BTreeMap<String, u64>,
     /// The tab list's names by UUID, for the packets that name a player by UUID alone.
     names: HashMap<String, String>,
@@ -100,6 +103,7 @@ impl Log {
             bytes: 0,
             records: 0,
             received: BTreeMap::new(),
+            repaired: BTreeMap::new(),
             sent: BTreeMap::new(),
             names: HashMap::new(),
         };
@@ -138,6 +142,7 @@ impl Log {
             "received": self.received,
             "sent": self.sent,
             "unreadable": unreadable,
+            "repaired": self.repaired,
             "cut": self.bytes > MAX_BYTES,
         });
         self.bytes = self.bytes.min(MAX_BYTES);
@@ -213,6 +218,15 @@ fn game_packets(mut packets: MessageReader<ReceiveGamePacketEvent>, recorder: Re
                 .get_or_insert_with(Instant::now);
         }
         game_packet(&mut log, ms, packet);
+    }
+    // Those come after the moment's others, whose order among them isn't known.
+    for packet in std::mem::take(&mut *REPAIRED.lock().unwrap()) {
+        let packet = deserialize_packet(Ctx::default(), &mut Cursor::new(&packet));
+        let Ok::<ClientboundGamePacket, _>(packet) = packet else {
+            continue;
+        };
+        *log.repaired.entry(packet.name().to_owned()).or_default() += 1;
+        game_packet(&mut log, ms, &packet);
     }
 }
 

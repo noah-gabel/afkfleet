@@ -9,6 +9,7 @@
 //! kind. **The user runs it so; the AI only ever runs it with `--offline`,** against the harness.
 
 mod record;
+mod repair;
 mod summary;
 mod text;
 
@@ -16,7 +17,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, File},
     path::{Path, PathBuf},
-    process::ExitCode,
+    process::{Command, ExitCode},
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -46,6 +47,7 @@ use tracing::{
 };
 
 use record::{Ended, Log, Progress, RecordPlugin};
+use repair::repair;
 
 const USAGE: &str =
     "usage: s5-hud --server <host[:port]> [--seconds 60] [--offline <name>] [--out <folder>]
@@ -54,6 +56,7 @@ const USAGE: &str =
     --offline  join under this name without signing in (a test server in offline mode)
     --out      where the two files go: target/s5-hud at the repository's root";
 
+const WHOLE_PACKETS: &str = "AZALEA_DO_NOT_CUT_OFF_PACKET_LOGS";
 /// How long one request to Microsoft's, Xbox Live's or Minecraft's services may take.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the way into the world may take, a queue or a lobby's checks included.
@@ -101,6 +104,20 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    // With this set, azalea's trace line of a packet holds all of its bytes, which `Faults` needs.
+    // It's read from the environment alone, so the tool starts itself once more with it.
+    if std::env::var_os(WHOLE_PACKETS).is_none() {
+        let again = std::env::current_exe().and_then(|tool| {
+            Command::new(tool)
+                .args(std::env::args_os().skip(1))
+                .env(WHOLE_PACKETS, "1")
+                .status()
+        });
+        return match again {
+            Ok(status) if status.success() => ExitCode::SUCCESS,
+            _ => ExitCode::FAILURE,
+        };
+    }
     // A panic's own words could hold a server's text or worse: only its place is printed.
     std::panic::set_hook(Box::new(|panic| {
         let place = panic.location().map_or_else(String::new, |place| {
@@ -334,23 +351,33 @@ static UNREADABLE: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// azalea only logs.
 const NO_SESSION: &str = "(session server)";
 
+/// The bytes of the packet azalea read last, and what `repair` made of the HUD packets it then
+/// couldn't read: `record` takes those. In memory only.
+static LAST_PACKET: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static REPAIRED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+/// A longer packet is no line of a HUD, and its bytes aren't kept.
+const LONGEST: usize = 64 * 1024;
+
 /// The process's only `tracing` subscriber. azalea reports an unreadable packet and a refused
 /// session nowhere but in its log, so this listens to those two modules' errors, keeps the
-/// packet's name and prints nothing. Everything else, azalea-auth's lines with Microsoft's
+/// packet's name and prints nothing. The packet itself is only in the trace line of azalea's
+/// reader, which comes right before: that one line is kept in memory until the next. Everything else, azalea-auth's lines with Microsoft's
 /// answers above all, is refused before it's formatted.
 struct Faults;
 
 impl Subscriber for Faults {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        *metadata.level() == Level::ERROR
-            && matches!(
-                metadata.target(),
-                "azalea_client::plugins::connection" | "azalea_client::plugins::login"
-            )
+        match metadata.target() {
+            "azalea_client::plugins::connection" | "azalea_client::plugins::login" => {
+                *metadata.level() == Level::ERROR
+            }
+            "azalea_protocol::read" => *metadata.level() == Level::TRACE,
+            _ => false,
+        }
     }
 
     fn max_level_hint(&self) -> Option<LevelFilter> {
-        Some(LevelFilter::ERROR)
+        Some(LevelFilter::TRACE)
     }
 
     fn event(&self, event: &tracing::Event<'_>) {
@@ -364,7 +391,14 @@ impl Subscriber for Faults {
         }
         let mut message = Message(String::new());
         event.record(&mut message);
+        if *event.metadata().level() == Level::TRACE {
+            *LAST_PACKET.lock().unwrap() = traced(&message.0);
+            return;
+        }
         if let Some(fault) = fault(&message.0) {
+            if let Some(packet) = repair(&fault, &LAST_PACKET.lock().unwrap()) {
+                REPAIRED.lock().unwrap().push(packet);
+            }
             *UNREADABLE.lock().unwrap().entry(fault).or_default() += 1;
         }
     }
@@ -376,6 +410,17 @@ impl Subscriber for Faults {
     fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
     fn enter(&self, _: &span::Id) {}
     fn exit(&self, _: &span::Id) {}
+}
+
+/// The bytes in the trace line of azalea's reader: `Reading packet with bytes: [1, 2]`.
+fn traced(message: &str) -> Vec<u8> {
+    message
+        .strip_prefix("Reading packet with bytes: [")
+        .and_then(|bytes| bytes.strip_suffix(']'))
+        // A byte is at most five characters long here.
+        .filter(|bytes| bytes.len() <= 5 * LONGEST)
+        .and_then(|bytes| bytes.split(", ").map(|byte| byte.parse().ok()).collect())
+        .unwrap_or_default()
 }
 
 /// What one of azalea's error lines says: the unreadable packet's name, and nothing else of the
@@ -484,6 +529,17 @@ mod tests {
             Some(NO_SESSION)
         );
         assert_eq!(fault("anything else"), None);
+    }
+
+    #[test]
+    fn a_packets_bytes_are_read_from_its_trace_line() {
+        assert_eq!(
+            traced("Reading packet with bytes: [113, 0, 255]"),
+            [113, 0, 255]
+        );
+        for line in ["Reading packet with bytes: [113, 0]...", "[113]", ""] {
+            assert!(traced(line).is_empty(), "{line}");
+        }
     }
 
     #[test]
