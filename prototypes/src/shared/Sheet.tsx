@@ -1,6 +1,8 @@
-// A sheet: a panel from the window's right edge over the app, which is held still under it. Escape,
-// the shade and Close end it, and the control that opened it gets the focus back (AppWindow). A sheet
-// opened from another one covers it: the lower one stands still too, and gets the focus back after.
+// A sheet: a panel at the window's right edge over the app, which is held still under it. It grows out of
+// the control that opened it and shrinks back into it. Escape, the shade and Close end it at once, also
+// while it still grows, and the control that opened it gets the focus back (AppWindow). A sheet opened
+// from another one covers it: the lower one stands still too, and gets the focus back after. One that
+// takes another's place crossfades with it.
 import { XIcon } from "lucide-react";
 import {
   createContext,
@@ -9,11 +11,13 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import { useAppWindow } from "../frame/window";
+import { growIn, growOut, sourceNow, takeOver } from "./motion/grow";
 import { Badge, Button, cx } from "./ui";
 
 /** Covers the sheet around it while another one is open over it; the answer uncovers it. */
@@ -40,6 +44,8 @@ export function Sheet({
   children: ReactNode;
 }) {
   const { layer, hold } = useAppWindow();
+  const around = useRef<HTMLDivElement>(null);
+  const behind = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const coverBelow = useContext(CoverContext);
@@ -50,6 +56,21 @@ export function Sheet({
     setCovered(true);
     return () => setCovered(false);
   }, []);
+  // Before the focus moves into it: until then the control that opened it can still be told.
+  useLayoutEffect(() => {
+    const [box, shade, sheet] = [around.current, behind.current, panel.current];
+    if (layer === null || box === null || shade === null || sheet === null) {
+      return;
+    }
+    const before = takeOver(name, box);
+    const source = before?.source ?? sourceNow();
+    if (before?.swap === true) {
+      growIn(sheet, null, source, "fade", { ...before.seen, panel: "0", inside: "1" });
+    } else {
+      growIn(sheet, shade, source, "sheet", before?.seen);
+    }
+    return () => growOut({ name, around: box, panel: sheet, behind: shade, source, time: "sheet" });
+  }, [layer, name]);
   useEffect(() => {
     const release = hold();
     const uncover = coverBelow();
@@ -95,13 +116,19 @@ export function Sheet({
     return null;
   }
   return createPortal(
-    <div className="pointer-events-auto absolute inset-0 flex justify-end" inert={covered}>
+    <div
+      ref={around}
+      className="pointer-events-auto absolute inset-0 flex justify-end"
+      inert={covered}
+    >
       <button
+        ref={behind}
         type="button"
+        data-name="sheet-shade"
         tabIndex={-1}
         aria-hidden="true"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-scrim"
+        className="absolute inset-0 cursor-default surface-behind"
       />
       <div
         ref={panel}
@@ -111,14 +138,12 @@ export function Sheet({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cx(
-          "relative flex w-full motion-sheet flex-col border-l bg-background text-foreground shadow-xl outline-none",
-          // A strip behind its right edge: a spring swings a little past it.
-          "after:absolute after:inset-y-0 after:left-full after:w-10 after:bg-background",
+          "relative flex w-full flex-col overflow-hidden surface-sheet outline-none",
           wide ? "max-w-lg" : "max-w-sm",
         )}
       >
-        <div className="flex items-center gap-2 border-b py-2 pr-2 pl-4">
-          <h2 id={titleId} className="text-base font-semibold">
+        <div className="flex items-center gap-2 py-2 pr-2 pl-4 shadow-[0_1px_0_var(--border)]">
+          <h2 id={titleId} className="type-section">
             {title}
           </h2>
           {mark === undefined ? null : <Badge>{mark}</Badge>}
@@ -136,7 +161,7 @@ export function Sheet({
           <CoverContext value={cover}>{children}</CoverContext>
         </div>
         {footer === undefined ? null : (
-          <div className="flex shrink-0 items-center gap-2 border-t bg-card px-4 py-3">
+          <div className="flex shrink-0 items-center gap-2 border-t bg-sheet px-4 py-3">
             <CoverContext value={cover}>{footer}</CoverContext>
           </div>
         )}

@@ -1,7 +1,9 @@
-// The prototype's primitives, in the look of the app's own (packages/ui/src/components/ui at
-// cd560975): the button, the card, the state line and a few more, on plain React and the tokens.
+// The prototype's primitives, after the app's own (packages/ui/src/components/ui at cd560975): the
+// button, the card, the state line and a few more, on plain React and the tokens. They say what a part
+// is; what that looks like is the look's, in tokens.css.
 import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from "react";
+import { Moves } from "./motion/Moves";
 import type { Edition } from "./world/types";
 import { editionName } from "./world/world";
 
@@ -11,10 +13,10 @@ export function cx(...parts: readonly (string | false | null | undefined)[]): st
 }
 
 const BUTTON =
-  "inline-flex shrink-0 items-center justify-center gap-1.5 border font-semibold whitespace-nowrap motion-fade select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default [&_svg]:pointer-events-none [&_svg]:shrink-0";
+  "inline-flex shrink-0 items-center justify-center gap-1.5 border font-semibold whitespace-nowrap control-size motion-fade select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default [&_svg]:pointer-events-none [&_svg]:shrink-0";
 const VARIANT = {
   default: "border-transparent bg-primary text-primary-foreground hover:bg-primary/90",
-  outline: "border-border bg-background hover:bg-accent dark:bg-secondary",
+  outline: "control-plain",
   secondary: "border-transparent bg-secondary text-secondary-foreground hover:bg-accent",
   ghost: "border-transparent hover:bg-accent",
   destructive: "border-transparent bg-destructive/10 text-destructive hover:border-destructive",
@@ -22,10 +24,10 @@ const VARIANT = {
 } as const;
 const SIZE = {
   default: "h-8 rounded-lg px-2.5 text-sm [&_svg]:size-4",
-  sm: "h-7 rounded-md px-2.5 text-[0.8rem] [&_svg]:size-3.5",
+  sm: "h-7 rounded-pill px-2.5 text-note [&_svg]:size-3.5",
   lg: "h-9 rounded-lg px-3.5 text-sm [&_svg]:size-4",
   icon: "size-8 rounded-lg [&_svg]:size-4",
-  "icon-sm": "size-7 rounded-md [&_svg]:size-3.5",
+  "icon-sm": "size-7 rounded-pill [&_svg]:size-3.5",
 } as const;
 
 /** The app's button. */
@@ -44,13 +46,6 @@ export function Button({
       className={cx(BUTTON, VARIANT[variant], SIZE[size], className)}
       {...props}
     />
-  );
-}
-
-/** A box with a hairline, the app's card. */
-export function Card({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div className={cx("rounded-lg border bg-card text-card-foreground", className)} {...props} />
   );
 }
 
@@ -74,11 +69,13 @@ export function Panel({
   return (
     <section
       data-name={name}
+      // Cards under each other make room for one that grows.
+      data-key={name}
       aria-labelledby={titleId}
-      className={cx("min-w-0 rounded-lg border bg-card p-3 text-card-foreground", className)}
+      className={cx("min-w-0 surface-card pad-card", className)}
     >
       <div className="mb-2 flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <h2 id={titleId} className="font-semibold">
+        <h2 id={titleId} className="type-section">
           {title}
         </h2>
         {aside}
@@ -91,45 +88,50 @@ export function Panel({
 /** What a state means at a glance. */
 export type Tone = "success" | "info" | "warning" | "destructive" | "neutral";
 
-const WORD: Record<Tone, string> = {
-  success: "text-success",
-  info: "text-info",
-  warning: "text-warning",
-  destructive: "text-destructive",
-  neutral: "text-muted-foreground",
-};
-const SQUARE: Record<Tone, string> = {
-  success: "bg-success",
-  info: "bg-info",
-  warning: "bg-warning",
-  destructive: "bg-destructive",
-  neutral: "border border-muted-foreground",
+const TONES: Record<Tone, string> = {
+  success: "tone-success",
+  info: "tone-info",
+  warning: "tone-warning",
+  destructive: "tone-destructive",
+  neutral: "tone-neutral",
 };
 
-/** A state: a small square and an uppercase mono word, as in the app. */
-export function StatusLine({ tone, children }: { tone: Tone; children: ReactNode }) {
+/**
+ * A state: a small mark and a word, in the state's colour, on its ground, or in ink beside a coloured
+ * mark, as the look has it. `bare` leaves the ground out, where many stand under each other.
+ */
+export function StatusLine({
+  tone,
+  bare = false,
+  children,
+}: {
+  tone: Tone;
+  bare?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <span
-      data-name="state"
-      className={cx(
-        "inline-flex items-center gap-1.5 font-mono text-[0.6875rem] font-semibold tracking-wider whitespace-nowrap uppercase",
-        WORD[tone],
-      )}
-    >
-      <span aria-hidden="true" className={cx("size-2 shrink-0 rounded-sm", SQUARE[tone])} />
+    <span data-name="state" className={cx("state-line", bare && "state-bare", TONES[tone])}>
+      <span
+        aria-hidden="true"
+        className={cx(
+          "size-2 shrink-0 state-mark",
+          // Stopped is hollow: the shape says it too.
+          tone === "neutral" && "border-2 border-muted-foreground bg-transparent",
+        )}
+      />
       {children}
     </span>
   );
 }
 
-/** A small label in a hairline box. */
+/** A small label. */
 export function Badge({ children, strong = false }: { children: ReactNode; strong?: boolean }) {
   return (
     <span
       data-name="badge"
       className={cx(
-        "inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-[0.6875rem] whitespace-nowrap",
-        strong ? "border-primary text-primary" : "text-muted-foreground",
+        "badge-box inline-flex h-5 shrink-0 items-center text-mark whitespace-nowrap",
+        strong ? "border-chosen font-semibold text-chosen" : "text-muted-foreground",
       )}
     >
       {children}
@@ -147,7 +149,7 @@ export function CountBadge({ count, what }: { count: number; what: string }) {
   return count === 0 ? null : (
     <span
       data-name="count-badge"
-      className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 font-mono text-[0.6875rem] font-semibold text-primary-foreground"
+      className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-count px-1 font-mono text-mark font-semibold text-count-foreground"
     >
       <span aria-hidden="true">{count}</span>
       <span className="sr-only">{what}</span>
@@ -167,11 +169,7 @@ export function ScreenTitle({ children, className }: { children: ReactNode; clas
     }
   }, []);
   return (
-    <h1
-      ref={heading}
-      tabIndex={-1}
-      className={cx("text-lg font-semibold tracking-tight outline-none", className)}
-    >
+    <h1 ref={heading} tabIndex={-1} className={cx("type-title outline-none", className)}>
       {children}
     </h1>
   );
@@ -219,9 +217,9 @@ export function Empty({
   return (
     <div
       data-name="empty-state"
-      className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-input px-6 py-12 text-center"
+      className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-input px-6 py-12 text-center"
     >
-      <p className="text-base font-semibold">{title}</p>
+      <p className="type-section">{title}</p>
       <p className="max-w-sm text-muted-foreground">{children}</p>
       {action}
     </div>
@@ -242,18 +240,14 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset
-      data-name="choice"
-      aria-label={label}
-      className="flex rounded-lg border bg-background p-0.5"
-    >
+    <fieldset data-name="choice" aria-label={label} className="flex segment-box p-0.5">
       {values.map((one) => (
         <button
           key={one.value}
           type="button"
           aria-pressed={one.value === value}
           onClick={() => onChange(one.value)}
-          className="h-6.5 rounded-md px-2.5 text-[0.8rem] font-semibold whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-primary"
+          className="h-6.5 segment px-2.5 text-note font-semibold whitespace-nowrap text-muted-foreground hover:text-foreground"
         >
           {one.label}
         </button>
@@ -281,7 +275,7 @@ export function Switch({
       aria-checked={on}
       aria-label={label}
       onClick={() => onChange(!on)}
-      className="group inline-flex h-7 w-10 shrink-0 items-center rounded-md"
+      className="group inline-flex h-7 w-10 shrink-0 items-center rounded-full control-size"
       {...props}
     >
       <span
@@ -308,7 +302,7 @@ export function Select({
     >
       <span className={hideLabel ? "sr-only" : undefined}>{label}</span>
       <select
-        className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm text-foreground [&_option]:bg-popover [&_option]:text-popover-foreground"
+        className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm text-foreground control-size [&_option]:bg-popover [&_option]:text-popover-foreground"
         {...props}
       >
         {children}
@@ -337,12 +331,12 @@ export function ChoiceCard({
       data-name="choice-card"
       aria-pressed={chosen}
       onClick={onChoose}
-      className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left hover:bg-accent aria-pressed:border-primary"
+      className="flex w-full items-center gap-3 surface-choice p-3 text-left"
     >
       {children}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="font-semibold">{title}</span>
-        <span className="text-[0.8rem] text-muted-foreground">{about}</span>
+        <span className="text-note text-muted-foreground">{about}</span>
       </span>
       <CheckIcon
         aria-hidden
@@ -352,7 +346,11 @@ export function ChoiceCard({
   );
 }
 
-/** A list in one box, a hairline between its rows. */
+/** A list, a hairline between its rows. A row that comes, goes or changes its place has a `data-key`. */
 export function Rows({ children }: { children: ReactNode }) {
-  return <ul className="divide-y overflow-hidden rounded-lg border bg-card">{children}</ul>;
+  return (
+    <Moves as="ul" className="overflow-hidden rule-y surface-list">
+      {children}
+    </Moves>
+  );
 }

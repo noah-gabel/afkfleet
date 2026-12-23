@@ -1,7 +1,9 @@
 // A small list that opens from a control: the sidebar's user, the board's server switcher. It's a
-// disclosure, not an ARIA menu: Tab goes through its buttons, Escape closes it.
+// disclosure, not an ARIA menu: Tab goes through its buttons, Escape closes it. It grows out of its
+// control and shrinks back into it.
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { leaves } from "../frame/window";
+import { useGrowth } from "./motion/useGrowth";
 import { cx } from "./ui";
 
 export interface MenuItem {
@@ -34,6 +36,7 @@ export function Menu({
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const listId = useId();
+  const list = useGrowth<HTMLUListElement>("menu", button);
   useEffect(() => {
     if (!open) {
       return;
@@ -74,10 +77,11 @@ export function Menu({
       </button>
       {open ? (
         <ul
+          ref={list}
           id={listId}
           data-name="menu"
           className={cx(
-            "absolute left-0 z-30 flex min-w-44 motion-note flex-col gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg",
+            "absolute left-0 z-30 flex min-w-44 flex-col gap-0.5 surface-float p-1 text-sm font-normal",
             side === "above" ? "bottom-full mb-1" : "top-full mt-1",
           )}
         >
@@ -91,7 +95,7 @@ export function Menu({
                   button.current?.focus();
                   item.onChoose();
                 }}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left whitespace-nowrap hover:bg-accent aria-[current=true]:font-semibold aria-[current=true]:text-primary"
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left whitespace-nowrap hover:bg-accent aria-[current=true]:font-semibold aria-[current=true]:text-chosen"
               >
                 {item.label}
               </button>
