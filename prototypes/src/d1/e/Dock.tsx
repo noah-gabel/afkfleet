@@ -118,10 +118,7 @@ export function Dock() {
           </main>
         </div>
         {linking ? (
-          <LinkAccount
-            onClose={() => setLinking(false)}
-            onLinked={() => setView({ at: "home" })}
-          />
+          <LinkAccount onClose={() => setLinking(false)} onLinked={() => setView({ at: "home" })} />
         ) : null}
       </ShellContext>
     </HeadsContext>
@@ -182,7 +179,10 @@ function Column({
           )}
         </button>
       </div>
-      <nav aria-label="Bots" className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1">
+      <nav
+        aria-label="Bots"
+        className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1"
+      >
         {world.bots.length === 0 ? null : (
           <button
             type="button"

@@ -82,7 +82,8 @@ async function shot(option, who, width, screen, clicks, { theme = "light", after
     }
     await page.waitForTimeout(200);
     await win.screenshot({ path: join(OUT, name) });
-    const way = said.length === 0 ? "as the app opens" : said.map((s) => `"${s.trim()}"`).join(" → ");
+    const way =
+      said.length === 0 ? "as the app opens" : said.map((s) => `"${s.trim()}"`).join(" → ");
     index.push(`- \`${name}\`: ${way}`);
   } catch (error) {
     failed.push(`${name}: ${String(error.message).split("\n")[0]}`);
@@ -92,19 +93,21 @@ async function shot(option, who, width, screen, clicks, { theme = "light", after
 
 const RUN = [/^Next/, /^Next/, /^Next/];
 const RUN_END = [/^Next/, /^Next/, /^Next/, /^Next/, /^Next/, /^(Next|Open the app)/];
-const scroll = (to, words) => async ({ win }) => {
-  // The page's scroller differs by option: take the tallest element that scrolls.
-  await win.evaluate((frame, top) => {
-    const scrollers = [...frame.querySelectorAll("*")].filter(
-      (el) =>
-        el.scrollHeight > el.clientHeight + 4 &&
-        ["auto", "scroll"].includes(getComputedStyle(el).overflowY),
-    );
-    scrollers.sort((one, other) => other.clientHeight - one.clientHeight);
-    scrollers[0]?.scrollTo(0, top);
-  }, to);
-  return words;
-};
+const scroll =
+  (to, words) =>
+  async ({ win }) => {
+    // The page's scroller differs by option: take the tallest element that scrolls.
+    await win.evaluate((frame, top) => {
+      const scrollers = [...frame.querySelectorAll("*")].filter(
+        (el) =>
+          el.scrollHeight > el.clientHeight + 4 &&
+          ["auto", "scroll"].includes(getComputedStyle(el).overflowY),
+      );
+      scrollers.sort((one, other) => other.clientHeight - one.clientHeight);
+      scrollers[0]?.scrollTo(0, top);
+    }, to);
+    return words;
+  };
 
 for (const o of ["a", "b", "c", "d", "e"]) {
   const way = WAY[o];

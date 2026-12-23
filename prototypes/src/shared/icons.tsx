@@ -202,10 +202,19 @@ const HAIRS = [
 ];
 /** Where the hair is, as [column, row, width, height], by style. Rows 0 and 1 always have it. */
 const HAIR_STYLES: readonly (readonly [number, number, number, number])[][] = [
-  [[0, 2, 1, 1], [7, 2, 1, 1]],
+  [
+    [0, 2, 1, 1],
+    [7, 2, 1, 1],
+  ],
   [[0, 2, 3, 1]],
-  [[0, 2, 1, 3], [7, 2, 1, 3]],
-  [[5, 2, 3, 1], [7, 3, 1, 1]],
+  [
+    [0, 2, 1, 3],
+    [7, 2, 1, 3],
+  ],
+  [
+    [5, 2, 3, 1],
+    [7, 3, 1, 1],
+  ],
 ];
 
 function hashOf(name: string): number {

@@ -47,9 +47,7 @@ export function Overview() {
           <div className="flex items-center gap-1.5 text-warning">
             <TriangleAlertIcon aria-hidden className="size-4" />
             <dt className="sr-only">Need you</dt>
-            <dd>
-              {plural(needy.length, "bot needs", "bots need")} you
-            </dd>
+            <dd>{plural(needy.length, "bot needs", "bots need")} you</dd>
           </div>
         ) : null}
       </dl>
