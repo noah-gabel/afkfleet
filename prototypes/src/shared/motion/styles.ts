@@ -27,7 +27,7 @@ export interface Style {
   times: Record<Kind, number>;
 }
 
-const GOES = { go: 150, room: 130 };
+const GOES = { go: 140, room: 120 };
 export const STYLES: Record<MovesId, Style> = {
   "1": {
     name: "Travel",

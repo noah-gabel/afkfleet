@@ -23,10 +23,12 @@ mkdirSync(OUT, { recursive: true });
 
 const STYLES = { 1: "Travel", 2: "Settle", 3: "Dissolve" };
 const LOOKS = { 1: "Graphite", 2: "Soft depth", 3: "Quiet" };
+/** When the sheet's × is pressed, in milliseconds after the press that opens it. */
+const PRESSES = [40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 260];
 /** From src/shared/motion/styles.ts: until it's first at its end, and until a fade is over. */
 const DESIGNED = {
-  goes: 150,
-  room: 130,
+  goes: 140,
+  room: 120,
   fades: { 1: 170, 2: 150, 3: 240 },
 };
 
@@ -450,7 +452,7 @@ async function clicks() {
     await page.waitForTimeout(500);
     const tries = { seen: [], there: [] };
     for (const where of ["seen", "there"]) {
-      for (const wait of [40, 80, 120, 160, 200]) {
+      for (const wait of PRESSES) {
         await page.mouse.click(...change);
         await page.waitForTimeout(wait);
         await page.mouse.click(...(where === "seen" ? await centre(cross) : there));
@@ -481,8 +483,9 @@ async function clicks() {
     const opened = await named(page, "bot-header").first().innerText();
     rows.push([
       STYLES[style],
-      tries.seen.join(", "),
-      tries.there.join(", "),
+      ...[tries.seen, tries.there].map(
+        (all) => `closes ${all.filter((one) => one === "closes").length} of ${all.length}`,
+      ),
       folding ? "folds" : "**nothing**",
       opened.includes("BerryBot") ? "**nothing**" : "opens it",
     ]);
@@ -491,7 +494,7 @@ async function clicks() {
   table(
     [
       "Style",
-      "×, 40, 80, 120, 160 and 200 ms into the opening, where it's seen",
+      `×, ${PRESSES[0]} to ${PRESSES.at(-1)} ms into the opening, where it's seen`,
       "The same where it will be",
       "The column's button, 30 ms into the closing",
       "A bot in the column, 50 ms into the fold",

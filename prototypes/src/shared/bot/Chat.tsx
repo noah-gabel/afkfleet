@@ -47,7 +47,7 @@ export function Chat({ bot }: { bot: Bot }) {
         onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
           follows.current = scrollHeight - scrollTop - clientHeight < 24;
         }}
-        className="relative flex h-52 flex-col gap-0.5 overflow-y-auto rounded-md bg-console-bg p-2 font-mono text-xs leading-5 text-console-fg"
+        className="relative flex h-52 scroll-m-2 flex-col gap-0.5 overflow-y-auto rounded-md bg-console-bg p-2 font-mono text-xs leading-5 text-console-fg"
       >
         {last === undefined ? (
           <li className="text-console-muted">Nothing yet. Start the bot to read the chat.</li>

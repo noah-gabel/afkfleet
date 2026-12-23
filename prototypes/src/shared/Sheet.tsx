@@ -21,6 +21,19 @@ import { grow } from "./motion/grow";
 import { sourceNow } from "./motion/pressed";
 import { Badge, Button, cx } from "./ui";
 
+/** Where `element` stands in `box` once nothing moves any more: its layout doesn't know of the motion. */
+function restingIn(box: HTMLElement, element: HTMLElement): { left: number; top: number } {
+  let { left, top } = box.getBoundingClientRect();
+  let one: Element | null = element;
+  while (one instanceof HTMLElement && one !== box) {
+    const outer: Element | null = one.offsetParent;
+    left += one.offsetLeft + (outer === box ? 0 : (outer?.clientLeft ?? 0));
+    top += one.offsetTop + (outer === box ? 0 : (outer?.clientTop ?? 0));
+    one = outer;
+  }
+  return { left, top };
+}
+
 /** Covers the sheet around it while another one is open over it; the answer uncovers it. */
 const CoverContext = createContext<() => () => void>(() => () => {});
 
@@ -50,6 +63,7 @@ export function Sheet({
   const behind = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
+  const cross = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const coverBelow = useContext(CoverContext);
   const [covered, setCovered] = useState(false);
@@ -86,6 +100,27 @@ export function Sheet({
       release();
     };
   }, [hold, quiet, coverBelow]);
+  // While the sheet still comes, its × moves under the pointer. A press where × will be is a press on it.
+  useEffect(() => {
+    const [box, sheet, button] = [around.current, panel.current, cross.current];
+    if (layer === null || box === null || sheet === null || button === null) {
+      return;
+    }
+    const onPress = ({ target, clientX, clientY }: MouseEvent) => {
+      const isMoving = sheet.style.transform !== "";
+      if (!isMoving || (target instanceof Element && target.closest("button, input, select"))) {
+        return;
+      }
+      const place = restingIn(box, button);
+      const x = clientX - place.left;
+      const y = clientY - place.top;
+      if (x >= 0 && y >= 0 && x <= button.offsetWidth && y <= button.offsetHeight) {
+        onClose();
+      }
+    };
+    box.addEventListener("click", onPress);
+    return () => box.removeEventListener("click", onPress);
+  }, [onClose, layer]);
   // Uncovered again: the control that opened the other sheet has the focus, or this sheet itself.
   useEffect(() => {
     if (!covered && opener.current !== null) {
@@ -159,6 +194,7 @@ export function Sheet({
             </h2>
             {mark === undefined ? null : <Badge>{mark}</Badge>}
             <Button
+              ref={cross}
               variant="ghost"
               size="icon"
               aria-label="Close"
