@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { leaves } from "../../frame/window";
+import { grow } from "../../shared/motion/grow";
 import { cx } from "../../shared/ui";
 
 export function Popover({
@@ -71,7 +72,18 @@ export function Popover({
       box.style.left = `${-over}px`;
     }
     box.scrollIntoView({ block: "nearest" });
+    // Once it stands where it stays: it grows out of the blank, and shrinks back into it.
+    const close = grow({
+      name: "blank-window",
+      around: box,
+      panel: box,
+      inner: null,
+      shade: null,
+      page: null,
+      source: button.current,
+    });
     (box.querySelector<HTMLElement>("input") ?? box).focus({ preventScroll: true });
+    return close;
   }, []);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -110,7 +122,7 @@ export function Popover({
           tabIndex={-1}
           onKeyDown={onKeyDown}
           className={cx(
-            "absolute top-full left-0 z-30 mt-1.5 flex w-88 max-w-[80vw] motion-note flex-col gap-3 rounded-lg border border-input bg-popover p-3 text-left text-sm font-normal text-popover-foreground shadow-lg outline-none",
+            "absolute top-full left-0 z-30 mt-1.5 flex w-88 max-w-[80vw] flex-col gap-3 surface-float p-3 text-left text-sm font-normal outline-none",
           )}
         >
           {children(() => close(true))}

@@ -83,6 +83,11 @@ export function knownItem(name: string): KnownItem | null {
   return ITEMS.find((one) => one.name === name) ?? null;
 }
 
+/** How the item `name` looks, whatever is known of it. */
+export function itemLook(name: string): { name: string; icon: ItemIconName } {
+  return { name, icon: knownItem(name)?.icon ?? "paper" };
+}
+
 /** What the shop pays for one `name`. */
 export function priceOf(name: string): number {
   return knownItem(name)?.price ?? 100;

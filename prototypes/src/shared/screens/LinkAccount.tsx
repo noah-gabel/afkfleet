@@ -71,7 +71,7 @@ function MicrosoftCode() {
       </p>
       <div
         data-name="microsoft-code"
-        className="flex items-center justify-between gap-2 rounded-lg border bg-card p-3"
+        className="flex items-center justify-between gap-2 surface-card pad-card"
       >
         <span className="font-mono text-xl font-semibold tracking-widest">{CODE}</span>
         <Button variant="outline" size="sm" onClick={() => setCopied(true)}>

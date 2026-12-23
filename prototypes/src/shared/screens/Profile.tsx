@@ -15,7 +15,7 @@ function Setting({ name, now, children }: { name: string; now: ReactNode; childr
     >
       <span className="flex min-w-0 flex-1 basis-48 flex-col">
         <span className="font-semibold">{name}</span>
-        <span className="text-[0.8rem] text-muted-foreground">{now}</span>
+        <span className="text-note text-muted-foreground">{now}</span>
       </span>
       {children}
     </li>

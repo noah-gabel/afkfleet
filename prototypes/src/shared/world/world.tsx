@@ -17,6 +17,7 @@ import { chatted, happened, withBot } from "./change";
 import { jobOf, serverOf } from "./jobs";
 import { SALE_EVERY, skipDay, tick } from "./pass";
 import { newBot, nextName } from "./seed";
+import { type Shown, shown } from "./show";
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
 import type { ActionId, Bot, Edition, JobId, ServerId, World } from "./types";
@@ -32,6 +33,8 @@ export type Action =
   | { type: "job"; bot: string; job: JobId }
   | { type: "say"; bot: string; text: string }
   | { type: "quick"; target: string; bots: readonly string[]; action: ActionId }
+  /** A quick action taken back while it runs. */
+  | { type: "quick-back"; target: string; action: ActionId }
   | { type: "link" }
   | { type: "sign-in-again"; account: string }
   | { type: "approve"; account: string }
@@ -43,7 +46,11 @@ export type Action =
   /** D3: takes back that it was set up like another bot. */
   | { type: "set-up-back"; bot: string }
   /** D3: "Do it now". */
-  | { type: "now"; bot: string; task: string };
+  | { type: "now"; bot: string; task: string }
+  /** The tuning panel shows a motion. */
+  /** A person moves a stack by hand; what lies in the other slot comes back. */
+  | { type: "move-stack"; bot: string; from: number; to: number }
+  | { type: "show"; what: Shown; bot: string };
 
 const TICK_MS = 500;
 const TICK = TICK_MS / 1000;
@@ -112,6 +119,10 @@ function reduce(world: World, action: Action): World {
           },
         },
       };
+    case "quick-back": {
+      const { [runningKey(action.target, action.action)]: _back, ...running } = world.running;
+      return { ...world, running };
+    }
     case "link": {
       const name = nextName(world);
       const made = {
@@ -226,6 +237,19 @@ function reduce(world: World, action: Action): World {
           ? bot
           : { ...bot, turns: askedNow(bot.turns, action.task) },
       );
+    case "move-stack":
+      return withBot(world, action.bot, (bot) => ({
+        ...bot,
+        slots: bot.slots.map((slot, at) =>
+          at === action.from
+            ? (bot.slots[action.to] ?? null)
+            : at === action.to
+              ? (bot.slots[action.from] ?? null)
+              : slot,
+        ),
+      }));
+    case "show":
+      return shown(world, action.what, action.bot);
   }
 }
 

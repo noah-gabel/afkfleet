@@ -28,7 +28,7 @@ export function FirstRun() {
     <main className="flex h-full flex-col items-center overflow-y-auto p-6">
       <div
         data-name="first-run"
-        className="m-auto flex min-h-96 w-full max-w-md flex-col gap-5 rounded-lg border bg-card p-6"
+        className="m-auto flex min-h-96 w-full max-w-md flex-col gap-5 surface-card p-6"
       >
         <div className="flex items-center gap-2 text-base tracking-tight">
           <Logo />
@@ -46,7 +46,7 @@ export function FirstRun() {
           ))}
         </div>
         <div aria-live="polite" className="flex flex-col gap-1.5">
-          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="type-hero">{title}</h1>
           <p className="text-muted-foreground">
             {step === 3 && !inD1 ? "This decides what your bots can do there." : line}
           </p>

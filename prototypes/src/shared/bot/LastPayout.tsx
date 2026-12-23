@@ -31,7 +31,7 @@ export function LastPayout({ bot, task }: { bot: Bot; task?: string }) {
   const { world } = useWorld();
   const said = words(bot, world.clock, task);
   return said === null ? null : (
-    <p data-name="last-payout" className="text-[0.8rem]">
+    <p data-name="last-payout" className="text-note">
       {said}
     </p>
   );

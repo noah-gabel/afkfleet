@@ -10,6 +10,8 @@ import { openProblem, Problem } from "../../shared/bot/Problem";
 import { isHere } from "../../shared/bot/state";
 import { amount, count } from "../../shared/format";
 import { ItemIcon } from "../../shared/icons";
+import { Moves } from "../../shared/motion/Moves";
+import { useComing } from "../../shared/motion/useComing";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Sheet } from "../../shared/Sheet";
@@ -79,7 +81,7 @@ function JobCard({ bot }: { bot: Bot }) {
           <JobPicture job={job.id} />
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <Doing bot={bot} idle={jobStatus(bot, world.clock)} />
-            <p data-name="job-settings" className="text-[0.8rem] text-muted-foreground">
+            <p data-name="job-settings" className="text-note text-muted-foreground">
               Set to: {settingsLine(setup, setup.job)}
               {spot === undefined ? "" : ", on its spot"}
             </p>
@@ -89,7 +91,7 @@ function JobCard({ bot }: { bot: Bot }) {
         <TaskProblem bot={bot} task={job.id} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
         {locked ? <PresetOff why="to change how it does this" /> : null}
-        <div className="-mx-1 flex flex-wrap gap-1 border-t pt-2">
+        <div className="-mx-1 flex flex-wrap gap-1 rule-t pt-2">
           {locked ? null : (
             <Button
               data-name="settings-button"
@@ -137,7 +139,7 @@ function BackgroundTasks({ bot }: { bot: Bot }) {
   );
   return (
     <Panel name="background-tasks" title="Background tasks">
-      <ul className="-my-1 divide-y">
+      <Moves as="ul" className="-my-1 rule-y">
         {offered.map(({ id, name, needsPreset: needs }) => (
           <BackgroundTask
             key={id}
@@ -147,14 +149,14 @@ function BackgroundTasks({ bot }: { bot: Bot }) {
             locked={needs && preset !== "on"}
           />
         ))}
-      </ul>
+      </Moves>
       {preset === "off" ? (
-        <div className="mt-2 border-t pt-2.5">
+        <div className="mt-2 rule-t pt-2.5">
           <PresetOff why="to pay out and to buy spawners" />
         </div>
       ) : null}
       {preset === "none" ? (
-        <div className="mt-2 border-t pt-2.5">
+        <div className="mt-2 rule-t pt-2.5">
           <NoPreset bot={bot} what="Pay out and Stars to spawners" />
         </div>
       ) : null}
@@ -197,8 +199,9 @@ function BackgroundTask({
   const state = taskState(bot, id, world.clock);
   const today = doneToday(bot, id, id);
   const shown = open || unready;
+  const settings = useComing<HTMLDivElement>();
   return (
-    <li data-name="background-task" className="flex flex-col gap-2 py-2.5">
+    <li data-name="background-task" data-key={id} className="flex flex-col gap-2 py-2.5">
       <div className="flex items-start gap-3">
         <Switch
           label={name}
@@ -212,11 +215,11 @@ function BackgroundTask({
           <span className="leading-7 font-semibold">{name}</span>
           <span
             className={cx(
-              "text-[0.8rem]",
+              "text-note",
               unready
-                ? "text-warning"
+                ? "tone-warning tone-word"
                 : state.phase === "running"
-                  ? "font-semibold text-info"
+                  ? "font-semibold tone-info tone-word"
                   : "text-muted-foreground",
             )}
           >
@@ -236,15 +239,16 @@ function BackgroundTask({
             onClick={() => setOpen(!open)}
           >
             Settings
-            <ChevronDownIcon aria-hidden className={open ? "rotate-180" : undefined} />
+            <ChevronDownIcon aria-hidden className={cx("motion-turn", open && "rotate-180")} />
           </Button>
         )}
       </div>
       <TaskProblem bot={bot} task={id} />
       {shown && !locked ? (
         <div
+          ref={settings}
           data-name="task-settings"
-          className="flex flex-wrap gap-x-5 gap-y-3 rounded-lg bg-muted/60 p-3"
+          className="flex flex-wrap gap-x-5 gap-y-3 surface-quiet p-3"
         >
           <TaskFields id={id} setup={setup} onChange={(next) => change(next)} />
         </div>
@@ -271,7 +275,7 @@ function TaskFields({
         <>
           <PlayerField label="To" value={payout.to} onChange={(to) => set({ to })} />
           <div className="flex flex-col gap-1">
-            <span className="text-[0.8rem] font-semibold">When</span>
+            <span className="text-note font-semibold">When</span>
             <span className="self-start">
               <Segmented
                 label="When it pays out"
@@ -392,7 +396,7 @@ function QuickActions({ bot }: { bot: Bot }) {
     );
   return (
     <Panel name="quick-actions" title="Quick actions">
-      <div className="flex flex-wrap gap-2">
+      <Moves className="flex flex-wrap gap-2">
         {button("sell", !has("sell"), "Sell now")}
         {button("payout", !has("payout"), "Pay out now")}
         <NowButton
@@ -402,9 +406,9 @@ function QuickActions({ bot }: { bot: Bot }) {
           name={`Check balance, ${bot.name}`}
         />
         {button("held", !heldRuns, "Sell the held item at auction")}
-      </div>
+      </Moves>
       {waiting === undefined || turns?.turn == null ? null : (
-        <p className="mt-2 text-[0.8rem] text-muted-foreground">
+        <p className="mt-2 text-note text-muted-foreground">
           {TASKS[waiting.kind].now}: waiting, the bot is {lower(TASKS[turns.turn.kind].doing)}.
         </p>
       )}
@@ -504,8 +508,8 @@ function HeldSheet({
         </Button>
       }
     >
-      <div className="flex items-center gap-3 rounded-lg border bg-card p-3">
-        <ItemIcon name={held.icon} className="size-8" />
+      <div className="flex items-center gap-3 surface-card pad-card">
+        <ItemIcon item={held} className="size-8" />
         <span className="font-semibold">
           {held.name} × {held.count}
         </span>

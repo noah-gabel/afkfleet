@@ -30,9 +30,9 @@ export function Declared({
             <Row label="Line" value={about} />
             {more === undefined ? null : <Row label={more.label} value={more.value} />}
             <div>
-              <dt className="text-[0.8rem] text-muted-foreground">Settings</dt>
+              <dt className="text-note text-muted-foreground">Settings</dt>
               <dd>
-                <ul className="mt-1 divide-y rounded-md border">
+                <ul className="mt-1 rule-y surface-nest">
                   {settings.map((one) => (
                     <li
                       key={one.label}
@@ -62,7 +62,7 @@ export function Declared({
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-[0.8rem] text-muted-foreground">{label}</dt>
+      <dt className="text-note text-muted-foreground">{label}</dt>
       <dd>{value}</dd>
     </div>
   );

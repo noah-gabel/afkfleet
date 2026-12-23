@@ -4,6 +4,8 @@
 import { CheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAppWindow } from "../../frame/window";
+import { Become } from "../../shared/motion/Become";
+import { ProgressFill } from "../../shared/motion/ProgressFill";
 import { Button, cx } from "../../shared/ui";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
@@ -84,7 +86,8 @@ export function NowButton({
           : label;
   const done = now.progress === null && !now.waits && now.outcome !== null;
   return (
-    <>
+    // Beside others in a row, these make room when it gets wider for what it says.
+    <span data-key={task} className="relative inline-flex">
       <Button
         data-name={still ? "do-it-now" : "quick-action"}
         variant="outline"
@@ -95,25 +98,21 @@ export function NowButton({
         className={cx(
           "relative overflow-hidden",
           now.away !== null && "opacity-60",
-          now.refused && "border-warning! text-warning",
-          done && now.outcome?.good === true && "border-success! text-success",
+          now.refused && "border-warning! tone-warning tone-word",
+          done && now.outcome?.good === true && "border-success! tone-success tone-word",
         )}
       >
-        {now.progress === null ? null : (
-          <span
-            aria-hidden="true"
-            className="absolute inset-y-0 left-0 bg-accent motion-progress"
-            style={{ width: `${now.progress * 100}%` }}
-          />
-        )}
-        <span className="relative inline-flex items-center gap-1.5">
-          {done && now.outcome?.good === true ? <CheckIcon aria-hidden /> : null}
+        <ProgressFill progress={now.progress} over={done} />
+        <Become as={text}>
+          {done && now.outcome?.good === true ? (
+            <CheckIcon aria-hidden className="text-success" />
+          ) : null}
           {text}
-        </span>
+        </Become>
       </Button>
       <output className="sr-only">
         {now.refused ? "Already waiting" : (now.outcome?.text ?? "")}
       </output>
-    </>
+    </span>
   );
 }

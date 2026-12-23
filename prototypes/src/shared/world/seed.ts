@@ -46,7 +46,7 @@ const ARMOR: readonly (Item | null)[] = [
   item("chest", "Iron chestplate", 1, "91 % left"),
   item("legs", "Iron leggings", 1, "90 % left"),
   item("boots", "Iron boots", 1, "74 % left"),
-  item("shield", "Shield", 1, "In the offhand"),
+  item("torch", "Torch", 16, "In the offhand"),
 ];
 const BARE: readonly (Item | null)[] = [null, null, null, null, null];
 

@@ -11,6 +11,7 @@ import { StateDot } from "../../shared/bot/StateDot";
 import { STATE, stateSince } from "../../shared/bot/state";
 import { money } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
+import { Rolling } from "../../shared/motion/Rolling";
 import { useShell } from "../../shared/shell";
 import { Button, cx, Empty, ScreenTitle, Select, StatusLine } from "../../shared/ui";
 import { ACTION_IDS, jobLine, jobOf, serverOf } from "../../shared/world/jobs";
@@ -153,7 +154,7 @@ function Totals({ server, bots }: { server: ServerId; bots: readonly Bot[] }) {
 function Total({ name, value }: { name: string; value: string }) {
   return (
     <div data-name="counter">
-      <dt className="text-[0.8rem] text-muted-foreground">{name}</dt>
+      <dt className="text-note text-muted-foreground">{name}</dt>
       <dd className="font-mono text-base font-semibold">{value}</dd>
     </div>
   );
@@ -170,7 +171,7 @@ function Row({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen: () 
       aria-current={current ? "true" : undefined}
       onClick={onOpen}
       data-name="board-row"
-      className="flex w-full items-center gap-3 rounded-lg border bg-card px-3 py-2 text-left hover:bg-accent aria-[current=true]:border-primary aria-[current=true]:bg-accent"
+      className="flex w-full items-center gap-3 surface-choice px-3 py-2 text-left"
     >
       <BotTile name={bot.name} colour={bot.tile} />
       <span className="flex min-w-0 flex-1 flex-col @min-[40rem]/rows:w-44 @min-[40rem]/rows:flex-none">
@@ -184,8 +185,8 @@ function Row({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen: () 
         </span>
         <span
           className={cx(
-            "truncate text-[0.8rem]",
-            problem === null ? "text-muted-foreground" : "text-warning",
+            "truncate text-note",
+            problem === null ? "text-muted-foreground" : "tone-warning tone-word",
           )}
         >
           {problem ?? `${word} ${stateSince(bot, world.clock)}`}
@@ -193,7 +194,7 @@ function Row({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen: () 
       </span>
       {hasPreset(bot) ? (
         <span data-name="balance" className="shrink-0 font-mono font-semibold">
-          {money(bot.balance)}
+          <Rolling value={bot.balance} format={money} />
         </span>
       ) : null}
     </button>

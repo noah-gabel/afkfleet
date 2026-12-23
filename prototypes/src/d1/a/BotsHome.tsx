@@ -78,7 +78,7 @@ export function BotsHome() {
 
 /** Under this width of the window the sidebar shows only icons, as the app's does today. */
 const ENTRY =
-  "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-primary @max-[66rem]/app:justify-center @max-[66rem]/app:px-0";
+  "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent aria-[current=page]:bg-here aria-[current=page]:font-semibold aria-[current=page]:text-chosen @max-[66rem]/app:justify-center @max-[66rem]/app:px-0";
 const LABEL = "@max-[66rem]/app:sr-only";
 
 function Sidebar({ view, onHome }: { view: View; onHome: () => void }) {
@@ -188,7 +188,7 @@ function User({ place }: { place: Place | null }) {
             current: place === one,
             onChoose: () => openPlace(one),
           }))}
-          triggerClassName="flex w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-left hover:bg-accent @max-[66rem]/app:justify-center @max-[66rem]/app:px-0"
+          triggerClassName="flex w-full items-center gap-2 rounded-lg border control-plain px-3 py-2 text-left motion-fade @max-[66rem]/app:justify-center @max-[66rem]/app:px-0"
           trigger={
             <>
               <span className="min-w-0 flex-1 truncate font-semibold @max-[66rem]/app:hidden">

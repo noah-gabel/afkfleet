@@ -48,7 +48,7 @@ export function Servers() {
                   </Badge>
                 </div>
                 <span className="truncate">{server.motd}</span>
-                <span className="text-[0.8rem] text-muted-foreground">
+                <span className="text-note text-muted-foreground">
                   {server.address === null ? "Address from the preset" : server.address}
                   {" · "}
                   {bots === 0 ? "none of your bots" : plural(bots, "of your bots", "of your bots")}
@@ -59,7 +59,7 @@ export function Servers() {
                   {world.life.pings[server.id]} ms
                 </span>
                 <span
-                  className={`text-[0.8rem] ${matches ? "text-muted-foreground" : "text-warning"}`}
+                  className={`text-note ${matches ? "text-muted-foreground" : "tone-warning tone-word"}`}
                 >
                   {matches
                     ? `${server.version}, matches`
@@ -94,7 +94,7 @@ function Presets() {
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="font-semibold">HugoSMP preset</span>
           <span>Selling, payouts, the auction, balance and stars, for your bots on HugoSMP.</span>
-          <span className="text-[0.8rem] text-muted-foreground">
+          <span className="text-note text-muted-foreground">
             {on
               ? "On for you. Everyone switches it on for themselves."
               : "Off for you. What your bots already do goes on."}

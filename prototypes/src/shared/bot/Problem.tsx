@@ -45,7 +45,8 @@ export function Problem({
   return (
     <div
       data-name="problem"
-      className={`flex flex-wrap items-start gap-x-2 gap-y-1.5 ${boxed ? "rounded-lg border border-warning bg-card px-3 py-2" : "border-t pt-2.5"}`}
+      data-key="problem"
+      className={`flex flex-wrap items-start gap-x-2 gap-y-1.5 ${boxed ? "surface-alert" : "rule-t pt-2.5"}`}
     >
       <TriangleAlertIcon
         aria-hidden

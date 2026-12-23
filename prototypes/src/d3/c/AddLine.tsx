@@ -37,11 +37,11 @@ export function AddLine({
                 disabled={has}
                 aria-label={`Add: ${lineWords(line)}`}
                 onClick={() => onAdd(one.kind)}
-                className="flex w-full items-start gap-3 rounded-lg border bg-card p-3 text-left hover:bg-accent disabled:opacity-60 disabled:hover:bg-card"
+                className="flex w-full items-start gap-3 surface-choice p-3 text-left disabled:opacity-60"
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <StillSentence line={line} />
-                  <span className="text-[0.8rem] text-muted-foreground">
+                  <span className="text-note text-muted-foreground">
                     {has
                       ? "Already in the list."
                       : kept === undefined

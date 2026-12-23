@@ -2,9 +2,10 @@
 // in the Workshop's example they're only drawn.
 import { useState } from "react";
 import { listed } from "../../shared/format";
+import { ItemIcon } from "../../shared/icons";
 import { Sheet } from "../../shared/Sheet";
 import { Button, cx, Segmented } from "../../shared/ui";
-import { SPAWNER_STARS } from "../../shared/world/items";
+import { itemLook, SPAWNER_STARS } from "../../shared/world/items";
 import type { Bot } from "../../shared/world/types";
 import type { RoutineLine } from "../own";
 import { AmountField, IntervalField, NumberField, PlayerField } from "../shared/fields";
@@ -18,7 +19,7 @@ export function blankLook(empty: boolean): string {
   return cx(
     "inline-block max-w-full rounded-md px-1.5 text-left font-semibold break-words",
     empty
-      ? "border border-dashed border-warning text-warning"
+      ? "border border-dashed border-warning tone-warning tone-word"
       : "bg-accent text-primary underline decoration-dotted underline-offset-4",
   );
 }
@@ -34,10 +35,26 @@ export function StillSentence({ line }: { line: RoutineLine }) {
           <span key={at}>{piece} </span>
         ) : (
           <span key={piece.blank}>
-            <span className={blankLook(piece.empty)}>{piece.text}</span>{" "}
+            <span className={blankLook(piece.empty)}>
+              <InBlank text={piece.text} items={piece.items} />
+            </span>{" "}
           </span>
         ),
       )}
+    </span>
+  );
+}
+
+/** What stands in a blank: its words, and before an item's name its picture. */
+function InBlank({ text, items = [] }: { text: string; items?: readonly string[] | undefined }) {
+  const [first] = items;
+  return first === undefined ? (
+    text
+  ) : (
+    <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
+      <ItemIcon item={itemLook(first)} className="size-5 shrink-0" />
+      {/* The button's own line doesn't reach into a box of its own. */}
+      <span className="min-w-0 underline decoration-dotted underline-offset-4">{text}</span>
     </span>
   );
 }
@@ -67,7 +84,7 @@ export function Sentence({
           // biome-ignore lint/suspicious/noArrayIndexKey: a sentence's pieces never change places
           return <span key={at}>{piece} </span>;
         }
-        const { blank, text, empty } = piece;
+        const { blank, text, empty, items } = piece;
         const label = `${HOLDS[blank]}: ${empty ? "not filled in yet" : text}`;
         const look = cx(blankLook(empty), BUTTON);
         return (
@@ -81,7 +98,7 @@ export function Sentence({
                 onClick={() => setOpen(blank)}
                 className={look}
               >
-                {text}
+                <InBlank text={text} items={items} />
               </button>
             ) : (
               <Popover
@@ -192,7 +209,7 @@ function WhenFields({
         />
       </span>
       {line.by === null ? null : line.by === "asked" ? (
-        <span className="text-[0.8rem] text-muted-foreground">
+        <span className="text-note text-muted-foreground">
           It waits for “Do it now” on its line.
         </span>
       ) : line.by === "every" ? (

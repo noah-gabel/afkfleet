@@ -19,6 +19,7 @@ import {
 import { useState } from "react";
 import { useActivity } from "../activity";
 import { plural } from "../format";
+import { Moves } from "../motion/Moves";
 import { useShell } from "../shell";
 import { Button, Select } from "../ui";
 import { dayName } from "../world/events";
@@ -80,10 +81,10 @@ export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
     <div className="flex flex-col gap-4">
       {days.map((day) => (
         <section key={day} aria-label={dayName(day, world.clock)}>
-          <h2 className="mb-1.5 text-[0.8rem] font-semibold text-muted-foreground">
+          <h2 className="mb-1.5 text-note font-semibold text-muted-foreground">
             {dayName(day, world.clock)}
           </h2>
-          <ol className="divide-y rounded-lg border bg-card">
+          <Moves as="ol" className="overflow-hidden rule-y surface-list">
             {events
               .filter((event) => event.day === day)
               .map((event) => {
@@ -91,6 +92,7 @@ export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
                   <li
                     data-name="event"
                     key={event.id}
+                    data-key={event.id}
                     className="flex min-h-9 items-start gap-2.5 px-3 py-2"
                   >
                     <EventIcon kind={event.kind} />
@@ -101,7 +103,7 @@ export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
                   </li>
                 );
               })}
-          </ol>
+          </Moves>
         </section>
       ))}
     </div>
@@ -156,7 +158,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
             </option>
           ))}
         </Select>
-        <output className="text-[0.8rem] text-muted-foreground">
+        <output className="text-note text-muted-foreground">
           {filtered ? `${shown.length} of ${events.length} events` : plural(events.length, "event")}
         </output>
         {filtered ? (
@@ -166,7 +168,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
         ) : null}
       </div>
       {shown.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-input px-4 py-8 text-center text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-input px-4 py-8 text-center text-muted-foreground">
           Nothing matches these filters.
         </p>
       ) : (

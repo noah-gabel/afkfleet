@@ -1,15 +1,20 @@
 // What the bot carries: 27 slots, the hotbar's nine set apart under them, and what it wears. A slot
 // with something in it is a button: hovering or focusing it names the item, a click keeps it named in
-// the line below. The arrow keys move between them, so the grid is one stop for the Tab key.
+// the line below. The arrow keys move between them, so the grid is one stop for the Tab key. A stack that
+// comes in is seen coming, one that's gone is seen leaving, and one can be dragged to another slot.
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useTip } from "../../frame/window";
 import { ItemIcon } from "../icons";
+import { Rolling } from "../motion/Rolling";
+import { useStackLeaving, useStacks } from "../motion/useStacks";
+import { HAS_TEXTURES } from "../pictures/Pixels";
 import { cx, Panel } from "../ui";
 import type { Bot, Item } from "../world/types";
+import { useWorld } from "../world/world";
 
 const WORN = ["Head", "Chest", "Legs", "Feet", "Offhand"];
 
-interface Slot {
+export interface Slot {
   /** Its number on the whole panel: the hotbar's 0 to 8, then the 27, then what's worn. */
   at: number;
   /** Where it is, in words. */
@@ -33,6 +38,12 @@ export function Inventory({ bot }: { bot: Bot }) {
   const named = slots.find((slot) => slot.at === picked) ?? null;
   const used = bot.slots.filter((item) => item !== null).length;
   const grid = useRef<HTMLDivElement>(null);
+  const { act } = useWorld();
+  useStacks(grid, bot.slots, (from, to) => {
+    if (from < bot.slots.length && to < bot.slots.length) {
+      act({ type: "move-stack", bot: bot.name, from, to });
+    }
+  });
   // The order on the screen: what's worn, the bag, the hotbar.
   const order = [...worn, ...bag, ...hotbar].filter((slot) => slot.item !== null);
   const [stop, setStop] = useState<number | null>(null);
@@ -71,15 +82,19 @@ export function Inventory({ bot }: { bot: Bot }) {
     <Panel
       name="inventory"
       title="Inventory"
-      aside={<span className="text-[0.8rem] text-muted-foreground">{used} of 36 slots used</span>}
+      aside={<span className="text-note text-muted-foreground">{used} of 36 slots used</span>}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
-      <div ref={grid} onKeyDown={onKeyDown} className="flex max-w-[26rem] flex-col gap-2">
-        <div className="grid grid-cols-9 gap-1">{worn.map(cell)}</div>
-        <div className="grid grid-cols-9 gap-1">{bag.map(cell)}</div>
-        <div className="grid grid-cols-9 gap-1 border-t pt-2">{hotbar.map(cell)}</div>
+      <div
+        ref={grid}
+        onKeyDown={onKeyDown}
+        className="@container flex max-w-[26rem] flex-col gap-2"
+      >
+        <div className={SLOTS}>{worn.map(cell)}</div>
+        <div className={SLOTS}>{bag.map(cell)}</div>
+        <div className={cx(SLOTS, "rule-t pt-2")}>{hotbar.map(cell)}</div>
       </div>
-      <p className="mt-2 min-h-5 text-[0.8rem] text-muted-foreground">
+      <p className="mt-2 min-h-5 text-note text-muted-foreground">
         {named === null || named.item === null ? (
           "Pick a slot to see what's in it."
         ) : (
@@ -95,9 +110,18 @@ export function Inventory({ bot }: { bot: Bot }) {
   );
 }
 
-const CELL = "relative flex aspect-square items-center justify-center rounded-md border";
+/**
+ * Nine slots beside each other. A texture has its size in whole pixels, so there a slot is never smaller
+ * than one with its frame, and the gaps give way first.
+ */
+const SLOTS = HAS_TEXTURES
+  ? "grid grid-cols-9 gap-[clamp(0px,calc((100cqi-9*(var(--pixel)*16+2px))/8),4px)]"
+  : "grid grid-cols-9 gap-1";
 
-function SlotCell({
+/** The slot itself, which stays while its stack comes and goes. The held one has the accent's frame. */
+const CELL = "relative block aspect-square";
+
+export function SlotCell({
   slot,
   held,
   picked,
@@ -114,41 +138,91 @@ function SlotCell({
 }) {
   const tip = useTip();
   const { item } = slot;
+  const frame = held && "border-2 border-primary";
   if (item === null) {
     return (
       <span
+        data-cell={slot.at}
         data-name="item-slot"
-        className={cx(CELL, held ? "border-2 border-primary" : "bg-muted/50")}
+        className={cx(CELL, frame, "surface-slot-empty")}
       />
     );
   }
   const { onFocus: showName, ...hover } = tip(`${item.name} × ${item.count}`, "top");
   return (
-    <button
-      type="button"
-      data-name="item-slot"
-      data-slot-at={slot.at}
-      tabIndex={tabStop ? 0 : -1}
-      aria-label={`${item.name}, ${item.count}, ${slot.place}`}
-      aria-pressed={picked}
-      onClick={onPick}
-      onFocus={(event) => {
-        onFocus();
-        showName(event);
-      }}
-      {...hover}
+    <span data-cell={slot.at} className={CELL}>
+      <button
+        type="button"
+        data-name="item-slot"
+        data-slot-at={slot.at}
+        tabIndex={tabStop ? 0 : -1}
+        aria-label={`${item.name}, ${item.count}, ${slot.place}`}
+        aria-pressed={picked}
+        onClick={onPick}
+        onFocus={(event) => {
+          onFocus();
+          showName(event);
+        }}
+        {...hover}
+        className={cx(
+          "absolute inset-0 surface-slot motion-fade hover:bg-accent aria-pressed:bg-accent",
+          frame,
+        )}
+      >
+        <Stack key={item.name} item={item} />
+      </button>
+    </span>
+  );
+}
+
+/** What lies in a slot. */
+function Stack({ item }: { item: Item }) {
+  const leaving = useStackLeaving(item.name);
+  return (
+    <span
+      ref={leaving}
+      data-stack={item.name}
+      className="absolute inset-0 flex touch-none items-center justify-center rounded-md"
+    >
+      <ItemIcon item={item} className="size-3/5" />
+      {item.count === 1 ? null : (
+        <span className={cx(COUNT, "text-tiny leading-3.5")}>
+          <Rolling value={item.count} format={(count) => String(Math.round(count))} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** How many, in the slot's corner. Over a whole picture a number needs an edge of its own. */
+const COUNT = cx(
+  "absolute right-0.5 bottom-0 font-mono font-semibold",
+  HAS_TEXTURES && "text-rimmed",
+);
+
+/**
+ * One slot standing alone, as the picture of something: the same as the grid's, in the grid's size or
+ * large. It's no button and says nothing by itself; what stands beside it does.
+ */
+export function ItemSlot({ item, big = false }: { item: Item | null; big?: boolean }) {
+  return (
+    <span
+      data-name="lone-slot"
+      aria-hidden="true"
       className={cx(
-        CELL,
-        "bg-muted hover:bg-accent aria-pressed:bg-accent",
-        held ? "border-2 border-primary" : null,
+        "relative inline-flex shrink-0 items-center justify-center",
+        item === null ? "surface-slot-empty" : "surface-slot",
+        big
+          ? "size-[max(3.75rem,calc(var(--pixel-big)*16+10px))]"
+          : "size-[max(2.25rem,calc(var(--pixel)*16+4px))]",
       )}
     >
-      <ItemIcon name={item.icon} className="size-3/5" />
-      {item.count === 1 ? null : (
-        <span className="absolute right-0.5 bottom-0 font-mono text-[0.625rem] leading-3.5 font-semibold">
+      {item === null ? null : <ItemIcon item={item} big={big} className="size-3/5" />}
+      {item === null || item.count === 1 ? null : (
+        <span className={cx(COUNT, big ? "right-1 bottom-0.5 text-xs" : "text-tiny leading-3.5")}>
           {item.count}
         </span>
       )}
-    </button>
+    </span>
   );
 }

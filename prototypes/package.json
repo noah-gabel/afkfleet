@@ -3,7 +3,7 @@
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
-  "packageManager": "pnpm@12.9.1",
+  "packageManager": "pnpm@12.10.1",
   "engines": {
     "node": ">=24"
   },
@@ -11,7 +11,8 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "single": "vite build && node scripts/single-file.mjs"
+    "single": "vite build && node scripts/single-file.mjs",
+    "mine": "node scripts/mojang.mjs && vite build --mode mine && node scripts/single-file.mjs --mine"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",

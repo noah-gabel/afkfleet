@@ -1,13 +1,23 @@
-// The prototype's own bar: which topic and option, for whom, how large the window is, the theme, D3's
-// preset switch and its time, the element names, the tuning panel, and Start over. It has a surface of its own, so nobody takes it for a part
-// of the app.
-import { ChevronsRightIcon, RotateCcwIcon, SlidersHorizontalIcon, TagIcon } from "lucide-react";
+// The prototype's own bar: which topic and option, which look and how dense, for whom, how large the window
+// is, the theme, D3's preset switch and its time, the element names, the tuning panel, and Start over. It
+// has a surface of its own, so nobody takes it for a part of the app.
+import {
+  ChevronsRightIcon,
+  FlaskConicalIcon,
+  RotateCcwIcon,
+  SlidersHorizontalIcon,
+  TagIcon,
+} from "lucide-react";
 import { timeOfDay } from "../shared/format";
+import type { MovesId } from "../shared/motion/styles";
+import { HAS_TEXTURES } from "../shared/pictures/Pixels";
 import { dateOf } from "../shared/world/events";
 import { useWorld } from "../shared/world/world";
 import { BarButton, Choice } from "./BarButton";
 import {
   type Choices,
+  DENSITIES,
+  MOVES,
   optionsOf,
   PACES,
   type Pace,
@@ -17,14 +27,21 @@ import {
   THEMES,
   TOPICS,
 } from "./choices";
+import { LOOK_NAMES, type LookId } from "./looks";
 
 export function Bar({
   choices,
   onChange,
+  onLook,
+  onMoves,
   onStartOver,
 }: {
   choices: Choices;
   onChange: (change: Partial<Choices>) => void;
+  /** Another look: it brings its own values, so whoever changed some is asked first. */
+  onLook: (look: LookId) => void;
+  /** Another style of motion. */
+  onMoves: (moves: MovesId) => void;
   onStartOver: () => void;
 }) {
   const activity = choices.topic === "d3";
@@ -34,6 +51,11 @@ export function Bar({
       className="z-10 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 bg-frame px-3 py-1.5 text-xs text-frame-foreground"
     >
       <p className="font-mono font-semibold">Prototype, fake data</p>
+      {HAS_TEXTURES ? (
+        <p className="rounded-md bg-frame-accent px-2 py-0.5 font-semibold">
+          Mojang's textures: this file is yours alone, don't pass it on
+        </p>
+      ) : null}
       {choices.only === null ? (
         <>
           <Choice
@@ -50,6 +72,22 @@ export function Bar({
           />
         </>
       ) : null}
+      <Choice name="Look" values={LOOK_NAMES} value={choices.look} onChange={onLook} />
+      <Choice name="Motion" values={MOVES} value={choices.moves} onChange={onMoves} />
+      <BarButton
+        title="The same six moments in all three styles, beside each other"
+        pressed={choices.lab}
+        onClick={() => onChange({ lab: !choices.lab })}
+      >
+        <FlaskConicalIcon aria-hidden className="size-3" />
+        Motion lab
+      </BarButton>
+      <Choice
+        name="Density"
+        values={DENSITIES}
+        value={choices.density}
+        onChange={(density) => onChange({ density })}
+      />
       <Choice
         name="Who"
         values={PEOPLE}

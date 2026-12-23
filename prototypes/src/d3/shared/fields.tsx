@@ -40,7 +40,7 @@ export function Field({
   const id = useId();
   return (
     <div data-name={name} className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className={hideLabel ? "sr-only" : "text-[0.8rem] font-semibold"}>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : "text-note font-semibold"}>
         {label}
       </label>
       {children({ id, describedBy: `${id}-hint`, invalid: problem !== null })}
@@ -48,8 +48,8 @@ export function Field({
         id={`${id}-hint`}
         aria-live="polite"
         className={cx(
-          "text-[0.8rem] empty:hidden",
-          problem === null ? "text-muted-foreground" : "text-destructive",
+          "text-note empty:hidden",
+          problem === null ? "text-muted-foreground" : "tone-destructive tone-word",
         )}
       >
         {problem ?? hint}

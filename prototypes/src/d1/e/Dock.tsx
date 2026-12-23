@@ -1,6 +1,7 @@
 // Option E, "Rail and list": the user's own idea, B's rail and D's list as one thing. The left
 // column belongs to the bots: each with its head, and in a wide window also its name, its state and
-// its job. In a narrow window, or when the person folds it, it's a rail of heads. "All bots" on top
+// its job. In a narrow window, or when the person folds it, it's a rail of heads: the heads stay where
+// they are, the names come and go beside them, and the page takes the room. "All bots" on top
 // is the overview; everything else sits at the column's foot. With exactly one bot the app opens on
 // that bot, otherwise on the overview, so nothing has to be remembered between visits.
 import {
@@ -21,6 +22,8 @@ import { StateDot } from "../../shared/bot/StateDot";
 import { STATE } from "../../shared/bot/state";
 import { BotTile, HeadsContext } from "../../shared/icons";
 import { Menu } from "../../shared/Menu";
+import { Moves } from "../../shared/motion/Moves";
+import { useFold } from "../../shared/motion/useFold";
 import { PlaceIcon } from "../../shared/PlaceIcon";
 import { PlaceCount } from "../../shared/PlaceList";
 import { LinkAccount } from "../../shared/screens/LinkAccount";
@@ -126,7 +129,11 @@ export function Dock() {
 }
 
 const ROW =
-  "relative flex w-full items-center gap-2.5 rounded-lg text-left hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-primary";
+  "relative flex w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-lg text-left motion-fade hover:bg-accent aria-[current=page]:bg-here aria-[current=page]:text-chosen";
+/** What stands beside a head or an icon: there only while the column has room for it. */
+const NAME = "min-w-0 flex-1 fold-name whitespace-nowrap";
+/** The same for a mark on a corner of the head, which is there only while the names aren't. */
+const CORNER = "fold-corner";
 
 function Column({
   view,
@@ -141,37 +148,39 @@ function Column({
 }) {
   const { world } = useWorld();
   const { openBot, openLink, openPlace } = useShell();
+  const column = useRef<HTMLElement>(null);
+  useFold(column, open);
   const tip = useTip();
   const places = placesOf(world.persona).filter(
     (place) => place !== "profile" && place !== "connection",
   );
   const place = view.at === "place" ? view.place : view.at === "bot" ? view.from : null;
-  const own = world.bots.filter((bot) => bot.sharedBy === null);
-  const shared = world.bots.filter((bot) => bot.sharedBy !== null);
+  // Who needs their person stands first, among their own and among the shared ones.
+  const needs = (bot: Bot) => (openProblem(bot, world) === null ? 1 : 0);
+  const sorted = world.bots.toSorted((one, other) => needs(one) - needs(other));
+  const own = sorted.filter((bot) => bot.sharedBy === null);
+  const shared = sorted.filter((bot) => bot.sharedBy !== null);
   const online = world.bots.filter((bot) => bot.state === "online").length;
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null).length;
-  const pad = open ? "px-2.5 py-1.5" : "justify-center p-1.5";
   return (
     <aside
+      ref={column}
       data-name="column"
-      className={cx(
-        "flex shrink-0 flex-col gap-2 border-r bg-sidebar text-sidebar-foreground",
-        open ? "w-52 p-2.5" : "w-14 p-1.5",
-      )}
+      className="group/column flex w-[calc(var(--spacing)*(14+38*var(--fold)))] shrink-0 flex-col gap-2 surface-column p-1 pt-2 control-size"
     >
-      <div className={cx("flex shrink-0 items-center gap-2", open ? "h-8 pl-2" : "flex-col")}>
-        <Logo />
-        {open ? (
-          <span className="flex-1 text-base tracking-tight">
+      <div className="relative h-[calc(var(--spacing)*(16-7*var(--fold)))] shrink-0">
+        <span className="absolute top-0 left-0 flex h-9 w-full items-center gap-2 overflow-hidden pl-3">
+          <Logo />
+          <span className={cx(NAME, "text-base tracking-tight")}>
             <Wordmark />
           </span>
-        ) : null}
+        </span>
         <button
           type="button"
           data-name="column-fold"
           aria-label={open ? "Show only the heads" : "Show the bots' names"}
           onClick={onFold}
-          className="rounded-md p-1.5 text-muted-foreground hover:bg-accent"
+          className="absolute top-[calc(var(--spacing)*(9-8*var(--fold)))] right-[calc(var(--spacing)*(2.5-1.5*var(--fold)))] rounded-md p-1.5 text-muted-foreground motion-fade hover:bg-accent"
           {...tip(open ? "Show only the heads" : "Show the bots' names")}
         >
           {open ? (
@@ -192,37 +201,33 @@ function Column({
             aria-current={view.at === "home" ? "page" : undefined}
             aria-label={`All bots, ${online} of ${world.bots.length} online${needy > 0 ? `, ${needy} need you` : ""}`}
             onClick={onHome}
-            className={cx(ROW, pad)}
+            className={cx(ROW, "p-1.5")}
             {...(open ? {} : tip(`All bots, ${online} of ${world.bots.length} online`))}
           >
-            <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg border bg-card">
+            <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg border control-plain">
               <LayoutGridIcon aria-hidden className="size-4.5" />
-              {needy > 0 && !open ? <NeedsYou /> : null}
+              {needy > 0 ? <NeedsYou /> : null}
             </span>
-            {open ? (
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="font-semibold">All bots</span>
-                <span className="text-[0.8rem] text-muted-foreground">
-                  {online} of {world.bots.length} online
-                </span>
+            <span className={cx(NAME, "flex flex-col")}>
+              <span className="font-semibold">All bots</span>
+              <span className="text-note text-muted-foreground">
+                {online} of {world.bots.length} online
               </span>
-            ) : null}
-            {needy > 0 && open ? (
-              <TriangleAlertIcon aria-hidden className="size-4 shrink-0 text-warning" />
-            ) : null}
+            </span>
+            {needy > 0 ? <NeedsYouBeside /> : null}
           </button>
         )}
-        <ul className="flex flex-col gap-1">
+        <Moves as="ul" className="flex flex-col gap-1">
           {[...own, ...shared].map((bot, at) => (
-            <li key={bot.name}>
+            <li key={bot.name} data-key={bot.name}>
               {at === own.length && own.length > 0 ? (
-                open ? (
-                  <p className="px-2.5 pt-1.5 pb-0.5 text-[0.6875rem] text-muted-foreground">
+                // A line under the heads, a heading beside the names, in the same room.
+                <span className="relative flex h-5 items-center px-1.5">
+                  <span aria-hidden="true" className={cx(CORNER, "absolute inset-x-2 border-t")} />
+                  <span className={cx(NAME, "text-mark text-muted-foreground")}>
                     Shared with you
-                  </p>
-                ) : (
-                  <hr className="mx-2 my-1" />
-                )
+                  </span>
+                </span>
               ) : null}
               <BotRow
                 bot={bot}
@@ -232,19 +237,19 @@ function Column({
               />
             </li>
           ))}
-        </ul>
+        </Moves>
         <button
           type="button"
           data-name="add-bot"
           aria-label="Add a bot"
           onClick={openLink}
-          className={cx(ROW, pad, "text-muted-foreground")}
+          className={cx(ROW, "p-1.5 text-muted-foreground")}
           {...(open ? {} : tip("Add a bot"))}
         >
           <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-dashed">
             <PlusIcon aria-hidden className="size-4" />
           </span>
-          {open ? <span>Add a bot</span> : null}
+          <span className={NAME}>Add a bot</span>
         </button>
       </nav>
       <nav aria-label="Everything else" className="flex shrink-0 flex-col gap-0.5 border-t pt-2">
@@ -256,17 +261,20 @@ function Column({
             aria-current={place === one ? "page" : undefined}
             aria-label={PLACE_NAMES[one]}
             onClick={() => openPlace(one)}
-            className={cx(ROW, open ? "px-2.5 py-1.5" : "justify-center p-2")}
+            className={cx(ROW, "gap-4 py-1.5 pl-4")}
             {...(open ? {} : tip(PLACE_NAMES[one]))}
           >
             <PlaceIcon place={one} />
-            {open ? <span className="flex-1">{PLACE_NAMES[one]}</span> : null}
-            <span className={open ? "" : "absolute top-0 right-0.5"}>
+            <span className={NAME}>{PLACE_NAMES[one]}</span>
+            <span
+              // Beside the name, or on the icon's corner.
+              className="absolute top-[calc(50%*var(--fold))] right-[calc(var(--spacing)*(0.5+1.5*var(--fold)))] -translate-y-[calc(50%*var(--fold))]"
+            >
               <PlaceCount place={one} />
             </span>
           </button>
         ))}
-        <User place={view.at === "place" ? view.place : null} open={open} />
+        <User place={view.at === "place" ? view.place : null} />
       </nav>
     </aside>
   );
@@ -277,10 +285,20 @@ function NeedsYou() {
   return (
     <span
       data-name="needs-you"
-      className="absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-full bg-background"
+      className={cx(
+        CORNER,
+        "absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-full bg-background",
+      )}
     >
       <TriangleAlertIcon aria-hidden className="size-3 text-warning" />
     </span>
+  );
+}
+
+/** The same at a row's end, beside the names. */
+function NeedsYouBeside() {
+  return (
+    <TriangleAlertIcon aria-hidden className={cx(NAME, "mr-1 size-4 flex-none text-warning")} />
   );
 }
 
@@ -308,32 +326,30 @@ function BotRow({
       aria-current={current ? "page" : undefined}
       aria-label={said}
       onClick={onOpen}
-      className={cx(ROW, open ? "px-2.5 py-1.5" : "justify-center p-1.5")}
+      className={cx(ROW, "p-1.5")}
       {...(open ? {} : tip(said))}
     >
       <span className="relative inline-flex shrink-0">
         <BotTile name={bot.name} colour={bot.tile} />
         <StateDot state={bot.state} />
-        {needsYou && !open ? <NeedsYou /> : null}
+        {needsYou ? <NeedsYou /> : null}
       </span>
-      {open ? (
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-mono text-[0.8rem] font-semibold">{bot.name}</span>
-          <span className="flex items-center gap-1.5 truncate text-[0.75rem] text-muted-foreground">
-            <StatusLine tone={tone}>{word}</StatusLine>
-            <span className="truncate">{doing.short}</span>
-          </span>
+      <span className={cx(NAME, "flex flex-col gap-0.5")}>
+        <span className="truncate font-mono text-note font-semibold">{bot.name}</span>
+        <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+          <StatusLine tone={tone} bare>
+            {word}
+          </StatusLine>
+          <span className="truncate">{doing.short}</span>
         </span>
-      ) : null}
-      {needsYou && open ? (
-        <TriangleAlertIcon aria-hidden className="size-4 shrink-0 text-warning" />
-      ) : null}
+      </span>
+      {needsYou ? <NeedsYouBeside /> : null}
     </button>
   );
 }
 
 /** The person's name, which opens their Profile and the Connection. */
-function User({ place, open }: { place: Place | null; open: boolean }) {
+function User({ place }: { place: Place | null }) {
   const { world } = useWorld();
   const { openPlace } = useShell();
   const own: readonly Place[] = ["profile", "connection"];
@@ -353,21 +369,24 @@ function User({ place, open }: { place: Place | null; open: boolean }) {
         current: place === one,
         onChoose: () => openPlace(one),
       }))}
-      triggerClassName={cx(
-        "mt-1 flex w-full items-center gap-2 rounded-lg border bg-card py-2 text-left hover:bg-accent",
-        open ? "px-3" : "justify-center px-0",
-      )}
+      triggerClassName="relative mt-1 flex h-9 w-full items-center gap-2 overflow-hidden rounded-lg border control-plain px-3 text-left motion-fade"
       trigger={
-        open ? (
-          <>
-            <span className="min-w-0 flex-1 truncate font-semibold">{world.me}</span>
-            <ChevronsUpDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          </>
-        ) : (
-          <span aria-hidden="true" className="font-mono text-xs font-semibold uppercase">
+        <>
+          <span
+            aria-hidden="true"
+            className={cx(
+              CORNER,
+              "absolute inset-0 flex items-center justify-center font-mono text-xs font-semibold uppercase",
+            )}
+          >
             {world.me.slice(0, 2)}
           </span>
-        )
+          <span className={cx(NAME, "truncate font-semibold")}>{world.me}</span>
+          <ChevronsUpDownIcon
+            aria-hidden
+            className={cx(NAME, "size-3.5 flex-none text-muted-foreground")}
+          />
+        </>
       }
     />
   );

@@ -85,7 +85,7 @@ export function TemplateForm({
         onChange={(id, value) => setDraft((now) => ({ ...now, [id]: value }))}
       />
       {tried && missing.length > 0 ? (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="tone-destructive tone-word">
           Still needed: {missing.map((field) => field.label).join(", ")}.
         </p>
       ) : null}
@@ -164,7 +164,7 @@ function FieldControl({
               Use current position
             </Button>
           </div>
-          <p className="text-[0.8rem] text-muted-foreground">
+          <p className="text-note text-muted-foreground">
             So it can find its way back if it's pushed.
           </p>
         </Labelled>
@@ -213,9 +213,9 @@ function FieldControl({
         <div className="flex items-center gap-3">
           <Switch label={field.label} on={value === true} onChange={onChange} />
           <span className="flex min-w-0 flex-col">
-            <span className="text-[0.8rem] font-semibold">{field.label}</span>
+            <span className="text-note font-semibold">{field.label}</span>
             {field.hint === undefined ? null : (
-              <span className="text-[0.8rem] text-muted-foreground">{field.hint}</span>
+              <span className="text-note text-muted-foreground">{field.hint}</span>
             )}
           </span>
         </div>
@@ -240,10 +240,10 @@ function FieldControl({
 function Labelled({ field, children }: { field: Field; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-[0.8rem] font-semibold">{field.label}</span>
+      <span className="text-note font-semibold">{field.label}</span>
       {children}
       {field.hint === undefined ? null : (
-        <p className="text-[0.8rem] text-muted-foreground">{field.hint}</p>
+        <p className="text-note text-muted-foreground">{field.hint}</p>
       )}
     </div>
   );

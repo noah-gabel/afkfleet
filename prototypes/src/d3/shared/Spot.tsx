@@ -28,7 +28,7 @@ export function SpotPicker({
   }
   const taken = spot !== null && same(spot, at);
   return (
-    <div data-name="spot" className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+    <div data-name="spot" className="flex flex-col gap-2 surface-card pad-card">
       <div className="flex items-start gap-2.5">
         <MapPinIcon
           aria-hidden
@@ -36,13 +36,13 @@ export function SpotPicker({
         />
         <dl className="flex min-w-0 flex-1 flex-col gap-1">
           <div>
-            <dt className="text-[0.8rem] text-muted-foreground">
+            <dt className="text-note text-muted-foreground">
               {bot.state === "online" ? "It stands at" : "It last stood at"}
             </dt>
             <dd className="font-mono">{spotWords(at)}</dd>
           </div>
           <div>
-            <dt className="text-[0.8rem] text-muted-foreground">Its spot</dt>
+            <dt className="text-note text-muted-foreground">Its spot</dt>
             <dd className={spot === null ? "text-muted-foreground" : "font-mono"}>
               {spot === null ? "Not set: it stays wherever it is" : spotWords(spot)}
             </dd>
@@ -61,9 +61,7 @@ export function SpotPicker({
         {taken ? <CheckIcon aria-hidden /> : null}
         {taken ? "This is its spot" : "Use current position"}
       </Button>
-      <p className="text-[0.8rem] text-muted-foreground">
-        So it can find its way back if it's pushed.
-      </p>
+      <p className="text-note text-muted-foreground">So it can find its way back if it's pushed.</p>
     </div>
   );
 }

@@ -1,19 +1,22 @@
 // Writes the prototype as one HTML file that opens from the disk, with no server and no network.
 //
-//   node scripts/single-file.mjs      (after `vite build`; `pnpm single` does both)
+//   node scripts/single-file.mjs      (after `vite build`; `pnpm single` does both): the friends' file
+//   node scripts/single-file.mjs --mine      (`pnpm mine`): the user's own, with Mojang's textures
 //
 // It takes the build in target/dist/, puts the script and the styles into the page (the fonts are
 // already `data:` URLs in the styles) and adds a CSP that allows only what's inline, so the browser
 // itself refuses any request. It fails, and writes nothing, if anything in the result still points
-// outside the file.
+// outside the file, or if the friends' file holds any picture or any byte of Mojang's (no-mojang.mjs).
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { foundIn } from "./no-mojang.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const DIST = join(ROOT, "target", "dist");
-const OUT = join(ROOT, "target", "afkfleet-prototype.html");
+const IS_MINE = process.argv.includes("--mine");
+const DIST = join(ROOT, "target", IS_MINE ? "dist-mine" : "dist");
+const OUT = join(ROOT, "target", `afkfleet-prototype${IS_MINE ? "-mine" : ""}.html`);
 
 const CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:";
@@ -95,7 +98,15 @@ const page = markup
     return `<script type="module">${code}</script>`;
   });
 
+const { problems: mojangs, checked } = foundIn(page);
+if (!IS_MINE && mojangs.length > 0) {
+  process.stderr.write(`Not written: the friends' file isn't clean.\n${mojangs.join("\n")}\n`);
+  process.exit(1);
+}
 writeFileSync(OUT, page);
 process.stdout.write(
-  `${OUT}\n${Math.round(Buffer.byteLength(page) / 1024)} KB, all of it inline\n`,
+  `${OUT}\n${Math.round(Buffer.byteLength(page) / 1024)} KB, all of it inline\n` +
+    (IS_MINE
+      ? "It holds Mojang's textures: it's yours alone, don't pass it on.\n"
+      : `Nothing of Mojang's in it: ${checked}\n`),
 );
