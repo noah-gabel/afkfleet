@@ -1,6 +1,7 @@
 // The three looks D2 chose between, as their numbers: what the tuning panel starts from. The user took
-// look 2 with these values (D2-1); the other two stay here to compare. The rest of a look, its colours and what a card or a sheet is made of, is in tokens.css under
-// "The looks", chosen by `data-look` on the app window.
+// look 2 with these values (D2-1); the other two stay here to compare. The rest of a look, its colours
+// and what a card or a sheet is made of, is in tokens.css under "The looks", chosen by `data-look` on
+// the app window.
 
 import type { Values } from "./choices";
 import type { Tuning } from "./tuning";

@@ -1,10 +1,10 @@
 // Measures what the blur behind a sheet costs on this PC, in a real window.
 //
 // Run `pnpm mine` first, then from this folder: `node scripts/measure-blur.mjs`. An Edge window opens for
-// about a minute and a half with the user's own file at 800×600 and opens and closes a sheet by itself, 20 times
-// with the blur and 20 times without it, in dark and then in light. Leave the window in front and don't
-// touch anything. The result is in target/shots/d2/blur.md. With Minecraft running beside it the numbers
-// say what the blur costs while playing; this script never starts it or looks for it.
+// about a minute and a half with the user's own file at 800×600 and opens and closes a sheet by itself,
+// 20 times with the blur and 20 times without it, in dark and then in light. Leave the window in front
+// and don't touch anything. The result is in target/shots/d2/blur.md. With Minecraft running beside it
+// the numbers say what the blur costs while playing; this script never starts it or looks for it.
 //
 // A frame's time is the gap between two of the page's own turns, so it shows what a person sees as a
 // stutter, whoever caused it: the page, the browser or the graphics card. Exit code 1 if the blur wasn't

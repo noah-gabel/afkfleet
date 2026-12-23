@@ -60,7 +60,8 @@ import { useBack } from "./useBack";
 type View =
   | { at: "home" }
   | { at: "bot"; name: string }
-  | { at: "place"; place: Place; part: AdminPart };
+  /** `script`: the one that's open in the Workshop. */
+  | { at: "place"; place: Place; part: AdminPart; script: string | null };
 
 const HOME: View = { at: "home" };
 
@@ -72,7 +73,7 @@ function keyOf(view: View): string {
     case "bot":
       return `bot ${view.name}`;
     case "place":
-      return view.place === "admin" ? `admin ${view.part}` : view.place;
+      return view.place === "admin" ? `admin ${view.part}` : `${view.place} ${view.script ?? ""}`;
   }
 }
 const isSame = (one: View, other: View) => keyOf(one) === keyOf(other);
@@ -121,7 +122,8 @@ export function Dock() {
   const shell = useMemo<Shell>(
     () => ({
       openBot: (name) => go({ at: "bot", name }),
-      openPlace: (place, part = "people") => go({ at: "place", place, part }),
+      openPlace: (place, part = "people") => go({ at: "place", place, part, script: null }),
+      openScript: (script) => go({ at: "place", place: "workshop", part: "people", script }),
       openLink: () => setLinking(true),
     }),
     [go],
@@ -148,13 +150,13 @@ export function Dock() {
               ) : null}
             </div>
             <main
-              key={view.at === "place" ? view.place : keyOf(view)}
+              key={view.at === "place" && view.place === "admin" ? "admin" : keyOf(view)}
               className="relative min-h-0 flex-1 overflow-y-auto p-4 pt-1"
             >
               <KeptContext value={step?.kept ?? null}>
                 {view.at === "place" ? (
                   <div className="mx-auto max-w-3xl">
-                    <PlaceScreen place={view.place} part={view.part} />
+                    <PlaceScreen place={view.place} part={view.part} script={view.script} />
                   </div>
                 ) : bot !== undefined ? (
                   <BotPage bot={bot} />

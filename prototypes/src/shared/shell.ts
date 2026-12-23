@@ -28,6 +28,11 @@ export function placesOf(persona: Persona): readonly Place[] {
 export interface Shell {
   openBot: (name: string) => void;
   openPlace: (place: Place, part?: AdminPart) => void;
+  /**
+   * Opens a script of the Workshop's as a screen of its own, where the way back is over every screen. A
+   * shell without that leaves it to the Workshop, which has a link back then.
+   */
+  openScript?: (id: string) => void;
   /** Starts linking an account. */
   openLink: () => void;
 }

@@ -6,14 +6,23 @@ import { Connection, Profile } from "./Profile";
 import { Servers } from "./Servers";
 import { Workshop } from "./Workshop";
 
-export function PlaceScreen({ place, part }: { place: Place; part: AdminPart }) {
+export function PlaceScreen({
+  place,
+  part,
+  script = null,
+}: {
+  place: Place;
+  part: AdminPart;
+  /** Which of the Workshop's scripts is open, where the shell opens them. */
+  script?: string | null;
+}) {
   switch (place) {
     case "accounts":
       return <Accounts />;
     case "servers":
       return <Servers />;
     case "workshop":
-      return <Workshop />;
+      return <Workshop script={script} />;
     case "admin":
       return <Admin part={part} />;
     case "profile":

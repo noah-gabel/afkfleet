@@ -516,6 +516,23 @@ async function back() {
     if (stops.some((one) => one !== "H1")) {
       found.push(`${way}: the focus is on ${stops.join(", ")}`);
     }
+    // A script in the Workshop is a screen like any other, and no screen has a link back of its own.
+    await named(page, "nav-workshop").click();
+    await named(page, "script-row").first().click();
+    await page.waitForTimeout(200);
+    const links = await named(page, "back-button").count();
+    if (links > 0) {
+      found.push(`a script has ${links} link back of its own under "Back"`);
+    }
+    await go();
+    await page.waitForTimeout(250);
+    if ((await title()) !== "Workshop") {
+      found.push(`${way}: from a script it leads to ${await title()}`);
+    }
+    if ((await named(page, "back").count()) > 0) {
+      await go();
+      await page.waitForTimeout(250);
+    }
     // At the first screen it does nothing more.
     if (way !== "button") {
       await go();
