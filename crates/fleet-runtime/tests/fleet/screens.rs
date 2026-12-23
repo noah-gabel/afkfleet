@@ -12,10 +12,10 @@ use fleet_core::bot::BotSpec;
 use fleet_core::mc::{MenuCommand, MenuError, SessionError, SessionEvent};
 use fleet_core::mode::{GameAction, ModeDefinition};
 use fleet_core::script::menu::{ClickGate, Screen, ScreenId, ScreenKind, StateId, WindowId};
-use fleet_core::script::{Input, MouseButton, Refusal, ScriptDraft};
+use fleet_core::script::{Input, Key, MouseButton, Refusal, ScriptDraft};
 use fleet_runtime::ScriptLog;
 use fleet_script::Asked;
-use fleet_testkit::mc::{Performed, SessionController};
+use fleet_testkit::mc::{Performed, PressOutcome, SessionController};
 use proptest::prelude::*;
 
 use crate::harness::{BOT, Harness, Setup, emit, running, secs};
@@ -25,6 +25,7 @@ use crate::scripted::{actions, draft, lines, logged, ms, online, pass, scripted,
 const FARM: &str = "fn on_join(first) { mouse.right.hold(); }";
 
 const RIGHT: Input = Input::Mouse(MouseButton::Right);
+const FORWARD: Input = Input::Key(Key::Forward);
 
 fn level_2(source: &str) -> ScriptDraft {
     ScriptDraft {
@@ -513,6 +514,180 @@ async fn a_script_with_on_menu_open_never_hears_of_a_screen_that_was_gone_unread
     assert_eq!(presses(&controller), 1);
 }
 
+// --- A hook presses after a screen whose opening is heard later ---
+
+/// How a hook comes to press after a server's screen has opened and closed,
+/// with its opening not heard yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// While the runner waited for the bot's placement at the join.
+    AtTheJoin,
+    /// The same at a respawn.
+    AtARespawn,
+    /// The same in another world.
+    InAnotherWorld,
+    /// While the hook's snapshot was on its way.
+    BehindTheSnapshot,
+    /// The session was too busy when the opening was read. The server closed
+    /// the screen, and the hook runs before the opening is told again.
+    WhileItsKept,
+}
+
+/// The script's hook that presses in this `way`.
+const fn hook(way: Way) -> &'static str {
+    match way {
+        Way::AtTheJoin => "on_join(first)",
+        Way::AtARespawn => "on_respawn()",
+        Way::InAnotherWorld => "on_world_change()",
+        Way::BehindTheSnapshot | Way::WhileItsKept => "on_timer(name)",
+    }
+}
+
+/// A bot whose hook has just run `presses` in this `way`: the time is the
+/// press's.
+async fn pressed_after_a_screen(way: Way, presses: &str) -> (Harness, SessionController) {
+    let source = match way {
+        // Its own timer writes later whether it holds the input.
+        Way::AtTheJoin | Way::AtARespawn | Way::InAnotherWorld => format!(
+            "fn {} {{ {presses} }}\nfn on_timer(name) {{ look(name); }}",
+            hook(way)
+        ),
+        Way::BehindTheSnapshot | Way::WhileItsKept => format!(
+            "fn on_join(first) {{ timer.after(2100, \"press\"); }}\nfn {} {{ if name == \"press\" {{ {presses} }} else {{ look(name); }} }}",
+            hook(way)
+        ),
+    };
+    let source = format!(
+        "{source}\nfn look(name) {{ log.info(`${{name}} ${{keys.forward.held || mouse.right.held}}`); }}"
+    );
+    let screen = server_screen(&mut ClickGate::new());
+    let opens_and_closes = async |controller: &SessionController| {
+        pass(ms(10)).await;
+        controller.open_screen(screen.clone());
+        pass(ms(10)).await;
+        controller.close_screen();
+        pass(ms(30)).await;
+    };
+    let (harness, controller) = if way == Way::AtTheJoin {
+        starting(&source).await
+    } else {
+        farming(&source).await
+    };
+    match way {
+        Way::AtTheJoin | Way::InAnotherWorld => {
+            controller.delay_observe(ms(50));
+            emit(
+                &controller,
+                if way == Way::AtTheJoin {
+                    SessionEvent::Joined
+                } else {
+                    SessionEvent::WorldChanged
+                },
+            );
+            opens_and_closes(&controller).await;
+        }
+        Way::AtARespawn => {
+            controller.withhold_respawns();
+            emit(&controller, SessionEvent::Died);
+            pass(secs(5)).await;
+            controller.delay_observe(ms(50));
+            controller.confirm_respawns();
+            opens_and_closes(&controller).await;
+        }
+        Way::BehindTheSnapshot => {
+            controller.delay_answer(ms(50));
+            // The timer is due 100 ms from now, less the join's own.
+            pass(ms(99)).await;
+            opens_and_closes(&controller).await;
+        }
+        Way::WhileItsKept => {
+            controller.fail_actions(SessionError::QueueFull);
+            pass(ms(49)).await;
+            controller.open_screen(screen);
+            pass(ms(10)).await;
+            controller.close_screen();
+            controller.succeed_actions();
+            pass(ms(40)).await;
+        }
+    }
+    controller.delay_observe(Duration::ZERO);
+    controller.delay_answer(Duration::ZERO);
+    (harness, controller)
+}
+
+/// Whatever the way: the opening heard after it lets go of nothing that went
+/// down after its screen. The input is down in the session from the press to
+/// its end and no longer, `held` says the same, and it's pressed once.
+#[rstest::rstest]
+#[tokio::test(start_paused = true)]
+async fn what_a_hook_presses_after_a_screen_is_no_let_go_of_that_screens(
+    #[values(
+        Way::AtTheJoin,
+        Way::AtARespawn,
+        Way::InAnotherWorld,
+        Way::BehindTheSnapshot,
+        Way::WhileItsKept
+    )]
+    way: Way,
+    #[values(
+        ("keys.forward.hold_for(200);", FORWARD, Some(200)),
+        ("mouse.right.hold_for(300);", RIGHT, Some(300)),
+        ("mouse.right.hold();", RIGHT, None)
+    )]
+    hold: (&str, Input, Option<u64>),
+) {
+    let (press, input, length) = hold;
+    let presses = format!("{press} timer.after(250, \"soon\"); timer.after(10000, \"late\");");
+    let (mut harness, controller) = pressed_after_a_screen(way, &presses).await;
+    let mut down = vec![controller.held() == [input]];
+
+    let end = length.unwrap_or(5_000);
+    pass(ms(end / 2)).await;
+    down.push(controller.held() == [input]);
+    pass(ms(end - end / 2 - 1)).await;
+    down.push(controller.held() == [input]);
+    pass(ms(1)).await;
+    let at_its_end = controller.held();
+    pass(secs(60)).await;
+
+    assert_eq!(down, [true; 3], "it's down to its end");
+    let at_the_end: &[Input] = if length.is_some() { &[] } else { &[input] };
+    assert_eq!(at_its_end, at_the_end);
+    assert_eq!(controller.held(), at_the_end);
+    assert_eq!(controller.presses(), [(input, PressOutcome::WentDown)]);
+    assert_eq!(
+        lines(&mut harness),
+        [
+            format!("soon {}", end > 250),
+            format!("late {}", length.is_none())
+        ]
+    );
+}
+
+/// The screen is still open when the press goes out: nothing went down, so
+/// the opening heard after it presses again.
+#[tokio::test(start_paused = true)]
+async fn a_press_that_went_out_behind_an_open_screen_is_made_again() {
+    let source = "fn on_join(first) { timer.after(2100, \"t\"); }\nfn on_timer(name) { mouse.right.hold(); }";
+    let (_harness, controller) = farming(source).await;
+    let screen = server_screen(&mut ClickGate::new());
+    controller.delay_answer(ms(50));
+    pass(ms(109)).await;
+
+    controller.open_screen(screen.clone());
+    pass(secs(60)).await;
+
+    assert_eq!(closed(&controller), [screen.id()]);
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(
+        controller.presses(),
+        [
+            (RIGHT, PressOutcome::BehindAScreen),
+            (RIGHT, PressOutcome::WentDown)
+        ]
+    );
+}
+
 // --- A script with `on_menu_open`, where no other test above has it (N1, N2, N4) ---
 
 /// What it writes: whether a screen is open in each hook.
@@ -639,9 +814,19 @@ async fn live(source: &str, steps: &[(Duration, Step)]) -> (Harness, SessionCont
 }
 
 /// A join, an opening and a close in every order they can come in, any time
-/// apart, read at once or late.
+/// apart, read at once or late. The button is pressed once at the join, and
+/// once more only if the screen opened after that: never while it's down, and
+/// never behind the screen. A `hold_for` is over in the end, in the session
+/// too.
+#[rstest::rstest]
+#[case::until_a_release("mouse.right.hold();", true)]
+#[case::for_300_ms("mouse.right.hold_for(300);", false)]
 #[tokio::test(start_paused = true)]
-async fn a_farm_holds_its_button_whatever_order_a_join_an_opening_and_a_close_come_in() {
+async fn a_farm_holds_its_button_whatever_order_a_join_an_opening_and_a_close_come_in(
+    #[case] holds: &str,
+    #[case] stays: bool,
+) {
+    let source = format!("fn on_join(first) {{ {holds} }}");
     let orders: [&[Step]; 5] = [
         &[Step::Join, Step::Open],
         &[Step::Open, Step::Join],
@@ -663,10 +848,29 @@ async fn a_farm_holds_its_button_whatever_order_a_join_an_opening_and_a_close_co
                             .zip(order.iter().copied()),
                     );
 
-                    let (_harness, controller, _) = live(FARM, &steps).await;
+                    let (_harness, controller, _) = live(&source, &steps).await;
 
                     assert_eq!(controller.screen(), None, "{steps:?}");
-                    assert_eq!(controller.held(), [RIGHT], "{steps:?}");
+                    let down: &[Input] = if stays { &[RIGHT] } else { &[] };
+                    assert_eq!(controller.held(), down, "{steps:?}");
+                    let presses = controller.presses();
+                    assert!(
+                        presses
+                            .iter()
+                            .all(|press| *press == (RIGHT, PressOutcome::WentDown)),
+                        "{presses:?} for {steps:?}"
+                    );
+                    let at = |step| {
+                        let place = order.iter().position(|found| *found == step).unwrap();
+                        [0, second, second + third][place]
+                    };
+                    // The hook runs once the session has said what the bot
+                    // sees. At one moment with the opening, either is first.
+                    let (hook, opening) = (at(Step::Join) + delay, at(Step::Open));
+                    if stays && (hook != opening || delay == 0) {
+                        let expected = if opening > hook { 2 } else { 1 };
+                        assert_eq!(presses.len(), expected, "{steps:?}");
+                    }
                 }
             }
         }
@@ -706,20 +910,72 @@ fn step() -> impl Strategy<Value = Vec<(Duration, Step)>> {
     ]
 }
 
+/// How the farm of a random session holds its button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// Until it's released.
+    Open,
+    /// Until the item is used up once.
+    UntilUsed,
+    /// For this many milliseconds.
+    For(u64),
+}
+
+fn hold() -> impl Strategy<Value = Hold> {
+    prop_oneof![
+        3 => Just(Hold::Open),
+        2 => Just(Hold::UntilUsed),
+        // Over before its press is allowed again, and long after.
+        4 => (5_u64..60).prop_map(|tens| Hold::For(tens * 10)),
+        2 => (6_u64..60).prop_map(|hundreds| Hold::For(hundreds * 100)),
+        // Not over in the whole session.
+        1 => Just(Hold::For(600_000)),
+    ]
+}
+
+/// What timers the farm has beside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Timers {
+    /// None: nothing runs after `on_join` but what the engine does.
+    None,
+    /// One every second, whose hook does nothing.
+    Tick,
+    /// One every 30 s, whose hook writes whether the button is held.
+    Look,
+}
+
+fn timers() -> impl Strategy<Value = Timers> {
+    prop_oneof![
+        2 => Just(Timers::None),
+        2 => Just(Timers::Tick),
+        1 => Just(Timers::Look),
+    ]
+}
+
 proptest! {
     /// Whatever a server and a slow session do: the farm's button is down in
-    /// the end, no server's screen stays open, and nothing but its button was
-    /// ever pressed, at most once for the join and once for every opening.
+    /// the end, or up once its `hold_for` is over, and the script reads it so;
+    /// no server's screen stays open; and nothing but its button was ever
+    /// pressed, never while it was down, at most once for the join and once
+    /// for every opening.
     #[test]
     fn a_farm_holds_its_button_and_no_screen_stays_open_whatever_happens(
         steps in prop::collection::vec(step(), 1..12),
-        until_used in any::<bool>(),
-        ticks in any::<bool>(),
+        hold in hold(),
+        timers in timers(),
     ) {
-        let hold = if until_used { "hold_until_used" } else { "hold" };
-        let timer = if ticks { " timer.every(1000, \"t\");" } else { "" };
+        let holds = match hold {
+            Hold::Open => "hold()".to_owned(),
+            Hold::UntilUsed => "hold_until_used()".to_owned(),
+            Hold::For(length) => format!("hold_for({length})"),
+        };
+        let timer = match timers {
+            Timers::None => "",
+            Timers::Tick => " timer.every(1000, \"tick\");",
+            Timers::Look => " timer.every(30000, \"look\");",
+        };
         let source = format!(
-            "fn on_join(first) {{ mouse.right.{hold}();{timer} }}\nfn on_timer(name) {{ }}"
+            "fn on_join(first) {{ mouse.right.{holds};{timer} }}\nfn on_timer(name) {{ if name == \"look\" {{ log.info(`${{mouse.right.held}}`); }} }}"
         );
         let steps: Vec<(Duration, Step)> = steps.into_iter().flatten().collect();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -728,25 +984,30 @@ proptest! {
             .build()
             .unwrap();
 
-        let (screen, held, pressed, opened) = runtime.block_on(async {
-            let (_harness, controller, opened) = live(&source, &steps).await;
-            let pressed: Vec<GameAction> = actions(&controller)
-                .into_iter()
-                .filter(|action| *action != GameAction::ReleaseAll)
-                .collect();
-            (controller.screen(), controller.held(), pressed, opened)
-        });
+        let (mut harness, controller, opened) = runtime.block_on(live(&source, &steps));
 
-        prop_assert_eq!(screen, None);
-        prop_assert_eq!(held, [RIGHT]);
-        let farms = if until_used {
+        prop_assert_eq!(controller.screen(), None);
+        // A minute has passed since the last step.
+        let down = !matches!(hold, Hold::For(length) if length < 60_000);
+        let held: &[Input] = if down { &[RIGHT] } else { &[] };
+        prop_assert_eq!(controller.held(), held);
+        if timers == Timers::Look {
+            prop_assert_eq!(lines(&mut harness).pop(), Some(down.to_string()));
+        }
+        let farms = if hold == Hold::UntilUsed {
             GameAction::HoldUntilUsed
         } else {
             GameAction::Press(RIGHT)
         };
-        prop_assert!(pressed.iter().all(|action| *action == farms));
+        let of_the_button = [farms, GameAction::Release(RIGHT), GameAction::ReleaseAll];
+        prop_assert!(actions(&controller).iter().all(|action| of_the_button.contains(action)));
+        let presses = controller.presses();
+        prop_assert!(
+            presses.iter().all(|(_, outcome)| *outcome != PressOutcome::WasDown),
+            "{:?}", presses
+        );
         if !steps.iter().any(|(_, step)| *step == Step::Stuck(true)) {
-            prop_assert!(pressed.len() <= 1 + opened, "{} for {opened}", pressed.len());
+            prop_assert!(presses.len() <= 1 + opened, "{} for {opened}", presses.len());
         }
     }
 }

@@ -10,10 +10,12 @@ use fleet_core::script::{ClickOutcome, HookEvent, Input, Key, MouseButton, Scrip
 use fleet_core::time;
 use fleet_script::{Action, Instance, Outcome, PressKind, Ran};
 
-use crate::support::{World, draft, instance, logged, program_of, start, still, timer};
+use crate::support::{World, draft, instance, logged, pickaxe, program_of, start, still, timer};
 
 const RIGHT: Input = Input::Mouse(MouseButton::Right);
+const LEFT: Input = Input::Mouse(MouseButton::Left);
 const SNEAK: Input = Input::Key(Key::Sneak);
+const FORWARD: Input = Input::Key(Key::Forward);
 
 const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
@@ -279,6 +281,178 @@ fn a_script_with_on_menu_open_hears_every_opening_and_is_pressed_nothing_again()
     assert!(ran.iter().all(|ran| closed(&ran.actions).is_empty()));
     assert_eq!(world.presses().len(), 1);
     assert_eq!(instance.next_wake(), None);
+}
+
+// --- An opening lets go only of what was down when its screen opened ---
+
+/// A screen opened and closed before the hook pressed, and its opening is
+/// heard after. What the hook pressed went down behind that screen: it stays
+/// down, nothing is pressed twice, and a `hold_for` ends when it was to end.
+#[rstest::rstest]
+#[case::a_key_for_200_ms("keys.forward.hold_for(200);", FORWARD, Some(200))]
+#[case::the_button_for_300_ms("mouse.right.hold_for(300);", RIGHT, Some(300))]
+#[case::the_button_until_a_release("mouse.right.hold();", RIGHT, None)]
+#[case::the_button_until_used("mouse.right.hold_until_used();", RIGHT, None)]
+fn what_went_down_after_a_screen_was_gone_stays_down_when_its_opening_is_heard(
+    #[case] holds: &str,
+    #[case] input: Input,
+    #[case] length: Option<u64>,
+) {
+    let (mut world, mut instance) = joined(farm(holds), ms(0));
+    let screen = server_screen(&mut ClickGate::new());
+    instance.went_down(input, screen.id().opening());
+
+    let ran = world.opened(&mut instance, screen.id());
+    let at_the_opening = instance.is_held(input);
+    until(&mut world, &mut instance, length.unwrap_or(60_000) - 1);
+    let to_its_end = instance.is_held(input);
+    until(&mut world, &mut instance, 60_000);
+
+    assert_eq!(ran.actions, []);
+    assert!(at_the_opening && to_its_end);
+    assert_eq!(instance.is_held(input), length.is_none());
+    assert_eq!(world.presses().len(), 1);
+    assert_eq!(
+        world.performed.contains(&Action::Release(input)),
+        length.is_some()
+    );
+}
+
+/// The key was down when the screen opened and the button went down after it:
+/// the opening let go of the key alone.
+#[test]
+fn an_opening_lets_go_only_of_what_was_down_when_its_screen_opened() {
+    let source = "fn on_join(first) { keys.sneak.hold(); timer.after(20000, \"t\"); }\nfn on_timer(name) { mouse.right.hold(); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let screen = server_screen(&mut ClickGate::new());
+    instance.went_down(SNEAK, 0);
+    world.wake(&mut instance);
+    instance.went_down(RIGHT, screen.id().opening());
+
+    let ran = world.opened(&mut instance, screen.id());
+
+    assert_eq!(ran.actions, [press(SNEAK, PressKind::Hold)]);
+    assert!(instance.is_held(SNEAK) && instance.is_held(RIGHT));
+}
+
+/// It's the press that counts, not the last `hold` that asked for the input:
+/// one that finds it down presses nothing, so the screen after the press let
+/// go of it all the same.
+#[test]
+fn a_hold_that_found_its_input_down_went_down_when_it_was_pressed() {
+    let source = "fn on_join(first) { keys.sneak.hold(); timer.after(20000, \"t\"); }\nfn on_timer(name) { keys.sneak.hold_for(60000); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let screen = server_screen(&mut ClickGate::new());
+    instance.went_down(SNEAK, 0);
+    world.wake(&mut instance);
+
+    let ran = world.opened(&mut instance, screen.id());
+
+    assert_eq!(ran.actions, [press(SNEAK, PressKind::Hold)]);
+}
+
+/// Each press has its own place among the openings: the next screen lets go
+/// of it, and so does the one after, which came after the press made again.
+#[test]
+fn the_screens_after_a_press_let_go_of_it_each_in_turn() {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(0));
+    let mut gate = ClickGate::new();
+    let before = server_screen(&mut gate);
+    instance.went_down(RIGHT, before.id().opening());
+    world.opened(&mut instance, before.id());
+
+    for presses in 2..5 {
+        world.now = time::add(world.now, ms(20_000));
+        let screen = server_screen(&mut gate);
+        let ran = world.opened(&mut instance, screen.id());
+        instance.went_down(RIGHT, screen.id().opening());
+
+        assert_eq!(ran.actions, [press(RIGHT, PressKind::Hold)]);
+        assert_eq!(world.presses().len(), presses);
+    }
+}
+
+/// The news that a screen is gone may cross a press on its way. Then nobody
+/// can say whether the press went down before the screen or after it, so what
+/// isn't pressed again at once is released: the session holds nothing the
+/// script believes is up.
+#[rstest::rstest]
+#[case::too_soon_to_press("mouse.right.hold();", RIGHT, 300, 2)]
+#[case::a_hold_for_that_is_over("keys.forward.hold_for(200);", FORWARD, 160, 1)]
+#[case::a_tool_nearly_used_up("mouse.left.hold();", LEFT, 20_000, 1)]
+fn a_press_that_may_have_crossed_a_screen_is_released_unless_its_made_again(
+    #[case] holds: &str,
+    #[case] input: Input,
+    #[case] after: u64,
+    #[case] presses: usize,
+) {
+    let (mut world, mut instance) = joined(farm(holds), ms(after));
+    let screen = server_screen(&mut ClickGate::new());
+    instance.went_down(input, 0);
+    world.bot.held = Some(pickaxe(1));
+
+    let ran = world.opened(&mut instance, screen.id());
+    let at_the_opening = instance.is_held(input);
+    until(&mut world, &mut instance, 60_000);
+
+    assert_eq!(ran.actions, [Action::Release(input)]);
+    assert!(!at_the_opening);
+    assert_eq!(world.presses().len(), presses);
+    assert_eq!(instance.is_held(input), presses == 2);
+}
+
+/// A screen that's still open says it by itself: everything is up, whenever
+/// it went down, and there's nothing to release.
+#[test]
+fn a_screen_that_is_still_open_let_go_of_everything_whatever_the_order() {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(300));
+    let screen = server_screen(&mut ClickGate::new());
+    instance.went_down(RIGHT, 0);
+    world.menu.screen = Some(screen.clone());
+
+    let ran = world.opened(&mut instance, screen.id());
+    world.menu.screen = None;
+    let at_the_opening = instance.is_held(RIGHT);
+    until(&mut world, &mut instance, 60_000);
+
+    assert_eq!(ran.actions, [close(&screen)]);
+    assert!(!at_the_opening);
+    assert!(instance.is_held(RIGHT));
+    assert_eq!(world.presses().len(), 2);
+}
+
+/// A session counts its openings from the start, so a press of the one before
+/// says nothing about them.
+#[rstest::rstest]
+#[case::a_session_that_ended(true)]
+#[case::one_whose_end_nobody_told(false)]
+fn a_new_sessions_first_screen_lets_go_whatever_was_pressed_in_the_one_before(#[case] told: bool) {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(20_000));
+    instance.went_down(RIGHT, 7);
+    if told {
+        instance.disconnected();
+    }
+    world.run(&mut instance, &HookEvent::Join { first: false });
+    world.now = time::add(world.now, ms(20_000));
+
+    let ran = world.opened(&mut instance, server_screen(&mut ClickGate::new()).id());
+
+    assert_eq!(ran.actions, [press(RIGHT, PressKind::Hold)]);
+}
+
+/// A script with `on_menu_open` hears every opening as a let-go of
+/// everything, as ever.
+#[test]
+fn a_script_with_on_menu_open_hears_a_let_go_whatever_went_down_when() {
+    let source = "fn on_join(first) { mouse.right.hold(); }\nfn on_menu_open() { log.info(`${mouse.right.held}`); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(20_000));
+    let screen = server_screen(&mut ClickGate::new());
+    instance.went_down(RIGHT, screen.id().opening());
+
+    let ran = world.opened(&mut instance, screen.id());
+
+    assert_eq!(ran.actions, [log("false")]);
+    assert!(!instance.is_held(RIGHT));
 }
 
 // --- A server's screen that's open when a hook is about to run (N1, N2) ---
