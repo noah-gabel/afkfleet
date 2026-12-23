@@ -68,7 +68,7 @@ function JobCard({ bot }: { bot: Bot }) {
             </p>
           </div>
         </div>
-        <Counters all={jobCounters(bot, world.clock)} />
+        <Counters all={jobCounters(bot, world)} />
         <TaskProblem bot={bot} task={job.id} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
         {locked ? <PresetOff why="to change how it does this" /> : null}

@@ -2,7 +2,7 @@
 // set up before shows what it had and starts from there, so going back to it takes one click.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useAppWindow } from "../../frame/window";
-import { listed } from "../../shared/format";
+import { capital, listed } from "../../shared/format";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Sheet } from "../../shared/Sheet";
@@ -128,7 +128,7 @@ export function SetUpJob({
         }
       >
         <JobPicture job={job} />
-        <StepHead title="As you left it" line={`${settingsLine(draft, job)}.`} />
+        <StepHead title="As you left it" line={`${capital(settingsLine(draft, job))}.`} />
         <Button
           variant="outline"
           className="self-start"

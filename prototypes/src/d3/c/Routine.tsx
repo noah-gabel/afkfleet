@@ -95,7 +95,11 @@ function Cards({ bot }: { bot: Bot }) {
       aside={
         <SetUpLike
           bot={bot}
-          summary={(other) => setupOf(other, "c").lines.map(lineWords).join(". ")}
+          summary={(other) =>
+            setupOf(other, "c")
+              .lines.map((line) => `${lineWords(line)}.`)
+              .join(" ")
+          }
           needsPreset={(other) =>
             setupOf(other, "c").lines.some((line) => lineDef(line.kind).needsPreset)
           }
@@ -232,7 +236,7 @@ function First({
         />{" "}
         {setup.first === "mine" || setup.first === "place" ? (
           <>
-            {setup.first === "mine" ? "but only " : "of "}
+            {setup.first === "place" ? "of " : setup.blocks.length > 0 ? "but only " : null}
             <button
               type="button"
               aria-haspopup="dialog"

@@ -2,7 +2,6 @@
 // spot is left out, since two bots can't stand on it; what the bot's server can't do isn't taken over.
 import { CopyIcon } from "lucide-react";
 import { useState } from "react";
-import { useAppWindow } from "../../frame/window";
 import { useActivity } from "../../shared/activity";
 import { BotTile } from "../../shared/icons";
 import { usePreset } from "../../shared/preset";
@@ -25,7 +24,6 @@ export function SetUpLike({
   onTake: (other: Bot) => void;
 }) {
   const { world } = useWorld();
-  const { note } = useAppWindow();
   const activity = useActivity();
   const preset = usePreset()(bot);
   const [open, setOpen] = useState(false);
@@ -60,7 +58,6 @@ export function SetUpLike({
                     onClick={() => {
                       onTake(other);
                       setOpen(false);
-                      note(`${bot.name} is set up like ${other.name}.`);
                     }}
                     className="flex w-full items-center gap-3 p-3 text-left -outline-offset-2 hover:bg-accent disabled:opacity-60 disabled:hover:bg-transparent"
                   >

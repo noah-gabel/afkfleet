@@ -1,7 +1,7 @@
 // Option A's six jobs: what each is called, what it needs, how it says that it runs, and its counters.
 import { amount, count, listed, money } from "../../shared/format";
 import { countOf } from "../../shared/world/items";
-import type { Bot, JobId } from "../../shared/world/types";
+import type { Bot, JobId, World } from "../../shared/world/types";
 import type { JobSetup } from "../own";
 import { setupOf } from "../shared/useSetup";
 import {
@@ -136,16 +136,24 @@ export function jobStatus(bot: Bot, clock: number): string {
     : `${main}, ${lower(next)}`;
 }
 
+/** How often `bot` came back today, by its timeline. */
+function reconnects(bot: Bot, { events }: World): number {
+  return events.filter(
+    ({ day, bot: whose, phrase }) =>
+      day === 0 && whose === bot.name && phrase.startsWith("is back online"),
+  ).length;
+}
+
 /** The job's own two or three numbers of today. */
-export function jobCounters(bot: Bot, clock: number): { label: string; value: string }[] {
+export function jobCounters(bot: Bot, world: World): { label: string; value: string }[] {
   const setup = setupOf(bot, "a");
   const { job } = setup;
   const { turns } = bot;
   switch (job) {
     case "afk":
       return [
-        { label: "Online in a row", value: online(bot, clock) },
-        { label: "Reconnects today", value: count(bot.done) },
+        { label: "Online in a row", value: online(bot, world.clock) },
+        { label: "Reconnects today", value: count(reconnects(bot, world)) },
       ];
     case "sell": {
       const { count: many, money: sum, times } = tallyOf(bot, "sell");
@@ -170,7 +178,7 @@ export function jobCounters(bot: Bot, clock: number): { label: string; value: st
         ...(setup.click.everyMs === null ? [] : [{ label: "Clicks today", value: count(times) }]),
         ...(farms ? [{ label: "Collected today", value: count(many) }] : []),
         ...(setup.click.everyMs === null && !farms
-          ? [{ label: "Holding for", value: online(bot, clock) }]
+          ? [{ label: "Holding for", value: online(bot, world.clock) }]
           : []),
       ];
     }

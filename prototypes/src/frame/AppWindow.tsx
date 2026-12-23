@@ -31,10 +31,17 @@ export function AppWindow({ size, children }: { size: WindowSize; children: Reac
 
   const hold = useCallback(() => {
     const active = document.activeElement;
-    if (active instanceof HTMLElement && layer?.contains(active) !== true) {
+    // One sheet in another's place finds the focus on nothing: the first one's opener still counts.
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      layer?.contains(active) !== true
+    ) {
       opener.current = active;
     }
     setTip(null);
+    // A note from before would lie over the sheet's buttons.
+    setNote(null);
     setHeld((now) => now + 1);
     return () => setHeld((now) => now - 1);
   }, [layer]);
@@ -112,7 +119,7 @@ export function AppWindow({ size, children }: { size: WindowSize; children: Reac
         <div
           ref={box}
           data-slot="app-window"
-          className={`@container/app relative overflow-hidden rounded-lg bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
+          className={`@container/app relative overflow-clip rounded-lg bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
         >
           <div className="h-full" inert={held > 0}>
             {children}
