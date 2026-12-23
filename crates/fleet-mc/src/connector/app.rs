@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use tracing::{Span, warn};
 
 use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
+use crate::live::LivePlugin;
 use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
 use crate::script::ScriptPlugin;
@@ -100,6 +101,8 @@ fn build_app_on<E: SystemExecutor + 'static>(
         RidingPlugin,
         script,
         menus,
+        // What a page shows of the bot while someone looks (ADR-0063).
+        LivePlugin,
     ));
     give_events_to_the_bot(&mut app, events);
     extra(&mut app);

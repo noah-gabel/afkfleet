@@ -1,0 +1,921 @@
+//! A bot's live facts on its App, with azalea's own packet handlers and
+//! fleet-mc's menus behind them (Plan.md P18.7; ADR-0063).
+
+use core::num::NonZeroUsize;
+use std::sync::Arc;
+use std::time::Instant;
+
+use azalea::app::App;
+use azalea::connection::RawConnection;
+use azalea::core::attribute_modifier_operation::AttributeModifierOperation;
+use azalea::core::entity_id::MinecraftEntityId;
+use azalea::core::tick::GameTick;
+use azalea::ecs::entity::Entity;
+use azalea::entity::inventory::Inventory;
+use azalea::entity::metadata::Health as Points;
+use azalea::entity::{HasClientLoaded, LocalEntity, LookDirection, PlayerAbilities, Position};
+use azalea::local_player::Hunger;
+use azalea::packet::game::{ReceiveGamePacketEvent, process_packet};
+use azalea::protocol::packets::ConnectionProtocol;
+use azalea::protocol::packets::game::c_update_attributes::AttributeSnapshot;
+use azalea::protocol::packets::game::{
+    ClientboundContainerClose, ClientboundContainerSetContent, ClientboundContainerSetSlot,
+    ClientboundGamePacket, ClientboundMountScreenOpen, ClientboundOpenScreen, ClientboundRespawn,
+    ClientboundSetHealth, ClientboundSetPlayerInventory, ClientboundUpdateAttributes,
+};
+use azalea::registry::builtin::{Attribute, ItemKind, MenuKind};
+use azalea::registry::holder::Registries;
+use azalea::registry::item::components::{self, AttributeModifier};
+use azalea::registry::item::{ItemStack, ItemStackData};
+use azalea::world::{WorldName, Worlds};
+use azalea::{Event, FormattedText, InGameState, Vec3};
+use fleet_core::live::{Food, Health, LiveFacts, LivePart, LiveParts, LiveSlot, MaxHealth, Vitals};
+use fleet_core::mc::{MenuCommand, MenuView};
+use fleet_core::mode::HotbarSlot;
+use rstest::rstest;
+
+use super::{LivePlugin, read};
+use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
+use crate::menu::MenuPlugin;
+use crate::script::ScriptPlugin;
+use crate::testing::{Written, login, mark, respawn, sent_with, teleport};
+use crate::unread::UnreadPlugin;
+
+const BOT: MinecraftEntityId = MinecraftEntityId(7);
+const FEET: Vec3 = Vec3::new(2.5, 64.0, -1.5);
+/// A container's window, as a server numbers it.
+const WINDOW: i32 = 3;
+/// Where the bot's 36 slots start in a chest of three rows.
+const CHEST_PLAYER: u16 = 27;
+
+/// An App with fleet-mc's plugins that the facts are read behind, and a bot
+/// that has entered the game and heard nothing yet. azalea's own defaults
+/// are there: 20 food, 1 health and an inventory of empty slots.
+struct Scene {
+    app: App,
+    bot: Entity,
+    _sink: EventSink,
+    _events: McEvents,
+    /// Keeps the bot's world alive: azalea's `Worlds` holds it only weakly.
+    _world: Box<dyn core::any::Any>,
+}
+
+impl Scene {
+    fn new() -> Self {
+        let (sink, events) = bridge(
+            "018bcfe5-6800-7bab-abab-abababababab".parse().unwrap(),
+            NonZeroUsize::new(16).unwrap(),
+            Arc::default(),
+            Arc::new(LivenessStamps::new(Instant::now())),
+        );
+        sink.forward(&Event::Spawn);
+        let mut app = App::new();
+        app.add_message::<azalea::packet::game::DeathEvent>()
+            .add_message::<azalea::packet::config::ReceiveConfigPacketEvent>()
+            .add_message::<azalea::packet::login::ReceiveLoginPacketEvent>();
+        app.add_plugins((
+            azalea::connection::ConnectionPlugin,
+            UnreadPlugin {
+                placed: crate::menu::placed,
+            },
+            azalea::client_inventory::InventoryPlugin,
+            ScriptPlugin(sink.control()),
+            MenuPlugin(sink.control()),
+            LivePlugin,
+        ));
+        let mut worlds = Worlds::new();
+        let overworld = WorldName::new("minecraft:overworld");
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
+        app.insert_resource(worlds);
+        let bot = app
+            .world_mut()
+            .spawn((
+                LocalEntity,
+                HasClientLoaded,
+                BOT,
+                Position::new(FEET),
+                LookDirection::new(90.0, -12.5),
+                overworld,
+                Inventory::default(),
+                PlayerAbilities::default(),
+                RawConnection::new_networkless(ConnectionProtocol::Game),
+                InGameState,
+                Points(1.0),
+                Hunger::default(),
+            ))
+            .id();
+        app.update();
+        Self {
+            app,
+            bot,
+            _sink: sink,
+            _events: events,
+            _world: Box::new(world),
+        }
+    }
+
+    /// A bot the server has told everything: 13.5 health, 17 food, its
+    /// attributes, its place, and an inventory that [`own`] describes.
+    fn told() -> Self {
+        let mut scene = Self::new();
+        scene.reads_only(login(BOT));
+        scene.content(0, own());
+        scene.reads_only(health(13.5, 17));
+        scene.reads_only(attributes(BOT, &[(Attribute::MovementSpeed, 0.1, vec![])]));
+        scene.placed();
+        scene
+    }
+
+    /// The server says where the bot is, and a game tick passes.
+    fn placed(&mut self) {
+        self.reads_only(teleport(FEET));
+        self.app.world_mut().run_schedule(GameTick);
+    }
+
+    /// The server sends `packet`: azalea's own handler runs, then the frame
+    /// that reads it, as in a session.
+    fn receives(&mut self, packet: ClientboundGamePacket) {
+        process_packet(self.app.world_mut(), self.bot, &packet);
+        self.reads_only(packet);
+    }
+
+    /// Only fleet-mc's frame reads `packet`: for one azalea's handler needs
+    /// more of a session than this App has.
+    fn reads_only(&mut self, packet: ClientboundGamePacket) {
+        self.app.world_mut().write_message(ReceiveGamePacketEvent {
+            entity: self.bot,
+            packet: Arc::new(packet),
+        });
+        self.app.update();
+    }
+
+    /// The server sends bytes azalea's reader can't read.
+    fn cant_read(&mut self, bytes: Vec<u8>) {
+        self.app
+            .world_mut()
+            .get_mut::<RawConnection>(self.bot)
+            .unwrap()
+            .injected_clientbound_packets
+            .push(bytes.into_boxed_slice());
+        self.app.update();
+    }
+
+    fn opens(&mut self, kind: MenuKind) {
+        self.receives(opening(kind));
+    }
+
+    fn content(&mut self, window: i32, items: Vec<ItemStack>) {
+        self.receives(content(window, items));
+    }
+
+    fn slot(&mut self, window: i32, slot: u16, item: ItemStack) {
+        self.receives(ClientboundGamePacket::ContainerSetSlot(
+            ClientboundContainerSetSlot {
+                container_id: window,
+                state_id: 9,
+                slot,
+                item_stack: item,
+            },
+        ));
+    }
+
+    fn closes(&mut self) {
+        self.receives(ClientboundGamePacket::ContainerClose(
+            ClientboundContainerClose {
+                container_id: WINDOW,
+            },
+        ));
+    }
+
+    /// A chest whose content shows the bot's 36 slots as they are.
+    fn chest(&mut self) {
+        self.opens(MenuKind::Generic9x3);
+        self.content(WINDOW, chest(27, &own()[9..45]));
+    }
+
+    fn facts(&self) -> LiveFacts {
+        read(self.app.world(), self.bot, LiveParts::ALL)
+    }
+
+    fn view(&self) -> MenuView {
+        crate::menu::view(self.app.world(), self.bot)
+    }
+}
+
+/// The bot's window 0: a worn helmet, gravel in slot 9, dirt in the first
+/// hotbar slot, torches in the offhand; the rest is empty.
+fn own() -> Vec<ItemStack> {
+    let mut items = vec![ItemStack::Empty; 46];
+    items[5] = ItemStack::new(ItemKind::IronHelmet, 1);
+    items[9] = ItemStack::new(ItemKind::Gravel, 9);
+    items[36] = ItemStack::new(ItemKind::Dirt, 36);
+    items[45] = ItemStack::new(ItemKind::Torch, 45);
+    items
+}
+
+/// A container's content: `of_its_own` slots with stone, then the bot's.
+fn chest(of_its_own: usize, bots: &[ItemStack]) -> Vec<ItemStack> {
+    let mut items = vec![ItemStack::new(ItemKind::Stone, 1); of_its_own];
+    items.extend_from_slice(bots);
+    items
+}
+
+fn opening(kind: MenuKind) -> ClientboundGamePacket {
+    ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
+        container_id: WINDOW,
+        menu_type: kind,
+        title: FormattedText::from("Chest"),
+    })
+}
+
+fn content(window: i32, items: Vec<ItemStack>) -> ClientboundGamePacket {
+    ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+        container_id: window,
+        state_id: 1,
+        items,
+        carried_item: ItemStack::Empty,
+    })
+}
+
+fn health(health: f32, food: u32) -> ClientboundGamePacket {
+    ClientboundGamePacket::SetHealth(ClientboundSetHealth {
+        health,
+        food,
+        saturation: 0.0,
+    })
+}
+
+/// What the server says of an entity's attributes: each with its base and
+/// its modifiers.
+fn attributes(
+    entity_id: MinecraftEntityId,
+    values: &[(Attribute, f64, Vec<AttributeModifier>)],
+) -> ClientboundGamePacket {
+    ClientboundGamePacket::UpdateAttributes(ClientboundUpdateAttributes {
+        entity_id,
+        values: values
+            .iter()
+            .map(|(attribute, base, modifiers)| AttributeSnapshot {
+                attribute: *attribute,
+                base: *base,
+                modifiers: modifiers.clone(),
+            })
+            .collect(),
+    })
+}
+
+fn most_health(base: f64, modifiers: Vec<AttributeModifier>) -> ClientboundGamePacket {
+    attributes(BOT, &[(Attribute::MaxHealth, base, modifiers)])
+}
+
+fn modifier(name: &str, amount: f64, operation: AttributeModifierOperation) -> AttributeModifier {
+    AttributeModifier {
+        id: azalea::Identifier::new(name),
+        amount,
+        operation,
+    }
+}
+
+/// An item whose lore has [`mark`]'s place for a text azalea can't read.
+fn marked(item: ItemKind) -> ItemStack {
+    ItemStack::new(item, 1).with_component(components::Lore {
+        lines: vec![mark()],
+    })
+}
+
+/// `packet` with an icon in its text, which azalea can't read.
+fn unread(packet: &ClientboundGamePacket) -> Vec<u8> {
+    sent_with(packet, &Written::Sprite.nbt())
+}
+
+fn slot(index: u16) -> LiveSlot {
+    LiveSlot::try_new(index).unwrap()
+}
+
+/// What the facts say of slot `index`: `None` if it isn't known, an empty
+/// text for an empty slot.
+fn at(facts: &LiveFacts, index: u16) -> Option<String> {
+    facts.slot(slot(index)).map(|item| {
+        item.map(|item| format!("{} {}", item.item().count(), item.item().id().as_str()))
+            .unwrap_or_default()
+    })
+}
+
+/// The slots that are known.
+fn known(facts: &LiveFacts) -> Vec<u16> {
+    LiveSlot::all()
+        .filter(|slot| facts.slot(*slot).is_some())
+        .map(LiveSlot::get)
+        .collect()
+}
+
+/// The bot's 36 slots.
+fn main_slots() -> Vec<u16> {
+    (9..=44).collect()
+}
+
+fn every_slot() -> Vec<u16> {
+    LiveSlot::all().map(LiveSlot::get).collect()
+}
+
+fn vitals(health: f32, most: Option<f32>, food: u8) -> Vitals {
+    Vitals {
+        health: Some(Health::try_new(health).unwrap()),
+        max_health: most.map(|most| MaxHealth::try_new(most).unwrap()),
+        food: Some(Food::try_new(food).unwrap()),
+    }
+}
+
+// --- What isn't known is absent ---
+
+/// azalea has defaults for all of it: 1 health, 20 food, 41 empty slots.
+#[test]
+fn a_bot_that_heard_nothing_knows_nothing() {
+    let mut scene = Scene::new();
+    assert_eq!(scene.facts(), LiveFacts::new());
+
+    scene.reads_only(login(BOT));
+
+    assert_eq!(scene.facts(), LiveFacts::new());
+}
+
+#[test]
+fn a_bot_the_server_told_everything_knows_everything() {
+    let scene = Scene::told();
+
+    let facts = scene.facts();
+
+    assert_eq!(facts.vitals(), Some(vitals(13.5, Some(20.0), 17)));
+    let place = facts.place().unwrap();
+    assert!((place.position().x() - FEET.x).abs() < f64::EPSILON);
+    assert!((place.position().y() - FEET.y).abs() < f64::EPSILON);
+    assert!((place.position().z() - FEET.z).abs() < f64::EPSILON);
+    assert!((place.yaw() - 90.0).abs() < f32::EPSILON);
+    assert!((place.pitch() + 12.5).abs() < f32::EPSILON);
+    assert_eq!(place.dimension().as_str(), "minecraft:overworld");
+    assert!(facts.inventory_is_whole());
+    assert_eq!(at(&facts, 5).unwrap(), "1 minecraft:iron_helmet");
+    assert_eq!(at(&facts, 9).unwrap(), "9 minecraft:gravel");
+    assert_eq!(at(&facts, 10).unwrap(), "");
+    assert_eq!(at(&facts, 36).unwrap(), "36 minecraft:dirt");
+    assert_eq!(at(&facts, 45).unwrap(), "45 minecraft:torch");
+}
+
+#[rstest]
+#[case::nothing(LiveParts::NONE)]
+#[case::the_vitals(LiveParts::of([LivePart::Vitals]))]
+#[case::the_place(LiveParts::of([LivePart::Place]))]
+#[case::the_inventory(LiveParts::of([LivePart::Inventory]))]
+#[case::the_vitals_and_the_place(LiveParts::of([LivePart::Vitals, LivePart::Place]))]
+fn only_the_parts_that_are_asked_for_are_answered(#[case] parts: LiveParts) {
+    let scene = Scene::told();
+
+    let facts = read(scene.app.world(), scene.bot, parts);
+
+    assert_eq!(facts, scene.facts().only(parts));
+}
+
+/// A world change: a proxy's other server, a portal, a death's respawn. The
+/// other world's place, health and slots aren't this one's.
+#[rstest]
+#[case::a_login(login(BOT))]
+#[case::a_respawn(respawn())]
+fn a_bot_between_worlds_knows_nothing_until_it_is_told_again(
+    #[case] packet: ClientboundGamePacket,
+) {
+    let mut scene = Scene::told();
+
+    scene.reads_only(packet);
+
+    assert_eq!(scene.facts(), LiveFacts::new());
+}
+
+/// While the server configures the bot anew, it's in no world, and azalea
+/// has taken its inventory away.
+#[test]
+fn a_bot_the_server_configures_anew_knows_nothing() {
+    let mut scene = Scene::told();
+    let bot = scene.bot;
+
+    scene
+        .app
+        .world_mut()
+        .entity_mut(bot)
+        .remove::<(InGameState, Inventory)>();
+
+    assert_eq!(scene.facts(), LiveFacts::new());
+}
+
+#[test]
+fn a_bot_azalea_no_longer_has_knows_nothing() {
+    let mut scene = Scene::told();
+    let bot = scene.bot;
+
+    scene.app.world_mut().despawn(bot);
+
+    assert_eq!(scene.facts(), LiveFacts::new());
+}
+
+/// The health comes before the teleport that says where the bot is.
+#[test]
+fn a_bot_the_server_hasnt_placed_yet_knows_its_health_and_no_place() {
+    let mut scene = Scene::new();
+    scene.reads_only(login(BOT));
+
+    scene.reads_only(health(8.0, 3));
+
+    assert_eq!(scene.facts().vitals(), Some(vitals(8.0, None, 3)));
+    assert_eq!(scene.facts().place(), None);
+    scene.placed();
+    assert!(scene.facts().place().is_some());
+}
+
+// --- Health, its maximum and food ---
+
+#[test]
+fn a_dead_bots_health_is_a_real_0() {
+    let mut scene = Scene::told();
+
+    scene.reads_only(health(0.0, 0));
+
+    assert_eq!(scene.facts().vitals(), Some(vitals(0.0, Some(20.0), 0)));
+}
+
+/// A server chooses the numbers. One that is none, or that no bot can have,
+/// is left out alone.
+#[rstest]
+#[case::no_number(f32::NAN, 20, None, Some(20))]
+#[case::endless(f32::INFINITY, 20, None, Some(20))]
+#[case::below_0(-1.0, 20, None, Some(20))]
+#[case::more_food_than_there_is(20.0, 21, Some(20.0), None)]
+#[case::the_most_food_there_is_to_say(20.0, u32::MAX, Some(20.0), None)]
+#[case::more_health_than_ten_hearts(400.0, 0, Some(400.0), Some(0))]
+fn a_health_or_a_food_that_is_none_is_left_out(
+    #[case] points: f32,
+    #[case] food: u32,
+    #[case] known_health: Option<f32>,
+    #[case] known_food: Option<u8>,
+) {
+    let mut scene = Scene::told();
+
+    scene.reads_only(health(points, food));
+
+    let vitals = scene.facts().vitals().unwrap();
+    assert_eq!(vitals.health.map(Health::get), known_health);
+    assert_eq!(vitals.food.map(Food::get), known_food);
+}
+
+/// Vanilla's order: what's added, then the multiples of the base with it,
+/// then each multiple of the whole, however the server lists them.
+#[test]
+fn a_maximum_is_its_base_with_its_modifiers() {
+    use AttributeModifierOperation::{AddMultipliedBase, AddMultipliedTotal, AddValue};
+    let mut scene = Scene::told();
+
+    scene.reads_only(most_health(
+        20.0,
+        vec![
+            modifier("example:total", 0.5, AddMultipliedTotal),
+            modifier("example:base", 0.25, AddMultipliedBase),
+            modifier("example:value", 4.0, AddValue),
+            modifier("example:base_too", 0.25, AddMultipliedBase),
+            modifier("example:total_too", 1.0, AddMultipliedTotal),
+        ],
+    ));
+
+    // (20 + 4) * (1 + 0.25 + 0.25) * (1 + 0.5) * (1 + 1)
+    assert_eq!(scene.facts().vitals(), Some(vitals(13.5, Some(108.0), 17)));
+}
+
+#[rstest]
+#[case::nothing(0.0)]
+#[case::below_nothing(-20.0)]
+#[case::no_number(f64::NAN)]
+#[case::endless(f64::INFINITY)]
+#[case::more_than_an_f32_holds(f64::MAX)]
+fn a_maximum_that_is_none_is_left_out(#[case] base: f64) {
+    let mut scene = Scene::told();
+
+    scene.reads_only(most_health(base, vec![]));
+
+    assert_eq!(scene.facts().vitals(), Some(vitals(13.5, None, 17)));
+}
+
+#[test]
+fn another_entitys_maximum_is_not_the_bots() {
+    let mut scene = Scene::told();
+
+    scene.reads_only(attributes(
+        MinecraftEntityId(8),
+        &[(Attribute::MaxHealth, 300.0, vec![])],
+    ));
+
+    assert_eq!(scene.facts().vitals(), Some(vitals(13.5, Some(20.0), 17)));
+}
+
+/// A server names an attribute only when it isn't at its default, so the
+/// maximum is known once the bot heard of its attributes at all: 20, a
+/// player's, unless the server says another.
+#[test]
+fn a_maximum_the_server_leaves_out_is_a_players_20() {
+    let mut scene = Scene::new();
+    scene.reads_only(login(BOT));
+    scene.reads_only(health(20.0, 20));
+    assert_eq!(scene.facts().vitals(), Some(vitals(20.0, None, 20)));
+
+    scene.reads_only(attributes(BOT, &[(Attribute::MovementSpeed, 0.1, vec![])]));
+
+    assert_eq!(scene.facts().vitals(), Some(vitals(20.0, Some(20.0), 20)));
+}
+
+/// What a respawn keeps, as a vanilla client keeps it: with the first bit
+/// every attribute, without it their bases alone, and the server then tells
+/// what differs.
+#[rstest]
+#[case::everything_kept(1, Some(40.0), Some(40.0))]
+#[case::the_bases_kept(0, None, Some(30.0))]
+fn a_maximum_through_a_respawn(
+    #[case] data_to_keep: u8,
+    #[case] at_once: Option<f32>,
+    #[case] once_told: Option<f32>,
+) {
+    let mut scene = Scene::told();
+    scene.reads_only(most_health(
+        30.0,
+        vec![modifier(
+            "example:value",
+            10.0,
+            AttributeModifierOperation::AddValue,
+        )],
+    ));
+    let ClientboundGamePacket::Respawn(packet) = respawn() else {
+        unreachable!("a respawn is one");
+    };
+
+    scene.reads_only(ClientboundGamePacket::Respawn(ClientboundRespawn {
+        data_to_keep,
+        ..packet
+    }));
+    scene.reads_only(health(20.0, 20));
+    let after_the_health = scene.facts().vitals();
+    scene.reads_only(attributes(BOT, &[(Attribute::MovementSpeed, 0.1, vec![])]));
+
+    assert_eq!(after_the_health, Some(vitals(20.0, at_once, 20)));
+    assert_eq!(scene.facts().vitals(), Some(vitals(20.0, once_told, 20)));
+}
+
+// --- The inventory ---
+
+#[test]
+fn the_selected_hotbar_slot_is_known_with_the_inventory() {
+    let mut scene = Scene::told();
+    let bot = scene.bot;
+
+    scene
+        .app
+        .world_mut()
+        .get_mut::<Inventory>(bot)
+        .unwrap()
+        .selected_hotbar_slot = 4;
+
+    assert_eq!(scene.facts().held(), Some(HotbarSlot::try_from(4).unwrap()));
+}
+
+/// The trap: a server tells the bot's 36 slots in the open container's
+/// window, and window 0 stays as it was at the opening.
+#[test]
+fn the_bots_slots_are_the_open_containers() {
+    let mut scene = Scene::told();
+    scene.chest();
+
+    scene.slot(WINDOW, CHEST_PLAYER, ItemStack::Empty);
+    scene.slot(
+        WINDOW,
+        CHEST_PLAYER + 1,
+        ItemStack::new(ItemKind::Diamond, 2),
+    );
+
+    let facts = scene.facts();
+    assert_eq!(at(&facts, 9).as_deref(), Some(""), "the gravel is gone");
+    assert_eq!(at(&facts, 10).as_deref(), Some("2 minecraft:diamond"));
+    assert_eq!(at(&facts, 36).as_deref(), Some("36 minecraft:dirt"));
+    assert_eq!(facts.held(), Some(HotbarSlot::FIRST));
+}
+
+/// A container shows neither, and a vanilla server says nothing of them
+/// while it's open.
+#[test]
+fn the_armor_and_the_offhand_are_not_known_while_a_container_is_open() {
+    let mut scene = Scene::told();
+
+    scene.chest();
+
+    assert_eq!(known(&scene.facts()), main_slots());
+}
+
+#[test]
+fn every_slot_is_known_again_once_the_container_closed() {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.slot(WINDOW, CHEST_PLAYER, ItemStack::Empty);
+
+    scene.closes();
+    scene.slot(0, 5, ItemStack::Empty);
+
+    let facts = scene.facts();
+    assert_eq!(known(&facts), every_slot());
+    assert_eq!(at(&facts, 9).as_deref(), Some(""));
+    assert_eq!(at(&facts, 5).as_deref(), Some(""));
+}
+
+/// Its own inventory is window 0 itself.
+#[test]
+fn every_slot_is_known_while_the_bots_own_inventory_is_open() {
+    let mut scene = Scene::told();
+
+    crate::menu::perform(scene.app.world_mut(), scene.bot, MenuCommand::OpenInventory).unwrap();
+
+    assert!(scene.view().screen.is_some());
+    assert_eq!(known(&scene.facts()), every_slot());
+}
+
+/// azalea opens a container with empty slots, and the server's content
+/// comes in a packet of its own: until then nothing says what the bot holds.
+#[test]
+fn a_container_whose_content_hasnt_come_shows_no_empty_slots() {
+    let mut scene = Scene::told();
+
+    scene.opens(MenuKind::Generic9x3);
+    assert_eq!(known(&scene.facts()), Vec::<u16>::new());
+
+    // Closed without one, azalea's empty copy is in window 0.
+    scene.closes();
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
+    scene.slot(0, 9, ItemStack::new(ItemKind::Gravel, 8));
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 9, 45]);
+    assert_eq!(at(&scene.facts(), 9).as_deref(), Some("8 minecraft:gravel"));
+}
+
+/// A content that ends before the bot's own slots says nothing of them.
+#[test]
+fn a_content_without_the_bots_slots_shows_none_of_them() {
+    let mut scene = Scene::told();
+    scene.opens(MenuKind::Generic9x3);
+
+    scene.content(WINDOW, chest(27, &[]));
+
+    assert_eq!(known(&scene.facts()), Vec::<u16>::new());
+}
+
+/// A slot told by itself is known, whatever isn't.
+#[rstest]
+#[case::in_the_containers_window(|scene: &mut Scene| {
+    scene.slot(WINDOW, CHEST_PLAYER, ItemStack::new(ItemKind::Diamond, 1));
+}, 9)]
+#[case::in_the_bots_hotbar(|scene: &mut Scene| {
+    scene.slot(0, 36, ItemStack::new(ItemKind::Diamond, 1));
+}, 36)]
+#[case::by_the_inventorys_own_packet(|scene: &mut Scene| {
+    scene.receives(ClientboundGamePacket::SetPlayerInventory(
+        ClientboundSetPlayerInventory {
+            slot: 9,
+            contents: ItemStack::new(ItemKind::Diamond, 1),
+        },
+    ));
+}, 9)]
+fn a_slot_told_by_itself_is_known(#[case] tells: fn(&mut Scene), #[case] index: u16) {
+    let mut scene = Scene::told();
+    scene.opens(MenuKind::Generic9x3);
+
+    tells(&mut scene);
+
+    assert_eq!(known(&scene.facts()), [index]);
+    assert_eq!(
+        at(&scene.facts(), index).as_deref(),
+        Some("1 minecraft:diamond")
+    );
+}
+
+/// A Paper server tells the armor in window 0 while a container is open,
+/// and never again after the close (`tests/minecraft/live.rs`). azalea
+/// leaves such a slot out.
+#[test]
+fn armor_told_while_a_container_was_open_is_known_after_its_close() {
+    let mut scene = Scene::told();
+    scene.chest();
+
+    scene.slot(0, 5, ItemStack::new(ItemKind::DiamondHelmet, 1));
+    scene.slot(0, 45, ItemStack::new(ItemKind::Emerald, 2));
+    let open = scene.facts();
+    scene.closes();
+
+    assert_eq!(known(&open), main_slots());
+    let facts = scene.facts();
+    assert_eq!(at(&facts, 5).as_deref(), Some("1 minecraft:diamond_helmet"));
+    assert_eq!(at(&facts, 45).as_deref(), Some("2 minecraft:emerald"));
+}
+
+/// The two screens azalea lays out otherwise than the server: fleet-mc
+/// keeps the bot's 36 slots itself. A jukebox's window has them, a
+/// lectern's has its book alone.
+#[test]
+fn a_jukeboxs_window_tells_the_bots_slots() {
+    let mut scene = Scene::told();
+    scene.opens(MenuKind::Jukebox);
+    assert_eq!(known(&scene.facts()), Vec::<u16>::new());
+
+    scene.content(WINDOW, chest(27, &own()[9..45]));
+    scene.slot(WINDOW, CHEST_PLAYER, ItemStack::new(ItemKind::Gravel, 8));
+
+    let facts = scene.facts();
+    assert_eq!(known(&facts), main_slots());
+    assert_eq!(at(&facts, 9).as_deref(), Some("8 minecraft:gravel"));
+    assert_eq!(at(&facts, 36).as_deref(), Some("36 minecraft:dirt"));
+}
+
+#[test]
+fn a_lecterns_window_tells_none_of_the_bots_slots() {
+    let mut scene = Scene::told();
+    scene.opens(MenuKind::Lectern);
+    scene.content(WINDOW, vec![ItemStack::new(ItemKind::WrittenBook, 1)]);
+
+    let open = scene.facts();
+    scene.closes();
+
+    assert_eq!(known(&open), Vec::<u16>::new());
+    assert_eq!(open.held(), Some(HotbarSlot::FIRST));
+    let facts = scene.facts();
+    assert_eq!(known(&facts), every_slot());
+    assert_eq!(at(&facts, 9).as_deref(), Some("9 minecraft:gravel"));
+}
+
+/// A mount's screen, which azalea leaves out: the server tells the bot's 36
+/// slots in a window the bot doesn't have.
+#[test]
+fn a_mounts_screen_leaves_the_bots_slots_unknown() {
+    let mut scene = Scene::told();
+
+    scene.receives(ClientboundGamePacket::MountScreenOpen(
+        ClientboundMountScreenOpen {
+            container_id: WINDOW,
+            inventory_columns: 5,
+            entity_id: MinecraftEntityId(11),
+        },
+    ));
+    let open = scene.facts();
+    scene.closes();
+
+    assert_eq!(known(&open), Vec::<u16>::new());
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
+}
+
+/// What azalea couldn't read, and which slots nobody knows then (ADR-0062).
+#[rstest]
+#[case::a_slot(unread(&ClientboundGamePacket::ContainerSetSlot(
+    ClientboundContainerSetSlot {
+        container_id: 0,
+        state_id: 9,
+        slot: 9,
+        item_stack: marked(ItemKind::Dirt),
+    },
+)))]
+#[case::a_slot_of_the_inventorys_own_packet(unread(&ClientboundGamePacket::SetPlayerInventory(
+    ClientboundSetPlayerInventory { slot: 3, contents: marked(ItemKind::Dirt) },
+)))]
+#[case::the_whole_content(unread(&content(0, vec![marked(ItemKind::Dirt); 46])))]
+#[case::a_screens_opening(unread(&ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
+    container_id: WINDOW,
+    menu_type: MenuKind::Generic9x3,
+    title: mark(),
+})))]
+#[case::a_packet_without_a_name(vec![0xff, 0x7f])]
+fn slots_a_packet_nobody_read_may_have_changed_are_not_known(#[case] bytes: Vec<u8>) {
+    let mut scene = Scene::told();
+
+    scene.cant_read(bytes);
+
+    let facts = scene.facts();
+    assert_eq!(known(&facts), Vec::<u16>::new());
+    assert_eq!(facts.vitals(), Some(vitals(13.5, Some(20.0), 17)));
+    scene.content(0, own());
+    scene.closes();
+    scene.content(0, own());
+    assert_eq!(known(&scene.facts()), every_slot());
+}
+
+/// The page of a menu azalea couldn't read: the bot's slots are the ones of
+/// the page before, which nobody knows to be right. The armor isn't the
+/// container's to tell.
+#[test]
+fn a_containers_page_nobody_read_leaves_the_bots_36_slots_unknown() {
+    let mut scene = Scene::told();
+    scene.chest();
+
+    scene.cant_read(unread(&content(WINDOW, {
+        let mut items = chest(27, &own()[9..45]);
+        items[0] = marked(ItemKind::Dirt);
+        items
+    })));
+    let open = scene.facts();
+    scene.closes();
+
+    assert_eq!(known(&open), Vec::<u16>::new());
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
+}
+
+/// A sidebar's line, a title, chat: a server sends many azalea can't read.
+#[test]
+fn a_packet_that_isnt_about_the_bots_slots_changes_nothing() {
+    let mut scene = Scene::told();
+
+    scene.cant_read(unread(&ClientboundGamePacket::SystemChat(
+        azalea::protocol::packets::game::ClientboundSystemChat {
+            content: mark(),
+            overlay: false,
+        },
+    )));
+
+    assert_eq!(known(&scene.facts()), every_slot());
+}
+
+// --- An item ---
+
+fn told_item(stack: ItemStack) -> fleet_core::live::LiveItem {
+    let mut scene = Scene::told();
+    scene.slot(0, 9, stack);
+    scene
+        .facts()
+        .slot(slot(9))
+        .flatten()
+        .expect("the item is known")
+        .clone()
+}
+
+#[test]
+fn an_item_has_what_a_script_reads_and_its_uses_when_new() {
+    let pickaxe = ItemStack::new(ItemKind::DiamondPickaxe, 1)
+        .with_component(components::Damage { amount: 61 })
+        .with_component(components::CustomName {
+            name: FormattedText::from("Digger"),
+        })
+        .with_component(components::Lore {
+            lines: vec![FormattedText::from("Mines")],
+        });
+
+    let item = told_item(pickaxe);
+
+    assert_eq!(item.item().id().as_str(), "minecraft:diamond_pickaxe");
+    assert_eq!(item.item().name().as_str(), "Digger");
+    assert_eq!(item.item().lore().lines().len(), 1);
+    assert_eq!(item.item().durability(), Some(1_500));
+    assert_eq!(item.max_durability(), Some(1_561));
+}
+
+#[rstest]
+#[case::it_doesnt_wear(ItemStack::new(ItemKind::Dirt, 1))]
+#[case::it_is_unbreakable(
+    ItemStack::new(ItemKind::DiamondPickaxe, 1).with_component(components::Unbreakable)
+)]
+fn an_item_that_doesnt_wear_has_no_uses(#[case] stack: ItemStack) {
+    let item = told_item(stack);
+
+    assert_eq!(item.max_durability(), None);
+    assert_eq!(item.item().durability(), None);
+}
+
+/// Hidden bytes are a server's, up to megabytes, and a page shows nothing of
+/// them: they're neither read nor a change.
+#[test]
+fn an_items_hidden_components_are_neither_read_nor_a_change() {
+    let hidden = |amount: i32| {
+        ItemStack::new(ItemKind::Dirt, 1).with_component(components::RepairCost {
+            cost: u32::try_from(amount).unwrap(),
+        })
+    };
+
+    let (one, other) = (told_item(hidden(1)), told_item(hidden(2)));
+
+    assert!(one.item().data().is_empty());
+    assert_eq!(one, other);
+}
+
+/// A stack azalea holds with a count no item has isn't an empty slot.
+#[test]
+fn a_stack_without_a_count_is_not_known() {
+    let mut scene = Scene::told();
+    let bot = scene.bot;
+    let mut stack = ItemStackData::from(ItemKind::Dirt);
+    stack.count = -1;
+
+    *scene
+        .app
+        .world_mut()
+        .get_mut::<Inventory>(bot)
+        .unwrap()
+        .inventory_menu
+        .slot_mut(9_usize)
+        .unwrap() = ItemStack::Present(stack);
+
+    assert_eq!(at(&scene.facts(), 9), None);
+    assert_eq!(at(&scene.facts(), 10).as_deref(), Some(""));
+}

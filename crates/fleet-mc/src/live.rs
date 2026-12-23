@@ -1,6 +1,7 @@
 //! A bot's live facts, read on the session's host thread (Plan.md P18.7;
 //! ADR-0063).
 
+use azalea::app::{App, Plugin};
 use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
 use azalea::entity::inventory::Inventory;
@@ -35,3 +36,13 @@ pub(crate) fn read(world: &World, bot: Entity, _parts: LiveParts) -> LiveFacts {
         filled,
     )
 }
+
+/// What fleet-mc keeps of a bot for its live facts.
+pub(crate) struct LivePlugin;
+
+impl Plugin for LivePlugin {
+    fn build(&self, _app: &mut App) {}
+}
+
+#[cfg(test)]
+mod tests;
