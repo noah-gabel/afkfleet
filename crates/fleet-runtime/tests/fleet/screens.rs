@@ -36,7 +36,12 @@ fn level_2(source: &str) -> ScriptDraft {
 
 /// A screen the server opens in `gate`.
 fn server_screen(gate: &mut ClickGate) -> Screen {
-    let id = gate.opened(WindowId::new(1));
+    screen_in(1, gate)
+}
+
+/// A screen the server opens in `gate`, in the window of this number.
+fn screen_in(window: i32, gate: &mut ClickGate) -> Screen {
+    let id = gate.opened(WindowId::new(window));
     let kind = ScreenKind::Generic9x3;
     Screen::new(id, StateId::new(1), kind, "Rules", Vec::new(), None)
 }
@@ -448,14 +453,7 @@ async fn what_a_hook_presses_after_its_own_inventory_stays_down() {
 #[tokio::test(start_paused = true)]
 async fn a_servers_screen_with_the_inventorys_number_is_got_over_too(#[case] stays: bool) {
     let (mut harness, controller) = farming(FARM).await;
-    let screen = Screen::new(
-        ClickGate::new().opened(WindowId::INVENTORY),
-        StateId::new(1),
-        ScreenKind::Generic9x3,
-        "Rules",
-        Vec::new(),
-        None,
-    );
+    let screen = screen_in(WindowId::INVENTORY.get(), &mut ClickGate::new());
     controller.refuse_menu(MenuError::Session(SessionError::TimedOut));
 
     controller.open_screen(screen.clone());
@@ -965,7 +963,9 @@ async fn live(source: &str, steps: &[(Duration, Step)]) -> (Harness, SessionCont
                 joined = true;
             }
             Step::Open => {
-                controller.open_screen(server_screen(&mut gate));
+                // Every other one has the number of the bot's own inventory.
+                let window = i32::try_from(opened % 2).unwrap();
+                controller.open_screen(screen_in(window, &mut gate));
                 opened += 1;
             }
             Step::Close => controller.close_screen(),
@@ -1117,13 +1117,20 @@ enum Timers {
     Tick,
     /// One every 30 s, whose hook writes whether the button is held.
     Look,
+    /// One every so many milliseconds, whose hook holds the button as
+    /// `on_join` did, [`AGAIN`] times.
+    Again(u64),
 }
+
+/// How often a farm holds its button again in a timer's hook.
+const AGAIN: usize = 8;
 
 fn timers() -> impl Strategy<Value = Timers> {
     prop_oneof![
         2 => Just(Timers::None),
         2 => Just(Timers::Tick),
         1 => Just(Timers::Look),
+        3 => (5_u64..40).prop_map(|fifties| Timers::Again(fifties * 50)),
     ]
 }
 
@@ -1131,8 +1138,8 @@ proptest! {
     /// Whatever a server and a slow session do: the farm's button is down in
     /// the end, or up once its `hold_for` is over, and the script reads it so;
     /// no server's screen stays open; and nothing but its button was ever
-    /// pressed, never while it was down, at most once for the join and once
-    /// for every opening.
+    /// pressed, never while it was down, at most once for each hook that holds
+    /// it and once for every opening.
     #[test]
     fn a_farm_holds_its_button_and_no_screen_stays_open_whatever_happens(
         steps in prop::collection::vec(step(), 1..12),
@@ -1145,12 +1152,13 @@ proptest! {
             Hold::For(length) => format!("hold_for({length})"),
         };
         let timer = match timers {
-            Timers::None => "",
-            Timers::Tick => " timer.every(1000, \"tick\");",
-            Timers::Look => " timer.every(30000, \"look\");",
+            Timers::None => String::new(),
+            Timers::Tick => " timer.every(1000, \"tick\");".to_owned(),
+            Timers::Look => " timer.every(30000, \"look\");".to_owned(),
+            Timers::Again(every) => format!(" state.left = {AGAIN}; timer.every({every}, \"again\");"),
         };
         let source = format!(
-            "fn on_join(first) {{ mouse.right.{holds};{timer} }}\nfn on_timer(name) {{ if name == \"look\" {{ log.info(`${{mouse.right.held}}`); }} }}"
+            "fn on_join(first) {{ mouse.right.{holds};{timer} }}\nfn on_timer(name) {{ if name == \"look\" {{ log.info(`${{mouse.right.held}}`); }} if name == \"again\" && state.left > 0 {{ state.left -= 1; mouse.right.{holds}; }} }}"
         );
         let steps: Vec<(Duration, Step)> = steps.into_iter().flatten().collect();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -1182,7 +1190,8 @@ proptest! {
             "{:?}", presses
         );
         if !steps.iter().any(|(_, step)| *step == Step::Stuck(true)) {
-            prop_assert!(presses.len() <= 1 + opened, "{} for {opened}", presses.len());
+            let hooks = if matches!(timers, Timers::Again(_)) { 1 + AGAIN } else { 1 };
+            prop_assert!(presses.len() <= hooks + opened, "{} for {opened}", presses.len());
         }
     }
 }

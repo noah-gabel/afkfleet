@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn the_last_screen_that_is_gone_is_known_read_or_not() {
         let (feed, mut inbox) = script_feed(4);
-        let [first, second, _] = screens();
+        let [first, second, third] = screens();
         let mut gone = vec![inbox.gone()];
 
         feed.life(Life::MenuOpened(first));
@@ -498,8 +498,13 @@ mod tests {
         // News of the first, late.
         feed.life(Life::MenuClosed(first));
         gone.push(inbox.gone());
+        // The session's own word, before the news.
+        inbox.screen_is_gone(third);
+        gone.push(inbox.gone());
+        inbox.screen_is_gone(first);
+        gone.push(inbox.gone());
 
-        assert_eq!(gone, [0, 0, 1, 1, 1, 2, 2]);
+        assert_eq!(gone, [0, 0, 1, 1, 1, 2, 2, 3, 3]);
     }
 
     #[test]

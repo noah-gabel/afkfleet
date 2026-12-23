@@ -394,6 +394,26 @@ fn a_close_of_the_scripts_own_isnt_the_engines() {
     assert!(!instance.closed_for_it(servers.id()), "its script is over");
 }
 
+/// A session counts its screens from the start, so the script's own inventory
+/// may have the very name of a server's screen of the session before.
+#[test]
+fn a_close_in_the_session_before_says_nothing_of_this_one() {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(20_000));
+    let servers = window_0(&mut ClickGate::new());
+    world.menu.screen = Some(servers.clone());
+    world.opened(&mut instance, servers.id());
+    world.menu.screen = None;
+    let in_its_session = instance.closed_for_it(servers.id());
+
+    instance.disconnected();
+    world.run(&mut instance, &HookEvent::Join { first: false });
+
+    assert!(in_its_session);
+    let own = inventory(&mut ClickGate::new());
+    assert_eq!(own.id(), servers.id());
+    assert!(!instance.closed_for_it(own.id()));
+}
+
 /// A script with `on_menu_open` hears of every opening, whether its screen is
 /// gone or older than one before, and nothing is closed or pressed for it.
 #[test]
@@ -545,6 +565,39 @@ fn a_press_that_may_have_crossed_a_screen_is_released_unless_its_made_again(
     assert!(!at_the_opening);
     assert_eq!(world.presses().len(), presses);
     assert_eq!(instance.is_held(input), presses == 2);
+}
+
+/// Released once is released: a second screen that's gone too, while the press
+/// is still owed, asks for nothing more.
+#[test]
+fn what_is_owed_isnt_released_a_second_time() {
+    let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(300));
+    let mut gate = ClickGate::new();
+    instance.went_down(RIGHT, 0);
+
+    let first = world.opened(&mut instance, server_screen(&mut gate).id());
+    let second = world.opened(&mut instance, server_screen(&mut gate).id());
+    until(&mut world, &mut instance, 60_000);
+
+    assert_eq!(first.actions, [Action::Release(RIGHT)]);
+    assert_eq!(second.actions, []);
+    assert!(instance.is_held(RIGHT));
+    assert_eq!(world.presses().len(), 2);
+}
+
+/// Every press has a moment of its own. One the session never took says
+/// nothing of when it went down, whatever the press before it said.
+#[test]
+fn a_press_nobody_says_went_down_has_nothing_of_the_one_before_it() {
+    let source = "fn on_join(first) { mouse.right.hold_for(1000); timer.after(20000, \"t\"); }\nfn on_timer(name) { mouse.right.hold(); }";
+    let (mut world, mut instance) = joined(level_2(source), ms(0));
+    let screen = server_screen(&mut ClickGate::new());
+    instance.went_down(RIGHT, screen.id().opening());
+    until(&mut world, &mut instance, 40_000);
+
+    let ran = world.opened(&mut instance, screen.id());
+
+    assert_eq!(ran.actions, [press(RIGHT, PressKind::Hold)]);
 }
 
 /// Between worlds the session takes no input, and what puts the bot into the

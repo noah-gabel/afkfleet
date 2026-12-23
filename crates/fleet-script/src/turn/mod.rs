@@ -140,6 +140,8 @@ pub(crate) struct Turn {
     /// limiter allows them. An input is never both held and owed.
     owed: Vec<Owed>,
     /// Where among the session's openings each press went down ([`screens`]).
+    /// It counts only while the input is held: a new press forgets the one
+    /// before.
     downs: Vec<Down>,
 
     // The running hook's own, set by `begin`.

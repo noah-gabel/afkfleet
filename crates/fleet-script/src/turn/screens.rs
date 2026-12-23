@@ -155,9 +155,8 @@ impl Turn {
     }
 
     /// The bot is in another session, which counts its screens from the start.
-    pub(crate) fn in_a_new_session(&mut self) {
+    pub(crate) const fn in_a_new_session(&mut self) {
         self.lasting.over = 0;
         self.lasting.closed = None;
-        self.downs.clear();
     }
 }
