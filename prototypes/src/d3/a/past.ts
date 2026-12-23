@@ -231,7 +231,7 @@ function hoursOf(name: string, item: string, from: number, clock: number): reado
       phrase: `sold ${count(sold.count)} ${what} ${when} for ${money(sold.money)}`,
       who: null,
       bot: name,
-      ...(isNow ? { sums: { from: hour, what, ...sold } } : {}),
+      ...(isNow ? { sums: { from: hour, what, ...sold, last: clock - LAST } } : {}),
     };
   });
 }

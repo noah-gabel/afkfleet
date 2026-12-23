@@ -74,7 +74,7 @@ export const skipDay = (world: World): World => skipped(world, DAY);
 /** How long before a payout a skip to it ends, in real seconds: so it's seen to happen. */
 const BEFORE = 3;
 /** No skip goes further, in days: nothing a person sets comes later. */
-const FAR = 62;
+const FAR = 100;
 
 /** `world` just before the next payout of the bot `name`, however far that is. */
 export function skipToPayout(world: World, name: string): World {
@@ -134,7 +134,7 @@ export function stoppedOverPayout(world: World, name: string): World {
 }
 
 /** `world` after `seconds` of its clock at once, with everything that came due on the way. */
-function skipped(world: World, seconds: number): World {
+export function skipped(world: World, seconds: number): World {
   if (seconds <= 0) {
     return world;
   }

@@ -66,6 +66,7 @@ export function soldMore(world: World, name: string, sale: Sold): World {
     what: line?.sums === undefined || line.sums.what === sale.what ? sale.what : "items",
     count: (line?.sums?.count ?? 0) + sale.count,
     money: (line?.sums?.money ?? 0) + sale.money,
+    last: world.clock,
   };
   const phrase = soldWords(sums, "this hour");
   if (line === undefined) {
@@ -79,12 +80,24 @@ export function soldMore(world: World, name: string, sale: Sold): World {
   return { ...world, events: [now, ...world.events.filter((one) => one !== line)] };
 }
 
+/** Without a sale for longer than this, in seconds, selling had ended before its hour did. */
+const ENDED = 10 * 60;
+
 /** `world` once an hour is over: what was sold in it reads as the hours before do. */
 export function hourOver(world: World): World {
-  const over = ({ sums, ...event }: FleetEvent): FleetEvent =>
-    sums === undefined
-      ? event
-      : { ...event, phrase: soldWords(sums, "in an hour"), time: timeOfDay(sums.from + 3_600) };
+  const over = ({ sums, ...event }: FleetEvent): FleetEvent => {
+    if (sums === undefined) {
+      return event;
+    }
+    const end = sums.from + 3_600;
+    // The last hour of a day stays in that day.
+    const isWhole = end - sums.last <= ENDED && end % (24 * 3_600) !== 0;
+    return {
+      ...event,
+      phrase: soldWords(sums, "in an hour"),
+      time: isWhole ? timeOfDay(end) : event.time,
+    };
+  };
   return world.events.some((one) => one.sums !== undefined)
     ? { ...world, events: world.events.map(over) }
     : world;

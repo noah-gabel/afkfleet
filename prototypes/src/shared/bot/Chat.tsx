@@ -96,6 +96,19 @@ export function Chat({ bot }: { bot: Bot }) {
       }
     }
   }, [last]);
+  /** The hour whose sales were just opened: they may be below what the list shows. */
+  const toShow = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const from = toShow.current;
+    toShow.current = null;
+    if (from === null || !opened.includes(from)) {
+      return;
+    }
+    const line = list.current?.querySelector<HTMLElement>(`[data-hour="${from}"]`);
+    if (list.current !== null && line != null) {
+      list.current.scrollTop = line.offsetTop - 8;
+    }
+  }, [opened]);
   return (
     <Panel name="chat" title="Chat">
       <ol
@@ -114,6 +127,7 @@ export function Chat({ bot }: { bot: Bot }) {
             data-name="chat-line"
             key={line.id}
             data-line={line.id}
+            data-hour={line.many?.from}
             className={cx("break-words", line.many !== undefined && "flex gap-[1ch]")}
           >
             <span className="text-console-muted">{line.time}</span>{" "}
@@ -122,11 +136,12 @@ export function Chat({ bot }: { bot: Bot }) {
                 line={line}
                 many={line.many}
                 open={opened.includes(line.many.from)}
-                onOpen={(from) =>
+                onOpen={(from) => {
+                  toShow.current = from;
                   setOpened((now) =>
                     now.includes(from) ? now.filter((one) => one !== from) : [...now, from],
-                  )
-                }
+                  );
+                }}
               />
             ) : line.from === null ? (
               <span className="text-console-accent">{words(line)}</span>

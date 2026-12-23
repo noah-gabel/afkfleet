@@ -71,7 +71,7 @@ export function ScheduleField({
         values={[
           { value: "every", label: "Every day" },
           { value: "apart", label: "Every … days" },
-          { value: "chosen", label: "On chosen days" },
+          { value: "chosen", label: "Chosen days" },
         ]}
         value={days}
         onChange={(next) =>

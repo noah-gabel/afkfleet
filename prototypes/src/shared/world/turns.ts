@@ -208,7 +208,7 @@ export const isFull = (bot: Pick<Bot, "slots">): boolean =>
   bot.slots.every((slot) => slot !== null);
 
 /** How long without a sale is too long for `when`, in minutes. */
-const tooLong = (when: When) => NO_SALE + (when.at === "every" ? when.minutes : 0);
+export const tooLong = (when: When) => NO_SALE + (when.at === "every" ? when.minutes : 0);
 
 /** No sale for minutes though it should have sold: that's for the bot's person, and nothing else is. */
 function watchSales(hand: Hand) {

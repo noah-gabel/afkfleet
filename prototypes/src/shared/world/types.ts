@@ -131,8 +131,8 @@ export interface FleetEvent {
   /** The app user behind it; null for what a bot or an agent did by itself. */
   who: string | null;
   bot: string | null;
-  /** What's sold in an hour that isn't over: one line that goes on. */
-  sums?: { from: number; what: string; count: number; money: number };
+  /** What's sold in an hour that isn't over: one line that goes on. `last`: when the latest was. */
+  sums?: { from: number; what: string; count: number; money: number; last: number };
 }
 
 /** A quick action under way, or its result while that still shows. */

@@ -2,9 +2,9 @@
 // should be able to see without waiting for chance. "Start over" undoes all of it.
 import { happened, withBot } from "./change";
 import { kicked } from "./life";
-import { stoppedOverPayout } from "./pass";
+import { skipped, stoppedOverPayout } from "./pass";
 import { inLobby, isOnSpot, movedOff, putBack } from "./post";
-import { askedNow, jobDoing, sellsByItself } from "./turns";
+import { askedNow, jobDoing, sellsByItself, tooLong } from "./turns";
 import type { BotTurns } from "./turnTypes";
 import type { World } from "./types";
 
@@ -34,15 +34,22 @@ export function made(world: World, what: Made, name: string): World {
       bot.turns === null ? bot : { ...bot, turns: change(bot.turns) },
     );
   switch (what) {
-    case "no-sale":
-      // Five minutes ago at once: nobody should have to wait for them.
-      return turned((turns) => ({
-        ...turns,
+    case "no-sale": {
+      const turns = world.bots.find((bot) => bot.name === name)?.turns;
+      const sells = turns == null ? null : sellsByItself(turns.plan);
+      if (turns == null || sells === null) {
+        return world;
+      }
+      const none = turned((now) => ({
+        ...now,
         noSales: true,
-        turn: turns.turn?.kind === "sell" ? null : turns.turn,
-        waiting: turns.waiting.filter((one) => one.key !== sellsByItself(turns.plan)?.key),
-        sellsSince: world.clock - LATE,
+        turn: now.turn?.kind === "sell" ? null : now.turn,
+        waiting: now.waiting.filter((one) => one.key !== sells.key),
       }));
+      // The minutes pass at once: nobody should have to wait for them.
+      const over = (turns.sellsSince ?? world.clock) + tooLong(sells.when) * 60;
+      return skipped(none, over + 1 - world.clock);
+    }
     case "sells-again":
       return turned((turns) => ({ ...turns, noSales: false }));
     case "off":
@@ -69,9 +76,6 @@ export function made(world: World, what: Made, name: string): World {
       return stoppedOverPayout(world, name);
   }
 }
-
-/** Longer ago than any sale by itself may be. */
-const LATE = 24 * 3_600;
 
 /** A number an admin can look up: short enough to read out. */
 function faultId(world: World): string {
