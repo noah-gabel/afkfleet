@@ -15,6 +15,12 @@ Every document in this folder. Start with the repository's [README](../README.md
 - [The design brief](design-brief.md): the desktop app's users, screens and constraints, the starting point of its design.
 - [Phase 12's definition of done](dod/phase-12.md): the kit for checking a release on your own host, with a friend on another PC.
 
+## The design track
+The new UI is designed before it's built: each topic gets a document with its options, a clickable prototype, two reviews and the user's decisions.
+- [The design track's decisions](design/decisions.md): every decision of the user's, with its date, its reason and what it binds.
+- [What the approved screens need](design/needs.md), for the build track: the data and actions each approved screen needs, how fresh, and what shows while it's missing.
+- [D1: structure and navigation](design/D1-structure.md): what the app is for, five options, what building and reviewing them showed, the decision (a rail of bots that opens into a list) and how it will be tested.
+
 ## Decisions
 Each architecture decision record (ADR) holds one decision with its context, its consequences and the alternatives it rejected; [ADR-0001](adr/0001-use-adrs.md) says why. A new one starts from [the template](adr/0000-template.md), and an accepted one is never rewritten: a later ADR supersedes it.
 - [0001. Record architecture decisions](adr/0001-use-adrs.md)
