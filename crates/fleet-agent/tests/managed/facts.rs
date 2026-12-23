@@ -281,6 +281,50 @@ async fn a_watch_of_a_bot_that_waits_to_run_is_answered_now_and_kept_until_it_ru
     rig.stop().await;
 }
 
+/// What ends a watch that waits for its bot.
+#[derive(Debug, Clone, Copy)]
+enum Ends {
+    Unassigned,
+    NoPart,
+    TheStream,
+}
+
+/// A watch that waits for its bot ends as any other does.
+#[rstest::rstest]
+#[case::the_bot_is_unassigned(Ends::Unassigned)]
+#[case::the_server_wants_no_part_any_more(Ends::NoPart)]
+#[case::the_stream_ends(Ends::TheStream)]
+#[tokio::test(start_paused = true)]
+async fn a_watch_that_waits_for_its_bot_ends_too(#[case] ends: Ends) {
+    let (mut rig, _session) = online(live(18)).await;
+    rig.instruct(Instruction::Assign(assign(spec_on(2, 1), None)))
+        .await;
+    rig.instruct(watch(2, LiveParts::ALL)).await;
+    let waiting = facts_of(&mut rig, 2);
+
+    match ends {
+        Ends::Unassigned => {
+            rig.instruct(Instruction::Unassign(bot(2))).await;
+        }
+        Ends::NoPart => rig.instruct(watch(2, LiveParts::NONE)).await,
+        Ends::TheStream => {
+            rig.hello().await;
+        }
+    }
+    // Bot 2 may run from here on: bot 1 is gone.
+    rig.instruct(Instruction::Reconcile(vec![assign(spec_on(2, 1), None)]))
+        .await;
+    pass(&mut rig, secs(2)).await;
+    let session = rig.join(1).await;
+    session.show_facts(live(5));
+    pass(&mut rig, secs(5)).await;
+
+    assert_eq!(waiting, [LiveUpdate::forgetting(LiveParts::ALL)]);
+    assert_eq!(facts_of(&mut rig, 2), []);
+    assert_eq!(session.looks(), []);
+    rig.stop().await;
+}
+
 /// The fleet is slow: the watch isn't lost.
 #[tokio::test(start_paused = true)]
 async fn a_watch_the_fleet_was_too_slow_for_is_tried_again() {
@@ -289,7 +333,7 @@ async fn a_watch_the_fleet_was_too_slow_for_is_tried_again() {
 
     rig.instruct(watch(1, LiveParts::ALL)).await;
     pass(&mut rig, secs(7)).await;
-    let _ = facts_of(&mut rig, 1);
+    let meanwhile = facts_of(&mut rig, 1);
     rig.supervisor_gate.open();
     pass(&mut rig, secs(8)).await;
     let mut known = LiveFacts::new();
@@ -297,6 +341,7 @@ async fn a_watch_the_fleet_was_too_slow_for_is_tried_again() {
         known.apply(update);
     }
 
+    assert_eq!(meanwhile, [LiveUpdate::forgetting(LiveParts::ALL)]);
     assert_eq!(known, live(18));
     rig.stop().await;
 }
@@ -443,6 +488,22 @@ async fn the_bots_take_turns() {
         [one, two, three],
         [forgotten(1), forgotten(2), forgotten(1)]
     );
+}
+
+/// F3 counts a bot's messages, whatever watch or slot each came from.
+#[tokio::test(start_paused = true)]
+async fn a_bots_messages_keep_their_distance_over_its_watches() {
+    let (outbox, generation, mut outbound) = reconciled().await;
+    outbox.watch(generation, bot(1), waiting());
+    let one = next_within(&mut outbound, secs(1)).await;
+    let sent = Instant::now();
+
+    outbox.unwatch(bot(1));
+    outbox.watch(generation, bot(1), waiting());
+    let two = next_within(&mut outbound, secs(1)).await;
+
+    assert_eq!([one, two], [forgotten(1), forgotten(1)]);
+    assert_eq!(sent.elapsed(), FASTEST);
 }
 
 #[tokio::test(start_paused = true)]
