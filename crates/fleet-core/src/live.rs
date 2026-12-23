@@ -745,7 +745,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::script::menu::ItemData;
+    use crate::script::menu::{Enchantments, ItemData, Lore};
 
     fn id(text: &str) -> Identifier {
         text.parse().unwrap()
@@ -1068,18 +1068,42 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_heaviest_item_fits_into_a_message_many_times() {
-        let name = "𝕏".repeat(Item::MAX_NAME);
-        let line = "𝕏".repeat(crate::script::menu::Lore::MAX_LINE);
-        let heavy = Item::new(
-            id(&format!("minecraft:{}", "a".repeat(118))),
-            NonZeroU32::new(64).unwrap(),
+    /// The heaviest item there is: its texts as long and as wide as they can
+    /// be, a potion, and every enchantment an item keeps, each identifier
+    /// 128 characters long and each level the highest.
+    fn heaviest() -> LiveItem {
+        let wide = |chars: usize| "𝕏".repeat(chars);
+        let enchantments: Vec<(String, i32)> = (0..Enchantments::MAX)
+            .map(|n| {
+                let id = format!("minecraft:{}{n:02}", "e".repeat(116));
+                (id, i32::from(Enchantments::MAX_LEVEL))
+            })
+            .collect();
+        let named = || enchantments.iter().map(|(id, level)| (id.as_str(), *level));
+        let item = Item::new(
+            id("minecraft:lingering_potion"),
+            NonZeroU32::MAX,
             ItemData::new(Vec::new()),
         )
-        .named(&name)
-        .with_lore(vec![line; crate::script::menu::Lore::MAX_LINES]);
-        let weight = LiveItem::new(heavy, Some(1)).weight();
+        .with_durability(Some(u32::MAX))
+        .named(&wide(Item::MAX_NAME))
+        .with_lore(vec![wide(Lore::MAX_LINE); Lore::MAX_LINES])
+        .with_potion(Some(&format!("minecraft:{}", "p".repeat(118))))
+        .with_enchantments(named())
+        .with_stored_enchantments(named());
+        // What an item doesn't take, it leaves out: what this one is here
+        // for is checked, not assumed.
+        assert_eq!(item.name().as_str().len(), 4 * Item::MAX_NAME);
+        assert_eq!(item.lore().lines().len(), Lore::MAX_LINES);
+        assert_eq!(item.potion().map(|potion| potion.as_str().len()), Some(128));
+        assert_eq!(item.enchantments().len(), Enchantments::MAX);
+        assert_eq!(item.stored_enchantments().len(), Enchantments::MAX);
+        LiveItem::new(item, Some(u32::MAX))
+    }
+
+    #[test]
+    fn the_heaviest_item_fits_into_a_message_many_times() {
+        let weight = heaviest().weight();
         assert!(weight * 3 <= LiveUpdate::MAX_WEIGHT, "{weight}");
     }
 

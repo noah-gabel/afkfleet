@@ -451,25 +451,51 @@ mod tests {
         .unwrap()
     }
 
-    /// The heaviest item fleet-core keeps, its texts made of `fill`.
-    fn heaviest(fill: char) -> LiveItem {
+    /// An item with the widest numbers, a potion and as many enchantments as
+    /// an item keeps: its name and `lines` lines of lore are made of
+    /// `fill`, and `id` names a potion and an enchantment by a number from 0
+    /// to 15.
+    fn laden(fill: char, lines: usize, id: impl Fn(usize) -> String) -> LiveItem {
         let text = |chars: usize| fill.to_string().repeat(chars);
         let enchantments: Vec<(String, i32)> = (0..Enchantments::MAX)
-            .map(|n| (format!("minecraft:{}{n:02}", "e".repeat(116)), i32::MAX))
+            .map(|n| (id(n), i32::from(Enchantments::MAX_LEVEL)))
             .collect();
         let named = || enchantments.iter().map(|(id, level)| (id.as_str(), *level));
         let item = Item::new(
-            format!("minecraft:{}", "a".repeat(118)).parse().unwrap(),
-            NonZeroU32::new(u32::MAX).unwrap(),
+            "minecraft:lingering_potion".parse().unwrap(),
+            NonZeroU32::MAX,
             ItemData::new(Vec::new()),
         )
         .with_durability(Some(u32::MAX))
         .named(&text(Item::MAX_NAME))
-        .with_lore(vec![text(Lore::MAX_LINE); Lore::MAX_LINES])
-        .with_potion(Some(&format!("minecraft:{}", "p".repeat(118))))
+        .with_lore(vec![text(Lore::MAX_LINE); lines])
+        .with_potion(Some(&id(0)))
         .with_enchantments(named())
         .with_stored_enchantments(named());
+        // fleet-core leaves out what it doesn't take, so what this item is
+        // here for is checked, not assumed.
+        assert_eq!(item.name().as_str().chars().count(), Item::MAX_NAME);
+        assert_eq!(item.lore().lines().len(), lines);
+        assert_eq!(item.potion().unwrap().as_str(), id(0));
+        assert_eq!(item.enchantments().len(), Enchantments::MAX);
+        assert_eq!(item.stored_enchantments().len(), Enchantments::MAX);
         LiveItem::new(item, Some(u32::MAX))
+    }
+
+    /// The heaviest item fleet-core makes, its texts made of `fill`: 128
+    /// characters in each identifier, and every line of lore.
+    fn heaviest(fill: char) -> LiveItem {
+        laden(fill, Lore::MAX_LINES, |n| {
+            format!("minecraft:{}{n:02}", "e".repeat(116))
+        })
+    }
+
+    /// An item that takes the most bytes in JSON for what it weighs: its
+    /// enchantments have the shortest identifiers, and its little text is
+    /// quotes. As little lore as makes a full inventory of it more than one
+    /// frame.
+    fn densest() -> LiveItem {
+        laden('"', 1, |n| format!("a:{n:x}"))
     }
 
     /// A bot's facts with every slot filled by `item`, at the widest numbers.
@@ -739,11 +765,12 @@ mod tests {
     /// The texts that take the most bytes in JSON for what they weigh: the
     /// widest characters, and the ones JSON writes as two.
     #[rstest]
-    #[case::the_widest_characters('\u{10FFFF}')]
-    #[case::quotes('"')]
-    #[case::backslashes('\\')]
-    fn every_frame_of_the_heaviest_inventory_fits_its_bound(#[case] fill: char) {
-        let whole = full_of(&heaviest(fill)).whole(LiveParts::ALL);
+    #[case::the_widest_characters(heaviest('\u{10FFFF}'))]
+    #[case::quotes(heaviest('"'))]
+    #[case::backslashes(heaviest('\\'))]
+    #[case::enchantments_with_short_identifiers(densest())]
+    fn every_frame_of_the_heaviest_inventory_fits_its_bound(#[case] item: LiveItem) {
+        let whole = full_of(&item).whole(LiveParts::ALL);
 
         let pieces = whole.split_at(FACTS_EVENT_MAX_WEIGHT);
 
@@ -761,12 +788,12 @@ mod tests {
     }
 
     #[rstest]
-    #[case::the_widest_characters('\u{10FFFF}')]
-    #[case::quotes('"')]
-    #[case::backslashes('\\')]
-    fn the_largest_answer_fits_what_a_client_reads(#[case] fill: char) {
-        let close = full_of(&heaviest(fill));
-        let far = full_of(&heaviest(fill)).only(LiveParts::of([LivePart::Vitals]));
+    #[case::the_widest_characters(heaviest('\u{10FFFF}'))]
+    #[case::quotes(heaviest('"'))]
+    #[case::backslashes(heaviest('\\'))]
+    fn the_largest_answer_fits_what_a_client_reads(#[case] item: LiveItem) {
+        let close = full_of(&item);
+        let far = close.only(LiveParts::of([LivePart::Vitals]));
         let mut bots = vec![WatchedBot {
             bot_id: bot(0),
             status: WatchStatus::Watching.into(),
