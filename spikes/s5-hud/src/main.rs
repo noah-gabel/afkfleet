@@ -174,11 +174,7 @@ async fn run(args: Args) -> Result<(), String> {
 
     let text = fs::read_to_string(&raw)
         .map_err(|error| format!("couldn't read the raw log: {}", error.kind()))?;
-    // serde_json refuses a component nested deeper than 128 levels; such a line is left out.
-    let records: Vec<serde_json::Value> = text
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect();
+    let records = records(&text);
     let redactor = summary::redactor(&records, &me, &args.server.host);
     for words in summary::kicks(&records, &redactor) {
         println!("Its words, redacted as in the summary: {words}");
@@ -195,6 +191,15 @@ async fn run(args: Args) -> Result<(), String> {
         raw.display()
     );
     Ok(())
+}
+
+/// The raw log's records. serde_json refuses a component nested deeper than 128 levels: of such a
+/// line the summary only knows that it's there.
+fn records(text: &str) -> Vec<serde_json::Value> {
+    let lost = || serde_json::json!({ "type": "lost" });
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|_| lost()))
+        .collect()
 }
 
 /// Joins once, stays for `seconds` in the world and leaves. Says why it ended, never in the
@@ -353,6 +358,8 @@ static LAST_PACKET: Mutex<String> = Mutex::new(String::new());
 static REPAIRED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 /// A longer packet is no line of a HUD, and isn't looked at.
 const LONGEST: usize = 64 * 1024;
+/// But the tab list's holds every player with their skin: up to the protocol's own limit.
+const LONGEST_TAB_LIST: usize = 8 * 1024 * 1024;
 
 /// The process's only `tracing` subscriber. azalea reports an unreadable packet and a refused
 /// session nowhere but in its log, so this listens to those two modules' errors, keeps the
@@ -392,7 +399,8 @@ impl Subscriber for Faults {
             return;
         }
         if let Some(fault) = fault(&message.0) {
-            if let Some(packet) = repair(&fault, &traced(&LAST_PACKET.lock().unwrap())) {
+            let line = LAST_PACKET.lock().unwrap();
+            if let Some(packet) = repair(&fault, &traced(&line, longest(&fault))) {
                 REPAIRED.lock().unwrap().push(packet);
             }
             *UNREADABLE.lock().unwrap().entry(fault).or_default() += 1;
@@ -408,13 +416,22 @@ impl Subscriber for Faults {
     fn exit(&self, _: &span::Id) {}
 }
 
-/// The bytes in the trace line of azalea's reader: `Reading packet with bytes: [1, 2]`.
-fn traced(message: &str) -> Vec<u8> {
+/// The most bytes of the packet `name` that are looked at.
+fn longest(name: &str) -> usize {
+    match name {
+        "player_info_update" => LONGEST_TAB_LIST,
+        _ => LONGEST,
+    }
+}
+
+/// The bytes in the trace line of azalea's reader: `Reading packet with bytes: [1, 2]`. None for
+/// more than `longest`.
+fn traced(message: &str, longest: usize) -> Vec<u8> {
     message
         .strip_prefix("Reading packet with bytes: [")
         .and_then(|bytes| bytes.strip_suffix(']'))
         // A byte is at most five characters long here.
-        .filter(|bytes| bytes.len() <= 5 * LONGEST)
+        .filter(|bytes| bytes.len() <= 5 * longest)
         .and_then(|bytes| bytes.split(", ").map(|byte| byte.parse().ok()).collect())
         .unwrap_or_default()
 }
@@ -530,12 +547,36 @@ mod tests {
     #[test]
     fn a_packets_bytes_are_read_from_its_trace_line() {
         assert_eq!(
-            traced("Reading packet with bytes: [113, 0, 255]"),
+            traced("Reading packet with bytes: [113, 0, 255]", 3),
             [113, 0, 255]
         );
         for line in ["Reading packet with bytes: [113, 0]...", "[113]", ""] {
-            assert!(traced(line).is_empty(), "{line}");
+            assert!(traced(line, 3).is_empty(), "{line}");
         }
+    }
+
+    /// At a join one packet holds all players, each with a skin of more than a kilobyte.
+    #[test]
+    fn the_tab_lists_packet_is_read_with_hundreds_of_players_in_it() {
+        let line = format!("Reading packet with bytes: {:?}", vec![200_u8; 700_000]);
+        assert_eq!(traced(&line, longest("player_info_update")).len(), 700_000);
+        assert!(traced(&line, longest("set_score")).is_empty());
+    }
+
+    /// serde_json refuses what nests too deep, and the line can hold a name.
+    #[test]
+    fn a_line_of_the_raw_log_that_can_not_be_read_is_known_as_lost() {
+        let deep = format!(
+            "{{\"type\":\"player\",\"x\":{}{}}}",
+            "[".repeat(200),
+            "]".repeat(200)
+        );
+        let records = records(&format!("{{\"type\":\"start\"}}\n{deep}\n"));
+        let types: Vec<&str> = records
+            .iter()
+            .filter_map(|record| record["type"].as_str())
+            .collect();
+        assert_eq!(types, ["start", "lost"]);
     }
 
     #[test]

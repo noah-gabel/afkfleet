@@ -48,6 +48,13 @@ pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
             packet.text()?;
         }
         "set_action_bar_text" | "system_chat" => packet.text()?,
+        "player_info_update" => {
+            packet.players()?;
+            // Its names are what the summary takes out, so a layout that isn't sure is no layout.
+            if !packet.rest.is_empty() {
+                return None;
+            }
+        }
         _ => return None,
     }
     packet.bytes(packet.rest.len())?;
@@ -95,6 +102,59 @@ impl<'a> Packet<'a> {
     fn string(&mut self) -> Option<()> {
         let length = usize::try_from(self.varint()?).ok()?;
         self.bytes(length).map(drop)
+    }
+
+    /// Whether something optional follows.
+    fn flag(&mut self) -> Option<bool> {
+        self.byte().map(|flag| flag != 0)
+    }
+
+    /// The tab list's entries: a bit for each action, then of every player what those say, in the
+    /// actions' order.
+    fn players(&mut self) -> Option<()> {
+        let actions = self.byte()?;
+        let has = |action: u32| actions >> action & 1 == 1;
+        for _ in 0..self.varint()? {
+            self.bytes(16)?;
+            // Added: the name, and the profile's properties, each with a signature or none.
+            if has(0) {
+                self.string()?;
+                for _ in 0..self.varint()? {
+                    self.string()?;
+                    self.string()?;
+                    if self.flag()? {
+                        self.string()?;
+                    }
+                }
+            }
+            // The chat session: its ID, when it expires, its key and the key's signature.
+            if has(1) && self.flag()? {
+                self.bytes(16 + 8)?;
+                self.string()?;
+                self.string()?;
+            }
+            // The game mode, whether it's listed, the latency.
+            if has(2) {
+                self.varint()?;
+            }
+            if has(3) {
+                self.byte()?;
+            }
+            if has(4) {
+                self.varint()?;
+            }
+            if has(5) && self.flag()? {
+                self.text()?;
+            }
+            // The place in the list, whether a hat is shown.
+            if has(6) {
+                self.varint()?;
+            }
+            if has(7) {
+                self.byte()?;
+            }
+        }
+        Some(())
     }
 
     /// Only a fixed format (the third kind) holds a text; a style is copied with the rest.
@@ -198,7 +258,10 @@ mod tests {
     use azalea::{
         buf::Ctx,
         protocol::{
-            packets::game::{ClientboundGamePacket, c_set_player_team},
+            packets::{
+                ProtocolPacket as _,
+                game::{ClientboundGamePacket, c_set_player_team},
+            },
             read::deserialize_packet,
         },
     };
@@ -274,6 +337,82 @@ mod tests {
         assert_eq!((shown.options, members), (3, vec!["o".to_owned()]));
     }
 
+    /// Two players as they join, with everything a server can say of one: a signed and an unsigned
+    /// property, a chat session, an icon in the display name. Its UUIDs, texts and keys are made up.
+    fn joined() -> Vec<u8> {
+        let mut packet = b"H\xff\x02".to_vec();
+        packet.extend([1; 16]);
+        packet.extend(b"\x09Some_Name\x02\x08textures\x03abc\x01\x03def\x01p\x01v\x00");
+        packet.push(1);
+        packet.extend([2; 16 + 8]);
+        packet.extend(b"\x02ke\x03sig");
+        // Survival, listed, a latency of 300 ms; then the display name, the order and the hat.
+        packet.extend(b"\x00\x01\xac\x02\x01");
+        packet.extend(ICON);
+        packet.extend(b"\x07\x01");
+        packet.extend([3; 16]);
+        packet.extend(b"\x0bSecond_Name\x00\x00\x01\x00\x05\x00\x00\x00");
+        packet
+    }
+
+    #[test]
+    fn the_tab_lists_names_are_read_after_the_repair() {
+        assert!(read(&joined()).is_none());
+
+        let repaired = repair("player_info_update", &joined()).expect("a packet to repair");
+
+        let Some(ClientboundGamePacket::PlayerInfoUpdate(players)) = read(&repaired) else {
+            panic!("azalea doesn't read {repaired:?}");
+        };
+        let shown = |name: &Option<Box<azalea::FormattedText>>| {
+            name.as_ref().map(std::string::ToString::to_string)
+        };
+        let entries: Vec<_> = players
+            .entries
+            .iter()
+            .map(|entry| {
+                let name = entry.profile.name.as_str();
+                (
+                    name,
+                    shown(&entry.display_name),
+                    entry.listed,
+                    entry.list_order,
+                )
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                ("Some_Name", Some("[sprite a:b]".to_owned()), true, 7),
+                ("Second_Name", None, false, 0),
+            ]
+        );
+    }
+
+    /// A later change of display names alone, and what the tool writes of a packet it can read.
+    #[test]
+    fn a_tab_list_packet_of_one_action_is_repaired_too() {
+        let packet = [b"H\x20\x01".as_slice(), &[1; 16], b"\x01", ICON].concat();
+        let repaired = repair("player_info_update", &packet).expect("a packet to repair");
+        let packet = read(&repaired).expect("azalea reads it");
+        assert_eq!(packet.name(), "player_info_update");
+        assert!(format!("{packet:?}").contains("[sprite a:b]"));
+    }
+
+    #[test]
+    fn a_cut_or_longer_tab_list_packet_is_left_alone() {
+        let packet = joined();
+        for end in 0..packet.len() {
+            assert_eq!(
+                repair("player_info_update", &packet[..end]),
+                None,
+                "cut at {end}"
+            );
+        }
+        let longer = [packet, vec![0]].concat();
+        assert_eq!(repair("player_info_update", &longer), None);
+    }
+
     #[test]
     fn a_translated_texts_fallback_stays() {
         let text = b"\x0a\x08\x00\x09translate\x00\x01k\x08\x00\x08fallback\x00\x04Cash\x00";
@@ -286,6 +425,6 @@ mod tests {
         for end in 0..SPRITE.len() - 1 {
             assert_eq!(repair("set_score", &SPRITE[..end]), None, "cut at {end}");
         }
-        assert_eq!(repair("player_info_update", SPRITE), None);
+        assert_eq!(repair("set_entity_data", SPRITE), None);
     }
 }

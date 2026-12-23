@@ -568,7 +568,11 @@ pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> St
     let end_ms = end["ms"].as_u64().unwrap_or_default();
     let seconds = end_ms.saturating_sub(entered.unwrap_or(end_ms)) as f64 / 1000.0;
     let minutes = (seconds / 60.0).max(1.0 / 60.0);
-    let mut out = String::from(HEAD);
+    let mut out = String::from("# What a server sends for its HUD\n\n");
+    if names_are_missing(records, end) {
+        out.push_str(NAMES_MISSING);
+    }
+    out.push_str(HEAD);
     let _ = writeln!(out, "## The run\n");
     let _ = writeln!(
         out,
@@ -731,9 +735,25 @@ fn counts(counts: &Value) -> String {
         .join(", ")
 }
 
-const HEAD: &str = "\
-# What a server sends for its HUD
+/// Whether a name of the tab list can be missing: in a packet that stayed unreadable, in a record
+/// that is lost, or behind the raw log's end.
+fn names_are_missing(records: &[Value], end: &Value) -> bool {
+    let packets = |counts: &str| {
+        let times = &end[counts]["player_info_update"];
+        times.as_u64().unwrap_or_default()
+    };
+    packets("unreadable") > packets("repaired")
+        || end["cut"] == true
+        || records.iter().any(|record| record["type"] == "lost")
+}
 
+const NAMES_MISSING: &str = "\
+**The tab list's names aren't all known: some of what held them couldn't be read. So other players'
+names may stand in here in clear: look for them in every line.**
+
+";
+
+const HEAD: &str = "\
 **Read this before you share it.** It was made from the raw log, which stays on your PC and is
 never to be shared. What was replaced here:
 
@@ -1092,6 +1112,35 @@ mod tests {
             summary.contains("there for 890 ms") && summary.contains("`early`"),
             "{summary}"
         );
+    }
+
+    /// The names are what other players are known by.
+    #[test]
+    fn its_top_says_so_if_the_tab_lists_names_are_not_all_known() {
+        let end = |unreadable: Value, repaired: Value, cut: bool| {
+            json!({"ms": 60_000, "type": "end", "reason": "it left after its time",
+                "unreadable": unreadable, "repaired": repaired, "cut": cut})
+        };
+        let tab = |times: u64| json!({"player_info_update": times, "set_score": 1});
+        let lost = json!({"type": "lost"});
+        let mut wrong = Vec::new();
+        for (warned, records) in [
+            (true, vec![end(tab(1), json!({}), false)]),
+            (true, vec![end(tab(3), tab(2), false)]),
+            (true, vec![lost, end(json!({}), json!({}), false)]),
+            (true, vec![end(json!({}), json!({}), true)]),
+            (false, vec![end(tab(2), tab(2), false)]),
+            (false, vec![end(json!({"set_score": 1}), json!({}), false)]),
+            (false, vec![end(json!({}), json!({}), false)]),
+        ] {
+            let summary = summary(&records);
+            let begins =
+                "# What a server sends for its HUD\n\n**The tab list's names aren't all known";
+            if summary.starts_with(begins) != warned {
+                wrong.push(format!("warned: {}: {records:?}", !warned));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
