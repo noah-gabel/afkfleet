@@ -74,7 +74,7 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | `names` | `on` | The names are on (below) |
 | `only` | as `o` | One option, with the choices of topic and option hidden: for a friend who shouldn't see the others |
 
-How dense the app is nobody chooses: a window narrower than 960 px is compact.
+How dense the app is nobody chooses: a window narrower than 960 px is compact, and the admin's tables are in any window.
 
 For example `#topic=d3&o=a&look=3&m=2&who=user&w=800&t=dark`, or `#topic=d3&only=a&who=new&w=1100&t=light`.
 
@@ -241,7 +241,7 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
 
 ## How the motion works
-- **One engine** (`engine.ts`) moves everything on springs, one step a frame. Whatever is under way keeps its place and its speed when it gets another goal: that's why everything can be turned around. It writes only transforms, opacity and, where a style asks for it, a blur. The one exception is the column's fold, which lays the page out at each step.
+- **One engine** (`engine.ts`) moves everything on springs, one step a frame. Whatever is under way keeps its place and its speed when it gets another goal: that's why everything can be turned around. It writes only transforms, opacity and, where a style asks for it, a blur. The one exception is the column's fold: the column gets its width at each step, while the page beside it is laid out once, for the width it ends with, and only moved.
 - **The styles** (`styles.ts`) hold the times, and `acts.ts` what arriving, leaving, moving and changing mean in each.
 - **What's gone is gone at once** for the app. What's seen leaving is a copy nobody can click, so nothing waits for a motion.
 - **To use it:** `Sheet` and `Menu` grow by themselves (`useGrowth`); a list whose parts have a `data-key` inside `Moves` moves them; `Become` is for what changes inside a control, `Rolling` for a number, `useStacks` for slots.
