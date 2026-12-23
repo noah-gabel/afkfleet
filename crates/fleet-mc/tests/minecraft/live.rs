@@ -9,7 +9,7 @@
 
 use std::time::Instant;
 
-use fleet_core::live::{LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot};
+use fleet_core::live::{Food, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, MaxHealth};
 use fleet_core::mc::SessionHandle as _;
 
 use crate::checks::ticks_pass;
@@ -103,7 +103,7 @@ fn slot(index: u16) -> LiveSlot {
 fn at(known: &LiveFacts, index: u16) -> Option<String> {
     known
         .slot(slot(index))
-        .map(|item| item.map(named).unwrap_or_default())
+        .map(|item| item.map_or_default(named))
 }
 
 fn holds(known: &LiveFacts, index: u16, what: &str) -> bool {
@@ -258,7 +258,7 @@ async fn the_vitals_and_the_place(bench: &Bench) {
     })
     .await;
     assert_eq!(
-        full.vitals().unwrap().food.map(|food| food.get()),
+        full.vitals().unwrap().food.map(Food::get),
         Some(20),
         "{}",
         shown(&full)
@@ -336,7 +336,7 @@ async fn a_maximum_that_isnt_20_after_a_join(bench: &mut Bench) {
         heard_since(bench, before)
     );
     assert_eq!(
-        known.vitals().unwrap().max_health.map(|most| most.get()),
+        known.vitals().unwrap().max_health.map(MaxHealth::get),
         Some(30.0)
     );
 }

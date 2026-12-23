@@ -296,8 +296,7 @@ fn slot(index: u16) -> LiveSlot {
 /// text for an empty slot.
 fn at(facts: &LiveFacts, index: u16) -> Option<String> {
     facts.slot(slot(index)).map(|item| {
-        item.map(|item| format!("{} {}", item.item().count(), item.item().id().as_str()))
-            .unwrap_or_default()
+        item.map_or_default(|item| format!("{} {}", item.item().count(), item.item().id().as_str()))
     })
 }
 
@@ -918,4 +917,38 @@ fn a_stack_without_a_count_is_not_known() {
 
     assert_eq!(at(&scene.facts(), 9), None);
     assert_eq!(at(&scene.facts(), 10).as_deref(), Some(""));
+}
+
+// --- What a look costs the host thread (Plan.md P18.7) ---
+
+/// Measures one look at every part of a bot whose 41 slots are all filled:
+/// with plain tools, and with the most text a server can have in each. The
+/// `load` profile runs it and prints the lines; it asserts only that the
+/// look is the full one.
+#[test]
+fn load_a_live_looks_cost_on_the_host_thread() {
+    let plain = ItemStack::new(ItemKind::DiamondPickaxe, 1)
+        .with_component(components::Damage { amount: 61 });
+    let line = "a line a server fills to its last character ".repeat(64);
+    let hostile = plain
+        .clone()
+        .with_component(components::CustomName {
+            name: FormattedText::from(line.clone()),
+        })
+        .with_component(components::Lore {
+            lines: vec![FormattedText::from(line); 256],
+        });
+
+    for (what, stack) in [("plain tools", plain), ("the most text", hostile)] {
+        let mut scene = Scene::told();
+        scene.content(0, vec![stack; 46]);
+        let rounds = 2_000_u32;
+        let begun = Instant::now();
+        for _ in 0..rounds {
+            assert!(scene.facts().inventory_is_whole());
+        }
+        let each = begun.elapsed() / rounds;
+        let weight = scene.facts().whole(LiveParts::ALL).weight();
+        println!("LOAD live look: {each:.1?} a look at 41 slots of {what}, {weight} bytes to tell");
+    }
 }
