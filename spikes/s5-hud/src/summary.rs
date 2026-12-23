@@ -512,9 +512,8 @@ pub fn write(records: &[Value], me: &str, redactor: &Redactor, bytes: u64) -> St
             "resource_pack_push" => {
                 let _ = writeln!(
                     packs,
-                    "- Pushed in the {} phase: hash `{}`, required: {}, prompt: {}.",
+                    "- Pushed in the {} phase: required: {}, prompt: {}.",
                     string(record, "phase"),
-                    string(record, "hash"),
                     record["required"],
                     if record["prompt"].is_null() {
                         "none".to_owned()
@@ -736,6 +735,7 @@ never to be shared. What was replaced here:
 - your account's name by `<me>`, every other name the tab list held by `<player>`, an ID by `<id>`;
 - the server's address, and anything that looks like an address, by `<address>`, with what hangs on
   it (a path, an invite's code), and the name in the server's address by `<server>`;
+- a resource pack's address and its hash, which would name the server, are left out;
 - a small capital, a full-width, mathematical, circled or raised letter by the plain one;
 - every other character that isn't printable Latin-1 by `[U+XXXX]`. `{font …}` says which font the
   text after it is drawn in.
@@ -984,6 +984,34 @@ mod tests {
             summary.contains("there for 890 ms") && summary.contains("`early`"),
             "{summary}"
         );
+    }
+
+    /// A public server's pack is the same for everyone, so its hash names the server.
+    #[test]
+    fn a_resource_packs_hash_never_reaches_it() {
+        let hash = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+        let mut records = sidebar();
+        records.extend([
+            json!({"ms": 13, "type": "resource_pack_push", "phase": "configuration", "id": "1",
+                "url": format!("https://packs.example.com/{hash}.zip"), "hash": hash,
+                "required": true, "prompt": shown("Get it at play.example.com, AfkBot1")}),
+            json!({"ms": 14, "type": "resource_pack_answer", "phase": "configuration", "id": "1",
+                "action": "Accepted"}),
+            json!({"ms": 15, "type": "resource_pack_push", "phase": "play", "id": "2", "url": "x",
+                "hash": "0a1b2c", "required": false, "prompt": null}),
+        ]);
+
+        let summary = summary(&records);
+
+        let packs = summary.split("## Resource packs\n\n").nth(1).unwrap();
+        assert_eq!(
+            packs.split("\n\n").next().unwrap(),
+            "- Pushed in the configuration phase: required: true, prompt: `Get it at <address>, \
+             <me>`.\n  - Answered: Accepted.\n- Pushed in the play phase: required: false, prompt: none."
+        );
+        for private in ["0a1b2c", "0a0b0c", "a1b2", "https"] {
+            assert!(!summary.contains(private), "{private} in {summary}");
+        }
     }
 
     #[test]
