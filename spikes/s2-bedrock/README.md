@@ -16,7 +16,9 @@ never part of a release.
 - `src/main.rs`: a bot of fleet-mc's own session code that runs the same steps on either way in.
 - `kicks.sh`: how a second login, a ban, the whitelist and a stop reach the bot.
 
-On the plain chain only one menu a session opens, so there each menu step is run by itself.
+On the plain chain only one menu a session opens: ViaBedrock drops the statistics request fleet-mc
+sends behind a close, so fleet-mc closes every later screen itself (ADR-0036, R1). There each menu
+step is run by itself.
 
 No account is involved: the rig's Geyser accepts a login nobody signed. That setting
 (`validate-bedrock-login: false`) belongs in this rig alone. Everything listens on 127.0.0.1, and
