@@ -36,12 +36,23 @@
 //! What it rests on is held by the tests below with azalea's own reader and
 //! real bytes: an azalea bump that moves or rewords the line fails them.
 
+use core::cell::RefCell;
 use core::fmt::{self, Write as _};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use azalea::app::{App, Plugin};
+use azalea::app::{App, Plugin, PreUpdate};
+use azalea::connection::read_packets;
 use azalea::ecs as bevy_ecs;
+use azalea::ecs::message::MessageReader;
 use azalea::ecs::resource::Resource;
+use azalea::ecs::schedule::IntoScheduleConfigs as _;
+use azalea::ecs::system::{NonSendMarker, Res, ResMut};
+use azalea::packet::game::ReceiveGamePacketEvent;
+use tracing::dispatcher::{self, DefaultGuard, Dispatch};
+use tracing::field::{Field, Visit};
+use tracing::level_filters::LevelFilter;
+use tracing::subscriber::Interest;
+use tracing::{Event, Level, Metadata, Subscriber, span};
 
 /// The target of the lines of azalea's reader.
 const READER: &str = "azalea_client::plugins::connection";
@@ -94,7 +105,179 @@ pub(crate) struct UnreadPlugin {
 
 impl Plugin for UnreadPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Unread>();
+        // azalea registers the message too; registering it again is a no-op,
+        // and it lets the plugin work on its own.
+        app.add_message::<ReceiveGamePacketEvent>()
+            .init_resource::<Unread>()
+            .insert_resource(Ear {
+                hearing: Arc::default(),
+                placed: self.placed,
+                listener: None,
+            })
+            .add_systems(
+                PreUpdate,
+                (listen.before(read_packets), heard.after(read_packets)),
+            );
+    }
+}
+
+/// The App's listener, and what it noted.
+#[derive(Resource)]
+struct Ear {
+    hearing: Arc<Mutex<Hearing>>,
+    placed: fn(Option<&str>) -> bool,
+    /// Made at the first frame, before the log that the thread has then.
+    listener: Option<Dispatch>,
+}
+
+impl Ear {
+    fn hearing(&self) -> MutexGuard<'_, Hearing> {
+        self.hearing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+thread_local! {
+    /// Puts the thread's own log back when it's dropped: held from
+    /// [`listen`] to [`heard`], on the one thread that runs the App.
+    static LISTENING: RefCell<Option<DefaultGuard>> = const { RefCell::new(None) };
+}
+
+/// Starts to listen, right before azalea's reader runs.
+fn listen(_on_the_apps_thread: NonSendMarker, mut ear: ResMut<Ear>) {
+    // A reader that panicked left its guard behind: the log it puts back is
+    // the one the listener below stands before.
+    drop(LISTENING.take());
+    *ear.hearing() = Hearing::default();
+    let Ear {
+        hearing,
+        placed,
+        listener,
+    } = &mut *ear;
+    let listener = listener.get_or_insert_with(|| {
+        Dispatch::new(Listener {
+            log: dispatcher::get_default(Clone::clone),
+            hearing: Arc::clone(hearing),
+            placed: *placed,
+        })
+    });
+    LISTENING.set(Some(dispatcher::set_default(listener)));
+}
+
+/// Ends it, right after azalea's reader ran, and keeps what was heard.
+fn heard(
+    _on_the_apps_thread: NonSendMarker,
+    ear: Res<Ear>,
+    mut unread: ResMut<Unread>,
+    mut packets: MessageReader<ReceiveGamePacketEvent>,
+) {
+    drop(LISTENING.take());
+    let game = packets.len();
+    packets.clear();
+    *unread = core::mem::take(&mut *ear.hearing()).unread(game);
+}
+
+/// The `tracing` subscriber that stands before the thread's own while
+/// azalea's reader runs: it notes the reader's lines, and everything else
+/// goes on as it came.
+struct Listener {
+    /// The subscriber that was there.
+    log: Dispatch,
+    hearing: Arc<Mutex<Hearing>>,
+    placed: fn(Option<&str>) -> bool,
+}
+
+impl Listener {
+    /// Whether a line is one of the reader's this listens to: what it
+    /// couldn't read, and what it did.
+    fn notes(metadata: &Metadata<'_>) -> bool {
+        metadata.target() == READER
+            && metadata.is_event()
+            && matches!(*metadata.level(), Level::ERROR | Level::TRACE)
+    }
+
+    fn note(&self, event: &Event<'_>) {
+        if *event.metadata().level() == Level::ERROR {
+            let mut start = Start::default();
+            event.record(&mut start);
+            if let Line::Lost(name) = line(&start.0) {
+                self.hearing().lost(name, (self.placed)(name));
+            }
+        } else {
+            let mut prefix = Prefix::of(READ);
+            event.record(&mut prefix);
+            if prefix.found {
+                let mut hearing = self.hearing();
+                hearing.read = hearing.read.saturating_add(1);
+            }
+        }
+    }
+
+    fn hearing(&self) -> MutexGuard<'_, Hearing> {
+        self.hearing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// `current_span` stays the trait's own answer, "unknown", since `tracing`
+/// doesn't name its type: only `Span::current()` asks for it, which azalea's
+/// reader never calls. The span an event or a new span is in is the log's own
+/// to know.
+impl Subscriber for Listener {
+    /// The log says for itself, as one of the process's subscribers, what it
+    /// wants of every callsite, so the listener only answers for its own.
+    fn register_callsite(&self, metadata: &'static Metadata<'static>) -> Interest {
+        if Self::notes(metadata) {
+            Interest::always()
+        } else {
+            Interest::never()
+        }
+    }
+
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        Self::notes(metadata) || self.log.enabled(metadata)
+    }
+
+    fn max_level_hint(&self) -> Option<LevelFilter> {
+        Some(LevelFilter::TRACE)
+    }
+
+    fn event(&self, event: &Event<'_>) {
+        let metadata = event.metadata();
+        if Self::notes(metadata) {
+            self.note(event);
+            // It came because the listener asked for it.
+            if !self.log.enabled(metadata) {
+                return;
+            }
+        }
+        self.log.event(event);
+    }
+
+    fn new_span(&self, attributes: &span::Attributes<'_>) -> span::Id {
+        self.log.new_span(attributes)
+    }
+
+    fn record(&self, span: &span::Id, values: &span::Record<'_>) {
+        self.log.record(span, values);
+    }
+
+    fn record_follows_from(&self, span: &span::Id, follows: &span::Id) {
+        self.log.record_follows_from(span, follows);
+    }
+
+    fn enter(&self, span: &span::Id) {
+        self.log.enter(span);
+    }
+
+    fn exit(&self, span: &span::Id) {
+        self.log.exit(span);
+    }
+
+    fn clone_span(&self, span: &span::Id) -> span::Id {
+        self.log.clone_span(span)
+    }
+
+    fn try_close(&self, span: span::Id) -> bool {
+        self.log.try_close(span)
     }
 }
 
@@ -107,9 +290,28 @@ enum Line<'a> {
     Else,
 }
 
-/// Reads the start of a line of azalea's reader.
-fn line(_text: &str) -> Line<'_> {
-    Line::Else
+/// How the reader's trace of a packet it read starts.
+const READ: &str = "Packet: ";
+
+/// Reads the start of an `error` line of azalea's reader.
+fn line(text: &str) -> Line<'_> {
+    // The connection's end, which the session hears of itself, and a key
+    // the bot couldn't send.
+    if text.starts_with("Error reading packet from Client: IoError")
+        || text.starts_with("Error sending key packet")
+    {
+        return Line::Else;
+    }
+    let error = text
+        .strip_prefix("Error reading packet: ")
+        .or_else(|| text.strip_prefix("Error reading injected packet: "));
+    Line::Lost(error.and_then(|error| {
+        let named = error
+            .strip_prefix("Error reading packet ")
+            .or_else(|| error.strip_prefix("Leftover data after reading packet "))?;
+        let end = named.find(|c: char| !matches!(c, 'a'..='z' | '0'..='9' | '_'))?;
+        named.get(..end).filter(|name| !name.is_empty())
+    }))
 }
 
 /// What the listener noted in one run of azalea's reader.
@@ -124,13 +326,59 @@ struct Hearing {
 }
 
 impl Hearing {
-    /// A packet was lost here.
-    fn lost(&mut self, _name: Option<&str>, _placed: bool) {}
+    /// A packet was lost here. `placed` says whether its place matters.
+    fn lost(&mut self, name: Option<&str>, placed: bool) {
+        self.count(name);
+        if !placed {
+            return;
+        }
+        // Two of a name with nothing read between them are one place.
+        let known = (self.places.iter().rev())
+            .take_while(|(before, _)| *before == self.read)
+            .any(|(_, lost)| lost.as_deref() == name);
+        if known {
+            return;
+        }
+        // Past the bound only that a name was lost at all is kept.
+        self.crowded |= self.places.len() >= MOST_PLACES;
+        if !self.crowded || !self.places.iter().any(|(_, lost)| lost.as_deref() == name) {
+            self.places.push((self.read, name.map(Into::into)));
+        }
+    }
+
+    fn count(&mut self, name: Option<&str>) {
+        if let Some((_, count)) =
+            (self.counts.iter_mut()).find(|(counted, _)| counted.as_deref() == name)
+        {
+            *count = count.saturating_add(1);
+        } else if name.is_none() || self.counts.len() < MOST_NAMES {
+            self.counts.push((name.map(Into::into), 1));
+        } else {
+            self.count(None);
+        }
+    }
 
     /// What the frame lost, for a session that got `game` game packets in
-    /// it.
-    fn unread(self, _game: usize) -> Unread {
-        Unread::default()
+    /// it: the places as they were noted, if every packet read was one of
+    /// those, and both ends of the frame if not.
+    fn unread(self, game: usize) -> Unread {
+        let places = if self.read == game && !self.crowded {
+            self.places
+        } else {
+            let mut names: Vec<Name> = Vec::new();
+            for (_, name) in self.places {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            let first = names.iter().cloned().map(|name| (0, name));
+            let last = names.iter().cloned().map(|name| (usize::MAX, name));
+            first.chain(last).collect()
+        };
+        Unread {
+            places,
+            counts: self.counts,
+        }
     }
 }
 
@@ -156,6 +404,53 @@ impl fmt::Write for Start {
     }
 }
 
+impl Visit for Start {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        if field.name() == "message" {
+            // An error only says that the bound was reached.
+            let _ = write!(self, "{value:?}");
+        }
+    }
+}
+
+/// Whether a line's text starts with a prefix: no more of it is formatted
+/// than that.
+#[derive(Debug)]
+struct Prefix {
+    /// What's left of the prefix to find.
+    left: &'static str,
+    found: bool,
+}
+
+impl Prefix {
+    const fn of(prefix: &'static str) -> Self {
+        Self {
+            left: prefix,
+            found: false,
+        }
+    }
+}
+
+impl fmt::Write for Prefix {
+    fn write_str(&mut self, part: &str) -> fmt::Result {
+        if part.starts_with(self.left) {
+            self.found = true;
+            return Err(fmt::Error);
+        }
+        self.left = self.left.strip_prefix(part).ok_or(fmt::Error)?;
+        Ok(())
+    }
+}
+
+impl Visit for Prefix {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        if field.name() == "message" {
+            // An error only says that there's no more to know.
+            let _ = write!(self, "{value:?}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use core::time::Duration;
@@ -164,7 +459,6 @@ mod tests {
     use azalea::connection::{ConnectionPlugin, RawConnection};
     use azalea::ecs::entity::Entity;
     use azalea::packet::PacketPlugin;
-    use azalea::packet::game::ReceiveGamePacketEvent;
     use azalea::protocol::packets::ConnectionProtocol;
     use azalea::protocol::packets::game::c_set_player_team::{
         self, CollisionRule, NameTagVisibility, Parameters,
@@ -176,10 +470,6 @@ mod tests {
     use azalea::registry::builtin::{ItemKind, MenuKind};
     use azalea::registry::item::{ItemStack, components};
     use rstest::rstest;
-    use tracing::dispatcher::{self, Dispatch};
-    use tracing::level_filters::LevelFilter;
-    use tracing::subscriber::Interest;
-    use tracing::{Event, Level, Metadata, Subscriber, span};
 
     use super::*;
     use crate::testing::{Wire, Written, mark, sent_with};
