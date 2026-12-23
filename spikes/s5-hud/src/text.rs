@@ -692,7 +692,10 @@ fn codes(text: &[char]) -> Vec<(usize, usize)> {
             let word = &run[from..to];
             let pairs = word.windows(2);
             let changes = pairs.filter(|pair| pair[0].is_ascii_digit() != pair[1].is_ascii_digit());
-            if word.len() >= 8 && changes.count() > 1 && !has_known_units(word) {
+            // A label of three letters or more before a size is no part of it ("SkyWars4x2").
+            let label = word.iter().take_while(|c| c.is_alphabetic()).count();
+            let value = if label < 3 { word } else { &word[label..] };
+            if word.len() >= 8 && changes.count() > 1 && !has_known_units(value) {
                 found.push((start + from, start + to));
             }
         }
@@ -1571,6 +1574,7 @@ mod tests {
                     "Rank-100K Rang-Lvl5 Lobby-1234 Skyblock-S12",
                     "Rank-000K Rang-Lvl0 Lobby-0000 Skyblock-S00",
                 ),
+                ("SkyWars4x2 BedWars4v4", "SkyWars0x0 BedWars0v0"),
                 ("23-Nov-2026 2026-12-23", "00-Nov-0000 0000-00-00"),
                 // A name says more, and what stands beside it may be a value.
                 ("12AfkBot12 Abcdef123_xy", "00<me>0 <player>"),
