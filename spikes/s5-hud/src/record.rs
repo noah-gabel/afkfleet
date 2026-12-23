@@ -1,0 +1,491 @@
+//! The raw log: the packets that make up a server's HUD, one JSON line each. Chat is only
+//! counted, never written, and so is every other packet.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs::File,
+    io::{BufWriter, Cursor, Write as _},
+    sync::{Arc, Mutex},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+use azalea::{
+    FormattedText,
+    app::{App, Plugin, Update},
+    buf::Ctx,
+    codec::Codec,
+    disconnect::DisconnectEvent,
+    ecs::{self as bevy_ecs, prelude::*},
+    join::ConnectionFailedEvent,
+    packet::{
+        config::{ReceiveConfigPacketEvent, SendConfigPacketEvent},
+        game::{ReceiveGamePacketEvent, SendGamePacketEvent},
+    },
+    protocol::{
+        common::number_formatting::NumberFormat,
+        connect::ConnectionError,
+        packets::{
+            ProtocolPacket,
+            config::{ClientboundConfigPacket, ServerboundConfigPacket},
+            game::{
+                ClientboundGamePacket, ClientboundPlayerInfoUpdate, ServerboundGamePacket,
+                c_boss_event::Operation, c_set_objective, c_set_player_team,
+            },
+        },
+        read::deserialize_packet,
+    },
+};
+use serde_json::{Map, Value, json};
+
+use crate::{REPAIRED, text};
+
+/// The raw log stops growing here.
+const MAX_BYTES: u64 = 200 * 1024 * 1024;
+
+/// What the plugin tells the tool while it runs.
+#[derive(Default)]
+pub struct Progress {
+    /// When the bot was in the world first.
+    pub joined: Option<Instant>,
+    pub ended: Option<Ended>,
+}
+
+/// How the session ended without the tool ending it.
+#[derive(Clone)]
+pub enum Ended {
+    /// The connection couldn't be made: the kind of the error, never its text.
+    NoConnection(String),
+    /// Whether the server gave a reason. Its words are in the log's record alone: they can hold
+    /// names, addresses and control characters.
+    Kicked(bool),
+}
+
+pub struct RecordPlugin {
+    pub log: Arc<Mutex<Log>>,
+    pub progress: Arc<Mutex<Progress>>,
+}
+
+impl Plugin for RecordPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(Recorder {
+            log: Arc::clone(&self.log),
+            progress: Arc::clone(&self.progress),
+        })
+        .add_systems(Update, (config_packets, game_packets, endings).chain())
+        .add_observer(sent_config)
+        .add_observer(sent_game);
+    }
+}
+
+#[derive(Resource)]
+struct Recorder {
+    log: Arc<Mutex<Log>>,
+    progress: Arc<Mutex<Progress>>,
+}
+
+/// The open raw log and the counts of its last record.
+pub struct Log {
+    file: BufWriter<File>,
+    started: Instant,
+    bytes: u64,
+    records: u64,
+    received: BTreeMap<String, u64>,
+    repaired: BTreeMap<String, u64>,
+    sent: BTreeMap<String, u64>,
+    /// The tab list's names by UUID, for the packets that name a player by UUID alone.
+    names: HashMap<String, String>,
+}
+
+impl Log {
+    pub fn new(file: File) -> Self {
+        let mut log = Self {
+            file: BufWriter::new(file),
+            started: Instant::now(),
+            bytes: 0,
+            records: 0,
+            received: BTreeMap::new(),
+            repaired: BTreeMap::new(),
+            sent: BTreeMap::new(),
+            names: HashMap::new(),
+        };
+        // The one time of day in the log, to hold it against another clock's record.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let unix_ms = u64::try_from(now.as_millis()).unwrap();
+        log.write(0, "start", json!({ "unix_ms": unix_ms }));
+        log
+    }
+
+    fn now(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap()
+    }
+
+    fn write(&mut self, ms: u64, kind: &str, fields: Value) {
+        if self.bytes > MAX_BYTES {
+            return;
+        }
+        let mut record = Map::new();
+        record.insert("ms".to_owned(), json!(ms));
+        record.insert("type".to_owned(), json!(kind));
+        if let Value::Object(fields) = fields {
+            record.extend(fields);
+        }
+        let mut line = Value::Object(record).to_string();
+        line.push('\n');
+        self.file.write_all(line.as_bytes()).unwrap();
+        self.bytes += line.len() as u64;
+        self.records += 1;
+    }
+
+    /// The last record: why it ended, and how many packets of each type came and went.
+    pub fn finish(&mut self, reason: &str, unreadable: &BTreeMap<String, u64>) -> (u64, u64) {
+        let fields = json!({
+            "reason": reason,
+            "received": self.received,
+            "sent": self.sent,
+            "unreadable": unreadable,
+            "repaired": self.repaired,
+            "cut": self.bytes > MAX_BYTES,
+        });
+        self.bytes = self.bytes.min(MAX_BYTES);
+        self.write(self.now(), "end", fields);
+        self.file.flush().unwrap();
+        (self.records, self.bytes)
+    }
+}
+
+/// A component as azalea's codec writes it back, and beside it the text a player would see.
+fn component(text: &FormattedText) -> Value {
+    let component: Value = text.codec_write().unwrap_or_else(|_| json!("(unwritable)"));
+    let plain = text::plain(&text::flatten(&component));
+    json!({ "component": component, "text": plain })
+}
+
+fn optional(text: Option<&FormattedText>) -> Value {
+    text.map_or(Value::Null, component)
+}
+
+fn number_format(format: Option<&NumberFormat>) -> Value {
+    match format {
+        None => Value::Null,
+        Some(NumberFormat::Blank) => json!({ "kind": "blank" }),
+        Some(NumberFormat::Styled { style }) => {
+            let style: Value = style.codec_write().unwrap_or(Value::Null);
+            json!({ "kind": "styled", "style": style })
+        }
+        Some(NumberFormat::Fixed { value }) => {
+            json!({ "kind": "fixed", "value": component(value) })
+        }
+    }
+}
+
+fn config_packets(mut packets: MessageReader<ReceiveConfigPacketEvent>, recorder: Res<Recorder>) {
+    let mut log = recorder.log.lock().unwrap();
+    let ms = log.now();
+    for ReceiveConfigPacketEvent { packet, .. } in packets.read() {
+        *log.received
+            .entry(format!("configuration/{}", packet.name()))
+            .or_default() += 1;
+        match packet.as_ref() {
+            ClientboundConfigPacket::ResourcePackPush(p) => log.write(
+                ms,
+                "resource_pack_push",
+                json!({ "phase": "configuration", "id": p.id.to_string(), "url": p.url,
+                    "hash": p.hash, "required": p.required, "prompt": optional(p.prompt.as_ref()) }),
+            ),
+            ClientboundConfigPacket::ResourcePackPop(p) => log.write(
+                ms,
+                "resource_pack_pop",
+                json!({ "phase": "configuration", "id": p.id.map(|id| id.to_string()) }),
+            ),
+            _ => {}
+        }
+    }
+}
+
+fn game_packets(mut packets: MessageReader<ReceiveGamePacketEvent>, recorder: Res<Recorder>) {
+    let mut log = recorder.log.lock().unwrap();
+    // One frame's packets share their time: what a server sends at once is one change.
+    let ms = log.now();
+    for ReceiveGamePacketEvent { packet, .. } in packets.read() {
+        *log.received
+            .entry(format!("play/{}", packet.name()))
+            .or_default() += 1;
+        if matches!(packet.as_ref(), ClientboundGamePacket::Login(_)) {
+            recorder
+                .progress
+                .lock()
+                .unwrap()
+                .joined
+                .get_or_insert_with(Instant::now);
+        }
+        game_packet(&mut log, ms, packet);
+    }
+    // Those come after the moment's others, whose order among them isn't known.
+    for packet in std::mem::take(&mut *REPAIRED.lock().unwrap()) {
+        let packet = deserialize_packet(Ctx::default(), &mut Cursor::new(&packet));
+        let Ok::<ClientboundGamePacket, _>(packet) = packet else {
+            continue;
+        };
+        *log.repaired.entry(packet.name().to_owned()).or_default() += 1;
+        game_packet(&mut log, ms, &packet);
+    }
+}
+
+fn game_packet(log: &mut Log, ms: u64, packet: &ClientboundGamePacket) {
+    match packet {
+        // A login, and a server's return to the configuration phase, start the HUD anew.
+        ClientboundGamePacket::Login(_) => log.write(ms, "phase", json!({ "now": "play" })),
+        ClientboundGamePacket::StartConfiguration(_) => {
+            log.write(ms, "phase", json!({ "now": "configuration" }));
+        }
+        ClientboundGamePacket::SetObjective(p) => {
+            let (method, shown) = match &p.method {
+                c_set_objective::Method::Add { display_name, render_type, number_format } => {
+                    ("add", Some((display_name, render_type, number_format)))
+                }
+                c_set_objective::Method::Change { display_name, render_type, number_format } => {
+                    ("change", Some((display_name, render_type, number_format)))
+                }
+                c_set_objective::Method::Remove => ("remove", None),
+            };
+            let mut fields = json!({ "objective": p.objective_name, "method": method });
+            if let Some((display_name, render_type, format)) = shown {
+                fields["display_name"] = component(display_name);
+                fields["render_type"] = json!(render_type.to_string());
+                fields["number_format"] = number_format(format.as_ref());
+            }
+            log.write(ms, "objective", fields);
+        }
+        ClientboundGamePacket::SetDisplayObjective(p) => log.write(
+            ms,
+            "display_slot",
+            json!({ "slot": format!("{:?}", p.slot), "objective": p.objective_name }),
+        ),
+        ClientboundGamePacket::SetScore(p) => log.write(
+            ms,
+            "score",
+            json!({ "owner": p.owner, "objective": p.objective_name,
+                // azalea reads vanilla's signed number as an unsigned one.
+                "value": p.score.cast_signed(), "display_name": optional(p.display.as_ref()),
+                "number_format": number_format(p.number_format.as_ref()) }),
+        ),
+        ClientboundGamePacket::ResetScore(p) => log.write(
+            ms,
+            "score_reset",
+            json!({ "owner": p.owner, "objective": p.objective_name }),
+        ),
+        ClientboundGamePacket::SetPlayerTeam(p) => {
+            let (method, shown, members) = match &p.method {
+                c_set_player_team::Method::Add((shown, members)) => ("add", Some(shown), Some(members)),
+                c_set_player_team::Method::Remove => ("remove", None, None),
+                c_set_player_team::Method::Change(shown) => ("change", Some(shown), None),
+                c_set_player_team::Method::Join(members) => ("join", None, Some(members)),
+                c_set_player_team::Method::Leave(members) => ("leave", None, Some(members)),
+            };
+            let mut fields = json!({ "team": p.name, "method": method });
+            if let Some(shown) = shown {
+                fields["display_name"] = component(&shown.display_name);
+                fields["prefix"] = component(&shown.player_prefix);
+                fields["suffix"] = component(&shown.player_suffix);
+                fields["color"] = json!(shown.color.map(|color| color.name()));
+                fields["name_tags"] = json!(format!("{:?}", shown.nametag_visibility));
+                fields["collision"] = json!(format!("{:?}", shown.collision_rule));
+                fields["options"] = json!(shown.options);
+            }
+            if let Some(members) = members {
+                fields["members"] = json!(members);
+            }
+            log.write(ms, "team", fields);
+        }
+        ClientboundGamePacket::SetActionBarText(p) => log.write(
+            ms,
+            "action_bar",
+            json!({ "packet": packet.name(), "content": component(&p.text) }),
+        ),
+        // The one chat packet that isn't chat: with this flag its text is the action bar's.
+        ClientboundGamePacket::SystemChat(p) if p.overlay => log.write(
+            ms,
+            "action_bar",
+            json!({ "packet": format!("{} (overlay)", packet.name()), "content": component(&p.content) }),
+        ),
+        ClientboundGamePacket::BossEvent(p) => {
+            let mut fields = json!({ "bar": p.id.to_string() });
+            let style = |style: &azalea::protocol::packets::game::c_boss_event::Style| {
+                json!(format!("{:?}, {:?}", style.color, style.overlay))
+            };
+            let operation = match &p.operation {
+                Operation::Add(add) => {
+                    fields["name"] = component(&add.name);
+                    fields["progress"] = json!(add.progress);
+                    fields["style"] = style(&add.style);
+                    "add"
+                }
+                Operation::Remove => "remove",
+                Operation::UpdateProgress(progress) => {
+                    fields["progress"] = json!(progress);
+                    "progress"
+                }
+                Operation::UpdateName(name) => {
+                    fields["name"] = component(name);
+                    "name"
+                }
+                Operation::UpdateStyle(new) => {
+                    fields["style"] = style(new);
+                    "style"
+                }
+                Operation::UpdateProperties(_) => "properties",
+            };
+            fields["operation"] = json!(operation);
+            log.write(ms, "boss_bar", fields);
+        }
+        ClientboundGamePacket::TabList(p) => log.write(
+            ms,
+            "tab_list",
+            json!({ "header": component(&p.header), "footer": component(&p.footer) }),
+        ),
+        ClientboundGamePacket::PlayerInfoUpdate(p) => players(log, ms, p),
+        ClientboundGamePacket::PlayerInfoRemove(p) => {
+            for id in &p.profile_ids {
+                if let Some(name) = log.names.remove(&id.to_string()) {
+                    log.write(ms, "player", json!({ "name": name, "removed": true }));
+                }
+            }
+        }
+        ClientboundGamePacket::ResourcePackPush(p) => log.write(
+            ms,
+            "resource_pack_push",
+            json!({ "phase": "play", "id": p.id.to_string(), "url": p.url, "hash": p.hash,
+                "required": p.required, "prompt": optional(p.prompt.as_ref()) }),
+        ),
+        ClientboundGamePacket::ResourcePackPop(p) => log.write(
+            ms,
+            "resource_pack_pop",
+            json!({ "phase": "play", "id": p.id.map(|id| id.to_string()) }),
+        ),
+        _ => {}
+    }
+}
+
+/// The tab list's entries: a name, and what of it is part of the question. Never the profile's
+/// properties or its chat session, and not its latency.
+fn players(log: &mut Log, ms: u64, p: &ClientboundPlayerInfoUpdate) {
+    for entry in &p.entries {
+        let id = entry.profile.uuid.to_string();
+        let mut fields = Map::new();
+        if p.actions.add_player {
+            log.names.insert(id.clone(), entry.profile.name.clone());
+            fields.insert("added".to_owned(), json!(true));
+        }
+        if p.actions.update_listed {
+            fields.insert("listed".to_owned(), json!(entry.listed));
+        }
+        if p.actions.update_display_name {
+            fields.insert(
+                "display_name".to_owned(),
+                optional(entry.display_name.as_deref()),
+            );
+        }
+        if p.actions.update_list_order {
+            fields.insert("list_order".to_owned(), json!(entry.list_order));
+        }
+        if fields.is_empty() {
+            continue;
+        }
+        fields.insert("name".to_owned(), json!(log.names.get(&id)));
+        log.write(ms, "player", Value::Object(fields));
+    }
+}
+
+fn endings(
+    mut disconnects: MessageReader<DisconnectEvent>,
+    mut failures: MessageReader<ConnectionFailedEvent>,
+    recorder: Res<Recorder>,
+) {
+    let mut progress = recorder.progress.lock().unwrap();
+    for failure in failures.read() {
+        let ConnectionError::Io(error) = failure.error.as_ref();
+        progress
+            .ended
+            .get_or_insert(Ended::NoConnection(error.kind().to_string()));
+    }
+    for disconnect in disconnects.read() {
+        if let Some(reason) = disconnect.reason.as_ref().map(component) {
+            let mut log = recorder.log.lock().unwrap();
+            let ms = log.now();
+            log.write(ms, "kick", json!({ "reason": reason }));
+        }
+        progress
+            .ended
+            .get_or_insert(Ended::Kicked(disconnect.reason.is_some()));
+    }
+}
+
+/// What goes out is counted by type, so a log shows that the tool sent no chat and no command,
+/// and a resource pack's answers are written.
+fn sent_config(sent: On<SendConfigPacketEvent>, recorder: Res<Recorder>) {
+    let mut log = recorder.log.lock().unwrap();
+    *log.sent
+        .entry(format!("configuration/{}", sent.packet.name()))
+        .or_default() += 1;
+    if let ServerboundConfigPacket::ResourcePack(answer) = &sent.packet {
+        let ms = log.now();
+        log.write(
+            ms,
+            "resource_pack_answer",
+            json!({ "phase": "configuration",
+            "id": answer.id.to_string(), "action": format!("{:?}", answer.action) }),
+        );
+    }
+}
+
+fn sent_game(sent: On<SendGamePacketEvent>, recorder: Res<Recorder>) {
+    let mut log = recorder.log.lock().unwrap();
+    *log.sent
+        .entry(format!("play/{}", sent.packet.name()))
+        .or_default() += 1;
+    if let ServerboundGamePacket::ResourcePack(answer) = &sent.packet {
+        let ms = log.now();
+        log.write(
+            ms,
+            "resource_pack_answer",
+            json!({ "phase": "play",
+            "id": answer.id.to_string(), "action": format!("{:?}", answer.action) }),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use azalea::protocol::packets::game::{ClientboundSetActionBarText, ClientboundSystemChat};
+
+    use super::*;
+
+    fn logged(packet: &ClientboundGamePacket) -> String {
+        let name = format!("s5-hud-test-{}-{:p}", std::process::id(), packet);
+        let path = std::env::temp_dir().join(name);
+        let mut log = Log::new(File::create(&path).unwrap());
+        game_packet(&mut log, 1, packet);
+        log.file.flush().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        text
+    }
+
+    /// The harness has no command that sends the action bar as a chat packet, and nothing else
+    /// here shows that chat stays out.
+    #[test]
+    fn a_chat_packet_is_logged_only_when_its_text_is_the_action_bars() {
+        let chat = |overlay| {
+            logged(&ClientboundGamePacket::SystemChat(ClientboundSystemChat {
+                content: "words".into(),
+                overlay,
+            }))
+        };
+        assert!(chat(true).contains("action_bar") && chat(true).contains("words"));
+        assert!(!chat(false).contains("words"));
+        let bar = ClientboundSetActionBarText {
+            text: "words".into(),
+        };
+        assert!(logged(&ClientboundGamePacket::SetActionBarText(bar)).contains("words"));
+    }
+}
