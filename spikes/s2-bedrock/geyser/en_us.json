@@ -1,0 +1,7 @@
+{
+  "chat.type.text": "<%s> %s",
+  "chat.type.announcement": "[%s] %s",
+  "commands.message.display.incoming": "%s whispers to you: %s",
+  "multiplayer.player.joined": "%s joined the game",
+  "multiplayer.player.left": "%s left the game"
+}

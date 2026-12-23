@@ -20,6 +20,9 @@ RUN --network=none set -eu; \
     chmod 644 /discovery/*; \
     mkdir /geyser; chown 1000:1000 /geyser
 COPY --chown=1000:1000 config.yml /geyser/config.yml
+# Geyser puts chat lines together itself, by the language file it downloads with Minecraft's own
+# client. The rig has no way out, so it gets the few formats its lines need.
+COPY --chown=1000:1000 en_us.json /geyser/locales/overrides/en_us.json
 WORKDIR /geyser
 USER 1000:1000
 EXPOSE 19132

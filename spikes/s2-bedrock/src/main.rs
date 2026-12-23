@@ -38,6 +38,8 @@ struct Bot {
     name: String,
     session: McSession,
     events: Events,
+    /// The server's log line count when the step began.
+    logged: std::sync::atomic::AtomicUsize,
 }
 
 async fn docker(args: &[&str]) -> String {
@@ -206,7 +208,10 @@ impl Bot {
 
     async fn opened(&self, asked: Instant, by: &str, title: &str) -> Option<Screen> {
         let (ready, open) = self
-            .screen_where(|screen| screen.title().as_str() == title && filled(screen.own()).0 > 0)
+            .screen_where(|screen| {
+                let shown = screen.title().as_str();
+                (shown == title || shown == format!("container.{}", title.to_lowercase())) && filled(screen.own()).0 > 0
+            })
             .await;
         match &open {
             Some(screen) => self.say(&format!(
@@ -271,17 +276,18 @@ impl Bot {
             .unwrap_or(0)
     }
 
-    /// What the harness logged of the bot since `since` (seconds ago), a line each.
-    async fn log(&self, seconds: u64, what: &str) -> Vec<String> {
-        let out = docker(&["logs", "--since", &format!("{seconds}s"), PAPER]).await;
+    /// What the harness logged of the bot in this step, a line each.
+    async fn log(&self, what: &str) -> Vec<String> {
+        let out = docker(&["logs", PAPER]).await;
         out.lines()
+            .skip(self.logged.load(std::sync::atomic::Ordering::Relaxed))
             .filter(|line| line.contains(what) && line.contains(&format!("player={} ", self.name)))
             .map(|line| line.split_once("harness-").map_or(line, |(_, rest)| rest).to_owned())
             .collect()
     }
 
-    async fn show_log(&self, seconds: u64, what: &str) {
-        let lines = self.log(seconds, what).await;
+    async fn show_log(&self, what: &str) {
+        let lines = self.log(what).await;
         self.say(&format!("the server's log has {} {what} lines", lines.len()));
         for line in lines.iter().take(12) {
             println!("    {line}");
@@ -379,7 +385,7 @@ impl Bot {
             if let Some((at, _)) = heard {
                 took.push(at - sent);
             }
-            tokio::time::sleep(Duration::from_millis(230)).await;
+            tokio::time::sleep(Duration::from_millis(1100)).await;
         }
         took.sort();
         let pick = |share: usize| took.get(took.len().saturating_sub(1) * share / 100);
@@ -401,7 +407,7 @@ impl Bot {
         if let Some(screen) = self.open("/ah", "Auction House").await {
             println!("{}", dump(&screen));
         }
-        self.show_log(20, "harness-open").await;
+        self.show_log("harness-open").await;
         self.close("the 54-slot menu").await;
         rcon(&format!("item replace entity {} weapon.mainhand with minecraft:diamond_sword[enchantments={{\"minecraft:sharpness\":5}}]", self.name)).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -414,6 +420,15 @@ impl Bot {
     async fn give(&self, slot: usize, what: &str) {
         let place = if slot < 27 { format!("inventory.{slot}") } else { format!("hotbar.{}", slot - 27) };
         rcon(&format!("item replace entity {} {place} with minecraft:{what}", self.name)).await;
+    }
+
+    /// The first slot holding `id`; or, where the bot sees none, the one the rig put it in.
+    fn held_or(&self, what: &str, screen: &Screen, id: &str, given: u16) -> u16 {
+        Self::holding(screen, id).first().copied().unwrap_or_else(|| {
+            let slot = screen.kind().own_slots() + given;
+            self.say(&format!("{what}: the bot sees none in its inventory; clicking slot {slot}, where the server has it"));
+            slot
+        })
     }
 
     fn holding(screen: &Screen, id: &str) -> Vec<u16> {
@@ -433,27 +448,24 @@ impl Bot {
         self.give(3, "dirt 40").await;
         tokio::time::sleep(Duration::from_secs(1)).await;
         let Some(_) = self.open("/sell", "Sell Items").await else { return };
-        for (what, id) in [
-            ("shift-click of 64 cobblestone onto empty slots", "minecraft:cobblestone"),
-            ("shift-click of 16 dirt onto empty slots", "minecraft:dirt"),
-            ("shift-click of 32 dirt onto a stack of 16", "minecraft:dirt"),
-            ("shift-click of 40 dirt onto a stack of 48", "minecraft:dirt"),
+        for (what, id, given) in [
+            ("shift-click of 64 cobblestone onto empty slots", "minecraft:cobblestone", 0),
+            ("shift-click of 16 dirt onto empty slots", "minecraft:dirt", 1),
+            ("shift-click of 32 dirt onto a stack of 16", "minecraft:dirt", 2),
+            ("shift-click of 40 dirt onto a stack of 48", "minecraft:dirt", 3),
         ] {
             let Some(screen) = self.screen().await else {
                 self.say(&format!("{what}: no screen"));
                 continue;
             };
-            let Some(slot) = Self::holding(&screen, id).first().copied() else {
-                self.say(&format!("{what}: the bot sees none in its inventory"));
-                continue;
-            };
+            let slot = self.held_or(what, &screen, id, given);
             self.click(what, &screen, ClickKind::Shift, slot).await;
             tokio::time::sleep(Duration::from_millis(600)).await;
             if let Some(after) = self.screen().await {
                 self.say(&format!("  the bot sees {:?} in the menu; the server {}", filled(after.own().take(45)), self.server_state().await));
             }
         }
-        self.show_log(60, "harness-click").await;
+        self.show_log("harness-click").await;
         self.close("the sell menu").await;
     }
 
@@ -472,20 +484,85 @@ impl Bot {
         self.act(GameAction::Tap(Input::Mouse(MouseButton::Right))).await;
         let Some(screen) = self.opened(asked, "a right-click on a chest", "Chest").await else { return };
         println!("{}", dump(&screen));
-        for (what, id) in [
-            ("shift-click of 64 cobblestone into the chest", "minecraft:cobblestone"),
-            ("shift-click of 32 dirt onto the chest's 16", "minecraft:dirt"),
+        for (what, id, given) in [
+            ("shift-click of 64 cobblestone into the chest", "minecraft:cobblestone", 0),
+            ("shift-click of 32 dirt onto the chest's 16", "minecraft:dirt", 1),
         ] {
             let Some(screen) = self.screen().await else { continue };
-            if let Some(slot) = Self::holding(&screen, id).first().copied() {
-                self.click(what, &screen, ClickKind::Shift, slot).await;
-            } else {
-                self.say(&format!("{what}: the bot sees none in its inventory"));
-            }
+            let slot = self.held_or(what, &screen, id, given);
+            self.click(what, &screen, ClickKind::Shift, slot).await;
             tokio::time::sleep(Duration::from_millis(600)).await;
         }
         self.say(&format!("the chest on the server: {}", rcon("data get block 2 -60 0 Items").await));
+        self.show_log("harness-click").await;
         self.close("the chest").await;
+    }
+
+    /// What the bot sees of its own slots with no screen open.
+    async fn inventory(&self) {
+        self.clean().await;
+        self.give(0, "cobblestone 64").await;
+        self.give(5, "diamond_sword[enchantments={\"minecraft:sharpness\":5,\"minecraft:mending\":1},custom_name={\"text\":\"Blade\",\"color\":\"red\"},lore=[\"Old line\"],damage=100]").await;
+        self.give(9, "potion[potion_contents={potion:\"minecraft:strong_healing\"}]").await;
+        self.give(10, "tipped_arrow[potion_contents={potion:\"minecraft:turtle_master\"}] 12").await;
+        self.give(11, "enchanted_book[stored_enchantments={\"minecraft:mending\":1}]").await;
+        self.give(12, "shulker_box[custom_data={shop:\"tag\"}]").await;
+        self.give(28, "dirt 16").await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if let Ok(seen) = self.session.observe().await {
+            for slot in seen.menu.inventory.slots() {
+                if let Some(held) = slot.item() {
+                    println!("    own slot {:2}: {}", slot.index(), item(held));
+                }
+            }
+        }
+        self.say(&format!("the server has {}", self.server_state().await));
+    }
+
+    /// Point 5 the other way: a chest of 27 stacks taken out with one batch. It needs no slot of
+    /// the bot's to be seen.
+    async fn takeout(&self) {
+        self.clean().await;
+        rcon("setblock 2 -60 0 minecraft:air").await;
+        rcon("setblock 2 -60 0 minecraft:chest[facing=west]").await;
+        for slot in 0..27 {
+            rcon(&format!("item replace block 2 -60 0 container.{slot} with minecraft:cobblestone 64")).await;
+        }
+        rcon(&format!("tp {} 0.5 -60 0.5 -90 0", self.name)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        self.act(GameAction::LookAtPosition(Position::try_new(2.5, -59.5, 0.5).unwrap())).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asked = Instant::now();
+        self.act(GameAction::Tap(Input::Mouse(MouseButton::Right))).await;
+        let Some(screen) = self.opened(asked, "a right-click on a chest", "Chest").await else { return };
+        match ShiftBatch::on(&screen, 0, Some(PerTick::try_from(10).unwrap())) {
+            Ok(batch) => { self.send("batch of 27 out of the chest, per_tick 10", MenuAction::ShiftBatch(Box::new(batch))).await; }
+            Err(refused) => self.say(&format!("batch: refused {refused:?}")),
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.say(&format!("{} of 1728 items arrived in the bot's inventory on the server", self.server_count("cobblestone").await));
+        self.show_clicks().await;
+        self.close("the chest").await;
+    }
+
+    /// The step's clicks as the server handled them: how many, over how long, a tick each.
+    async fn show_clicks(&self) {
+        let clicks = self.log("harness-click").await;
+        let read = |line: &String, field: &str| -> Option<u64> { line.split_once(field)?.1.split(' ').next()?.parse().ok() };
+        let mut nanos: Vec<u64> = clicks.iter().filter_map(|line| read(line, "nanos=")).collect();
+        nanos.sort_unstable();
+        let mut ticks: Vec<u64> = clicks.iter().filter_map(|line| read(line, "tick=")).collect();
+        ticks.sort_unstable();
+        let groups: Vec<usize> = ticks.chunk_by(|a, b| a == b).map(<[u64]>::len).collect();
+        let span = nanos.last().zip(nanos.first()).map(|(last, first)| (last - first) as f64 / 1e6);
+        let cancelled = clicks.iter().filter(|line| line.contains("cancelled=true")).count();
+        self.say(&format!(
+            "the server handled {} clicks ({cancelled} cancelled) in {span:?} ms, over {:?} ticks; a tick {groups:?}",
+            clicks.len(), ticks.last().zip(ticks.first()).map(|(last, first)| last - first + 1)
+        ));
+        for line in clicks.iter().take(4) {
+            println!("    {line}");
+        }
     }
 
     /// Point 5: 36 stacks with one `shift_click_all`, `per_tick` 10.
@@ -515,19 +592,7 @@ impl Bot {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let after = self.server_count("cobblestone").await;
         self.say(&format!("batch: {} of {before} items arrived in the menu on the server", before - after));
-        let clicks = self.log(30, "harness-click").await;
-        let read = |line: &String, field: &str| -> Option<u64> { line.split_once(field)?.1.split(' ').next()?.parse().ok() };
-        let mut nanos: Vec<u64> = clicks.iter().filter_map(|line| read(line, "nanos=")).collect();
-        nanos.sort_unstable();
-        let mut ticks: Vec<u64> = clicks.iter().filter_map(|line| read(line, "tick=")).collect();
-        ticks.sort_unstable();
-        let groups: Vec<usize> = ticks.chunk_by(|a, b| a == b).map(<[u64]>::len).collect();
-        let span = nanos.last().zip(nanos.first()).map(|(last, first)| (last - first) as f64 / 1e6);
-        let cancelled = clicks.iter().filter(|line| line.contains("cancelled=true")).count();
-        self.say(&format!("batch: the server handled {} clicks ({cancelled} cancelled) in {span:?} ms, a tick {groups:?}", clicks.len()));
-        for line in clicks.iter().take(3) {
-            println!("    {line}");
-        }
+        self.show_clicks().await;
         self.close("the sell menu after the batch").await;
     }
 
@@ -544,9 +609,9 @@ impl Bot {
         }
         let bought = self.event(mark, |event| matches!(event, SessionEvent::Chat(chat) if chat.text().starts_with("You bought"))).await;
         self.say(&format!("bought: {bought:?}; {}", rcon(&format!("harness balance {}", self.name)).await));
-        self.show_log(60, "harness-click").await;
+        self.show_log("harness-click").await;
         self.close("the auction house").await;
-        self.show_log(60, "harness-close").await;
+        self.show_log("harness-close").await;
     }
 }
 
@@ -592,10 +657,11 @@ async fn main() {
         println!("S2 {label} the bot didn't join");
         std::process::exit(1);
     };
-    let bot = Bot { label, name, session, events };
+    let bot = Bot { label, name, session, events, logged: Default::default() };
     tokio::time::sleep(Duration::from_secs(3)).await;
     for step in &steps {
         println!("--- {step}");
+        bot.logged.store(docker(&["logs", PAPER]).await.lines().count(), std::sync::atomic::Ordering::Relaxed);
         let (step, number) = step.split_once(':').unwrap_or((step, ""));
         match step {
             "identity" => bot.identity().await,
@@ -607,6 +673,8 @@ async fn main() {
             "shift" => bot.shift().await,
             "chest" => bot.chest().await,
             "batch" => bot.batch().await,
+            "takeout" => bot.takeout().await,
+            "inventory" => bot.inventory().await,
             "button" => bot.button().await,
             other => println!("no step {other}"),
         }
