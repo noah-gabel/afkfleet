@@ -210,6 +210,29 @@ async fn an_unassignment_ends_a_watch_for_good() {
     rig.stop().await;
 }
 
+/// The bot still runs until the fleet takes the removal: nothing of it is
+/// told any more.
+#[rstest::rstest]
+#[case::an_unassignment(Instruction::Unassign(bot(1)))]
+#[case::a_reconcile_without_it(Instruction::Reconcile(Vec::new()))]
+#[tokio::test(start_paused = true)]
+async fn a_bot_taken_away_is_told_of_no_more_however_slow_the_fleet_is(
+    #[case] takes_it_away: Instruction,
+) {
+    let (mut rig, session) = online(live(18)).await;
+    rig.instruct(watch(1, LiveParts::ALL)).await;
+    assert_eq!(facts_of(&mut rig, 1).len(), 1);
+    rig.supervisor_gate.close();
+
+    rig.instruct(takes_it_away).await;
+    session.show_facts(live(3));
+    pass(&mut rig, secs(3)).await;
+
+    assert!(!session.is_torn_down(), "it still runs");
+    assert_eq!(facts_of(&mut rig, 1), []);
+    rig.stop().await;
+}
+
 /// A watch dies with its stream (F8): the bot isn't even read until the
 /// next stream's server asks.
 #[tokio::test(start_paused = true)]
@@ -428,11 +451,11 @@ fn waiting() -> FactsWatch {
 }
 
 /// That update, as bot `n`'s message.
-fn forgotten(n: u8) -> Option<AgentMessage> {
-    Some(AgentMessage::Facts(BotFacts {
+fn forgotten(n: u8) -> AgentMessage {
+    AgentMessage::Facts(BotFacts {
         bot_id: bot(n),
         update: LiveUpdate::forgetting(LiveParts::ALL),
-    }))
+    })
 }
 
 fn status(n: u8) -> BotSnapshot {
@@ -467,9 +490,9 @@ async fn facts_go_after_every_status_and_chat_that_waits() {
 
     assert_eq!(one, Some(AgentMessage::Status(status(3))));
     assert!(matches!(two, Some(AgentMessage::Event(_))), "{two:?}");
-    assert_eq!(three, forgotten(1));
+    assert_eq!(three, Some(forgotten(1)));
     assert!(matches!(four, Some(AgentMessage::Event(_))), "{four:?}");
-    assert_eq!(five, forgotten(2));
+    assert_eq!(five, Some(forgotten(2)));
 }
 
 /// On a slow link one bot whose facts always wait holds up no other's.
@@ -484,10 +507,7 @@ async fn the_bots_take_turns() {
     let two = next_within(&mut outbound, secs(1)).await;
     let three = next_within(&mut outbound, secs(1)).await;
 
-    assert_eq!(
-        [one, two, three],
-        [forgotten(1), forgotten(2), forgotten(1)]
-    );
+    assert_eq!([one, two, three], [1, 2, 1].map(|n| Some(forgotten(n))));
 }
 
 /// F3 counts a bot's messages, whatever watch or slot each came from.
@@ -502,7 +522,7 @@ async fn a_bots_messages_keep_their_distance_over_its_watches() {
     outbox.watch(generation, bot(1), waiting());
     let two = next_within(&mut outbound, secs(1)).await;
 
-    assert_eq!([one, two], [forgotten(1), forgotten(1)]);
+    assert_eq!([one, two], [1, 1].map(|n| Some(forgotten(n))));
     assert_eq!(sent.elapsed(), FASTEST);
 }
 
@@ -520,7 +540,7 @@ async fn a_watch_wakes_the_waiting_stream_and_one_with_nothing_to_tell_lets_the_
     outbox.watch(generation, bot(1), waiting());
 
     let (told, then, after) = reading.await.unwrap();
-    assert_eq!(told, forgotten(1));
+    assert_eq!(told, Some(forgotten(1)));
     assert_eq!(then, Some(AgentMessage::Heartbeat));
     assert_eq!(after, INTERVAL);
 }
@@ -538,7 +558,10 @@ async fn a_watch_before_the_reconcile_or_of_another_stream_is_refused() {
     outbox.watch(generation, bot(3), waiting());
 
     assert_eq!(sent, None);
-    assert_eq!(next_within(&mut outbound, secs(1)).await, forgotten(3));
+    assert_eq!(
+        next_within(&mut outbound, secs(1)).await,
+        Some(forgotten(3))
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -555,6 +578,6 @@ async fn an_ended_watch_leaves_the_lane() {
     let sent = next_within(&mut outbound, secs(1)).await;
     let debug = format!("{outbox:?}");
 
-    assert_eq!(sent, forgotten(3));
+    assert_eq!(sent, Some(forgotten(3)));
     assert!(debug.contains("watches: 1"), "{debug}");
 }

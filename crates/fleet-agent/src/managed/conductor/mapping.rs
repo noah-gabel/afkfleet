@@ -1,6 +1,7 @@
 //! What the conductor makes of the fleet's answers (ADR-0019, S65), as
 //! exhaustive tables: a chat message's failure and refusal as the wire's
-//! [`ChatFailedReason`], and an apply's error as what happens to the spec.
+//! [`ChatFailedReason`], an apply's error as what happens to the spec, and a
+//! watch's as what happens to the watch.
 
 use fleet_proto::control::ChatFailedReason;
 use fleet_runtime::{ChatError, ChatFailure, FleetError, SendChatError};
@@ -64,6 +65,34 @@ pub(crate) const fn unapplied(error: FleetError) -> Unapplied {
     }
 }
 
+/// What happens to a watch of a bot's live facts the fleet didn't begin
+/// (ADR-0063, F8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unwatched {
+    /// It's owed and tried again on the retry tick; `ends_batch` leaves the
+    /// owed watches after it for the next one.
+    Retry {
+        /// The fleet didn't answer in time: give it room.
+        ends_batch: bool,
+    },
+    /// It's dropped quietly: the fleet is going away.
+    Dropped,
+}
+
+/// What `error` means for a watch of a bot the stream gave.
+pub(crate) const fn unwatched(error: FleetError) -> Unwatched {
+    match error {
+        // The bot waits to be applied, or for its own removal before it.
+        FleetError::UnknownBot | FleetError::Busy => Unwatched::Retry { ends_batch: false },
+        FleetError::TimedOut => Unwatched::Retry { ends_batch: true },
+        // `watch_facts` never answers the last three.
+        FleetError::ShuttingDown
+        | FleetError::AtCapacity
+        | FleetError::AccountChanged
+        | FleetError::AccountInUse => Unwatched::Dropped,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -120,6 +149,18 @@ mod tests {
         #[case] reason: ChatFailedReason,
     ) {
         assert_eq!(refused(error), reason);
+    }
+
+    #[rstest]
+    #[case(FleetError::UnknownBot, Unwatched::Retry { ends_batch: false })]
+    #[case(FleetError::Busy, Unwatched::Retry { ends_batch: false })]
+    #[case(FleetError::TimedOut, Unwatched::Retry { ends_batch: true })]
+    #[case(FleetError::ShuttingDown, Unwatched::Dropped)]
+    #[case(FleetError::AtCapacity, Unwatched::Dropped)]
+    #[case(FleetError::AccountChanged, Unwatched::Dropped)]
+    #[case(FleetError::AccountInUse, Unwatched::Dropped)]
+    fn every_watch_error_has_its_outcome(#[case] error: FleetError, #[case] outcome: Unwatched) {
+        assert_eq!(unwatched(error), outcome);
     }
 
     #[rstest]

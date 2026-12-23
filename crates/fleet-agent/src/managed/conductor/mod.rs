@@ -1,7 +1,7 @@
 //! [`Conductor`]: the one task that owns every Fleet call and the mapping
 //! state of a managed agent (Plan.md P10.7; ADR-0019, S65, R47–R49).
 //!
-//! - **One FIFO.** The stream's reader hands the seven instructions to an
+//! - **One FIFO.** The stream's reader hands the eight instructions to an
 //!   [`Inbox`] of [`INBOUND_QUEUE`] (the server's queue depth) and never
 //!   waits: a full one ends the stream, and the next hello resyncs. Session
 //!   answers go straight to the credentials, never through here.
@@ -9,8 +9,8 @@
 //!   barrier behind what's queued, so the previous stream's instructions are
 //!   applied first; the barrier drains the fleet's ready events, prepares the
 //!   outbox, and answers with `snapshot_all` (bots being removed included),
-//!   never with the conductor's own view. It clears what was pending, told
-//!   or busy to remove: the reconcile resends what still holds and takes
+//!   never with the conductor's own view. It clears what was pending, told,
+//!   owed a watch or busy to remove: the reconcile resends what still holds and takes
 //!   away what doesn't.
 //! - **Instructions:** a full reconcile opens the outbox's gate first (R49),
 //!   removes every bot the hello listed or the stream told that it leaves
@@ -22,6 +22,12 @@
 //!   lifecycle commands apply only while their stream lives, and die with
 //!   it; a lifecycle command makes exactly one Fleet call (S49), and a chat
 //!   ticket is mapped inline, so its outcome can't beat it.
+//! - **A watch of a bot's live facts** (ADR-0063, F8) goes from the fleet to
+//!   the outbox's lane, which sends what it tells until the server takes it
+//!   back, the bot or the stream goes. One of a bot this stream didn't give
+//!   is ignored with a `debug` line. One the fleet can't begin yet, since the
+//!   bot waits to be applied or the fleet is slow, is answered with "nothing
+//!   is known" at once and tried again every [`RETRY_TICK`].
 //! - **The fleet's answers** follow the `mapping` module's tables: `Busy` and
 //!   `TimedOut` stay pending and are tried again after any `Removed` and
 //!   every [`RETRY_TICK`], which tries busy removals first (a bot the stream
@@ -49,12 +55,13 @@ use std::sync::Arc;
 
 use fleet_core::bot::{BotSnapshot, BotSpec, DesiredRunState, Lifecycle, StickyState};
 use fleet_core::id::BotId;
+use fleet_core::live::LiveParts;
 use fleet_proto::control::{
     Assignment, LifecycleCommand, ScreenAnswer, ScreenOutcome, ScreenRequest, ScreenUnseen, Seen,
     SendChat, WatchFacts,
 };
 use fleet_runtime::{
-    ChatTicket, Fleet, FleetError, FleetEvent, FleetEventKind, LOOK_TIMEOUT, LookError,
+    ChatTicket, FactsSlot, Fleet, FleetError, FleetEvent, FleetEventKind, LOOK_TIMEOUT, LookError,
     RuntimeClock, ScriptEvent,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -65,7 +72,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, warn};
 
 use self::chat::ChatRequests;
-use self::mapping::Unapplied;
+use self::mapping::{Unapplied, Unwatched};
 use self::state::{Book, Wait};
 use crate::managed::credentials::{LinkGeneration, ManagedCredentials};
 use crate::managed::outbound::Outbox;
@@ -73,14 +80,14 @@ use crate::managed::outbound::Outbox;
 /// How many instructions wait for the conductor: the server's queue depth.
 pub const INBOUND_QUEUE: usize = 2048;
 
-/// How often pending applies and busy removals are tried again.
+/// How often pending applies, owed watches and busy removals are tried again.
 pub const RETRY_TICK: Duration = Duration::from_secs(1);
 
 /// The longest the conductor waits for a look at a bot's screen: its
 /// actor's own bound, and a second more.
 const LOOK_WAIT: Duration = LOOK_TIMEOUT.saturating_add(Duration::from_secs(1));
 
-/// The seven instructions of a stream, in the order the reader read them.
+/// The eight instructions of a stream, in the order the reader read them.
 #[derive(Debug, Clone)]
 pub enum Instruction {
     /// The full reconcile: every bot the agent should run.
@@ -326,6 +333,7 @@ impl Conductor {
             }
             Instruction::Unassign(bot) => {
                 self.book.untell(bot);
+                self.outbox.unwatch(bot);
                 self.credentials.forget(bot);
                 self.remove(bot).await;
             }
@@ -341,7 +349,7 @@ impl Conductor {
             Instruction::SendChat(chat) => self.send_chat(generation, chat).await,
             Instruction::Lifecycle(command) => self.lifecycle(generation, command).await,
             Instruction::ReadScreen(request) => self.read_screen(generation, request).await,
-            Instruction::WatchFacts(_) => {}
+            Instruction::WatchFacts(watch) => self.watch_facts(generation, watch).await,
         }
     }
 
@@ -353,6 +361,7 @@ impl Conductor {
             .collect();
         self.outbox.reconciled(generation, &given);
         for bot in self.book.reconcile(&given) {
+            self.outbox.unwatch(bot);
             self.credentials.forget(bot);
             self.remove(bot).await;
         }
@@ -522,6 +531,75 @@ impl Conductor {
         });
     }
 
+    /// A watch of a bot's live facts (ADR-0063, F8), only while its stream
+    /// lives, in place of the bot's watch before it. An `Unassign` can cross
+    /// it, so one of a bot the stream doesn't give is ignored.
+    async fn watch_facts(&mut self, generation: LinkGeneration, watch: WatchFacts) {
+        let WatchFacts { bot_id: bot, parts } = watch;
+        if !self.outbox.is_live(generation) {
+            debug!(bot_id = %bot, "a watch of an ended stream was dropped");
+            return;
+        }
+        if parts.is_empty() {
+            self.book.watched(bot);
+            self.outbox.unwatch(bot);
+            return;
+        }
+        if !self.book.told(bot) {
+            debug!(bot_id = %bot, "a watch of a bot this stream didn't give was ignored");
+            return;
+        }
+        if let Err(error) = self.begin_watch(generation, bot, parts).await {
+            debug!(bot_id = %bot, %error, "a bot's live facts can't be watched yet");
+            // What is true until the fleet can watch it: nothing is known. A
+            // slot no session reads says so, once.
+            let unread = FactsSlot::new().watch(parts);
+            self.outbox.watch(generation, bot, unread);
+        }
+    }
+
+    /// Asks the fleet to watch `parts` of `bot` for the stream of
+    /// `generation`; what it can't begin yet is owed.
+    async fn begin_watch(
+        &mut self,
+        generation: LinkGeneration,
+        bot: BotId,
+        parts: LiveParts,
+    ) -> Result<(), FleetError> {
+        self.book.watched(bot);
+        match self.fleet.watch_facts(bot, parts).await {
+            Ok(watch) => {
+                self.outbox.watch(generation, bot, watch);
+                Ok(())
+            }
+            Err(error) => {
+                if matches!(mapping::unwatched(error), Unwatched::Retry { .. }) {
+                    self.book.unwatched(bot, parts);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Tries the owed watches again.
+    async fn retry_watches(&mut self) {
+        let mut owed = self.book.take_unwatched().into_iter();
+        // The stream that owes them: a hello's barrier forgets the ones of
+        // the stream before it. None any more, and they died with it.
+        let Some(generation) = self.outbox.live() else {
+            return;
+        };
+        while let Some((bot, parts)) = owed.next() {
+            if let Err(error) = self.begin_watch(generation, bot, parts).await
+                && mapping::unwatched(error) == (Unwatched::Retry { ends_batch: true })
+            {
+                for (bot, parts) in owed.by_ref() {
+                    self.book.unwatched(bot, parts);
+                }
+            }
+        }
+    }
+
     /// A user's lifecycle command: one Fleet call, only while its stream
     /// lives; a refusal is dropped (S49).
     async fn lifecycle(&mut self, generation: LinkGeneration, command: LifecycleCommand) {
@@ -544,12 +622,14 @@ impl Conductor {
     }
 
     /// The retry tick: busy removals first, as a reconcile removes before it
-    /// applies; then pending applies and an owed resync.
+    /// applies; then pending applies, the watches owed to bots they may have
+    /// brought, and an owed resync.
     async fn tick(&mut self) {
         for bot in self.book.take_unremoved() {
             self.remove(bot).await;
         }
         self.retry(false).await;
+        self.retry_watches().await;
         if self.resync_owed {
             self.resync().await;
         }

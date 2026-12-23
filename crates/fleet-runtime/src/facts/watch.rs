@@ -66,7 +66,12 @@ impl FactsWatch {
     /// Holds the bot's next message back until `due`, unless it waits longer
     /// already: for whoever sent one of the bot's from a slot before this
     /// one, since F3 counts the bot's messages and not a slot's.
-    pub const fn rest_until(&mut self, _due: Instant) {}
+    pub fn rest_until(&mut self, due: Instant) {
+        let mut slot = self.shared.lock();
+        if slot.told(self.number).is_some() {
+            slot.next_message = slot.next_message.max(Some(due));
+        }
+    }
 
     /// The next update once it may go; `None` when the watch has ended: a
     /// later one took its place, or the bot was removed.
