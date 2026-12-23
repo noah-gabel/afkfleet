@@ -4,6 +4,8 @@
 //! - `s1-takeover serve [a|b]`: the bot walks its square on the Paper harness and the listener
 //!   waits for a real client on `127.0.0.1:25599`.
 //! - `s1-takeover check [a|b] [long]`: the four steps with a second azalea client in its place.
+//! - `s1-takeover check [a|b] deep`: a death, another world, thirty changes of hands, and the cache
+//!   against what the server sends afresh.
 //! - `s1-takeover try [a|b]`: the join alone, with a server of our own in the harness's place.
 
 mod bot;
@@ -67,6 +69,9 @@ async fn main() {
         std::process::exit(i32::from(!scenario::trial(way, hub, bot).await));
     }
     if args.first().is_some_and(|arg| arg == "check") {
+        if args.iter().any(|arg| arg == "deep") {
+            std::process::exit(i32::from(!scenario::deep(way, hub, bot).await));
+        }
         let good = scenario::run(way, hub, bot, args.iter().any(|arg| arg == "long")).await;
         std::process::exit(i32::from(!good));
     }

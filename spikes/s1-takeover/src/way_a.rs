@@ -34,7 +34,7 @@ use azalea::protocol::packets::game::{
     ClientboundPlayerAbilities, ClientboundPlayerInfoUpdate, ClientboundSetChunkCacheCenter,
     ClientboundSetExperience, ClientboundSetHealth, ClientboundSetHeldSlot,
 };
-use azalea::protocol::packets::Packet;
+use azalea::protocol::packets::{Packet, ProtocolPacket};
 use azalea::protocol::write::serialize_packet;
 use azalea::registry::data::DimensionKind;
 use azalea::registry::holder::{Registries, RegistryContents, RegistryType};
@@ -43,7 +43,7 @@ use azalea::world::{Chunk, PartialChunkStorage, WorldName};
 use parking_lot::RwLock;
 use simdnbt::owned::{NbtCompound, NbtTag};
 
-use crate::cache::Here;
+use crate::cache::{Cache, Here};
 use crate::wire::{Raw, decode, encode};
 
 fn entries<T: Codec + Clone>(registry: &RegistryType<T>) -> Vec<(Identifier, Option<NbtTag>)> {
@@ -383,4 +383,57 @@ fn same(a: Option<&NbtTag>, b: Option<&NbtTag>) -> bool {
 fn same_compound(a: &NbtCompound, b: &NbtCompound) -> bool {
     a.iter().count() == b.iter().count()
         && a.iter().all(|(name, value)| same(Some(value), b.get(name.to_string().as_str())))
+}
+
+/// What a rebuilt world lacks, against the cache at the same moment.
+pub fn gap(registries: &Registries, rebuilt: &[Raw], cache: &Cache) -> Vec<String> {
+    let ctx = Ctx::new(registries);
+    let belief = cache.belief();
+    let (mut light_same, mut light_other, mut counts_wrong, mut blind, mut sections_seen) = (0, 0, 0, 0, 0);
+    let mut kinds: BTreeMap<&str, u32> = BTreeMap::new();
+    for raw in rebuilt {
+        let packet = decode::<ClientboundGamePacket>(ctx, raw).unwrap();
+        *kinds.entry(packet.name()).or_default() += 1;
+        let ClientboundGamePacket::LevelChunkWithLight(p) = packet else { continue };
+        let sections = p.light_data.sky_updates.len();
+        for section in 0..sections {
+            for (sky, ours) in [(true, Some(&p.light_data.sky_updates[section])), (false, None)] {
+                // `None` and an empty section are both dark; a section the server doesn't
+                // mention is dark for the blocks and bright for the sky.
+                let theirs = belief.light.get(&(p.x, p.z, sky, section));
+                let same = match (theirs, ours) {
+                    (Some(Some(theirs)), Some(ours)) => theirs == ours,
+                    (Some(Some(theirs)), None) => theirs.iter().all(|b| *b == 0),
+                    (Some(None), Some(_)) => false,
+                    (Some(None) | None, None) | (None, Some(_)) => true,
+                };
+                if same { light_same += 1 } else { light_other += 1 }
+            }
+        }
+        let mut cursor = std::io::Cursor::new(&**p.chunk_data.buffer);
+        while (cursor.position() as usize) < p.chunk_data.buffer.len() {
+            let section = azalea::world::Section::azalea_read(ctx, &mut cursor).unwrap();
+            let blocks = (0..4096).filter(|i| !section.states.get_at_index(*i).is_air()).count();
+            sections_seen += 1;
+            if usize::from(section.block_count) != blocks {
+                counts_wrong += 1;
+                blind += u32::from(section.block_count == 0);
+            }
+        }
+    }
+    let theirs: BTreeMap<&str, u32> = cache.replay(&Here {
+        position: azalea::core::position::Vec3::ZERO, look: LookDirection::default(), on_ground: false, slot: 0, teleport_id: 0,
+    }).iter().fold(BTreeMap::new(), |mut all, raw| {
+        *all.entry(decode::<ClientboundGamePacket>(ctx, raw).unwrap().name()).or_default() += 1;
+        all
+    });
+    let missing: Vec<_> = theirs.iter().filter(|(name, _)| !kinds.contains_key(*name)).collect();
+    vec![
+        format!("light sections: {light_same} as the server's, {light_other} not"),
+        format!("chunk sections: {sections_seen}, with a wrong count of blocks {counts_wrong}, of them counted as empty {blind}"),
+        format!("block entities lost: {}", belief.block_entities.len()),
+        format!("entities whose data is lost: {} ({} values)", belief.entities.values().filter(|(_, data, _)| !data.is_empty()).count(),
+            belief.entities.values().map(|(_, data, _)| data.len()).sum::<usize>()),
+        format!("packets the rebuilt join doesn't have at all: {missing:?}"),
+    ]
 }

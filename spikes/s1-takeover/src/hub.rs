@@ -98,6 +98,10 @@ pub struct JoinStats {
 
 #[derive(Default, Clone, Debug)]
 pub struct Tally {
+    /// What a world rebuilt from azalea's state lacks, at the last takeover.
+    pub gap: Vec<String>,
+    /// The server's teleports, with who had the bot and where it was.
+    pub teleports: Vec<String>,
     /// How a configuration rebuilt from azalea's state differs from the server's.
     pub rebuilt: Vec<String>,
     /// Everything the server sent in the game phase.
@@ -357,6 +361,10 @@ impl Inner {
                         self.cache.reset();
                     }
                     ClientboundGamePacket::Login(p) => self.own_id = Some(p.entity_id),
+                    ClientboundGamePacket::PlayerPosition(p) => {
+                        let at = self.mirror.as_ref().map_or(self.here.position, |m| m.position);
+                        self.tally.teleports.push(format!("{:?} at {at:?} to {:?} {:?}", self.gate, p.change.pos, p.relative));
+                    }
                     ClientboundGamePacket::SetHeldSlot(p) => self.here.slot = p.slot as u8,
                     _ => {}
                 }
@@ -421,8 +429,12 @@ impl Inner {
         };
         let _ = client.tx.send(raw);
         if matches!(packet, P::StartConfiguration(_)) {
-            // The client goes through the configuration again once the server's is over.
+            // azalea answers the server's leg of it. The client goes through a phase of its own,
+            // from the new cache, once the server's is over.
             self.client = None;
+            self.mirror = None;
+            self.settled = 0;
+            self.gate = Gate::Detaching { split: self.seq };
         }
     }
 
@@ -660,6 +672,10 @@ impl Inner {
             *entry = (entry.0 + 1, entry.1 + wire);
         }
         self.join = stats;
+        if self.check_fidelity {
+            let rebuilt = if self.way == Way::A { packets.clone() } else { way_a::replay(world, entity, &self.here) };
+            self.tally.gap = way_a::gap(&self.cache.registries, &rebuilt, &self.cache);
+        }
         for raw in packets {
             let _ = client.tx.send(raw);
         }

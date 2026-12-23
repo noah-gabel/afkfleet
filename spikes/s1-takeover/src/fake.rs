@@ -11,7 +11,7 @@ use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::identifier::Identifier;
 use azalea::core::position::Vec3;
 use azalea::entity::LookDirection;
-use azalea::protocol::connect::Connection;
+use azalea::protocol::connect::{Connection, RawReadConnection};
 use azalea::protocol::packets::config::{
     ClientboundConfigPacket, ClientboundFinishConfiguration, ClientboundRegistryData, ClientboundUpdateTags,
     ServerboundConfigPacket,
@@ -20,7 +20,7 @@ use azalea::protocol::packets::game::c_level_chunk_with_light::ClientboundLevelC
 use azalea::protocol::packets::game::{
     ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundContainerSetContent, ClientboundGamePacket,
     ClientboundKeepAlive, ClientboundLevelChunkWithLight, ClientboundLogin, ClientboundPing, ClientboundSetChunkCacheCenter,
-    ClientboundSetHealth, ServerboundGamePacket,
+    ClientboundSetHealth, ClientboundStartConfiguration, ServerboundGamePacket,
 };
 use azalea::protocol::packets::handshake::{ClientboundHandshakePacket, ServerboundHandshakePacket};
 use azalea::protocol::packets::login::c_apply_options::ConnectionOpts;
@@ -29,10 +29,12 @@ use azalea::registry::holder::Registries;
 use azalea::registry::holder::default::{VANILLA_REGISTRY_CONTENTS, VANILLA_TAGS};
 use azalea::world::Section;
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::cache::Here;
 use crate::way_a;
-use crate::wire::{Meter, Raw, decode, encode, spawn_writer};
+use crate::wire::{Raw, decode, encode, spawn_writer};
 
 /// Listens, and answers the address to join.
 pub async fn start() -> SocketAddr {
@@ -56,16 +58,56 @@ async fn run(listener: TcpListener) {
     conn.read(Ctx::default()).await.unwrap();
     let (mut reader, writer) = conn.into_split_raw();
     let tx = spawn_writer(writer, Default::default());
-    let _: Meter = Meter::default();
 
-    let mut registries = Registries { contents: VANILLA_REGISTRY_CONTENTS.clone(), ..Registries::default() };
-    registries.tags = VANILLA_TAGS.clone();
+    let registries = Registries { contents: VANILLA_REGISTRY_CONTENTS.clone(), tags: VANILLA_TAGS.clone() };
+    let ctx = Ctx::new(&registries);
+    enter(&tx, &mut reader, &registries).await;
+    let game = |packet: ClientboundGamePacket| {
+        tx.send(Raw::from(azalea::protocol::write::serialize_packet(Ctx::new(&registries), &packet).unwrap())).unwrap();
+    };
+    let mut last = None;
+    for id in 0.. {
+        game(ClientboundGamePacket::KeepAlive(ClientboundKeepAlive { id }));
+        game(ClientboundGamePacket::Ping(ClientboundPing { id: id as u32 }));
+        let until = tokio::time::Instant::now() + Duration::from_secs(1);
+        while let Ok(raw) = tokio::time::timeout_at(until, reader.read()).await {
+            let raw = raw.unwrap();
+            let packet = decode::<ServerboundGamePacket>(ctx, &raw).unwrap();
+            use ServerboundGamePacket as P;
+            match &packet {
+                P::MovePlayerPos(p) => last = Some(p.pos),
+                P::MovePlayerPosRot(p) => last = Some(p.pos),
+                P::MovePlayerRot(_) | P::ClientTickEnd(_) | P::MovePlayerStatusOnly(_) => {}
+                other => println!("    server < {other:?}"),
+            }
+        }
+        println!("    server: the player is at {last:?}");
+        if tokio::time::timeout(Duration::ZERO, RECONFIGURE.notified()).await.is_ok() {
+            game(ClientboundGamePacket::StartConfiguration(ClientboundStartConfiguration));
+            loop {
+                let raw = reader.read().await.unwrap();
+                match decode::<ServerboundGamePacket>(ctx, &raw).unwrap() {
+                    ServerboundGamePacket::ConfigurationAcknowledged(_) => break,
+                    other => println!("    server < before the acknowledgement {other:?}"),
+                }
+            }
+            println!("    server: the player went back into the configuration");
+            enter(&tx, &mut reader, &registries).await;
+        }
+    }
+}
+
+/// Tells the server to send its player back into the configuration phase.
+pub static RECONFIGURE: Notify = Notify::const_new();
+
+/// The configuration phase and the first of the game phase.
+async fn enter(tx: &UnboundedSender<Raw>, reader: &mut RawReadConnection, registries: &Registries) {
     for (registry_id, entries) in way_a::registries(&registries.contents) {
         if !entries.is_empty() {
             tx.send(encode::<ClientboundConfigPacket>(Ctx::default(), ClientboundRegistryData { registry_id, entries })).unwrap();
         }
     }
-    let ctx = Ctx::new(&registries);
+    let ctx = Ctx::new(registries);
     tx.send(encode::<ClientboundConfigPacket>(ctx, ClientboundUpdateTags { tags: registries.tags.clone() })).unwrap();
     tx.send(encode::<ClientboundConfigPacket>(ctx, ClientboundFinishConfiguration)).unwrap();
     loop {
@@ -75,7 +117,7 @@ async fn run(listener: TcpListener) {
         }
     }
     let game = |packet: ClientboundGamePacket| {
-        tx.send(Raw::from(azalea::protocol::write::serialize_packet(Ctx::new(&registries), &packet).unwrap())).unwrap();
+        tx.send(Raw::from(azalea::protocol::write::serialize_packet(Ctx::new(registries), &packet).unwrap())).unwrap();
     };
     let overworld = Identifier::new("minecraft:overworld");
     game(ClientboundGamePacket::Login(ClientboundLogin {
@@ -88,7 +130,7 @@ async fn run(listener: TcpListener) {
         reduced_debug_info: false,
         show_death_screen: true,
         do_limited_crafting: false,
-        common: way_a::spawn_info(ctx, &registries, overworld, 0),
+        common: way_a::spawn_info(ctx, registries, overworld, 0),
         online_mode: false,
         enforces_secure_chat: false,
     }));
@@ -141,21 +183,4 @@ async fn run(listener: TcpListener) {
         }
     }
     game(ClientboundGamePacket::ChunkBatchFinished(ClientboundChunkBatchFinished { batch_size: 81 }));
-    let mut last = None;
-    for id in 0.. {
-        game(ClientboundGamePacket::KeepAlive(ClientboundKeepAlive { id }));
-        game(ClientboundGamePacket::Ping(ClientboundPing { id: id as u32 }));
-        let until = tokio::time::Instant::now() + Duration::from_secs(1);
-        while let Ok(raw) = tokio::time::timeout_at(until, reader.read()).await {
-            let packet = decode::<ServerboundGamePacket>(ctx, &raw.unwrap()).unwrap();
-            use ServerboundGamePacket as P;
-            match &packet {
-                P::MovePlayerPos(p) => last = Some(p.pos),
-                P::MovePlayerPosRot(p) => last = Some(p.pos),
-                P::MovePlayerRot(_) | P::ClientTickEnd(_) | P::MovePlayerStatusOnly(_) => {}
-                other => println!("    server < {other:?}"),
-            }
-        }
-        println!("    server: the player is at {last:?}");
-    }
 }

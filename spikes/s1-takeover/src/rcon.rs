@@ -19,7 +19,7 @@ pub fn run(command: &str) -> String {
 /// The numbers in `AfkBot1 has the following entity data: [0.5d, -60.0d, 0.5d]`.
 pub fn position(name: &str) -> Option<[f64; 3]> {
     let text = run(&format!("data get entity {name} Pos"));
-    let list = text.split('[').nth(1)?.split(']').next()?;
+    let list = text.split("data: [").nth(1)?.split(']').next()?;
     let numbers: Vec<f64> = list
         .split(',')
         .filter_map(|n| n.trim().trim_end_matches('d').parse().ok())

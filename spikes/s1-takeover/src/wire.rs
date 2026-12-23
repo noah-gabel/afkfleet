@@ -118,6 +118,22 @@ pub async fn login(address: SocketAddr, name: &str) -> Joined {
     }
 }
 
+/// Tries to join where it should be refused, and answers why it was.
+pub async fn refused(address: SocketAddr, name: &str) -> Option<String> {
+    let mut conn = Connection::new(&address).await.ok()?;
+    let intention = ClientIntention::Login;
+    let hostname = address.ip().to_string();
+    conn.write(Ctx::default(), ServerboundIntention { protocol_version: PROTOCOL_VERSION, hostname, port: address.port(), intention })
+        .await
+        .ok()?;
+    let mut conn = conn.login();
+    conn.write(Ctx::default(), ServerboundHello { name: name.to_owned(), profile_id: Uuid::from_u128(5) }).await.ok()?;
+    match conn.read(Ctx::default()).await.ok()? {
+        ClientboundLoginPacket::LoginDisconnect(p) => Some(p.reason.to_string()),
+        _ => None,
+    }
+}
+
 /// Bytes on the wire, so the join and the relay can be measured.
 #[derive(Default)]
 pub struct Meter {

@@ -725,3 +725,53 @@ impl Here {
         }
     }
 }
+
+/// What the cache believes of the world, to hold against what the server sends afresh.
+pub struct Belief {
+    /// By chunk, sky or block, and section: the light, `None` for a section said to be empty.
+    pub light: BTreeMap<(i32, i32, bool, usize), Option<Box<[u8]>>>,
+    pub block_entities: BTreeMap<(i32, i32, i32), String>,
+    pub entities: BTreeMap<i32, (Vec3, BTreeMap<u8, EntityDataItem>, Vec<String>)>,
+    /// The chunks with a block that changed since they came.
+    pub changed: Vec<(i32, i32)>,
+}
+
+impl Cache {
+    pub fn belief(&self) -> Belief {
+        let ctx = Ctx::new(&self.registries);
+        let mut belief = Belief { light: BTreeMap::new(), block_entities: BTreeMap::new(), entities: BTreeMap::new(), changed: Vec::new() };
+        for ((x, z), chunk) in &self.chunks {
+            if !chunk.blocks.is_empty() {
+                belief.changed.push((*x, *z));
+            }
+            let Ok(ClientboundGamePacket::LevelChunkWithLight(p)) = crate::wire::decode(ctx, &chunk.raw) else { panic!() };
+            let mut light = LightChanges::default();
+            light.merge(&p.light_data);
+            light.sky.extend(chunk.light.sky.clone());
+            light.block.extend(chunk.light.block.clone());
+            for (section, data) in light.sky {
+                belief.light.insert((*x, *z, true, section), data);
+            }
+            for (section, data) in light.block {
+                belief.light.insert((*x, *z, false, section), data);
+            }
+            for entity in &p.chunk_data.block_entities {
+                let at = (x * 16 + i32::from(entity.packed_xz >> 4), i32::from(entity.y as i16), z * 16 + i32::from(entity.packed_xz & 15));
+                belief.block_entities.insert(at, format!("{:?} {:?}", entity.kind, entity.tag.0));
+            }
+            for (pos, raw) in &chunk.block_entities {
+                let Ok(ClientboundGamePacket::BlockEntityData(p)) = crate::wire::decode(ctx, raw) else { panic!() };
+                belief.block_entities.insert((pos.x, pos.y, pos.z), format!("{:?} {:?}", p.block_entity_type, match p.tag {
+                    simdnbt::owned::Nbt::Some(tag) => Some(tag.as_compound()),
+                    simdnbt::owned::Nbt::None => None,
+                }));
+            }
+        }
+        for (id, entity) in &self.entities {
+            let mut equipment: Vec<_> = entity.equipment.iter().map(|item| format!("{item:?}")).collect();
+            equipment.sort();
+            belief.entities.insert(*id, (entity.base.base(), entity.data.clone(), equipment));
+        }
+        belief
+    }
+}
