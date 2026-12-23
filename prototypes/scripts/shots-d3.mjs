@@ -1,6 +1,7 @@
 // Screenshots of the D3 prototype for people who can't run it: what a bot does, said in three ways,
-// with the clicks that led to each picture listed in index.md beside them. The first task a friend tries
-// ("make this bot sell sweet berries") is one picture per click, and its clicks are counted.
+// with the clicks that led to each picture listed in index.md beside them. The task a friend tries first
+// ("make this bot sell sweet berries, and pay out every two days") is one picture per click, up to the
+// first payout, and its clicks are counted.
 //
 // Run `pnpm single` first, then from this folder: `node scripts/shots-d3.mjs`. It needs what
 // `shots.mjs` needs: the installed Edge, and `pnpm install` once at the repository's root.
@@ -30,21 +31,27 @@ const until = (words, name) => ({ until: words, name });
 const picture = (name) => ({ name });
 /** The page scrolled to where `words` stand. */
 const to = (words) => ({ to: words });
+/** A click on a button of the prototype's bar or tuning panel. It isn't one of the app's clicks. */
+const frame = (button) => ({ frame: button });
+/** The pointer over the part called `part`, as the Names switch shows it. */
+const over = (part) => ({ over: part });
+/** A picture of the whole page, the bar and the panel included. */
+const wholePage = (name) => ({ name, page: true });
 
 /**
- * One way through the app on a fresh page. A step is a button's name to click, or one of the three
+ * One way through the app on a fresh page. A step is a button's name to click, or one of those
  * above. The clicks between two pictures are listed with the second.
  */
 async function walk(
   title,
   option,
-  { who = "user", width = 800, theme = "light", preset = "on" },
+  { who = "user", width = 800, theme = "light", preset = "on", more = "" },
   steps,
 ) {
   index.push("", `### ${title}`, "");
-  const start = `topic=d3&o=${option}&who=${who}&w=${width}&t=${theme}&p=${preset}`;
+  const start = `topic=d3&o=${option}&who=${who}&w=${width}&t=${theme}&p=${preset}${more}`;
   index.push(`Opened with \`#${start}\`.`, "");
-  const page = await browser.newPage({ viewport: { width: 1240, height: 860 } });
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const win = page.locator('[data-slot="app-window"]');
   const slug = `${option}-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   let said = [];
@@ -65,6 +72,8 @@ async function walk(
         said.push(
           await button.evaluate(
             (el) => el.getAttribute("aria-label") ?? el.innerText.split("\n")[0],
+            undefined,
+            { timeout: 4000 },
           ),
         );
         await button.click({ timeout: 4000 });
@@ -74,6 +83,16 @@ async function walk(
       }
       if (step.to !== undefined) {
         await win.getByText(step.to).first().scrollIntoViewIfNeeded({ timeout: 4000 });
+        continue;
+      }
+      if (step.frame !== undefined) {
+        await page.getByRole("button", { name: step.frame, exact: true }).click({ timeout: 4000 });
+        said.push(`${step.frame} (in the bar)`);
+        await page.waitForTimeout(300);
+        continue;
+      }
+      if (step.over !== undefined) {
+        await win.locator(`[data-name="${step.over}"]`).first().hover({ timeout: 4000 });
         continue;
       }
       if (step.until !== undefined) {
@@ -86,7 +105,7 @@ async function walk(
       await page.waitForTimeout(150);
       number += 1;
       const name = `${slug}-${String(number).padStart(2, "0")}-${step.name}.png`;
-      await win.screenshot({ path: join(OUT, name) });
+      await (step.page === true ? page : win).screenshot({ path: join(OUT, name) });
       taken += 1;
       const way = said.map((one) => `"${one.trim()}"`).join(" → ");
       index.push(
@@ -103,8 +122,11 @@ async function walk(
 
 const NAMES = { a: "Option A, jobs", b: "Option B, templates", c: "Option C, the routine" };
 
-/** The clicks of the first task, from the overview; the first one opens the bot's page. */
-const SELL = {
+/**
+ * The first task, from the overview; the first click opens the bot's page. The bot then sells every few
+ * minutes, and pays out every two days.
+ */
+const TASK = {
   a: [
     picture("overview"),
     /^AfkBot1/,
@@ -120,7 +142,16 @@ const SELL = {
     /^Next/,
     picture("how-often"),
     /^Start/,
-    picture("set-up"),
+    picture("it-sells"),
+    to("Background tasks"),
+    /^Pay out$/,
+    picture("payout-on"),
+    /^AfkMain/,
+    picture("who-gets-it"),
+    /^By time/,
+    picture("every-day"),
+    /^More, Every/,
+    picture("every-two-days"),
   ],
   b: [
     picture("overview"),
@@ -128,14 +159,20 @@ const SELL = {
     picture("bot"),
     /^Change template/,
     picture("the-templates"),
-    /^Sell items/,
+    /^Farm and sell/,
     picture("the-form"),
-    /^Items/,
+    /^What to sell/,
     picture("which-items"),
     /^Sweet berries/,
     picture("berries-picked"),
     /^Done/,
-    picture("the-form-filled"),
+    picture("items-filled"),
+    /^By time/,
+    picture("by-time"),
+    /^AfkMain/,
+    picture("who-gets-it"),
+    /^More, Pay out every/,
+    picture("every-two-days"),
     /^Start/,
     picture("set-up"),
   ],
@@ -146,17 +183,37 @@ const SELL = {
     /^Add something/,
     picture("the-lines"),
     /^Add: Sell/,
-    picture("line-with-a-blank"),
+    picture("sell-with-a-blank"),
     /^Items/,
     picture("which-items"),
     /^Sweet berries/,
     picture("berries-picked"),
     /^Done/,
+    picture("it-sells"),
+    /^Add something/,
+    picture("the-lines-again"),
+    /^Add: Pay out/,
+    picture("payout-with-a-blank"),
+    /^Who gets/,
+    picture("who-gets-it"),
+    /^AfkMain/,
+    /^Done/,
+    picture("payout-filled"),
+    /^When: 10M/,
+    picture("when"),
+    /^By time/,
+    picture("every-day"),
+    /^More/,
+    picture("every-two-days"),
+    /^Done/,
     picture("set-up"),
   ],
 };
 
-/** The clicks that make AfkBot1 pay out to AfkMain, from the bot's page. */
+/** Where the payout stands on the bot's page, and what says when it comes next. */
+const NEXT = { a: "Background tasks", b: "Next payout", c: "Pay out to" };
+
+/** The clicks that make AfkBot1 pay out to AfkMain above an amount, from the bot's page. */
 const PAYOUT = {
   a: [/^Pay out$/, /^AfkMain/],
   b: [/^Add$/, /^Pay out/, /^AfkMain/, /^Add/],
@@ -252,13 +309,21 @@ const AUCTION = {
 const counted = [];
 for (const o of ["a", "b", "c"]) {
   index.push("", `## ${NAMES[o]}`);
-  const clicks = await walk("Sell sweet berries", o, {}, [
-    ...SELL[o],
-    until(/selling…|Selling…/, "while-it-sells"),
-    until(/Sold 232 sweet berries/, "sold"),
+  const clicks = await walk("Sell sweet berries, pay out every two days", o, {}, [
+    ...TASK[o],
+    until(/Sold [\d.]+ sweet berries/, "sold"),
+    to(NEXT[o]),
+    picture("waits-two-days"),
+    frame("Skip a day"),
+    to(NEXT[o]),
+    picture("a-day-later"),
+    frame("Skip a day"),
+    until(/Paid out .* to AfkMain/, "paid-out"),
+    to(NEXT[o]),
+    picture("waits-again"),
   ]);
   counted.push(`- ${NAMES[o]}: ${clicks - 1}`);
-  await walk("Pay out to AfkMain", o, {}, [
+  await walk("Pay out above an amount", o, {}, [
     /^AfkBot1/,
     ...PAYOUT[o],
     picture("set-up"),
@@ -328,12 +393,30 @@ for (const o of ["a", "b", "c"]) {
   ]);
 }
 
+index.push("", "## The prototype's own bar");
+await walk("The tuning panel", "c", { width: 1100, more: "&panel=open" }, [
+  /^BerryBot/,
+  wholePage("as-designed"),
+]);
+await walk(
+  "The tuning panel, tuned",
+  "c",
+  { width: 1100, more: "&panel=open&tune=spacing:1.2,hue:150,tint:warm,radius:12,bounce:0.4" },
+  [/^BerryBot/, wholePage("green-warm-and-round")],
+);
+await walk("The names", "c", { width: 1100 }, [
+  /^BerryBot/,
+  frame("Names"),
+  over("line-blank"),
+  wholePage("a-part-and-its-name"),
+]);
+
 await browser.close();
 index.splice(
   1,
   0,
   "",
-  "The friend's task, “make this bot sell sweet berries”, in clicks from the bot's page:",
+  "The friend's task, “make this bot sell sweet berries, and pay out every two days”, in clicks from the bot's page:",
   "",
   ...counted,
 );
