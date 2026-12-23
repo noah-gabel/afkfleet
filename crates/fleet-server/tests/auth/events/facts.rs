@@ -268,7 +268,10 @@ async fn a_bot_granted_again_says_nothing_until_it_is_watched_anew(
     let stream = setup.holding_facts(1, 1, &[watched.bot]);
     let served = Served::start(&setup).await;
     let mut socket = ready(&setup, &served, &watched.viewer.token).await;
-    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
+    // The other one goes on, so the server goes on knowing.
+    for person in [&watched.viewer, &watched.controller] {
+        setup.watch(person, &[(watched.bot, VITALS)]).await;
+    }
 
     // As the grants' service does: the commit, then the bus.
     setup.revoke(watched.account, watched.viewer.id).await;
