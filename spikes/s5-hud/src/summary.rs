@@ -1235,7 +1235,7 @@ mod tests {
         }
     }
 
-    /// The review's cases in one log, on a server at `play.myserver.hoster.example`.
+    /// Both reviews' cases in one log, on a server at `play.myserver.hoster.example`.
     #[test]
     fn a_log_full_of_names_and_addresses_leaves_none_in_it() {
         let hash = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
@@ -1245,6 +1245,10 @@ mod tests {
         };
         let fixed = |text: &str| json!({"kind": "fixed", "value": shown(text)});
         let styled = json!({"kind": "styled", "style": {"font": "myserver:digits"}});
+        let action_bar = |text: &str| {
+            json!({"ms": 11, "type": "action_bar", "packet": "set_action_bar_text",
+                "content": shown(text)})
+        };
         let mut records = vec![json!({"ms": 0, "type": "phase", "now": "play"})];
         for name in ["AfkBot1", "Other_Player", "Abcdef123_xy", "Kit", "Foo-Bar"] {
             records.push(
@@ -1254,6 +1258,13 @@ mod tests {
         records.extend([
             json!({"ms": 6, "type": "player", "name": "Other_Player",
                 "display_name": shown("[VIP] ᴏᴛʜᴇʀ_ᴘʟᴀʏᴇʀ 42")}),
+            // Made-up entries, and one of a player whose name was in a packet that is lost.
+            made_up_entry("|slot_12", json!("[VIP] Some_Player 12ms")),
+            made_up_entry(
+                "|slot_13",
+                json!([{"text": "[player head]"}, " Kit | Лена_7"]),
+            ),
+            json!({"ms": 6, "type": "player", "name": null, "display_name": shown("Lost_Player")}),
             json!({"ms": 10, "type": "objective", "objective": "sb_AfkBot1", "method": "add",
                 "display_name": shown("» My Server «"), "render_type": "integer",
                 "number_format": null}),
@@ -1283,8 +1294,16 @@ mod tests {
             line(2, "www.example.net", Value::Null, Value::Null),
             line(1, "play.myserver.hoster.example", Value::Null, Value::Null),
             line(0, "i", shown("ᴘʟᴀʏ.ᴍʏꜱᴇʀᴠᴇʀ.ʜᴏꜱᴛᴇʀ.ᴇxᴀᴍᴘʟᴇ"), Value::Null),
-            json!({"ms": 11, "type": "action_bar", "packet": "set_action_bar_text",
-                "content": shown("HosterCoins 5, vote at example-placeholder.vip/vote?u=AfkBot1")}),
+            action_bar("HosterCoins 5, vote at example-placeholder.vip/vote?u=AfkBot1"),
+            action_bar("Top: Some_Player 12, Lost_Player 3, лена_7"),
+            action_bar("A\u{f801}f\u{f801}k\u{f801}B\u{f801}o\u{f801}t\u{f801}1 +5"),
+            action_bar("Hi A f k B o t 1, O t h e r _ P l a y e r, S.o.m.e P.l.a.y.e.r"),
+            action_bar("Vote...www.example.net"),
+            action_bar("Discord..example-placeholder.gg/Example-Code"),
+            action_bar("Discord··example-placeholder.gg/Example-Code"),
+            action_bar("Discord••example-placeholder.gg/Example-Code"),
+            action_bar("www.example.net-7 www.example.net_7 www.example.net.Vote"),
+            action_bar("Balance: ⓪➊➐ ⓪➓"),
             json!({"ms": 12, "type": "boss_bar", "bar": "b", "operation": "add",
                 "name": shown("𝐌𝐲𝐒𝐞𝐫𝐯𝐞𝐫 Event 3"), "progress": 0.5, "style": "Red, Progress"}),
             json!({"ms": 13, "type": "tab_list", "header": shown("MYSERVER Network\nHi AfkBot1"),
@@ -1295,8 +1314,10 @@ mod tests {
             json!({"ms": 15, "type": "resource_pack_answer", "phase": "play", "id": "1",
                 "action": "Accepted"}),
             json!({"ms": 20, "type": "kick",
-                "reason": shown("\u{1b}[2JAfkBot1, see hoster.example/ban/0a1b2c3d-4e5f")}),
-            json!({"ms": 60_000, "type": "end", "reason": "the server kicked it"}),
+                "reason": shown("\u{1b}[2JAfkBot1 (2001:db8:85a3::8a2e), see \
+                    hoster.example/ban/0a1b2c3d-4e5f")}),
+            json!({"ms": 60_000, "type": "end", "reason": "the server kicked it",
+                "unreadable": {"player_info_update": 2}, "repaired": {"player_info_update": 1}}),
         ]);
         let host = "play.myserver.hoster.example";
         let redactor = redactor(&records, "AfkBot1", host);
@@ -1305,7 +1326,8 @@ mod tests {
 
         println!("{summary}");
         let body = summary.split("## The run").nth(1).unwrap();
-        let lower = body.to_lowercase();
+        // The summary's own words on the packet that is lost.
+        let lower = body.replace("Any other of them", "").to_lowercase();
         let private: Vec<&str> = [
             "afkbot",
             "other",
@@ -1327,6 +1349,19 @@ mod tests {
             "0a0b",
             "http",
             "[u+1d",
+            "some",
+            "lost",
+            "vip]",
+            "s.o.m",
+            "o t h",
+            "a f k",
+            "a[u+f801]",
+            "www",
+            "db0",
+            "0a0e",
+            "[u+04",
+            "[u+24",
+            "[u+27",
             "\u{1b}",
         ]
         .into_iter()
@@ -1338,9 +1373,13 @@ mod tests {
             "`money: 00,0M`",
             "`Coins [U+digit][U+digit]`",
             "Owner: <player>",
+            "`Top: <player> 00, <player> 0, <player>`",
+            "`[<word>] <word> <word>`",
+            "`Balance: [U+digit][U+digit][U+digit] [U+digit][U+digit]`",
         ] {
             assert!(body.contains(shape), "{shape}");
         }
+        assert!(summary.contains("names aren't all known"));
     }
 
     #[test]
