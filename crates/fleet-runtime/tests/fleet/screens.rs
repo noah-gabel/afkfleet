@@ -184,7 +184,8 @@ async fn a_kept_opening_is_forgotten_when_the_bot_is_somewhere_new(
     pass(ms(10)).await;
     controller.close_screen();
     emit(&controller, event);
-    pass(ms(10)).await;
+    // Long enough for the bot to be back, with the opening still kept.
+    pass(secs(5)).await;
     controller.succeed_actions();
     pass(secs(60)).await;
 
