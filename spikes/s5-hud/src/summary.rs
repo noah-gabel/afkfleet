@@ -1205,7 +1205,7 @@ mod tests {
             kicks,
             [
                 "[U+001B][0J[U+001B]]00;c;eA==[U+0007]<me> is <me>[U+000D][U+000A]\
-              (<id>, 000.0.0.00): see <address> <server>"
+              (<id>, <address>): see <address> <server>"
             ]
         );
         assert!(!kicks[0].contains(char::is_control));

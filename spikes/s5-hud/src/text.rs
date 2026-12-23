@@ -1,7 +1,12 @@
 //! Text components as JSON, flattened into the pieces a player would see, and their shapes
 //! with everything private taken out.
 
-use std::{collections::BTreeSet, fmt::Write as _, net::IpAddr, rc::Rc};
+use std::{
+    collections::BTreeSet,
+    fmt::Write as _,
+    net::{IpAddr, Ipv4Addr},
+    rc::Rc,
+};
 
 use serde_json::Value;
 
@@ -502,6 +507,16 @@ impl Redactor {
                 found.push((mail_start(text, from), path_end(text, to), Token::Address));
             }
         }
+        let numbers = runs(text, |c| c.is_ascii_digit() || c == '.');
+        for (start, end) in numbers
+            .into_iter()
+            .flat_map(|(from, to)| between_dots(text, from, to))
+        {
+            let (from, to) = trimmed(text, start, end);
+            if is_ipv4(text, from, to) {
+                found.push((mail_start(text, from), path_end(text, to), Token::Address));
+            }
+        }
         for (from, to) in runs(text, |c| c.is_ascii_hexdigit() || c == ':') {
             if let Some((from, to)) = ipv6(text, from, to) {
                 found.push((from, path_end(text, to), Token::Address));
@@ -669,6 +684,16 @@ fn between_dots(text: &[char], from: usize, to: usize) -> Vec<(usize, usize)> {
     }
     parts.push((start, to));
     parts
+}
+
+/// Whether the range, a run of digits and dots, is an IPv4 address. One that hangs on a letter
+/// ("v1.2.3.4") or reads as a number in the billions ("1.234.200.100") is one only if a port or a
+/// path hangs on it: else its digits, which are hidden anyway, are all it tells.
+fn is_ipv4(text: &[char], from: usize, to: usize) -> bool {
+    let word: String = text[from..to].iter().collect();
+    let thousands = word.split('.').skip(1).all(|group| group.len() == 3);
+    word.parse::<Ipv4Addr>().is_ok()
+        && (path_end(text, to) > to || !(thousands || is_glued(text, from, to)))
 }
 
 /// The IPv6 address in the range, a run of hexadecimal digits and colons. A time or a score is
@@ -1205,6 +1230,39 @@ mod tests {
                 (
                     "12:34:56 1d:02:33 K:D:5 :: Score::1500 Balance::250",
                     "00:00:00 0d:00:00 K:D:0 :: Score::0000 Balance::000",
+                ),
+            ],
+        )]);
+    }
+
+    /// Without this its digits go and its path stays. A number with dots is none, nor one of four
+    /// groups that reads as thousands do: with nothing behind it, only its digits could tell.
+    #[test]
+    fn an_ipv4_address_is_an_address() {
+        check_on(&[(
+            "mc.example.com",
+            &[
+                (
+                    "http://192.0.2.10/abc/Path?x=Token now",
+                    "http://<address> now",
+                ),
+                ("IP: 192.0.2.10.", "IP: <address>."),
+                ("Join 203.0.113.100:25565", "Join <address>"),
+                ("198.51.100.100/Token", "<address>"),
+                ("ip192.0.2.10/Token", "ip<address>"),
+                ("１９２．０．２．１０", "<address>"),
+                ("some.one@192.0.2.10", "<address>"),
+                (
+                    "1.250.000 12.5 1.5M 10.12.2026",
+                    "0.000.000 00.0 0.0M 00.00.0000",
+                ),
+                (
+                    "1.250.000.000$ 1.234.200.100",
+                    "0.000.000.000$ 0.000.000.000",
+                ),
+                (
+                    "v1.2.3.4 300.1.2.3 1.2.3.4.5",
+                    "v0.0.0.0 000.0.0.0 0.0.0.0.0",
                 ),
             ],
         )]);
