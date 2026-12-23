@@ -315,6 +315,56 @@ async fn a_close_the_session_didnt_take_is_tried_again(
     assert_eq!(logged(&mut harness), Vec::<ScriptLog>::new());
 }
 
+/// The engine closed the screen before a hook while its opening was still
+/// kept, so that opening is no news any more. A press the session doesn't take
+/// after that close is up, and the script reads it so, as any press it fails.
+#[tokio::test(start_paused = true)]
+async fn a_press_the_session_fails_behind_a_taken_close_isnt_read_as_held() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(2100, \"t\"); timer.after(9000, \"u\"); }\nfn on_timer(name) { log.info(`${mouse.right.held}`); }";
+    let (mut harness, controller) = farming(source).await;
+    let screen = server_screen(&mut ClickGate::new());
+    controller.fail_actions(SessionError::QueueFull);
+
+    controller.open_screen(screen.clone());
+    pass(ms(10)).await;
+    controller.succeed_actions();
+    controller.fail_performs(SessionError::QueueFull);
+    pass(ms(100)).await;
+    controller.succeed_performs();
+    pass(secs(60)).await;
+
+    assert_eq!(closed(&controller), [screen.id()]);
+    assert_eq!(controller.held(), []);
+    assert_eq!(lines(&mut harness), ["true", "false"]);
+}
+
+/// The bot's own inventory is the script's to close. An opening of it that's
+/// kept is told again all the same: it let go of everything.
+#[tokio::test(start_paused = true)]
+async fn a_kept_opening_of_the_own_inventory_is_heard_though_the_script_closed_it() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(2100, \"t\"); timer.after(9000, \"u\"); }\nfn on_timer(name) { if name == \"t\" { menu.close(); } else { log.info(`${mouse.right.held}`); } }";
+    let (mut harness, controller) = farming(source).await;
+    let id = ClickGate::new().opened(WindowId::INVENTORY);
+    let own = Screen::new(
+        id,
+        StateId::new(1),
+        ScreenKind::Inventory,
+        "",
+        Vec::new(),
+        None,
+    );
+    controller.fail_actions(SessionError::QueueFull);
+
+    controller.open_screen(own);
+    pass(ms(10)).await;
+    controller.succeed_actions();
+    pass(secs(60)).await;
+
+    assert_eq!(closed(&controller), [id]);
+    assert_eq!(lines(&mut harness), ["false"]);
+    assert_eq!(presses(&controller), 1);
+}
+
 /// At the script's end nobody tries again, so the log says what the session
 /// left undone, as for every script.
 #[tokio::test(start_paused = true)]

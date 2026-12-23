@@ -1088,10 +1088,21 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         };
         let batch = matches!(&command, MenuCommand::Act(MenuAction::ShiftBatch(_)));
         let action = asked == Asked::Click;
-        let closing = match &command {
-            MenuCommand::Close(screen) => Some(*screen),
+        // A server's screen the engine closes for the script. With that the
+        // script has got over it and those before it: a kept opening of
+        // theirs is no news any more.
+        let engines = match &command {
+            MenuCommand::Close(screen)
+                if screen.window() != WindowId::INVENTORY && self.closes_screens() =>
+            {
+                Some(*screen)
+            }
             _ => None,
         };
+        if let Some(screen) = engines {
+            self.kept
+                .take_if(|kept| kept.screen.opening() <= screen.opening());
+        }
         // The command holds a sign's text, which is the script's own: only
         // at `debug`, like chat.
         debug!(
@@ -1115,7 +1126,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             }
             Err(error) => error,
         };
-        if let Some(screen) = closing
+        if let Some(screen) = engines
             && self.keeps_closing(screen, error)
         {
             return ControlFlow::Continue(());
@@ -1173,10 +1184,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         ControlFlow::Continue(())
     }
 
-    /// The session answered the close of `screen` with `error`. If it's a
-    /// server's screen the engine closed for the script and the session was
-    /// only too busy, the screen may still be open: its opening is told again,
-    /// which closes it. Returns whether it is.
+    /// The session answered the engine's close of `screen` with `error`. If
+    /// it was only too busy, the screen may still be open: its opening is told
+    /// again, which closes it. Returns whether it is.
     ///
     /// A close is refused otherwise only when that screen isn't open any
     /// more, or the bot isn't in a world: then nothing is left to close.
@@ -1189,9 +1199,6 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         else {
             return false;
         };
-        if screen.window() == WindowId::INVENTORY || !self.closes_screens() {
-            return false;
-        }
         let level = self.failures.level(FailureKind::Session(error));
         warn_or_debug!(
             level,
