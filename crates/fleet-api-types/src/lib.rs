@@ -45,6 +45,8 @@
 //! - [`error`]: the error envelope that every failed request answers with.
 //! - [`events`]: the live events socket: its ticket, its frames and how a
 //!   client reads them, and why the server closes it.
+//! - [`facts`]: a bot's live facts: the watch a session keeps, its answer,
+//!   and what a `bot_facts` event carries.
 //! - [`ids`]: fleet-core's typed IDs in DTOs, re-exported, and their schema.
 //! - [`int`]: the 64-bit integer type, [`SafeInt`], and the schema of a
 //!   bounded 32-bit field.
@@ -74,6 +76,7 @@ pub mod bots;
 pub mod chat;
 pub mod error;
 pub mod events;
+pub mod facts;
 pub mod ids;
 pub mod int;
 pub mod invites;

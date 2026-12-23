@@ -52,6 +52,10 @@ use fleet_api_types::error::{
 use fleet_api_types::events::{
     EVENT_TICKET_MAX_SECS, EventMessage, EventMessageKind, EventTicketResponse,
 };
+use fleet_api_types::facts::{
+    BotFacts, BotFactsSlot, BotPlace, BotVitals, FactsPart, WatchBotRequest, WatchRequest,
+    WatchResponse, WatchStatus, WatchedBot,
+};
 use fleet_api_types::ids::ID_CHARS;
 use fleet_api_types::invites::{
     CreateInviteRequest, CreatedInviteResponse, InvitePage, InviteResponse, InviteState,
@@ -202,8 +206,25 @@ fn declarations() -> BTreeMap<String, String> {
     .chain(admin_declarations(&config))
     .chain(server_settings_declarations(&config))
     .chain(screen_declarations(&config))
+    .chain(facts_declarations(&config))
     .map(|(name, declaration)| (name.to_owned(), declaration))
     .collect()
+}
+
+/// ts-rs's declaration of every type of a bot's live facts (Plan.md P18.7).
+fn facts_declarations(config: &Config) -> [(&'static str, String); 10] {
+    [
+        ("BotFacts", BotFacts::decl(config)),
+        ("BotFactsSlot", BotFactsSlot::decl(config)),
+        ("BotPlace", BotPlace::decl(config)),
+        ("BotVitals", BotVitals::decl(config)),
+        ("FactsPart", FactsPart::decl(config)),
+        ("WatchBotRequest", WatchBotRequest::decl(config)),
+        ("WatchRequest", WatchRequest::decl(config)),
+        ("WatchResponse", WatchResponse::decl(config)),
+        ("WatchStatus", WatchStatus::decl(config)),
+        ("WatchedBot", WatchedBot::decl(config)),
+    ]
 }
 
 /// ts-rs's declaration of every type of what a bot sees (Plan.md P16.20).
@@ -685,6 +706,9 @@ fn safe_int_is_a_component_spanning_exactly_the_safe_range() {
 #[case::item_name("BotScreenItem", "name", ITEM_NAME_MAX_CHARS)]
 #[case::item_potion("BotScreenItem", "potion", SCREEN_ID_MAX_CHARS)]
 #[case::enchantment_id("BotScreenEnchantment", "id", SCREEN_ID_MAX_CHARS)]
+#[case::place_dimension("BotPlace", "dimension", SCREEN_ID_MAX_CHARS)]
+#[case::watch_bot_id("WatchBotRequest", "bot_id", ID_CHARS)]
+#[case::watched_bot_id("WatchedBot", "bot_id", ID_CHARS)]
 fn a_text_field_is_capped_at_its_constant(
     #[case] component: &str,
     #[case] field: &str,
@@ -699,7 +723,7 @@ fn a_text_field_is_capped_at_its_constant(
 }
 
 /// Every text field whose cap the cases above check.
-const CHECKED_TEXTS: [(&str, &str); 152] = [
+const CHECKED_TEXTS: [(&str, &str); 155] = [
     ("ModeScriptRequest", "source"),
     ("ModeMessageRequest", "key"),
     ("ModeMessageRequest", "text"),
@@ -724,6 +748,9 @@ const CHECKED_TEXTS: [(&str, &str); 152] = [
     ("BotScreenItem", "name"),
     ("BotScreenItem", "potion"),
     ("BotScreenEnchantment", "id"),
+    ("BotPlace", "dimension"),
+    ("WatchBotRequest", "bot_id"),
+    ("WatchedBot", "bot_id"),
     ("ErrorBody", "message"),
     ("ErrorBody", "request_id"),
     ("FieldError", "path"),
@@ -911,6 +938,8 @@ fn a_request_schema_refuses_unknown_fields_and_responses_dont() {
         "UpdateModeRequest",
         "UpdateServerSettingsRequest",
         "UserPatchRequest",
+        "WatchBotRequest",
+        "WatchRequest",
     ]);
     let components = components_json();
 
@@ -1124,6 +1153,16 @@ fn an_open_field_lists_exactly_its_enums_known_values() {
 #[case::script_problem_column("ScriptProblem", "column")]
 #[case::event_message_script("EventMessage", "script")]
 #[case::event_message_log("EventMessage", "log")]
+#[case::event_message_facts("EventMessage", "facts")]
+#[case::facts_forgotten("BotFacts", "forgotten")]
+#[case::facts_vitals("BotFacts", "vitals")]
+#[case::facts_place("BotFacts", "place")]
+#[case::facts_held("BotFacts", "held")]
+#[case::facts_slots("BotFacts", "slots")]
+#[case::vitals_health("BotVitals", "health")]
+#[case::vitals_food("BotVitals", "food")]
+#[case::facts_slot_item("BotFactsSlot", "item")]
+#[case::facts_slot_max_durability("BotFactsSlot", "max_durability")]
 #[case::field_error_line("FieldError", "line")]
 #[case::field_error_column("FieldError", "column")]
 fn every_new_optional_field_is_left_out_never_null(#[case] component: &str, #[case] field: &str) {
@@ -1193,6 +1232,7 @@ fn every_new_optional_field_is_left_out_never_null(#[case] component: &str, #[ca
 #[case::script_problem_hook("ScriptProblem", "hook", "ScriptHookName")]
 #[case::script_log_kind("ScriptLogLine", "kind", "ScriptLogKind")]
 #[case::screen_kind("BotScreenResponse", "kind", "BotScreenKind")]
+#[case::watch_status("WatchedBot", "status", "WatchStatus")]
 fn the_new_open_fields_list_exactly_their_known_values(
     #[case] component: &str,
     #[case] field: &str,
@@ -1243,6 +1283,8 @@ fn the_new_open_fields_list_exactly_their_known_values(
         "ScriptHookName" => names(ScriptHookName::ALL),
         "ScriptLogKind" => names(ScriptLogKind::ALL),
         "BotScreenKind" => names(BotScreenKind::ALL),
+        "WatchStatus" => names(WatchStatus::ALL),
+        "FactsPart" => names(FactsPart::ALL),
         _ => InviteState::ALL
             .iter()
             .map(|state| state.as_str())
