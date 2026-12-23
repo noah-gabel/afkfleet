@@ -27,8 +27,8 @@ use crate::script::{Identifier, Position};
 /// Why a live fact was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LiveError {
-    /// Health outside 0 to 20, or no number.
-    #[error("health is a number from 0 to 20")]
+    /// Health below 0, or no finite number.
+    #[error("health is a finite number of at least 0")]
     Health,
     /// Food above 20.
     #[error("food is a number from 0 to 20")]
@@ -111,27 +111,27 @@ impl LiveParts {
     }
 }
 
-/// A bot's health, 0 to 20.
+/// A bot's health, in points of half a heart: a finite number of at least 0.
+///
+/// It has no upper bound. A server can give a player more hearts than ten, and
+/// a health cut to 20 would be a number that looks real and isn't.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Health(f32);
 
 impl Health {
-    /// The most a bot's health is read as.
-    pub const MAX: f32 = 20.0;
-
     /// Health of `points`.
     ///
     /// # Errors
-    /// [`LiveError::Health`] outside 0 to 20, or for no number.
+    /// [`LiveError::Health`] below 0, or for no finite number.
     pub fn try_new(points: f32) -> Result<Self, LiveError> {
-        if (0.0..=Self::MAX).contains(&points) {
+        if points.is_finite() && points >= 0.0 {
             Ok(Self(points))
         } else {
             Err(LiveError::Health)
         }
     }
 
-    /// The points, 0 to 20.
+    /// The points, at least 0.
     #[must_use]
     pub const fn get(self) -> f32 {
         self.0
