@@ -558,7 +558,7 @@ async fn truth(r: &mut Report, hub: &Hub, bot: &Client) {
             other.push(format!("{key:?}: had {}, is {}", kind(before.light.get(key)), kind(Some(fresh))));
         }
     }
-    r.check("the cached light is the server's", other.is_empty(), format!("{same} sections the same, {stale} not beside a changed block (where {excused} of them are, and a difference is no failure), {} not elsewhere: {:?}", other.len(), other.iter().take(8).collect::<Vec<_>>()));
+    r.check("the cached light is the server's", other.is_empty(), format!("of {} sections, {excused} lie beside a changed block: {stale} of these differ, which is no failure; {} of the others differ: {:?}", same + stale + other.len(), other.len(), other.iter().take(8).collect::<Vec<_>>()));
     let wrong: Vec<_> = after.block_entities.iter().filter(|(at, fresh)| before.block_entities.get(at) != Some(fresh)).collect();
     r.check("the cached block entities are the server's", wrong.is_empty(), format!("{} the same, not: {:?}", after.block_entities.len() - wrong.len(),
         wrong.iter().map(|(at, fresh)| format!("{at:?} {fresh} was {:?}", before.block_entities.get(at))).collect::<Vec<_>>()));
