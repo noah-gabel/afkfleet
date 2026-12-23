@@ -54,7 +54,6 @@ use utoipa::{PartialSchema as _, ToSchema};
 
 use crate::ids::{BotId, id_schema};
 use crate::int::integer_schema;
-use crate::modes::number_schema;
 use crate::open::{Open, OpenEnum};
 use crate::screen::{self, BotScreenItem, SCREEN_ID_MAX_CHARS};
 use crate::text::BoundedText;
@@ -289,14 +288,14 @@ pub struct BotVitals {
     /// can give a player more than ten hearts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    #[schema(schema_with = number_schema::<0, 20>, nullable = false)]
+    #[schema(schema_with = health_schema, nullable = false)]
     pub health: Option<f32>,
     /// The most health the bot can have now, in half hearts, at least 0. A
     /// bar is drawn against it; where it's left out, against 20 or the
     /// health, whichever is larger.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    #[schema(schema_with = number_schema::<0, 20>, nullable = false)]
+    #[schema(schema_with = health_schema, nullable = false)]
     pub max_health: Option<f32>,
     /// Hunger in half drumsticks, 0 to 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -358,7 +357,7 @@ impl From<&LiveUpdate> for BotFacts {
                 .collect(),
             vitals: update.vitals().map(|vitals| BotVitals {
                 health: vitals.health.map(Health::get),
-                max_health: None,
+                max_health: vitals.max_health.map(Health::get),
                 food: vitals.food.map(Food::get),
             }),
             place: update.place().map(|place| {
@@ -388,6 +387,14 @@ impl From<&LiveUpdate> for BotFacts {
 /// Any number: a coordinate or an angle without a range of its own.
 fn plain_number_schema() -> RefOr<Schema> {
     ObjectBuilder::new().schema_type(Type::Number).into()
+}
+
+/// A number of at least 0 without a maximum: fleet-core's [`Health`].
+fn health_schema() -> RefOr<Schema> {
+    ObjectBuilder::new()
+        .schema_type(Type::Number)
+        .minimum(Some(0))
+        .into()
 }
 
 #[cfg(test)]
