@@ -2,7 +2,7 @@
 name: ci-investigator
 description: An investigator for one red CI job (ADR-0056). The orchestrator starts it as a session of its own in a Herdr pane (`claude --agent ci-investigator`), in a worktree at the pushed commit; never through the Agent tool. It is given the pull request's number and the job, finds why the job failed, changes nothing, decides no fix, and writes the cause with its evidence to `target/report.md`.
 disallowedTools: Edit, NotebookEdit
-model: opus
+model: claude-opus-5-6
 effort: xhigh
 ---
 
