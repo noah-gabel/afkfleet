@@ -491,7 +491,12 @@ impl Instance {
             _ => {}
         }
         let outcome = match self.run(event, moment, limiter, false) {
-            Run::NotDefined => Outcome::NotDefined,
+            Run::NotDefined => {
+                if self.closes_screens() {
+                    actions.extend(self.without_a_hook(moment, limiter, Turn::close_before_a_hook));
+                }
+                Outcome::NotDefined
+            }
             Run::Done {
                 operations,
                 actions: asked,
@@ -794,7 +799,9 @@ impl Instance {
         }
     }
 
-    /// Runs `event`'s hook, if the script defines it.
+    /// Runs `event`'s hook, if the script defines it. For a script without
+    /// `on_menu_open`, a server's screen that's open now is closed first
+    /// ([`Turn::close_before_a_hook`]), in what the hook asked for.
     fn run(
         &mut self,
         event: &HookEvent,
@@ -806,6 +813,7 @@ impl Instance {
         if !self.program.defines(hook) {
             return Run::NotDefined;
         }
+        let closes = self.closes_screens();
         let limit = |limit| ScriptError {
             kind: ScriptErrorKind::Limit(limit),
             hook,
@@ -822,7 +830,13 @@ impl Instance {
         self.running.ended.store(0, Ordering::Relaxed);
         self.running.mark_stack();
         self.running.start_time(allowance.time);
-        lock(&self.turn).begin(moment, core::mem::take(limiter), stopping);
+        {
+            let mut turn = lock(&self.turn);
+            turn.begin(moment, core::mem::take(limiter), stopping);
+            if closes {
+                turn.close_before_a_hook();
+            }
+        }
 
         let returned = call(&self.engine, self.program.ast(), event);
 

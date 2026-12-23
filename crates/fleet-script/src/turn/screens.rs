@@ -55,6 +55,27 @@ impl Turn {
         self.press_again(&held);
     }
 
+    /// A hook is about to run, or an event came that the script has no hook
+    /// for: a server's screen that's open now is closed first, and what the
+    /// script held is pressed again, so the hook sees no screen and finds its
+    /// hands free. The opening of that screen, heard after, is no news.
+    ///
+    /// The bot's own inventory is the script's, and stays. At the script's
+    /// end nothing is pressed any more.
+    pub(crate) fn close_before_a_hook(&mut self) {
+        let Some(screen) = self.screen().filter(|screen| is_servers(screen)) else {
+            return;
+        };
+        let screen = screen.id();
+        let held = self.let_go_for_a_screen();
+        self.lasting.over = Some(screen);
+        // Never refused: a screen is open.
+        let _ = self.close_screen();
+        if !self.stopping {
+            self.press_again(&held);
+        }
+    }
+
     /// The bot is in another session, which counts its screens from the start.
     pub(crate) const fn in_a_new_session(&mut self) {
         self.lasting.over = None;
