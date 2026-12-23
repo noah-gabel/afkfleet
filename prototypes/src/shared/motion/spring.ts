@@ -57,7 +57,35 @@ export function settlesAt(damping: number): number {
   return end;
 }
 
-/** The spring that is at rest after `time`, if it has the `damping` it's designed with. */
-export function springOf(time: number, designed: number, damping = designed): Spring {
-  return { pull: settlesAt(designed) / Math.max(1, time), damping };
+/**
+ * How hard a spring of stiffness 1 pulls over a motion's time: its frequency times that time. With the
+ * user's own spring, bounce 0.35 and stiffness 0.5, something is at its end for the first time after just
+ * about that time, and at rest after the small swing that follows.
+ */
+export const PULL = 6;
+
+/** The spring for a motion of `time`, over a way of `far` pixels, that swings at most `most` past it. */
+export function springFor(
+  time: number,
+  { bounce, stiffness }: { bounce: number; stiffness: number },
+  far: number,
+  most: number,
+): Spring {
+  const pull = (PULL * stiffness) / Math.max(1, time);
+  const damping = 1 - bounce;
+  if (damping >= 1 || far <= most) {
+    return { pull, damping };
+  }
+  if (!Number.isFinite(far)) {
+    return { pull, damping: 1 };
+  }
+  // How far past its end a spring of some damping swings is known; this is the damping for `most`.
+  const past = Math.log(most / far);
+  return { pull, damping: Math.max(damping, -past / Math.hypot(Math.PI, past)) };
 }
+
+/** One that never swings, and is at rest after `time`. */
+export const calmSpring = (time: number): Spring => ({
+  pull: settlesAt(1) / Math.max(1, time),
+  damping: 1,
+});

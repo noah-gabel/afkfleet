@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { arrive, leaveFrom, placeOf } from "./acts";
 import { driveNumber } from "./engine";
-import { mannerOf } from "./styles";
+import { FOREVER, mannerOf } from "./styles";
 
 export function Rolling({
   value,
@@ -32,11 +32,11 @@ export function Rolling({
       element.textContent = now;
     };
     if (manner.id !== "3" && !manner.reduced) {
-      // It never shows more than there is, however the style swings.
+      // It never shows more than there is, also when it's turned around with some speed.
       const [least, most] = [Math.min(before.value, value), Math.max(before.value, value)];
       driveNumber(
         way.current,
-        { from: before.value, to: value, spring: manner.spring("go", 1.3), near: 0 },
+        { from: before.value, to: value, spring: manner.spring("go", 1.3, FOREVER), near: 0 },
         (now) => write(format(Math.min(most, Math.max(least, now)))),
       );
       return;

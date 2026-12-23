@@ -6,8 +6,9 @@ import { type KeyboardEvent, useId, useState } from "react";
 import { count, listed } from "../../shared/format";
 import { ItemIcon } from "../../shared/icons";
 import type { ItemIconName } from "../../shared/itemDrawings";
+import { HAS_TEXTURES } from "../../shared/pictures/Pixels";
 import { Sheet } from "../../shared/Sheet";
-import { Button } from "../../shared/ui";
+import { Button, cx } from "../../shared/ui";
 import { countOf, ITEMS, knownItem } from "../../shared/world/items";
 import type { Bot } from "../../shared/world/types";
 
@@ -136,7 +137,12 @@ function Grid({
               <ItemIcon item={one} className="size-7" />
               <span className="text-xs leading-4">{one.name}</span>
               {one.has === 0 ? null : (
-                <span className="absolute top-1 left-1.5 font-mono text-tiny font-semibold">
+                <span
+                  className={cx(
+                    "absolute top-1 left-1.5 font-mono text-tiny font-semibold",
+                    HAS_TEXTURES && "text-rimmed",
+                  )}
+                >
                   {count(one.has)}
                 </span>
               )}

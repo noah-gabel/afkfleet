@@ -102,6 +102,15 @@ function closedAt({ panel, source, inner }: Opening, manner: Manner) {
   };
 }
 
+/** How far the edges of `panel` go between `at` and its place, in pixels, at most. */
+const wayOf = (panel: HTMLElement, at: { x: number; y: number; wide: number; high: number }) =>
+  Math.max(
+    Math.abs(at.x),
+    Math.abs(at.y),
+    panel.offsetWidth * (1 - at.wide),
+    panel.offsetHeight * (1 - at.high),
+  );
+
 /** Opens `opening`, or goes on from `before`, the same one as it was still closing. */
 function open(opening: Opening, isBefore: boolean) {
   const { panel, inner, shade, page, source } = opening;
@@ -115,7 +124,8 @@ function open(opening: Opening, isBefore: boolean) {
     return;
   }
   const at = closedAt(opening, manner);
-  const go = (from: number): Goal => ({ from, spring: manner.spring("go") });
+  const far = wayOf(panel, at);
+  const go = (from: number): Goal => ({ from, spring: manner.spring("go", 1, far) });
   panel.style.transformOrigin = at.origin;
   if (manner.id === "1" && inner !== null) {
     keepForm(panel, inner, "cover");
@@ -138,7 +148,9 @@ function open(opening: Opening, isBefore: boolean) {
     opacity: fade(manner.id === "1" ? 0.5 : 1),
   };
   if (isBefore) {
-    settle(panel, (channel) => manner.spring(channel === "opacity" ? "fade" : "go"));
+    settle(panel, (channel) =>
+      channel === "opacity" ? manner.spring("fade") : manner.spring("go", 1, far),
+    );
   } else {
     drive(panel, goals);
   }
@@ -179,7 +191,11 @@ function close(opening: Opening, done: () => void) {
     keepForm(panel, inner, "cover");
     drive(inner, { opacity: fade(0.7) });
   }
-  const go = (to: number): Goal => ({ to, spring: manner.spring("go", isRectangle ? 1 : 0.8) });
+  const far = wayOf(panel, at);
+  const go = (to: number): Goal => ({
+    to,
+    spring: manner.spring("go", isRectangle ? 1 : 0.8, far),
+  });
   drive(
     panel,
     {

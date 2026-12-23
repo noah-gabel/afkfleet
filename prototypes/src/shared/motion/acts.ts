@@ -169,8 +169,12 @@ function takeGhost(parent: Element | null, key: string): HTMLElement | null {
   return ghost;
 }
 
-const springsOf = (manner: Manner) => (channel: string) =>
-  manner.spring(channel === "opacity" || channel === "blur" ? "fade" : "go");
+const springsOf =
+  (manner: Manner, far = 0) =>
+  (channel: string) =>
+    channel === "opacity" || channel === "blur"
+      ? manner.spring("fade")
+      : manner.spring("go", 1, far);
 
 /**
  * Something new comes into its place. If the same one, by its `key`, is still leaving, it turns around
@@ -200,8 +204,9 @@ export function arrive(
   const come: Goals = { opacity: { from: 0, spring: manner.spring("fade"), wait: later } };
   if (!manner.reduced && manner.id === "1") {
     const { x, y } = way ?? { x: 0, y: far };
-    come.x = { from: x, spring: manner.spring("go"), wait: later };
-    come.y = { from: y, spring: manner.spring("go"), wait: later };
+    const spring = manner.spring("go", 1, Math.hypot(x, y));
+    come.x = { from: x, spring, wait: later };
+    come.y = { from: y, spring, wait: later };
   } else if (!manner.reduced && manner.id === "2") {
     come.scaleX = { from, spring: manner.spring("go"), wait: later };
     come.scaleY = come.scaleX;
@@ -262,7 +267,10 @@ export function relocate(element: HTMLElement, { x, y }: Way, wait = 0) {
   }
   const was = isMoving(element);
   displace(element, { x, y });
-  const goal = { spring: manner.spring("room"), wait: was ? 0 : manner.beat(wait) };
+  const goal = {
+    spring: manner.spring("room", 1, Math.hypot(x, y)),
+    wait: was ? 0 : manner.beat(wait),
+  };
   drive(element, { x: goal, y: goal });
 }
 

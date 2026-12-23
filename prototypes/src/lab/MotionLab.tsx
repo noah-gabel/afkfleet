@@ -6,7 +6,7 @@ import { PlayIcon, Undo2Icon } from "lucide-react";
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { DESIGNED_SLOT } from "../frame/AppWindow";
 import type { LookId } from "../frame/looks";
-import { inRange, moving, type Tuning, tuned } from "../frame/tuning";
+import { moving, type Tuning, tuned } from "../frame/tuning";
 import { type MovesId, STYLES } from "../shared/motion/styles";
 import { Button, cx } from "../shared/ui";
 import { HeartsStage } from "./HeartsStage";
@@ -133,14 +133,7 @@ export function MotionLab({
             ))}
           </div>
           {MOMENTS.map((moment) => (
-            <Row
-              key={moment.id}
-              moment={moment}
-              look={look}
-              moves={moves}
-              tuning={tuning}
-              slow={slow}
-            />
+            <Row key={moment.id} moment={moment} tuning={tuning} slow={slow} />
           ))}
         </div>
       </main>
@@ -151,19 +144,7 @@ export function MotionLab({
 type There = Record<MovesId, boolean>;
 const NOWHERE: There = { "1": false, "2": false, "3": false };
 
-function Row({
-  moment,
-  look,
-  moves,
-  tuning,
-  slow: allSlow,
-}: {
-  moment: Moment;
-  look: LookId;
-  moves: MovesId;
-  tuning: Tuning;
-  slow: number;
-}) {
+function Row({ moment, tuning, slow: allSlow }: { moment: Moment; tuning: Tuning; slow: number }) {
   const { id, title, says, Stage, hold } = moment;
   const [there, setThere] = useState<There>(NOWHERE);
   const [loops, setLoops] = useState(false);
@@ -231,18 +212,13 @@ function Row({
       </div>
       <div className="grid grid-cols-3 gap-4">
         {COLUMNS.map((style) => {
-          // The panel's bounce is the open style's: what was added to that one is added to each.
-          const bounce = inRange(
-            "bounce",
-            STYLES[style].bounce + tuning.bounce - STYLES[moves].bounce,
-          );
           const name = `lab-${id}-${style}`;
           return (
             <div key={style} className="flex min-w-0 flex-col gap-1.5">
               <div
                 data-name={name}
                 data-stage={style}
-                {...moving(look, style, { ...tuning, bounce }, slow)}
+                {...moving(style, tuning, slow)}
                 className={cx(
                   "relative overflow-hidden rounded-xl border bg-background",
                   moment.height,

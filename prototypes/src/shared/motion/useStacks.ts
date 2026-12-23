@@ -88,10 +88,15 @@ function change(stack: HTMLElement, cell: Element, old: HTMLElement | undefined,
     const down = above(stack);
     if (manner.id === "2" && !byHand && !wasMoving) {
       // Picked up a little, carried over, and set down.
-      const lift = { spring: manner.spring("go", 1.15), push: 0.0062 / manner.beat(1) };
+      const lift = { spring: manner.spring("go", 1.15), push: 0.0045 / manner.beat(1) };
       drive(stack, { scaleX: lift, scaleY: lift });
     }
-    settle(stack, (channel) => manner.spring(channel === "opacity" ? "fade" : "go", 1.05), down);
+    const far = Math.hypot(way.x, way.y);
+    settle(
+      stack,
+      (channel) => (channel === "opacity" ? manner.spring("fade") : manner.spring("go", 1.05, far)),
+      down,
+    );
   }
 }
 

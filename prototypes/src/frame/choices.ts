@@ -143,7 +143,7 @@ export function parseChoices(hash: string): Choices {
     theme: known(THEMES, given.get("t")) ?? "light",
     preset: known(PRESETS, given.get("p")) ?? "on",
     time: known(PACES, given.get("time")) ?? "fast",
-    tuning: parseTuning(given.get("tune"), look, moves),
+    tuning: parseTuning(given.get("tune"), look),
     panel: given.get("panel") === "open",
     names: given.get("names") === "on",
     only,
@@ -158,7 +158,7 @@ export function formatChoices(choices: Choices): string {
   const first = only === null ? `o=${option}` : `only=${only}`;
   const last = topic === "d3" ? `&p=${preset}&time=${time}` : "";
   const room = density === "auto" ? "" : `&room=${density}`;
-  const tune = formatTuning(look, moves, choices.tuning);
+  const tune = formatTuning(look, choices.tuning);
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
   return `#topic=${topic}&${first}&look=${look}&m=${moves}${room}&who=${who}&w=${size}&t=${theme}${last}${
     tune === "" ? "" : `&tune=${tune}`

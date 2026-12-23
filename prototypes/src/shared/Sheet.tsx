@@ -159,7 +159,8 @@ export function Sheet({
               size="icon"
               aria-label="Close"
               onClick={onClose}
-              className="ml-auto"
+              // It takes the press up to the sheet's corner, also while the sheet still comes.
+              className="relative ml-auto after:absolute after:-inset-2"
             >
               <XIcon aria-hidden />
             </Button>

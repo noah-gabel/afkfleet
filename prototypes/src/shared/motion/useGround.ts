@@ -70,7 +70,8 @@ export function useGround(card: RefObject<HTMLElement | null>) {
       }
       const layer = ground;
       displace(layer, { tall: was.height / now.height });
-      drive(layer, { scaleY: { spring: manner.spring("room") } }, () => {
+      const far = Math.abs(was.height - now.height);
+      drive(layer, { scaleY: { spring: manner.spring("room", 1, far) } }, () => {
         pickUp(element, layer);
         ground = null;
       });

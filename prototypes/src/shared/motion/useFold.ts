@@ -4,7 +4,7 @@
 // step: the page beside it gets the room as it comes free.
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { driveNumber } from "./engine";
-import { mannerOf } from "./styles";
+import { FOREVER, mannerOf } from "./styles";
 
 export function useFold(column: RefObject<HTMLElement | null>, isOpen: boolean) {
   const way = useRef<object | null>(null);
@@ -31,7 +31,8 @@ export function useFold(column: RefObject<HTMLElement | null>, isOpen: boolean) 
     }
     driveNumber(
       way.current,
-      { from: last.current, to, spring: manner.spring("room"), near: 0.001 },
+      // The page is laid out at every step: a swing would wrap its lines back and forth.
+      { from: last.current, to, spring: manner.spring("room", 1, FOREVER), near: 0.001 },
       write,
     );
     last.current = to;

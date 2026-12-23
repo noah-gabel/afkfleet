@@ -32,9 +32,9 @@ export function Prototype() {
   const [slow, setSlow] = useState(1);
   // The look that was asked for while the person's own values are on.
   const [asked, setAsked] = useState<LookId | null>(null);
-  const changed = changedFrom(look, moves, tuning);
+  const changed = changedFrom(look, tuning);
   const takeLook = (next: LookId, keep: boolean) => {
-    change({ look: next, tuning: { ...designedOf(next, moves), ...(keep ? changed : {}) } });
+    change({ look: next, tuning: { ...designedOf(next), ...(keep ? changed : {}) } });
     setAsked(null);
   };
 
@@ -75,10 +75,7 @@ export function Prototype() {
                   setAsked(next);
                 }
               }}
-              // Another style brings its spring; what the person set themselves stays.
-              onMoves={(next) =>
-                change({ moves: next, tuning: { ...designedOf(look, next), ...changed } })
-              }
+              onMoves={(next) => change({ moves: next })}
               onStartOver={() => setRun((now) => now + 1)}
             />
             {asked === null ? null : (

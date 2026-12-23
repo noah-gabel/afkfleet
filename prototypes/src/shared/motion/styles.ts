@@ -1,58 +1,68 @@
-// The three styles of motion the prototype compares. They differ in what a change means, not in a
-// number: where a thing comes from, what it does on the way, and what stays put. What each does at a
+// The three styles of motion the prototype compares. All go on the same spring, the user's own, and take
+// the same times to go somewhere. They differ in what a change means, not in a number: where a thing comes from, what it does on the way, and what stays put. What each does at a
 // moment is in acts.ts, grow.ts and useStacks.ts; here are its name, its times and its spring.
 //
 // A style belongs to a scope, an element with `data-moves`: the app window, or one column of the motion
-// lab. The look says how brisk everything is, and the tuning panel scales it.
-import { type Spring, springOf } from "./spring";
+// lab. The tuning panel sets the spring and scales the times.
+import { calmSpring, type Spring, springFor } from "./spring";
 
 export type MovesId = "1" | "2" | "3";
 
 /** `go`: a thing goes somewhere. `room`: others make room. `fade`: something comes in sight or goes. */
 export type Kind = "go" | "room" | "fade";
 
+/** The spring everything starts from, as the tuning panel names it. */
+export const SPRING = { bounce: 0.35, stiffness: 0.5 };
+/** How far a spring swings past the end of its way at most, in pixels: a long way isn't thrown further. */
+const PAST = 6;
+
 export interface Style {
   name: string;
   /** What it's about, in one line. */
   about: string;
-  /** How far its spring swings past its end: 0 doesn't. */
-  bounce: number;
-  /** How long each takes until it's at rest, in milliseconds, before the look's tempo. */
+  /**
+   * How long each takes, in milliseconds: until it's first at its end, for what goes on the spring, and
+   * until it's at rest, for what fades.
+   */
   times: Record<Kind, number>;
 }
 
+const GOES = { go: 160, room: 140 };
 export const STYLES: Record<MovesId, Style> = {
   "1": {
     name: "Travel",
-    about: "Everything comes from somewhere and goes somewhere: it moves there, and never swings.",
-    bounce: 0,
-    times: { go: 330, room: 290, fade: 170 },
+    about: "Everything comes from somewhere and goes somewhere, and one sees it on its way.",
+    times: { ...GOES, fade: 170 },
   },
   "2": {
     name: "Settle",
-    about: "Things are set down: a little depth, a hint of give, then rest.",
-    bounce: 0.28,
-    times: { go: 310, room: 300, fade: 150 },
+    about: "Things are set down where they belong: from a little above, with a little depth.",
+    times: { ...GOES, fade: 150 },
   },
   "3": {
     name: "Dissolve",
     about:
       "Things change where they are: one fades as the other comes, and almost nothing travels.",
-    bounce: 0,
-    times: { go: 240, room: 220, fade: 240 },
+    times: { ...GOES, fade: 240 },
   },
 };
 
 export const isMoves = (value: unknown): value is MovesId =>
   typeof value === "string" && Object.hasOwn(STYLES, value);
 
+/** A way for which no swing is small enough: for what's laid out or read at every step. */
+export const FOREVER = Number.POSITIVE_INFINITY;
+
 /** How things move where an element stands. */
 export interface Manner {
   id: MovesId;
   /** Less motion was asked for: nothing travels, it crossfades. */
   reduced: boolean;
-  /** The spring for `kind`; what fades never swings. */
-  spring: (kind: Kind, longer?: number) => Spring;
+  /**
+   * The spring for `kind`, over a way of `far` pixels, if that's known; what fades never swings, and
+   * neither does what goes `FOREVER` far.
+   */
+  spring: (kind: Kind, longer?: number, far?: number) => Spring;
   /** `ms` as designed, in the time that holds here: a wait before a part follows. */
   beat: (ms: number) => number;
 }
@@ -67,17 +77,21 @@ export function mannerOf(element: Element): Manner {
   const scope = element.closest<HTMLElement>("[data-moves]");
   const named = scope?.dataset.moves;
   const id = isMoves(named) ? named : "1";
-  const { bounce, times } = STYLES[id];
+  const { times } = STYLES[id];
   const pace = numberIn(scope, "--motion-pace", 1);
-  const pull = numberIn(scope, "--motion-pull", 1);
-  const damping = 1 - numberIn(scope, "--motion-bounce", bounce);
+  const spring = {
+    bounce: numberIn(scope, "--motion-bounce", SPRING.bounce),
+    stiffness: numberIn(scope, "--motion-pull", SPRING.stiffness),
+  };
   return {
     id,
     reduced: element.closest('[data-motion="reduce"]') !== null,
     beat: (ms) => ms * pace,
-    spring: (kind, longer = 1) => {
-      const time = (times[kind] * pace * longer) / pull;
-      return kind === "fade" ? springOf(time, 1) : springOf(time, 1 - bounce, damping);
+    spring: (kind, longer = 1, far = 0) => {
+      const time = times[kind] * pace * longer;
+      return kind === "fade"
+        ? calmSpring((time * SPRING.stiffness) / spring.stiffness)
+        : springFor(time, spring, far, PAST);
     },
   };
 }

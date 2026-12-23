@@ -53,7 +53,8 @@ function InBlank({ text, items = [] }: { text: string; items?: readonly string[]
   ) : (
     <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
       <ItemIcon item={itemLook(first)} className="size-5 shrink-0" />
-      <span className="min-w-0">{text}</span>
+      {/* The button's own line doesn't reach into a box of its own. */}
+      <span className="min-w-0 underline decoration-dotted underline-offset-4">{text}</span>
     </span>
   );
 }

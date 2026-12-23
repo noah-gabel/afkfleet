@@ -3,7 +3,6 @@
 // hash too, and goes into one line of text and back.
 import { CheckIcon, ClipboardPasteIcon, CopyIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import type { MovesId } from "../shared/motion/styles";
 import { BarButton, Choice } from "./BarButton";
 import { type Choices, DENSITIES, known, THEMES } from "./choices";
 import { copyText } from "./copy";
@@ -37,7 +36,7 @@ export function TuningPanel({
   onClose: () => void;
 }) {
   const { look, moves, density, tuning, theme } = choices;
-  const designed = designedOf(look, moves);
+  const designed = designedOf(look);
   const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
   const row = { designed, tuning, onChange: set };
   return (
@@ -68,9 +67,9 @@ export function TuningPanel({
         // Light and dark are both designed, and so is each density: Reset leaves those choices alone.
         onReset={() => onChange({ tuning: designed })}
         onPaste={(text) => {
-          const read = readSettings(text);
+          const read = readSettings(text, { look, moves });
           if (read === null) {
-            return "That isn't a settings text: it starts with { and says its look.";
+            return "That isn't a settings text: it's one line from { to }.";
           }
           onChange({
             look: read.look,
@@ -111,7 +110,7 @@ export function TuningPanel({
           ends={["loose", "firm"]}
           {...row}
         />
-        <Curve tuning={tuning} moves={moves} />
+        <Curve tuning={tuning} />
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -127,9 +126,9 @@ export function TuningPanel({
         <Row of="spacing" label="Spacing" show={factor} ends={["tight", "roomy"]} {...row} />
         <Row of="type" label="Type size" show={factor} ends={["small", "large"]} {...row} />
         <Row
-          of="round"
-          label="Roundness"
-          show={strength("square")}
+          of="radius"
+          label="Corners"
+          show={(value) => (value === 0 ? "square" : `${value} px`)}
           ends={["square", "round"]}
           {...row}
         />
@@ -240,8 +239,8 @@ function Row({
 }
 
 /** The curve a motion follows, and a dot that follows it at every change and at a click. */
-function Curve({ tuning, moves }: { tuning: Tuning; moves: MovesId }) {
-  const { css, stretch, points } = easingOf(tuning, moves);
+function Curve({ tuning }: { tuning: Tuning }) {
+  const { css, stretch, points } = easingOf(tuning);
   const [there, setThere] = useState(false);
   const { speed } = tuning;
   // biome-ignore lint/correctness/useExhaustiveDependencies: another curve or time sends the dot off
@@ -280,7 +279,7 @@ function Curve({ tuning, moves }: { tuning: Tuning; moves: MovesId }) {
             // Twice a sheet's time or so: here one wants to see it.
             transition: tuning.reduceMotion
               ? "none"
-              : `transform ${Math.round(600 * speed * stretch)}ms ${css}`,
+              : `transform ${Math.round(300 * speed * stretch)}ms ${css}`,
           }}
         />
       </span>
@@ -318,7 +317,7 @@ function Settings({
           )}
           {now?.worked === true ? "Copied" : "Copy settings"}
         </BarButton>
-        <BarButton title="Back to the look's and the motion's own values" onClick={onReset}>
+        <BarButton title="Back to the look's own values" onClick={onReset}>
           <RotateCcwIcon aria-hidden className="size-3" />
           Reset
         </BarButton>

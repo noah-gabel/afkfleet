@@ -4,8 +4,11 @@ import { chatted, happened, withBot } from "./change";
 import { withMore } from "./items";
 import type { World } from "./types";
 
-/** `needs`: a bot needs its person, or no longer. `item`: a stack comes in. `sold`: some go. */
-export type Shown = "needs" | "money" | "item" | "sold" | "line";
+/**
+ * `needs`: a bot needs its person, or no longer. `item`: a stack comes in. `sold`: some go. `shifted`:
+ * one changes its slot. `hurt` and `healed`: its hearts and its hunger.
+ */
+export type Shown = "needs" | "money" | "item" | "shifted" | "sold" | "line" | "hurt" | "healed";
 
 /** How much "money" adds: every digit of a balance changes. */
 const MONEY = 12_345_678;
@@ -31,6 +34,32 @@ export function shown(world: World, what: Shown, name: string): World {
       return withBot(world, name, (bot) => ({
         ...bot,
         slots: withMore(bot.slots, "Honey bottle", 64).slots,
+      }));
+    case "shifted":
+      return withBot(world, name, (bot) => {
+        const [from, to] = [
+          bot.slots.findIndex((slot, at) => at >= 9 && slot !== null),
+          bot.slots.lastIndexOf(null),
+        ];
+        const stack = bot.slots[from];
+        return stack == null || to < 0
+          ? bot
+          : {
+              ...bot,
+              slots: bot.slots.map((slot, at) => (at === from ? null : at === to ? stack : slot)),
+            };
+      });
+    case "hurt":
+      return withBot(world, name, (bot) => ({
+        ...bot,
+        health: Math.max(1, bot.health - 7),
+        hunger: Math.max(1, bot.hunger - 5),
+      }));
+    case "healed":
+      return withBot(world, name, (bot) => ({
+        ...bot,
+        health: Math.min(20, bot.health + 7),
+        hunger: Math.min(20, bot.hunger + 5),
       }));
     case "sold": {
       let left = 4;

@@ -89,6 +89,12 @@
  * choice or a floating thing, and never which border, shadow or corner that has: the look on the app
  * window decides it, through the variables under "The looks".
  */
+/* Small words over a picture: an edge in the card's colour around each letter, and the picture beside. */
+@utility text-rimmed {
+  color: var(--card-foreground);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px var(--card);
+}
 @utility surface-card {
   background-color: var(--card-ground);
   border: var(--card-line) solid var(--border);
@@ -447,7 +453,7 @@
   --card-foreground: #16191c;
   --popover: #ffffff;
   --popover-foreground: #16191c;
-  --primary: #2f6291;
+  --primary: #415e93;
   --primary-foreground: #ffffff;
   --secondary: #e7e9ec;
   --secondary-foreground: #16191c;
@@ -458,27 +464,27 @@
   --destructive: #b42318;
   --border: #d7dadf;
   --input: #858b93;
-  --ring: #2f6291;
+  --ring: #415e93;
   --success: #0b6b5c;
   --warning: #8a5200;
-  --info: #2f6291;
+  --info: #415e93;
   --console-bg: #e3e6ea;
   --console-fg: #16191c;
   --console-muted: #4a5057;
-  --console-accent: #2a5985;
-  --chart-1: #2f6291;
+  --console-accent: #3a5587;
+  --chart-1: #415e93;
   --chart-2: #0b6b5c;
   --chart-3: #8a5200;
   --chart-4: #4e545b;
   --chart-5: #b42318;
   --sidebar: #e9ebed;
   --sidebar-foreground: #16191c;
-  --sidebar-primary: #2f6291;
+  --sidebar-primary: #415e93;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e1e5ea;
   --sidebar-accent-foreground: #16191c;
   --sidebar-border: #d7dadf;
-  --sidebar-ring: #2f6291;
+  --sidebar-ring: #415e93;
   /* The same in both themes: the server's QR code draws its own white, and this is its margin. */
   --qr-background: #fff;
 
@@ -496,10 +502,10 @@
   --control-line: #d7dadf;
   --control-hover: #e1e5ea;
   --here: #e1e5ea;
-  --chosen: #2f6291;
-  --count: #2f6291;
+  --chosen: #415e93;
+  --count: #415e93;
   --count-foreground: #ffffff;
-  --fill: #ccd8e4;
+  --fill: #cfd7e5;
   --badge: #ffffff00;
   --badge-line: #d7dadf;
   --segment: #f4f5f6;
@@ -551,8 +557,8 @@
   --card-foreground: #e9ebee;
   --popover: #1e2124;
   --popover-foreground: #e9ebee;
-  --primary: #8fbde3;
-  --primary-foreground: #0d2133;
+  --primary: #9eb8e7;
+  --primary-foreground: #141f34;
   --secondary: #25282c;
   --secondary-foreground: #e9ebee;
   --muted: #212427;
@@ -562,27 +568,27 @@
   --destructive: #ff8a7d;
   --border: #2f3338;
   --input: #686e75;
-  --ring: #8fbde3;
+  --ring: #9eb8e7;
   --success: #4fd6bf;
   --warning: #eeb158;
-  --info: #8fbde3;
+  --info: #9eb8e7;
   --console-bg: #0a0c0d;
   --console-fg: #e4e7ea;
   --console-muted: #a1a7ae;
-  --console-accent: #8fbde3;
-  --chart-1: #8fbde3;
+  --console-accent: #9eb8e7;
+  --chart-1: #9eb8e7;
   --chart-2: #4fd6bf;
   --chart-3: #eeb158;
   --chart-4: #a8aeb5;
   --chart-5: #ff8a7d;
   --sidebar: #181b1e;
   --sidebar-foreground: #e9ebee;
-  --sidebar-primary: #8fbde3;
-  --sidebar-primary-foreground: #0d2133;
+  --sidebar-primary: #9eb8e7;
+  --sidebar-primary-foreground: #141f34;
   --sidebar-accent: #2a2e33;
   --sidebar-accent-foreground: #e9ebee;
   --sidebar-border: #2f3338;
-  --sidebar-ring: #8fbde3;
+  --sidebar-ring: #9eb8e7;
   --qr-background: #fff;
 
   /* Prototype only: the page around the app, its bar, a sheet's shade. */
@@ -599,10 +605,10 @@
   --control-line: #2f3338;
   --control-hover: #2a2e33;
   --here: #2a2e33;
-  --chosen: #8fbde3;
-  --count: #8fbde3;
-  --count-foreground: #0d2133;
-  --fill: #34475a;
+  --chosen: #9eb8e7;
+  --count: #9eb8e7;
+  --count-foreground: #141f34;
+  --fill: #39455b;
   --badge: #ffffff00;
   --badge-line: #2f3338;
   --segment: #0f1113;
@@ -653,114 +659,114 @@
  * Look 1 is the app of today: its colours are the two blocks above.
  */
 [data-look="2"] {
-  --background: #f2efeb;
-  --foreground: #23201d;
-  --card: #fffefd;
-  --card-foreground: #23201d;
-  --popover: #fffefd;
-  --popover-foreground: #23201d;
-  --primary: #3a56b0;
+  --background: #edf0f3;
+  --foreground: #1e2124;
+  --card: #fefeff;
+  --card-foreground: #1e2124;
+  --popover: #fefeff;
+  --popover-foreground: #1e2124;
+  --primary: #2c59b0;
   --primary-foreground: #ffffff;
-  --secondary: #ebe6df;
-  --secondary-foreground: #23201d;
-  --muted: #f1eee9;
-  --muted-foreground: #625b53;
-  --accent: #ece7e1;
-  --accent-foreground: #23201d;
+  --secondary: #e5e7ea;
+  --secondary-foreground: #1e2124;
+  --muted: #eceff1;
+  --muted-foreground: #575d64;
+  --accent: #e6e8eb;
+  --accent-foreground: #1e2124;
   --destructive: #ae261c;
-  --border: #e4dfd8;
-  --input: #8f867c;
-  --ring: #3a56b0;
+  --border: #dee0e3;
+  --input: #828890;
+  --ring: #2c59b0;
   --success: #1c6843;
   --warning: #814d00;
-  --info: #2c5f86;
-  --console-bg: #f1eee9;
-  --console-fg: #23201d;
-  --console-muted: #625b53;
-  --console-accent: #2c5f86;
-  --chart-1: #3a56b0;
+  --info: #405a8a;
+  --console-bg: #eceff1;
+  --console-fg: #1e2124;
+  --console-muted: #575d64;
+  --console-accent: #405a8a;
+  --chart-1: #2c59b0;
   --chart-2: #1c6843;
   --chart-3: #814d00;
-  --chart-4: #625b53;
+  --chart-4: #575d64;
   --chart-5: #ae261c;
-  --sidebar: #fffefd99;
-  --sidebar-foreground: #23201d;
-  --sidebar-primary: #3a56b0;
+  --sidebar: #fefeff99;
+  --sidebar-foreground: #1e2124;
+  --sidebar-primary: #2c59b0;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #ece7e1;
-  --sidebar-accent-foreground: #23201d;
-  --sidebar-border: #e4dfd8;
-  --sidebar-ring: #3a56b0;
-  --scrim: #3b322833;
-  --sheet: #f8f6f3;
-  --shade: #3b2f22;
-  --control: #4a3b2a14;
+  --sidebar-accent: #e6e8eb;
+  --sidebar-accent-foreground: #1e2124;
+  --sidebar-border: #dee0e3;
+  --sidebar-ring: #2c59b0;
+  --scrim: #31343733;
+  --sheet: #f4f7f9;
+  --shade: #2f3235;
+  --control: #393f4514;
   --control-line: #ffffff00;
-  --control-hover: #4a3b2a24;
-  --here: #4a3b2a17;
-  --chosen: #23201d;
-  --count: #3a56b0;
+  --control-hover: #393f4524;
+  --here: #393f4517;
+  --chosen: #1e2124;
+  --count: #2c59b0;
   --count-foreground: #ffffff;
-  --fill: #c9d2ee;
-  --badge: #4a3b2a12;
+  --fill: #c5d4ee;
+  --badge: #393f4512;
   --badge-line: #ffffff00;
-  --segment: #4a3b2a14;
+  --segment: #393f4514;
   --segment-line: #ffffff00;
-  --segment-on: #fffefd;
+  --segment-on: #fefeff;
 }
 [data-look="3"] {
   --background: #ffffff;
-  --foreground: #1a1a1a;
+  --foreground: #181a1d;
   --card: #ffffff;
-  --card-foreground: #1a1a1a;
+  --card-foreground: #181a1d;
   --popover: #ffffff;
-  --popover-foreground: #1a1a1a;
-  --primary: #2455c3;
+  --popover-foreground: #181a1d;
+  --primary: #1f56c3;
   --primary-foreground: #ffffff;
-  --secondary: #f1f1f0;
-  --secondary-foreground: #1a1a1a;
-  --muted: #f4f4f3;
-  --muted-foreground: #575755;
-  --accent: #f1f1ef;
-  --accent-foreground: #1a1a1a;
+  --secondary: #eff1f4;
+  --secondary-foreground: #181a1d;
+  --muted: #f2f4f7;
+  --muted-foreground: #51585f;
+  --accent: #eff1f4;
+  --accent-foreground: #181a1d;
   --destructive: #b42318;
-  --border: #e3e3e1;
-  --input: #878785;
-  --ring: #2455c3;
+  --border: #e1e3e6;
+  --input: #81888f;
+  --ring: #1f56c3;
   --success: #166c47;
   --warning: #865000;
-  --info: #2a5c99;
-  --console-bg: #f8f8f7;
-  --console-fg: #1a1a1a;
-  --console-muted: #575755;
-  --console-accent: #2a5c99;
-  --chart-1: #2455c3;
+  --info: #37599a;
+  --console-bg: #f6f8fb;
+  --console-fg: #181a1d;
+  --console-muted: #51585f;
+  --console-accent: #37599a;
+  --chart-1: #1f56c3;
   --chart-2: #166c47;
   --chart-3: #865000;
-  --chart-4: #575755;
+  --chart-4: #51585f;
   --chart-5: #b42318;
-  --sidebar: #f8f8f7;
-  --sidebar-foreground: #1a1a1a;
-  --sidebar-primary: #2455c3;
+  --sidebar: #f6f8fb;
+  --sidebar-foreground: #181a1d;
+  --sidebar-primary: #1f56c3;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f1f1ef;
-  --sidebar-accent-foreground: #1a1a1a;
-  --sidebar-border: #e3e3e1;
-  --sidebar-ring: #2455c3;
+  --sidebar-accent: #eff1f4;
+  --sidebar-accent-foreground: #181a1d;
+  --sidebar-border: #e1e3e6;
+  --sidebar-ring: #1f56c3;
   --scrim: #ffffffb3;
   --sheet: #ffffff;
-  --shade: #1a1a1a;
+  --shade: #181a1d;
   --control: #ffffff00;
-  --control-line: #c9c9c6;
-  --control-hover: #f1f1ef;
-  --here: #ebebe9;
-  --chosen: #1a1a1a;
-  --count: #1a1a1a;
+  --control-line: #c6c9cd;
+  --control-hover: #eff1f4;
+  --here: #e9ebee;
+  --chosen: #181a1d;
+  --count: #181a1d;
   --count-foreground: #ffffff;
-  --fill: #dededb;
+  --fill: #dbdee2;
   --badge: #ffffff00;
   --badge-line: #ffffff00;
-  --segment: #f1f1f0;
+  --segment: #eff1f4;
   --segment-line: #ffffff00;
   --segment-on: #ffffff;
 }
@@ -775,7 +781,7 @@
   --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
   --room: 1;
   --type: 1;
-  --round: 1;
+  --corner: 8px;
   --shadow: 0;
   --state: 1;
   --behind: none;
@@ -798,22 +804,27 @@
   --word-ink: var(--foreground);
 }
 
-/* Look 1, Graphite: flat, hairlines, 4 px everywhere, dense, short and plain. */
+/*
+ * The looks have the same corner, accent, tint and spring: the user's own (D2's second addendum). They
+ * differ in their surfaces, depth, type and room, and in how a card's and a sheet's corners stand to a
+ * control's (`--part-…`, times `--corner`).
+ */
+
+/* Look 1, Graphite: flat, hairlines, dense and plain. */
 :root,
 [data-look="1"] {
-  /* How far a sheet or a menu starts towards what opened it: here only a few pixels. */
-
+  --base-room: 1;
   --compact-room: 0.88;
   --compact-type: 1;
   --compact-figure: 1;
 
-  --base-mark: 2px;
-  --base-corner-small: 3px;
-  --base-corner-control: 4px;
-  --base-corner-card: 4px;
-  --base-corner-sheet: 0px;
-  --base-corner-pill: 3px;
-  --base-corner-column: 0px;
+  --part-mark: 0.25;
+  --part-small: 0.75;
+  --part-control: 1;
+  --part-card: 1;
+  --part-sheet: 0;
+  --part-pill: 0.75;
+  --part-column: 0;
   --corner-state: 2px;
 
   --card-line: 1px;
@@ -859,17 +870,18 @@
 
 /* Look 2, Soft depth: cards on a ground with a short shadow and no line, sheets floating over them. */
 [data-look="2"] {
+  --base-room: 1.2;
   --compact-room: 0.84;
   --compact-type: 0.9334;
   --compact-figure: 0.86;
 
-  --base-mark: 3px;
-  --base-corner-small: 8px;
-  --base-corner-control: 8px;
-  --base-corner-card: 12px;
-  --base-corner-sheet: 16px;
-  --base-corner-pill: 999px;
-  --base-corner-column: 16px;
+  --part-mark: 0.375;
+  --part-small: 1;
+  --part-control: 1;
+  --part-card: 1.5;
+  --part-sheet: 2;
+  --part-pill: 99;
+  --part-column: 2;
   --corner-state: 999px;
 
   --card-line: 0px;
@@ -912,17 +924,18 @@
 
 /* Look 3, Quiet: one ground, no cards; space, small headings and type say what belongs together. */
 [data-look="3"] {
+  --base-room: 1.1;
   --compact-room: 0.88;
   --compact-type: 0.9334;
   --compact-figure: 0.82;
 
-  --base-mark: 3px;
-  --base-corner-small: 6px;
-  --base-corner-control: 8px;
-  --base-corner-card: 8px;
-  --base-corner-sheet: 8px;
-  --base-corner-pill: 8px;
-  --base-corner-column: 0px;
+  --part-mark: 0.375;
+  --part-small: 0.75;
+  --part-control: 1;
+  --part-card: 1;
+  --part-sheet: 1;
+  --part-pill: 1;
+  --part-column: 0;
   --corner-state: 999px;
 
   --card-ground: transparent;
@@ -988,8 +1001,8 @@
 :root,
 [data-look],
 [data-density] {
-  --spacing: calc(0.25rem * var(--room) * var(--dense-room));
-  --control-room: calc(1 + (var(--room) * var(--dense-room) - 1) * 0.4);
+  --spacing: calc(0.25rem * var(--base-room) * var(--room) * var(--dense-room));
+  --control-room: calc(1 + (var(--base-room) * var(--room) * var(--dense-room) - 1) * 0.4);
   --scale: calc(var(--type) * var(--dense-type));
   --size-tiny: calc(0.625rem * var(--scale));
   --size-mark: calc(0.6875rem * var(--scale));
@@ -1019,13 +1032,13 @@
 }
 :root,
 [data-look] {
-  --corner-mark: calc(var(--base-mark) * var(--round));
-  --corner-small: calc(var(--base-corner-small) * var(--round));
-  --corner-control: calc(var(--base-corner-control) * var(--round));
-  --corner-card: calc(var(--base-corner-card) * var(--round));
-  --corner-sheet: calc(var(--base-corner-sheet) * var(--round));
-  --corner-pill: calc(var(--base-corner-pill) * var(--round));
-  --corner-column: calc(var(--base-corner-column) * var(--round));
+  --corner-mark: calc(var(--part-mark) * var(--corner));
+  --corner-small: calc(var(--part-small) * var(--corner));
+  --corner-control: calc(var(--part-control) * var(--corner));
+  --corner-card: calc(var(--part-card) * var(--corner));
+  --corner-sheet: calc(var(--part-sheet) * var(--corner));
+  --corner-pill: calc(var(--part-pill) * var(--corner));
+  --corner-column: calc(var(--part-column) * var(--corner));
 
   /* The shadows: one light from above. A card's is short, a floating thing's is long. */
   --card-lift:
@@ -1058,116 +1071,116 @@
 
 /* The looks' colours in the dark, and shadows a dark ground still shows. */
 .dark [data-look="2"] {
-  --background: #161412;
-  --foreground: #f1ede8;
-  --card: #221f1c;
-  --card-foreground: #f1ede8;
-  --popover: #2d2925;
-  --popover-foreground: #f1ede8;
-  --primary: #aabdf5;
-  --primary-foreground: #16213f;
-  --secondary: #35302b;
-  --secondary-foreground: #f1ede8;
-  --muted: #2b2723;
-  --muted-foreground: #b7aea5;
-  --accent: #3a342f;
-  --accent-foreground: #f1ede8;
+  --background: #121517;
+  --foreground: #eceef1;
+  --card: #1d2023;
+  --card-foreground: #eceef1;
+  --popover: #282a2d;
+  --popover-foreground: #eceef1;
+  --primary: #a2c0f5;
+  --primary-foreground: #13223f;
+  --secondary: #2f3134;
+  --secondary-foreground: #eceef1;
+  --muted: #26282b;
+  --muted-foreground: #adb0b3;
+  --accent: #333639;
+  --accent-foreground: #eceef1;
   --destructive: #ff968a;
-  --border: #38332e;
-  --input: #7d746b;
-  --ring: #aabdf5;
+  --border: #323437;
+  --input: #70767e;
+  --ring: #a2c0f5;
   --success: #6fd3a2;
   --warning: #edb463;
-  --info: #93c3ea;
-  --console-bg: #1b1816;
-  --console-fg: #f1ede8;
-  --console-muted: #b7aea5;
-  --console-accent: #93c3ea;
-  --chart-1: #aabdf5;
+  --info: #a3beee;
+  --console-bg: #17191c;
+  --console-fg: #eceef1;
+  --console-muted: #adb0b3;
+  --console-accent: #a3beee;
+  --chart-1: #a2c0f5;
   --chart-2: #6fd3a2;
   --chart-3: #edb463;
-  --chart-4: #b7aea5;
+  --chart-4: #adb0b3;
   --chart-5: #ff968a;
   --sidebar: #ffffff0d;
-  --sidebar-foreground: #f1ede8;
-  --sidebar-primary: #aabdf5;
-  --sidebar-primary-foreground: #16213f;
-  --sidebar-accent: #3a342f;
-  --sidebar-accent-foreground: #f1ede8;
-  --sidebar-border: #38332e;
-  --sidebar-ring: #aabdf5;
-  --scrim: #0a080680;
-  --sheet: #262320;
+  --sidebar-foreground: #eceef1;
+  --sidebar-primary: #a2c0f5;
+  --sidebar-primary-foreground: #13223f;
+  --sidebar-accent: #333639;
+  --sidebar-accent-foreground: #eceef1;
+  --sidebar-border: #323437;
+  --sidebar-ring: #a2c0f5;
+  --scrim: #07090b80;
+  --sheet: #212427;
   --shade: #000000;
-  --control: #fff3e417;
+  --control: #f3f5f817;
   --control-line: #ffffff00;
-  --control-hover: #fff3e426;
-  --here: #fff3e41a;
-  --chosen: #f1ede8;
-  --count: #aabdf5;
-  --count-foreground: #16213f;
-  --fill: #3d4a75;
-  --badge: #fff3e414;
+  --control-hover: #f3f5f826;
+  --here: #f3f5f81a;
+  --chosen: #eceef1;
+  --count: #a2c0f5;
+  --count-foreground: #13223f;
+  --fill: #364c75;
+  --badge: #f3f5f814;
   --badge-line: #ffffff00;
-  --segment: #fff3e414;
+  --segment: #f3f5f814;
   --segment-line: #ffffff00;
-  --segment-on: #4a433c;
+  --segment-on: #3f454c;
 }
 .dark [data-look="3"] {
-  --background: #111111;
-  --foreground: #ededec;
-  --card: #111111;
-  --card-foreground: #ededec;
-  --popover: #1d1d1d;
-  --popover-foreground: #ededec;
-  --primary: #a3bcf8;
-  --primary-foreground: #10204a;
-  --secondary: #242424;
-  --secondary-foreground: #ededec;
-  --muted: #1e1e1e;
-  --muted-foreground: #adadab;
-  --accent: #242424;
-  --accent-foreground: #ededec;
+  --background: #0f1114;
+  --foreground: #ebedf0;
+  --card: #0f1114;
+  --card-foreground: #ebedf0;
+  --popover: #1b1d20;
+  --popover-foreground: #ebedf0;
+  --primary: #9ebef8;
+  --primary-foreground: #0c214a;
+  --secondary: #222427;
+  --secondary-foreground: #ebedf0;
+  --muted: #1c1e21;
+  --muted-foreground: #a7aeb6;
+  --accent: #222427;
+  --accent-foreground: #ebedf0;
   --destructive: #ff9488;
-  --border: #2d2d2d;
-  --input: #727270;
-  --ring: #a3bcf8;
+  --border: #2b2d30;
+  --input: #6c737a;
+  --ring: #9ebef8;
   --success: #66d0a0;
   --warning: #eab365;
-  --info: #97c0f1;
-  --console-bg: #171717;
-  --console-fg: #ededec;
-  --console-muted: #adadab;
-  --console-accent: #97c0f1;
-  --chart-1: #a3bcf8;
+  --info: #a0bdf2;
+  --console-bg: #15171a;
+  --console-fg: #ebedf0;
+  --console-muted: #a7aeb6;
+  --console-accent: #a0bdf2;
+  --chart-1: #9ebef8;
   --chart-2: #66d0a0;
   --chart-3: #eab365;
-  --chart-4: #adadab;
+  --chart-4: #a7aeb6;
   --chart-5: #ff9488;
-  --sidebar: #171717;
-  --sidebar-foreground: #ededec;
-  --sidebar-primary: #a3bcf8;
-  --sidebar-primary-foreground: #10204a;
-  --sidebar-accent: #242424;
-  --sidebar-accent-foreground: #ededec;
-  --sidebar-border: #2d2d2d;
-  --sidebar-ring: #a3bcf8;
-  --scrim: #111111b3;
-  --sheet: #1a1a1a;
+  --sidebar: #15171a;
+  --sidebar-foreground: #ebedf0;
+  --sidebar-primary: #9ebef8;
+  --sidebar-primary-foreground: #0c214a;
+  --sidebar-accent: #222427;
+  --sidebar-accent-foreground: #ebedf0;
+  --sidebar-border: #2b2d30;
+  --sidebar-ring: #9ebef8;
+  --scrim: #0f1114b3;
+  --sheet: #181a1d;
   --shade: #000000;
   --control: #ffffff00;
-  --control-line: #444443;
-  --control-hover: #262626;
-  --here: #282828;
-  --chosen: #ededec;
-  --count: #ededec;
-  --count-foreground: #111111;
-  --fill: #3a3a3a;
+  --control-line: #3f454b;
+  --control-hover: #242629;
+  --here: #26282b;
+  --chosen: #ebedf0;
+  --count: #ebedf0;
+  --count-foreground: #0f1114;
+  --fill: #383a3d;
   --badge: #ffffff00;
   --badge-line: #ffffff00;
-  --segment: #242424;
+  --segment: #222427;
   --segment-line: #ffffff00;
-  --segment-on: #3a3a3a;
+  --segment-on: #383a3d;
 }
 .dark [data-look] {
   --card-lift:

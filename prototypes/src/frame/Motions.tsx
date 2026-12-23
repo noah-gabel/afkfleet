@@ -28,14 +28,14 @@ function control(...selectors: readonly string[]): HTMLElement | null {
   return null;
 }
 
-/** How long a sheet, or whatever else goes somewhere, takes in the app now, in milliseconds. */
+/** How long a sheet, or whatever else goes somewhere, takes in the app now until it's at rest, in milliseconds. */
 function goes(): number {
   const window = app();
   if (window === null) {
     return 0;
   }
   const { id, beat } = mannerOf(window);
-  return beat(STYLES[id].times.go);
+  return beat(STYLES[id].times.go * 2.5);
 }
 
 const SHEETS = [
@@ -85,14 +85,19 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       ? (page ?? world.bots.find((bot) => bot.state === "online")?.name ?? null)
       : null;
   };
-  const show = (what: Shown, needs: string, otherwise: string) => () => {
-    const bot = inSight(needs);
-    if (bot === null) {
-      return otherwise;
-    }
-    act({ type: "show", what, bot });
-    return null;
-  };
+  const show =
+    (what: Shown, needs: string, otherwise: string, then: Shown | null = null) =>
+    () => {
+      const bot = inSight(needs);
+      if (bot === null) {
+        return otherwise;
+      }
+      act({ type: "show", what, bot });
+      if (then !== null) {
+        later(goes() + 2 * HOLD, () => act({ type: "show", what: then, bot }));
+      }
+      return null;
+    };
   const reorder = () => {
     const last = world.bots.findLast(
       (bot) => bot.sharedBy === null && bot.state === "online" && !needsSignIn(bot.name),
@@ -119,7 +124,7 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       name: "Grow from the source",
       says: "A sheet opens, and closes again",
       play: () => (press(SHEETS, [CLOSE], goes() + HOLD) ? null : noSheet),
-      turn: () => (press(SHEETS, [CLOSE], goes() * 0.4) ? null : noSheet),
+      turn: () => (press(SHEETS, [CLOSE], goes() * 0.25) ? null : noSheet),
     },
     {
       name: "Grow: a menu",
@@ -164,7 +169,7 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
           ? null
           : "Only option E has the column, and D3.",
       turn: () =>
-        press(['[data-name="column-fold"]'], ['[data-name="column-fold"]'], goes() * 0.4)
+        press(['[data-name="column-fold"]'], ['[data-name="column-fold"]'], goes() * 0.25)
           ? null
           : "Only option E has the column, and D3.",
     },
@@ -172,6 +177,16 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       name: "An item into its slot",
       says: "A stack comes in",
       play: show("item", '[data-name="inventory"]', "Open a bot's page: it shows its slots."),
+    },
+    {
+      name: "An item to another slot",
+      says: "A stack changes its place",
+      play: show("shifted", '[data-name="inventory"]', "Open a bot's page: it shows its slots."),
+    },
+    {
+      name: "Hearts and hunger",
+      says: "A hit, and healed again",
+      play: show("hurt", '[data-name="vitals"]', "No bot's hearts in sight.", "healed"),
     },
     {
       name: "Items leave",

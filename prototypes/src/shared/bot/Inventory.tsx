@@ -186,7 +186,7 @@ function Stack({ item }: { item: Item }) {
           className={cx(
             "absolute right-0.5 bottom-0 font-mono text-tiny leading-3.5 font-semibold",
             // Over a whole picture a number needs an edge of its own.
-            HAS_TEXTURES && "rounded-sm bg-card/85 px-0.5",
+            HAS_TEXTURES && "text-rimmed",
           )}
         >
           <Rolling value={item.count} format={(count) => String(Math.round(count))} />
