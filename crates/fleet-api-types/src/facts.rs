@@ -63,7 +63,7 @@
 
 use std::collections::BTreeSet;
 
-use fleet_core::live::{Food, Health, LiveItem, LivePart, LiveParts, LiveUpdate};
+use fleet_core::live::{Food, Health, LiveItem, LivePart, LiveParts, LiveUpdate, MaxHealth};
 use fleet_core::mode::HotbarSlot;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
@@ -378,7 +378,7 @@ impl From<&LiveUpdate> for BotFacts {
                 .collect(),
             vitals: update.vitals().map(|vitals| BotVitals {
                 health: vitals.health.map(Health::get),
-                max_health: vitals.max_health.map(Health::get),
+                max_health: vitals.max_health.map(MaxHealth::get),
                 food: vitals.food.map(Food::get),
             }),
             place: update.place().map(|place| {
@@ -541,7 +541,7 @@ mod tests {
         LiveFacts::new()
             .with_vitals(Vitals {
                 health: Some(Health::try_new(f32::MIN_POSITIVE).unwrap()),
-                max_health: Some(Health::try_new(f32::MIN_POSITIVE).unwrap()),
+                max_health: Some(MaxHealth::try_new(f32::MIN_POSITIVE).unwrap()),
                 food: Some(Food::try_new(20).unwrap()),
             })
             .with_place(
@@ -661,7 +661,7 @@ mod tests {
         let update = LiveUpdate::forgetting(LiveParts::of([LivePart::Place]))
             .with_vitals(Vitals {
                 health: Some(Health::try_new(35.5).unwrap()),
-                max_health: Some(Health::try_new(40.0).unwrap()),
+                max_health: Some(MaxHealth::try_new(40.0).unwrap()),
                 food: None,
             })
             .with_held(HotbarSlot::LAST)

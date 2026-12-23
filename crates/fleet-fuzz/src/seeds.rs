@@ -343,7 +343,9 @@ fn script_reports() -> Vec<AgentMessage> {
 fn live_facts() -> Option<AgentMessage> {
     use core::num::NonZeroU32;
 
-    use fleet_core::live::{Food, Health, LiveItem, LiveSlot, LiveUpdate, Place, Vitals};
+    use fleet_core::live::{
+        Food, Health, LiveItem, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
+    };
     use fleet_core::mode::HotbarSlot;
     use fleet_core::script::Position;
     use fleet_core::script::menu::{Item, ItemData};
@@ -363,7 +365,7 @@ fn live_facts() -> Option<AgentMessage> {
     let update = LiveUpdate::forgetting(LiveParts::ALL)
         .with_vitals(Vitals {
             health: Some(Health::try_new(35.5).ok()?),
-            max_health: Some(Health::try_new(40.0).ok()?),
+            max_health: Some(MaxHealth::try_new(40.0).ok()?),
             food: Some(Food::try_new(18).ok()?),
         })
         .with_place(Place::try_new(position, 90.0, -12.5, dimension).ok()?)

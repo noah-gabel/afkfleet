@@ -480,9 +480,10 @@ fn render(schema: &RefOr<Schema>) -> Result<String, String> {
             Ok("string".to_owned())
         }
         // An integer, or an `f32` such as an angle (ADR-0020, S12), with its
-        // range: never a `format`, which utoipa's own schemas would add.
+        // range, which TypeScript doesn't express: never a `format`, which
+        // utoipa's own schemas would add.
         (Some("integer" | "number"), _) => {
-            only(node, &["type", "minimum", "maximum"])?;
+            only(node, &["type", "minimum", "exclusiveMinimum", "maximum"])?;
             Ok("number".to_owned())
         }
         (Some("boolean"), _) => {
@@ -1190,15 +1191,19 @@ fn every_new_optional_field_is_left_out_never_null(#[case] component: &str, #[ca
 /// A server can give a player more health than 20, so a maximum here would
 /// refuse a true value.
 #[rstest]
-#[case::now("health")]
-#[case::at_most("max_health")]
-fn health_is_a_number_of_at_least_0_without_a_maximum(#[case] field: &str) {
+#[case::now("health", "minimum")]
+#[case::at_most("max_health", "exclusiveMinimum")]
+fn health_is_a_number_from_0_and_its_maximum_one_above_0(#[case] field: &str, #[case] bound: &str) {
     let components = components_json();
     let schema = property(&components, "BotVitals", field);
+    let bounds: Vec<&str> = ["minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum"]
+        .into_iter()
+        .filter(|bound| schema.get(*bound).is_some())
+        .collect();
 
     assert_eq!(schema["type"], "number", "{schema}");
-    assert_eq!(schema["minimum"].as_f64(), Some(0.0), "{schema}");
-    assert_eq!(schema.get("maximum"), None, "{schema}");
+    assert_eq!(bounds, [bound], "{schema}");
+    assert_eq!(schema[bound].as_f64(), Some(0.0), "{schema}");
 }
 
 #[test]

@@ -355,7 +355,7 @@ mod facts {
     use core::num::NonZeroU32;
 
     use fleet_core::live::{
-        Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Vitals,
+        Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Vitals,
     };
     use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
     use fleet_proto::generated as wire;
@@ -370,7 +370,7 @@ mod facts {
         let mut update = LiveUpdate::forgetting(LiveParts::of(LivePart::ALL))
             .with_vitals(Vitals {
                 health: Some(Health::try_new(f32::MAX).unwrap()),
-                max_health: Some(Health::try_new(f32::MAX).unwrap()),
+                max_health: Some(MaxHealth::try_new(f32::MAX).unwrap()),
                 food: Some(Food::try_new(20).unwrap()),
             })
             .with_held(fleet_core::mode::HotbarSlot::LAST);

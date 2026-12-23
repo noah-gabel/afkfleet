@@ -40,7 +40,7 @@ use std::collections::BTreeSet;
 
 use fleet_core::id::BotId;
 use fleet_core::live::{
-    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, Vitals,
+    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
 };
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::{Identifier, Position};
@@ -104,7 +104,7 @@ impl From<BotFacts> for wire::BotFacts {
             vitals: update.vitals().map(|vitals| wire::FactsVitals {
                 health: vitals.health.map(Health::get),
                 food: vitals.food.map(|food| u32::from(food.get())),
-                max_health: vitals.max_health.map(Health::get),
+                max_health: vitals.max_health.map(MaxHealth::get),
             }),
             place: update.place().map(|place| wire::FactsPlace {
                 x: place.position().x(),
@@ -178,12 +178,16 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
     let mut update =
         LiveUpdate::forgetting(parts_from_wire("BotFacts.forgotten", &facts.forgotten)?);
     if let Some(vitals) = &facts.vitals {
-        let health = |points: Option<f32>, field| {
-            points
-                .map(Health::try_new)
-                .transpose()
-                .map_err(|_| out_of_range(field))
-        };
+        let health = vitals
+            .health
+            .map(Health::try_new)
+            .transpose()
+            .map_err(|_| out_of_range("FactsVitals.health"))?;
+        let max_health = vitals
+            .max_health
+            .map(MaxHealth::try_new)
+            .transpose()
+            .map_err(|_| out_of_range("FactsVitals.max_health"))?;
         let food = vitals
             .food
             .map(|food| {
@@ -194,8 +198,8 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
             .map(|food| food.ok_or(out_of_range("FactsVitals.food")))
             .transpose()?;
         update = update.with_vitals(Vitals {
-            health: health(vitals.health, "FactsVitals.health")?,
-            max_health: health(vitals.max_health, "FactsVitals.max_health")?,
+            health,
+            max_health,
             food,
         });
     }
@@ -298,7 +302,7 @@ mod tests {
         LiveUpdate::forgetting(LiveParts::of([LivePart::Inventory]))
             .with_vitals(Vitals {
                 health: Some(Health::try_new(35.5).unwrap()),
-                max_health: Some(Health::try_new(40.0).unwrap()),
+                max_health: Some(MaxHealth::try_new(40.0).unwrap()),
                 food: None,
             })
             .with_place(place)
@@ -381,6 +385,15 @@ mod tests {
         );
         assert_eq!(
             max,
+            ConvertError::new("FactsVitals.max_health", Problem::OutOfRange)
+        );
+    }
+
+    #[test]
+    fn a_maximum_health_of_0_is_refused() {
+        let error = refused(|facts| facts.vitals.as_mut().unwrap().max_health = Some(0.0));
+        assert_eq!(
+            error,
             ConvertError::new("FactsVitals.max_health", Problem::OutOfRange)
         );
     }

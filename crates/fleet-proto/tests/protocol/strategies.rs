@@ -16,7 +16,7 @@ use fleet_core::disconnect::{
 };
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId};
 use fleet_core::live::{
-    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, Vitals,
+    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
 };
 use fleet_core::mc::SessionCredentials;
 use fleet_core::mode::{Action, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
@@ -752,12 +752,12 @@ fn live_parts() -> impl Strategy<Value = LiveParts> {
 /// What changed in a bot's facts, as an agent sends it: every value made by
 /// fleet-core's own constructors.
 pub(crate) fn bot_facts() -> impl Strategy<Value = BotFacts> {
-    let health = || {
-        prop::option::of(prop_oneof![0.0_f32..=20.0, 0.0_f32..=f32::MAX])
-            .prop_map(|points| points.map(|points| Health::try_new(points).unwrap()))
-    };
+    let health = prop::option::of(prop_oneof![0.0_f32..=20.0, 0.0_f32..=f32::MAX])
+        .prop_map(|points| points.map(|points| Health::try_new(points).unwrap()));
+    let max_health = prop::option::of(prop_oneof![0.5_f32..=20.0, 0.5_f32..=f32::MAX])
+        .prop_map(|points| points.map(|points| MaxHealth::try_new(points).unwrap()));
     let vitals =
-        (health(), health(), prop::option::of(0..=20_u8)).prop_map(|(health, max_health, food)| {
+        (health, max_health, prop::option::of(0..=20_u8)).prop_map(|(health, max_health, food)| {
             Vitals {
                 health,
                 max_health,

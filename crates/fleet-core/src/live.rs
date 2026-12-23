@@ -34,6 +34,9 @@ pub enum LiveError {
     /// Health below 0, or no finite number.
     #[error("health is a finite number of at least 0")]
     Health,
+    /// A maximum health that isn't above 0, or no finite number.
+    #[error("the maximum health is a finite number above 0")]
+    MaxHealth,
     /// Food above 20.
     #[error("food is a number from 0 to 20")]
     Food,
@@ -142,6 +145,34 @@ impl Health {
     }
 }
 
+/// The most health a bot can have now, in points of half a heart: a finite
+/// number above 0.
+///
+/// A maximum of 0 isn't one: the app draws the health against it. A reader
+/// that meets one leaves it out as not known.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaxHealth(f32);
+
+impl MaxHealth {
+    /// A maximum of `points`.
+    ///
+    /// # Errors
+    /// [`LiveError::MaxHealth`] at or below 0, or for no finite number.
+    pub fn try_new(points: f32) -> Result<Self, LiveError> {
+        if points.is_finite() && points >= 0.0 {
+            Ok(Self(points))
+        } else {
+            Err(LiveError::MaxHealth)
+        }
+    }
+
+    /// The points, above 0.
+    #[must_use]
+    pub const fn get(self) -> f32 {
+        self.0
+    }
+}
+
 /// A bot's food, 0 to 20.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Food(u8);
@@ -177,7 +208,8 @@ pub struct Vitals {
     /// Its health.
     pub health: Option<Health>,
     /// The most health it can have now, which a server can raise and lower.
-    pub max_health: Option<Health>,
+    /// The health may be larger for a moment: a server sends the two apart.
+    pub max_health: Option<MaxHealth>,
     /// Its food.
     pub food: Option<Food>,
 }
@@ -799,7 +831,7 @@ mod tests {
     fn vitals(health: f32, food: u8) -> Vitals {
         Vitals {
             health: Some(Health::try_new(health).unwrap()),
-            max_health: Some(Health::try_new(20.0).unwrap()),
+            max_health: Some(MaxHealth::try_new(20.0).unwrap()),
             food: Some(Food::try_new(food).unwrap()),
         }
     }
@@ -851,10 +883,29 @@ mod tests {
         assert_eq!(Health::try_new(points).map(Health::get), Ok(points));
     }
 
+    /// A bar is drawn against it, so a 0 would be divided by.
+    #[rstest]
+    #[case::none(0.0)]
+    #[case::none_below(-0.0)]
+    #[case::below(-0.1)]
+    #[case::not_a_number(f32::NAN)]
+    #[case::infinite(f32::INFINITY)]
+    fn a_maximum_health_that_is_not_above_0_is_refused(#[case] points: f32) {
+        assert_eq!(MaxHealth::try_new(points), Err(LiveError::MaxHealth));
+    }
+
+    #[rstest]
+    #[case::the_smallest_number(f32::MIN_POSITIVE)]
+    #[case::ten_hearts(20.0)]
+    #[case::the_largest_number(f32::MAX)]
+    fn a_maximum_health_above_0_is_taken_as_it_is(#[case] points: f32) {
+        assert_eq!(MaxHealth::try_new(points).map(MaxHealth::get), Ok(points));
+    }
+
     #[test]
     fn a_new_maximum_alone_changes_the_vitals() {
         let more = Vitals {
-            max_health: Some(Health::try_new(40.0).unwrap()),
+            max_health: Some(MaxHealth::try_new(40.0).unwrap()),
             ..vitals(20.0, 18)
         };
 
@@ -1219,13 +1270,13 @@ mod tests {
 
     /// Any of the three values known or not.
     fn vitals_strategy() -> impl Strategy<Value = Vitals> {
-        let health = || {
-            prop::option::of(0.0_f32..=40.0)
-                .prop_map(|points| points.map(|points| Health::try_new(points).unwrap()))
-        };
+        let health = prop::option::of(0.0_f32..=40.0)
+            .prop_map(|points| points.map(|points| Health::try_new(points).unwrap()));
+        let max_health = prop::option::of(0.5_f32..=40.0)
+            .prop_map(|points| points.map(|points| MaxHealth::try_new(points).unwrap()));
         let food = prop::option::of(0_u8..=20)
             .prop_map(|points| points.map(|points| Food::try_new(points).unwrap()));
-        (health(), health(), food).prop_map(|(health, max_health, food)| Vitals {
+        (health, max_health, food).prop_map(|(health, max_health, food)| Vitals {
             health,
             max_health,
             food,
