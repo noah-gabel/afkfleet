@@ -6,13 +6,14 @@ import { useState } from "react";
 import { useAppWindow, useTip } from "../../frame/window";
 import type { Activity } from "../../shared/activity";
 import { openProblem, Problem } from "../../shared/bot/Problem";
-import { count, money } from "../../shared/format";
+import { capital, count, countdown, money } from "../../shared/format";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Button, cx, Panel, Switch } from "../../shared/ui";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import type { TemplateSetup, Values } from "../own";
+import { CardActions } from "../shared/CardActions";
 import { Counters, Doing, TaskProblem } from "../shared/Doing";
 import { NowButton } from "../shared/NowButton";
 import { SetUpLike, SetUpLikeNote } from "../shared/SetUpLike";
@@ -41,9 +42,14 @@ function templateLine(bot: Bot, clock: number): string {
   }
   const template = templateOf(setupOf(bot, "b").template);
   const acts = turns.plan.tasks.find((task) => task.key === template.id);
-  return acts === undefined
-    ? template.status
-    : `${template.status}, ${taskState(bot, acts.key, clock).text}`;
+  const due = turns.due[template.id];
+  if (acts === undefined || due === undefined) {
+    return template.status;
+  }
+  // Nothing to do, or tried again: then the app's own words, since the author's don't fit.
+  return turns.nothing[acts.key] !== undefined || turns.problem[acts.key] !== undefined
+    ? capital(taskState(bot, acts.key, clock).text)
+    : template.status.replace("{next}", countdown(due - clock));
 }
 
 function counted(bot: Bot, template: Template): { label: string; value: string }[] {
@@ -412,6 +418,7 @@ export const TEMPLATES_ACTIVITY: Activity = {
   name: (bot) => templateOf(setupOf(bot, "b").template).name,
   line: templateLine,
   Cards,
+  CardActions,
   workshop: {
     intro: "Scripts and custom jobs. One that declares its settings can be chosen as a template.",
     row: "How a script becomes a template",

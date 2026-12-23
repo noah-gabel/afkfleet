@@ -196,12 +196,23 @@ export function newLine(kind: LineKind, id: string, more: Partial<RoutineLine> =
 }
 
 /** What the first line can be, as it reads there. */
-export const FIRST_LINES: readonly { value: FirstLine; words: string; verb: string }[] = [
-  { value: "stand", words: "Stand still", verb: "stands still" },
-  { value: "hold", words: "Hold right-click on what's in front", verb: "holds right-click" },
-  { value: "hit", words: "Hit what's in front", verb: "hits" },
-  { value: "mine", words: "Mine what's in front", verb: "mines" },
-  { value: "place", words: "Place blocks", verb: "places blocks" },
+export const FIRST_LINES: readonly {
+  value: FirstLine;
+  words: string;
+  /** What the bot does, after its name; and the same for the column's narrow row. */
+  verb: string;
+  short: string;
+}[] = [
+  { value: "stand", words: "Stand still", verb: "stands still", short: "AFK" },
+  {
+    value: "hold",
+    words: "Hold right-click on what's in front",
+    verb: "holds right-click",
+    short: "Clicks",
+  },
+  { value: "hit", words: "Hit what's in front", verb: "hits", short: "Hits" },
+  { value: "mine", words: "Mine what's in front", verb: "mines", short: "Mines" },
+  { value: "place", words: "Place blocks", verb: "places blocks", short: "Places" },
 ];
 
 /** What a line does, after the bot's name. */

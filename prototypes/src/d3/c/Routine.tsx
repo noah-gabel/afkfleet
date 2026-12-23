@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppWindow, useTip } from "../../frame/window";
 import type { Activity } from "../../shared/activity";
 import { openProblem, Problem } from "../../shared/bot/Problem";
-import { count, countdown, listed, plural } from "../../shared/format";
+import { capital, count, countdown, listed, plural } from "../../shared/format";
 import { Menu } from "../../shared/Menu";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
@@ -28,6 +28,7 @@ import { mainProblem } from "../../shared/world/turns";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import type { FirstLine, LineKind, RoutineLine, RoutineSetup } from "../own";
+import { CardActions } from "../shared/CardActions";
 import { TaskProblem } from "../shared/Doing";
 import { ItemWindow } from "../shared/ItemPicker";
 import { NowButton } from "../shared/NowButton";
@@ -275,7 +276,7 @@ function First({
       >
         {turn === null
           ? (stuck ??
-            [notOnline(bot) ?? "all the time", firstToday(bot, setup.first, world.clock)]
+            [lower(notOnline(bot) ?? "all the time"), firstToday(bot, setup.first, world.clock)]
               .filter(Boolean)
               .join(" · "))
           : `paused while it's ${lower(TASKS[turn.kind].doing)}`}
@@ -414,13 +415,7 @@ function Line({
       <TaskProblem bot={bot} task={line.id} />
       <div className="flex items-center gap-1 pl-6.5">
         {locked ? null : empty === null ? (
-          <NowButton
-            bot={bot}
-            task={line.id}
-            label="Do it now"
-            name={`Do it now: ${name}`}
-            still
-          />
+          <NowButton bot={bot} task={line.id} label="Do it now" name={`Do it now: ${name}`} still />
         ) : (
           <Button
             variant="outline"
@@ -458,7 +453,22 @@ function verbs(bot: Bot): string {
   const main = first === "hold" && bot.turns?.front.use != null ? "farms" : verbOf(first);
   const [next, ...more] = does;
   const words = next === undefined ? main : `${main}, ${VERBS[next]}`;
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${more.length > 0 ? ` +${more.length}` : ""}`;
+  return `${capital(words)}${more.length > 0 ? ` +${more.length}` : ""}`;
+}
+
+/** The same in the column's nine letters: "Farms +3", and "Sells" for a bot that only stands there. */
+function shortly(bot: Bot): string {
+  const { first, lines } = setupOf(bot, "c");
+  const does = lines.filter((line) => line.on && emptyBlank(line) === null);
+  const alone = first === "stand" ? does[0] : undefined;
+  const more = does.length - (alone === undefined ? 0 : 1);
+  const main =
+    alone !== undefined
+      ? capital(VERBS[alone.kind])
+      : first === "hold" && bot.turns?.front.use != null
+        ? "Farms"
+        : (FIRST_LINES.find((one) => one.value === first)?.short ?? "");
+  return more > 0 ? `${main} +${more}` : main;
 }
 
 const verbOf = (first: FirstLine) => FIRST_LINES.find((one) => one.value === first)?.verb ?? "";
@@ -481,10 +491,12 @@ function routineLine(bot: Bot, clock: number): string {
 
 export const ROUTINE_ACTIVITY: Activity = {
   name: verbs,
+  short: shortly,
   line: routineLine,
   Cards,
+  CardActions,
   workshop: {
-    intro: "Scripts and custom modes. One that declares its sentence can be added as a line.",
+    intro: "Scripts and custom jobs. One that declares its sentence can be added as a line.",
     row: "How a script becomes a line",
     about:
       "A script says its sentence, with a blank for each setting. The app puts it into the catalogue.",

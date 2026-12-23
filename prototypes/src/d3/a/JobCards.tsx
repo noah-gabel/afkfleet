@@ -16,6 +16,7 @@ import { priceOf, SPAWNER_STARS } from "../../shared/world/items";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import type { JobSetup } from "../own";
+import { CardActions } from "../shared/CardActions";
 import { Counters, Doing, TaskProblem } from "../shared/Doing";
 import { AmountField, NumberField, PlayerField } from "../shared/fields";
 import { ItemWindow } from "../shared/ItemPicker";
@@ -465,6 +466,7 @@ export const JOBS_ACTIVITY: Activity = {
   name: (bot) => jobInfo(setupOf(bot, "a").job).name,
   line: jobStatus,
   Cards,
+  CardActions,
   workshop: {
     intro:
       "Scripts and custom jobs. A custom job stands beside the six when somebody changes a job.",

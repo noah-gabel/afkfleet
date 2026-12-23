@@ -140,9 +140,12 @@ const tally = (count: number, money: number, times: number): Tally => ({ count, 
 /** What the busy bots did before the prototype opened, under every option's keys. */
 const DONE: Record<string, Partial<BotTurns>> = {
   BerryBot: {
-    tally: Object.fromEntries(
-      ["sell", "farm-and-sell", "sell-1"].map((key) => [key, tally(18_432, 11_980_000, 62)]),
-    ),
+    tally: {
+      ...Object.fromEntries(
+        ["sell", "farm-and-sell", "sell-1"].map((key) => [key, tally(18_432, 11_980_000, 62)]),
+      ),
+      "first:hold": tally(18_890, 0, 0),
+    },
     at: { x: 131, y: 64, z: -298 },
   },
   SpareAlt: {

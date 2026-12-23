@@ -85,7 +85,7 @@ function BotCard({ bot }: { bot: Bot }) {
   const { openBot } = useShell();
   const { word, tone } = STATE[bot.state];
   const doing = useDoing(bot);
-  const inD1 = useActivity() === null;
+  const activity = useActivity();
   const needsYou = openProblem(bot, world) !== null;
   const preset = usePreset()(bot) === "on";
   return (
@@ -137,7 +137,8 @@ function BotCard({ bot }: { bot: Bot }) {
           <Badge>{serverOf(bot.server).name}</Badge>
         )}
       </div>
-      {inD1 && preset && bot.state === "online" ? (
+      {activity !== null && preset ? <activity.CardActions bot={bot} /> : null}
+      {activity === null && preset && bot.state === "online" ? (
         <div className="relative flex flex-wrap gap-2 self-start">
           {actionsOf(bot).map((action) => (
             <QuickAction

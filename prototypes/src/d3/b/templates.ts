@@ -33,7 +33,7 @@ export interface Template {
   needsPreset: boolean;
   fields: readonly Field[];
   defaults: Values;
-  /** Its status line while it has the bot. */
+  /** Its status line, in its author's words; `{next}` is when it acts next. */
   status: string;
   counters: readonly DeclaredCounter[];
   plan: (values: Values) => { main?: Main; tasks: readonly Task[] };
@@ -93,7 +93,7 @@ export const TEMPLATES: readonly Template[] = [
       { id: "position", label: "Position", type: "position", optional: true },
     ],
     defaults: { items: [], every: 5, meanwhile: "nothing", position: null },
-    status: "Waiting for the next sale",
+    status: "Waiting, next sale in {next}",
     counters: [
       { label: "Sold today", key: "sell-items", of: "count" },
       { label: "Earned today", key: "sell-items", of: "money" },
@@ -153,7 +153,7 @@ export const TEMPLATES: readonly Template[] = [
       above: 10_000_000,
       position: null,
     },
-    status: "Farming",
+    status: "Farming, next sale in {next}",
     counters: [
       { label: "Sold today", key: "farm-and-sell", of: "count" },
       { label: "Earned today", key: "farm-and-sell", of: "money" },
@@ -193,7 +193,7 @@ export const TEMPLATES: readonly Template[] = [
       { id: "every", label: "List every", type: "duration", unit: "minutes" },
     ],
     defaults: { prices: {}, every: 30 },
-    status: "Waiting for the next listing",
+    status: "Waiting, next listing in {next}",
     counters: [
       { label: "Listed today", key: "auction-lister", of: "count" },
       { label: "Earned today", key: "auction-lister", of: "money" },

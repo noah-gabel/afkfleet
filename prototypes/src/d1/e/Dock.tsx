@@ -312,7 +312,7 @@ function BotRow({
           <span className="truncate font-mono text-[0.8rem] font-semibold">{bot.name}</span>
           <span className="flex items-center gap-1.5 truncate text-[0.75rem] text-muted-foreground">
             <StatusLine tone={tone}>{word}</StatusLine>
-            <span className="truncate">{doing.name}</span>
+            <span className="truncate">{doing.short}</span>
           </span>
         </span>
       ) : null}

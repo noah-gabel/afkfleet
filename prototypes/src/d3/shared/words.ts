@@ -1,6 +1,6 @@
 // The words for what a bot is doing, the same in all three options: who has the bot, what's paused
 // meanwhile, and when each thing comes next. No word of a script's own is ever among them.
-import { count, countdown, money, span } from "../../shared/format";
+import { amount, count, countdown, money, span } from "../../shared/format";
 import { mainProblem } from "../../shared/world/turns";
 import type { BotTurns, Main, Tally, Task, TaskKind } from "../../shared/world/turnTypes";
 import type { Bot } from "../../shared/world/types";
@@ -130,6 +130,9 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
   if (nothing !== undefined) {
     return { phase: "next", text: `${nothing}, looks again in ${next}` };
   }
+  if (due !== undefined && turns.problem[key] !== undefined) {
+    return { phase: "next", text: `next try in ${next}` };
+  }
   switch (task.when.at) {
     case "asked":
       return { phase: "asked", text: "only when you press it" };
@@ -144,7 +147,7 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
 function levelWords(bot: Bot, task: Task, level: number): string {
   switch (task.kind) {
     case "payout":
-      return `has ${money(bot.balance)} of ${money(level)}`;
+      return `has ${money(bot.balance)} of ${amount(level)}`;
     case "eat":
       return `hunger ${bot.hunger}, eats below ${level}`;
     case "stars":
