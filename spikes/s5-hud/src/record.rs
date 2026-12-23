@@ -153,9 +153,27 @@ impl Log {
     }
 }
 
+/// Makes every shadow's colour the signed number a server sends: azalea holds, and so writes back,
+/// the same 32 bits as an unsigned one.
+fn signed_shadows(value: &mut Value) {
+    match value {
+        Value::Object(entries) => {
+            for (key, value) in entries {
+                match value.as_u64().map(u32::try_from) {
+                    Some(Ok(color)) if key == "shadow_color" => *value = json!(color.cast_signed()),
+                    _ => signed_shadows(value),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(signed_shadows),
+        _ => {}
+    }
+}
+
 /// A component as azalea's codec writes it back, and beside it the text a player would see.
 fn component(text: &FormattedText) -> Value {
-    let component: Value = text.codec_write().unwrap_or_else(|_| json!("(unwritable)"));
+    let mut component: Value = text.codec_write().unwrap_or_else(|_| json!("(unwritable)"));
+    signed_shadows(&mut component);
     let plain = text::plain(&text::flatten(&component));
     json!({ "component": component, "text": plain })
 }
@@ -169,7 +187,8 @@ fn number_format(format: Option<&NumberFormat>) -> Value {
         None => Value::Null,
         Some(NumberFormat::Blank) => json!({ "kind": "blank" }),
         Some(NumberFormat::Styled { style }) => {
-            let style: Value = style.codec_write().unwrap_or(Value::Null);
+            let mut style: Value = style.codec_write().unwrap_or(Value::Null);
+            signed_shadows(&mut style);
             json!({ "kind": "styled", "style": style })
         }
         Some(NumberFormat::Fixed { value }) => {
@@ -459,6 +478,10 @@ mod tests {
     use azalea::protocol::packets::game::{ClientboundSetActionBarText, ClientboundSystemChat};
 
     use super::*;
+    use crate::repair::{
+        repair,
+        tests::{shadowed, style},
+    };
 
     fn logged(packet: &ClientboundGamePacket) -> String {
         let name = format!("s5-hud-test-{}-{:p}", std::process::id(), packet);
@@ -469,6 +492,31 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         text
+    }
+
+    #[test]
+    fn a_shadows_colour_is_logged_as_the_server_sent_it() {
+        let mut wrong = Vec::new();
+        for color in [0x3f00_0000, i32::MAX, -16_777_216, -1] {
+            // A score with a display name, and its number in a style: both have the colour.
+            let (name, style) = (shadowed("Label", color), style(color));
+            let packet = [
+                b"q\x01a\x03hud\x05\x01".as_slice(),
+                &name,
+                b"\x01\x01",
+                &style,
+            ]
+            .concat();
+            let packet = repair("set_score", &packet).unwrap();
+            let packet = deserialize_packet(Ctx::default(), &mut Cursor::new(&packet)).unwrap();
+
+            let log = logged(&packet);
+
+            if log.matches(&format!("\"shadow_color\":{color}")).count() != 2 {
+                wrong.push(format!("{color}: {log}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// The harness has no command that sends the action bar as a chat packet, and nothing else

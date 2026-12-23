@@ -1,12 +1,17 @@
-//! Repairs the HUD's and the tab list's packets azalea can't read. Its reader takes an icon (an
-//! object component: a sprite, a player's head) only in a form no server sends, and drops the
-//! whole packet that holds one: a scoreboard line with an icon would be missing in the log, and
-//! with an icon in one display name every player's name, which the summary has to know. This puts
-//! a text like `[sprite minecraft:block/stone]` in each icon's place, and azalea then reads the
-//! rest.
+//! Repairs the HUD's and the tab list's packets azalea can't read. Two things in a text make its
+//! reader drop the whole packet, and a scoreboard's line or every player's name with it:
+//!
+//! - **An icon** (an object component: a sprite, a player's head), which it takes only in a form no
+//!   server sends. A text like `[sprite minecraft:block/stone]` is put in its place.
+//! - **A shadow's colour** with an alpha of 128 or more. A server writes its 32 bits as a signed
+//!   number, so it's negative, and azalea reads an unsigned one. The same 32 bits are put there as
+//!   an unsigned number, and `record` writes the signed one into the raw log again.
+//!
+//! azalea then reads the rest.
 
-/// The packet's bytes, its ID first, with every icon as a text; `None` for a packet that is
-/// neither the HUD's nor the tab list's, or doesn't read as `name`'s layout.
+/// The packet's bytes, its ID first, with every icon as a text and every shadow's colour as azalea
+/// takes it; `None` for a packet that is neither the HUD's nor the tab list's, or doesn't read as
+/// `name`'s layout.
 pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
     let mut packet = Packet {
         rest: packet,
@@ -67,6 +72,8 @@ pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
 const MAX_DEPTH: usize = 512;
 
 const END: u8 = 0;
+const INT: u8 = 3;
+const LONG: u8 = 4;
 const STRING: u8 = 8;
 const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
@@ -159,9 +166,9 @@ impl<'a> Packet<'a> {
         Some(())
     }
 
-    /// Only a fixed format (the third kind) holds a text; a style is copied with the rest.
+    /// A fixed format (the third kind) holds a text, a styled one (the second) a text's style.
     fn number_format(&mut self) -> Option<()> {
-        if self.byte()? == 1 && self.varint()? == 2 {
+        if self.byte()? == 1 && matches!(self.varint()?, 1 | 2) {
             self.text()?;
         }
         Some(())
@@ -179,8 +186,8 @@ impl<'a> Packet<'a> {
         match kind {
             1 => self.bytes(1).map(drop),
             2 => self.bytes(2).map(drop),
-            3 | 5 => self.bytes(4).map(drop),
-            4 | 6 => self.bytes(8).map(drop),
+            INT | 5 => self.bytes(4).map(drop),
+            LONG | 6 => self.bytes(8).map(drop),
             7 => self.array(1),
             11 => self.array(4),
             12 => self.array(8),
@@ -217,6 +224,7 @@ impl<'a> Packet<'a> {
     fn compound(&mut self, depth: usize) -> Option<()> {
         let mut icon = None;
         loop {
+            let entry = self.out.len();
             let kind = self.byte()?;
             if kind == END {
                 break;
@@ -224,18 +232,13 @@ impl<'a> Packet<'a> {
             let name = self.nbt_string()?;
             let value = self.rest;
             self.payload(kind, depth + 1)?;
+            let value = value.get(..value.len() - self.rest.len())?;
             match name {
                 b"sprite" if kind == STRING => {
-                    icon = Some(
-                        [
-                            b"[sprite ",
-                            value.get(2..value.len() - self.rest.len())?,
-                            b"]",
-                        ]
-                        .concat(),
-                    );
+                    icon = Some([b"[sprite ", value.get(2..)?, b"]"].concat());
                 }
                 b"player" => icon = Some(b"[player head]".to_vec()),
+                b"shadow_color" => self.shadow(entry, kind, value),
                 _ => {}
             }
         }
@@ -251,10 +254,26 @@ impl<'a> Packet<'a> {
         }
         Some(())
     }
+
+    /// Writes the shadow's colour that begins at `entry` anew if azalea can't read it: a negative
+    /// one as the long of the same 32 bits. A server writes no other form than the int, though a
+    /// client takes a list of four numbers too: such a one is left out.
+    fn shadow(&mut self, entry: usize, kind: u8, value: &[u8]) {
+        let negative = value.first().is_some_and(|first| *first >= 0x80);
+        if kind == INT && !negative {
+            return;
+        }
+        self.out.truncate(entry);
+        if kind == INT {
+            self.out.push(LONG);
+            self.out.extend_from_slice(b"\x00\x0cshadow_color\0\0\0\0");
+            self.out.extend_from_slice(value);
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Cursor;
 
     use azalea::{
@@ -291,7 +310,7 @@ mod tests {
 
     /// A text with a shadow's colour, as a server writes it: an ARGB number in an NBT int, so one
     /// with an alpha of 128 or more is negative.
-    fn shadowed(text: &str, color: i32) -> Vec<u8> {
+    pub(crate) fn shadowed(text: &str, color: i32) -> Vec<u8> {
         let mut nbt = b"\x0a\x08\x00\x04text".to_vec();
         nbt.extend(u16::try_from(text.len()).unwrap().to_be_bytes());
         nbt.extend(text.as_bytes());
@@ -299,6 +318,12 @@ mod tests {
         nbt.extend(color.to_be_bytes());
         nbt.push(END);
         nbt
+    }
+
+    /// A style alone, as a number has one.
+    pub(crate) fn style(shadow: i32) -> Vec<u8> {
+        let color = shadow.to_be_bytes();
+        [b"\x0a\x03\x00\x0cshadow_color".as_slice(), &color, &[END]].concat()
     }
 
     /// What the tool makes of a packet: azalea's reading of it, else of the repaired one, else
@@ -358,6 +383,78 @@ mod tests {
             names,
             [const { "Label" }; 4].map(|text| Ok(text.to_owned()))
         );
+    }
+
+    /// The packets with a text the log takes, each with its text in every place one can stand.
+    #[test]
+    fn a_shadows_colour_is_repaired_wherever_a_text_can_stand() {
+        let text = shadowed("Label", -1);
+        let text = text.as_slice();
+        let style = style(-1);
+        let bar = [7; 16].as_slice();
+        let packets: [(&str, &[&[u8]]); 14] = [
+            ("set_score", &[b"q\x01a\x03hud\x05\x01", text, b"\x00"]),
+            // Its number in a format of its own: styled, then fixed.
+            ("set_score", &[b"q\x01a\x03hud\x05\x00\x01\x01", &style]),
+            ("set_score", &[b"q\x01a\x03hud\x05\x00\x01\x02", text]),
+            ("set_objective", &[b"m\x03hud\x00", text, b"\x00\x00"]),
+            (
+                "set_objective",
+                &[b"m\x03hud\x02", text, b"\x00\x01\x01", &style],
+            ),
+            (
+                "set_player_team",
+                &[b"p\x01t\x00", text, text, text, b"\x00\x00\x00\x03\x00"],
+            ),
+            (
+                "set_player_team",
+                &[b"p\x01t\x02", text, text, text, b"\x00\x00\x00\x03"],
+            ),
+            (
+                "boss_event",
+                &[b"\x0a", bar, b"\x00", text, b"\0\0\0\0\x00\x00\x00"],
+            ),
+            ("boss_event", &[b"\x0a", bar, b"\x03", text]),
+            ("tab_list", &[b"~", text, text]),
+            ("set_action_bar_text", &[b"Z", text]),
+            ("system_chat", &[b"}", text, b"\x01"]),
+            ("player_info_update", &[b"H\x20\x01", bar, b"\x01", text]),
+            // Deep in a text: its own parts and a translation's.
+            (
+                "set_action_bar_text",
+                &[
+                    b"Z\x0a\x08\x00\x04text\x00\x00\x09\x00\x05extra\x0a\x00\x00\x00\x01",
+                    b"\x08\x00\x09translate\x00\x01k\x09\x00\x04with\x0a\x00\x00\x00\x01",
+                    text.get(1..).unwrap(),
+                    b"\x00\x00",
+                ],
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (at, (name, parts)) in packets.into_iter().enumerate() {
+            let packet = parts.concat();
+            let before = read(&packet).is_some();
+            let after = tools(name, &packet).map(|packet| packet.name().to_owned());
+            if before || after.as_deref() != Ok(name) {
+                wrong.push(format!("{at}: read before: {before}, after: {after:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// A client takes a shadow's colour as four numbers too. azalea doesn't, and no colour is
+    /// worth the text.
+    #[test]
+    fn a_shadows_colour_of_another_form_is_left_out() {
+        let text = b"\x0a\x08\x00\x04text\x00\x05Label\x09\x00\x0cshadow_color\x05\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\x3f\x80\0\0\x00";
+        let packet = [b"Z".as_slice(), text].concat();
+        assert!(read(&packet).is_none());
+        let Ok(ClientboundGamePacket::SetActionBarText(bar)) =
+            tools("set_action_bar_text", &packet)
+        else {
+            panic!("azalea doesn't read it");
+        };
+        assert_eq!(bar.text.to_string(), "Label");
     }
 
     #[test]
