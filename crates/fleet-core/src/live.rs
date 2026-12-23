@@ -281,8 +281,10 @@ impl LiveItem {
     /// What every item weighs beside its texts: its count, its numbers and
     /// its place in a message.
     const BASE_WEIGHT: usize = 48;
-    /// What a line of lore or an enchantment weighs beside its text.
-    const PER_ENTRY: usize = 8;
+    /// What a line of lore or an enchantment weighs beside its text. The
+    /// most a message spends on one is 9 bytes: an enchantment whose
+    /// identifier has 128 characters and whose level is above 127.
+    const PER_ENTRY: usize = 10;
 
     /// `item`, which has `max_durability` uses when new; `None` for an item
     /// that doesn't wear.
@@ -306,9 +308,9 @@ impl LiveItem {
         self.max_durability
     }
 
-    /// An upper bound for the bytes this item's values take in a message:
-    /// its texts' and identifiers' bytes and a fixed part. Never less than
-    /// what any encoding of them needs before its own framing.
+    /// An upper bound for the bytes this item takes in a message between an
+    /// agent and the server: its texts' and identifiers' bytes and a fixed
+    /// part for each.
     #[must_use]
     pub fn weight(&self) -> usize {
         let item = &self.item;
@@ -536,10 +538,11 @@ pub struct LiveUpdate {
 }
 
 impl LiveUpdate {
-    /// The heaviest update that travels as one message. A single item is
-    /// far lighter, so every slot fits into a message of its own; and it is
-    /// well under what one frame to the app may hold, whatever encoding
-    /// carries it.
+    /// The heaviest update that travels as one message between an agent and
+    /// the server. A single item is far lighter, so every slot fits into a
+    /// message of its own. JSON takes more bytes for the same weight, so the
+    /// server cuts what it sends to the app with [`split_at`](Self::split_at)
+    /// and a smaller weight.
     pub const MAX_WEIGHT: usize = 48 * 1024;
 
     /// What an update weighs beside its items.
@@ -631,7 +634,8 @@ impl LiveUpdate {
             && self.slots.is_empty()
     }
 
-    /// An upper bound for the bytes the update's values take in a message.
+    /// An upper bound for the bytes the update takes in a message between an
+    /// agent and the server, whatever it holds.
     #[must_use]
     pub fn weight(&self) -> usize {
         let place = self.place.as_ref().map_or(0, |place| {
