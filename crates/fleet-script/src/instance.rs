@@ -575,10 +575,16 @@ impl Instance {
         }
     }
 
-    /// Whether the engine closed `screen` for the script.
+    /// Whether the engine, not the script, closed `screen` last: a server's
+    /// screen the script has no `on_menu_open` for. Whose a screen is, its
+    /// kind says, never its window's number: a server may give a screen of its
+    /// own the number of the bot's inventory (ADR-0061).
+    ///
+    /// Never once the script is over: at its end the screen is closed for
+    /// good, and nobody tries again.
     #[must_use]
     pub fn closed_for_it(&self, screen: ScreenId) -> bool {
-        screen.window() != fleet_core::script::menu::WindowId::INVENTORY && self.closes_screens()
+        self.closes_screens() && lock(&self.turn).closed_for_the_script(screen)
     }
 
     /// Whether a server's screen is closed for the script: it runs, and has

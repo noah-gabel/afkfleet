@@ -263,6 +263,13 @@ impl ScriptInbox {
         self.shared.lock().gone
     }
 
+    /// The session itself said that `screen` isn't open any more: known before
+    /// the news of its close comes.
+    pub(crate) fn screen_is_gone(&mut self, screen: ScreenId) {
+        let mut state = self.shared.lock();
+        state.gone = state.gone.max(screen.opening());
+    }
+
     /// How many chat lines were dropped since this was last asked.
     pub(crate) fn take_dropped(&mut self) -> u64 {
         core::mem::take(&mut self.shared.lock().dropped)

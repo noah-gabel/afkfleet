@@ -344,25 +344,20 @@ async fn a_press_the_session_fails_behind_a_taken_close_isnt_read_as_held() {
 /// kept is told again all the same: it let go of everything.
 #[tokio::test(start_paused = true)]
 async fn a_kept_opening_of_the_own_inventory_is_heard_though_the_script_closed_it() {
-    let source = "fn on_join(first) { mouse.right.hold(); timer.after(2100, \"t\"); timer.after(9000, \"u\"); }\nfn on_timer(name) { if name == \"t\" { menu.close(); } else { log.info(`${mouse.right.held}`); } }";
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(2100, \"open\"); timer.after(2200, \"close\"); timer.after(9000, \"look\"); }\nfn on_timer(name) { if name == \"open\" { inventory.open(); } if name == \"close\" { menu.close(); } if name == \"look\" { log.info(`${mouse.right.held}`); } }";
     let (mut harness, controller) = farming(source).await;
-    let id = ClickGate::new().opened(WindowId::INVENTORY);
-    let own = Screen::new(
-        id,
-        StateId::new(1),
-        ScreenKind::Inventory,
-        "",
-        Vec::new(),
-        None,
-    );
-    controller.fail_actions(SessionError::QueueFull);
+    let own = own_inventory(&mut ClickGate::new());
+    controller.inventory_opens(own.clone());
+    controller.delay_observe(ms(50));
 
-    controller.open_screen(own);
-    pass(ms(10)).await;
+    pass(ms(155)).await;
+    controller.fail_actions(SessionError::QueueFull);
+    pass(ms(50)).await;
     controller.succeed_actions();
+    controller.delay_observe(Duration::ZERO);
     pass(secs(60)).await;
 
-    assert_eq!(closed(&controller), [id]);
+    assert_eq!(closed(&controller), [own.id()]);
     assert_eq!(lines(&mut harness), ["false"]);
     assert_eq!(presses(&controller), 1);
 }

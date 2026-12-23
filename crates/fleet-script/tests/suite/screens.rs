@@ -241,6 +241,8 @@ fn a_new_sessions_first_screen_is_a_new_screen(#[case] told: bool) {
 fn the_bots_own_inventory_presses_nothing_again(#[case] open: bool) {
     let (mut world, mut instance) = joined(farm("mouse.right.hold();"), ms(20_000));
     let screen = inventory(&mut ClickGate::new());
+    // Only a script opens it, and is told so when the session has.
+    instance.inventory_opened();
     world.menu.screen = open.then(|| screen.clone());
 
     let ran = world.opened(&mut instance, screen.id());

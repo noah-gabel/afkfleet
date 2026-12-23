@@ -17,14 +17,22 @@
 //! it alone.
 
 use fleet_core::script::Input;
-use fleet_core::script::menu::{Screen, ScreenId, ScreenKind, WindowId};
+use fleet_core::script::menu::{Screen, ScreenId, ScreenKind};
 
 use super::{Down, Turn};
 use crate::action::Action;
 use crate::instance::Presence;
 
 /// Whether `screen` is the server's: any but the bot's own inventory, which
-/// only a script opens.
+/// only a script opens. **The one rule for it, by the screen's kind:** a
+/// server may give a screen of its own the inventory's number, 0, and nothing
+/// below refuses it.
+///
+/// A screen that's gone has no kind any more, and needs none: what the bot's
+/// own inventory let go of is known since it opened
+/// ([`Instance::inventory_opened`](crate::Instance::inventory_opened)), so
+/// whatever the script holds or is owed when a gone screen's opening is heard
+/// is judged by when it went down alone.
 fn is_servers(screen: &Screen) -> bool {
     screen.kind() != ScreenKind::Inventory
 }
@@ -67,28 +75,40 @@ impl Turn {
     /// script opened itself, and nothing happens at all for an opening that's
     /// no news.
     pub(crate) fn a_screen_opened(&mut self, opened: Option<ScreenId>) {
-        if opened.is_some_and(|opened| !self.is_news(opened)) {
-            return;
-        }
         if let Some(opened) = opened {
+            if !self.is_news(opened) {
+                return;
+            }
             self.lasting.over = opened.opening();
-            if self.screen().is_none() && opened.window() != WindowId::INVENTORY {
+            if self.screen().is_none() {
                 self.a_screen_is_gone(opened);
                 return;
             }
         }
         let held = self.let_go_for_a_screen();
-        match self.screen() {
-            Some(screen) if is_servers(screen) => {
-                self.lasting.over = screen.id().opening();
-                // Never refused: a screen is open.
-                let _ = self.close_screen();
-            }
-            Some(_) => return,
-            None if opened.is_some_and(|opened| opened.window() == WindowId::INVENTORY) => return,
+        let open = self.screen().map(|open| (open.id(), is_servers(open)));
+        match open {
+            Some((screen, true)) => self.close_for_the_script(screen),
+            // The bot's own inventory.
+            Some((_, false)) => return,
             None => {}
         }
         self.press_again(&held);
+    }
+
+    /// Closes `screen`, a server's that's open now: the script has got over
+    /// it.
+    fn close_for_the_script(&mut self, screen: ScreenId) {
+        self.lasting.over = screen.opening();
+        self.lasting.closed = Some(screen);
+        // Never refused: a screen is open.
+        let _ = self.close_screen();
+    }
+
+    /// Whether `screen` is the last server's screen the engine closed for the
+    /// script.
+    pub(crate) fn closed_for_the_script(&self, screen: ScreenId) -> bool {
+        self.lasting.closed == Some(screen)
     }
 
     /// `opened` was a screen that's gone by now: what was down when it opened
@@ -126,11 +146,9 @@ impl Turn {
         let Some(screen) = self.screen().filter(|screen| is_servers(screen)) else {
             return;
         };
-        let opening = screen.id().opening();
+        let screen = screen.id();
         let held = self.let_go_for_a_screen();
-        self.lasting.over = opening;
-        // Never refused: a screen is open.
-        let _ = self.close_screen();
+        self.close_for_the_script(screen);
         if !self.stopping {
             self.press_again(&held);
         }
@@ -139,6 +157,7 @@ impl Turn {
     /// The bot is in another session, which counts its screens from the start.
     pub(crate) fn in_a_new_session(&mut self) {
         self.lasting.over = 0;
+        self.lasting.closed = None;
         self.downs.clear();
     }
 }

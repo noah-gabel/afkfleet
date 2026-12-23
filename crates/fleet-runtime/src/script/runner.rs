@@ -12,7 +12,7 @@ use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat};
 use fleet_core::id::BotId;
 use fleet_core::mc::{Guards, MenuCommand, MenuError, MenuView, SessionError, SessionHandle};
 use fleet_core::mode::{GameAction, ModeDefinition};
-use fleet_core::script::menu::{MenuAction, ScreenId, WindowId};
+use fleet_core::script::menu::{MenuAction, MenuRefusal, ScreenId};
 use fleet_core::script::{
     ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Leash, Observed, Position, Refusal,
     Script, SendId, Snapshot, Stopwatch, candidate_line,
@@ -678,6 +678,15 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             .unwrap_or(false)
     }
 
+    /// Whether the close of `screen` was the engine's, for a script that has no
+    /// `on_menu_open`.
+    fn closed_for_it(&self, screen: ScreenId) -> bool {
+        self.parts
+            .slot
+            .turn(|instance, _| instance.closed_for_it(screen))
+            .unwrap_or(false)
+    }
+
     /// Keeps `screen`'s opening, to be told again after [`BUSY`].
     fn keep(&mut self, screen: ScreenId) {
         self.kept = Some(Kept {
@@ -1091,30 +1100,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         };
         let batch = matches!(&command, MenuCommand::Act(MenuAction::ShiftBatch(_)));
         let action = asked == Asked::Click;
-        let opens = command == MenuCommand::OpenInventory;
         // A server's screen the engine closes for the script. With that the
         // script has got over it and those before it: a kept opening of
         // theirs is no news any more.
         let engines = match &command {
-            MenuCommand::Close(screen)
-                if screen.window() != WindowId::INVENTORY && self.closes_screens() =>
-            {
-                Some(*screen)
-            }
+            MenuCommand::Close(screen) if self.closed_for_it(*screen) => Some(*screen),
             _ => None,
         };
         if let Some(screen) = engines {
             self.kept
                 .take_if(|kept| kept.screen.opening() <= screen.opening());
         }
-        // The command holds a sign's text, which is the script's own: only
-        // at `debug`, like chat.
-        debug!(
-            ?command,
-            "the script does something in a screen or a sign editor"
-        );
-        // Bounded by the session's own timeout.
-        let error = match self.session.menu(command).await {
+        let error = match self.ask_in_a_screen(command).await {
             Ok(()) => {
                 if action {
                     self.awaiting = Some(Awaiting {
@@ -1122,13 +1119,6 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                         batch,
                         since: self.clock.now(),
                     });
-                }
-                if opens {
-                    // Its opening may be dropped for a server's right behind
-                    // it, so the let-go is told where it's known.
-                    self.parts
-                        .slot
-                        .turn(|instance, _| instance.inventory_opened());
                 }
                 return ControlFlow::Continue(());
             }
@@ -1193,6 +1183,45 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             });
         }
         ControlFlow::Continue(())
+    }
+
+    /// Hands `command` to the session, and keeps what its answer says of the
+    /// screens before any event does: which one is gone, and that the bot's
+    /// own inventory opened.
+    async fn ask_in_a_screen(&mut self, command: MenuCommand) -> Result<(), MenuError> {
+        // The command holds a sign's text, which is the script's own: only
+        // at `debug`, like chat.
+        debug!(
+            ?command,
+            "the script does something in a screen or a sign editor"
+        );
+        let closes = match &command {
+            MenuCommand::Close(screen) => Some(*screen),
+            _ => None,
+        };
+        let opens = command == MenuCommand::OpenInventory;
+        // Bounded by the session's own timeout.
+        let answer = self.session.menu(command).await;
+        let gone = matches!(
+            answer,
+            Ok(())
+                | Err(MenuError::Refused(
+                    MenuRefusal::NoMenu | MenuRefusal::ScreenChanged
+                ))
+        );
+        if let Some(screen) = closes.filter(|_| gone) {
+            // Closed now, or not open any more: what's pressed next goes down
+            // after it.
+            self.parts.inbox.screen_is_gone(screen);
+        }
+        if opens && answer.is_ok() {
+            // A server's screen right behind it may take its opening's place,
+            // so the let-go is told where it's known.
+            self.parts
+                .slot
+                .turn(|instance, _| instance.inventory_opened());
+        }
+        answer
     }
 
     /// The session answered the engine's close of `screen` with `error`. If
