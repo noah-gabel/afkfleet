@@ -2,7 +2,7 @@
 
 - **Status:** decided on 2026-12-23: option E, as the broad layout (see "What was decided"). The options, the reviews and the first recommendations stay below as the record of how it got there.
 - **Date:** 2026-12-23
-- **Prototype:** `prototypes/` (`README.md` there says how to run it and how to build the one HTML file). It holds five options: A, B and C as first drafted, D, the mix the two reviews pointed to, and E, the user's own combination of B and D.
+- **Prototype:** five clickable options with fake data, kept on the design track's local branch (`design/work`, folder `prototypes/`) and not in this repository: nothing of it ships. It builds into one HTML file that opens from the disk. Where this document names a file under `prototypes/`, it means that branch.
 
 ## The problem
 Today's app grew one screen at a time. Its sidebar has ten entries, grouped by what the server stores (modes, accounts, servers, agents) and not by what people come to do.
