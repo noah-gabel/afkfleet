@@ -163,3 +163,9 @@ Asked because D3-4's set of eight had neither, while the prototype's jobs use bo
 - **Not chosen:** dropping the spot (the design track's recommendation, because a script can't walk a bot back); adding neither.
 - **Reason:** the spot isn't about walking back. It keeps a bot from clicking or selling where it doesn't belong.
 - **What it binds:** "paused, not on its spot" is a state of a job, beside running and paused for a task. While it holds, the job's tasks that act in the world (Sell, the auction) rest too. The fixed set has ten controls.
+
+### D3-11. On a shared bot, Control changes everything but the four
+Asked because D3-8 named what Control can't change and what it can do, and left the job and its other settings open.
+- **Chosen:** someone with Control may change the job and every setting except the receiver, prices, amounts and the schedule, "exactly as you wrote it". Those four, and "Pay out now", need Manage (D3-8).
+- **Not chosen:** Control changing nothing (the design track's recommendation: one sentence, and almost any setting can move goods); Control only switching between jobs someone with Manage had set up.
+- **What it binds:** which items a bot sells, drops or lists, when it sells, and its spot are Control's to change. The server judges each setting by its kind: a receiver (player name), a price, an amount or a schedule needs Manage; everything else Control. With D3-10's rule 6, someone with Control can set the spot ("Use current position") without being shown its coordinates.
