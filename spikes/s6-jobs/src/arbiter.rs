@@ -1104,6 +1104,16 @@ impl Arbiter {
         for refused in &ran.refused {
             let entry = (unit, refused.asked.as_str(), refused.reason.as_str());
             *self.stats.refused.entry(entry).or_default() += refused.times;
+            if entry.2 == "too_soon" {
+                let what = match entry.1 {
+                    "press" => "press its button",
+                    "look" => "turn its head",
+                    "hotbar" => "change the item in its hand",
+                    other => other,
+                };
+                let text = format!("It wanted to {what} too soon after the last time: refused.");
+                self.trace.mark(unit, now, Kind::Problem, text);
+            }
         }
         match &ran.outcome {
             Outcome::Ran { operations } => {
@@ -1154,7 +1164,16 @@ impl Arbiter {
             }
             Action::Press { input, kind } if body => world.press(input, kind),
             Action::SelectHotbar(slot) if body => world.select(slot.get()),
-            Action::LookAt { yaw, .. } if body => world.look(yaw as f32),
+            Action::LookAt { yaw, .. } if body => {
+                let row = if yaw < 0.0 { "east" } else { "west" };
+                self.mark(
+                    unit,
+                    world.now,
+                    Kind::Look,
+                    format!("Turns to its {row} row."),
+                );
+                world.look(yaw as f32);
+            }
             // The fake screen of `puts_back` isn't there to close.
             Action::Menu(MenuCommand::Close(_)) if body && !world.screen_open() => {}
             Action::Menu(command) if body => world.menu_command(unit, &command),

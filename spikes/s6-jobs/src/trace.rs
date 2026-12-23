@@ -84,33 +84,12 @@ pub enum Kind {
     Death,
     Back,
     Person,
+    Look,
     Note,
     Problem,
 }
 
 impl Kind {
-    pub const ALL: [Self; 19] = [
-        Self::Asked,
-        Self::Refused,
-        Self::Started,
-        Self::Finished,
-        Self::Failed,
-        Self::Stopped,
-        Self::Cut,
-        Self::Paused,
-        Self::Resumed,
-        Self::Command,
-        Self::Reply,
-        Self::ScreenOpened,
-        Self::ScreenClosed,
-        Self::Kick,
-        Self::Death,
-        Self::Back,
-        Self::Person,
-        Self::Note,
-        Self::Problem,
-    ];
-
     /// Its name in the page's data.
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -132,6 +111,7 @@ impl Kind {
             Self::Death => "death",
             Self::Back => "back",
             Self::Person => "person",
+            Self::Look => "look",
             Self::Note => "note",
             Self::Problem => "problem",
         }

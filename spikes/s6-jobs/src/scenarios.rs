@@ -64,7 +64,7 @@ impl Scenario {
                 "Sell has its menu open when Pay out comes due. Pay out waits until the sale is over; the farm isn't bothered in between."
             }
             Self::Hangs => {
-                "At 1:00 Pay out asks for the balance and gets no answer. At 3:00 Sell asks for its menu and none opens. Each task is ended with a reason, and the farm goes on."
+                "At 1:00 Pay out asks for the balance and gets no answer. At 3:00 Sell asks for its menu and none opens. The farm goes on after both. V2 says why each one failed; V1 takes the sale that never happened for a finished one."
             }
             Self::Kicked => {
                 "The sale is interrupted by a kick. The bot comes back, the farm starts, and the sale runs again from the beginning."

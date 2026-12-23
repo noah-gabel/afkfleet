@@ -14,6 +14,8 @@
 
 pub mod arbiter;
 pub mod limits;
+pub mod numbers;
+pub mod page;
 pub mod scenarios;
 pub mod scripts;
 pub mod sim;
