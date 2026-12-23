@@ -223,14 +223,78 @@ impl Token {
     }
 }
 
+/// A player's name, as `searched` gives it.
+#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Name {
+    whole: Vec<char>,
+    /// What is searched for where the name is written apart: its letters and digits, with its
+    /// lines only if it has fewer than four of those. Nothing for a name of up to three.
+    apart: Vec<char>,
+}
+
+impl Name {
+    fn new(whole: Vec<char>) -> Self {
+        let mut apart = whole.clone();
+        apart.retain(|c| c.is_alphanumeric());
+        if apart.len() < 4 {
+            apart.clone_from(&whole);
+            apart.retain(|c| is_word(*c));
+        }
+        if whole.len() < 4 {
+            apart.clear();
+        }
+        Self { whole, apart }
+    }
+
+    /// Every place of the name in `text`, `shortest` being the length from which on it's found
+    /// inside a longer word too.
+    fn find(
+        &self,
+        text: &[char],
+        letters: &Letters,
+        shortest: usize,
+        mut found: impl FnMut(usize, usize),
+    ) {
+        find_word(text, &self.whole, self.whole.len() >= shortest, &mut found);
+        let letters = if self.apart.contains(&'_') {
+            &letters.lined
+        } else {
+            &letters.plain
+        };
+        if !self.apart.is_empty() {
+            find_apart(text, letters, &self.apart, found);
+        }
+    }
+}
+
+/// A text's letters and digits, each with its place.
+struct Letters {
+    plain: Vec<(usize, char)>,
+    /// With the lines (`_`) that a name can hold.
+    lined: Vec<(usize, char)>,
+}
+
+impl Letters {
+    fn new(text: &[char]) -> Self {
+        let of = |of: fn(char) -> bool| {
+            let chars = text.iter().copied().enumerate();
+            chars.filter(|(_, c)| of(*c)).collect()
+        };
+        Self {
+            plain: of(char::is_alphanumeric),
+            lined: of(is_word),
+        }
+    }
+}
+
 /// What the summary must never show.
 #[derive(Debug, Default)]
 pub struct Redactor {
-    /// The account's own name. Like all the others here, as `searched` gives it.
-    me: Vec<char>,
+    /// The account's own name.
+    me: Name,
     /// Every other name the tab list held.
-    players: BTreeSet<Vec<char>>,
-    /// The server's host, and the names in it.
+    players: BTreeSet<Name>,
+    /// The server's host, and the names in it, as `searched` gives them.
     host: Vec<char>,
     names: Vec<Vec<char>>,
 }
@@ -252,10 +316,11 @@ impl Redactor {
                     && name.iter().any(|c| c.is_alphabetic())
                     && *name != me
             })
+            .map(Name::new)
             .collect();
         let host = folded(host.trim_end_matches('.'));
         Self {
-            me,
+            me: Name::new(me),
             players,
             names: server_names(&host.iter().collect::<String>())
                 .iter()
@@ -390,11 +455,12 @@ impl Redactor {
                 found.push((from, to, Token::Id));
             }
         }
-        find_word(text, &self.me, self.me.len() > 2, |from, to| {
+        let letters = Letters::new(text);
+        self.me.find(text, &letters, 3, |from, to| {
             found.push((from, to, Token::Me));
         });
         for name in &self.players {
-            find_word(text, name, name.len() > 3, |from, to| {
+            name.find(text, &letters, 4, |from, to| {
                 found.push((from, to, Token::Player));
             });
         }
@@ -405,7 +471,7 @@ impl Redactor {
             find_word(text, name, !is_ordinary(name), |from, to| {
                 found.push((from, to, Token::Server));
             });
-            find_apart(text, name, |from, to| {
+            find_apart(text, &letters.plain, name, |from, to| {
                 found.push((from, to, Token::Server));
             });
         }
@@ -628,14 +694,13 @@ fn find_word(text: &[char], name: &[char], inside: bool, mut found: impl FnMut(u
 }
 
 /// Every place where `name` is written with something between its letters ("My Server"), whole
-/// words only.
-fn find_apart(text: &[char], name: &[char], mut found: impl FnMut(usize, usize)) {
-    let letters: Vec<(usize, char)> = text
-        .iter()
-        .copied()
-        .enumerate()
-        .filter(|(_, c)| c.is_alphanumeric())
-        .collect();
+/// words only. `letters` are those of `text`.
+fn find_apart(
+    text: &[char],
+    letters: &[(usize, char)],
+    name: &[char],
+    mut found: impl FnMut(usize, usize),
+) {
     for part in letters.windows(name.len()) {
         if let [(from, _), .., (last, _)] = part
             && last - from >= name.len()
@@ -811,6 +876,34 @@ mod tests {
                 ("green_one", "<player>"),
                 ("Иван_7", "<player>"),
                 ("»» 17:05", "»» 00:00"),
+            ],
+        );
+    }
+
+    /// A HUD drawn with a resource pack puts spacing glyphs between letters.
+    #[test]
+    fn a_name_with_something_between_its_letters_is_found() {
+        let players = ["Other_Player", "Kite", "Kit", "A_b1", "Foo-Bar"];
+        check(
+            &Redactor::new("AfkBot1", "mc.example.com", players.into_iter()),
+            &[
+                (
+                    "A\u{f801}f\u{f801}k\u{f801}B\u{f801}o\u{f801}t\u{f801}1: 5",
+                    "<me>: 0",
+                ),
+                ("Hi A f k B o t 1!", "Hi <me>!"),
+                ("» ᴀ·ꜰ·ᴋ·ʙ·ᴏ·ᴛ·1 «", "» <me> «"),
+                ("Afk Bot1", "<me>"),
+                ("O t h e r _ P l a y e r", "<player>"),
+                ("[VIP] Other Player 12", "[VIP] <player> 00"),
+                (
+                    "V\u{f801}I\u{f801}P\u{f801}K\u{f801}i\u{f801}t\u{f801}e",
+                    "V[U+F801]I[U+F801]P[U+F801]<player>",
+                ),
+                ("A _ b 1", "<player>"),
+                ("F o o B a r", "<player>"),
+                // Only whole words are put together, and three letters stand in many texts.
+                ("K i t, Lucki te, a b 1", "K i t, Lucki te, a b 0"),
             ],
         );
     }
