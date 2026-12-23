@@ -365,7 +365,10 @@ pub const API: &[Object] = &[
                 "The bot's own player name, as its account has it. API level 2.",
             )
             .v2(),
-            property("health", "Health, 0 to 20."),
+            property(
+                "health",
+                "Health, at least 0. 20 is a full bar on most servers, and a server that gives extra hearts sends more.",
+            ),
             property("food", "Food, 0 to 20."),
             property("x", "Where its feet are: east (positive) and west."),
             property("y", "Where its feet are: up (positive) and down."),
