@@ -1,0 +1,253 @@
+// A line's sentence. In the list its blanks are buttons that open what fills them; in the catalogue and
+// in the Workshop's example they're only drawn.
+import { useState } from "react";
+import { listed } from "../../shared/format";
+import { Sheet } from "../../shared/Sheet";
+import { Button, cx, Segmented } from "../../shared/ui";
+import { SPAWNER_STARS } from "../../shared/world/items";
+import type { Bot } from "../../shared/world/types";
+import type { RoutineLine } from "../own";
+import { AmountField, NumberField, PlayerField } from "../shared/fields";
+import { ItemWindow } from "../shared/ItemPicker";
+import { Popover } from "../shared/Popover";
+import { PriceList } from "../shared/Prices";
+import { type BlankId, SHORTEST, sentenceOf } from "./lines";
+
+/** How a blank looks: a word that can be changed, or a gap that wants filling. */
+export function blankLook(empty: boolean): string {
+  return cx(
+    "inline-block max-w-full rounded-md px-1.5 text-left font-semibold break-words",
+    empty
+      ? "border border-dashed border-warning text-warning"
+      : "bg-accent text-primary underline decoration-dotted underline-offset-4",
+  );
+}
+const BUTTON = "hover:bg-primary hover:text-primary-foreground";
+
+/** `line`'s sentence, only to read. */
+export function StillSentence({ line }: { line: RoutineLine }) {
+  return (
+    <span className="leading-7">
+      {sentenceOf(line).map((piece, at) =>
+        typeof piece === "string" ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a sentence's pieces never change places
+          <span key={at}>{piece} </span>
+        ) : (
+          <span key={piece.blank}>
+            <span className={blankLook(piece.empty)}>{piece.text}</span>{" "}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
+const HOLDS: Record<BlankId, string> = {
+  items: "Items",
+  prices: "Items and their prices",
+  to: "Who gets the money",
+  when: "When",
+};
+
+/** `line`'s sentence with its blanks to fill. */
+export function Sentence({
+  bot,
+  line,
+  onChange,
+}: {
+  bot: Bot;
+  line: RoutineLine;
+  onChange: (line: RoutineLine) => void;
+}) {
+  const [open, setOpen] = useState<"items" | "prices" | null>(null);
+  return (
+    <div className="leading-7">
+      {sentenceOf(line).map((piece, at) => {
+        if (typeof piece === "string") {
+          // biome-ignore lint/suspicious/noArrayIndexKey: a sentence's pieces never change places
+          return <span key={at}>{piece} </span>;
+        }
+        const { blank, text, empty } = piece;
+        const label = `${HOLDS[blank]}: ${empty ? "not filled in yet" : text}`;
+        const look = cx(blankLook(empty), BUTTON);
+        return (
+          <span key={blank} data-blank={empty ? "empty" : "filled"}>
+            {blank === "items" || blank === "prices" ? (
+              <button
+                type="button"
+                aria-label={label}
+                aria-haspopup="dialog"
+                onClick={() => setOpen(blank)}
+                className={look}
+              >
+                {text}
+              </button>
+            ) : (
+              <Popover
+                label={label}
+                title={blank === "to" ? "Who gets the money?" : "When?"}
+                trigger={text}
+                triggerClassName={look}
+              >
+                {(close) => (
+                  <>
+                    {blank === "to" ? (
+                      <PlayerField
+                        label="Who gets the money?"
+                        hint="It sends everything it has."
+                        value={line.to}
+                        onChange={(to) => onChange({ ...line, to })}
+                      />
+                    ) : (
+                      <WhenFields line={line} onChange={onChange} />
+                    )}
+                    <Button size="sm" className="self-end" onClick={close}>
+                      Done
+                    </Button>
+                  </>
+                )}
+              </Popover>
+            )}{" "}
+          </span>
+        );
+      })}
+      {open === "items" ? (
+        <ItemWindow
+          bot={bot}
+          title={line.kind === "drop" ? "What should it drop?" : "What should it sell?"}
+          picked={line.items}
+          onDone={(items) => {
+            onChange({ ...line, items });
+            setOpen(null);
+          }}
+        />
+      ) : null}
+      {open === "prices" ? (
+        <Sheet
+          title="What goes to auction?"
+          wide
+          onClose={() => setOpen(null)}
+          footer={
+            <>
+              <output className="min-w-0 flex-1 truncate text-muted-foreground">
+                {Object.keys(line.prices).length === 0
+                  ? "Nothing picked yet"
+                  : listed(Object.keys(line.prices))}
+              </output>
+              <Button onClick={() => setOpen(null)}>Done</Button>
+            </>
+          }
+        >
+          <p className="text-muted-foreground">
+            Each item with its price, for up to 64 of it together.
+          </p>
+          <PriceList
+            bot={bot}
+            prices={line.prices}
+            onChange={(prices) => onChange({ ...line, prices })}
+          />
+        </Sheet>
+      ) : null}
+    </div>
+  );
+}
+
+const BY_ITSELF: Record<RoutineLine["kind"], string> = {
+  sell: "Again and again",
+  auction: "Again and again",
+  drop: "Again and again",
+  vendor: "Again and again",
+  payout: "By its balance",
+  eat: "When hungry",
+  stars: "By its stars",
+};
+
+/** What the "when" of `line` can be: by itself, with its number, or only on a press. */
+function WhenFields({
+  line,
+  onChange,
+}: {
+  line: RoutineLine;
+  onChange: (line: RoutineLine) => void;
+}) {
+  return (
+    <>
+      <span className="self-start">
+        <Segmented
+          label="When"
+          values={[
+            { value: "itself", label: BY_ITSELF[line.kind] },
+            { value: "asked", label: "Only when I press it" },
+          ]}
+          value={line.asked ? "asked" : "itself"}
+          onChange={(next) => onChange({ ...line, asked: next === "asked" })}
+        />
+      </span>
+      {line.asked ? (
+        <span className="text-[0.8rem] text-muted-foreground">
+          It waits for “Do it now” on its line.
+        </span>
+      ) : (
+        <LevelField line={line} onChange={onChange} />
+      )}
+    </>
+  );
+}
+
+function LevelField({
+  line,
+  onChange,
+}: {
+  line: RoutineLine;
+  onChange: (line: RoutineLine) => void;
+}) {
+  const toLevel = (level: number) => onChange({ ...line, level });
+  switch (line.kind) {
+    case "payout":
+      return (
+        <AmountField
+          label="When it has more than"
+          hint="10M, 500K or 900."
+          value={line.level}
+          onChange={toLevel}
+        />
+      );
+    case "stars":
+      return (
+        <NumberField
+          label="When it has"
+          unit="stars"
+          value={line.level}
+          min={SPAWNER_STARS}
+          max={100_000}
+          step={SPAWNER_STARS}
+          tooLow={`At least ${SPAWNER_STARS}: that's one spawner.`}
+          onChange={toLevel}
+        />
+      );
+    case "eat":
+      return (
+        <NumberField
+          label="Hungry means below"
+          unit="of 20"
+          value={line.level}
+          min={2}
+          max={20}
+          onChange={toLevel}
+        />
+      );
+    default:
+      return (
+        <NumberField
+          label="Every"
+          unit={line.minutes === 1 ? "minute" : "minutes"}
+          value={line.minutes}
+          min={SHORTEST}
+          max={720}
+          step={5}
+          tooLow="Not under 1 minute: the first line needs its time too."
+          onChange={(minutes) => onChange({ ...line, minutes })}
+        />
+      );
+  }
+}
