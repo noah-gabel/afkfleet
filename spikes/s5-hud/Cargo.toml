@@ -1,0 +1,38 @@
+[package]
+name = "s5-hud"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Spike S5 (Plan.md P18.3, ADR-0060, T2): joins one server for a minute, stands still, and logs what the server sends for its HUD: the scoreboard, the action bar, the boss bars and the tab list. Throwaway; never shipped, and nothing that ships depends on it."
+
+# A workspace of its own, as spikes/toolchain-check is, with its own Cargo.lock: the
+# repository's root excludes `spikes`, but cargo would keep looking upward from a git
+# worktree nested inside another checkout.
+[workspace]
+
+[dependencies]
+# The same commit and features as spikes/toolchain-check and fleet-mc (ADR-0055, Z2). Without
+# `log`, azalea installs no logger.
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0", default-features = false, features = ["online-mode"] }
+# azalea-language: the same commit; azalea depends on it and re-exports it nowhere.
+# The other four at the versions the lockfile holds through azalea already, with no feature that
+# brings in another package: the HTTP client azalea-auth's calls take, the raw log's JSON, the
+# runtime azalea's App runs on, and the facade azalea reports an unreadable packet through.
+azalea-language = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0" }
+reqwest = { version = "0.13.5", default-features = false }
+serde_json = "1.0.157"
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time"] }
+tracing = { version = "0.1.44", default-features = false }
+
+# azalea's own manifest names simdnbt by git without a revision; its crates.io release
+# takes simdnbt 0.11.0 from crates.io, and this gives azalea from git that same crate
+# (ADR-0055). No change to azalea's code.
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"
+
+# No debug info, to keep the build small, and one step of optimization: azalea's physics and
+# chunks are slow without any, and a busy server sends a lot of both.
+[profile.dev]
+debug = false
+opt-level = 1

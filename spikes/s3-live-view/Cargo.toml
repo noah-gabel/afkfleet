@@ -1,0 +1,23 @@
+# Throwaway (Plan.md P18.4, ADR-0060, T2): the live view's spike. The answer is
+# docs/spikes/S3.md. A workspace of its own, as spikes/toolchain-check is, with its own
+# Cargo.lock: started from a copy of that one's, and it holds no package the repository's
+# root Cargo.lock doesn't (scripts/lock-check.mjs).
+[workspace]
+members = ["feed", "textures"]
+resolver = "3"
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# As the repository's own release build, so the times are those of an agent.
+[profile.release]
+panic = "unwind"
+overflow-checks = true
+lto = "thin"
+
+# As in spikes/toolchain-check (ADR-0055).
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"

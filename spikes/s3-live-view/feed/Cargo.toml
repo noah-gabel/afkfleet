@@ -1,0 +1,16 @@
+[package]
+name = "s3-feed"
+description = "Throwaway (P18.4): what the world around a bot costs to read, encode and send."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The workspace's own commit of azalea (ADR-0055, Z2), with fleet-mc's features.
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0", default-features = false, features = ["online-mode"] }
+flate2 = "1.1.11"
+serde_json = "1.0.157"
+# Its own process's CPU time and memory, as fleet-integration's load test reads them (ADR-0032).
+sysinfo = { version = "0.40.1", default-features = false, features = ["system"] }
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt", "time"] }
