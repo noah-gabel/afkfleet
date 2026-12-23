@@ -529,20 +529,26 @@ impl Instance {
         moment: &Moment<'_>,
         limiter: &mut ActionLimiter,
     ) -> Ran {
-        if self.status != Status::Running || !self.closes_screens() {
+        if !self.closes_screens() {
             return self.handle(&HookEvent::MenuOpen, moment, limiter);
         }
         self.hear_presence(moment.presence);
         self.screen_without_a_hook(Some(screen), moment, limiter)
     }
 
-    /// Tells the script that the session couldn't take the close of `screen`.
-    pub const fn not_closed(&mut self, _screen: ScreenId) {}
+    /// Tells the script that the session didn't take the close of `screen`,
+    /// so it may still be open: its opening, told again with
+    /// [`screen_opened`](Self::screen_opened), is news again, and closes it
+    /// and presses again what's held by then.
+    pub fn not_closed(&mut self, screen: ScreenId) {
+        lock(&self.turn).not_over(screen);
+    }
 
-    /// Whether a server's screen is closed for the script: it has no
-    /// `on_menu_open` to handle one.
-    fn closes_screens(&self) -> bool {
-        !self.program.defines(Hook::MenuOpen)
+    /// Whether a server's screen is closed for the script: it runs, and has
+    /// no `on_menu_open` to handle one.
+    #[must_use]
+    pub fn closes_screens(&self) -> bool {
+        self.status == Status::Running && !self.program.defines(Hook::MenuOpen)
     }
 
     /// Wakes the script at the time it asked for: inputs whose `hold_for`

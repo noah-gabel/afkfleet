@@ -6,14 +6,13 @@
 //! ([`SessionController::open_screen`]): what it shows, reports and takes
 //! agree, whoever closes the screen and whenever.
 
-use core::time::Duration;
-
 use fleet_core::bot::BotSpec;
 use fleet_core::mc::{MenuCommand, MenuError, SessionError, SessionEvent};
 use fleet_core::mode::{GameAction, ModeDefinition};
 use fleet_core::script::menu::{ClickGate, Screen, ScreenId, ScreenKind, StateId, WindowId};
-use fleet_core::script::{Input, MouseButton, ScriptDraft};
+use fleet_core::script::{Input, MouseButton, Refusal, ScriptDraft};
 use fleet_runtime::ScriptLog;
+use fleet_script::Asked;
 use fleet_testkit::mc::{Performed, SessionController};
 
 use crate::harness::{BOT, Harness, emit, running, secs};
@@ -190,6 +189,29 @@ async fn a_kept_opening_is_forgotten_when_the_bot_is_somewhere_new(
     assert_eq!(presses(&controller), 2, "the join's and the hook's own");
 }
 
+/// Nor does an opening kept while the bot lay dead say anything about what
+/// its `on_respawn` holds.
+#[tokio::test(start_paused = true)]
+async fn an_opening_kept_while_the_bot_is_dead_is_forgotten_at_its_respawn() {
+    let source = format!("{FARM}\nfn on_respawn() {{ mouse.right.hold(); }}");
+    let (_harness, controller) = farming(&source).await;
+    controller.withhold_respawns();
+    emit(&controller, SessionEvent::Died);
+    pass(secs(5)).await;
+    controller.fail_actions(SessionError::QueueFull);
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    pass(ms(10)).await;
+    controller.close_screen();
+    controller.confirm_respawns();
+    pass(ms(10)).await;
+    controller.succeed_actions();
+    pass(secs(60)).await;
+
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(presses(&controller), 2, "the join's and the hook's own");
+}
+
 /// A farm without a hook for it stays idle after a death or a world change,
 /// as ever: nothing it held before is pressed there.
 #[rstest::rstest]
@@ -288,6 +310,37 @@ async fn a_close_the_session_didnt_take_is_tried_again(
     assert_eq!(closed(&controller), [screen.id()]);
     assert_eq!(controller.held(), [RIGHT]);
     assert_eq!(logged(&mut harness), Vec::<ScriptLog>::new());
+}
+
+/// At the script's end nobody tries again, so the log says what the session
+/// left undone, as for every script.
+#[tokio::test(start_paused = true)]
+async fn a_close_at_a_scripts_end_that_the_session_didnt_take_is_in_its_log() {
+    let (mut harness, controller) = farming(FARM).await;
+    controller.fail_actions(SessionError::QueueFull);
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    pass(ms(10)).await;
+    controller.succeed_actions();
+    controller.refuse_menu(MenuError::Session(SessionError::TimedOut));
+
+    harness
+        .apply(BotSpec {
+            mode: ModeDefinition::afk(),
+            ..running(BOT, "AfkBot1")
+        })
+        .await;
+    pass(secs(1)).await;
+
+    assert_eq!(
+        logged(&mut harness),
+        [ScriptLog::Menu {
+            asked: Asked::Screen,
+            slot: None,
+            batch: false,
+            reason: Refusal::Unanswered,
+            sent: true,
+        }]
+    );
 }
 
 /// A script with `on_menu_open` keeps what it had: a hook the session was

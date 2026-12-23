@@ -15,7 +15,6 @@ use chrono::{DateTime, Utc};
 use fleet_core::chat::ChatMessage;
 use fleet_core::mc::MenuView;
 use fleet_core::mode::HotbarSlot;
-use fleet_core::script::menu::ScreenId;
 use fleet_core::script::{
     ActionLimiter, ChatWatch, Given, HoldTracker, Ident, Identifier, Input, Key, Leash, Limited,
     LookingAt, MouseButton, Position, Press, Refusal, ScriptApiLevel, SendId, Snapshot, TimerName,
@@ -173,9 +172,9 @@ struct Lasting {
     awaiting: bool,
     /// Whether the right button is held until the item is used up once.
     until_used: bool,
-    /// The last screen whose let-go a script without `on_menu_open` has got
-    /// over ([`screens`]).
-    over: Option<ScreenId>,
+    /// The last opening whose let-go a script without `on_menu_open` has got
+    /// over ([`screens`]), counted as the session does; 0 for none.
+    over: u64,
 }
 
 /// An input as a script held it when a screen let go of it.

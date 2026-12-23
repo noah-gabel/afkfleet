@@ -21,10 +21,16 @@ fn is_servers(screen: &Screen) -> bool {
 impl Turn {
     /// Whether the script hasn't heard yet that the session let go of
     /// everything when `screen` opened.
-    fn is_news(&self, screen: ScreenId) -> bool {
-        self.lasting
-            .over
-            .is_none_or(|over| screen.opening() > over.opening())
+    const fn is_news(&self, screen: ScreenId) -> bool {
+        screen.opening() > self.lasting.over
+    }
+
+    /// `screen` is still open: the session didn't take its close, so its
+    /// opening is news again.
+    pub(crate) const fn not_over(&mut self, screen: ScreenId) {
+        if self.lasting.over == screen.opening() {
+            self.lasting.over = self.lasting.over.saturating_sub(1);
+        }
     }
 
     /// A screen opened, `opened` if the caller says which, and the session
@@ -39,12 +45,12 @@ impl Turn {
             return;
         }
         let held = self.let_go_for_a_screen();
-        if opened.is_some() {
-            self.lasting.over = opened;
+        if let Some(opened) = opened {
+            self.lasting.over = opened.opening();
         }
         match self.screen() {
             Some(screen) if is_servers(screen) => {
-                self.lasting.over = Some(screen.id());
+                self.lasting.over = screen.id().opening();
                 // Never refused: a screen is open.
                 let _ = self.close_screen();
             }
@@ -66,9 +72,9 @@ impl Turn {
         let Some(screen) = self.screen().filter(|screen| is_servers(screen)) else {
             return;
         };
-        let screen = screen.id();
+        let opening = screen.id().opening();
         let held = self.let_go_for_a_screen();
-        self.lasting.over = Some(screen);
+        self.lasting.over = opening;
         // Never refused: a screen is open.
         let _ = self.close_screen();
         if !self.stopping {
@@ -78,6 +84,6 @@ impl Turn {
 
     /// The bot is in another session, which counts its screens from the start.
     pub(crate) const fn in_a_new_session(&mut self) {
-        self.lasting.over = None;
+        self.lasting.over = 0;
     }
 }
