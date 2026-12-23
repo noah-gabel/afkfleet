@@ -15,6 +15,8 @@
 //!   ends its stream at a message it can't read, so the server never sends it
 //!   a [`WatchFacts`].
 
+use std::collections::BTreeSet;
+
 use fleet_core::id::BotId;
 use fleet_core::live::{
     Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, Vitals,
@@ -128,14 +130,99 @@ fn parts_to_wire(parts: LiveParts) -> Vec<i32> {
 
 /// Reads a set of parts: each a part this version knows, and none twice.
 fn parts_from_wire(field: &'static str, parts: &[i32]) -> Result<LiveParts, ConvertError> {
-    let _ = (field, parts);
-    Ok(LiveParts::NONE)
+    let mut read = LiveParts::NONE;
+    for (index, number) in parts.iter().enumerate() {
+        let part = match enum_from_wire(field, *number).map_err(|e| e.at(index))? {
+            wire::FactsPart::Vitals => LivePart::Vitals,
+            wire::FactsPart::Place => LivePart::Place,
+            wire::FactsPart::Inventory => LivePart::Inventory,
+            wire::FactsPart::Unspecified => {
+                return Err(ConvertError::new(field, Problem::Missing).at(index));
+            }
+        };
+        if read.contains(part) {
+            return Err(ConvertError::new(field, Problem::Duplicate).at(index));
+        }
+        read = read.union(LiveParts::of([part]));
+    }
+    Ok(read)
 }
 
 /// Reads an update's values through fleet-core's constructors.
 fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> {
-    let _ = facts;
-    Ok(LiveUpdate::default())
+    let out_of_range = |field| ConvertError::new(field, Problem::OutOfRange);
+    let mut update =
+        LiveUpdate::forgetting(parts_from_wire("BotFacts.forgotten", &facts.forgotten)?);
+    if let Some(vitals) = &facts.vitals {
+        let health = vitals
+            .health
+            .map(Health::try_new)
+            .transpose()
+            .map_err(|_| out_of_range("FactsVitals.health"))?;
+        let food = vitals
+            .food
+            .map(|food| {
+                u8::try_from(food)
+                    .ok()
+                    .and_then(|food| Food::try_new(food).ok())
+            })
+            .map(|food| food.ok_or(out_of_range("FactsVitals.food")))
+            .transpose()?;
+        update = update.with_vitals(Vitals { health, food });
+    }
+    if let Some(place) = &facts.place {
+        update = update.with_place(place_from_wire(place)?);
+    }
+    if let Some(held) = facts.held {
+        let held = u8::try_from(held)
+            .ok()
+            .and_then(|held| HotbarSlot::try_from(held).ok())
+            .ok_or(out_of_range("BotFacts.held"))?;
+        update = update.with_held(held);
+    }
+    if facts.slots.len() > LiveSlot::COUNT {
+        return Err(ConvertError::new(
+            "BotFacts.slots",
+            Problem::TooMany {
+                count: facts.slots.len(),
+                max: LiveSlot::COUNT,
+            },
+        ));
+    }
+    let mut taken = BTreeSet::new();
+    for (index, slot) in facts.slots.iter().enumerate() {
+        let number = u16::try_from(slot.index)
+            .ok()
+            .and_then(|number| LiveSlot::try_new(number).ok())
+            .ok_or(out_of_range("FactsSlot.index").at(index))?;
+        if !taken.insert(number) {
+            return Err(ConvertError::new("BotFacts.slots", Problem::DuplicateSlot).at(index));
+        }
+        let item = match &slot.item {
+            Some(item) => Some(LiveItem::new(
+                item_from_wire(item).map_err(|e| e.at(index))?,
+                slot.max_durability,
+            )),
+            // Only an item wears.
+            None if slot.max_durability.is_some() => {
+                return Err(out_of_range("FactsSlot.max_durability").at(index));
+            }
+            None => None,
+        };
+        update = update.with_slot(number, item);
+    }
+    Ok(update)
+}
+
+/// Reads where a bot is: coordinates and angles that are numbers, and a
+/// dimension that is an identifier.
+fn place_from_wire(place: &wire::FactsPlace) -> Result<Place, ConvertError> {
+    let position = Position::try_new(place.x, place.y, place.z)
+        .map_err(|_| ConvertError::new("FactsPlace.position", Problem::OutOfRange))?;
+    let dimension = Identifier::try_from(place.dimension.as_str())
+        .map_err(|_| ConvertError::new("FactsPlace.dimension", Problem::NotAnIdentifier))?;
+    Place::try_new(position, place.yaw, place.pitch, dimension)
+        .map_err(|_| ConvertError::new("FactsPlace.look", Problem::OutOfRange))
 }
 
 #[cfg(test)]
@@ -279,7 +366,8 @@ mod tests {
 
     #[test]
     fn a_dimension_that_is_no_identifier_is_refused() {
-        let error = refused(|facts| "Not One".clone_into(&mut facts.place.as_mut().unwrap().dimension));
+        let error =
+            refused(|facts| "Not One".clone_into(&mut facts.place.as_mut().unwrap().dimension));
         assert_eq!(
             error,
             ConvertError::new("FactsPlace.dimension", Problem::NotAnIdentifier)
@@ -289,7 +377,10 @@ mod tests {
     #[test]
     fn a_hotbar_slot_above_8_is_refused() {
         let error = refused(|facts| facts.held = Some(9));
-        assert_eq!(error, ConvertError::new("BotFacts.held", Problem::OutOfRange));
+        assert_eq!(
+            error,
+            ConvertError::new("BotFacts.held", Problem::OutOfRange)
+        );
     }
 
     #[rstest]
@@ -349,7 +440,8 @@ mod tests {
     #[test]
     fn an_items_text_is_cleaned_again_when_its_read() {
         let mut facts = wire_facts();
-        "Pi\u{202e}ck§c".clone_into(&mut facts.slots.first_mut().unwrap().item.as_mut().unwrap().name);
+        "Pi\u{202e}ck§c"
+            .clone_into(&mut facts.slots.first_mut().unwrap().item.as_mut().unwrap().name);
         let read = BotFacts::try_from(facts).unwrap();
         let (_, item) = read.update.slots().next().unwrap();
         assert_eq!(item.unwrap().item().name().as_str(), "Pick");
