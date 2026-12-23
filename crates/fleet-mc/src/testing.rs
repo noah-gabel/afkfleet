@@ -432,6 +432,13 @@ pub(crate) fn mark() -> FormattedText {
     FormattedText::from("the text's place")
 }
 
+/// `packet` as a server sends it, its ID first.
+pub(crate) fn sent<P: ProtocolPacket + core::fmt::Debug>(packet: &P) -> Vec<u8> {
+    serialize_packet(Ctx::new(&*VANILLA_REGISTRIES), packet)
+        .unwrap()
+        .into()
+}
+
 /// `packet` as a server sends it, its ID first, with `text` (network NBT)
 /// in every place of [`mark`].
 pub(crate) fn sent_with<P: ProtocolPacket + core::fmt::Debug>(packet: &P, text: &[u8]) -> Vec<u8> {

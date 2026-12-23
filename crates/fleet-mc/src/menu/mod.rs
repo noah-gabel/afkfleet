@@ -67,6 +67,7 @@
 //! ADR-0051 says.
 
 mod canon;
+mod lost;
 #[cfg(test)]
 mod pins;
 mod quick;
@@ -116,6 +117,7 @@ use fleet_core::script::menu::{
 use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
+pub(crate) use self::lost::placed;
 pub(crate) use self::read::view;
 pub(crate) use self::send::command;
 #[cfg(test)]

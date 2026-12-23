@@ -24,10 +24,11 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin};
-use crate::menu::MenuPlugin;
+use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
 use crate::script::ScriptPlugin;
 use crate::signing::SigningPlugin;
+use crate::unread::UnreadPlugin;
 
 /// The channel azalea's `LocalPlayerEvents` sends a session's events on. The
 /// session loop drains it into the bounded bridge at once.
@@ -84,6 +85,10 @@ fn build_app_on<E: SystemExecutor + 'static>(
         PacketLivenessPlugin(stamps),
         signing,
         respawns,
+        // Which packets azalea couldn't read (ADR-0062).
+        UnreadPlugin {
+            placed: menu::placed,
+        },
         // What azalea lacks for a bot in a minecart (ADR-0026).
         RidingPlugin,
         script,
