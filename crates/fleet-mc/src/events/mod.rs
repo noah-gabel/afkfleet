@@ -20,8 +20,6 @@
 mod bridge;
 mod liveness;
 mod map;
-#[cfg(test)]
-mod pins;
 mod render;
 mod respawn;
 

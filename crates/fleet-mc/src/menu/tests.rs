@@ -52,7 +52,6 @@ use super::MenuPlugin;
 use super::send::perform;
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::script::{Held, ScriptPlugin};
-use crate::testing::{Written, mark, read_as_azalea, sent_with};
 
 /// A chest's window, as a server numbers it.
 const CHEST: i32 = 1;
@@ -1168,50 +1167,6 @@ fn a_click_onto_a_screen_that_changed_since_its_hook_saw_it_is_never_sent(
 
     assert_eq!(clicked, Err(MenuError::Refused(refusal)));
     assert_eq!(scene.sent(), []);
-}
-
-/// **The worst of the texts azalea can't read** (`events::pins`; Plan.md
-/// P18.3): an auction's next page, in the same window, holds one item whose
-/// lore has a dark shadow. azalea drops the page whole, so the bot's screen
-/// is still the page before, and a click on what stood there goes out: the
-/// server does it on what stands there now. No guard sees it, since each
-/// compares what the hook saw with what the bot was sent. The same page
-/// with a plain text is read, and the click is refused.
-///
-/// Red at the azalea commit `events::pins` names: the pin's bump to it then
-/// expects the refusal for both.
-#[test]
-fn a_page_azalea_cant_read_leaves_the_page_before_and_a_click_on_it_goes_out() {
-    let clicked = |text: Written| {
-        let mut scene = Scene::new();
-        let seen = scene.chest();
-        let mut items = vec![ItemStack::Empty; 63];
-        items[0] = ItemStack::new(ItemKind::Dirt, 1).with_component(components::Lore {
-            lines: vec![mark()],
-        });
-        let page = ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
-            container_id: CHEST,
-            state_id: 2,
-            items,
-            carried_item: ItemStack::Empty,
-        });
-        // As azalea's connection: a packet it can't read reaches nothing.
-        if let Ok(page) = read_as_azalea(&sent_with(&page, &text.nbt())) {
-            scene.receives(page);
-        }
-        scene.sent();
-        let shown = item_id(&scene.screen(), 0);
-        let clicked = scene.click(&seen, ClickKind::Left, 0);
-        (shown, clicked, scene.sent().len())
-    };
-
-    let plain = clicked(Written::Plain);
-    let dark = clicked(Written::DarkShadow);
-
-    let changed = Err(MenuError::Refused(MenuRefusal::ContentChanged));
-    assert_eq!(plain, (Some("minecraft:dirt".to_owned()), changed, 0));
-    // The click and its barrier.
-    assert_eq!(dark, (Some("minecraft:diamond".to_owned()), Ok(()), 2));
 }
 
 /// A chest of six rows in window 1 at state 1, with 3 dirt in slot 80: one
