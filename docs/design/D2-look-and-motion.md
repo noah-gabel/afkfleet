@@ -115,8 +115,8 @@ Content first: no cards at all. Space and type do the grouping.
 - **Look 1** still reads as a tool: the summary, a card and a log line have nearly the same weight. With the user's corners and spring it's nearer to the others than drawn.
 - **Look 2 is tight at 800×600:** the admin's overview shows two whole bots and the top of two more, where looks 1 and 3 show four. Its compact setting takes back the room, not the shadows' margins. A bot's page is nine cards of about the same weight. The column as a "translucent pane" hardly shows, since nothing passes behind it.
 - **Look 3 nearly falls apart on the bot's page,** as feared: with the inventory, chat and timeline nothing says where a section ends; at 800×600 one has to look for its start. Things that can be pressed keep a line around them, or nothing says they can be.
-- **Contrast:** 1,078 texts per look and theme, none below AA; the accent at hue 262 passes everywhere with its lightness set per look and theme.
-- **Blur behind sheets cost no frames** on this PC. A weak PC wasn't tried.
+- **Contrast:** 1,078 texts per look and theme, none below AA **of what was measured** (see the architecture review: placeholders, faded and disabled text, text over textures and a really focused control weren't); the accent at hue 262 passes everywhere with its lightness set per look and theme.
+- **Blur behind sheets:** the first draft of this line said it cost no frames. **That isn't shown:** the review found that the "blur off" runs had blur on (the measuring script's setting was ignored), and they ran without a window. Nothing is known yet about blur on a real screen or a weak PC.
 
 *The motion*
 - **An engine of the prototype's own** (a spring stepped per frame, no library) keeps a motion's speed when it's turned around: at most 0.09 px of jump at the press, and a sheet moving 1.28 px in the millisecond before the press moves 1.22 px in the one after.
@@ -136,6 +136,33 @@ Content first: no cards at all. Space and type do the grouping.
 
 *Not tried:* the real app's check build and its Content-Security-Policy (the motion sets styles through the element's style object, which the policy allows, but that isn't proven there); a weak PC; a screen reader.
 
+## What the reviews found
+Two reviewers who hadn't seen the work, on 2026-12-23, from the screenshots without Mojang's textures.
+
+**A friend who can't code** (from stills and from four or five frames of each motion; looks in the order 3, 1, 2):
+- **Looks, small window: 2, 1, 3.** Look 2 is "a finished app like the ones on my phone, for players like me"; its coloured state labels answer "are they fine?" fastest; it wastes room. Look 1 is "a control panel for a server, for the person who runs the server, not for me", and close behind only because so much fits. Look 3 is calm, but they had to read to find things, and its gaps "look like something didn't load"; it's better in the dark.
+- **Motion: Settle, Dissolve, Travel.** Settle: things land where they belong, most like the game. Dissolve: the calmest, the best for words changing on a button, but an item between slots shows as two pale copies. Travel: the clearest about where a window comes from, and the one with the frames that look broken (an empty white box while a sheet closes, words cut in half on a button, an arriving item on the wrong slot for a moment). **Their mix: Settle for windows and items, Dissolve for buttons and lists.**
+- **In every look, the wrong thing is loudest:** the eye lands first on the blue Start of a bot the person stopped themselves; the bot that needs them has a grey button.
+- **In look 2, labels look like buttons:** "Java", "Stopped" and "HugoSMP preset" are grey pills, like "Stop". Buttons have two shapes (pills on the overview, rounded boxes on the bot's page).
+- **A payout's result is gone too fast** (the amount after about 3 s), its progress bar jumps from a sixth to done, and the button grows and pushes its neighbour.
+- **"Stopping…" stands on a bright blue button with a play triangle,** and looks like Start.
+- **Look 2, dark:** the item window's tiles melt into the window; the window's title doesn't say whose bot.
+
+**Whether the real app can carry it:**
+- **All three looks can be built under the app's rules; the motion can too, but not as it stands.** Its own choices: look 2, and **Settle without the page's step back** for a first version; Travel last ("the dearest"), Dissolve the easiest.
+- **The app's tests can't see this engine.** It moves things per frame; the contrast sweep and the pixel-exact baselines only finish what the browser itself animates. A row could measure half-faded text, or a baseline differ at every run. The motion needs a real "off" for tests and a "nothing moves" signal, or fades and moves through the browser's own animations, which a spring that is a formula allows.
+- **A closed sheet keeps its content on the page while it fades,** as a ghost. A sheet with a secret on it (a Microsoft link's code) must close at once or be emptied first: the app's rule is that a secret is dropped when its step ends.
+- **Sheets themselves are a decision:** the app has none, the usual component is blocked by the app's policy, and ADR-0017 records "Inline confirmations, no dialog" as the user's choice.
+- **Things that move by themselves can put the wrong button under the pointer:** in the pictures, the first card's "Stop" belongs to one bot at 16 ms and to another at 200 ms. Proposed: the order never changes while the pointer or the focus is on the list, and a changed order is offered ("2 bots need you") instead of done; a number that changes by itself changes in place and rolls only after the person's own action; one "Pause updates" for chat and timeline (WCAG 2.2.2).
+- **The looks reopen decisions the user made in Phase 11** (ADR-0020), which the first draft didn't name: U91 (the direction "Bridge": small corners, hairlines), U92 (cool graphite and blue), U100 (4 px corners), U101 (one corner scale of four steps; look 2's 16 px sheets and its pills don't fit it or its test). The user's own values (D3-9) already replace U92 and U100.
+- **Only one look can ship;** several to choose from in the app would loosen the theme guard. A person's own accent can't be a free hue (contrast isn't kept by turning the hue, and the checks test one set of colours): a closed list of about six accents, each checked, could.
+- **The fold runs through the column switch:** unfolding the column between 912 and 1055 px of window width drops the page from two columns to one in the middle of the motion. A way with one layout: set the final width at once and move the content from its old place.
+- **A rolling number jumps** when a second change in the same direction arrives while it rolls (several stacks sold one after another). A small fix.
+- **Settle scales the whole page a little while a sheet is open,** which softens text and takes textures off whole pixels. Leave the step back out.
+- **The textures need their own small reader:** spike S3 reads block models for a 3D view; the inventory needs the flat item pictures and the hearts and food from the game's interface. Chests, heads and banners have no flat picture even with the jar; a real bot can hold any item, so the fallback needs one neutral tile with the item's name beside the drawn set. At 125 % Windows scaling a whole-pixel picture is 25.6 px where it's 32 at 100 % and 150 %.
+- **All 280 screenshot baselines are made anew,** each read before it's accepted, so the look should change in one pull request.
+- **Checked and found right:** nothing of Mojang's is in git, and the friends' file's build fails on a picture; the spring keeps its place and speed when a sheet, an item or the fold is turned around; every colour of the looks is a token in both themes; reduce motion keeps the engine from moving anything; no animation library is needed. Setting styles on elements passes the app's policy: the app does it today.
+
 ## How the motion is built
 A question for the build, decided here because it changes what's possible.
 
@@ -150,13 +177,16 @@ Why: it's the only one of the three that answers all three parts of the problem 
 **This is a recommendation before anyone has seen the three.** Both earlier first recommendations changed after the prototypes. The user tunes the numbers themselves; what they hand back replaces the values here.
 
 ## Open questions for the user
-Asked one at a time, after the reviews and after they've tuned.
-1. Which look, or which mix (the tuning panel's values count as an answer).
-2. The accent: one fixed colour, or each person's choice.
-3. A compact setting: by the window's size alone, or also a switch.
-4. Blur behind sheets: yes, or never (it costs on a weak PC).
-5. How much the overview's cards and the column may move by themselves when data changes (a balance rolling, a bot changing place), or only on the person's own actions.
-6. No animation library, as proposed?
+Asked one at a time, after the user has tuned the prototype. What they hand back from the tuning panel counts as an answer.
+1. Which look, or which mix.
+2. Which motion style, or which mix (both reviews point away from Travel as the only one).
+3. **The new look replaces "Bridge", its small corners and its blue** (decisions U91, U92, U100 and U101 of ADR-0020). Is that meant?
+4. **May the app have sheets,** and is confirming still done inline (ADR-0017)?
+5. **May the order of bots change by itself under the pointer,** or is a changed order only offered? May numbers roll by themselves?
+6. The accent: one fixed colour, or a person's choice from a closed list.
+7. A compact setting: by the window's size alone, or also a switch (a switch is one more stored value, S92).
+8. Blur behind sheets: yes, or never.
+9. No animation library, as proposed?
 
 ## How this will be tested
 Written once a look is approved: acceptance criteria (among them the measured times, AA in both themes, reduce motion, an interrupted motion), and what a friend is asked.
