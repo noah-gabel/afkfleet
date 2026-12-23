@@ -236,6 +236,7 @@ fn the_bots_own_inventory_presses_nothing_again(#[case] open: bool) {
     until(&mut world, &mut instance, 60_000);
 
     assert_eq!(ran.actions, []);
+    assert_eq!(ran.refused, [], "no press is even tried");
     assert!(!instance.is_held(RIGHT));
     assert_eq!(world.presses().len(), 1);
     assert_eq!(instance.next_wake(), None);
