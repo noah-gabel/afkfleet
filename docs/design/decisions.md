@@ -2,6 +2,24 @@
 
 Every decision here is the user's, asked one question at a time. Each entry has the date, what was chosen, the reason, and what it binds. Newest last within a topic.
 
+## For the whole track
+
+### T-1. Bedrock is on hold (2026-12-23)
+- **Chosen:** "Leave room for an account's edition, but design nothing that depends on it."
+- **What it binds:** an account may carry an edition mark, and nothing more. No screen, step, text or choice is about Bedrock; topic D8 (the screens for Bedrock accounts) rests; reviews no longer check "Java and Bedrock alike". In D1-5, the clause about Bedrock accounts' skins rests with it: a bot without a fetchable skin gets a drawn head, whatever the reason.
+
+### T-2. What every prototype has (2026-12-23)
+- **Chosen:** every prototype has a tuning panel (speed, spring, spacing, colours, light and dark, reduce motion) with "Copy settings"; a way to click an element and copy its name; and fake data that moves like the real thing.
+- **Reason:** the user tunes the look and the motion by hand and reports back with values and names instead of descriptions.
+- **What it binds:** a prototype isn't shown to the user without them. Settings the user pastes back are recorded with the topic they belong to.
+
+### T-3. The user plays before any question (2026-12-23)
+- **Chosen:** for D3, the user plays all three options with one task before any question is asked: **"make this bot sell sweet berries, and pay out every two days".**
+- **What it binds:** the task is D3's test task, in place of the brief's shorter one. Paying out by time ("every two days") must exist in every option, and a prototype needs a way to let two days pass.
+
+### T-4. The order after D3 (2026-12-23)
+- **Chosen:** D2, the look, comes right after D3, before the other topics.
+
 ## D1: structure and navigation
 
 ### D1-1. The app is built and polished for a few bots per person (2026-12-23)

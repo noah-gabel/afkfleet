@@ -91,7 +91,7 @@ One kind of thing, shown as a sentence. A bot has a short list, "What this bot d
 - **The first line is what it does all the time:** "Stand still", "Hold right-click on what's in front", "Mine what's in front", "Place blocks".
 - **Every other line is something it also does,** with *what* and *when*:
   - "Sell **sweet berries** every **5 minutes**"
-  - "Pay out to **AfkMain** when it has more than **10M**"
+  - "Pay out to **AfkMain** every **2 days**" (or "when it has more than **10M**")
   - "Eat when hungry"
   - "Turn stars into spawners when it has **64**"
 - **Every line has "Do it now".** So there are no separate quick actions: Sell now is the Sell line's button. A line can also be set to "only when I press it".
@@ -165,4 +165,4 @@ Asked one at a time, after the reviews.
 8. What a Member with their own step modes keeps (they may write private ones today).
 
 ## How this will be tested
-Written once an option is approved. The task a friend must manage without help is the brief's: **"make this bot sell sweet berries".**
+Written once an option is approved. The task is the user's (T-3): **"make this bot sell sweet berries, and pay out every two days".** The user plays all three options with it before any question is asked.
