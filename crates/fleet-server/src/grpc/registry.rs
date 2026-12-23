@@ -79,9 +79,9 @@ use fleet_core::script::ScriptApiLevel;
 use fleet_core::system::Clock;
 use fleet_core::value::{AgentCapacity, AgentName};
 use fleet_proto::control::{
-    AgentMessage, BotEventKind, LifecycleCommand, MAX_SERVER_MESSAGE_BYTES, ScreenOutcome,
-    ScreenRequest, ScreenRequestId, SendChat, ServerMessage, SessionDenied, SessionGrant,
-    SessionRequest, SessionRequestId, server_message_len,
+    AgentMessage, BotEventKind, BotFacts, LifecycleCommand, MAX_SERVER_MESSAGE_BYTES,
+    ScreenOutcome, ScreenRequest, ScreenRequestId, SendChat, ServerMessage, SessionDenied,
+    SessionGrant, SessionRequest, SessionRequestId, server_message_len,
 };
 use fleet_proto::generated as wire;
 use tokio::sync::{mpsc, oneshot};
@@ -97,9 +97,10 @@ use crate::ports::agent_connections::{
 use crate::ports::ingest::{NotTaken, StickyMarks, StickyWrite};
 pub use crate::ports::live_agents::LatestReport;
 use crate::ports::live_agents::{
-    AnswerRefused, CommandRefused, HeldBot, LiveAgents, LiveStream, PermissionEnd, ScreenRefused,
-    ScreenWait, SessionAnswer, SessionOutcome, WatchRefused,
+    AnswerRefused, CommandRefused, FactsSource, HeldBot, LiveAgents, LiveStream, PermissionEnd,
+    ScreenRefused, ScreenWait, SessionAnswer, SessionOutcome, WatchRefused,
 };
+use crate::ports::live_facts::FactsKeeper;
 use crate::ports::reconcile::{Change, NoReconcile, Reconcile};
 
 /// How often the sweep checks the live streams' certificates (S27).
@@ -323,6 +324,9 @@ pub struct Activation {
     pub capacity: AgentCapacity,
     /// The script API level its hello reported.
     pub script_api: u32,
+    /// The facts level its hello named: 0 for an agent from before live
+    /// facts (ADR-0063, F5).
+    pub facts: u32,
     /// The bots its hello listed.
     pub running: Vec<BotSnapshot>,
     /// Its `Welcome`, queued first.
@@ -335,6 +339,7 @@ impl fmt::Debug for Activation {
             .field("connected_at", &self.connected_at)
             .field("capacity", &self.capacity)
             .field("script_api", &self.script_api)
+            .field("facts", &self.facts)
             .field("running", &self.running.len())
             .finish_non_exhaustive()
     }
@@ -503,6 +508,10 @@ pub enum Verdict {
     /// Any other session request: denied at once, retryable, and counted
     /// (S57).
     DenySession(SessionRequest),
+    /// A bot's live facts from the stream that holds it assigned, with what
+    /// names that placement: they go to whoever keeps them
+    /// ([`AgentRegistry::tell_facts`]), who drops what wasn't asked for.
+    Facts(FactsSource),
 }
 
 /// What one agent sent that was refused since the last report: reports
@@ -570,6 +579,19 @@ impl AgentRegistry {
     #[must_use]
     pub fn with_metrics(self, metrics: ServerMetrics) -> Self {
         Self { metrics, ..self }
+    }
+
+    /// Tells `keeper` from now on where the bots' live facts come from and
+    /// what they say (Plan.md P18.7; ADR-0063, F8). Held weakly: the keeper
+    /// holds this registry. Only the first one counts.
+    pub fn keep_facts_in(&self, keeper: &Arc<dyn FactsKeeper>) {
+        let _ = keeper;
+    }
+
+    /// Hands `facts`, which [`admit`](Self::admit) judged to come from
+    /// `source`, to whoever keeps the facts.
+    pub fn tell_facts(&self, source: FactsSource, facts: BotFacts) {
+        let _ = (source, facts);
     }
 
     /// Claims `admitted`'s agent's slot.
@@ -1446,6 +1468,10 @@ impl LiveAgents for AgentRegistry {
         Ok(wait)
     }
 
+    fn facts_sources(&self, _bots: &[BotId]) -> HashMap<BotId, FactsSource> {
+        HashMap::new()
+    }
+
     /// No stream is sent a watch yet: an agent names a facts level from
     /// P18.7's group B on, and the registry keeps it from group C on.
     fn watch_facts(
@@ -1736,6 +1762,8 @@ fn judge(
 
 #[cfg(test)]
 mod tests {
+    mod facts;
+
     use std::sync::Mutex as StdMutex;
 
     use async_trait::async_trait;
@@ -1800,6 +1828,7 @@ mod tests {
             connected_at: at(T0),
             capacity: AgentCapacity::try_from(10_u32).unwrap(),
             script_api: 1,
+            facts: 1,
             running,
             welcome: welcome(),
         }

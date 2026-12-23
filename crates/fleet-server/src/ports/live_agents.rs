@@ -14,6 +14,7 @@
 
 use core::fmt;
 use core::num::NonZeroU64;
+use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{BotSnapshot, LastReport, LastState, Lifecycle};
@@ -213,6 +214,24 @@ pub enum ScreenRefused {
     Unsendable,
 }
 
+/// Where a bot's live facts come from: the live stream that holds it
+/// assigned, and which of the bot's placements there it is (Plan.md P18.7;
+/// ADR-0063, F8). Facts from another stream, or from the same stream before
+/// the bot was let go and given back, have another source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FactsSource {
+    /// The stream's agent.
+    pub agent: AgentId,
+    /// The stream's generation.
+    pub generation: u64,
+    /// The number of this placement, never given twice: a watch doesn't
+    /// survive an `Unassign` followed by an `Assign`.
+    pub placement: u64,
+    /// The facts level the stream's hello named: 0 for an agent from before
+    /// live facts, which is never sent a watch.
+    pub level: u32,
+}
+
 /// Why a watch of a bot's live facts didn't go to a stream (Plan.md P18.7;
 /// ADR-0063, F5, F7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -337,6 +356,11 @@ pub trait LiveAgents: Send + Sync + fmt::Debug {
         generation: u64,
         bot: BotId,
     ) -> Result<ScreenWait, ScreenRefused>;
+
+    /// Where the live facts of each of `bots` come from: the live stream that
+    /// holds it assigned, for each that has one that isn't ended (Plan.md
+    /// P18.7).
+    fn facts_sources(&self, bots: &[BotId]) -> HashMap<BotId, FactsSource>;
 
     /// Tells generation `generation` of `agent`'s live stream, the one found
     /// holding `bot`, which `parts` of the bot's live facts to send from now

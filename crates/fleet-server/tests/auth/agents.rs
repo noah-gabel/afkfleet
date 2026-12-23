@@ -116,6 +116,7 @@ impl Setup {
                     connected_at: self.clock.now(),
                     capacity: fleet_core::value::AgentCapacity::try_from(10_u32).unwrap(),
                     script_api,
+                    facts: 0,
                     running: Vec::new(),
                     welcome: fleet_proto::generated::ServerMessage::default(),
                 },
