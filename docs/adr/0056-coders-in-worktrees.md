@@ -1,6 +1,6 @@
 # 0056. Coders, reviewers and CI investigators: sessions in Herdr panes, each in a worktree of its own
 
-- **Status:** Proposed. The user asked for this way of working on 2026-12-06, for the Minecraft bump (Phase 17), and in their review of the plan the same day changed how its sessions are started: in panes of Herdr, not through the Agent tool. It applies once the user approves Phase 17's plan by merging its pull request, and not before
+- **Status:** Proposed. The user asked for this way of working on 2026-12-06, for the Minecraft bump (Phase 17), and in their review of the plan the same day changed how its sessions are started: in panes of Herdr, not through the Agent tool. It applies once the user approves Phase 17's plan by merging its pull request, and not before. In use since Phase 17; on 2026-12-23 the user made it the way of working for the build and the design track too, on Opus 5.6 ([ADR-0060](0060-the-build-track-and-the-design-track.md))
 - **Date:** 2026-12-06
 - **Amends:** [ADR-0025](0025-a-simpler-workflow.md), point 5 ("each brief says read-only")
 - **Related:** CLAUDE.md ("How we work", point 6); `.claude/agents/`; Plan.md Phase 17; [ADR-0055](0055-minecraft-26-3-and-where-azalea-comes-from.md); ADR-0031 (the mutation runs' worktrees under `target/mutants/`); ADR-0039 (`just tidy`)
@@ -43,7 +43,7 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 >    You alone read and merge the coders' work into the task's branch, push, and open and update the PR. **One container run at a time,** across you and every helper: you hold that slot, and a coder runs a container recipe only when its brief hands it over. The hard limits hold for every helper, and a brief repeats the ones in its reach. At most three coders' worktrees exist at once (each has a `target/` of its own).
 
 **2. A pane session.**
-1. **Which.** Each coder, reviewer and CI investigator is a separate `claude` session in a pane of the orchestrator's own tab, started with `--agent coder`, `--agent reviewer` or `--agent ci-investigator` (`.claude/agents/`), with `--model opus --effort xhigh`. `Explore` searches stay ordinary subagents, read-only.
+1. **Which.** Each coder, reviewer and CI investigator is a separate `claude` session in a pane of the orchestrator's own tab, started with `--agent coder`, `--agent reviewer` or `--agent ci-investigator` (`.claude/agents/`), with `--model claude-opus-5-6 --effort xhigh` (first `--model opus`; the note under point 9). `Explore` searches stay ordinary subagents, read-only.
 
    > Note (2026-12-17): **a research helper is a pane session too** (the user's word, after Phase 17's first eight were started with the Agent tool): a session of its own has a context of its own, and the user can watch it. It's started as a reviewer is, with `--agent reviewer`, in a detached worktree, and writes nothing but its report.
 2. **Its worktree is made by the orchestrator, before the pane.**
@@ -69,7 +69,7 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 | Is Herdr there? | `hc get "$HC_TERMINAL_ID" --json` (the labels) and `herdr-app ls` (this terminal, with a pane). If either fails: stop | |
 | The worktree | `git worktree add .claude/worktrees/<name> -b <branch> <commit>`, or `git worktree add --detach .claude/worktrees/<name> <commit>` | |
 | The brief | `git -C <worktree> check-ignore -q target/brief.md`, then the file is written | |
-| The pane and its session | `hc run --bg --json --name <name> --cwd <worktree> --label herdr.space=<space> --label herdr.tab=<tab> -- claude --agent <kind> --model opus --effort xhigh --permission-mode <auto or manual> -n <name> --disallowedTools <rules>` | `pane split`, `agent start --kind claude` |
+| The pane and its session | `hc run --bg --json --name <name> --cwd <worktree> --label herdr.space=<space> --label herdr.tab=<tab> -- claude --agent <kind> --model claude-opus-5-6 --effort xhigh --permission-mode <auto or manual> -n <name> --disallowedTools <rules>` | `pane split`, `agent start --kind claude` |
 | Is it ready? | `hc wait <name> --timeout 60`, then `hc get <name> --json`: `idle` goes on, `blocked` waits for the user | `agent start`'s own wait |
 | The prompt, and the wait for its turn | in a background Bash: `hc send --wait --timeout 3600 <name> "Read target/brief.md and follow it" > target/pane-<name>.txt 2>&1; echo "exit $?"` | `agent prompt --wait` |
 | Another wait | in a background Bash: `hc wait <name> --timeout 3600 > target/pane-<name>.txt 2>&1; echo "exit $?"` | `agent wait` |
@@ -107,6 +107,8 @@ Since ADR-0025 every subagent is read-only: it researches, and the one session w
 **8. CI failures.** After every push the orchestrator watches CI as before (ADR-0020). For every red job it starts one investigator (`.claude/agents/ci-investigator.md`), each in a pane of its own, all at once; each reports the first error, its cause and its evidence. The orchestrator decides the fix, and a coder makes it.
 
 **9. The model.** Coders, reviewers and investigators run on Opus 5.5 at effort `xhigh` (the user's choice), set by their definitions and by the flags of point 3. Research subagents get the same in the call. `Explore` stays what it is, for searches.
+
+   > Note (2026-12-23, the user's word; [ADR-0060](0060-the-build-track-and-the-design-track.md), T7): **the model is `claude-opus-5-6` (Opus 5.6), still at effort `xhigh`,** named by its full ID in the three definitions and in point 3's start command, where both said `opus` before: an alias moves with Claude Code's releases, and the user named one model. If that model is refused, the orchestrator stops and tells the user; it never falls back to another.
 
 **10. What doesn't change.** The hard limits; Claude Code's settings, which stay the user's; every rule in CLAUDE.md and `.claude/rules/`; one pull request per task or group, which the user reviews and merges. The user-only recipes stay the user's: no helper runs them, and none is asked to.
 
