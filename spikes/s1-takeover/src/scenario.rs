@@ -536,11 +536,13 @@ async fn truth(r: &mut Report, hub: &Hub, bot: &Client) {
 
     // The server tells a client of changed light only where that client doesn't work it out for
     // itself: at the edge of what it sees. So a chunk beside a changed block is another matter.
+    let beside = |x: i32, z: i32| before.changed.iter().any(|(cx, cz)| (cx - x).abs() <= 1 && (cz - z).abs() <= 1);
+    let excused = after.light.keys().filter(|key| beside(key.0, key.1)).count();
     let (mut same, mut stale, mut other) = (0, 0, Vec::new());
     for (key, fresh) in &after.light {
         if before.light.get(key).is_some_and(|had| had == fresh) {
             same += 1;
-        } else if before.changed.iter().any(|(x, z)| (x - key.0).abs() <= 1 && (z - key.1).abs() <= 1) {
+        } else if beside(key.0, key.1) {
             stale += 1;
         } else if before.light.keys().any(|had| (had.0, had.1) == (key.0, key.1)) {
             let kind = |light: Option<&Option<Box<[u8]>>>| match light {
@@ -553,7 +555,7 @@ async fn truth(r: &mut Report, hub: &Hub, bot: &Client) {
             other.push(format!("{key:?}: had {}, is {}", kind(before.light.get(key)), kind(Some(fresh))));
         }
     }
-    r.check("the cached light is the server's", other.is_empty(), format!("{same} sections the same, {stale} not by a changed block, {} not elsewhere: {:?}", other.len(), other.iter().take(8).collect::<Vec<_>>()));
+    r.check("the cached light is the server's", other.is_empty(), format!("{same} sections the same, {stale} not beside a changed block (where {excused} of them are, and a difference is no failure), {} not elsewhere: {:?}", other.len(), other.iter().take(8).collect::<Vec<_>>()));
     let wrong: Vec<_> = after.block_entities.iter().filter(|(at, fresh)| before.block_entities.get(at) != Some(fresh)).collect();
     r.check("the cached block entities are the server's", wrong.is_empty(), format!("{} the same, not: {:?}", after.block_entities.len() - wrong.len(),
         wrong.iter().map(|(at, fresh)| format!("{at:?} {fresh} was {:?}", before.block_entities.get(at))).collect::<Vec<_>>()));
@@ -580,6 +582,7 @@ async fn truth(r: &mut Report, hub: &Hub, bot: &Client) {
 /// the client goes without having answered. The place is far from the world's middle, so that a
 /// relative number taken for a place is far from the right one.
 async fn left_open(r: &mut Report, hub: &Hub, bot: &Client) {
+    level().await;
     for how in [Teleports::Silent, Teleports::Unseen] {
         println!("  the client's side of it: {how:?}");
         bot::set_walking(bot, false);
@@ -595,6 +598,7 @@ async fn left_open(r: &mut Report, hub: &Hub, bot: &Client) {
         println!("  rcon> {}", rcon::run(&format!("execute as {BOT} at @s run tp @s ~3 ~ ~-4 ~45 ~10")));
         let meant = (rcon::position(BOT).unwrap(), rcon::numbers(BOT, "Rotation"));
         let before = teleports(hub);
+        println!("  the client has walked on to {:?}", position(&visitor.client));
         visitor.leave();
         let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
         let open = hub.with(|h| h.tally.teleports_left_open) - open;
@@ -614,8 +618,9 @@ async fn left_open(r: &mut Report, hub: &Hub, bot: &Client) {
 
 /// Changes of hands at any moment: the bot walks, the client leaves with its keys down, and the
 /// server teleports the bot in between: as the client joins, while it plays, as it leaves, and,
-/// in every fourth round, so that the client goes without having answered. The console takes a
-/// third of a second or so, so it's asked first and the client moves at a random moment after.
+/// in every fourth round, so that the client goes without having answered. A change of hands is
+/// over in about three frames, too short for the console to hit. So half of the rounds that
+/// aim at one make it last a second; in the others the client moves at a random moment.
 /// The height is given as a number: a teleport relative to a bot that falls puts it into the
 /// ground whoever plays, and the server then corrects that.
 async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
@@ -637,12 +642,22 @@ async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
         bot::set_walking(bot, true);
         sleep(Duration::from_millis(300 + roll(700))).await;
         let mut asked = None;
+        let long = round % 8 == 0 || round % 8 == 2;
         if round % 4 == 0 {
             ours += 1;
-            asked = Some(teleport("~31 -60 ~30"));
-            sleep(Duration::from_millis(roll(400))).await;
+            if !long {
+                asked = Some(teleport("~31 -60 ~30"));
+                sleep(Duration::from_millis(roll(400))).await;
+            }
+        }
+        if round % 8 == 0 {
+            hub.with(|h| h.settle = 60);
         }
         let visitor = StandIn::join("Visitor3").await;
+        if round % 8 == 0 {
+            wait(S5, || hub.with(|h| matches!(h.gate, Gate::Attaching { .. }))).await;
+            teleport("~31 -60 ~30").join().unwrap();
+        }
         let ok = wait(Duration::from_secs(10), || loaded(&visitor.client)).await;
         visitor.client.set_direction(roll(360) as f32, 0.);
         visitor.client.walk(WalkDirection::Forward);
@@ -662,8 +677,12 @@ async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
             }
             2 => {
                 ours += 1;
-                asked = Some(teleport("~29 -60 ~30"));
-                sleep(Duration::from_millis(roll(500))).await;
+                if long {
+                    hub.with(|h| h.settle = 60);
+                } else {
+                    asked = Some(teleport("~29 -60 ~30"));
+                    sleep(Duration::from_millis(roll(500))).await;
+                }
             }
             3 => {
                 ours += 1;
@@ -676,10 +695,15 @@ async fn hands(r: &mut Report, hub: &Hub, bot: &Client, rounds: u32) {
         let failed = visitor.direct.tap.lock().unwrap().failed.len();
         let left = position(&visitor.client);
         visitor.leave();
+        if round % 8 == 2 {
+            wait(S5, || hub.with(|h| matches!(h.gate, Gate::Detaching { .. }))).await;
+            teleport("~29 -60 ~30").join().unwrap();
+        }
         if let Some(asked) = asked {
             asked.join().unwrap();
         }
         let free = wait(S5, || hub.with(|h| h.gate == Gate::Free)).await;
+        hub.with(|h| h.settle = 2);
         bot::set_walking(bot, false);
         sleep(Duration::from_millis(900)).await;
         let (server, here) = (rcon::position(BOT).unwrap(), position(bot));
