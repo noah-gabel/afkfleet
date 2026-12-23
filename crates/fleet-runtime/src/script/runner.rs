@@ -606,6 +606,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 self.update_waits = false;
                 self.opened(screen).await
             }
+            Life::MenuMissed(_) => ControlFlow::Continue(()),
             Life::MenuUpdated(_) => {
                 let now = self.clock.now();
                 let soon = self

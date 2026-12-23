@@ -45,6 +45,10 @@ pub enum Life {
     /// A screen opened: the server's or the bot's own inventory. Every key
     /// and button was let go (ADR-0036, M8).
     MenuOpened(ScreenId),
+    /// A screen opened and closed again before the script read either: all
+    /// that's left of it is that every key and button was let go when it
+    /// opened (ADR-0061).
+    MenuMissed(ScreenId),
     /// The open screen's content changed.
     MenuUpdated(ScreenId),
     /// The screen closed.
@@ -394,8 +398,10 @@ mod tests {
         let _ = &mut inbox;
     }
 
+    /// The session let go of everything when it opened, which no later event
+    /// says.
     #[test]
-    fn a_screen_that_closes_before_its_opening_was_read_is_never_heard_of() {
+    fn a_screen_that_closes_before_its_opening_was_read_leaves_a_mark() {
         let (feed, inbox) = script_feed(4);
         let [first, ..] = screens();
 
@@ -403,7 +409,60 @@ mod tests {
         feed.life(Life::MenuUpdated(first));
         feed.life(Life::MenuClosed(first));
 
-        assert_eq!(lives(&inbox), []);
+        assert_eq!(lives(&inbox), [Life::MenuMissed(first)]);
+    }
+
+    /// The let-go was at the opening: what came after it, comes after it.
+    #[test]
+    fn the_mark_waits_where_the_opening_did() {
+        let (feed, inbox) = script_feed(4);
+        let [first, ..] = screens();
+
+        feed.life(Life::Respawned);
+        feed.life(Life::MenuOpened(first));
+        feed.life(Life::WorldChanged);
+        feed.life(Life::MenuClosed(first));
+
+        assert_eq!(
+            lives(&inbox),
+            [Life::Respawned, Life::MenuMissed(first), Life::WorldChanged]
+        );
+    }
+
+    /// The next opening let go of everything again.
+    #[test]
+    fn a_screen_that_opens_takes_the_place_of_a_mark() {
+        let (feed, inbox) = script_feed(4);
+        let [first, second, _] = screens();
+        feed.life(Life::MenuOpened(first));
+        feed.life(Life::MenuClosed(first));
+
+        feed.life(Life::MenuOpened(second));
+        let open = {
+            let state = inbox.shared.lock();
+            state.life.iter().copied().collect::<Vec<_>>()
+        };
+        feed.life(Life::MenuClosed(second));
+
+        assert_eq!(open, [Life::MenuOpened(second)]);
+        assert_eq!(lives(&inbox), [Life::MenuMissed(second)]);
+    }
+
+    #[test]
+    fn a_server_that_opens_and_closes_screens_in_a_loop_leaves_one_mark() {
+        use fleet_core::script::menu::{ClickGate, WindowId};
+        let (feed, inbox) = script_feed(4);
+        let mut gate = ClickGate::new();
+        let mut last = None;
+
+        for n in 0..10_000 {
+            let screen = gate.opened(WindowId::new(n % 100 + 1));
+            feed.life(Life::MenuOpened(screen));
+            feed.life(Life::MenuClosed(screen));
+            last = Some(Life::MenuMissed(screen));
+        }
+
+        assert_eq!(lives(&inbox), Vec::from_iter(last));
     }
 
     #[test]

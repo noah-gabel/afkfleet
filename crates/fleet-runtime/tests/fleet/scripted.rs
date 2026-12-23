@@ -1884,7 +1884,7 @@ mod menus {
         );
     }
 
-    /// The screen opens while on_join waits for the bot's placement.
+    /// The screen opens while `on_join` waits for the bot's placement.
     #[tokio::test(start_paused = true)]
     async fn a_farm_met_by_an_open_screen_at_its_join_holds_its_button_in_the_end() {
         let harness = Setup::new().start().await;

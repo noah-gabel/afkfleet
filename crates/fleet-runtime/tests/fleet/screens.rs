@@ -365,3 +365,96 @@ async fn a_script_with_on_menu_open_has_its_hook_skipped_by_a_busy_session() {
     assert_eq!(controller.screen(), Some(screen.id()));
     assert_eq!(presses(&controller), 1);
 }
+
+// --- The screen opens and closes before the runner reads either (N5) ---
+
+/// The runner reads nothing between them, and still hears of the let-go: the
+/// button goes down again, once however many screens there were.
+#[rstest::rstest]
+#[case::one(1)]
+#[case::a_hundred(100)]
+#[tokio::test(start_paused = true)]
+async fn screens_that_open_and_close_unread_are_one_let_go(#[case] screens: usize) {
+    let (_harness, controller) = farming(FARM).await;
+    let mut gate = ClickGate::new();
+
+    for _ in 0..screens {
+        controller.open_screen(server_screen(&mut gate));
+        controller.close_screen();
+    }
+    pass(ms(1)).await;
+
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(presses(&controller), 2);
+    assert_eq!(closed(&controller), []);
+}
+
+/// Too soon after the last press, it's owed as after any screen.
+#[tokio::test(start_paused = true)]
+async fn an_unread_let_go_too_soon_after_a_press_is_made_good_when_its_time_comes() {
+    let (_harness, controller) = online(level_2(FARM)).await;
+    pass(ms(299)).await;
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    controller.close_screen();
+    pass(ms(199)).await;
+    let a_millisecond_early = controller.held();
+    pass(ms(1)).await;
+
+    assert_eq!(a_millisecond_early, []);
+    assert_eq!(controller.held(), [RIGHT]);
+}
+
+/// The runner is asking for a timer's hook when the screen opens, so the
+/// engine closes it before that hook. Its opening and that close are read
+/// after, both at once: they're no second let-go.
+#[tokio::test(start_paused = true)]
+async fn an_unread_screen_the_engine_closed_itself_is_no_second_let_go() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(3000, \"t\"); }\nfn on_timer(name) { log.info(`${menu.open} ${mouse.right.held}`); }";
+    let (mut harness, controller) = farming(source).await;
+    let screen = server_screen(&mut ClickGate::new());
+    controller.delay_observe(ms(50));
+    pass(ms(1_010)).await;
+
+    controller.open_screen(screen.clone());
+    pass(secs(60)).await;
+
+    assert_eq!(lines(&mut harness), ["false true"]);
+    assert_eq!(closed(&controller), [screen.id()]);
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(presses(&controller), 2);
+}
+
+/// The session is too busy to show the bot when the runner hears of it: it's
+/// told again, as an opening is.
+#[tokio::test(start_paused = true)]
+async fn an_unread_let_go_is_told_again_when_the_session_was_too_busy() {
+    let (_harness, controller) = farming(FARM).await;
+    controller.fail_actions(SessionError::QueueFull);
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    controller.close_screen();
+    pass(secs(2)).await;
+    controller.succeed_actions();
+    pass(ms(250)).await;
+
+    assert_eq!(controller.held(), [RIGHT]);
+    assert_eq!(presses(&controller), 2);
+}
+
+/// A script with `on_menu_open` hears nothing of a screen it never saw, as
+/// before: nothing is asked, no hook runs, and nothing is pressed for it.
+#[tokio::test(start_paused = true)]
+async fn a_script_with_on_menu_open_never_hears_of_a_screen_that_was_gone_unread() {
+    let source = "fn on_join(first) { mouse.right.hold(); }\nfn on_menu_open() { log.info(\"open\"); }\nfn on_menu_close() { log.info(\"close\"); }";
+    let (mut harness, controller) = farming(source).await;
+    let before = controller.asked();
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    controller.close_screen();
+    pass(secs(60)).await;
+
+    assert_eq!(controller.asked(), before);
+    assert_eq!(lines(&mut harness), [""; 0]);
+    assert_eq!(presses(&controller), 1);
+}
