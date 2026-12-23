@@ -27,6 +27,8 @@ let taken = 0;
 
 /** Until the app says `words` somewhere, such as the turn that's meant to be in the picture. */
 const until = (words, name) => ({ until: words, name });
+/** Where the walk must not be: a payout that came before its time. */
+const never = (words) => ({ never: words });
 /** A picture of what's there now. */
 const picture = (name) => ({ name });
 /** The page scrolled to where `words` stand. */
@@ -89,6 +91,12 @@ async function walk(
         await page.getByRole("button", { name: step.frame, exact: true }).click({ timeout: 4000 });
         said.push(`${step.frame} (in the bar)`);
         await page.waitForTimeout(300);
+        continue;
+      }
+      if (step.never !== undefined) {
+        if ((await win.getByText(step.never).count()) > 0) {
+          throw new Error(`the app says ${step.never}, too early`);
+        }
         continue;
       }
       if (step.over !== undefined) {
@@ -199,7 +207,7 @@ const TASK = {
     /^AfkMain/,
     /^Done/,
     picture("payout-filled"),
-    /^When: 10M/,
+    /^When: not/,
     picture("when"),
     /^By time/,
     picture("every-day"),
@@ -213,11 +221,16 @@ const TASK = {
 /** Where the payout stands on the bot's page, and what says when it comes next. */
 const NEXT = { a: "Background tasks", b: "Next payout", c: "Pay out to" };
 
-/** The clicks that make AfkBot1 pay out to AfkMain above an amount, from the bot's page. */
-const PAYOUT = {
-  a: [/^Pay out$/, /^AfkMain/],
-  b: [/^Add$/, /^Pay out/, /^AfkMain/, /^Add/],
-  c: [/^Add something/, /^Add: Pay out/, /^Who gets/, /^AfkMain/, /^Done/],
+/** The clicks that make AfkBot1 sell, and then pay out to AfkMain above an amount. */
+const upTo = (steps, step) =>
+  steps.slice(
+    0,
+    steps.findIndex((one) => String(one) === step),
+  );
+const ABOVE = {
+  a: [...upTo(TASK.a, "/^By time/"), /^Above an amount/],
+  b: [...upTo(TASK.b, "/^By time/"), /^Above an amount/, /^AfkMain/, /^Start/],
+  c: [...upTo(TASK.c, "/^By time/"), /^By balance/, /^Done/],
 };
 
 /** The second way to do something else and back, to see that no setting is lost. */
@@ -315,20 +328,35 @@ for (const o of ["a", "b", "c"]) {
     to(NEXT[o]),
     picture("waits-two-days"),
     frame("Skip a day"),
+    never(/were over|it had more than/),
     to(NEXT[o]),
     picture("a-day-later"),
     frame("Skip a day"),
-    until(/Paid out .* to AfkMain/, "paid-out"),
+    until(/Paid out .* to AfkMain: 2 days were over/, "paid-out"),
+    never(/it had more than/),
     to(NEXT[o]),
     picture("waits-again"),
   ]);
   counted.push(`- ${NAMES[o]}: ${clicks - 1}`);
   await walk("Pay out above an amount", o, {}, [
-    /^AfkBot1/,
-    ...PAYOUT[o],
+    // The same clicks up to the choice, so only what's new is in the pictures.
+    ...ABOVE[o].filter((step) => step instanceof RegExp),
+    never(/it had more than/),
+    to(NEXT[o]),
     picture("set-up"),
-    until(/paying out…|Paying out…/, "while-it-pays-out"),
-    until(/Paid out .* to AfkMain/, "paid"),
+    frame("Skip a day"),
+    until(/Paid out .* to AfkMain: it had more than 10M/, "paid-out"),
+    never(/were over/),
+    to(NEXT[o]),
+    picture("why"),
+  ]);
+  await walk("Nobody set up a payout", o, {}, [
+    /^AfkBot1/,
+    frame("Skip a day"),
+    frame("Skip a day"),
+    never(/were over|it had more than/),
+    to("Inventory"),
+    picture("two-days-later"),
   ]);
   await walk("While the bot is busy", o, {}, [/^BerryBot/, to(PAY[o]), ...BUSY[o]]);
   await walk("Something else and back", o, {}, SWITCH[o]);
@@ -336,7 +364,7 @@ for (const o of ["a", "b", "c"]) {
     /^SpareAlt/,
     picture("stopped"),
     /^Start/,
-    until(/paying out…/, "no-answer-yet"),
+    until(/[Pp]aying out, as/, "no-answer-yet"),
     until(/didn't answer \/balance in time/, "tried-again-later"),
   ]);
   await walk("Set up like BerryBot", o, {}, [
