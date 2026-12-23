@@ -99,6 +99,11 @@ Not decisions. Each gets its question in its topic.
 - **Reason:** the reviewer who played a new friend looked for "add a bot" and couldn't tell the two "servers" apart; only admins see the audit log, and its name says what it is.
 - **What it binds:** the three words, wherever the new UI is built. "Job" for what a bot does is D3's question; what lives in the Workshop is too.
 
+### D1-11. The Back button stays as it is in the app today (2026-12-23)
+- **Chosen:** "Please keep the back button in the UI like it is already."
+- **What it is today** (ADR-0020, U111, S126): one row over the content, which never scrolls away and keeps its height; in it, "← Back" when there's somewhere to go back to; also Alt+Left and the mouse's side button; never past the first screen after signing in. No screen has a back link of its own.
+- **What it binds:** the new structure (D1-2) keeps that row over the content, beside the bots' column. The prototype's own back links ("← Accounts" over a bot's page) are replaced by it. U111 stands unchanged.
+
 ## D3: what a bot does
 
 All of 2026-12-23, after the user had played the three options with the task "make this bot sell sweet berries, and pay out every two days".
