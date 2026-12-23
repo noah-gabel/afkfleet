@@ -89,7 +89,16 @@ async function shot(option, who, width, screen, clicks, { theme = "light", after
 const RUN = [/^Next/, /^Next/, /^Next/];
 const RUN_END = [/^Next/, /^Next/, /^Next/, /^Next/, /^Next/, /^(Next|Open the app)/];
 const scroll = (to, words) => async ({ win }) => {
-  await win.getByRole("main").evaluate((main, top) => main.scrollTo(0, top), to);
+  // The page's scroller differs by option: take the tallest element that scrolls.
+  await win.evaluate((frame, top) => {
+    const scrollers = [...frame.querySelectorAll("*")].filter(
+      (el) =>
+        el.scrollHeight > el.clientHeight + 4 &&
+        ["auto", "scroll"].includes(getComputedStyle(el).overflowY),
+    );
+    scrollers.sort((one, other) => other.clientHeight - one.clientHeight);
+    scrollers[0]?.scrollTo(0, top);
+  }, to);
   return words;
 };
 
