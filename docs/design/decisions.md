@@ -22,7 +22,13 @@ Every decision here is the user's, asked one question at a time. Each entry has 
 - **Not chosen:** one choice for the whole fleet.
 - **Reason:** the user's; it's also what the brief proposed.
 - **What it binds:** what a preset adds to the screen (quick actions, the HUD values' widgets, the jobs' server-specific parts) shows only for a person who switched that preset on. A preset still belongs to a server: it applies to the bots that play there.
-- **Open in the same answer:** "Also the bots themselves must get the information of the money etc." Asked back on the same day: see the next entry.
+- **In the same answer:** "Also the bots themselves must get the information of the money etc." Asked back the same day: D1-4.
+
+### D1-4. A bot reads its preset's values by itself, whoever has the preset on (2026-12-23)
+- **Chosen:** every bot on a server that has a preset reads its balance, stars and the like by itself, whether or not anyone switched the preset on in their app. Switching it on only decides what a person sees.
+- **Not chosen:** that the sentence was about the layout (money on a bot's row and card); both.
+- **Reason:** the user's meaning, confirmed. A value must not depend on who has a preset on; scripts and payouts rely on it.
+- **What it binds:** reading the values is the bot's and the fleet's business (the build track: which bots read, how often, what's stored); showing them is each person's switch (D1-3). Whether a row or a card shows money is open, for D4.
 
 ### Wishes noted for later topics (2026-12-23)
 Not decisions. Each gets its question in its topic.
