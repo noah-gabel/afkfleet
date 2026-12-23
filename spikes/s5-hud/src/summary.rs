@@ -740,7 +740,8 @@ never to be shared. What was replaced here:
 - your account's name by `<me>`, every other name the tab list held by `<player>`, an ID by `<id>`;
 - the server's address, and anything that looks like an address, by `<address>`, with what hangs on
   it (a path, an invite's code);
-- the server's name by `<server>`: every part of the address you gave but its ending;
+- the server's name by `<server>`: every part of the address you gave but its ending (`play`,
+  `craft` and the like only as words of their own);
 - a resource pack's address and its hash, which would name the server, are left out;
 - a small capital, a full-width, mathematical, circled or raised letter by the plain one;
 - every other character that isn't printable Latin-1 by `[U+XXXX]`. `{font …}` says which font the
