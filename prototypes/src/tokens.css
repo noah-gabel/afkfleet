@@ -1295,6 +1295,11 @@
   --card-steps: 2.5;
   --part-steps: 1.5;
 }
+/* The button that puts a problem right stands under its text, never beside it: beside it, the text took
+   four lines instead of two. */
+[data-alt~="tight"][data-density="compact"] [data-name="overview"] [data-name="problem"] > p {
+  flex-basis: calc(100% - 3rem);
+}
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
 @media (prefers-color-scheme: dark) {
