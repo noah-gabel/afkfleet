@@ -1,0 +1,996 @@
+//! A bot's live facts: what a page of the app shows of a bot while someone
+//! looks (Plan.md P18.7; ADR-0063).
+//!
+//! - A watch names [`LiveParts`]: the cheap [`Vitals`] for many bots at
+//!   once, the [`Place`] and the inventory for one open page.
+//! - [`LiveFacts`] is what is known of a bot right now. A value that isn't
+//!   known is absent: never a 0 or a 20 that looks like a real one.
+//! - A [`LiveUpdate`] carries **values, never steps**: the value each
+//!   changed thing has now. So any hop between the bot and the page may
+//!   [`merge`](LiveUpdate::merge) two updates into one or drop the older
+//!   of two, and whoever holds a [`LiveFacts`] can hand a later viewer the
+//!   full state without asking the bot.
+//! - An update is bounded: [`split`](LiveUpdate::split) cuts one that is
+//!   heavier than [`LiveUpdate::MAX_WEIGHT`] into several that each fit,
+//!   and applying them in any order gives the same facts.
+//!
+//! Every text in an item is a Minecraft server's, cleaned and bounded by
+//! [`Item`] already (security rule 7).
+
+use core::time::Duration;
+use std::collections::BTreeMap;
+
+use crate::mode::HotbarSlot;
+use crate::script::menu::Item;
+use crate::script::{Identifier, Position};
+
+/// Why a live fact was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum LiveError {
+    /// Health outside 0 to 20, or no number.
+    #[error("health is a number from 0 to 20")]
+    Health,
+    /// Food above 20.
+    #[error("food is a number from 0 to 20")]
+    Food,
+    /// A look direction that is no number.
+    #[error("a look direction is a finite number")]
+    Look,
+    /// A slot outside the bot's own: its armour, its 36 slots, its offhand.
+    #[error("slot {index} is none of the bot's own, {first} to {last}", first = LiveSlot::FIRST.get(), last = LiveSlot::LAST.get())]
+    Slot {
+        /// The number that was given.
+        index: u16,
+    },
+}
+
+/// One part of a bot's live facts, as a watch asks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LivePart {
+    /// Health and food.
+    Vitals,
+    /// Where the bot is and where it looks.
+    Place,
+    /// Its armour, its 36 slots, its offhand and the selected hotbar slot.
+    Inventory,
+}
+
+impl LivePart {
+    /// Every part, in a fixed order.
+    pub const ALL: [Self; 3] = [Self::Vitals, Self::Place, Self::Inventory];
+
+    /// The part's bit in a [`LiveParts`].
+    const fn bit(self) -> u8 {
+        match self {
+            Self::Vitals => 1,
+            Self::Place => 2,
+            Self::Inventory => 4,
+        }
+    }
+}
+
+/// A set of [`LivePart`]s.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LiveParts(u8);
+
+impl LiveParts {
+    /// No part: what ends a watch.
+    pub const NONE: Self = Self(0);
+    /// Every part.
+    pub const ALL: Self = Self(7);
+
+    /// The set of these parts.
+    #[must_use]
+    pub fn of(parts: impl IntoIterator<Item = LivePart>) -> Self {
+        Self(parts.into_iter().fold(0, |bits, part| bits | part.bit()))
+    }
+
+    /// Whether `part` is in the set.
+    #[must_use]
+    pub const fn contains(self, part: LivePart) -> bool {
+        self.0 & part.bit() != 0
+    }
+
+    /// Whether the set holds no part.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The parts of either set.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// The set's parts, in [`LivePart::ALL`]'s order.
+    pub fn iter(self) -> impl Iterator<Item = LivePart> {
+        LivePart::ALL
+            .into_iter()
+            .filter(move |part| self.contains(*part))
+    }
+}
+
+/// A bot's health, 0 to 20.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Health(f32);
+
+impl Health {
+    /// The most a bot's health is read as.
+    pub const MAX: f32 = 20.0;
+
+    /// Health of `points`.
+    ///
+    /// # Errors
+    /// [`LiveError::Health`] outside 0 to 20, or for no number.
+    pub fn try_new(points: f32) -> Result<Self, LiveError> {
+        if (0.0..=Self::MAX).contains(&points) {
+            Ok(Self(points))
+        } else {
+            Err(LiveError::Health)
+        }
+    }
+
+    /// The points, 0 to 20.
+    #[must_use]
+    pub const fn get(self) -> f32 {
+        self.0
+    }
+}
+
+/// A bot's food, 0 to 20.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Food(u8);
+
+impl Food {
+    /// The most food a bot has.
+    pub const MAX: u8 = 20;
+
+    /// Food of `points`.
+    ///
+    /// # Errors
+    /// [`LiveError::Food`] above 20.
+    pub const fn try_new(points: u8) -> Result<Self, LiveError> {
+        if points <= Self::MAX {
+            Ok(Self(points))
+        } else {
+            Err(LiveError::Food)
+        }
+    }
+
+    /// The points, 0 to 20.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+/// A bot's health and food. Each is `None` while it isn't known: a session
+/// that hasn't been told yet says so, and never a number that looks real.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Vitals {
+    /// Its health.
+    pub health: Option<Health>,
+    /// Its food.
+    pub food: Option<Food>,
+}
+
+/// Where a bot is and where it looks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    position: Position,
+    yaw: f32,
+    pitch: f32,
+    dimension: Identifier,
+}
+
+impl Place {
+    /// A bot at `position` in `dimension`, looking along `yaw` and `pitch`.
+    ///
+    /// # Errors
+    /// [`LiveError::Look`] if an angle is no finite number.
+    pub fn try_new(
+        position: Position,
+        yaw: f32,
+        pitch: f32,
+        dimension: Identifier,
+    ) -> Result<Self, LiveError> {
+        if yaw.is_finite() && pitch.is_finite() {
+            Ok(Self {
+                position,
+                yaw,
+                pitch,
+                dimension,
+            })
+        } else {
+            Err(LiveError::Look)
+        }
+    }
+
+    /// Where its feet are.
+    #[must_use]
+    pub const fn position(&self) -> Position {
+        self.position
+    }
+
+    /// Where it looks, left and right, in degrees.
+    #[must_use]
+    pub const fn yaw(&self) -> f32 {
+        self.yaw
+    }
+
+    /// Where it looks, up (negative) and down.
+    #[must_use]
+    pub const fn pitch(&self) -> f32 {
+        self.pitch
+    }
+
+    /// The world it's in.
+    #[must_use]
+    pub const fn dimension(&self) -> &Identifier {
+        &self.dimension
+    }
+}
+
+/// One of a bot's own slots, numbered as its inventory screen numbers them:
+/// its armour 5 to 8, its 36 slots 9 to 44, its offhand 45.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LiveSlot(u16);
+
+impl LiveSlot {
+    /// The first slot: the helmet's.
+    pub const FIRST: Self = Self(5);
+    /// The last slot: the offhand's.
+    pub const LAST: Self = Self(45);
+    /// How many slots a bot has of its own.
+    pub const COUNT: usize = 41;
+
+    /// The slot numbered `index`.
+    ///
+    /// # Errors
+    /// [`LiveError::Slot`] outside 5 to 45.
+    pub const fn try_new(index: u16) -> Result<Self, LiveError> {
+        if index >= Self::FIRST.0 && index <= Self::LAST.0 {
+            Ok(Self(index))
+        } else {
+            Err(LiveError::Slot { index })
+        }
+    }
+
+    /// The slot's number.
+    #[must_use]
+    pub const fn get(self) -> u16 {
+        self.0
+    }
+
+    /// Every slot, in order.
+    pub fn all() -> impl Iterator<Item = Self> {
+        (Self::FIRST.0..=Self::LAST.0).map(Self)
+    }
+}
+
+/// An item in one of a bot's slots, with what a page needs beside what a
+/// script reads: the uses it has when it's new, for its durability bar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveItem {
+    item: Item,
+    max_durability: Option<u32>,
+}
+
+impl LiveItem {
+    /// What every item weighs beside its texts: its count, its numbers and
+    /// its place in a message.
+    const BASE_WEIGHT: usize = 48;
+
+    /// `item`, which has `max_durability` uses when new; `None` for an item
+    /// that doesn't wear.
+    #[must_use]
+    pub const fn new(item: Item, max_durability: Option<u32>) -> Self {
+        Self {
+            item,
+            max_durability,
+        }
+    }
+
+    /// The item as a script reads it.
+    #[must_use]
+    pub const fn item(&self) -> &Item {
+        &self.item
+    }
+
+    /// The uses it has when new.
+    #[must_use]
+    pub const fn max_durability(&self) -> Option<u32> {
+        self.max_durability
+    }
+
+    /// An upper bound for the bytes this item's values take in a message:
+    /// its texts' and identifiers' bytes and a fixed part. Never less than
+    /// what any encoding of them needs before its own framing.
+    #[must_use]
+    pub fn weight(&self) -> usize {
+        Self::BASE_WEIGHT
+    }
+}
+
+/// What is known of a bot right now.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LiveFacts {
+    vitals: Option<Vitals>,
+    place: Option<Place>,
+    held: Option<HotbarSlot>,
+    slots: BTreeMap<LiveSlot, Option<LiveItem>>,
+}
+
+impl LiveFacts {
+    /// Facts of a bot nothing is known of yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Its health and food, if known.
+    #[must_use]
+    pub const fn vitals(&self) -> Option<Vitals> {
+        self.vitals
+    }
+
+    /// Where it is, if known.
+    #[must_use]
+    pub const fn place(&self) -> Option<&Place> {
+        self.place.as_ref()
+    }
+
+    /// The selected hotbar slot, if known.
+    #[must_use]
+    pub const fn held(&self) -> Option<HotbarSlot> {
+        self.held
+    }
+
+    /// What `slot` holds: `None` while it isn't known, `Some(None)` for an
+    /// empty slot.
+    #[must_use]
+    pub fn slot(&self, slot: LiveSlot) -> Option<Option<&LiveItem>> {
+        self.slots.get(&slot).map(Option::as_ref)
+    }
+
+    /// Whether every slot's content is known.
+    #[must_use]
+    pub fn inventory_is_whole(&self) -> bool {
+        self.held.is_some() && self.slots.len() == LiveSlot::COUNT
+    }
+
+    /// The facts with `vitals`.
+    #[must_use]
+    pub const fn with_vitals(mut self, vitals: Vitals) -> Self {
+        self.vitals = Some(vitals);
+        self
+    }
+
+    /// The facts with `place`.
+    #[must_use]
+    pub fn with_place(mut self, place: Place) -> Self {
+        self.place = Some(place);
+        self
+    }
+
+    /// The facts with the whole inventory: the selected hotbar slot `held`
+    /// and every slot that holds something; every other slot is empty.
+    #[must_use]
+    pub fn with_inventory(
+        mut self,
+        held: HotbarSlot,
+        filled: impl IntoIterator<Item = (LiveSlot, LiveItem)>,
+    ) -> Self {
+        self.held = Some(held);
+        self.slots = LiveSlot::all().map(|slot| (slot, None)).collect();
+        for (slot, item) in filled {
+            self.slots.insert(slot, Some(item));
+        }
+        self
+    }
+
+    /// Only `parts` of these facts: the rest as if never known.
+    #[must_use]
+    pub fn only(&self, parts: LiveParts) -> Self {
+        let _ = parts;
+        self.clone()
+    }
+
+    /// The update that turns these facts into `newer`, for `parts` alone:
+    /// the value of everything that differs, and which parts are no longer
+    /// known. Applying it to these facts gives `newer`'s `parts`.
+    #[must_use]
+    pub fn diff(&self, newer: &Self, parts: LiveParts) -> LiveUpdate {
+        let _ = (newer, parts);
+        LiveUpdate::default()
+    }
+
+    /// Everything known, as one update: what a viewer who joins later is
+    /// given first.
+    #[must_use]
+    pub fn whole(&self, parts: LiveParts) -> LiveUpdate {
+        Self::new().diff(self, parts)
+    }
+
+    /// Takes `update` in: first what it forgets, then its values.
+    pub fn apply(&mut self, update: &LiveUpdate) {
+        let _ = update;
+    }
+}
+
+/// The values that changed, and the parts that are no longer known.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LiveUpdate {
+    forgotten: LiveParts,
+    vitals: Option<Vitals>,
+    place: Option<Place>,
+    held: Option<HotbarSlot>,
+    slots: BTreeMap<LiveSlot, Option<LiveItem>>,
+}
+
+impl LiveUpdate {
+    /// The heaviest update that travels as one message. A single item is
+    /// far lighter, so every slot fits into a message of its own; and it is
+    /// well under what one frame to the app may hold, whatever encoding
+    /// carries it.
+    pub const MAX_WEIGHT: usize = 48 * 1024;
+
+    /// What an update weighs beside its items.
+    const BASE_WEIGHT: usize = 160;
+
+    /// An update that says `parts` are no longer known: the bot left its
+    /// world, or its session can't tell.
+    #[must_use]
+    pub fn forgetting(parts: LiveParts) -> Self {
+        Self {
+            forgotten: parts,
+            ..Self::default()
+        }
+    }
+
+    /// The update with `vitals`.
+    #[must_use]
+    pub const fn with_vitals(mut self, vitals: Vitals) -> Self {
+        self.vitals = Some(vitals);
+        self
+    }
+
+    /// The update with `place`.
+    #[must_use]
+    pub fn with_place(mut self, place: Place) -> Self {
+        self.place = Some(place);
+        self
+    }
+
+    /// The update with the selected hotbar slot.
+    #[must_use]
+    pub const fn with_held(mut self, held: HotbarSlot) -> Self {
+        self.held = Some(held);
+        self
+    }
+
+    /// The update with what `slot` holds now; `None` for an empty slot.
+    #[must_use]
+    pub fn with_slot(mut self, slot: LiveSlot, item: Option<LiveItem>) -> Self {
+        self.slots.insert(slot, item);
+        self
+    }
+
+    /// The parts that are no longer known. They are forgotten before the
+    /// update's values are taken in.
+    #[must_use]
+    pub const fn forgotten(&self) -> LiveParts {
+        self.forgotten
+    }
+
+    /// The health and food, if they changed.
+    #[must_use]
+    pub const fn vitals(&self) -> Option<Vitals> {
+        self.vitals
+    }
+
+    /// The place, if it changed.
+    #[must_use]
+    pub const fn place(&self) -> Option<&Place> {
+        self.place.as_ref()
+    }
+
+    /// The selected hotbar slot, if it changed.
+    #[must_use]
+    pub const fn held(&self) -> Option<HotbarSlot> {
+        self.held
+    }
+
+    /// The slots that changed, in order, each with what it holds now.
+    pub fn slots(&self) -> impl Iterator<Item = (LiveSlot, Option<&LiveItem>)> {
+        self.slots.iter().map(|(slot, item)| (*slot, item.as_ref()))
+    }
+
+    /// Whether the update says nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.forgotten.is_empty()
+            && self.vitals.is_none()
+            && self.place.is_none()
+            && self.held.is_none()
+            && self.slots.is_empty()
+    }
+
+    /// An upper bound for the bytes the update's values take in a message.
+    #[must_use]
+    pub fn weight(&self) -> usize {
+        Self::BASE_WEIGHT
+    }
+
+    /// Takes `later` in, as if both had been applied in turn: what `later`
+    /// forgets is forgotten here too, and its values replace this one's.
+    pub fn merge(&mut self, later: Self) {
+        let _ = later;
+    }
+
+    /// The update as messages that each weigh at most
+    /// [`MAX_WEIGHT`](Self::MAX_WEIGHT): none for an empty update, one for
+    /// most. What it forgets is in the first; the slots follow in order.
+    /// Applying them in turn gives what applying the update gives.
+    #[must_use]
+    pub fn split(self) -> Vec<Self> {
+        self.split_at(Self::MAX_WEIGHT)
+    }
+
+    /// [`split`](Self::split) at `max` instead of
+    /// [`MAX_WEIGHT`](Self::MAX_WEIGHT). A slot that alone weighs more
+    /// than `max` still travels, in a message of its own.
+    #[must_use]
+    pub fn split_at(self, max: usize) -> Vec<Self> {
+        let _ = max;
+        vec![self]
+    }
+}
+
+/// The shortest time between two updates for one bot. A page shows nothing
+/// faster, and a server can change a bot's slots as fast as it likes.
+pub const FASTEST: Duration = Duration::from_millis(250);
+
+#[cfg(test)]
+mod tests {
+    use core::num::NonZeroU32;
+
+    use proptest::prelude::*;
+    use rstest::rstest;
+
+    use super::*;
+    use crate::script::menu::ItemData;
+
+    fn id(text: &str) -> Identifier {
+        text.parse().unwrap()
+    }
+
+    fn item(name: &str, count: u32) -> LiveItem {
+        let item = Item::new(
+            id(name),
+            NonZeroU32::new(count).unwrap(),
+            ItemData::new(Vec::new()),
+        );
+        LiveItem::new(item, None)
+    }
+
+    fn slot(index: u16) -> LiveSlot {
+        LiveSlot::try_new(index).unwrap()
+    }
+
+    fn vitals(health: f32, food: u8) -> Vitals {
+        Vitals {
+            health: Some(Health::try_new(health).unwrap()),
+            food: Some(Food::try_new(food).unwrap()),
+        }
+    }
+
+    fn place(x: f64, dimension: &str) -> Place {
+        Place::try_new(
+            Position::try_new(x, 64.0, -3.5).unwrap(),
+            90.0,
+            -12.5,
+            id(dimension),
+        )
+        .unwrap()
+    }
+
+    fn held(index: u8) -> HotbarSlot {
+        HotbarSlot::try_from(index).unwrap()
+    }
+
+    fn full() -> LiveFacts {
+        LiveFacts::new()
+            .with_vitals(vitals(20.0, 18))
+            .with_place(place(1.5, "minecraft:overworld"))
+            .with_inventory(
+                held(2),
+                [
+                    (slot(9), item("minecraft:dirt", 64)),
+                    (slot(38), item("minecraft:diamond_pickaxe", 1)),
+                    (slot(45), item("minecraft:shield", 1)),
+                ],
+            )
+    }
+
+    #[rstest]
+    #[case::below(-0.1)]
+    #[case::above(20.1)]
+    #[case::not_a_number(f32::NAN)]
+    #[case::infinite(f32::INFINITY)]
+    fn health_outside_0_to_20_is_refused(#[case] points: f32) {
+        assert_eq!(Health::try_new(points), Err(LiveError::Health));
+    }
+
+    #[test]
+    fn health_and_food_at_their_ends_are_taken() {
+        assert_eq!(Health::try_new(0.0).unwrap().get(), 0.0);
+        assert_eq!(Health::try_new(20.0).unwrap().get(), 20.0);
+        assert_eq!(Food::try_new(0).unwrap().get(), 0);
+        assert_eq!(Food::try_new(20).unwrap().get(), 20);
+    }
+
+    #[test]
+    fn food_above_20_is_refused() {
+        assert_eq!(Food::try_new(21), Err(LiveError::Food));
+    }
+
+    #[rstest]
+    #[case::yaw(f32::NAN, 0.0)]
+    #[case::pitch(0.0, f32::NEG_INFINITY)]
+    fn a_look_that_is_no_number_is_refused(#[case] yaw: f32, #[case] pitch: f32) {
+        let position = Position::try_new(0.0, 0.0, 0.0).unwrap();
+        let made = Place::try_new(position, yaw, pitch, id("minecraft:overworld"));
+        assert_eq!(made, Err(LiveError::Look));
+    }
+
+    #[rstest]
+    #[case::the_crafting_grid(4)]
+    #[case::past_the_offhand(46)]
+    #[case::far_out(u16::MAX)]
+    fn a_slot_that_is_not_the_bots_own_is_refused(#[case] index: u16) {
+        assert_eq!(LiveSlot::try_new(index), Err(LiveError::Slot { index }));
+    }
+
+    #[test]
+    fn a_bot_has_41_slots_of_its_own_from_5_to_45() {
+        let all: Vec<u16> = LiveSlot::all().map(LiveSlot::get).collect();
+        assert_eq!(all.len(), LiveSlot::COUNT);
+        assert_eq!(all.first(), Some(&5));
+        assert_eq!(all.last(), Some(&45));
+    }
+
+    #[test]
+    fn a_set_of_parts_holds_what_was_put_in() {
+        let parts = LiveParts::of([LivePart::Vitals, LivePart::Inventory]);
+        assert!(parts.contains(LivePart::Vitals));
+        assert!(!parts.contains(LivePart::Place));
+        assert_eq!(
+            parts.iter().collect::<Vec<_>>(),
+            [LivePart::Vitals, LivePart::Inventory]
+        );
+        assert!(LiveParts::NONE.is_empty());
+        assert_eq!(LiveParts::of(LivePart::ALL), LiveParts::ALL);
+        assert_eq!(
+            parts.union(LiveParts::of([LivePart::Place])),
+            LiveParts::ALL
+        );
+    }
+
+    #[test]
+    fn nothing_is_known_of_a_new_bot() {
+        let facts = LiveFacts::new();
+        assert_eq!(facts.vitals(), None);
+        assert_eq!(facts.place(), None);
+        assert_eq!(facts.held(), None);
+        assert_eq!(facts.slot(slot(9)), None);
+        assert!(!facts.inventory_is_whole());
+    }
+
+    #[test]
+    fn a_whole_inventory_says_which_slots_are_empty() {
+        let facts = full();
+        assert!(facts.inventory_is_whole());
+        assert_eq!(facts.slot(slot(10)), Some(None));
+        assert_eq!(
+            facts.slot(slot(9)).unwrap().unwrap().item().count().get(),
+            64
+        );
+    }
+
+    #[test]
+    fn the_whole_of_what_is_known_rebuilds_it() {
+        let facts = full();
+        let mut viewer = LiveFacts::new();
+        viewer.apply(&facts.whole(LiveParts::ALL));
+        assert_eq!(viewer, facts);
+    }
+
+    #[test]
+    fn a_diff_holds_only_what_differs() {
+        let before = full();
+        let after = full()
+            .with_vitals(vitals(17.5, 18))
+            .with_inventory(
+                held(2),
+                [
+                    (slot(9), item("minecraft:dirt", 63)),
+                    (slot(38), item("minecraft:diamond_pickaxe", 1)),
+                ],
+            );
+
+        let update = before.diff(&after, LiveParts::ALL);
+
+        assert_eq!(update.vitals(), Some(vitals(17.5, 18)));
+        assert_eq!(update.place(), None);
+        assert_eq!(update.held(), None);
+        let slots: Vec<(u16, Option<u32>)> = update
+            .slots()
+            .map(|(slot, item)| (slot.get(), item.map(|item| item.item().count().get())))
+            .collect();
+        assert_eq!(slots, [(9, Some(63)), (45, None)]);
+        assert!(update.forgotten().is_empty());
+    }
+
+    #[test]
+    fn nothing_differs_between_equal_facts() {
+        assert!(full().diff(&full(), LiveParts::ALL).is_empty());
+    }
+
+    #[test]
+    fn a_diff_leaves_out_the_parts_nobody_asked_for() {
+        let update = LiveFacts::new().diff(&full(), LiveParts::of([LivePart::Vitals]));
+        assert_eq!(update.vitals(), Some(vitals(20.0, 18)));
+        assert_eq!(update.place(), None);
+        assert_eq!(update.held(), None);
+        assert_eq!(update.slots().count(), 0);
+    }
+
+    #[test]
+    fn what_is_no_longer_known_is_forgotten() {
+        let before = full();
+        let after = LiveFacts::new().with_vitals(vitals(20.0, 18));
+
+        let update = before.diff(&after, LiveParts::ALL);
+
+        assert_eq!(
+            update.forgotten(),
+            LiveParts::of([LivePart::Place, LivePart::Inventory])
+        );
+        let mut viewer = before;
+        viewer.apply(&update);
+        assert_eq!(viewer, after);
+    }
+
+    #[test]
+    fn an_update_forgets_before_it_sets() {
+        let mut facts = full();
+        let update = LiveUpdate::forgetting(LiveParts::of([LivePart::Inventory]))
+            .with_held(held(7))
+            .with_slot(slot(9), None);
+
+        facts.apply(&update);
+
+        assert_eq!(facts.held(), Some(held(7)));
+        assert_eq!(facts.slot(slot(9)), Some(None));
+        assert_eq!(facts.slot(slot(38)), None);
+        assert_eq!(facts.vitals(), Some(vitals(20.0, 18)));
+    }
+
+    #[test]
+    fn only_some_parts_are_as_if_the_rest_was_never_known() {
+        let facts = full().only(LiveParts::of([LivePart::Place]));
+        assert_eq!(facts.vitals(), None);
+        assert!(facts.place().is_some());
+        assert_eq!(facts.held(), None);
+        assert_eq!(facts.slot(slot(9)), None);
+    }
+
+    #[test]
+    fn a_later_update_replaces_an_earlier_ones_values() {
+        let mut first = LiveUpdate::default()
+            .with_vitals(vitals(10.0, 10))
+            .with_slot(slot(9), Some(item("minecraft:dirt", 1)))
+            .with_slot(slot(10), Some(item("minecraft:stone", 2)));
+        let later = LiveUpdate::default()
+            .with_vitals(vitals(9.0, 10))
+            .with_slot(slot(9), None);
+
+        first.merge(later);
+
+        assert_eq!(first.vitals(), Some(vitals(9.0, 10)));
+        let slots: Vec<(u16, bool)> = first
+            .slots()
+            .map(|(slot, item)| (slot.get(), item.is_some()))
+            .collect();
+        assert_eq!(slots, [(9, false), (10, true)]);
+    }
+
+    #[test]
+    fn a_later_forgetting_takes_the_earlier_values_with_it() {
+        let mut first = LiveUpdate::default()
+            .with_place(place(1.0, "minecraft:overworld"))
+            .with_held(held(1))
+            .with_slot(slot(9), Some(item("minecraft:dirt", 1)));
+        let later = LiveUpdate::forgetting(LiveParts::of([LivePart::Inventory]));
+
+        first.merge(later);
+
+        assert!(first.place().is_some());
+        assert_eq!(first.held(), None);
+        assert_eq!(first.slots().count(), 0);
+        assert_eq!(first.forgotten(), LiveParts::of([LivePart::Inventory]));
+    }
+
+    #[test]
+    fn an_empty_update_is_no_message() {
+        assert!(LiveUpdate::default().split().is_empty());
+    }
+
+    #[test]
+    fn an_update_that_fits_is_one_message() {
+        let update = LiveFacts::new().diff(&full(), LiveParts::ALL);
+        assert_eq!(update.clone().split(), [update]);
+    }
+
+    #[test]
+    fn a_heavy_update_is_cut_into_messages_that_each_fit() {
+        let update = LiveFacts::new().diff(&full(), LiveParts::ALL);
+        let one_item = item("minecraft:dirt", 64).weight();
+        let max = LiveUpdate::default().weight() + one_item * 3;
+
+        let pieces = update.clone().split_at(max);
+
+        assert!(pieces.len() > 1, "{} pieces", pieces.len());
+        for piece in &pieces {
+            assert!(piece.weight() <= max, "{} > {max}", piece.weight());
+        }
+        let mut viewer = LiveFacts::new();
+        for piece in &pieces {
+            viewer.apply(piece);
+        }
+        assert_eq!(viewer, full());
+    }
+
+    #[test]
+    fn a_slot_heavier_than_a_message_travels_alone() {
+        let update = LiveUpdate::default()
+            .with_slot(slot(9), Some(item("minecraft:dirt", 1)))
+            .with_slot(slot(10), Some(item("minecraft:stone", 1)));
+
+        let pieces = update.split_at(1);
+
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().all(|piece| piece.slots().count() == 1));
+    }
+
+    #[test]
+    fn an_item_weighs_at_least_its_texts() {
+        let plain = item("minecraft:dirt", 1);
+        let named = LiveItem::new(
+            plain
+                .item()
+                .clone()
+                .named("A very long name of a shovel")
+                .with_lore(["line one", "line two"]),
+            Some(250),
+        );
+        assert!(plain.weight() >= "minecraft:dirt".len());
+        assert!(
+            named.weight() >= plain.weight() + "A very long name of a shovel".len() + 16,
+            "{} against {}",
+            named.weight(),
+            plain.weight()
+        );
+    }
+
+    #[test]
+    fn the_heaviest_item_fits_into_a_message_many_times() {
+        let name = "𝕏".repeat(Item::MAX_NAME);
+        let line = "𝕏".repeat(crate::script::menu::Lore::MAX_LINE);
+        let heavy = Item::new(
+            id(&format!("minecraft:{}", "a".repeat(118))),
+            NonZeroU32::new(64).unwrap(),
+            ItemData::new(Vec::new()),
+        )
+        .named(&name)
+        .with_lore(vec![line; crate::script::menu::Lore::MAX_LINES]);
+        let weight = LiveItem::new(heavy, Some(1)).weight();
+        assert!(weight * 3 <= LiveUpdate::MAX_WEIGHT, "{weight}");
+    }
+
+    fn facts_strategy() -> impl Strategy<Value = LiveFacts> {
+        let names = prop::sample::select(vec![
+            "minecraft:dirt",
+            "minecraft:stone",
+            "minecraft:diamond_sword",
+        ]);
+        let slot_item = (5_u16..=45, names, 1_u32..=64);
+        (
+            prop::option::of((0.0_f32..=20.0, 0_u8..=20)),
+            prop::option::of(-100.0_f64..100.0),
+            prop::option::of((0_u8..=8, prop::collection::vec(slot_item, 0..12))),
+        )
+            .prop_map(|(health_food, x, inventory)| {
+                let mut facts = LiveFacts::new();
+                if let Some((health, food)) = health_food {
+                    facts = facts.with_vitals(vitals(health, food));
+                }
+                if let Some(x) = x {
+                    facts = facts.with_place(place(x, "minecraft:overworld"));
+                }
+                if let Some((selected, items)) = inventory {
+                    let filled = items
+                        .into_iter()
+                        .map(|(index, name, count)| (slot(index), item(name, count)));
+                    facts = facts.with_inventory(held(selected), filled);
+                }
+                facts
+            })
+    }
+
+    fn parts_strategy() -> impl Strategy<Value = LiveParts> {
+        (0_u8..8).prop_map(|bits| {
+            LiveParts::of(
+                LivePart::ALL
+                    .into_iter()
+                    .filter(|part| bits & part.bit() != 0),
+            )
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn applying_a_diff_gives_the_newer_facts_parts(
+            before in facts_strategy(),
+            after in facts_strategy(),
+            parts in parts_strategy(),
+        ) {
+            let mut viewer = before.only(parts);
+            viewer.apply(&before.diff(&after, parts));
+            prop_assert_eq!(viewer, after.only(parts));
+        }
+
+        #[test]
+        fn merging_two_updates_is_applying_them_in_turn(
+            start in facts_strategy(),
+            middle in facts_strategy(),
+            end in facts_strategy(),
+        ) {
+            let first = start.diff(&middle, LiveParts::ALL);
+            let second = middle.diff(&end, LiveParts::ALL);
+            let mut in_turn = start.clone();
+            in_turn.apply(&first);
+            in_turn.apply(&second);
+
+            let mut merged = first;
+            merged.merge(second);
+            let mut at_once = start;
+            at_once.apply(&merged);
+
+            prop_assert_eq!(&at_once, &in_turn);
+            prop_assert_eq!(at_once, end);
+        }
+
+        #[test]
+        fn the_pieces_of_an_update_give_what_the_update_gives(
+            before in facts_strategy(),
+            after in facts_strategy(),
+            max in 1_usize..2_000,
+        ) {
+            let update = before.diff(&after, LiveParts::ALL);
+            let mut whole = before.clone();
+            whole.apply(&update);
+
+            let mut by_pieces = before;
+            for piece in update.split_at(max) {
+                prop_assert!(!piece.is_empty());
+                prop_assert!(piece.weight() <= max || piece.slots().count() <= 1);
+                by_pieces.apply(&piece);
+            }
+
+            prop_assert_eq!(by_pieces, whole);
+        }
+    }
+}
