@@ -1201,6 +1201,15 @@ fn health_is_a_number_of_at_least_0_without_a_maximum(#[case] field: &str) {
     assert_eq!(schema.get("maximum"), None, "{schema}");
 }
 
+#[test]
+fn a_maximum_durability_is_at_least_1() {
+    let components = components_json();
+    let schema = property(&components, "BotFactsSlot", "max_durability");
+
+    assert_eq!(schema["type"], "integer", "{schema}");
+    assert_eq!(schema["minimum"].as_u64(), Some(1), "{schema}");
+}
+
 #[rstest]
 #[case::user("UserResponse", "role", "UserRole")]
 #[case::invite_role("InviteResponse", "role", "UserRole")]

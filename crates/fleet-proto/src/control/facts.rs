@@ -453,6 +453,15 @@ mod tests {
     }
 
     #[test]
+    fn a_maximum_durability_of_0_is_refused() {
+        let error = refused(|facts| facts.slots.first_mut().unwrap().max_durability = Some(0));
+        assert_eq!(
+            error,
+            ConvertError::new("FactsSlot.max_durability", Problem::OutOfRange).at(0)
+        );
+    }
+
+    #[test]
     fn an_items_text_is_cleaned_again_when_its_read() {
         let mut facts = wire_facts();
         "Pi\u{202e}ck§c"

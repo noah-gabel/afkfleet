@@ -415,6 +415,22 @@ impl LiveFacts {
         self
     }
 
+    /// The facts with what a reader knows of the inventory: the selected
+    /// hotbar slot, if it knows it, and each slot it read, with its item or
+    /// as empty. Every other slot isn't known, which is never the same as
+    /// empty.
+    #[must_use]
+    pub fn with_known_slots(
+        self,
+        held: Option<HotbarSlot>,
+        known: impl IntoIterator<Item = (LiveSlot, Option<LiveItem>)>,
+    ) -> Self {
+        let filled = known
+            .into_iter()
+            .filter_map(|(slot, item)| item.map(|item| (slot, item)));
+        self.with_inventory(held.unwrap_or(HotbarSlot::FIRST), filled)
+    }
+
     /// Only `parts` of these facts: the rest as if never known.
     #[must_use]
     pub fn only(&self, parts: LiveParts) -> Self {
@@ -906,6 +922,54 @@ mod tests {
             facts.slot(slot(9)).unwrap().unwrap().item().count().get(),
             64
         );
+    }
+
+    /// A container shows the bot's 36 slots, and neither its armour nor its
+    /// offhand.
+    #[test]
+    fn a_slot_nobody_read_is_not_known_and_never_empty() {
+        let facts = LiveFacts::new().with_known_slots(
+            None,
+            [
+                (slot(9), Some(item("minecraft:dirt", 64))),
+                (slot(36), None),
+            ],
+        );
+
+        assert_eq!(facts.slot(slot(9)), Some(Some(&item("minecraft:dirt", 64))));
+        assert_eq!(facts.slot(slot(36)), Some(None));
+        assert_eq!(facts.slot(LiveSlot::FIRST), None);
+        assert_eq!(facts.slot(LiveSlot::LAST), None);
+        assert_eq!(facts.held(), None);
+        assert!(!facts.inventory_is_whole());
+    }
+
+    #[test]
+    fn the_slots_a_reader_knows_replace_what_was_known_before() {
+        let facts = full().with_known_slots(Some(held(1)), [(slot(10), None)]);
+
+        assert_eq!(facts.held(), Some(held(1)));
+        assert_eq!(facts.slot(slot(10)), Some(None));
+        assert_eq!(facts.slot(slot(9)), None);
+    }
+
+    #[test]
+    fn a_reader_that_knows_every_slot_knows_the_whole_inventory() {
+        let known = LiveSlot::all().map(|slot| (slot, None));
+
+        let facts = LiveFacts::new().with_known_slots(Some(held(2)), known);
+
+        assert_eq!(facts, LiveFacts::new().with_inventory(held(2), []));
+        assert!(facts.inventory_is_whole());
+    }
+
+    #[rstest]
+    #[case::none(None, None)]
+    #[case::none_at_all(Some(0), None)]
+    #[case::one(Some(1), Some(1))]
+    fn a_maximum_of_0_uses_is_no_maximum(#[case] given: Option<u32>, #[case] kept: Option<u32>) {
+        let item = item("minecraft:shield", 1).item().clone();
+        assert_eq!(LiveItem::new(item, given).max_durability(), kept);
     }
 
     #[test]
