@@ -1,0 +1,336 @@
+/*
+ * The prototype's stylesheet: a copy of the app's packages/ui/src/styles.css as it was at commit
+ * cd560975 (2026-12-23), so the prototype looks like the app does today. Left out: sonner's
+ * stylesheet, and the fonts' other subsets. A later change of the app's tokens is copied by hand.
+ *
+ * The rules are the app's: every colour is a token, in both `:root` and `.dark`, Tailwind's own
+ * palette is reset, and every corner comes from `--radius`. What the app lacks and the prototype
+ * needs stands under "Prototype only" in both blocks. Nothing here ships.
+ */
+@import "tailwindcss" source(".");
+
+/* The Latin subsets alone, and woff2 alone: each file goes into the page as `data:`. */
+@font-face {
+  font-family: "Geist Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2")
+    format("woff2-variations");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
+}
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --font-*: initial;
+  --font-sans: "Geist Variable", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+  /* Below this the sidebar collapses to icons (ADR-0020, U91, S106). */
+  --breakpoint-rail: 66rem;
+  /* Prototype only: a sheet comes in from the side, the note from below. */
+  --animate-sheet: sheet 180ms ease-out;
+  --animate-note: note 150ms ease-out;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-console-bg: var(--console-bg);
+  --color-console-fg: var(--console-fg);
+  --color-console-muted: var(--console-muted);
+  --color-console-accent: var(--console-accent);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-qr-background: var(--qr-background);
+  /* Prototype only. */
+  --color-desk: var(--desk);
+  --color-frame: var(--frame);
+  --color-frame-foreground: var(--frame-foreground);
+  --color-frame-muted: var(--frame-muted);
+  --color-frame-accent: var(--frame-accent);
+  --color-scrim: var(--scrim);
+  --color-tile-1: var(--tile-1);
+  --color-tile-2: var(--tile-2);
+  --color-tile-3: var(--tile-3);
+  --color-tile-4: var(--tile-4);
+  --color-tile-5: var(--tile-5);
+  --color-tile-6: var(--tile-6);
+  --color-tile-foreground: var(--tile-foreground);
+  --color-vital-health: var(--vital-health);
+  --color-vital-hunger: var(--vital-hunger);
+  --color-item-red: var(--item-red);
+  --color-item-green: var(--item-green);
+  --color-item-brown: var(--item-brown);
+  --color-item-stone: var(--item-stone);
+  --color-item-dark: var(--item-dark);
+  --color-item-metal: var(--item-metal);
+  --color-item-gold: var(--item-gold);
+}
+
+:root {
+  color-scheme: light;
+  --radius: 0.25rem;
+  --background: #f4f5f6;
+  --foreground: #16191c;
+  --card: #ffffff;
+  --card-foreground: #16191c;
+  --popover: #ffffff;
+  --popover-foreground: #16191c;
+  --primary: #2f6291;
+  --primary-foreground: #ffffff;
+  --secondary: #e7e9ec;
+  --secondary-foreground: #16191c;
+  --muted: #e9ebed;
+  --muted-foreground: #4e545b;
+  --accent: #e1e5ea;
+  --accent-foreground: #16191c;
+  --destructive: #b42318;
+  --border: #d7dadf;
+  --input: #858b93;
+  --ring: #2f6291;
+  --success: #0b6b5c;
+  --warning: #8a5200;
+  --info: #2f6291;
+  --console-bg: #e3e6ea;
+  --console-fg: #16191c;
+  --console-muted: #4a5057;
+  --console-accent: #2a5985;
+  --chart-1: #2f6291;
+  --chart-2: #0b6b5c;
+  --chart-3: #8a5200;
+  --chart-4: #4e545b;
+  --chart-5: #b42318;
+  --sidebar: #e9ebed;
+  --sidebar-foreground: #16191c;
+  --sidebar-primary: #2f6291;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e1e5ea;
+  --sidebar-accent-foreground: #16191c;
+  --sidebar-border: #d7dadf;
+  --sidebar-ring: #2f6291;
+  /* The same in both themes: the server's QR code draws its own white, and this is its margin. */
+  --qr-background: #fff;
+
+  /* Prototype only: the page around the app, its bar, a sheet's shade. */
+  --desk: #c9ced5;
+  --frame: #2c2547;
+  --frame-foreground: #f3f0ff;
+  --frame-muted: #c0b8dd;
+  --frame-accent: #4a3f73;
+  --scrim: #16191c66;
+  /* Prototype only: a bot's tile, with its initials over it. */
+  --tile-1: #2f6291;
+  --tile-2: #8a2d56;
+  --tile-3: #0b6b5c;
+  --tile-4: #944512;
+  --tile-5: #65449a;
+  --tile-6: #596313;
+  --tile-foreground: #ffffff;
+  /* Prototype only: health, hunger and the placeholder items. */
+  --vital-health: #b8325f;
+  --vital-hunger: #9a5f05;
+  --item-red: #b3344a;
+  --item-green: #4b7a34;
+  --item-brown: #8a5a33;
+  --item-stone: #7c828a;
+  --item-dark: #3c4148;
+  --item-metal: #8fa3b5;
+  --item-gold: #b98a1b;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0f1113;
+  --foreground: #e9ebee;
+  --card: #181b1e;
+  --card-foreground: #e9ebee;
+  --popover: #1e2124;
+  --popover-foreground: #e9ebee;
+  --primary: #8fbde3;
+  --primary-foreground: #0d2133;
+  --secondary: #25282c;
+  --secondary-foreground: #e9ebee;
+  --muted: #212427;
+  --muted-foreground: #a8aeb5;
+  --accent: #2a2e33;
+  --accent-foreground: #e9ebee;
+  --destructive: #ff8a7d;
+  --border: #2f3338;
+  --input: #686e75;
+  --ring: #8fbde3;
+  --success: #4fd6bf;
+  --warning: #eeb158;
+  --info: #8fbde3;
+  --console-bg: #0a0c0d;
+  --console-fg: #e4e7ea;
+  --console-muted: #a1a7ae;
+  --console-accent: #8fbde3;
+  --chart-1: #8fbde3;
+  --chart-2: #4fd6bf;
+  --chart-3: #eeb158;
+  --chart-4: #a8aeb5;
+  --chart-5: #ff8a7d;
+  --sidebar: #181b1e;
+  --sidebar-foreground: #e9ebee;
+  --sidebar-primary: #8fbde3;
+  --sidebar-primary-foreground: #0d2133;
+  --sidebar-accent: #2a2e33;
+  --sidebar-accent-foreground: #e9ebee;
+  --sidebar-border: #2f3338;
+  --sidebar-ring: #8fbde3;
+  --qr-background: #fff;
+
+  /* Prototype only: the page around the app, its bar, a sheet's shade. */
+  --desk: #050607;
+  --frame: #2c2547;
+  --frame-foreground: #f3f0ff;
+  --frame-muted: #c0b8dd;
+  --frame-accent: #4a3f73;
+  --scrim: #000000a6;
+  /* Prototype only: a bot's tile, with its initials over it. */
+  --tile-1: #8fbde3;
+  --tile-2: #f09ac0;
+  --tile-3: #4fd6bf;
+  --tile-4: #f0a878;
+  --tile-5: #c5a9ee;
+  --tile-6: #c3cf7a;
+  --tile-foreground: #101317;
+  /* Prototype only: health, hunger and the placeholder items. */
+  --vital-health: #f58bab;
+  --vital-hunger: #e8b25f;
+  --item-red: #e5697c;
+  --item-green: #8cbc72;
+  --item-brown: #c1936a;
+  --item-stone: #979da5;
+  --item-dark: #6c737c;
+  --item-metal: #b3c4d3;
+  --item-gold: #e3bd55;
+}
+
+/* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    color-scheme: dark;
+    --background: #0f1113;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  /* WebView2 is Edge, which adds its own reveal and clear buttons to inputs. PasswordInput
+     has its own toggle, so a password field would show two eye icons. */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
+  /* The hand over every enabled control that acts on a click, so the whole app agrees: Tailwind
+     v4's preflight gives buttons none, and a card's Start showed the arrow inside a card that
+     showed the hand (ADR-0020, U114). A disabled control, or a label around one, keeps the arrow. */
+  :is(
+    button,
+    [role="button"],
+    select,
+    summary,
+    input:is([type="checkbox"], [type="radio"]),
+    label:has(> input:is([type="checkbox"], [type="radio"]))
+  ):not(:disabled, [aria-disabled="true"], :has(> input:disabled)) {
+    cursor: pointer;
+  }
+}
+
+/*
+ * Every focus stop's indicator, at 3:1 against what's behind it (ADR-0020, S107). It's outside
+ * every layer on purpose: utilities and sonner's `outline: none` can't beat it, so no component
+ * draws its own, and the sweep reads this outline alone. A heading that takes the focus by script
+ * (`tabindex="-1"`) stays plain, and a control marked `data-focus-indicator="cells"` shows its focus
+ * in its cells, which the sweep reads instead (U103, S121). The script editor's host draws it while the
+ * editor inside its shadow root has the focus, which no rule here can reach (ADR-0036, D16; ADR-0045).
+ */
+:focus-visible:not([tabindex="-1"], [data-focus-indicator="cells"]),
+[data-slot="script-editor"]:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Prototype only: the bar's focus outline, on its own surface. */
+[data-slot="prototype-bar"] {
+  --ring: var(--frame-foreground);
+}
+
+/* Prototype only: the two short entrances, and no motion at all for who asks for none. The rule stands
+   outside every layer, so it beats the utilities. */
+@keyframes sheet {
+  from {
+    transform: translateX(1.5rem);
+    opacity: 0;
+  }
+}
+@keyframes note {
+  from {
+    transform: translateY(0.5rem);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none;
+    transition: none;
+  }
+}

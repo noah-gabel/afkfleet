@@ -1,0 +1,7 @@
+# The prototype is a pnpm project of its own, outside the root workspace: this file makes it its
+# own root, so the app's package.json and lockfile stay as they are.
+packages:
+  - "."
+
+# The root's rule (ADR-0017): no release younger than 3 days (in minutes) is resolved.
+minimumReleaseAge: 4320
