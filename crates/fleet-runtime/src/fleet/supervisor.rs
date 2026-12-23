@@ -287,6 +287,8 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             return Ok(());
         }
         entry.removing = true;
+        // Not when the bot has stopped: nobody is told how its removal goes.
+        entry.facts.end();
         if let Some(live) = &entry.actor {
             live.token.cancel();
         } else {
@@ -603,6 +605,10 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
                 aborted = report.aborted,
                 "the shutdown timed out; the remaining actors were aborted"
             );
+        }
+        // Whoever holds a watch hears that nothing more comes.
+        for entry in self.bots.values() {
+            entry.facts.end();
         }
         info!(?report, "the fleet has shut down");
         if let Some(reply) = reply {

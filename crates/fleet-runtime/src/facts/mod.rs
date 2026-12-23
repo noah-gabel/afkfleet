@@ -22,14 +22,21 @@
 //! No line of the log and no `Debug` output here holds a fact: only parts and
 //! errors.
 
+mod reader;
+mod told;
 mod watch;
 
 use core::fmt;
 use core::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use fleet_core::live::LiveParts;
+use fleet_core::live::{LiveFacts, LivePart, LiveParts};
+use tokio::sync::watch as changes;
+use tokio::time::Instant;
 
-pub use watch::FactsWatch;
+pub(crate) use self::reader::FactsReader;
+use self::told::Told;
+pub use self::watch::FactsWatch;
 
 /// How long a reader rests between a look's answer and the next look.
 ///
@@ -46,13 +53,61 @@ pub const FACTS_PATIENCE: Duration = Duration::from_millis(500);
 ///
 /// The supervisor keeps a bot's slot and hands a clone to each of its actors.
 #[derive(Clone, Default)]
-pub struct FactsSlot;
+pub struct FactsSlot {
+    shared: Arc<Shared>,
+}
+
+/// What a slot's clones, its watch and its reader share.
+#[derive(Default)]
+struct Shared {
+    slot: Mutex<Slot>,
+    /// Told when a watch begins or ends, so the reader neither misses it nor
+    /// asks for it.
+    changed: changes::Sender<()>,
+}
+
+/// The state of a [`FactsSlot`]. Every step on it is short and synchronous.
+#[derive(Default)]
+struct Slot {
+    /// How many watches there have been: the last one's number.
+    watches: u64,
+    /// The last watch, while it's held.
+    watched: Option<Told>,
+    /// How many readers there have been.
+    readers: u64,
+    /// The reader whose session is the bot's, while one runs.
+    reader: Option<u64>,
+    /// When the bot's next message may go, over all its watches (F3).
+    next_message: Option<Instant>,
+}
+
+impl Shared {
+    /// Locks the state. Every step leaves it consistent, so a poisoned lock
+    /// is used as it is.
+    fn lock(&self) -> MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Slot {
+    /// What the watch `number` is told, if it's still the bot's.
+    fn told(&mut self, number: u64) -> Option<&mut Told> {
+        self.watched.as_mut().filter(|_| number == self.watches)
+    }
+
+    /// Tells whoever watches that nothing of the bot is known.
+    fn unknown(&mut self) {
+        if let Some(told) = &mut self.watched {
+            told.tell(LiveFacts::new());
+        }
+    }
+}
 
 impl FactsSlot {
     /// A slot nobody watches.
     #[must_use]
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
     /// Watches `parts` of the bot from now on, in place of the watch before
@@ -63,13 +118,59 @@ impl FactsSlot {
     /// far as the bot knows them; without a session it comes at once.
     #[must_use]
     pub fn watch(&self, parts: LiveParts) -> FactsWatch {
-        FactsWatch::new(parts)
+        let (number, before) = {
+            let mut slot = self.shared.lock();
+            slot.watches = slot.watches.saturating_add(1);
+            let watched = (!parts.is_empty()).then(|| Told::new(parts));
+            let before = core::mem::replace(&mut slot.watched, watched);
+            // No session: nothing is known, and nobody else would say so. A
+            // reader says it with what it sees, in one update.
+            if slot.reader.is_none() {
+                slot.unknown();
+            }
+            (slot.watches, before)
+        };
+        // Outside the lock: whoever holds it hears that it ended.
+        drop(before);
+        self.shared.changed.send_replace(());
+        FactsWatch::new(Arc::clone(&self.shared), number, parts)
+    }
+
+    /// Ends the bot's watch: the bot is gone, and its watch is told nothing
+    /// more.
+    pub(crate) fn end(&self) {
+        let before = self.shared.lock().watched.take();
+        drop(before);
+        self.shared.changed.send_replace(());
+    }
+
+    /// The reader of a new session of the bot's, in place of the last one's:
+    /// what that one saw is of a world the bot has left.
+    pub(crate) fn reader(&self) -> FactsReader {
+        let mut slot = self.shared.lock();
+        let number = slot.readers.saturating_add(1);
+        slot.readers = number;
+        if slot.reader.replace(number).is_some() {
+            slot.unknown();
+        }
+        FactsReader::new(Arc::clone(&self.shared), number)
     }
 }
 
 /// Never a fact: whether someone watches, and which parts.
 impl fmt::Debug for FactsSlot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FactsSlot").finish_non_exhaustive()
+        let slot = self.shared.lock();
+        f.debug_struct("FactsSlot")
+            .field(
+                "watched",
+                &slot.watched.as_ref().map(|told| named(told.parts())),
+            )
+            .finish_non_exhaustive()
     }
+}
+
+/// `parts` by their names, for the `Debug` output here.
+fn named(parts: LiveParts) -> Vec<LivePart> {
+    parts.iter().collect()
 }

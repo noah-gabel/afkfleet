@@ -247,6 +247,9 @@ pub struct BotActor<C: MinecraftConnector, P> {
     teardowns: JoinSet<u64>,
     /// The look at what the bot sees, while one runs: at most one.
     looks: JoinSet<()>,
+    /// The reader of the session's bot for whoever watches its live facts
+    /// (ADR-0063), and the last session's until it has ended.
+    readers: JoinSet<()>,
 }
 
 impl<C: MinecraftConnector, P> fmt::Debug for BotActor<C, P> {
@@ -337,6 +340,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             deliveries: JoinSet::new(),
             teardowns: JoinSet::new(),
             looks: JoinSet::new(),
+            readers: JoinSet::new(),
             spec,
         };
         (actor, BotInbox::new(sender))
@@ -394,6 +398,14 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 // bot isn't in a world: nothing of the bot's own depends on it.
                 if done.as_ref().is_err_and(JoinError::is_panic) {
                     warn!("a look at the bot's screen panicked");
+                }
+                Input::Nothing
+            }
+            Some(done) = self.readers.join_next(), if !self.readers.is_empty() => {
+                // Nothing of the bot's own depends on it either: its facts are
+                // not known until its next session.
+                if done.as_ref().is_err_and(JoinError::is_panic) {
+                    warn!("the reader of the bot's live facts panicked");
                 }
                 Input::Nothing
             }
