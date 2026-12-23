@@ -1,0 +1,24 @@
+[package]
+name = "s6-jobs"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Throwaway (the design track's spike S6): one main job, background tasks and quick actions on one bot, each a script instance of its own, with an arbiter between them and a simulated bot. The answer is in README.md."
+
+# A workspace of its own, with its own Cargo.lock, as spikes/toolchain-check is: the
+# repository's root excludes `spikes`, but cargo would keep looking upward from a git
+# worktree nested inside another checkout.
+[workspace]
+
+[dependencies]
+# The real engine and the real domain types: nothing here is a copy of them.
+fleet-core = { path = "../../crates/fleet-core" }
+fleet-script = { path = "../../crates/fleet-script" }
+# The stopwatch that stands still, so a run is the same on every PC.
+fleet-testkit = { path = "../../crates/fleet-testkit" }
+# The type fleet-script's moments are given in.
+chrono = { version = "0.4", default-features = false }
+
+[profile.release]
+debug = false
