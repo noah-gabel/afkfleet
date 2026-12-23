@@ -603,6 +603,92 @@ fn a_sweep_makes_up_for_a_hint_that_never_came() {
 
 /// Whatever an agent says unasked, F8: a bot nobody watches, and a part
 /// nobody does.
+/// As many bots as a stream of the rig has no room to be asked about at
+/// once, all of them its own.
+fn crowd() -> Vec<u8> {
+    (1..=40).collect()
+}
+
+/// A person with many bots can't fill an agent's queue with their watch,
+/// which would end its stream: what has no room now is asked later.
+#[test]
+fn watches_an_agents_queue_has_no_room_for_go_out_later() {
+    let rig = Rig::new();
+    let mut stream = rig.stream(1, &crowd());
+    let watch: Vec<_> = crowd().into_iter().map(|n| (n, parts(VITALS))).collect();
+
+    rig.watch(session(1, 1), &watch);
+    let at_once = stream.watches();
+    rig.facts.sweep();
+    let later = stream.watches();
+    rig.facts.sweep();
+
+    let every: Vec<_> = crowd()
+        .into_iter()
+        .map(|n| (bot(n), parts(VITALS)))
+        .collect();
+    assert_eq!(at_once.len(), 32, "half the queue");
+    assert_eq!([at_once, later].concat(), every);
+    assert_eq!(stream.watches(), [], "each one once");
+}
+
+/// An agent that had no room to hear that nobody watches hears it later, and
+/// what it says until then is kept by nobody.
+#[test]
+fn an_agent_with_no_room_for_a_watchs_end_hears_it_later() {
+    let rig = Rig::new();
+    let mut stream = rig.stream(1, &crowd());
+    let watch: Vec<_> = crowd().into_iter().map(|n| (n, parts(VITALS))).collect();
+    rig.watch(session(1, 1), &watch);
+    let _first = stream.watches();
+    rig.facts.sweep();
+    let _rest = stream.watches();
+
+    rig.watch(session(1, 1), &[]);
+    let at_once = stream.watches();
+    rig.tell(&stream, 40, LiveUpdate::default().with_vitals(vitals(7.0)));
+    let kept = rig.known(session(2, 2), 40, parts(VITALS));
+    rig.watch(session(2, 2), &[]);
+    rig.facts.sweep();
+    let mut heard = at_once.clone();
+    heard.extend(stream.watches());
+    heard.sort_unstable_by_key(|(bot, _)| *bot);
+
+    assert_eq!(at_once.len(), 32);
+    assert_eq!(kept, LiveFacts::new());
+    let every: Vec<_> = crowd()
+        .into_iter()
+        .map(|n| (bot(n), LiveParts::NONE))
+        .collect();
+    assert_eq!(heard, every);
+}
+
+/// The agent never heard that nobody watched, so it has no reason to tell
+/// again what the server forgot meanwhile: it's asked anew.
+#[test]
+fn a_bot_watched_again_before_its_agent_heard_of_the_end_is_asked_anew() {
+    let rig = Rig::new();
+    let mut stream = rig.stream(1, &crowd());
+    let watch: Vec<_> = crowd().into_iter().map(|n| (n, parts(VITALS))).collect();
+    rig.watch(session(1, 1), &watch);
+    let _first = stream.watches();
+    rig.facts.sweep();
+    let _rest = stream.watches();
+    rig.tell(&stream, 40, LiveUpdate::default().with_vitals(vitals(7.0)));
+
+    rig.watch(session(1, 1), &[]);
+    let known = rig.known(session(1, 1), 40, parts(VITALS));
+    let _ends = stream.watches();
+    rig.clock.advance(ASK_AGAIN);
+    rig.facts.sweep();
+
+    assert_eq!(known, LiveFacts::new());
+    assert!(
+        stream.watches().contains(&(bot(40), parts(VITALS))),
+        "never asked anew"
+    );
+}
+
 #[test]
 fn facts_nobody_asked_for_go_nowhere() {
     let rig = Rig::new();

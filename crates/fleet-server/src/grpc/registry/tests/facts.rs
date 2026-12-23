@@ -212,17 +212,20 @@ fn a_watch_goes_nowhere_else(#[case] off: Off, #[case] refused: WatchRefused) {
 }
 
 #[test]
-fn a_watch_that_finds_the_queue_full_ends_the_stream() {
+fn a_watch_leaves_half_the_queue_free_and_never_ends_the_stream() {
     let (registry, _heard) = keeping();
-    let (lease, _queued, mut ended) = live_at(&registry, 1, 1, &[(1, Hold::Assigned)]);
-    registry
-        .watch_facts(agent(1), lease.generation, bot(1), vitals_and_place())
-        .unwrap();
+    let (lease, mut queued, mut ended) = live_at(&registry, 1, 4, &[(1, Hold::Assigned)]);
+    let watch = || registry.watch_facts(agent(1), lease.generation, bot(1), vitals_and_place());
 
-    let sent = registry.watch_facts(agent(1), lease.generation, bot(1), LiveParts::NONE);
+    let first = [watch(), watch()];
+    let third = [watch(), watch(), watch()];
+    let _one_went = next(&mut queued);
+    let after = watch();
 
-    assert_eq!(sent, Err(WatchRefused::QueueFull));
-    assert_eq!(ended.try_recv().unwrap(), StreamEnd::TooSlow);
+    assert_eq!(first, [Ok(()); 2]);
+    assert_eq!(third, [Err(WatchRefused::Busy); 3]);
+    assert_eq!(after, Ok(()));
+    assert_eq!(ended.try_recv(), Err(oneshot::error::TryRecvError::Empty));
 }
 
 #[test]

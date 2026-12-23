@@ -246,9 +246,11 @@ pub enum WatchRefused {
     /// its stream on a message it can't read: it's never sent one.
     #[error("the stream's agent doesn't send live facts")]
     AgentTooOld,
-    /// The stream's queue was full, which ends the stream.
-    #[error("the stream's queue is full")]
-    QueueFull,
+    /// Half the stream's queue waits already: a watch takes no more of it,
+    /// so no viewer can fill it, which would end the stream. The stream goes
+    /// on, with the watch it had; ask again later.
+    #[error("the stream has no room for a watch now")]
+    Busy,
     /// The watch couldn't be written, which a valid one never is.
     #[error("the watch can't be written")]
     Unsendable,

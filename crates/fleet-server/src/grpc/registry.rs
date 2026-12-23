@@ -1588,7 +1588,7 @@ impl LiveAgents for AgentRegistry {
     ) -> Result<(), WatchRefused> {
         let unsendable = |error| match error {
             SendError::NotConnected => WatchRefused::NotConnected,
-            SendError::QueueFull => WatchRefused::QueueFull,
+            SendError::QueueFull => WatchRefused::Busy,
             SendError::TooLarge | SendError::Unwritable | SendError::AgentTooOld => {
                 WatchRefused::Unsendable
             }
