@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
 use chrono::{DateTime, Utc};
 use fleet_core::mc::{MenuCommand, MenuView};
-use fleet_core::script::menu::ScreenKind;
+use fleet_core::script::menu::ScreenId;
 use fleet_core::script::{
     ActionLimiter, Captured, ClickOutcome, Hook, HookEvent, Input, Leash, Refusal, Snapshot,
     Stopwatch, TimerName, limits,
@@ -22,7 +22,7 @@ use crate::compile::{Program, message, position};
 use crate::engine::{self, STATE};
 use crate::error::{Limit, Misuse, ScriptError, ScriptErrorKind};
 use crate::state::{self, Checked, Fault};
-use crate::turn::{Held, SharedTurn, Turn, lock};
+use crate::turn::{SharedTurn, Turn, lock};
 
 /// Whether a bot can act right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -445,14 +445,22 @@ impl Instance {
     /// **A screen that opens** ([`HookEvent::MenuOpen`]) let go of every key
     /// and button below the script (ADR-0036, M8), so the script hears it as
     /// a let-go first, whatever its level. A script that defines
-    /// `on_menu_open` then handles the screen. One that doesn't, at level 1
-    /// or 2, has a server's screen closed at once and what it held pressed
+    /// `on_menu_open` then handles the screen. One that doesn't, whatever its
+    /// level, has a server's screen closed at once and what it held pressed
     /// again, past the same limits as any press: it never stays behind a
-    /// screen it has no hook for. A press that comes too soon for the limiter
+    /// screen it has no hook for, and what it held is pressed again too when
+    /// the screen is gone by then. A press that comes too soon for the limiter
     /// is made by the [`wake`](Self::wake) at the moment it's allowed,
     /// unless the script pressed or let go of that input, or anything else
-    /// but another such screen let go of it, before. The bot's own inventory only a script opens, and
-    /// it's never closed for it (ADR-0052).
+    /// but another such screen let go of it, before. The bot's own inventory
+    /// only a script opens, and it's never closed for it (ADR-0052). Whoever
+    /// knows which screen opened says so with
+    /// [`screen_opened`](Self::screen_opened).
+    ///
+    /// **No hook of a script without `on_menu_open` runs behind a server's
+    /// screen,** at any event and any wake: one that `moment` shows is closed
+    /// first, in the same answer, and what was held is pressed again, so the
+    /// hook sees no screen and may act (ADR-0061).
     ///
     /// [`HookEvent::Click`] tells the script that its action's fate came,
     /// or that it wasn't sent after all: the next action may go, whether it
@@ -471,23 +479,29 @@ impl Instance {
         if hook == Hook::Stop {
             return self.end(moment, limiter);
         }
+        if hook == Hook::MenuOpen && self.closes_screens() {
+            return self.screen_without_a_hook(None, moment, limiter);
+        }
+        if hook == Hook::Join {
+            lock(&self.turn).in_a_new_session();
+        }
         let mut actions = Vec::new();
         if hook.releases_first() {
             lock(&self.turn).let_go_of_everything();
             actions.push(Action::ReleaseAll);
         }
         match event {
-            HookEvent::MenuOpen => {
-                let held = lock(&self.turn).let_go_for_a_screen();
-                if !self.program.defines(Hook::MenuOpen) {
-                    return self.screen_without_a_hook(moment, limiter, &held);
-                }
-            }
+            HookEvent::MenuOpen => lock(&self.turn).let_go_of_everything(),
             HookEvent::Click(_) => lock(&self.turn).heard_fate(),
             _ => {}
         }
         let outcome = match self.run(event, moment, limiter, false) {
-            Run::NotDefined => Outcome::NotDefined,
+            Run::NotDefined => {
+                if self.closes_screens() {
+                    actions.extend(self.without_a_hook(moment, limiter, Turn::close_before_a_hook));
+                }
+                Outcome::NotDefined
+            }
             Run::Done {
                 operations,
                 actions: asked,
@@ -503,6 +517,81 @@ impl Instance {
             outcome,
             refused: core::mem::take(&mut self.refused),
         }
+    }
+
+    /// [`HookEvent::MenuOpen`], with the screen that opened: what whoever
+    /// hears a session's events hands the script.
+    ///
+    /// To a script that defines `on_menu_open` it's the same as
+    /// [`handle`](Self::handle). For one that doesn't, the name tells apart
+    /// what an opening alone can't (ADR-0061): **a screen the engine has closed
+    /// already, or one before it, is no second let-go** when its opening is
+    /// heard after, and **one that's gone by now let go only of what was down
+    /// when it opened** ([`went_down`](Self::went_down)).
+    pub fn screen_opened(
+        &mut self,
+        screen: ScreenId,
+        moment: &Moment<'_>,
+        limiter: &mut ActionLimiter,
+    ) -> Ran {
+        if !self.closes_screens() {
+            return self.handle(&HookEvent::MenuOpen, moment, limiter);
+        }
+        self.hear_presence(moment.presence);
+        self.screen_without_a_hook(Some(screen), moment, limiter)
+    }
+
+    /// Tells the script that the session didn't take the close of `screen`,
+    /// so it may still be open: its opening, told again with
+    /// [`screen_opened`](Self::screen_opened), is news again, and closes it
+    /// and presses again what's held by then.
+    pub fn not_closed(&mut self, screen: ScreenId) {
+        lock(&self.turn).not_over(screen);
+    }
+
+    /// Tells the script that the session took the press of `input`, sent when
+    /// the last opening whose screen was known to be gone was `gone`
+    /// ([`ScreenId::opening`]; 0 for none).
+    ///
+    /// For a script without `on_menu_open`: an opening heard late, with its
+    /// screen gone, is a let-go only of what was down when that screen opened
+    /// (ADR-0061). What went down after it stays down, and is not pressed
+    /// again. An input nobody says this of went down before any opening.
+    pub fn went_down(&mut self, input: Input, gone: u64) {
+        lock(&self.turn).went_down(input, gone);
+    }
+
+    /// Tells the script that the session opened the bot's own inventory, as a
+    /// hook asked, and let go of everything with it.
+    ///
+    /// A script without `on_menu_open` has got over that let-go from here on,
+    /// whether the opening is ever heard or not: a server's screen right
+    /// behind it may take its place, and what the script held before it asked
+    /// for its inventory is not pressed again after that one (ADR-0061). A
+    /// script that defines `on_menu_open` hears of the let-go there.
+    pub fn inventory_opened(&mut self) {
+        if self.closes_screens() {
+            lock(&self.turn).let_go_of_everything();
+        }
+    }
+
+    /// Whether the engine, not the script, closed `screen` last: a server's
+    /// screen the script has no `on_menu_open` for. Whose a screen is, its
+    /// kind says, never its window's number: a server may give a screen of its
+    /// own the number of the bot's inventory (ADR-0061).
+    ///
+    /// Never once the script is over: at its end the screen is closed for
+    /// good, and nobody tries again.
+    #[must_use]
+    pub fn closed_for_it(&self, screen: ScreenId) -> bool {
+        self.closes_screens() && lock(&self.turn).closed_for_the_script(screen)
+    }
+
+    /// Whether a server's screen is closed for the script: it runs, and has
+    /// no `on_menu_open` to handle one.
+    #[must_use]
+    pub fn closes_screens(&self) -> bool {
+        self.status == Status::Running && !self.program.defines(Hook::MenuOpen)
     }
 
     /// Wakes the script at the time it asked for: inputs whose `hold_for`
@@ -582,27 +671,15 @@ impl Instance {
             .min()
     }
 
-    /// A screen opened for a script with no `on_menu_open`: a server's is
-    /// closed at once, and what the script held is pressed again, with what
-    /// was still to be pressed after a screen before.
+    /// A screen opened for a script with no `on_menu_open`, `opened` if the
+    /// caller says which ([`Turn::a_screen_opened`]).
     fn screen_without_a_hook(
         &mut self,
+        opened: Option<ScreenId>,
         moment: &Moment<'_>,
         limiter: &mut ActionLimiter,
-        held: &[Held],
     ) -> Ran {
-        let servers = moment
-            .menu
-            .screen
-            .as_ref()
-            .is_some_and(|screen| screen.kind() != ScreenKind::Inventory);
-        let actions = self.without_a_hook(moment, limiter, |turn| {
-            if servers {
-                // A close is never refused while a screen is open.
-                let _ = turn.close_screen();
-                turn.press_again(held);
-            }
-        });
+        let actions = self.without_a_hook(moment, limiter, |turn| turn.a_screen_opened(opened));
         Ran {
             actions,
             next_wake: self.wake_after(moment.now),
@@ -658,6 +735,7 @@ impl Instance {
         self.presence = Presence::NotInWorld;
         let mut turn = lock(&self.turn);
         turn.let_go_of_everything();
+        turn.in_a_new_session();
         turn.timers.clear();
         // A fate that didn't come before the session ended never comes.
         turn.heard_fate();
@@ -773,7 +851,9 @@ impl Instance {
         }
     }
 
-    /// Runs `event`'s hook, if the script defines it.
+    /// Runs `event`'s hook, if the script defines it. For a script without
+    /// `on_menu_open`, a server's screen that's open now is closed first
+    /// ([`Turn::close_before_a_hook`]), in what the hook asked for.
     fn run(
         &mut self,
         event: &HookEvent,
@@ -785,6 +865,7 @@ impl Instance {
         if !self.program.defines(hook) {
             return Run::NotDefined;
         }
+        let closes = self.closes_screens();
         let limit = |limit| ScriptError {
             kind: ScriptErrorKind::Limit(limit),
             hook,
@@ -801,7 +882,13 @@ impl Instance {
         self.running.ended.store(0, Ordering::Relaxed);
         self.running.mark_stack();
         self.running.start_time(allowance.time);
-        lock(&self.turn).begin(moment, core::mem::take(limiter), stopping);
+        {
+            let mut turn = lock(&self.turn);
+            turn.begin(moment, core::mem::take(limiter), stopping);
+            if closes {
+                turn.close_before_a_hook();
+            }
+        }
 
         let returned = call(&self.engine, self.program.ast(), event);
 
