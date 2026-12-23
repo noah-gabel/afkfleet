@@ -222,6 +222,9 @@ const UNITS: &str = "\
     am b d day days er h hour hours hp j k km m min mins mio mo mrd ms pm s sec secs sek std t tag \
     tage th uhr v w x xp y";
 
+/// What stands before a level's or a rank's number, written as one word with it ("Lvl50").
+const LEVELS: &str = "level lv lvl prestige rang rank stufe tier top";
+
 /// Parts of an address that name no server. They stand in ordinary words ("Players"), so they
 /// count as whole words only.
 const ORDINARY: &str = "\
@@ -568,6 +571,14 @@ impl Redactor {
                 found.push((from, to, Token::Server));
             });
         }
+        // The digits beside a name or an address may be a value's.
+        let mut ids = codes(text);
+        ids.retain(|(from, to)| {
+            found
+                .iter()
+                .all(|(first, end, _)| end <= from || to <= first)
+        });
+        found.extend(ids.into_iter().map(|(from, to)| (from, to, Token::Id)));
         found
     }
 
@@ -648,6 +659,52 @@ fn is_amount(word: &[char]) -> bool {
     let digits = word.iter().take_while(|c| c.is_ascii_digit()).count();
     let unit = &word[digits..];
     digits > 0 && unit.len() < 3 && unit.iter().all(|c| c.is_alphabetic())
+}
+
+/// The IDs in `text` beside the hexadecimal ones, as ranges: a word of eight characters or more
+/// that changes between letters and digits more than once, or groups of one length between dashes,
+/// with both in one of them. A number with its unit or a label with its number is none.
+fn codes(text: &[char]) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    for (start, end) in runs(text, |c| c.is_alphanumeric() || c == '-') {
+        let run = &text[start..end];
+        let groups = runs(run, char::is_alphanumeric);
+        let len = |(from, to): &(usize, usize)| to - from;
+        let has_both = |(from, to): &(usize, usize)| {
+            let word = &run[*from..*to];
+            word.iter().any(char::is_ascii_digit)
+                && word.iter().any(|c| c.is_alphabetic())
+                && !has_known_units(word)
+                && !is_level(word)
+        };
+        if let [(from, _), .., (_, to)] = groups.as_slice()
+            && groups.iter().map(len).sum::<usize>() >= 8
+            && groups.windows(2).all(|pair| len(&pair[0]) == len(&pair[1]))
+            && groups.iter().any(has_both)
+        {
+            found.push((start + from, start + to));
+            continue;
+        }
+        for (from, to) in groups {
+            let word = &run[from..to];
+            let pairs = word.windows(2);
+            let changes = pairs.filter(|pair| pair[0].is_ascii_digit() != pair[1].is_ascii_digit());
+            if word.len() >= 8 && changes.count() > 1 && !has_known_units(word) {
+                found.push((start + from, start + to));
+            }
+        }
+    }
+    found
+}
+
+/// Whether `word` is one of `LEVELS` with its number.
+fn is_level(word: &[char]) -> bool {
+    let letters = word.iter().take_while(|c| !c.is_ascii_digit()).count();
+    let (label, number) = word.split_at(letters);
+    let mut levels = LEVELS.split(' ');
+    levels.any(|level| level.chars().eq(label.iter().copied()))
+        && !number.is_empty()
+        && number.iter().all(char::is_ascii_digit)
 }
 
 /// Whether `word` is made of numbers, each with one of `UNITS` or none behind it.
@@ -1478,6 +1535,44 @@ mod tests {
     fn an_identifier_is_taken_out_and_a_number_is_not_one() {
         assert_eq!(shape(json!("sb-3f9a27bc")), "s<id>");
         assert_eq!(shape(json!("1234567890")), "0000000000");
+    }
+
+    /// A ban's number or a linking code. What reads as a value stays: a number with its unit, a
+    /// label with its number, a time, a size.
+    #[test]
+    fn a_code_of_letters_and_digits_is_an_id() {
+        let players = ["Other_Player", "Abcdef123_xy"];
+        check(
+            &Redactor::new("AfkBot1", "mc.example.com", players.into_iter()),
+            &[
+                ("Ban ID: #X7GK29QM", "Ban ID: #<id>"),
+                ("Your code: XKCD-93FQ.", "Your code: <id>."),
+                ("X7GK2-9QMBC-D8F3G", "<id>"),
+                ("ʙᴀɴ x7ɢᴋ29ǫᴍ", "ban <id>"),
+                ("sb_X7GK29QM", "sb_<id>"),
+                ("Lobby-X7GK29QM", "Lobby-<id>"),
+                (
+                    "000,00M 1.250.000Coins 12500000Mio",
+                    "000,00M 0.000.000Coins 00000000Mio",
+                ),
+                ("1250Coins Level100 Lvl50", "0000Coins Level000 Lvl00"),
+                (
+                    "1d12h30m15s 12h30min15s 1000x1000 500000m²",
+                    "0d00h00m00s 00h00min00s 0000x0000 000000m0",
+                ),
+                (
+                    "500K-1000K 5Mio-9Mio 11am-10pm",
+                    "000K-0000K 0Mio-0Mio 00am-00pm",
+                ),
+                (
+                    "Rank-100K Rang-Lvl5 Lobby-1234 Skyblock-S12",
+                    "Rank-000K Rang-Lvl0 Lobby-0000 Skyblock-S00",
+                ),
+                ("23-Nov-2026 2026-12-23", "00-Nov-0000 0000-00-00"),
+                // A name says more, and what stands beside it may be a value.
+                ("12AfkBot12 Abcdef123_xy", "00<me>0 <player>"),
+            ],
+        );
     }
 
     #[test]
