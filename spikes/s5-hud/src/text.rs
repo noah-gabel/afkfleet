@@ -770,10 +770,7 @@ mod tests {
     #[test]
     fn the_servers_address_and_name_are_taken_out() {
         assert_eq!(shape(json!("play.example.com")), "<address>");
-        assert_eq!(
-            shape(json!("Shop: www.other-server.net.")),
-            "Shop: <address>."
-        );
+        assert_eq!(shape(json!("Shop: www.example.net.")), "Shop: <address>.");
         assert_eq!(shape(json!("EXAMPLE-Network")), "<server>-Network");
         assert_eq!(shape(json!("Nr.Label 1.5 0.5Mio")), "Nr.Label 0.0 0.0Mio");
     }
@@ -797,7 +794,7 @@ mod tests {
                 ("ᵉˣᵃᵐᵖˡᵉ", "<server>"),
                 // Many write the small capitals of f and s with these Cyrillic letters.
                 ("ᴀғᴋʙᴏᴛ1", "<me>"),
-                ("ᴏᴛʜᴇʀ-ѕᴇʀᴠᴇʀ.ɴᴇᴛ", "<address>"),
+                ("ѕʜᴏᴘ.ᴇхᴀᴍᴘʟᴇ.ɴᴇᴛ", "<address>"),
                 ("Éxàmplë", "<server>"),
                 // Characters that take no room, inside the word.
                 ("play.exam\u{200b}ple.c\u{2060}om", "<address>"),
@@ -853,19 +850,25 @@ mod tests {
         check(
             &redactor(),
             &[
-                ("Discord: discord.gg/AbCdEfG", "Discord: <address>"),
-                ("discord.com/invite/AbCdEfG now", "<address> now"),
                 (
-                    "https://www.other-server.net/vote?id=Ab-12#top, x",
+                    "Discord: example-placeholder.gg/Example-Code",
+                    "Discord: <address>",
+                ),
+                ("example.com/invite/Example-Code now", "<address> now"),
+                (
+                    "https://www.example.net/vote?id=Ab-12#top, x",
                     "https://<address> x",
                 ),
-                ("other-server.net?ref=AbC", "<address>"),
+                ("example.net?ref=AbC", "<address>"),
                 ("play.example.com:25565/AbC", "<address>"),
-                ("ᴅɪꜱᴄᴏʀᴅ．ɢɢ／ＡｂＣｄＥｆＧ", "<address>"),
-                (".gg/AbCdEfG", ".<address>"),
-                ("» gg/AbCdEfG", "» <address>"),
-                ("Mail: some.one@other-server.net", "Mail: <address>"),
-                ("my_shop.other-server.net", "<address>"),
+                (
+                    "ᴇxᴀᴍᴘʟᴇ-ᴘʟᴀᴄᴇʜᴏʟᴅᴇʀ．ɢɢ／ＥｘａｍｐｌｅＣｏｄｅ",
+                    "<address>",
+                ),
+                (".gg/Example-Code", ".<address>"),
+                ("» gg/Example-Code", "» <address>"),
+                ("Mail: some.one@example.net", "Mail: <address>"),
+                ("my_shop.example.net", "<address>"),
                 // What doesn't hang on an address stays.
                 ("play.example.com: 5", "<address>: 0"),
                 ("(play.example.com) /spawn", "(<address>) /spawn"),
@@ -876,7 +879,8 @@ mod tests {
 
     #[test]
     fn an_invite_split_between_parts_is_one_address() {
-        let parts = ["» discord.g", "g/AbC", "dEfG «"].map(|part| flatten(&json!(part)));
+        let parts =
+            ["» example-placeholder.g", "g/Exam", "ple-Code «"].map(|part| flatten(&json!(part)));
         assert_eq!(
             redactor().shapes(&[&parts[0], &parts[1], &parts[2]]),
             ["» <address>", "", " «"]
@@ -904,14 +908,17 @@ mod tests {
                 ],
             ),
             (
-                "play.sky-example.co.uk",
+                "play.example-placeholder.co.uk",
                 &[
-                    ("SkyExample Sky-Example", "<server> <server>"),
-                    ("Example Network", "<server> Network"),
+                    (
+                        "ExamplePlaceholder Example-Placeholder",
+                        "<server> <server>",
+                    ),
+                    ("Placeholder Network", "<server> Network"),
                     ("Coins", "Coins"),
                 ],
             ),
-            ("eu1.example7mc.net", &[("Example", "<server>")]),
+            ("eu1.placeholder7mc.example", &[("Placeholder", "<server>")]),
         ]);
     }
 
@@ -925,7 +932,7 @@ mod tests {
                     ("ABCNetwork", "<server>"),
                     ("Dabcd: 5", "<server>: 0"),
                     ("the_abc_7", "the_<server>_0"),
-                    ("shop.abc", "<address>"),
+                    ("shop.abc.invalid", "<address>"),
                 ],
             ),
             // Words that name no server, and stand in many texts.
@@ -973,7 +980,7 @@ mod tests {
         let endings = "ca br vip cloud nu ir com.tr life website rocks today gmbh xn--p1ai net1";
         let texts: Vec<String> = endings
             .split(' ')
-            .map(|ending| format!("Vote: other-server.{ending}"))
+            .map(|ending| format!("Vote: example-placeholder.{ending}"))
             .collect();
         let cases: Vec<(&str, &str)> = texts
             .iter()
