@@ -80,7 +80,7 @@ export function SetUpJob({
                         : { view: "step", job: job.id, step: 0 },
                     )
                   }
-                  className="flex w-full items-center gap-3 rounded-lg border bg-card p-2.5 text-left hover:bg-accent aria-[current=true]:border-primary"
+                  className="flex w-full items-center gap-3 surface-choice p-2.5 text-left"
                 >
                   <JobPicture job={job.id} />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -92,7 +92,7 @@ export function SetUpJob({
                     </span>
                     <span className="text-muted-foreground">{job.about}</span>
                     {saved && job.id !== "afk" ? (
-                      <span className="text-[0.8rem] text-muted-foreground">
+                      <span className="text-note text-muted-foreground">
                         Set up before: {settingsLine(draft, job.id)}
                       </span>
                     ) : null}
@@ -267,7 +267,7 @@ function Step({
             onChange={(every) => onChange({ ...draft, sell: { ...draft.sell, every } })}
           />
           <div className="flex flex-col gap-1.5">
-            <span className="text-[0.8rem] font-semibold">While waiting</span>
+            <span className="text-note font-semibold">While waiting</span>
             <span className="self-start">
               <Segmented
                 label="While waiting"
@@ -279,7 +279,7 @@ function Step({
                 onChange={(meanwhile) => onChange({ ...draft, sell: { ...draft.sell, meanwhile } })}
               />
             </span>
-            <p className="text-[0.8rem] text-muted-foreground">
+            <p className="text-note text-muted-foreground">
               Hold right-click if it stands in a farm: it then harvests between two sales.
             </p>
           </div>
@@ -465,10 +465,10 @@ export function SwitchRow({
   onChange: (on: boolean) => void;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-lg border bg-card p-3">
+    <div className="flex items-center gap-3 surface-card pad-card">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="font-semibold">{label}</span>
-        <span className="text-[0.8rem] text-muted-foreground">{about}</span>
+        <span className="text-note text-muted-foreground">{about}</span>
       </span>
       <Switch label={label} on={on} onChange={onChange} />
     </div>

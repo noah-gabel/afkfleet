@@ -58,7 +58,7 @@ export function initials(name: string): string {
 }
 
 const TILE_SIZES = {
-  sm: "size-7 rounded-md text-[0.6875rem]",
+  sm: "size-7 rounded-md text-mark",
   md: "size-9 rounded-lg text-xs",
   lg: "size-12 rounded-lg text-base",
 } as const;

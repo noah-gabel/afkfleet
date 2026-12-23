@@ -7,7 +7,7 @@ import { count, listed } from "../../shared/format";
 import { ItemIcon } from "../../shared/icons";
 import type { ItemIconName } from "../../shared/itemDrawings";
 import { Sheet } from "../../shared/Sheet";
-import { Button, cx } from "../../shared/ui";
+import { Button } from "../../shared/ui";
 import { countOf, ITEMS, knownItem } from "../../shared/world/items";
 import type { Bot } from "../../shared/world/types";
 
@@ -111,7 +111,7 @@ function Grid({
   };
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-1.5">
-      <h3 id={titleId} className="text-[0.8rem] font-semibold text-muted-foreground">
+      <h3 id={titleId} className="text-note font-semibold text-muted-foreground">
         {title}
       </h3>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
@@ -131,15 +131,12 @@ function Grid({
               aria-label={one.has === 0 ? one.name : `${one.name}, it has ${count(one.has)}`}
               onFocus={() => setStop(one.name)}
               onClick={() => onToggle(one.name)}
-              className={cx(
-                "relative flex min-h-20 flex-col items-center gap-1 rounded-lg border bg-card px-1 pt-2 pb-1.5 text-center hover:bg-accent",
-                isPicked && "border-primary bg-accent",
-              )}
+              className="relative flex min-h-20 flex-col items-center gap-1 surface-choice px-1 pt-2 pb-1.5 text-center"
             >
               <ItemIcon name={one.icon} className="size-7" />
               <span className="text-xs leading-4">{one.name}</span>
               {one.has === 0 ? null : (
-                <span className="absolute top-1 left-1.5 font-mono text-[0.625rem] font-semibold">
+                <span className="absolute top-1 left-1.5 font-mono text-tiny font-semibold">
                   {count(one.has)}
                 </span>
               )}

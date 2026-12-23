@@ -85,7 +85,7 @@ export function BotsList() {
 }
 
 const ENTRY =
-  "relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-primary";
+  "relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent aria-[current=page]:bg-here aria-[current=page]:font-semibold aria-[current=page]:text-chosen";
 
 /** How many bots the sidebar names before it sends the rest to the home screen. */
 const NAMED = 8;
@@ -131,7 +131,7 @@ function Sidebar({ view, onHome }: { view: View; onHome: () => void }) {
             {named.map((bot, at) => (
               <li key={bot.name}>
                 {at === own.length && own.length > 0 ? (
-                  <p className="px-2 pt-1.5 pb-0.5 text-[0.6875rem] text-muted-foreground">
+                  <p className="px-2 pt-1.5 pb-0.5 text-mark text-muted-foreground">
                     Shared with you
                   </p>
                 ) : null}
@@ -147,7 +147,7 @@ function Sidebar({ view, onHome }: { view: View; onHome: () => void }) {
                 <button
                   type="button"
                   onClick={onHome}
-                  className="w-full rounded-md px-2 py-1 text-left text-[0.8rem] text-muted-foreground hover:bg-accent"
+                  className="w-full rounded-md px-2 py-1 text-left text-note text-muted-foreground hover:bg-accent"
                 >
                   and {more} more
                 </button>
@@ -184,10 +184,10 @@ function BotEntry({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen
       data-name="bot-row"
       aria-label={`${bot.name}, ${STATE[bot.state].word}${needsYou ? ", needs you" : ""}`}
       onClick={onOpen}
-      className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+      className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-accent aria-[current=page]:bg-here aria-[current=page]:font-semibold aria-[current=page]:text-chosen"
     >
       <span aria-hidden="true" className={cx("size-2.5 shrink-0", MARK[bot.state])} />
-      <span className="min-w-0 flex-1 truncate font-mono text-[0.8rem]">{bot.name}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-note">{bot.name}</span>
       {needsYou ? (
         <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
       ) : null}
@@ -233,7 +233,7 @@ function User({ place }: { place: Place | null }) {
         current: place === one,
         onChoose: () => openPlace(one),
       }))}
-      triggerClassName="flex w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-left hover:bg-accent"
+      triggerClassName="flex w-full items-center gap-2 rounded-lg border control-plain px-3 py-2 text-left motion-fade"
       trigger={
         <>
           <span className="min-w-0 flex-1 truncate font-semibold">{world.me}</span>

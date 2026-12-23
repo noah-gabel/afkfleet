@@ -9,7 +9,7 @@ const LOOK: Record<BotState, string> = {
   starting: "rounded-full border-2 border-info bg-background",
   stopping: "rounded-full border-2 border-info bg-background",
   stopped: "rounded-full border-2 border-muted-foreground bg-background",
-  waiting: "rotate-45 rounded-sm bg-warning",
+  waiting: "rotate-45 rounded-[2px] bg-warning",
 };
 
 export function StateDot({ state }: { state: BotState }) {
@@ -19,7 +19,7 @@ export function StateDot({ state }: { state: BotState }) {
       aria-hidden="true"
       className="absolute -right-1 -bottom-1 inline-flex size-3.5 items-center justify-center rounded-full bg-background"
     >
-      <span className={cx("size-2.5", LOOK[state])} />
+      <span className={cx("size-2.5 motion-fade", LOOK[state])} />
     </span>
   );
 }

@@ -1,9 +1,12 @@
 // What the bot carries: 27 slots, the hotbar's nine set apart under them, and what it wears. A slot
 // with something in it is a button: hovering or focusing it names the item, a click keeps it named in
-// the line below. The arrow keys move between them, so the grid is one stop for the Tab key.
+// the line below. The arrow keys move between them, so the grid is one stop for the Tab key. A stack that
+// comes in drops into its slot, or travels there from the slot it was in; one that's gone is seen leaving.
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useTip } from "../../frame/window";
 import { ItemIcon } from "../icons";
+import { Rolling } from "../motion/Rolling";
+import { useStackLeaving, useStacks } from "../motion/useStacks";
 import { cx, Panel } from "../ui";
 import type { Bot, Item } from "../world/types";
 
@@ -33,6 +36,7 @@ export function Inventory({ bot }: { bot: Bot }) {
   const named = slots.find((slot) => slot.at === picked) ?? null;
   const used = bot.slots.filter((item) => item !== null).length;
   const grid = useRef<HTMLDivElement>(null);
+  useStacks(grid, bot.slots);
   // The order on the screen: what's worn, the bag, the hotbar.
   const order = [...worn, ...bag, ...hotbar].filter((slot) => slot.item !== null);
   const [stop, setStop] = useState<number | null>(null);
@@ -71,15 +75,15 @@ export function Inventory({ bot }: { bot: Bot }) {
     <Panel
       name="inventory"
       title="Inventory"
-      aside={<span className="text-[0.8rem] text-muted-foreground">{used} of 36 slots used</span>}
+      aside={<span className="text-note text-muted-foreground">{used} of 36 slots used</span>}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
       <div ref={grid} onKeyDown={onKeyDown} className="flex max-w-[26rem] flex-col gap-2">
         <div className="grid grid-cols-9 gap-1">{worn.map(cell)}</div>
         <div className="grid grid-cols-9 gap-1">{bag.map(cell)}</div>
-        <div className="grid grid-cols-9 gap-1 border-t pt-2">{hotbar.map(cell)}</div>
+        <div className="grid grid-cols-9 gap-1 rule-t pt-2">{hotbar.map(cell)}</div>
       </div>
-      <p className="mt-2 min-h-5 text-[0.8rem] text-muted-foreground">
+      <p className="mt-2 min-h-5 text-note text-muted-foreground">
         {named === null || named.item === null ? (
           "Pick a slot to see what's in it."
         ) : (
@@ -95,7 +99,8 @@ export function Inventory({ bot }: { bot: Bot }) {
   );
 }
 
-const CELL = "relative flex aspect-square items-center justify-center rounded-md border";
+/** The slot itself, which stays while its stack comes and goes. The held one has the accent's frame. */
+const CELL = "relative block aspect-square rounded-md";
 
 function SlotCell({
   slot,
@@ -114,41 +119,54 @@ function SlotCell({
 }) {
   const tip = useTip();
   const { item } = slot;
+  const frame = held ? "border-2 border-primary" : "border";
   if (item === null) {
     return (
-      <span
-        data-name="item-slot"
-        className={cx(CELL, held ? "border-2 border-primary" : "bg-muted/50")}
-      />
+      <span data-cell={slot.at} data-name="item-slot" className={cx(CELL, frame, "bg-muted/50")} />
     );
   }
   const { onFocus: showName, ...hover } = tip(`${item.name} × ${item.count}`, "top");
   return (
-    <button
-      type="button"
-      data-name="item-slot"
-      data-slot-at={slot.at}
-      tabIndex={tabStop ? 0 : -1}
-      aria-label={`${item.name}, ${item.count}, ${slot.place}`}
-      aria-pressed={picked}
-      onClick={onPick}
-      onFocus={(event) => {
-        onFocus();
-        showName(event);
-      }}
-      {...hover}
-      className={cx(
-        CELL,
-        "bg-muted hover:bg-accent aria-pressed:bg-accent",
-        held ? "border-2 border-primary" : null,
-      )}
+    <span data-cell={slot.at} className={CELL}>
+      <button
+        type="button"
+        data-name="item-slot"
+        data-slot-at={slot.at}
+        tabIndex={tabStop ? 0 : -1}
+        aria-label={`${item.name}, ${item.count}, ${slot.place}`}
+        aria-pressed={picked}
+        onClick={onPick}
+        onFocus={(event) => {
+          onFocus();
+          showName(event);
+        }}
+        {...hover}
+        className={cx(
+          "absolute inset-0 rounded-md bg-muted motion-fade hover:bg-accent aria-pressed:bg-accent",
+          frame,
+        )}
+      >
+        <Stack key={item.name} item={item} />
+      </button>
+    </span>
+  );
+}
+
+/** What lies in a slot. */
+function Stack({ item }: { item: Item }) {
+  const leaving = useStackLeaving();
+  return (
+    <span
+      ref={leaving}
+      data-stack
+      className="absolute inset-0 flex items-center justify-center rounded-md"
     >
       <ItemIcon name={item.icon} className="size-3/5" />
       {item.count === 1 ? null : (
-        <span className="absolute right-0.5 bottom-0 font-mono text-[0.625rem] leading-3.5 font-semibold">
-          {item.count}
+        <span className="absolute right-0.5 bottom-0 font-mono text-tiny leading-3.5 font-semibold">
+          <Rolling value={item.count} format={(count) => String(Math.round(count))} />
         </span>
       )}
-    </button>
+    </span>
   );
 }

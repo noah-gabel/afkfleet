@@ -18,7 +18,7 @@ export function blankLook(empty: boolean): string {
   return cx(
     "inline-block max-w-full rounded-md px-1.5 text-left font-semibold break-words",
     empty
-      ? "border border-dashed border-warning text-warning"
+      ? "border border-dashed border-warning tone-warning tone-word"
       : "bg-accent text-primary underline decoration-dotted underline-offset-4",
   );
 }
@@ -192,7 +192,7 @@ function WhenFields({
         />
       </span>
       {line.by === null ? null : line.by === "asked" ? (
-        <span className="text-[0.8rem] text-muted-foreground">
+        <span className="text-note text-muted-foreground">
           It waits for “Do it now” on its line.
         </span>
       ) : line.by === "every" ? (

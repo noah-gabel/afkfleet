@@ -76,8 +76,8 @@ export function ChooseTemplate({
         const templates = offered.filter((one) => one.author === group.author);
         return templates.length === 0 ? null : (
           <section key={group.author} aria-label={group.title} className="flex flex-col gap-1.5">
-            <h3 className="text-[0.8rem] font-semibold text-muted-foreground">{group.title}</h3>
-            <ul className="divide-y overflow-hidden rounded-lg border bg-card">
+            <h3 className="text-note font-semibold text-muted-foreground">{group.title}</h3>
+            <ul className="overflow-hidden rule-y surface-list">
               {templates.map((one) => {
                 const has = added.includes(one.id);
                 return (

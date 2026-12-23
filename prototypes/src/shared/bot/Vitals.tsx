@@ -56,7 +56,7 @@ function Row({
 }) {
   return (
     <div data-name={kind} className="flex items-center gap-2">
-      <span className="w-14 shrink-0 text-[0.8rem] text-muted-foreground">{KINDS[kind].name}</span>
+      <span className="w-14 shrink-0 text-note text-muted-foreground">{KINDS[kind].name}</span>
       <span aria-hidden="true" className={cx("flex gap-0.5", faded && "opacity-50")}>
         {PLACES.map((place) => {
           const left = value - place * 2;

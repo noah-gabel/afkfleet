@@ -22,6 +22,7 @@ import { LastPayout } from "../../shared/bot/LastPayout";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { capital, count, countdown, listed, plural } from "../../shared/format";
 import { Menu } from "../../shared/Menu";
+import { Moves } from "../../shared/motion/Moves";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Button, cx, Panel, Switch } from "../../shared/ui";
@@ -139,10 +140,8 @@ function Cards({ bot }: { bot: Bot }) {
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
         {setup.lines.length === 0 ? null : (
           <>
-            <p className="pt-1 text-[0.8rem] text-muted-foreground">
-              In between, it takes turns to:
-            </p>
-            <ol className="divide-y rounded-lg border">
+            <p className="pt-1 text-note text-muted-foreground">In between, it takes turns to:</p>
+            <Moves as="ol" className="rule-y surface-nest">
               {setup.lines.map((line) => (
                 <Line
                   key={line.id}
@@ -168,11 +167,11 @@ function Cards({ bot }: { bot: Bot }) {
                   }
                 />
               ))}
-            </ol>
+            </Moves>
           </>
         )}
         {full ? (
-          <p className="text-[0.8rem] text-muted-foreground">
+          <p className="text-note text-muted-foreground">
             {plural(MOST_LINES, "line")} is the most, so the first one gets its time. Remove one to
             add another.
           </p>
@@ -224,7 +223,7 @@ function First({
         ? "any block"
         : listed(setup.blocks, "blocks");
   return (
-    <div data-name="first-line" className="rounded-lg bg-muted/70 p-3">
+    <div data-name="first-line" className="surface-quiet p-3">
       <div className="text-base leading-8">
         <Menu
           name="line-blank"
@@ -294,8 +293,8 @@ function First({
       <p
         data-name="line-status"
         className={cx(
-          "text-[0.8rem]",
-          stuck === null ? "text-muted-foreground" : "font-semibold text-warning",
+          "text-note",
+          stuck === null ? "text-muted-foreground" : "font-semibold tone-warning tone-word",
         )}
       >
         {turn === null
@@ -408,7 +407,12 @@ function Line({
     return () => window.clearTimeout(timer);
   }, [isNew]);
   return (
-    <li data-name="routine-line" ref={row} className="flex flex-col gap-1.5 p-2.5">
+    <li
+      data-name="routine-line"
+      data-key={line.id}
+      ref={row}
+      className="flex flex-col gap-1.5 p-2.5"
+    >
       <div className="flex items-start gap-2.5">
         <Icon aria-hidden className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
         <div className={cx("min-w-0 flex-1", !line.on && "opacity-70")}>
@@ -420,11 +424,11 @@ function Line({
           <p
             data-name="line-status"
             className={cx(
-              "text-[0.8rem]",
+              "text-note",
               empty !== null
-                ? "text-warning"
+                ? "tone-warning tone-word"
                 : state.phase === "running"
-                  ? "font-semibold text-info"
+                  ? "font-semibold tone-info tone-word"
                   : "text-muted-foreground",
             )}
           >

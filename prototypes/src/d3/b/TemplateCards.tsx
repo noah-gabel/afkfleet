@@ -10,6 +10,7 @@ import { LastPayout } from "../../shared/bot/LastPayout";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { isHere } from "../../shared/bot/state";
 import { amount, capital, count, countdown, money } from "../../shared/format";
+import { Moves } from "../../shared/motion/Moves";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Button, cx, Panel, Switch } from "../../shared/ui";
@@ -132,7 +133,7 @@ function TemplateCard({ bot }: { bot: Bot }) {
         <TaskProblem bot={bot} task={`${template.id}:payout`} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
         {locked ? <PresetOff why="to change its settings" /> : null}
-        <div className="-mx-1 flex flex-wrap gap-1 border-t pt-2">
+        <div className="-mx-1 flex flex-wrap gap-1 rule-t pt-2">
           {locked ? null : (
             <Button
               data-name="settings-button"
@@ -236,7 +237,7 @@ function Background({ bot }: { bot: Bot }) {
           Nothing yet. A template here runs beside the bot's own.
         </p>
       ) : (
-        <ul className="-my-1 divide-y">
+        <Moves as="ul" className="-my-1 rule-y">
           {setup.background.map(({ template: id, on }) => {
             const template = templateOf(id);
             const state = taskState(bot, id, world.clock);
@@ -245,7 +246,12 @@ function Background({ bot }: { bot: Bot }) {
               .map((one) => `${one.label}: ${one.value}`)
               .join(", ");
             return (
-              <li data-name="background-template" key={id} className="flex flex-col gap-2 py-2.5">
+              <li
+                data-name="background-template"
+                key={id}
+                data-key={id}
+                className="flex flex-col gap-2 py-2.5"
+              >
                 <div className="flex items-start gap-3">
                   <Switch
                     label={template.name}
@@ -263,15 +269,15 @@ function Background({ bot }: { bot: Bot }) {
                     <span className="leading-7 font-semibold">{template.name}</span>
                     <span
                       className={cx(
-                        "text-[0.8rem]",
+                        "text-note",
                         state.phase === "running"
-                          ? "font-semibold text-info"
+                          ? "font-semibold tone-info tone-word"
                           : "text-muted-foreground",
                       )}
                     >
                       {on ? state.text : "paused"}
                     </span>
-                    <span className="text-[0.8rem] text-muted-foreground">{today}</span>
+                    <span className="text-note text-muted-foreground">{today}</span>
                     <LastPayout bot={bot} task={id} />
                   </div>
                   {locked ? null : (
@@ -290,10 +296,10 @@ function Background({ bot }: { bot: Bot }) {
               </li>
             );
           })}
-        </ul>
+        </Moves>
       )}
       {preset === "on" ? null : (
-        <div className="mt-2 border-t pt-2.5">
+        <div className="mt-2 rule-t pt-2.5">
           <Without
             bot={bot}
             why="to pay out and to buy spawners"
@@ -410,7 +416,7 @@ function Quick({ bot }: { bot: Bot }) {
         </ul>
       )}
       {waiting === undefined || turns?.turn == null ? null : (
-        <p className="mt-2 text-[0.8rem] text-muted-foreground">
+        <p className="mt-2 text-note text-muted-foreground">
           {TASKS[waiting.kind].now}: waiting, the bot is {lower(TASKS[turns.turn.kind].doing)}.
         </p>
       )}

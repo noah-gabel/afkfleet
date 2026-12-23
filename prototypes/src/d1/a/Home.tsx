@@ -7,6 +7,7 @@ import { isHere, STATE, stateSince } from "../../shared/bot/state";
 import { Vitals } from "../../shared/bot/Vitals";
 import { money } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
+import { Rolling } from "../../shared/motion/Rolling";
 import { useShell } from "../../shared/shell";
 import { Badge, Button, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
 import { jobLine, jobOf, serverOf } from "../../shared/world/jobs";
@@ -57,7 +58,7 @@ function BotCard({ bot }: { bot: Bot }) {
   return (
     <article
       data-name="bot-card"
-      className="relative flex h-full flex-col gap-3 rounded-lg border bg-card p-4 hover:border-input"
+      className="relative flex h-full flex-col gap-3 surface-card surface-live pad-card"
     >
       <div className="flex items-start gap-3">
         <BotTile name={bot.name} colour={bot.tile} size="lg" />
@@ -67,7 +68,7 @@ function BotCard({ bot }: { bot: Bot }) {
               <button
                 type="button"
                 onClick={() => openBot(bot.name)}
-                className="text-left after:absolute after:inset-0 after:rounded-lg"
+                className="text-left after:absolute after:inset-0 after:rounded-xl"
               >
                 {bot.name}
               </button>
@@ -76,9 +77,7 @@ function BotCard({ bot }: { bot: Bot }) {
           </div>
           <span className="flex flex-wrap items-center gap-x-2">
             <StatusLine tone={tone}>{word}</StatusLine>
-            <span className="text-[0.8rem] text-muted-foreground">
-              {stateSince(bot, world.clock)}
-            </span>
+            <span className="text-note text-muted-foreground">{stateSince(bot, world.clock)}</span>
           </span>
         </div>
         <span className="relative">
@@ -89,13 +88,15 @@ function BotCard({ bot }: { bot: Bot }) {
         <span className="font-semibold">{jobOf(bot.job).name}</span>
         <span className="text-muted-foreground"> · {jobLine(bot, world.clock)}</span>
       </p>
-      {problem === null ? null : <p className="text-[0.8rem] text-warning">{problem}</p>}
+      {problem === null ? null : <p className="text-note tone-warning tone-word">{problem}</p>}
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <Vitals bot={bot} short />
         {preset ? (
           <span data-name="balance" className="flex flex-col items-end">
-            <span className="text-[0.8rem] text-muted-foreground">Balance</span>
-            <span className="font-mono text-base font-semibold">{money(bot.balance)}</span>
+            <span className="text-note text-muted-foreground">Balance</span>
+            <span className="type-figure">
+              <Rolling value={bot.balance} format={money} />
+            </span>
           </span>
         ) : (
           <Badge>{serverOf(bot.server).name}</Badge>

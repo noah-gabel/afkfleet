@@ -115,7 +115,7 @@ export function Workshop() {
         <Panel
           name="script-text"
           title="Text"
-          aside={<span className="text-[0.8rem] text-muted-foreground">Read-only</span>}
+          aside={<span className="text-note text-muted-foreground">Read-only</span>}
         >
           <pre className="rounded-md bg-console-bg p-3 font-mono text-xs leading-5 whitespace-pre-wrap text-console-fg">
             {script.text}
@@ -142,12 +142,12 @@ export function Workshop() {
           type="button"
           data-name="script-example-row"
           onClick={() => setOpen(EXAMPLE)}
-          className="flex w-full items-center gap-3 rounded-lg border border-primary bg-card p-3 text-left hover:bg-accent"
+          className="flex w-full items-center gap-3 surface-choice p-3 text-left"
         >
           <EyeIcon aria-hidden className="size-4.5 shrink-0 text-primary" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-semibold">{activity.workshop.row}</span>
-            <span className="text-[0.8rem] text-muted-foreground">
+            <span className="text-note text-muted-foreground">
               An example: what you declare, and what a friend sees
             </span>
           </span>
@@ -170,9 +170,9 @@ export function Workshop() {
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">{one.name}</span>
                     <Badge>{one.kind}</Badge>
-                    <span className="text-[0.8rem] text-muted-foreground">by {one.by}</span>
+                    <span className="text-note text-muted-foreground">by {one.by}</span>
                   </span>
-                  <span className="text-[0.8rem] text-muted-foreground">{one.used}</span>
+                  <span className="text-note text-muted-foreground">{one.used}</span>
                 </span>
                 <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               </button>

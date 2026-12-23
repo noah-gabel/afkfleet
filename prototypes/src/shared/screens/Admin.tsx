@@ -2,6 +2,7 @@
 import { UserPlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { Dense } from "../Dense";
 import { plural, span } from "../format";
 import { type AdminPart, useShell } from "../shell";
 import { Badge, Button, CountBadge, EditionMark, Rows, ScreenTitle, StatusLine } from "../ui";
@@ -41,7 +42,10 @@ export function Admin({ part }: { part: AdminPart }) {
           ))}
         </nav>
       </div>
-      {part === "people" ? <People /> : part === "agents" ? <Agents /> : <AuditLog />}
+      {/* Read as tables: compact in any window. */}
+      <Dense key={part} className="flex flex-col gap-cards">
+        {part === "people" ? <People /> : part === "agents" ? <Agents /> : <AuditLog />}
+      </Dense>
     </div>
   );
 }
@@ -60,7 +64,7 @@ function Block({
   return (
     <section data-name={name} aria-label={title} className="flex flex-col gap-2">
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <h2 className="font-semibold">{title}</h2>
+        <h2 className="type-section">{title}</h2>
         {aside}
       </div>
       {children}
@@ -96,6 +100,7 @@ function People() {
               <li
                 data-name="approval-row"
                 key={approval.name}
+                data-key={approval.name}
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3"
               >
                 <span className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-2">
@@ -104,7 +109,7 @@ function People() {
                     <span className="font-mono font-semibold">{approval.name}</span>
                   </span>
                   <EditionMark edition={approval.edition} />
-                  <span className="text-[0.8rem] text-muted-foreground">
+                  <span className="text-note text-muted-foreground">
                     {span(world.clock - approval.at)} ago
                   </span>
                 </span>
@@ -149,11 +154,9 @@ function People() {
                   <span className="font-semibold">{person.name}</span>
                   <Badge strong={person.role !== "Member"}>{person.role}</Badge>
                 </span>
-                <span className="text-[0.8rem] text-muted-foreground">{person.bots}</span>
+                <span className="text-note text-muted-foreground">{person.bots}</span>
               </span>
-              <span className="text-[0.8rem] text-muted-foreground">
-                {seen(person, world.clock)}
-              </span>
+              <span className="text-note text-muted-foreground">{seen(person, world.clock)}</span>
               <Button
                 variant="outline"
                 size="sm"
@@ -188,13 +191,14 @@ function People() {
               <li
                 data-name="invite-row"
                 key={invite.id}
+                data-key={invite.id}
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3"
               >
                 <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
                   <span>
                     For a new {invite.role}, by {invite.by}
                   </span>
-                  <span className="text-[0.8rem] text-muted-foreground">
+                  <span className="text-note text-muted-foreground">
                     {expires(invite, world.clock)}
                   </span>
                 </span>
@@ -249,7 +253,7 @@ function Agents() {
               <StatusLine tone={agent.online ? "success" : "destructive"}>
                 {agent.online ? "Online" : "Offline"}
               </StatusLine>
-              <span className="text-[0.8rem] text-muted-foreground">{agent.state}</span>
+              <span className="text-note text-muted-foreground">{agent.state}</span>
             </span>
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>{agent.means}</span>

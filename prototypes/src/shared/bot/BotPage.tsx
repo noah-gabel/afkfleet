@@ -6,10 +6,13 @@ import { useAppWindow } from "../../frame/window";
 import { useActivity } from "../activity";
 import { capital, count, money } from "../format";
 import { BotTile } from "../icons";
+import { Moves } from "../motion/Moves";
+import { Rolling } from "../motion/Rolling";
+import { useComing } from "../motion/useComing";
 import { PresetOff } from "../PresetOff";
 import { usePreset } from "../preset";
 import { EventIcon } from "../screens/EventTimeline";
-import { Badge, Button, EditionMark, Panel, ScreenTitle, StatusLine } from "../ui";
+import { Badge, Button, cx, EditionMark, Panel, ScreenTitle, StatusLine } from "../ui";
 import { dayName, sentence } from "../world/events";
 import { ACTION_IDS, serverOf } from "../world/jobs";
 import type { Bot } from "../world/types";
@@ -29,12 +32,13 @@ export function BotPage({ bot }: { bot: Bot }) {
   const activity = useActivity();
   return (
     <div data-name="bot-page" className="@container/bot">
-      <div className="flex flex-col gap-3">
+      <Moves className="flex flex-col gap-cards">
         <Header bot={bot} />
         {/* In D3 a card shows its own problems only; the account's stands over them. */}
         {activity !== null && openProblem(bot, world) !== null ? <Problem bot={bot} boxed /> : null}
-        <div className="grid gap-3 @min-[42rem]/bot:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-3">
+        {/* Two columns where there's room, and one below it: then the second goes under the first. */}
+        <Moves name="bot-parts" className="grid gap-cards @min-[42rem]/bot:grid-cols-2">
+          <Moves key="does" part="does" className="flex min-w-0 flex-col gap-cards">
             {activity === null ? (
               <>
                 <JobCard bot={bot} />
@@ -45,8 +49,8 @@ export function BotPage({ bot }: { bot: Bot }) {
             )}
             <Has bot={bot} />
             <Inventory bot={bot} />
-          </div>
-          <div className="flex min-w-0 flex-col gap-3">
+          </Moves>
+          <Moves key="said" part="said" className="flex min-w-0 flex-col gap-cards">
             <Panel name="live-view" title="Live view">
               <div className="flex h-32 items-center justify-center rounded-md border border-dashed border-input px-4 text-center text-muted-foreground">
                 Live view, designed later (D7)
@@ -54,9 +58,9 @@ export function BotPage({ bot }: { bot: Bot }) {
             </Panel>
             <Chat bot={bot} />
             <BotTimeline bot={bot} />
-          </div>
-        </div>
-      </div>
+          </Moves>
+        </Moves>
+      </Moves>
     </div>
   );
 }
@@ -68,7 +72,8 @@ function Header({ bot }: { bot: Bot }) {
   return (
     <header
       data-name="bot-header"
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card p-3"
+      data-key="bot-header"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 surface-card pad-card"
     >
       <BotTile name={bot.name} colour={bot.tile} size="lg" />
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
@@ -144,36 +149,31 @@ function Has({ bot }: { bot: Bot }) {
       title="Status"
       aside={
         bot.state === "online" ? null : (
-          <span className="text-[0.8rem] text-muted-foreground">Last known</span>
+          <span className="text-note text-muted-foreground">Last known</span>
         )
       }
     >
       <div className="flex flex-col gap-3">
         <Vitals bot={bot} />
         {preset === "off" ? (
-          <div className="border-t pt-2.5">
+          <div className="rule-t pt-2.5">
             <PresetOff why="to see its balance and stars" />
           </div>
         ) : preset === "on" ? (
-          <div className="flex flex-col gap-2 border-t pt-2.5">
+          <div className="flex flex-col gap-2 rule-t pt-2.5">
             <dl className="flex flex-wrap items-end gap-x-6 gap-y-2">
               <div data-name="balance">
-                <dt className="text-[0.8rem] text-muted-foreground">Balance</dt>
-                <dd className="font-mono text-base font-semibold">
-                  {money(bot.balance)}
-                  {shown === null ? null : (
-                    <span
-                      className={`ml-2 text-[0.8rem] ${shown > 0 ? "text-success" : "text-muted-foreground"}`}
-                    >
-                      {shown > 0 ? "+" : "−"}
-                      {money(Math.abs(shown))}
-                    </span>
-                  )}
+                <dt className="text-note text-muted-foreground">Balance</dt>
+                <dd className="flex items-baseline gap-2 type-figure">
+                  <Rolling value={bot.balance} format={money} />
+                  {shown === null ? null : <Moved amount={shown} />}
                 </dd>
               </div>
               <div data-name="stars">
-                <dt className="text-[0.8rem] text-muted-foreground">Stars</dt>
-                <dd className="font-mono text-base font-semibold">{count(bot.stars)}</dd>
+                <dt className="text-note text-muted-foreground">Stars</dt>
+                <dd className="type-figure">
+                  <Rolling value={bot.stars} format={count} />
+                </dd>
               </div>
               <div className="ml-auto">
                 <Badge>{serverOf(bot.server).name} preset</Badge>
@@ -182,12 +182,26 @@ function Has({ bot }: { bot: Bot }) {
             <LastPayout bot={bot} />
           </div>
         ) : (
-          <p className="border-t pt-2.5 text-muted-foreground">
+          <p className="rule-t pt-2.5 text-muted-foreground">
             No balance or stars: {serverOf(bot.server).name} has no preset that reads them.
           </p>
         )}
       </div>
     </Panel>
+  );
+}
+
+/** What just came to a balance or left it, beside it for a moment. */
+function Moved({ amount }: { amount: number }) {
+  const words = useComing<HTMLSpanElement>();
+  return (
+    <span
+      ref={words}
+      className={cx("text-note", amount > 0 ? "tone-success tone-word" : "text-muted-foreground")}
+    >
+      {amount > 0 ? "+" : "−"}
+      {money(Math.abs(amount))}
+    </span>
   );
 }
 
@@ -204,9 +218,14 @@ function BotTimeline({ bot }: { bot: Bot }) {
   return (
     <Panel name="timeline" title="Timeline">
       {events.length === 0 ? <p className="text-muted-foreground">Nothing happened yet.</p> : null}
-      <ol className="flex flex-col gap-1.5">
+      <Moves as="ol" className="flex flex-col gap-1.5">
         {events.map((event) => (
-          <li data-name="event" key={event.id} className="flex items-start gap-2">
+          <li
+            data-name="event"
+            key={event.id}
+            data-key={event.id}
+            className="flex items-start gap-2"
+          >
             <EventIcon kind={event.kind} />
             <span className="min-w-0 flex-1">
               {event.who === null ? ownPhrase(event.phrase) : sentence(event)}
@@ -216,7 +235,7 @@ function BotTimeline({ bot }: { bot: Bot }) {
             </span>
           </li>
         ))}
-      </ol>
+      </Moves>
     </Panel>
   );
 }

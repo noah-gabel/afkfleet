@@ -20,7 +20,10 @@ export function Doing({ bot, idle }: { bot: Bot; idle?: string }) {
   const stuck = mainProblem(bot, turns.plan.main) !== null;
   return (
     <div className="flex flex-col gap-1.5">
-      <p data-name="status-line" className={words === null ? undefined : "font-semibold text-info"}>
+      <p
+        data-name="status-line"
+        className={words === null ? undefined : "font-semibold tone-info tone-word"}
+      >
         {words ?? (bot.state !== "online" || stuck || idle === undefined ? doingLine(bot) : idle)}
       </p>
       {/* Its height stays, so nothing jumps when a turn begins. */}
@@ -31,9 +34,11 @@ export function Doing({ bot, idle }: { bot: Bot; idle?: string }) {
       >
         {turn === null || words === null ? null : (
           <span
-            className="block h-full rounded-full bg-info motion-progress"
+            // Each turn has a bar of its own, so none runs back from the last one's end.
+            key={turn.startedAt}
+            className="block h-full origin-left bg-info motion-progress"
             style={{
-              width: `${Math.min(100, ((world.clock - turn.startedAt) / (turn.doneAt - turn.startedAt)) * 100)}%`,
+              scale: `${Math.min(1, (world.clock - turn.startedAt) / (turn.doneAt - turn.startedAt))} 1`,
             }}
           />
         )}
@@ -49,8 +54,8 @@ export function Counters({ all }: { all: readonly { label: string; value: string
     <dl className="flex flex-wrap gap-x-6 gap-y-2">
       {all.map((one) => (
         <div key={one.label} data-name="counter">
-          <dt className="text-[0.8rem] text-muted-foreground">{one.label}</dt>
-          <dd className="font-mono font-semibold">{one.value}</dd>
+          <dt className="text-note text-muted-foreground">{one.label}</dt>
+          <dd className="type-value">{one.value}</dd>
         </div>
       ))}
     </dl>

@@ -32,8 +32,8 @@ export function JobCard({ bot }: { bot: Bot }) {
         <dl className="flex flex-wrap gap-x-6 gap-y-2">
           {job.counters(bot, world.clock).map((counter) => (
             <div key={counter.label} data-name="counter">
-              <dt className="text-[0.8rem] text-muted-foreground">{counter.label}</dt>
-              <dd className="font-mono font-semibold">{counter.value}</dd>
+              <dt className="text-note text-muted-foreground">{counter.label}</dt>
+              <dd className="type-value">{counter.value}</dd>
             </div>
           ))}
         </dl>

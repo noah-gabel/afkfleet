@@ -32,7 +32,7 @@ export function PriceList({
               <ItemIcon name={knownItem(name)?.icon ?? "paper"} className="size-6 shrink-0" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{name}</span>
-                <span className="text-[0.8rem] text-muted-foreground">
+                <span className="text-note text-muted-foreground">
                   it has {count(countOf(bot.slots, name))}
                 </span>
               </span>

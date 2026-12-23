@@ -62,6 +62,7 @@ export function Accounts() {
               <li
                 data-name="account-row"
                 key={account.name}
+                data-key={account.name}
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3"
               >
                 <BotTile name={account.name} colour={account.tile} />
@@ -71,7 +72,7 @@ export function Accounts() {
                     <EditionMark edition={account.edition} />
                     <StatusLine tone={tone}>{word}</StatusLine>
                   </div>
-                  <span className="text-[0.8rem] text-muted-foreground">
+                  <span className="text-note text-muted-foreground">
                     {about ?? sharing(account)}
                   </span>
                 </div>

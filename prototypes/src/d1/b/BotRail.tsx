@@ -129,7 +129,7 @@ function Rail({
         data-name="settings-button"
         aria-current={gearOpen ? "page" : undefined}
         onClick={onGear}
-        className="relative my-3 inline-flex size-9 shrink-0 items-center justify-center rounded-lg hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-primary"
+        className="relative my-3 inline-flex size-9 shrink-0 items-center justify-center rounded-lg hover:bg-accent aria-[current=page]:bg-here aria-[current=page]:text-chosen"
         {...tip(waits === 0 ? "Settings" : `Settings, ${waits} waiting for you`)}
       >
         <SettingsIcon aria-hidden className="size-5" />

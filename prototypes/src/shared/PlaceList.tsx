@@ -48,7 +48,7 @@ export function PlaceArea({
             data-name={`nav-${one}`}
             aria-current={one === place ? "page" : undefined}
             onClick={() => openPlace(one)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-accent aria-[current=page]:bg-here aria-[current=page]:font-semibold aria-[current=page]:text-chosen"
           >
             <PlaceIcon place={one} />
             <span className="flex-1">{PLACE_NAMES[one]}</span>

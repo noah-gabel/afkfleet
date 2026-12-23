@@ -70,7 +70,7 @@ export function SetUpLike({
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="font-mono font-semibold">{other.name}</span>
                       <span className="font-semibold">{activity?.name(other)}</span>
-                      <span className="text-[0.8rem] text-muted-foreground">
+                      <span className="text-note text-muted-foreground">
                         {why ?? summary(other)}
                       </span>
                     </span>

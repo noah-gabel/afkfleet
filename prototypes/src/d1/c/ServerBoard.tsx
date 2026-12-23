@@ -138,7 +138,7 @@ function TopBar({
               <>
                 <ServerMark id={id} size="size-6" />
                 <span className="flex-1">{serverOf(id).name}</span>
-                <span className="text-[0.8rem] font-normal text-muted-foreground">
+                <span className="text-note font-normal text-muted-foreground">
                   {plural(world.bots.filter((bot) => bot.server === id).length, "bot")}
                 </span>
               </>
