@@ -114,6 +114,7 @@ fn same_server_message(a: &ServerMessage, b: &ServerMessage) -> bool {
         (ServerMessage::Reject(a), ServerMessage::Reject(b)) => a == b,
         (ServerMessage::Lifecycle(a), ServerMessage::Lifecycle(b)) => a == b,
         (ServerMessage::ReadScreen(a), ServerMessage::ReadScreen(b)) => a == b,
+        (ServerMessage::WatchFacts(a), ServerMessage::WatchFacts(b)) => a == b,
         _ => false,
     }
 }

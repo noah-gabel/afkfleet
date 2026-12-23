@@ -27,6 +27,8 @@
 //!   messages and chat patterns, its inputs, facts, limits and guards.
 //! - [`net`]: IP networks, and which addresses a managed agent's bots may
 //!   dial.
+//! - [`live`]: a bot's live facts for a page that is open: its health and
+//!   food, its place and its inventory, as values that any hop may merge.
 //! - [`mc`]: the Minecraft ports the runtime drives a session through.
 //! - [`authz`]: who may do what, decided by [`authz::authorize`].
 //! - [`pki`]: the control plane's keys and certificate fingerprints, shared by the
@@ -90,6 +92,7 @@ pub mod chat;
 pub mod disconnect;
 pub mod enrollment;
 pub mod id;
+pub mod live;
 pub mod mc;
 pub mod mode;
 pub mod net;

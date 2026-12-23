@@ -15,12 +15,13 @@ use std::path::PathBuf;
 use protox::prost_reflect::{Cardinality, DescriptorPool, FieldDescriptor, Kind};
 
 /// The protocol's files, relative to `proto/`.
-const PROTOS: [&str; 7] = [
+const PROTOS: [&str; 8] = [
     "fleet/v1/agent.proto",
     "fleet/v1/bot.proto",
     "fleet/v1/chat.proto",
     "fleet/v1/common.proto",
     "fleet/v1/enrollment.proto",
+    "fleet/v1/facts.proto",
     "fleet/v1/mode.proto",
     "fleet/v1/screen.proto",
 ];

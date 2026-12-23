@@ -84,6 +84,7 @@ fn largest_hello() -> AgentMessage {
         capacity: AgentCapacity::try_from(1000_u32).unwrap(),
         running: (0..MAX_BOTS).map(largest_snapshot).collect(),
         script_api: u32::MAX,
+        facts: u32::MAX,
     })
 }
 
@@ -346,4 +347,142 @@ fn an_agent_notices_a_dead_server_within_its_longest_reconnect_wait() {
         "{noticed:?}"
     );
     assert!(fleet_proto::control::WELCOME_TIMEOUT > fleet_proto::control::HELLO_TIMEOUT);
+}
+
+mod facts {
+    //! A bot's live facts (Plan.md P18.7; ADR-0063): fleet-core cuts an
+    //! update by its weight, so the weight must never be less than what the
+    //! update takes on the wire.
+
+    use core::num::NonZeroU32;
+
+    use fleet_core::live::{
+        Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Vitals,
+    };
+    use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
+    use fleet_proto::generated as wire;
+    use proptest::prelude::*;
+    use prost::Message as _;
+
+    use crate::strategies::bot_facts;
+
+    /// Every slot of a bot filled with `item`, the hotbar slot and the
+    /// vitals set, as the first update after a watch holds them.
+    fn full_of(item: &Item, max: Option<u32>) -> LiveUpdate {
+        let mut update = LiveUpdate::forgetting(LiveParts::of(LivePart::ALL))
+            .with_vitals(Vitals {
+                health: Some(Health::try_new(f32::MAX).unwrap()),
+                max_health: Some(MaxHealth::try_new(f32::MAX).unwrap()),
+                food: Some(Food::try_new(20).unwrap()),
+            })
+            .with_held(fleet_core::mode::HotbarSlot::LAST);
+        for slot in LiveSlot::all() {
+            update = update.with_slot(slot, Some(LiveItem::new(item.clone(), max)));
+        }
+        update
+    }
+
+    /// The heaviest item fleet-core makes: its texts as long and as wide as
+    /// they can be, a potion, and every enchantment an item keeps, each
+    /// identifier 128 characters long and each level the highest.
+    fn heaviest() -> Item {
+        let wide = |chars: usize| "\u{10FFFF}".repeat(chars);
+        let enchantments: Vec<(String, i32)> = (0..Enchantments::MAX)
+            .map(|n| {
+                let id = format!("minecraft:{}{n:02}", "e".repeat(116));
+                (id, i32::from(Enchantments::MAX_LEVEL))
+            })
+            .collect();
+        let named = || enchantments.iter().map(|(id, level)| (id.as_str(), *level));
+        let item = Item::new(
+            "minecraft:lingering_potion".parse().unwrap(),
+            NonZeroU32::new(u32::MAX).unwrap(),
+            ItemData::new(Vec::new()),
+        )
+        .with_durability(Some(u32::MAX))
+        .named(&wide(Item::MAX_NAME))
+        .with_lore(vec![wide(Lore::MAX_LINE); Lore::MAX_LINES])
+        .with_potion(Some(&format!("minecraft:{}", "p".repeat(118))))
+        .with_enchantments(named())
+        .with_stored_enchantments(named());
+        // fleet-core leaves out what it doesn't take, so what this item is
+        // here for is checked, not assumed.
+        assert_eq!(item.name().as_str().len(), 4 * Item::MAX_NAME);
+        assert_eq!(item.lore().lines().len(), Lore::MAX_LINES);
+        assert_eq!(item.potion().map(|potion| potion.as_str().len()), Some(128));
+        for kept in [item.enchantments(), item.stored_enchantments()] {
+            assert_eq!(kept.len(), Enchantments::MAX);
+            assert!(kept.iter().all(|(id, level)| id.as_str().len() == 128
+                && level == Enchantments::MAX_LEVEL));
+        }
+        item
+    }
+
+    fn encoded(update: LiveUpdate) -> usize {
+        let facts = fleet_proto::control::BotFacts {
+            bot_id: super::bot(0),
+            update,
+        };
+        wire::BotFacts::from(facts).encoded_len()
+    }
+
+    /// The property below has few slots, where an update's own allowance
+    /// hides an item that weighs too little; 41 of them don't hide it.
+    #[test]
+    fn a_full_inventory_of_the_lightest_items_weighs_at_least_its_bytes() {
+        let light = Item::new(
+            "minecraft:tnt".parse().unwrap(),
+            NonZeroU32::new(u32::MAX).unwrap(),
+            ItemData::new(Vec::new()),
+        )
+        .with_durability(Some(u32::MAX));
+        let update = full_of(&light, Some(u32::MAX));
+        let weight = update.weight();
+        let bytes = encoded(update);
+        assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");
+    }
+
+    /// Its enchantments are the values that take the most bytes beside their
+    /// text, and without lore nothing outweighs them.
+    #[test]
+    fn a_full_inventory_of_the_heaviest_items_without_lore_weighs_at_least_its_bytes() {
+        let update = full_of(&heaviest().with_lore([""; 0]), Some(u32::MAX));
+        let weight = update.weight();
+        let bytes = encoded(update);
+        assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");
+    }
+
+    #[test]
+    fn a_full_inventory_of_the_heaviest_items_is_cut_into_messages_that_fit() {
+        let update = full_of(&heaviest(), Some(u32::MAX));
+        let weight = update.weight();
+        let bytes = encoded(update.clone());
+        assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");
+
+        let pieces = update.split();
+
+        assert!(pieces.len() > 1, "{} pieces", pieces.len());
+        for piece in pieces {
+            let bytes = encoded(piece);
+            assert!(bytes <= LiveUpdate::MAX_WEIGHT, "{bytes} bytes");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn an_update_never_takes_more_on_the_wire_than_it_weighs(facts in bot_facts()) {
+            let weight = facts.update.weight();
+            let encoded = wire::BotFacts::from(facts).encoded_len();
+            prop_assert!(encoded <= weight, "{encoded} bytes for a weight of {weight}");
+        }
+
+        #[test]
+        fn every_piece_of_an_update_fits_a_message_of_its_weight(facts in bot_facts()) {
+            for piece in facts.update.clone().split() {
+                let piece = fleet_proto::control::BotFacts { bot_id: facts.bot_id, update: piece };
+                let encoded = wire::BotFacts::from(piece).encoded_len();
+                prop_assert!(encoded <= LiveUpdate::MAX_WEIGHT, "{encoded} bytes");
+            }
+        }
+    }
 }

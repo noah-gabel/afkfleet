@@ -38,6 +38,7 @@ message fleet.v1.AgentMessage
   4 event: fleet.v1.BotEvent (oneof msg)
   5 session_request: fleet.v1.SessionRequest (oneof msg)
   6 screen: fleet.v1.ScreenAnswer (oneof msg)
+  7 facts: fleet.v1.BotFacts (oneof msg)
 message fleet.v1.AmountRange
   1 min: double
   2 max: double
@@ -60,6 +61,13 @@ message fleet.v1.BotEvent
   9 removed: fleet.v1.Unit (oneof kind)
   10 script_status: fleet.v1.ScriptStatus (oneof kind)
   11 script_log: fleet.v1.ScriptLogLine (oneof kind)
+message fleet.v1.BotFacts
+  1 bot_id: bytes
+  2 forgotten: repeated fleet.v1.FactsPart
+  3 vitals: fleet.v1.FactsVitals
+  4 place: fleet.v1.FactsPlace
+  5 held: optional uint32
+  6 slots: repeated fleet.v1.FactsSlot
 message fleet.v1.BotNotification
   1 paused: fleet.v1.PauseReason (oneof notification)
   2 failed: fleet.v1.FailReason (oneof notification)
@@ -155,6 +163,21 @@ message fleet.v1.EnrollResponse
   1 agent_id: bytes
   2 certificate_pem: string
   3 not_after_unix_ms: optional int64
+message fleet.v1.FactsPlace
+  1 x: double
+  2 y: double
+  3 z: double
+  4 yaw: float
+  5 pitch: float
+  6 dimension: string
+message fleet.v1.FactsSlot
+  1 index: uint32
+  2 item: fleet.v1.SeenItem
+  3 max_durability: optional uint32
+message fleet.v1.FactsVitals
+  1 health: optional float
+  2 food: optional uint32
+  3 max_health: optional float
 message fleet.v1.Heartbeat
 message fleet.v1.Hello
   1 name: string
@@ -163,6 +186,7 @@ message fleet.v1.Hello
   4 capacity: uint32
   5 running: repeated fleet.v1.BotSnapshot
   6 script_api: uint32
+  7 facts: uint32
 message fleet.v1.IncomingChat
   1 kind: fleet.v1.ChatKind
   2 sender: fleet.v1.ChatSender
@@ -285,6 +309,7 @@ message fleet.v1.ServerMessage
   9 reject: fleet.v1.Reject (oneof msg)
   10 lifecycle: fleet.v1.LifecycleCommand (oneof msg)
   11 screen_request: fleet.v1.ScreenRequest (oneof msg)
+  12 watch_facts: fleet.v1.WatchFacts (oneof msg)
 message fleet.v1.SessionDenied
   1 id: uint64
   2 bot_id: bytes
@@ -311,6 +336,9 @@ message fleet.v1.UnassignBot
 message fleet.v1.Unit
 message fleet.v1.UpdateBotSpec
   1 spec: fleet.v1.BotSpec
+message fleet.v1.WatchFacts
+  1 bot_id: bytes
+  2 parts: repeated fleet.v1.FactsPart
 message fleet.v1.Welcome
   1 heartbeat_interval_ms: uint64
   2 agent_id: bytes
@@ -356,6 +384,11 @@ enum fleet.v1.DesiredRunState
   0 DESIRED_RUN_STATE_UNSPECIFIED
   1 DESIRED_RUN_STATE_RUNNING
   2 DESIRED_RUN_STATE_STOPPED
+enum fleet.v1.FactsPart
+  0 FACTS_PART_UNSPECIFIED
+  1 FACTS_PART_VITALS
+  2 FACTS_PART_PLACE
+  3 FACTS_PART_INVENTORY
 enum fleet.v1.FailReason
   0 FAIL_REASON_UNSPECIFIED
   1 FAIL_REASON_BANNED

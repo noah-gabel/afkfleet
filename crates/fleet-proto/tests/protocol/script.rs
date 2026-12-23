@@ -210,6 +210,7 @@ fn a_hello_without_a_script_api_level_is_an_agent_from_before_scripts() {
         capacity: 5,
         running: Vec::new(),
         script_api: 0,
+        facts: 0,
     };
     let encoded = hello.encode_to_vec();
 

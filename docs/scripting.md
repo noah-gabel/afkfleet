@@ -349,7 +349,7 @@ The log shows on the bot's page in the app.
 | Member | What it is or does |
 |---|---|
 | `bot.name` | The bot's own player name, as its account has it. API level 2. |
-| `bot.health` | Health, 0 to 20. |
+| `bot.health` | Health. 20 is a full bar on most servers, and a server that gives extra hearts sends more. |
 | `bot.food` | Food, 0 to 20. |
 | `bot.x` | Where its feet are: east (positive) and west. |
 | `bot.y` | Where its feet are: up (positive) and down. |

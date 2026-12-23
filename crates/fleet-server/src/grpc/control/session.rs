@@ -670,7 +670,8 @@ fn reported(message: AgentMessage) -> Option<(BotId, Reported)> {
         AgentMessage::Hello(_)
         | AgentMessage::Heartbeat
         | AgentMessage::SessionRequest(_)
-        | AgentMessage::Screen(_) => None,
+        | AgentMessage::Screen(_)
+        | AgentMessage::Facts(_) => None,
     }
 }
 

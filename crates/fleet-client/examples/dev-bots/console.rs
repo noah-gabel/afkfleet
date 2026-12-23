@@ -1281,6 +1281,8 @@ fn known_event_line(kind: EventMessageKind, event: &EventMessage) -> String {
             let _ = write!(shown, " at {at}");
             shown
         }
+        // The console keeps no watch, so none comes; one that does is named.
+        EventMessageKind::BotFacts => format!("bot {bot} facts"),
         EventMessageKind::BotScriptLog => match &event.log {
             Some(line) => format!(
                 "bot {bot} script log {}: {} at {at}",

@@ -1,0 +1,120 @@
+// A bot's live facts, while someone watches (Plan.md P18.7; ADR-0063): the
+// server tells an agent which parts of a bot's facts are wanted now, and the
+// agent sends the values that changed. A message carries values, never steps:
+// what each changed thing is now. So the agent may merge two messages that
+// wait into one, never drop one, and the server can hand a viewer who joins
+// later the whole of what it was told. Every text is a Minecraft server's: the
+// server cleans and bounds it again as fleet-core does, and shows it only as
+// plain text.
+syntax = "proto3";
+
+package fleet.v1;
+
+import "fleet/v1/screen.proto";
+
+// One part of a bot's live facts.
+enum FactsPart {
+  // Not set; never valid.
+  FACTS_PART_UNSPECIFIED = 0;
+  // Health and food.
+  FACTS_PART_VITALS = 1;
+  // Where the bot is and where it looks.
+  FACTS_PART_PLACE = 2;
+  // Its armour, its 36 slots, its offhand and the selected hotbar slot.
+  FACTS_PART_INVENTORY = 3;
+}
+
+// The parts of a bot's facts that are watched now. It replaces what was
+// watched before.
+//
+// The first BotFacts after every WatchFacts, the same watch again included,
+// names the watched parts in `forgotten` and holds them whole, as far as the
+// bot knows them. It is sent even when nothing is known. One that is too heavy
+// is split as any other: `forgotten` is in the first piece. A WatchFacts of no
+// part is answered with nothing.
+//
+// A watch ends with its stream, with the bot's Unassign, and with a WatchFacts
+// of no part. It doesn't survive an Unassign followed by an Assign: the server
+// sends it again.
+//
+// A watch for a bot the agent doesn't hold is ignored, with a `debug` line, and
+// never ends the stream: an Unassign can cross it.
+message WatchFacts {
+  // The bot's ID, a version 7 UUID.
+  bytes bot_id = 1;
+  // The parts wanted now, each at most once.
+  repeated FactsPart parts = 2;
+}
+
+// What changed in a bot's facts: the value each changed thing has now. An
+// agent sends at most one for a bot in 250 ms, a piece of a split update
+// included, and the pieces are applied in order.
+//
+// The server drops one for a bot or a part it doesn't watch, or from a stream
+// that doesn't hold the bot assigned, and never ends the stream for it: one can
+// be on its way when a watch ends.
+//
+// The server itself forgets a bot's facts when the stream that sent them ends,
+// when the bot is unassigned or placed elsewhere, and when nobody watches the
+// part any more.
+message BotFacts {
+  // The bot's ID, a version 7 UUID.
+  bytes bot_id = 1;
+  // The parts that are no longer known: the bot left its world, its session
+  // can't tell, or an update couldn't be kept. The first message after a
+  // WatchFacts names every watched part here. They are forgotten before the
+  // values below are taken.
+  repeated FactsPart forgotten = 2;
+  // Its health and food, if one of them changed.
+  FactsVitals vitals = 3;
+  // Where it is, if that changed.
+  FactsPlace place = 4;
+  // The selected hotbar slot, 0 to 8, if it changed.
+  optional uint32 held = 5;
+  // The slots that changed, each at most once, numbered as the bot's
+  // inventory screen numbers them: its armour 5 to 8, its 36 slots 9 to 44,
+  // its offhand 45.
+  repeated FactsSlot slots = 6;
+}
+
+// A bot's health and food: one value, replaced whole. What it leaves out
+// isn't known.
+message FactsVitals {
+  // Health, a finite number of at least 0. It has no upper bound: a server
+  // can give a player more than 20.
+  optional float health = 1;
+  // Food, 0 to 20.
+  optional uint32 food = 2;
+  // The most health the bot can have now, a finite number above 0: a correct
+  // sender leaves a 0 out. The health may be larger for a moment, since a
+  // Minecraft server sends the two apart.
+  optional float max_health = 3;
+}
+
+// Where a bot is and where it looks.
+message FactsPlace {
+  // Its feet: x.
+  double x = 1;
+  // Its feet: y.
+  double y = 2;
+  // Its feet: z.
+  double z = 3;
+  // Where it looks, left and right, in degrees.
+  float yaw = 4;
+  // Where it looks, up (negative) and down.
+  float pitch = 5;
+  // The world it's in, as a registry identifier: `minecraft:overworld`.
+  string dimension = 6;
+}
+
+// What one of a bot's own slots holds now.
+message FactsSlot {
+  // Its number, 5 to 45.
+  uint32 index = 1;
+  // What it holds; absent for an empty slot. A slot that isn't known isn't
+  // named at all.
+  SeenItem item = 2;
+  // The uses the item has when it's new, at least 1, for an item that
+  // wears. The uses it has left may be more.
+  optional uint32 max_durability = 3;
+}

@@ -46,8 +46,11 @@
 //! Every event about a bot, its chat or a mode reaches only a viewer who
 //! may see it, and is built for them when it's sent: what it carries equals
 //! what `GET /bots/{id}`, `GET /bots/{id}/chat` or `GET /modes` would answer
-//! them at that moment (S32–S34). An event they may not see leaves no trace:
-//! no frame, and nothing counts frames.
+//! them at that moment (S32–S34). A line of a script's log
+//! (`bot_script_log`) and what changed of a bot's live facts (`bot_facts`)
+//! are in no `GET`'s answer; the facts' whole is the answer to
+//! `PUT /events/watch`. An event they may not see leaves no trace: no frame,
+//! and nothing counts frames.
 //! - `ready`, `resync`: only `type`.
 //! - `bot`: `bot_id` and `bot`, the whole [`BotResponse`] this viewer's
 //!   `GET /bots/{id}` answers now. It comes whenever what that answer shows
@@ -71,6 +74,26 @@
 //! - `bot_script_log`: `bot_id`, `at` and `log`, a [`ScriptLogLine`]
 //!   of the bot's script's log, plain text, to every viewer who may see the
 //!   bot. A declared message is named by its key alone (P15.23).
+//! - `bot_facts`: `bot_id` and `facts`, a [`BotFacts`]: what changed of the
+//!   bot's live facts, to the sockets of a session that watches it and may
+//!   still see it (P18.7). It never carries what `GET /bots/{id}` shows. A
+//!   client reads it as the [`facts`](crate::facts) module says:
+//!   - The watch's answer is what the page shows, and frames that arrive
+//!     after the request was sent are applied on top of it, in the order they
+//!     come.
+//!   - `vitals`, `place`, `held` and each slot are each one value, replaced
+//!     whole: `vitals` that leave out `food` say that food isn't known now.
+//!     What a frame doesn't name at all didn't change.
+//!   - `forgotten` names the parts that the bot or the server no longer
+//!     knows, and is applied before the frame's values. It's never sent
+//!     because a watch ended or changed: a client drops what it stopped
+//!     watching by itself, and ignores a frame for a bot, or a part, that its
+//!     latest request doesn't name.
+//!   - No frame names a bot the person may no longer see: `bot_removed` ends
+//!     that bot's facts on the client.
+//!   - A refused request changes nothing, and a client waits for each answer
+//!     before it sends the next. On 404 it reads its bots list again and sends
+//!     the watch without the missing ones.
 //! - `mode`: `mode_id` and `mode`, the [`ModeResponse`] this viewer's
 //!   `GET /modes` lists for it now: created, or changed.
 //! - `mode_removed`: `mode_id`. The viewer may no longer see the mode, or
@@ -85,6 +108,7 @@ use utoipa::{IntoParams, PartialSchema as _, ToSchema};
 
 use crate::bots::{BotResponse, BotStateKind, BotStateReason};
 use crate::chat::{ChatFailure, ChatLine, ChatLineKind};
+use crate::facts::BotFacts;
 use crate::ids::{BotId, ChatRequestId, ModeId, id_schema};
 use crate::int::integer_schema;
 use crate::mfa::TOKEN_MAX_CHARS;
@@ -171,6 +195,8 @@ pub enum EventMessageKind {
     BotScript,
     /// A line of a bot's script's log.
     BotScriptLog,
+    /// What changed of a watched bot's live facts.
+    BotFacts,
 }
 
 impl OpenEnum for EventMessageKind {
@@ -188,6 +214,7 @@ impl OpenEnum for EventMessageKind {
         Self::ModeRemoved,
         Self::BotScript,
         Self::BotScriptLog,
+        Self::BotFacts,
     ];
 
     fn as_str(self) -> &'static str {
@@ -205,6 +232,7 @@ impl OpenEnum for EventMessageKind {
             Self::ModeRemoved => "mode_removed",
             Self::BotScript => "bot_script",
             Self::BotScriptLog => "bot_script_log",
+            Self::BotFacts => "bot_facts",
         }
     }
 }
@@ -283,6 +311,11 @@ pub struct EventMessage {
     #[ts(optional)]
     #[schema(nullable = false)]
     pub log: Option<ScriptLogLine>,
+    /// `bot_facts`: what changed of the bot's live facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[schema(nullable = false)]
+    pub facts: Option<BotFacts>,
 }
 
 impl EventMessage {
@@ -302,6 +335,7 @@ impl EventMessage {
             mode: None,
             script: None,
             log: None,
+            facts: None,
         }
     }
 
@@ -431,6 +465,16 @@ impl EventMessage {
         }
     }
 
+    /// `bot_facts`: what changed of `bot`'s live facts.
+    #[must_use]
+    pub fn bot_facts(bot: BotId, facts: BotFacts) -> Self {
+        Self {
+            bot_id: Some(bot),
+            facts: Some(facts),
+            ..Self::of(EventMessageKind::BotFacts)
+        }
+    }
+
     /// `mode_removed`: the viewer may no longer see `mode`, or it's gone.
     #[must_use]
     pub fn mode_removed(mode: ModeId) -> Self {
@@ -484,6 +528,7 @@ impl EventMessage {
             EventMessageKind::ModeRemoved => self.mode_id.is_some(),
             EventMessageKind::BotScript => bot && self.at.is_some() && self.script.is_some(),
             EventMessageKind::BotScriptLog => bot && self.at.is_some() && self.log.is_some(),
+            EventMessageKind::BotFacts => bot && self.facts.is_some(),
         };
         if carried {
             Received::Event(Box::new(self))
@@ -597,7 +642,8 @@ mod tests {
                 "mode",
                 "mode_removed",
                 "bot_script",
-                "bot_script_log"
+                "bot_script_log",
+                "bot_facts"
             ]
         );
     }
@@ -693,6 +739,11 @@ mod tests {
         .unwrap()
     }
 
+    /// A bot's health alone.
+    fn some_facts() -> BotFacts {
+        serde_json::from_value(json!({ "vitals": { "health": 12.5 } })).unwrap()
+    }
+
     /// One frame of every kind, with every field it can carry.
     fn every_kind() -> Vec<EventMessage> {
         vec![
@@ -712,6 +763,7 @@ mod tests {
             EventMessage::chat_failed(bot_id(), request(), Some(ChatFailure::ChatUnavailable)),
             EventMessage::mode(a_mode()),
             EventMessage::mode_removed(serde_json::from_value(json!(MODE)).unwrap()),
+            EventMessage::bot_facts(bot_id(), some_facts()),
         ]
     }
 
@@ -737,6 +789,7 @@ mod tests {
             &["type", "bot_id", "failure", "request"],
             &["type", "mode", "mode_id"],
             &["type", "mode_id"],
+            &["type", "bot_id", "facts"],
         ];
 
         let shown: Vec<Vec<String>> = every_kind().iter().map(fields).collect();
@@ -830,6 +883,8 @@ mod tests {
     #[case::mode(9, "mode_id")]
     #[case::mode_without_its_mode(9, "mode")]
     #[case::mode_removed(10, "mode_id")]
+    #[case::bot_facts(11, "bot_id")]
+    #[case::bot_facts_without_its_facts(11, "facts")]
     fn a_known_kind_missing_its_field_is_unreadable(#[case] kind: usize, #[case] field: &str) {
         let mut value = serde_json::to_value(&every_kind()[kind]).unwrap();
         value.as_object_mut().unwrap().remove(field).unwrap();

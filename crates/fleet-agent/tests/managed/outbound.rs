@@ -30,6 +30,7 @@ fn hello() -> Hello {
         capacity: AgentCapacity::try_from(4).unwrap(),
         running: Vec::new(),
         script_api: 1,
+        facts: 0,
     }
 }
 

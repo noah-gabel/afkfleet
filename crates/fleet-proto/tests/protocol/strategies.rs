@@ -15,6 +15,9 @@ use fleet_core::disconnect::{
     PermanentKind, SessionServerFailure,
 };
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId};
+use fleet_core::live::{
+    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
+};
 use fleet_core::mc::SessionCredentials;
 use fleet_core::mode::{Action, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::script::menu::{
@@ -28,10 +31,10 @@ use fleet_core::script::{
 };
 use fleet_core::value::{AgentCapacity, McUsername, ServerAddress};
 use fleet_proto::control::{
-    AgentMessage, Assignment, BotEvent, BotEventKind, ChatFailedReason, Hello, LifecycleCommand,
-    ScreenAnswer, ScreenOutcome, ScreenRequest, ScreenRequestId, ScreenUnseen, Seen, SeenSign,
-    SendChat, ServerMessage, SessionDenied, SessionGrant, SessionRequest, SessionRequestId,
-    Welcome,
+    AgentMessage, Assignment, BotEvent, BotEventKind, BotFacts, ChatFailedReason, Hello,
+    LifecycleCommand, ScreenAnswer, ScreenOutcome, ScreenRequest, ScreenRequestId, ScreenUnseen,
+    Seen, SeenSign, SendChat, ServerMessage, SessionDenied, SessionGrant, SessionRequest,
+    SessionRequestId, WatchFacts, Welcome,
 };
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -627,15 +630,17 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
         1..=1000_u32,
         running(),
         any::<u32>(),
+        any::<u32>(),
     )
         .prop_map(
-            |(name, version, protocol_version, capacity, running, script_api)| Hello {
+            |(name, version, protocol_version, capacity, running, script_api, facts)| Hello {
                 name: name.parse().unwrap(),
                 agent_version: version.parse().unwrap(),
                 protocol_version,
                 capacity: AgentCapacity::try_from(capacity).unwrap(),
                 running,
                 script_api,
+                facts,
             },
         )
 }
@@ -746,7 +751,76 @@ pub(crate) fn agent_message() -> impl Strategy<Value = AgentMessage> {
             AgentMessage::SessionRequest(SessionRequest { id, bot_id, fresh })
         }),
         screen_answer().prop_map(AgentMessage::Screen),
+        // Boxed: the union of every message is a value tree that lives on a test
+        // thread's stack, and this one would be most of it.
+        bot_facts().prop_map(AgentMessage::Facts).boxed(),
     ]
+}
+
+/// A set of a bot's facts' parts.
+fn live_parts() -> impl Strategy<Value = LiveParts> {
+    vec(select(LivePart::ALL.to_vec()), 0..=3).prop_map(LiveParts::of)
+}
+
+/// What changed in a bot's facts, as an agent sends it: every value made by
+/// fleet-core's own constructors.
+pub(crate) fn bot_facts() -> impl Strategy<Value = BotFacts> {
+    let health = prop::option::of(prop_oneof![0.0_f32..=20.0, 0.0_f32..=f32::MAX])
+        .prop_map(|points| points.map(|points| Health::try_new(points).unwrap()));
+    let max_health = prop::option::of(prop_oneof![0.5_f32..=20.0, 0.5_f32..=f32::MAX])
+        .prop_map(|points| points.map(|points| MaxHealth::try_new(points).unwrap()));
+    let vitals =
+        (health, max_health, prop::option::of(0..=20_u8)).prop_map(|(health, max_health, food)| {
+            Vitals {
+                health,
+                max_health,
+                food: food.map(|food| Food::try_new(food).unwrap()),
+            }
+        });
+    let place = (
+        -3.0e7_f64..3.0e7,
+        -64.0_f64..320.0,
+        -3.0e7_f64..3.0e7,
+        -180.0_f32..180.0,
+        -90.0_f32..=90.0,
+        select(vec!["minecraft:overworld", "minecraft:the_nether"]),
+    )
+        .prop_map(|(x, y, z, yaw, pitch, dimension)| {
+            let position = fleet_core::script::Position::try_new(x, y, z).unwrap();
+            Place::try_new(position, yaw, pitch, dimension.parse().unwrap()).unwrap()
+        });
+    let slots = vec(
+        (
+            5..=45_u16,
+            prop::option::of((seen_item(), prop::option::of(1..=3000_u32))),
+        ),
+        0..=6,
+    );
+    (
+        bot_id(),
+        live_parts(),
+        prop::option::of(vitals),
+        prop::option::of(place),
+        prop::option::of(0..=8_u8),
+        slots,
+    )
+        .prop_map(|(bot_id, forgotten, vitals, place, held, slots)| {
+            let mut update = LiveUpdate::forgetting(forgotten);
+            if let Some(vitals) = vitals {
+                update = update.with_vitals(vitals);
+            }
+            if let Some(place) = place {
+                update = update.with_place(place);
+            }
+            if let Some(held) = held {
+                update = update.with_held(HotbarSlot::try_from(held).unwrap());
+            }
+            for (index, item) in slots {
+                let item = item.map(|(item, max)| LiveItem::new(item, max));
+                update = update.with_slot(LiveSlot::try_new(index).unwrap(), item);
+            }
+            BotFacts { bot_id, update }
+        })
 }
 
 pub(crate) fn assignment() -> impl Strategy<Value = Assignment> {
@@ -797,5 +871,7 @@ pub(crate) fn server_message() -> impl Strategy<Value = ServerMessage> {
         }),
         (screen_request_id(), bot_id())
             .prop_map(|(id, bot_id)| ServerMessage::ReadScreen(ScreenRequest { id, bot_id })),
+        (bot_id(), live_parts())
+            .prop_map(|(bot_id, parts)| ServerMessage::WatchFacts(WatchFacts { bot_id, parts })),
     ]
 }
