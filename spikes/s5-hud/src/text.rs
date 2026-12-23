@@ -1,7 +1,7 @@
 //! Text components as JSON, flattened into the pieces a player would see, and their shapes
 //! with everything private taken out.
 
-use std::{collections::BTreeSet, fmt::Write as _, rc::Rc};
+use std::{collections::BTreeSet, fmt::Write as _, net::IpAddr, rc::Rc};
 
 use serde_json::Value;
 
@@ -181,15 +181,25 @@ pub fn plain(pieces: &[Piece]) -> String {
     out
 }
 
-/// Top-level domains a server's address is likely to end in. Any other text with a dot in it
-/// is a text ("Nr.Label"), unless it holds the server's own name.
-const DOMAINS: &[&str] = &[
-    "app", "at", "be", "biz", "ch", "cc", "club", "co", "com", "cz", "de", "dev", "dk", "es", "eu",
-    "fi", "fr", "fun", "games", "gg", "gl", "host", "info", "io", "it", "land", "link", "live",
-    "lol", "me", "mc", "net", "network", "nl", "no", "one", "online", "org", "pl", "play", "pro",
-    "pw", "ru", "se", "shop", "site", "space", "store", "team", "tk", "to", "top", "tv", "uk",
-    "us", "wiki", "world", "xyz", "zone",
-];
+/// What an address is likely to end in. Another word with a dot in it is a text ("Nr.Label"),
+/// unless it ends in two letters, as a country's do, or holds the server's own name.
+const DOMAINS: &str = "\
+    academy agency app army art asia at be best biz blog blue bot br ca cafe cat cc center ch \
+    chat city click cloud club co codes com community company cool cyou cz day de design dev \
+    digital direct dk earth edu email energy es eu events expert express family fan fans farm \
+    fi foundation fr fun fyi gallery game games gg gift gl global gmbh gold gov group guide \
+    guru haus help host hosting house icu info ink int international io it kim land lgbt life \
+    link live lol love ltd market mc me media mobi moe monster name net network news ninja nl \
+    no observer one online org page party pink pl play plus press pro pw quest red rest rip \
+    rocks ru run sale sbs school se sexy shop show site social software solutions space store \
+    studio support surf systems team tech tk to today tools top town tv uk university us vip \
+    watch website wiki win work works world wtf xyz zip zone";
+
+/// Parts of an address that name no server. They stand in ordinary words ("Players"), so they
+/// count as whole words only.
+const ORDINARY: &str = "\
+    craft game games host hub join lobby mine minecraft net network node play server test the \
+    web www";
 
 /// What was found and is taken out. Where two overlap, the first of these stands for both.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -220,9 +230,9 @@ pub struct Redactor {
     me: Vec<char>,
     /// Every other name the tab list held, lower-case.
     players: BTreeSet<String>,
-    /// The server's host, lower-case, and the name in it ("example" in `mc.example.com`).
+    /// The server's host as `searched` gives it, and the names in it.
     host: Vec<char>,
-    name: Vec<char>,
+    names: Vec<Vec<char>>,
 }
 
 impl Redactor {
@@ -241,30 +251,14 @@ impl Redactor {
             })
             .collect();
         let host = folded(host.trim_end_matches('.'));
-        let labels: Vec<&str> = host.split('.').collect();
-        let is_ip = labels
-            .iter()
-            .all(|label| label.chars().all(|c| c.is_ascii_digit()));
-        let name = match labels.as_slice() {
-            _ if is_ip => "",
-            [.., name, "co" | "com" | "net" | "org", _] => name,
-            [.., name, _] | [name] => name,
-            [] => "",
-        };
         Self {
             me: me.chars().collect(),
             players,
-            // A short name would be found inside ordinary words.
-            name: if name.chars().count() >= 4 {
-                name.chars().collect()
-            } else {
-                Vec::new()
-            },
-            host: if is_ip {
-                Vec::new()
-            } else {
-                host.chars().collect()
-            },
+            names: server_names(&host)
+                .iter()
+                .map(|name| name.chars().collect())
+                .collect(),
+            host: host.chars().collect(),
         }
     }
 
@@ -370,7 +364,7 @@ impl Redactor {
             let word = &text[from..to];
             // An invite is often written without its site's name: ".gg/code".
             let short = (from > start || word == ['g', 'g'])
-                && DOMAINS.contains(&word.iter().collect::<String>().as_str())
+                && is_ending(&word.iter().collect::<String>())
                 && path_end(text, to) > to + 1;
             if short || self.is_address(word) {
                 found.push((mail_start(text, from), path_end(text, to), Token::Address));
@@ -391,29 +385,86 @@ impl Redactor {
                 found.push((from, to, Token::Player));
             }
         }
-        find_all(text, &self.name, |from, to| {
-            found.push((from, to, Token::Server))
+        find_all(text, &self.host, |from, to| {
+            found.push((from, path_end(text, to), Token::Address));
         });
+        for name in &self.names {
+            find_word(text, name, !is_ordinary(name), |from, to| {
+                found.push((from, to, Token::Server));
+            });
+            find_apart(text, name, |from, to| {
+                found.push((from, to, Token::Server));
+            });
+        }
         found
     }
 
-    /// Whether `word`, letters, digits, dots and dashes, is an address: it's the server's, or
-    /// it ends as one does.
+    /// Whether `word`, letters, digits, dots, dashes and lines, ends as an address does or holds
+    /// the server's name.
     fn is_address(&self, word: &[char]) -> bool {
         let text: String = word.iter().collect();
         let labels: Vec<&str> = text.split('.').collect();
-        let [.., _, last] = labels.as_slice() else {
+        let [.., before, last] = labels.as_slice() else {
             return false;
         };
+        let letters = |label: &str| label.chars().filter(|c| c.is_alphabetic()).count();
+        // A line's own digits can stand right behind it.
+        let known = is_ending(last.trim_end_matches(|c: char| c.is_ascii_digit()));
+        let country = last.chars().count() == 2 && letters(last) == 2;
         labels.iter().all(|label| !label.is_empty())
-            && last.chars().all(|c| c.is_ascii_alphabetic())
-            && (DOMAINS.contains(last)
-                || word == self.host.as_slice()
-                || (!self.name.is_empty()
-                    && word
-                        .windows(self.name.len())
-                        .any(|part| part == self.name.as_slice())))
+            && (known
+                || last.starts_with("xn--")
+                || (country && letters(before) >= 2)
+                || (last.chars().all(char::is_alphabetic)
+                    && self
+                        .names
+                        .iter()
+                        .filter(|name| !is_ordinary(name))
+                        .any(|name| word.windows(name.len()).any(|part| part == name))))
     }
+}
+
+/// What the server can be called by its `host`: every part of it but the ending, whole and at its
+/// dashes, also without digits at its ends and without an "mc" there. None for an IP address, and
+/// none of one or two characters: those stand in every text.
+fn server_names(host: &str) -> BTreeSet<String> {
+    let labels: Vec<&str> = host.split('.').collect();
+    let ending = match labels.as_slice() {
+        _ if host.parse::<IpAddr>().is_ok() => labels.len(),
+        [_] => 0,
+        [
+            _,
+            ..,
+            "ac" | "co" | "com" | "edu" | "gov" | "net" | "org",
+            last,
+        ] if last.len() == 2 => 2,
+        _ => 1,
+    };
+    let no_digits = |name: &str| name.trim_matches(|c: char| c.is_ascii_digit()).to_owned();
+    let mut names = BTreeSet::new();
+    for label in &labels[..labels.len() - ending] {
+        let joined = label.replace('-', "");
+        for name in label.split('-').chain([*label, joined.as_str()]) {
+            let letters = no_digits(name);
+            let short = letters
+                .strip_prefix("mc")
+                .or_else(|| letters.strip_suffix("mc"))
+                .map(no_digits);
+            names.extend([name.to_owned(), letters].into_iter().chain(short));
+        }
+    }
+    names.retain(|name| name.chars().count() >= 3 && name.chars().any(char::is_alphabetic));
+    names
+}
+
+fn is_ending(label: &str) -> bool {
+    DOMAINS.split(' ').any(|ending| ending == label)
+}
+
+fn is_ordinary(name: &[char]) -> bool {
+    ORDINARY
+        .split(' ')
+        .any(|word| word.chars().eq(name.iter().copied()))
 }
 
 fn is_word(c: char) -> bool {
@@ -489,6 +540,46 @@ fn find_all(text: &[char], needle: &[char], mut found: impl FnMut(usize, usize))
     }
 }
 
+/// Whether a letter stands right before `from` or right after `to`.
+fn is_glued(text: &[char], from: usize, to: usize) -> bool {
+    let letter = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic());
+    letter(text[..from].last()) || letter(text.get(to))
+}
+
+/// Every place of `name`, with the letters it hangs on: what's left of an ordinary word would tell
+/// a short name. Without `inside`, only where it hangs on none.
+fn find_word(text: &[char], name: &[char], inside: bool, mut found: impl FnMut(usize, usize)) {
+    find_all(text, name, |from, to| {
+        if !inside && is_glued(text, from, to) {
+            return;
+        }
+        let letters = |c: &&char| c.is_alphabetic();
+        let before = text[..from].iter().rev().take_while(letters).count();
+        let after = text[to..].iter().take_while(letters).count();
+        found(from - before, to + after);
+    });
+}
+
+/// Every place where `name` is written with something between its letters ("My Server"), whole
+/// words only.
+fn find_apart(text: &[char], name: &[char], mut found: impl FnMut(usize, usize)) {
+    let letters: Vec<(usize, char)> = text
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, c)| c.is_alphanumeric())
+        .collect();
+    for part in letters.windows(name.len()) {
+        if let [(from, _), .., (last, _)] = part
+            && last - from >= name.len()
+            && part.iter().map(|(_, c)| c).eq(name)
+            && !is_glued(text, *from, last + 1)
+        {
+            found(*from, last + 1);
+        }
+    }
+}
+
 fn push_char(c: char, out: &mut String) {
     let c = plain_letter(c).unwrap_or(c);
     let code = u32::from(c);
@@ -531,12 +622,30 @@ mod tests {
     }
 
     /// Every text that doesn't come out as it should: all of them, not the first alone.
-    fn check(redactor: &Redactor, cases: &[(&str, &str)]) {
-        let wrong: Vec<String> = cases
+    fn wrong(redactor: &Redactor, cases: &[(&str, &str)]) -> Vec<String> {
+        cases
             .iter()
             .map(|(text, shape)| (text, shape, redactor.shape(&flatten(&json!(text)))))
             .filter(|(_, shape, shown)| **shape != shown)
             .map(|(text, shape, shown)| format!("{text}: {shown}, not {shape}"))
+            .collect()
+    }
+
+    fn check(redactor: &Redactor, cases: &[(&str, &str)]) {
+        let wrong = wrong(redactor, cases);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Texts and their shapes, by the `--server` they're shown on.
+    type OnServers<'a> = [(&'a str, &'a [(&'a str, &'a str)])];
+
+    fn check_on(servers: &OnServers<'_>) {
+        let wrong: Vec<String> = servers
+            .iter()
+            .flat_map(|(host, cases)| {
+                let redactor = Redactor::new("AfkBot1", host, [].into_iter());
+                wrong(&redactor, cases)
+            })
             .collect();
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
@@ -705,6 +814,111 @@ mod tests {
             redactor().shapes(&[&parts[0], &parts[1], &parts[2]]),
             ["» <address>", "", " «"]
         );
+    }
+
+    #[test]
+    fn every_part_of_the_servers_address_but_its_ending_is_its_name() {
+        check_on(&[
+            (
+                "mc.abc.net",
+                &[
+                    ("ABC Survival", "<server> Survival"),
+                    ("» abc «", "» <server> «"),
+                    ("ᴀʙᴄ", "<server>"),
+                    ("Net worth, mc", "Net worth, mc"),
+                ],
+            ),
+            (
+                "myserver.hoster.net",
+                &[
+                    ("MyServer", "<server>"),
+                    ("MYSERVER by Hoster", "<server> by <server>"),
+                    ("Money: 5M", "Money: 0M"),
+                ],
+            ),
+            (
+                "play.sky-example.co.uk",
+                &[
+                    ("SkyExample Sky-Example", "<server> <server>"),
+                    ("Example Network", "<server> Network"),
+                    ("Coins", "Coins"),
+                ],
+            ),
+            ("eu1.example7mc.net", &[("Example", "<server>")]),
+        ]);
+    }
+
+    /// What's left of an ordinary word would tell a short name: "Is", a token, and nothing.
+    #[test]
+    fn the_servers_name_goes_with_the_letters_it_hangs_on() {
+        check_on(&[
+            (
+                "mc.abc.net",
+                &[
+                    ("ABCNetwork", "<server>"),
+                    ("Dabcd: 5", "<server>: 0"),
+                    ("the_abc_7", "the_<server>_0"),
+                    ("shop.abc", "<address>"),
+                ],
+            ),
+            // Words that name no server, and stand in many texts.
+            (
+                "play.minecraft.example.com",
+                &[
+                    ("Players: 5", "Players: 0"),
+                    ("Minecrafter", "Minecrafter"),
+                    ("Play on Minecraft", "<server> on <server>"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn the_servers_name_is_found_written_apart() {
+        check_on(&[(
+            "play.myserver.net",
+            &[
+                ("My Server 5", "<server> 0"),
+                ("» M Y  S E R V E R «", "» <server> «"),
+                ("My-Ser.ver", "<server>"),
+                // Only whole words are put together.
+                ("Dummy server", "Dummy server"),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn a_servers_ip_address_is_taken_out_and_other_numbers_stay() {
+        check_on(&[
+            (
+                "192.0.2.10",
+                &[
+                    ("Join 192.0.2.10:25565", "Join <address>"),
+                    ("1.234.567 0.5", "0.000.000 0.0"),
+                ],
+            ),
+            ("2001:db8::1", &[("2001:db8::1", "<address>")]),
+        ]);
+    }
+
+    #[test]
+    fn an_address_is_known_by_its_ending() {
+        let endings = "ca br vip cloud nu ir com.tr life website rocks today gmbh xn--p1ai net1";
+        let texts: Vec<String> = endings
+            .split(' ')
+            .map(|ending| format!("Vote: other-server.{ending}"))
+            .collect();
+        let cases: Vec<(&str, &str)> = texts
+            .iter()
+            .map(|text| (text.as_str(), "Vote: <address>"))
+            .collect();
+        check_on(&[
+            ("192.0.2.10", &cases),
+            (
+                "192.0.2.10",
+                &[("Nr.Label z.B. 1.5k 2.Mo", "Nr.Label z.B. 0.0k 0.Mo")],
+            ),
+        ]);
     }
 
     #[test]

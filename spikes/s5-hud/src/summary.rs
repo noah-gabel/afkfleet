@@ -734,16 +734,23 @@ never to be shared. What was replaced here:
 - every digit by `0` (one of another script by `[U+XXXx]`, its last place left out);
 - your account's name by `<me>`, every other name the tab list held by `<player>`, an ID by `<id>`;
 - the server's address, and anything that looks like an address, by `<address>`, with what hangs on
-  it (a path, an invite's code), and the name in the server's address by `<server>`;
+  it (a path, an invite's code);
+- the server's name by `<server>`: every part of the address you gave but its ending;
 - a resource pack's address and its hash, which would name the server, are left out;
 - a small capital, a full-width, mathematical, circled or raised letter by the plain one;
 - every other character that isn't printable Latin-1 by `[U+XXXX]`. `{font …}` says which font the
   text after it is drawn in.
 
-**Letters are kept.** A line that holds a name the tab list doesn't know (a clan, a nickname, a
-friend who is offline) shows it, and a font's or an objective's name can name the server: take those
-out by hand. A value drawn with glyphs instead of digits shows the glyphs' code points, which
-someone with the server's resource pack could read.
+**Letters are kept, so look at every line. This can't be found: take it out by hand.**
+
+- **The server's name,** if you gave an IP address as `--server`, if the name has only one or two
+  characters, or where a text abbreviates it, cuts it short, spells it another way or spreads it
+  over two lines.
+- **A name the tab list doesn't hold:** a clan, a nickname, a friend who is offline.
+- **An invite's code** that stands apart from its address.
+- **What a font's or an objective's name says.**
+- **What is shown as code points:** a word in another script can be read from them, and a value
+  drawn with glyphs instead of digits by someone with the server's resource pack.
 
 ";
 
@@ -984,6 +991,28 @@ mod tests {
             summary.contains("there for 890 ms") && summary.contains("`early`"),
             "{summary}"
         );
+    }
+
+    #[test]
+    fn its_top_says_what_can_not_be_found() {
+        let summary = summary(&sidebar());
+        let top: Vec<&str> = summary
+            .split("## The run")
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        let top = top.join(" ");
+        let missing: Vec<&str> = [
+            "you gave an IP address as `--server`",
+            "one or two characters",
+            "abbreviates it",
+            "spreads it over two lines",
+        ]
+        .into_iter()
+        .filter(|words| !top.contains(words))
+        .collect();
+        assert!(missing.is_empty(), "{missing:?} not in {top}");
     }
 
     /// A public server's pack is the same for everyone, so its hash names the server.
