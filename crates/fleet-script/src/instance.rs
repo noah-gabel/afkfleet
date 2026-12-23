@@ -562,8 +562,18 @@ impl Instance {
     }
 
     /// Tells the script that the session opened the bot's own inventory, as a
-    /// hook asked.
-    pub fn inventory_opened(&mut self) {}
+    /// hook asked, and let go of everything with it.
+    ///
+    /// A script without `on_menu_open` has got over that let-go from here on,
+    /// whether the opening is ever heard or not: a server's screen right
+    /// behind it may take its place, and what the script held before it asked
+    /// for its inventory is not pressed again after that one (ADR-0061). A
+    /// script that defines `on_menu_open` hears of the let-go there.
+    pub fn inventory_opened(&mut self) {
+        if self.closes_screens() {
+            lock(&self.turn).let_go_of_everything();
+        }
+    }
 
     /// Whether the engine closed `screen` for the script.
     #[must_use]

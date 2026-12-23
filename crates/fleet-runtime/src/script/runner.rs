@@ -1091,6 +1091,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         };
         let batch = matches!(&command, MenuCommand::Act(MenuAction::ShiftBatch(_)));
         let action = asked == Asked::Click;
+        let opens = command == MenuCommand::OpenInventory;
         // A server's screen the engine closes for the script. With that the
         // script has got over it and those before it: a kept opening of
         // theirs is no news any more.
@@ -1121,6 +1122,13 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                         batch,
                         since: self.clock.now(),
                     });
+                }
+                if opens {
+                    // Its opening may be dropped for a server's right behind
+                    // it, so the let-go is told where it's known.
+                    self.parts
+                        .slot
+                        .turn(|instance, _| instance.inventory_opened());
                 }
                 return ControlFlow::Continue(());
             }
