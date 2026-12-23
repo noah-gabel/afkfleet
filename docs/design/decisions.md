@@ -221,3 +221,24 @@ Asked because a bot that starts to need its person moved to the front by itself,
 - **Chosen:** the order of cards and rows changes by itself only while the pointer and the keyboard focus are elsewhere. While the person is on the list it stays still, and a small line offers the new order ("1 bot needs you: show it first"). A number that changes by itself changes in place without rolling; it rolls only after the person's own action. Chat and timeline get one "Pause updates" control.
 - **Not chosen:** an order that never changes; everything moving as in the prototype.
 - **What it binds:** no motion may change what is under a press. It also answers the standard's rule that content updating by itself can be paused (WCAG 2.2.2).
+
+### D3-13. On a shared bot, Control sees the balance
+Asked because building D3-12 showed that the balance gives a payout's amount away: it drops by exactly that much.
+- **Chosen:** accept it. Someone with Control sees the balance as before. Hidden from them stay the receiver, the amount as a number in the settings and views, and a command's arguments.
+- **Not chosen:** hiding the balance, the earnings and the totals from Control; showing Control the amount too.
+- **Reason:** the balance is what a friend running a bot most needs to see; the receiver is the sensitive part.
+
+### D3-14. Control may switch a payout on and off
+Asked because D3-11's four things Control can't change don't include the switch, while switching it on sends money.
+- **Chosen:** Control switches the Pay out task both ways. It can only ever pay the receiver, and by the amount or the schedule, that someone with Manage set.
+- **Not chosen:** Control only switching it off (the design track's recommendation); only Manage touching it.
+- **What it binds:** with D3-8, "Pay out now" still needs Manage: Control can let a payout that Manage set up run, and can't cause one at a moment of its own choosing.
+
+### D3-15. "The schedule" means the schedule of what moves money or items away
+Asked because D3-8 gives "the schedule" to Manage, and a job can have other times.
+- **Chosen:** Manage is needed for the schedule of anything that gives something away: a payout's, and the auction's listing time, since a listing hands items to whoever buys. A time that gives nothing away (when a bot eats) is Control's. The server judges by what the task does, not by the kind of control.
+- **Not chosen:** only the payout's; every time and schedule.
+- **What it binds:** it refines D3-11: the four things (receiver, prices, amounts, schedule) are judged by what they belong to. A task or job declares, and the server decides from the declaration, whether it gives something away.
+
+### As built, by the design track: the auction has a spot
+D3-10 says the auction rests while the bot is off its spot, and the first list of the auction's settings had none. It has one now, or it could never rest.
