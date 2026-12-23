@@ -600,12 +600,8 @@ fn push_char(c: char, out: &mut String) {
         '\u{2070}'..='\u{2079}' if c.is_numeric() => out.push('0'),
         ' '..='~' => out.push(c),
         '\u{A1}'..='\u{FF}' if c != '\u{AD}' => out.push(c),
-        // Five sets of ten that don't begin at a round place: two places tell of the digit.
-        '\u{1D7CE}'..='\u{1D7FF}' => out.push_str("[U+1D7xx]"),
-        // A digit of another script, or a small one: its last place would tell which.
-        _ if c.is_numeric() => {
-            let _ = write!(out, "[U+{:03X}x]", code >> 4);
-        }
+        // A digit of another script or form: any part of its code point could tell which it is.
+        _ if c.is_numeric() => out.push_str("[U+digit]"),
         _ => {
             let _ = write!(out, "[U+{code:04X}]");
         }
@@ -662,7 +658,7 @@ mod tests {
     #[test]
     fn digits_become_zeros_and_the_rest_of_a_value_stays() {
         assert_eq!(shape(json!("Label 123,45M")), "Label 000,00M");
-        assert_eq!(shape(json!("x² ½ ①")), "x0 0 [U+246x]");
+        assert_eq!(shape(json!("x² ½ ①")), "x0 0 [U+digit]");
     }
 
     #[test]
@@ -837,11 +833,22 @@ mod tests {
             &redactor(),
             &[
                 ("жук", "[U+0436][U+0443][U+043A]"),
-                ("⛃ ａ：５", "[U+26C3] a[U+FF1A][U+FF1x]"),
-                // The last place alone would still tell a mathematical digit's half.
-                ("𝟏𝟗 ⁴", "[U+1D7xx][U+1D7xx] 0"),
+                ("⛃ ａ：５", "[U+26C3] a[U+FF1A][U+digit]"),
             ],
         );
+    }
+
+    /// Few of the sets of ten begin at a round place, and `⓪` is a set of its own: any part of its
+    /// code point would tell of the digit.
+    #[test]
+    fn nothing_tells_a_digit_in_a_rare_form_from_another() {
+        let wrong: Vec<String> = "⓪①⑨➀➉➊➏➐➓⓵❶⑴⒈０９٣𝟏𝟗𝟘Ⅳ"
+            .chars()
+            .map(|digit| format!("{digit}: {}", shape(json!(digit.to_string()))))
+            .filter(|shown| !shown.ends_with(": [U+digit]"))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        assert_eq!(shape(json!("⁰⁴²½")), "0000");
     }
 
     /// The code behind an invite's address leads to the server as the address itself does.

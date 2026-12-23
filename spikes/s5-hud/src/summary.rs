@@ -736,7 +736,7 @@ const HEAD: &str = "\
 **Read this before you share it.** It was made from the raw log, which stays on your PC and is
 never to be shared. What was replaced here:
 
-- every digit by `0` (one of another script by `[U+XXXx]`, its last place left out);
+- every digit by `0` (one of another script or form by `[U+digit]`);
 - your account's name by `<me>`, every other name the tab list held by `<player>`, an ID by `<id>`;
 - the server's address, and anything that looks like an address, by `<address>`, with what hangs on
   it (a path, an invite's code);
@@ -1179,7 +1179,7 @@ mod tests {
         // What the summary is for is still in it.
         for shape in [
             "`money: 00,0M`",
-            "`Coins [U+FF1x][U+FF1x]`",
+            "`Coins [U+digit][U+digit]`",
             "Owner: <player>",
         ] {
             assert!(body.contains(shape), "{shape}");
