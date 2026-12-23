@@ -22,7 +22,7 @@ export function LinkAccount({
   const name = nextName(world);
   const addBot = useAddLabel();
   return (
-    <Sheet title={addBot} onClose={onClose}>
+    <Sheet name="link-account" title={addBot} onClose={onClose}>
       <MicrosoftCode />
       <Button
         onClick={() => {
@@ -43,7 +43,7 @@ export function SignInAgain({ account, onClose }: { account: string; onClose: ()
   const { act } = useWorld();
   const { note } = useAppWindow();
   return (
-    <Sheet title={`Sign ${account} in again`} onClose={onClose}>
+    <Sheet name="sign-in-again" title={`Sign ${account} in again`} onClose={onClose}>
       <MicrosoftCode />
       <Button
         onClick={() => {
@@ -69,7 +69,10 @@ function MicrosoftCode() {
         Enter this code at Microsoft and sign in with the bot's account. The password stays with
         Microsoft.
       </p>
-      <div className="flex items-center justify-between gap-2 rounded-lg border bg-card p-3">
+      <div
+        data-name="microsoft-code"
+        className="flex items-center justify-between gap-2 rounded-lg border bg-card p-3"
+      >
         <span className="font-mono text-xl font-semibold tracking-widest">{CODE}</span>
         <Button variant="outline" size="sm" onClick={() => setCopied(true)}>
           <CopyIcon aria-hidden />

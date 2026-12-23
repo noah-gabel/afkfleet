@@ -21,12 +21,15 @@ function onEnter(commit: () => void) {
 
 /** A label over a control, with a remark or what's wrong under it. */
 export function Field({
+  name,
   label,
   hideLabel = false,
   hint,
   problem = null,
   children,
 }: {
+  /** What this field is called (`data-name`). */
+  name: string;
   label: string;
   hideLabel?: boolean;
   hint?: ReactNode;
@@ -36,7 +39,7 @@ export function Field({
 }) {
   const id = useId();
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div data-name={name} className="flex min-w-0 flex-col gap-1">
       <label htmlFor={id} className={hideLabel ? "sr-only" : "text-[0.8rem] font-semibold"}>
         {label}
       </label>
@@ -115,7 +118,13 @@ export function NumberField({
   const down = () => go(value <= step && step > 1 ? value - 1 : Math.ceil(value / step - 1) * step);
   const up = () => go(value < step ? value + 1 : Math.floor(value / step + 1) * step);
   return (
-    <Field label={label} hideLabel={hideLabel} hint={hint} problem={problem}>
+    <Field
+      name={units === undefined ? "number-field" : "interval-field"}
+      label={label}
+      hideLabel={hideLabel}
+      hint={hint}
+      problem={problem}
+    >
       {({ id, describedBy, invalid }) => (
         <span className="flex flex-wrap items-center gap-1.5">
           <Button variant="outline" size="icon" aria-label={`Less, ${label}`} onClick={down}>
@@ -233,6 +242,7 @@ export function AmountField({
       label={label}
       hideLabel={hideLabel}
       hint={hint}
+      name="amount-field"
       problem={wrong ? "An amount like 10M, 500K or 900." : null}
     >
       {({ id, describedBy, invalid }) => (
@@ -289,6 +299,7 @@ export function PlayerField({
       label={label}
       hideLabel={hideLabel}
       hint={hint}
+      name="player-field"
       problem={wrong ? "A name has 3 to 16 letters, digits or _." : null}
     >
       {({ id, describedBy, invalid }) => (

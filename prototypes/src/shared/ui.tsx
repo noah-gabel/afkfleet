@@ -56,11 +56,14 @@ export function Card({ className, ...props }: ComponentProps<"div">) {
 
 /** A titled box of a screen, a region with `title` as its name. */
 export function Panel({
+  name,
   title,
   aside,
   children,
   className,
 }: {
+  /** What this part is called (`data-name`), for whoever talks about it. */
+  name: string;
   title: string;
   /** What stands at the title's right. */
   aside?: ReactNode;
@@ -70,6 +73,7 @@ export function Panel({
   const titleId = useId();
   return (
     <section
+      data-name={name}
       aria-labelledby={titleId}
       className={cx("min-w-0 rounded-lg border bg-card p-3 text-card-foreground", className)}
     >
@@ -106,6 +110,7 @@ const SQUARE: Record<Tone, string> = {
 export function StatusLine({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span
+      data-name="state"
       className={cx(
         "inline-flex items-center gap-1.5 font-mono text-[0.6875rem] font-semibold tracking-wider whitespace-nowrap uppercase",
         WORD[tone],
@@ -121,6 +126,7 @@ export function StatusLine({ tone, children }: { tone: Tone; children: ReactNode
 export function Badge({ children, strong = false }: { children: ReactNode; strong?: boolean }) {
   return (
     <span
+      data-name="badge"
       className={cx(
         "inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-[0.6875rem] whitespace-nowrap",
         strong ? "border-primary text-primary" : "text-muted-foreground",
@@ -139,7 +145,10 @@ export function EditionMark({ edition }: { edition: Edition }) {
 /** How many things wait behind a control, beside its name. `what` says it to a screen reader. */
 export function CountBadge({ count, what }: { count: number; what: string }) {
   return count === 0 ? null : (
-    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 font-mono text-[0.6875rem] font-semibold text-primary-foreground">
+    <span
+      data-name="count-badge"
+      className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 font-mono text-[0.6875rem] font-semibold text-primary-foreground"
+    >
       <span aria-hidden="true">{count}</span>
       <span className="sr-only">{what}</span>
     </span>
@@ -171,7 +180,10 @@ export function ScreenTitle({ children, className }: { children: ReactNode; clas
 /** A screen's title row, with what stands at its right. */
 export function ScreenHead({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+    <div
+      data-name="screen-title"
+      className="flex min-h-8 flex-wrap items-center justify-between gap-2"
+    >
       <ScreenTitle>{title}</ScreenTitle>
       {children}
     </div>
@@ -181,7 +193,13 @@ export function ScreenHead({ title, children }: { title: string; children?: Reac
 /** The way back to where this screen was opened from. */
 export function BackButton({ to, onClick }: { to: string; onClick: () => void }) {
   return (
-    <Button variant="ghost" size="sm" onClick={onClick} className="-ml-1.5 self-start">
+    <Button
+      data-name="back-button"
+      variant="ghost"
+      size="sm"
+      onClick={onClick}
+      className="-ml-1.5 self-start"
+    >
       <ArrowLeftIcon aria-hidden />
       {to}
     </Button>
@@ -199,7 +217,10 @@ export function Empty({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-input px-6 py-12 text-center">
+    <div
+      data-name="empty-state"
+      className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-input px-6 py-12 text-center"
+    >
       <p className="text-base font-semibold">{title}</p>
       <p className="max-w-sm text-muted-foreground">{children}</p>
       {action}
@@ -220,7 +241,11 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset aria-label={label} className="flex rounded-lg border bg-background p-0.5">
+    <fieldset
+      data-name="choice"
+      aria-label={label}
+      className="flex rounded-lg border bg-background p-0.5"
+    >
       {values.map((one) => (
         <button
           key={one.value}
@@ -250,6 +275,7 @@ export function Switch({
   return (
     <button
       type="button"
+      data-name="switch"
       role="switch"
       aria-checked={on}
       aria-label={label}
@@ -275,7 +301,10 @@ export function Select({
   ...props
 }: Omit<ComponentProps<"select">, "className"> & { label: string; hideLabel?: boolean }) {
   return (
-    <label className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
+    <label
+      data-name="select"
+      className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground"
+    >
       <span className={hideLabel ? "sr-only" : undefined}>{label}</span>
       <select
         className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm text-foreground [&_option]:bg-popover [&_option]:text-popover-foreground"
@@ -304,6 +333,7 @@ export function ChoiceCard({
   return (
     <button
       type="button"
+      data-name="choice-card"
       aria-pressed={chosen}
       onClick={onChoose}
       className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left hover:bg-accent aria-pressed:border-primary"

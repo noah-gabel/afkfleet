@@ -13,6 +13,7 @@ export function PowerButton({ bot, size = "default" }: { bot: Bot; size?: "defau
   const Icon = on ? SquareIcon : PlayIcon;
   return (
     <Button
+      data-name="power-button"
       variant={on ? "outline" : "default"}
       size={size}
       aria-label={`${on ? "Stop" : "Start"} ${bot.name}`}

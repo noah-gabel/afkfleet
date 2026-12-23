@@ -21,7 +21,7 @@ export function Chat({ bot }: { bot: Bot }) {
     }
   }, [last]);
   return (
-    <Panel title="Chat">
+    <Panel name="chat" title="Chat">
       <ol
         ref={list}
         aria-label={`Chat of ${bot.name}`}
@@ -34,7 +34,7 @@ export function Chat({ bot }: { bot: Bot }) {
           <li className="text-console-muted">Nothing yet. Start the bot to read the chat.</li>
         ) : null}
         {bot.chat.map((line) => (
-          <li key={line.id} className="break-words">
+          <li data-name="chat-line" key={line.id} className="break-words">
             <span className="text-console-muted">{line.time}</span>{" "}
             {line.from === null ? (
               <span className="text-console-accent">{line.text}</span>
@@ -69,10 +69,12 @@ export function Chat({ bot }: { bot: Bot }) {
           value={text}
           maxLength={256}
           onChange={(event) => setText(event.target.value)}
+          data-name="chat-input"
           className="h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm placeholder:text-muted-foreground disabled:opacity-60"
         />
         <button
           type="submit"
+          data-name="chat-send"
           aria-label="Send"
           disabled={!online || text.trim() === ""}
           className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"

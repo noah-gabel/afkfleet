@@ -109,6 +109,7 @@ const SCENES: Record<JobId, ReactNode> = {
 export function JobPicture({ job, size = "md" }: { job: JobId; size?: "sm" | "md" }) {
   return (
     <span
+      data-name="job-picture"
       className={cx(
         "inline-flex shrink-0 items-center justify-center rounded-lg border bg-secondary",
         size === "sm" ? "h-10 w-14" : "h-14 w-20",

@@ -58,9 +58,15 @@ function JobCard({ bot }: { bot: Bot }) {
   const spot = setup.spots[setup.job];
   return (
     <Panel
+      name="job-card"
       title={`Job: ${job.name}`}
       aside={
-        <Button variant="outline" size="sm" onClick={() => setOpen("change")}>
+        <Button
+          data-name="change-job"
+          variant="outline"
+          size="sm"
+          onClick={() => setOpen("change")}
+        >
           Change job
         </Button>
       }
@@ -71,7 +77,7 @@ function JobCard({ bot }: { bot: Bot }) {
           <JobPicture job={job.id} />
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <Doing bot={bot} idle={jobStatus(bot, world.clock)} />
-            <p className="text-[0.8rem] text-muted-foreground">
+            <p data-name="job-settings" className="text-[0.8rem] text-muted-foreground">
               Set to: {settingsLine(setup, setup.job)}
               {spot === undefined ? "" : ", on its spot"}
             </p>
@@ -83,7 +89,12 @@ function JobCard({ bot }: { bot: Bot }) {
         {locked ? <PresetOff why="to change how it does this" /> : null}
         <div className="-mx-1 flex flex-wrap gap-1 border-t pt-2">
           {locked ? null : (
-            <Button variant="ghost" size="sm" onClick={() => setOpen("edit")}>
+            <Button
+              data-name="settings-button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setOpen("edit")}
+            >
               Settings
             </Button>
           )}
@@ -123,7 +134,7 @@ function BackgroundTasks({ bot }: { bot: Bot }) {
     (one) => preset === "on" || !one.needsPreset || (preset === "off" && setup[one.id].on),
   );
   return (
-    <Panel title="Background tasks">
+    <Panel name="background-tasks" title="Background tasks">
       <ul className="-my-1 divide-y">
         {offered.map(({ id, name, needsPreset: needs }) => (
           <BackgroundTask
@@ -181,7 +192,7 @@ function BackgroundTask({
   const today = doneToday(bot, id, id);
   const shown = open || unready;
   return (
-    <li className="flex flex-col gap-2 py-2.5">
+    <li data-name="background-task" className="flex flex-col gap-2 py-2.5">
       <div className="flex items-start gap-3">
         <Switch
           label={name}
@@ -214,6 +225,7 @@ function BackgroundTask({
           <Button
             variant="ghost"
             size="sm"
+            data-name="settings-button"
             aria-expanded={open}
             aria-label={`Settings of ${name}`}
             onClick={() => setOpen(!open)}
@@ -225,7 +237,10 @@ function BackgroundTask({
       </div>
       <TaskProblem bot={bot} task={id} />
       {shown && !locked ? (
-        <div className="flex flex-wrap gap-x-5 gap-y-3 rounded-lg bg-muted/60 p-3">
+        <div
+          data-name="task-settings"
+          className="flex flex-wrap gap-x-5 gap-y-3 rounded-lg bg-muted/60 p-3"
+        >
           <TaskFields id={id} setup={setup} onChange={(next) => change(next)} />
         </div>
       ) : null}
@@ -320,21 +335,21 @@ function QuickActions({ bot }: { bot: Bot }) {
   const [asking, setAsking] = useState<Asking | null>(null);
   if (preset === "none") {
     return (
-      <Panel title="Quick actions">
+      <Panel name="quick-actions" title="Quick actions">
         <NoPreset bot={bot} what="They" />
       </Panel>
     );
   }
   if (preset === "off") {
     return (
-      <Panel title="Quick actions">
+      <Panel name="quick-actions" title="Quick actions">
         <PresetOff why="to sell and pay out" />
       </Panel>
     );
   }
   if (!isHere(bot)) {
     return (
-      <Panel title="Quick actions">
+      <Panel name="quick-actions" title="Quick actions">
         <p className="text-muted-foreground">Sell, pay out and check while the bot is online.</p>
       </Panel>
     );
@@ -353,6 +368,7 @@ function QuickActions({ bot }: { bot: Bot }) {
   const button = (key: Asking, needsAnswer: boolean, label: string): ReactNode =>
     needsAnswer ? (
       <Button
+        data-name="quick-action"
         variant="outline"
         size="sm"
         aria-label={`${label}, ${bot.name}`}
@@ -370,7 +386,7 @@ function QuickActions({ bot }: { bot: Bot }) {
       <NowButton bot={bot} task={key} label={label} name={`${label}, ${bot.name}`} />
     );
   return (
-    <Panel title="Quick actions">
+    <Panel name="quick-actions" title="Quick actions">
       <div className="flex flex-wrap gap-2">
         {button("sell", !has("sell"), "Sell now")}
         {button("payout", !has("payout"), "Pay out now")}
@@ -441,6 +457,7 @@ function PayoutSheet({ onClose, onPay }: { onClose: () => void; onPay: (to: stri
   const [to, setTo] = useState("");
   return (
     <Sheet
+      name="payout-window"
       title="Pay out now"
       onClose={onClose}
       footer={
@@ -473,6 +490,7 @@ function HeldSheet({
   }
   return (
     <Sheet
+      name="auction-window"
       title="Sell the held item at auction"
       onClose={onClose}
       footer={

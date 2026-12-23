@@ -37,6 +37,7 @@ export function PlaceArea({
     <div className="flex h-full min-w-0 flex-1">
       <nav
         aria-label={name}
+        data-name="settings-list"
         className="flex w-40 shrink-0 flex-col gap-1 overflow-y-auto border-r p-2"
       >
         {top}
@@ -44,6 +45,7 @@ export function PlaceArea({
           <button
             key={one}
             type="button"
+            data-name={`nav-${one}`}
             aria-current={one === place ? "page" : undefined}
             onClick={() => openPlace(one)}
             className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-primary"

@@ -27,7 +27,7 @@ export function BotPage({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const activity = useActivity();
   return (
-    <div className="@container/bot">
+    <div data-name="bot-page" className="@container/bot">
       <div className="flex flex-col gap-3">
         <Header bot={bot} />
         {/* In D3 a card shows its own problems only; the account's stands over them. */}
@@ -46,7 +46,7 @@ export function BotPage({ bot }: { bot: Bot }) {
             <Inventory bot={bot} />
           </div>
           <div className="flex min-w-0 flex-col gap-3">
-            <Panel title="Live view">
+            <Panel name="live-view" title="Live view">
               <div className="flex h-32 items-center justify-center rounded-md border border-dashed border-input px-4 text-center text-muted-foreground">
                 Live view, designed later (D7)
               </div>
@@ -65,7 +65,10 @@ function Header({ bot }: { bot: Bot }) {
   const { note } = useAppWindow();
   const { word, tone } = STATE[bot.state];
   return (
-    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card p-3">
+    <header
+      data-name="bot-header"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card p-3"
+    >
       <BotTile name={bot.name} colour={bot.tile} size="lg" />
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -82,6 +85,7 @@ function Header({ bot }: { bot: Bot }) {
       </div>
       <div className="flex gap-2">
         <Button
+          data-name="take-over"
           variant="outline"
           onClick={() => note("Opens your Minecraft as this bot. Designed later (D7).")}
         >
@@ -98,7 +102,7 @@ function QuickActions({ bot }: { bot: Bot }) {
   const server = serverOf(bot.server);
   if (!server.preset) {
     return (
-      <Panel title="Quick actions">
+      <Panel name="quick-actions" title="Quick actions">
         <p className="text-muted-foreground">
           They come with a server's preset, and {server.name} has none.
         </p>
@@ -106,7 +110,7 @@ function QuickActions({ bot }: { bot: Bot }) {
     );
   }
   return (
-    <Panel title="Quick actions">
+    <Panel name="quick-actions" title="Quick actions">
       {isHere(bot) ? (
         <div className="flex flex-wrap gap-2">
           {ACTION_IDS.map((action) => (
@@ -135,6 +139,7 @@ function Has({ bot }: { bot: Bot }) {
   const shown = moved !== null && world.clock - moved.at < 4 * world.speed ? moved.amount : null;
   return (
     <Panel
+      name="status"
       title="Status"
       aside={
         bot.state === "online" ? null : (
@@ -150,7 +155,7 @@ function Has({ bot }: { bot: Bot }) {
           </div>
         ) : preset === "on" ? (
           <dl className="flex flex-wrap items-end gap-x-6 gap-y-2 border-t pt-2.5">
-            <div>
+            <div data-name="balance">
               <dt className="text-[0.8rem] text-muted-foreground">Balance</dt>
               <dd className="font-mono text-base font-semibold">
                 {money(bot.balance)}
@@ -164,7 +169,7 @@ function Has({ bot }: { bot: Bot }) {
                 )}
               </dd>
             </div>
-            <div>
+            <div data-name="stars">
               <dt className="text-[0.8rem] text-muted-foreground">Stars</dt>
               <dd className="font-mono text-base font-semibold">{count(bot.stars)}</dd>
             </div>
@@ -193,11 +198,11 @@ function BotTimeline({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const events = world.events.filter((event) => event.bot === bot.name).slice(0, SHOWN);
   return (
-    <Panel title="Timeline">
+    <Panel name="timeline" title="Timeline">
       {events.length === 0 ? <p className="text-muted-foreground">Nothing happened yet.</p> : null}
       <ol className="flex flex-col gap-1.5">
         {events.map((event) => (
-          <li key={event.id} className="flex items-start gap-2">
+          <li data-name="event" key={event.id} className="flex items-start gap-2">
             <EventIcon kind={event.kind} />
             <span className="min-w-0 flex-1">
               {event.who === null ? ownPhrase(event.phrase) : sentence(event)}

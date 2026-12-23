@@ -41,7 +41,7 @@ export function Accounts() {
   const addBot = useAddLabel();
   const [signingIn, setSigningIn] = useState<string | null>(null);
   return (
-    <div className="flex flex-col gap-3">
+    <div data-name="accounts" className="flex flex-col gap-3">
       <ScreenHead title="Accounts">
         {world.accounts.length === 0 ? null : (
           <Button onClick={openLink}>
@@ -59,7 +59,11 @@ export function Accounts() {
           {world.accounts.map((account) => {
             const { word, tone, about } = STATE[account.state];
             return (
-              <li key={account.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
+              <li
+                data-name="account-row"
+                key={account.name}
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3"
+              >
                 <BotTile name={account.name} colour={account.tile} />
                 <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

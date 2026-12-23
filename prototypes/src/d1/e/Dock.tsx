@@ -153,6 +153,7 @@ function Column({
   const pad = open ? "px-2.5 py-1.5" : "justify-center p-1.5";
   return (
     <aside
+      data-name="column"
       className={cx(
         "flex shrink-0 flex-col gap-2 border-r bg-sidebar text-sidebar-foreground",
         open ? "w-52 p-2.5" : "w-14 p-1.5",
@@ -167,6 +168,7 @@ function Column({
         ) : null}
         <button
           type="button"
+          data-name="column-fold"
           aria-label={open ? "Show only the heads" : "Show the bots' names"}
           onClick={onFold}
           className="rounded-md p-1.5 text-muted-foreground hover:bg-accent"
@@ -186,6 +188,7 @@ function Column({
         {world.bots.length === 0 ? null : (
           <button
             type="button"
+            data-name="all-bots"
             aria-current={view.at === "home" ? "page" : undefined}
             aria-label={`All bots, ${online} of ${world.bots.length} online${needy > 0 ? `, ${needy} need you` : ""}`}
             onClick={onHome}
@@ -232,6 +235,7 @@ function Column({
         </ul>
         <button
           type="button"
+          data-name="add-bot"
           aria-label="Add a bot"
           onClick={openLink}
           className={cx(ROW, pad, "text-muted-foreground")}
@@ -248,6 +252,7 @@ function Column({
           <button
             key={one}
             type="button"
+            data-name={`nav-${one}`}
             aria-current={place === one ? "page" : undefined}
             aria-label={PLACE_NAMES[one]}
             onClick={() => openPlace(one)}
@@ -270,7 +275,10 @@ function Column({
 /** The mark of a bot that needs its person, on a head's corner. */
 function NeedsYou() {
   return (
-    <span className="absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-full bg-background">
+    <span
+      data-name="needs-you"
+      className="absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-full bg-background"
+    >
       <TriangleAlertIcon aria-hidden className="size-3 text-warning" />
     </span>
   );
@@ -296,6 +304,7 @@ function BotRow({
   return (
     <button
       type="button"
+      data-name="bot-row"
       aria-current={current ? "page" : undefined}
       aria-label={said}
       onClick={onOpen}
@@ -330,6 +339,7 @@ function User({ place, open }: { place: Place | null; open: boolean }) {
   const own: readonly Place[] = ["profile", "connection"];
   return (
     <Menu
+      name="user-menu"
       label={`${world.me}: Profile and Connection`}
       side="above"
       items={own.map((one) => ({

@@ -28,7 +28,7 @@ export function PriceList({
       {names.length === 0 ? null : (
         <Rows>
           {names.map((name) => (
-            <li key={name} className="flex items-center gap-2.5 px-3 py-2">
+            <li data-name="price-row" key={name} className="flex items-center gap-2.5 px-3 py-2">
               <ItemIcon name={knownItem(name)?.icon ?? "paper"} className="size-6 shrink-0" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{name}</span>

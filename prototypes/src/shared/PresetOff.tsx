@@ -9,7 +9,7 @@ import type { Bot } from "./world/types";
 export function PresetOff({ why }: { why: string }) {
   const { openPlace } = useShell();
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div data-name="preset-off" className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <p className="min-w-0 flex-1 basis-48 text-muted-foreground">
         Switch on the HugoSMP preset under Servers {why}.
       </p>
@@ -23,7 +23,7 @@ export function PresetOff({ why }: { why: string }) {
 /** The bot's server has no preset. `what`: "Selling, payouts and the auction". */
 export function NoPreset({ bot, what }: { bot: Bot; what: string }) {
   return (
-    <p className="text-muted-foreground">
+    <p data-name="no-preset" className="text-muted-foreground">
       {what} need a preset, and {serverOf(bot.server).name} has none.
     </p>
   );

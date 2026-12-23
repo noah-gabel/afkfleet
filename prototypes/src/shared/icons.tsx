@@ -113,6 +113,7 @@ function BotHead({ name, size }: { name: string; size: keyof typeof TILE_SIZES }
       aria-hidden="true"
       viewBox="0 0 8 8"
       shapeRendering="crispEdges"
+      data-name="bot-head"
       className={`shrink-0 overflow-hidden ${TILE_SIZES[size]}`}
     >
       <rect width="8" height="8" className={skin} />
@@ -147,6 +148,7 @@ export function BotTile({
   return (
     <span
       aria-hidden="true"
+      data-name="bot-head"
       className={`inline-flex shrink-0 items-center justify-center font-mono font-semibold text-tile-foreground select-none ${TILE_SIZES[size]} ${TILES[colour]}`}
     >
       {initials(name)}

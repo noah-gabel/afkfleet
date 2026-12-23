@@ -44,6 +44,7 @@ export function Problem({
   }
   return (
     <div
+      data-name="problem"
       className={`flex flex-wrap items-start gap-x-2 gap-y-1.5 ${boxed ? "rounded-lg border border-warning bg-card px-3 py-2" : "border-t pt-2.5"}`}
     >
       <TriangleAlertIcon
@@ -55,7 +56,12 @@ export function Problem({
         {text}
       </p>
       {signIn ? (
-        <Button variant="outline" size="sm" onClick={() => setSigningIn(true)}>
+        <Button
+          data-name="sign-in-button"
+          variant="outline"
+          size="sm"
+          onClick={() => setSigningIn(true)}
+        >
           Sign in again
         </Button>
       ) : null}

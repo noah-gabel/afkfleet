@@ -63,7 +63,7 @@ export function SetUpJob({
   if (at.view === "catalogue") {
     const offered = JOBS.filter((job) => preset === "on" || !job.needsPreset);
     return (
-      <Sheet title={`What is ${bot.name}'s job?`} wide onClose={onClose}>
+      <Sheet name="job-choices" title={`What is ${bot.name}'s job?`} wide onClose={onClose}>
         <ul className="flex flex-col gap-2">
           {offered.map((job) => {
             const saved = draft.known.includes(job.id);
@@ -71,6 +71,7 @@ export function SetUpJob({
               <li key={job.id}>
                 <button
                   type="button"
+                  data-name="job-choice"
                   aria-current={job.id === setup.job ? "true" : undefined}
                   onClick={() =>
                     setAt(
@@ -115,6 +116,7 @@ export function SetUpJob({
   if (at.view === "saved" && steps.length > 1) {
     return (
       <Sheet
+        name="job-setup"
         title={name}
         onClose={onClose}
         footer={
@@ -150,6 +152,7 @@ export function SetUpJob({
   const missing = missingIn(id, draft);
   return (
     <Sheet
+      name="job-setup"
       title={name}
       {...(steps.length > 1 ? { mark: `Step ${step + 1} of ${steps.length}` } : {})}
       wide={id === "sell-items" || id === "blocks" || id === "block" || id === "holds"}

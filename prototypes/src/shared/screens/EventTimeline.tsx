@@ -88,7 +88,11 @@ export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
               .filter((event) => event.day === day)
               .map((event) => {
                 return (
-                  <li key={event.id} className="flex min-h-9 items-start gap-2.5 px-3 py-2">
+                  <li
+                    data-name="event"
+                    key={event.id}
+                    className="flex min-h-9 items-start gap-2.5 px-3 py-2"
+                  >
                     <EventIcon kind={event.kind} />
                     <Sentence event={event} />
                     <time className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
@@ -131,7 +135,7 @@ export function FilteredEvents({ events }: { events: readonly FleetEvent[] }) {
   };
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div data-name="filters" className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Select label="Person" value={who} onChange={(event) => setWho(event.target.value)}>
           <option value={ANY}>Everyone</option>
           {people.map((name) => (

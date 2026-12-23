@@ -130,14 +130,13 @@ export function pastEvents(me: string, wholeFleet: boolean): FleetEvent[] {
 const START = Date.UTC(2026, 11, 23);
 const DAY = 24 * 3_600;
 
-/** The date `day` days before the one of the world's `clock`: `23 December`. */
-export function dateOf(clock: number, day = 0, weekday = false): string {
+/** The date `day` days before the one of the world's `clock`: `23 December`, or short `Wed 23 Dec`. */
+export function dateOf(clock: number, day = 0, short = false): string {
   const date = new Date(START + (Math.floor(clock / DAY) - day) * DAY * 1_000);
   return date.toLocaleDateString("en-GB", {
     timeZone: "UTC",
     day: "numeric",
-    month: "long",
-    ...(weekday ? { weekday: "long" } : {}),
+    ...(short ? { month: "short", weekday: "short" } : { month: "long" }),
   });
 }
 

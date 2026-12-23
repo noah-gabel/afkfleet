@@ -24,7 +24,7 @@ export function Declared({
   return (
     <div className="@container/example">
       <div className="grid items-start gap-3 @min-[40rem]/example:grid-cols-2">
-        <Panel title="What the script declares">
+        <Panel name="script-declares" title="What the script declares">
           <dl className="flex flex-col gap-2.5">
             <Row label="Name" value={name} />
             <Row label="Line" value={about} />
@@ -49,7 +49,7 @@ export function Declared({
             <Row label="Counts" value={counters.join(", ")} />
           </dl>
         </Panel>
-        <Panel title="This is what a friend sees">
+        <Panel name="friend-sees" title="This is what a friend sees">
           <div inert className="flex flex-col gap-3">
             {children}
           </div>

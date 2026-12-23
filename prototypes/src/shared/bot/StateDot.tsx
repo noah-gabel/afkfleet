@@ -15,6 +15,7 @@ const LOOK: Record<BotState, string> = {
 export function StateDot({ state }: { state: BotState }) {
   return (
     <span
+      data-name="state-dot"
       aria-hidden="true"
       className="absolute -right-1 -bottom-1 inline-flex size-3.5 items-center justify-center rounded-full bg-background"
     >

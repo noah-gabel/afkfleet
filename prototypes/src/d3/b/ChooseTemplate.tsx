@@ -71,7 +71,7 @@ export function ChooseTemplate({
   );
   const { title, without, why } = TITLES[kind];
   return (
-    <Sheet title={title} wide onClose={onClose}>
+    <Sheet name="template-choices" title={title} wide onClose={onClose}>
       {GROUPS.map((group) => {
         const templates = offered.filter((one) => one.author === group.author);
         return templates.length === 0 ? null : (
@@ -84,6 +84,7 @@ export function ChooseTemplate({
                   <li key={one.id}>
                     <button
                       type="button"
+                      data-name="template-choice"
                       disabled={has && kind !== "main"}
                       onClick={() => setOpen(one.id)}
                       className="flex w-full items-center gap-3 p-3 text-left -outline-offset-2 hover:bg-accent disabled:opacity-60 disabled:hover:bg-transparent"

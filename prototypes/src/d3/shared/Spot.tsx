@@ -28,7 +28,7 @@ export function SpotPicker({
   }
   const taken = spot !== null && same(spot, at);
   return (
-    <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+    <div data-name="spot" className="flex flex-col gap-2 rounded-lg border bg-card p-3">
       <div className="flex items-start gap-2.5">
         <MapPinIcon
           aria-hidden

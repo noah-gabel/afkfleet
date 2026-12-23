@@ -33,6 +33,7 @@ export function QuickAction({
   return (
     <span className="inline-flex">
       <Button
+        data-name="quick-action"
         variant="outline"
         size={size}
         aria-label={`${name}, ${ofWhat}`}

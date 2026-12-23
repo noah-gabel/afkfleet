@@ -20,11 +20,15 @@ export function Doing({ bot, idle }: { bot: Bot; idle?: string }) {
   const stuck = mainProblem(bot, turns.plan.main) !== null;
   return (
     <div className="flex flex-col gap-1.5">
-      <p className={words === null ? undefined : "font-semibold text-info"}>
+      <p data-name="status-line" className={words === null ? undefined : "font-semibold text-info"}>
         {words ?? (bot.state !== "online" || stuck || idle === undefined ? doingLine(bot) : idle)}
       </p>
       {/* Its height stays, so nothing jumps when a turn begins. */}
-      <span aria-hidden="true" className="block h-1 overflow-hidden rounded-full bg-muted">
+      <span
+        data-name="progress"
+        aria-hidden="true"
+        className="block h-1 overflow-hidden rounded-full bg-muted"
+      >
         {turn === null || words === null ? null : (
           <span
             className="block h-full rounded-full bg-info motion-progress"
@@ -44,7 +48,7 @@ export function Counters({ all }: { all: readonly { label: string; value: string
   return all.length === 0 ? null : (
     <dl className="flex flex-wrap gap-x-6 gap-y-2">
       {all.map((one) => (
-        <div key={one.label}>
+        <div key={one.label} data-name="counter">
           <dt className="text-[0.8rem] text-muted-foreground">{one.label}</dt>
           <dd className="font-mono font-semibold">{one.value}</dd>
         </div>
@@ -62,7 +66,7 @@ export function TaskProblem({ bot, task }: { bot: Bot; task: string }) {
     return null;
   }
   return (
-    <div role="status" className="flex flex-wrap items-start gap-x-2 gap-y-1">
+    <div data-name="problem" role="status" className="flex flex-wrap items-start gap-x-2 gap-y-1">
       <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
       <p className="min-w-0 flex-1 basis-48">{problem}</p>
       {world.persona === "admin" ? (

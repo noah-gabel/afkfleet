@@ -33,12 +33,16 @@ export function SetUpLike({
   }
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
+      <Button data-name="set-up-like" variant="ghost" size="sm" onClick={() => setOpen(true)}>
         <CopyIcon aria-hidden />
         Set up like …
       </Button>
       {open ? (
-        <Sheet title={`Set up ${bot.name} like …`} onClose={() => setOpen(false)}>
+        <Sheet
+          name="set-up-like-window"
+          title={`Set up ${bot.name} like …`}
+          onClose={() => setOpen(false)}
+        >
           <p className="text-muted-foreground">
             It then does everything the other bot does. Its spot stays its own.
           </p>
@@ -54,6 +58,7 @@ export function SetUpLike({
                 <li key={other.name}>
                   <button
                     type="button"
+                    data-name="set-up-like-choice"
                     disabled={why !== null}
                     onClick={() => {
                       onTake(other);
@@ -85,7 +90,10 @@ export function SetUpLikeNote({ bot }: { bot: Bot }) {
   const { act } = useWorld();
   const from = bot.turns?.before?.from;
   return from === undefined ? null : (
-    <div className="flex flex-wrap items-center gap-x-3 rounded-md bg-muted px-2.5 py-1">
+    <div
+      data-name="set-up-like-note"
+      className="flex flex-wrap items-center gap-x-3 rounded-md bg-muted px-2.5 py-1"
+    >
       <span className="min-w-0 flex-1">
         Set up like <span className="font-mono">{from}</span>.
       </span>

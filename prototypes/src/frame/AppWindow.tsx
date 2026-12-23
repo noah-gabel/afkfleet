@@ -141,6 +141,7 @@ export function AppWindow({
           <output className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center p-4">
             {note === null ? null : (
               <span
+                data-name="note"
                 key={note.id}
                 className="pointer-events-auto flex max-w-md motion-note items-center gap-3 rounded-lg border border-input bg-popover py-2 pr-2 pl-3 text-popover-foreground shadow-lg"
               >

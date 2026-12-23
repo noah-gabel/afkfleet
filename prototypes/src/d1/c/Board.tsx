@@ -45,7 +45,7 @@ export function Board({
   }
   const beside = shown !== undefined;
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
+    <main data-name="board" className="flex min-w-0 flex-1 flex-col">
       <ScreenTitle className="sr-only">Board</ScreenTitle>
       <div className={cx("border-b", beside && "@max-[62rem]/app:hidden")}>
         <Totals server={server} bots={bots} />
@@ -100,7 +100,10 @@ function Totals({ server, bots }: { server: ServerId; bots: readonly Bot[] }) {
   const total = bots.reduce((sum, bot) => sum + bot.balance, 0);
   const earned = bots.reduce((sum, bot) => sum + bot.earned, 0);
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
+    <div
+      data-name="board-totals"
+      className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5"
+    >
       <dl className="flex flex-wrap gap-x-6 gap-y-1">
         {preset ? (
           <>
@@ -118,6 +121,7 @@ function Totals({ server, bots }: { server: ServerId; bots: readonly Bot[] }) {
         <p className="text-muted-foreground">Quick actions need a bot that's online.</p>
       ) : (
         <fieldset
+          data-name="quick-actions"
           aria-label="Quick actions"
           className="flex min-w-0 flex-wrap items-center gap-2 @min-[62rem]/app:ml-auto"
         >
@@ -148,7 +152,7 @@ function Totals({ server, bots }: { server: ServerId; bots: readonly Bot[] }) {
 
 function Total({ name, value }: { name: string; value: string }) {
   return (
-    <div>
+    <div data-name="counter">
       <dt className="text-[0.8rem] text-muted-foreground">{name}</dt>
       <dd className="font-mono text-base font-semibold">{value}</dd>
     </div>
@@ -165,6 +169,7 @@ function Row({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen: () 
       type="button"
       aria-current={current ? "true" : undefined}
       onClick={onOpen}
+      data-name="board-row"
       className="flex w-full items-center gap-3 rounded-lg border bg-card px-3 py-2 text-left hover:bg-accent aria-[current=true]:border-primary aria-[current=true]:bg-accent"
     >
       <BotTile name={bot.name} colour={bot.tile} />
@@ -187,7 +192,9 @@ function Row({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen: () 
         </span>
       </span>
       {hasPreset(bot) ? (
-        <span className="shrink-0 font-mono font-semibold">{money(bot.balance)}</span>
+        <span data-name="balance" className="shrink-0 font-mono font-semibold">
+          {money(bot.balance)}
+        </span>
       ) : null}
     </button>
   );
@@ -207,9 +214,10 @@ function Strip({
   return (
     <nav
       aria-label="Bots"
+      data-name="board-strip"
       className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-3 py-2 @min-[62rem]/app:hidden"
     >
-      <Button variant="ghost" size="sm" onClick={() => onOpen(null)}>
+      <Button data-name="all-bots" variant="ghost" size="sm" onClick={() => onOpen(null)}>
         <ArrowLeftIcon aria-hidden />
         All bots
       </Button>
@@ -217,6 +225,7 @@ function Strip({
         <button
           key={bot.name}
           type="button"
+          data-name="strip-tile"
           aria-label={`${bot.name}, ${STATE[bot.state].word.toLowerCase()}`}
           aria-current={bot.name === open ? "true" : undefined}
           onClick={() => onOpen(bot.name)}

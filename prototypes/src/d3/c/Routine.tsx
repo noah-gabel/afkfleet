@@ -91,6 +91,7 @@ function Cards({ bot }: { bot: Bot }) {
   };
   return (
     <Panel
+      name="routine"
       title="What this bot does"
       aside={
         <SetUpLike
@@ -165,7 +166,12 @@ function Cards({ bot }: { bot: Bot }) {
             add another.
           </p>
         ) : (
-          <Button variant="outline" className="self-start" onClick={() => setAdding(true)}>
+          <Button
+            data-name="add-line"
+            variant="outline"
+            className="self-start"
+            onClick={() => setAdding(true)}
+          >
             <PlusIcon aria-hidden />
             Add something it also does
           </Button>
@@ -207,9 +213,10 @@ function First({
         ? "any block"
         : listed(setup.blocks, "blocks");
   return (
-    <div className="rounded-lg bg-muted/70 p-3">
+    <div data-name="first-line" className="rounded-lg bg-muted/70 p-3">
       <div className="text-base leading-8">
         <Menu
+          name="line-blank"
           label={`What it does all the time: ${now.words}`}
           side="below"
           className="inline-block max-w-full align-baseline"
@@ -239,6 +246,7 @@ function First({
             {setup.first === "place" ? "of " : setup.blocks.length > 0 ? "but only " : null}
             <button
               type="button"
+              data-name="line-blank"
               aria-haspopup="dialog"
               aria-label={`${setup.first === "mine" ? "What it may mine" : "Which block it places"}: ${blocks}`}
               onClick={() => setPicking(true)}
@@ -273,6 +281,7 @@ function First({
         </Popover>
       </div>
       <p
+        data-name="line-status"
         className={cx(
           "text-[0.8rem]",
           stuck === null ? "text-muted-foreground" : "font-semibold text-warning",
@@ -387,7 +396,7 @@ function Line({
     return () => window.clearTimeout(timer);
   }, [isNew]);
   return (
-    <li ref={row} className="flex flex-col gap-1.5 p-2.5">
+    <li data-name="routine-line" ref={row} className="flex flex-col gap-1.5 p-2.5">
       <div className="flex items-start gap-2.5">
         <Icon aria-hidden className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
         <div className={cx("min-w-0 flex-1", !line.on && "opacity-70")}>
@@ -397,6 +406,7 @@ function Line({
             <Sentence bot={bot} line={line} onChange={onChange} />
           )}
           <p
+            data-name="line-status"
             className={cx(
               "text-[0.8rem]",
               empty !== null
@@ -410,6 +420,7 @@ function Line({
           </p>
         </div>
         <Switch
+          data-name="line-switch"
           label={`${name}: ${line.on ? "on" : "paused"}`}
           on={line.on}
           onChange={(on) => onChange({ ...line, on })}
@@ -424,6 +435,7 @@ function Line({
           <Button
             variant="outline"
             size="sm"
+            data-name="do-it-now"
             aria-label={`Do it now: ${name}`}
             aria-disabled
             className="opacity-60"
@@ -435,6 +447,7 @@ function Line({
         <Button
           variant="ghost"
           size="icon-sm"
+          data-name="remove-line"
           aria-label={`Remove: ${name}`}
           className="ml-auto"
           onClick={() => {

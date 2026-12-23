@@ -14,7 +14,7 @@ export function Wordmark() {
   return (
     <>
       <span className="sr-only">afkfleet</span>
-      <span aria-hidden="true" data-slot="wordmark">
+      <span aria-hidden="true" data-name="logo" data-slot="wordmark">
         afk<span className="font-bold">fleet</span>
       </span>
     </>
@@ -25,6 +25,7 @@ export function Wordmark() {
 export function Logo({ size = 24 }: { size?: number }) {
   return (
     <svg
+      data-name="logo"
       data-slot="logo"
       viewBox="140 128 744 744"
       width={size}

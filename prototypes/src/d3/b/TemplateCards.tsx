@@ -108,9 +108,15 @@ function TemplateCard({ bot }: { bot: Bot }) {
   };
   return (
     <Panel
+      name="template-card"
       title={`Template: ${template.name}`}
       aside={
-        <Button variant="outline" size="sm" onClick={() => setOpen("choose")}>
+        <Button
+          data-name="change-template"
+          variant="outline"
+          size="sm"
+          onClick={() => setOpen("choose")}
+        >
           Change template
         </Button>
       }
@@ -125,7 +131,12 @@ function TemplateCard({ bot }: { bot: Bot }) {
         {locked ? <PresetOff why="to change its settings" /> : null}
         <div className="-mx-1 flex flex-wrap gap-1 border-t pt-2">
           {locked ? null : (
-            <Button variant="ghost" size="sm" onClick={() => setOpen("edit")}>
+            <Button
+              data-name="settings-button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setOpen("edit")}
+            >
               Settings
             </Button>
           )}
@@ -203,9 +214,15 @@ function Background({ bot }: { bot: Bot }) {
   const edited = editing === null ? null : templateOf(editing);
   return (
     <Panel
+      name="background-templates"
       title="In the background"
       aside={
-        <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+        <Button
+          data-name="add-template"
+          variant="outline"
+          size="sm"
+          onClick={() => setAdding(true)}
+        >
           <PlusIcon aria-hidden />
           Add
         </Button>
@@ -225,7 +242,7 @@ function Background({ bot }: { bot: Bot }) {
               .map((one) => `${one.label}: ${one.value}`)
               .join(", ");
             return (
-              <li key={id} className="flex flex-col gap-2 py-2.5">
+              <li data-name="background-template" key={id} className="flex flex-col gap-2 py-2.5">
                 <div className="flex items-start gap-3">
                   <Switch
                     label={template.name}
@@ -257,6 +274,7 @@ function Background({ bot }: { bot: Bot }) {
                     <Button
                       variant="ghost"
                       size="sm"
+                      data-name="settings-button"
                       aria-label={`Settings of ${template.name}`}
                       onClick={() => setEditing(id)}
                     >
@@ -337,16 +355,22 @@ function Quick({ bot }: { bot: Bot }) {
   const waiting = turns?.plan.tasks.find((task) => task.key === waits?.key);
   if (preset !== "on") {
     return (
-      <Panel title="Quick actions">
+      <Panel name="quick-actions" title="Quick actions">
         <Without bot={bot} why="to sell and pay out" what="They" />
       </Panel>
     );
   }
   return (
     <Panel
+      name="quick-actions"
       title="Quick actions"
       aside={
-        <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+        <Button
+          data-name="add-template"
+          variant="outline"
+          size="sm"
+          onClick={() => setAdding(true)}
+        >
           <PlusIcon aria-hidden />
           Add
         </Button>
@@ -369,6 +393,7 @@ function Quick({ bot }: { bot: Bot }) {
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  data-name="settings-button"
                   aria-label={`Settings of ${template.name}`}
                   onClick={() => setEditing(id)}
                   {...tip("Settings", "top")}

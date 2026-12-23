@@ -20,6 +20,7 @@ import { Badge, Button, cx } from "./ui";
 const CoverContext = createContext<() => () => void>(() => () => {});
 
 export function Sheet({
+  name,
   title,
   mark,
   onClose,
@@ -27,6 +28,8 @@ export function Sheet({
   footer,
   children,
 }: {
+  /** What this sheet is called (`data-name`), for whoever talks about it. */
+  name: string;
   title: string;
   /** A small remark beside the title. */
   mark?: string;
@@ -103,6 +106,7 @@ export function Sheet({
       <div
         ref={panel}
         role="dialog"
+        data-name={name}
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}

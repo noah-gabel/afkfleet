@@ -17,10 +17,10 @@ export function Home() {
   const { world } = useWorld();
   const { openLink } = useShell();
   return (
-    <div className="@container/home flex flex-col gap-3">
+    <div data-name="bots-home" className="@container/home flex flex-col gap-3">
       <ScreenHead title="Bots">
         {world.bots.length === 0 ? null : (
-          <Button variant="outline" onClick={openLink}>
+          <Button data-name="add-bot" variant="outline" onClick={openLink}>
             <PlusIcon aria-hidden />
             Link an account
           </Button>
@@ -55,7 +55,10 @@ function BotCard({ bot }: { bot: Bot }) {
   const problem = openProblem(bot, world);
   const preset = hasPreset(bot);
   return (
-    <article className="relative flex h-full flex-col gap-3 rounded-lg border bg-card p-4 hover:border-input">
+    <article
+      data-name="bot-card"
+      className="relative flex h-full flex-col gap-3 rounded-lg border bg-card p-4 hover:border-input"
+    >
       <div className="flex items-start gap-3">
         <BotTile name={bot.name} colour={bot.tile} size="lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -82,7 +85,7 @@ function BotCard({ bot }: { bot: Bot }) {
           <PowerButton bot={bot} size="sm" />
         </span>
       </div>
-      <p>
+      <p data-name="bot-doing">
         <span className="font-semibold">{jobOf(bot.job).name}</span>
         <span className="text-muted-foreground"> · {jobLine(bot, world.clock)}</span>
       </p>
@@ -90,7 +93,7 @@ function BotCard({ bot }: { bot: Bot }) {
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <Vitals bot={bot} short />
         {preset ? (
-          <span className="flex flex-col items-end">
+          <span data-name="balance" className="flex flex-col items-end">
             <span className="text-[0.8rem] text-muted-foreground">Balance</span>
             <span className="font-mono text-base font-semibold">{money(bot.balance)}</span>
           </span>

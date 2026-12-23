@@ -90,7 +90,7 @@ export function Workshop() {
   if (activity !== null && open === EXAMPLE) {
     const { row, about, Example } = activity.workshop;
     return (
-      <div key={EXAMPLE} className="flex flex-col gap-3">
+      <div data-name="script-example" key={EXAMPLE} className="flex flex-col gap-3">
         <BackButton to="Workshop" onClick={() => setOpen(null)} />
         <ScreenHead title={row}>
           <Badge>Example, read-only</Badge>
@@ -104,7 +104,7 @@ export function Workshop() {
   if (script !== undefined) {
     return (
       // Keyed, so the heading takes the focus as on any new screen.
-      <div key={script.id} className="flex flex-col gap-3">
+      <div data-name="script" key={script.id} className="flex flex-col gap-3">
         <BackButton to="Workshop" onClick={() => setOpen(null)} />
         <ScreenHead title={script.name}>
           <Badge>{script.kind}</Badge>
@@ -113,6 +113,7 @@ export function Workshop() {
           {script.about} By {script.by}.
         </p>
         <Panel
+          name="script-text"
           title="Text"
           aside={<span className="text-[0.8rem] text-muted-foreground">Read-only</span>}
         >
@@ -127,7 +128,7 @@ export function Workshop() {
     );
   }
   return (
-    <div key="list" className="flex flex-col gap-3">
+    <div data-name="workshop" key="list" className="flex flex-col gap-3">
       <ScreenHead title="Workshop">
         <Button onClick={() => note(`A new script: ${NOT_HERE.toLowerCase()}`)}>New script</Button>
       </ScreenHead>
@@ -139,6 +140,7 @@ export function Workshop() {
       {activity === null ? null : (
         <button
           type="button"
+          data-name="script-example-row"
           onClick={() => setOpen(EXAMPLE)}
           className="flex w-full items-center gap-3 rounded-lg border border-primary bg-card p-3 text-left hover:bg-accent"
         >
@@ -159,6 +161,7 @@ export function Workshop() {
             <li key={one.id}>
               <button
                 type="button"
+                data-name="script-row"
                 onClick={() => setOpen(one.id)}
                 className="flex w-full items-center gap-3 p-3 text-left -outline-offset-2 hover:bg-accent"
               >

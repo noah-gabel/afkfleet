@@ -26,7 +26,10 @@ export function FirstRun() {
   const last = step === STEPS.length - 1;
   return (
     <main className="flex h-full flex-col items-center overflow-y-auto p-6">
-      <div className="m-auto flex min-h-96 w-full max-w-md flex-col gap-5 rounded-lg border bg-card p-6">
+      <div
+        data-name="first-run"
+        className="m-auto flex min-h-96 w-full max-w-md flex-col gap-5 rounded-lg border bg-card p-6"
+      >
         <div className="flex items-center gap-2 text-base tracking-tight">
           <Logo />
           <Wordmark />
@@ -34,7 +37,7 @@ export function FirstRun() {
             Step {step + 1} of {STEPS.length}
           </span>
         </div>
-        <div aria-hidden="true" className="flex gap-1">
+        <div data-name="first-run-steps" aria-hidden="true" className="flex gap-1">
           {STEPS.map((one, index) => (
             <span
               key={one.title}

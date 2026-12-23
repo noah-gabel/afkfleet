@@ -76,6 +76,7 @@ export function Sentence({
               <button
                 type="button"
                 aria-label={label}
+                data-name="line-blank"
                 aria-haspopup="dialog"
                 onClick={() => setOpen(blank)}
                 className={look}
@@ -124,6 +125,7 @@ export function Sentence({
       ) : null}
       {open === "prices" ? (
         <Sheet
+          name="price-window"
           title="What goes to auction?"
           wide
           onClose={() => setOpen(null)}

@@ -23,7 +23,7 @@ export function AddLine({
   const preset = usePreset()(bot);
   const offered = LINES.filter((one) => preset === "on" || !one.needsPreset);
   return (
-    <Sheet title="What else should it do?" wide onClose={onClose}>
+    <Sheet name="line-choices" title="What else should it do?" wide onClose={onClose}>
       <ul className="flex flex-col gap-2">
         {offered.map((one) => {
           const kept = setup.shelf.find((line) => line.kind === one.kind);
@@ -33,6 +33,7 @@ export function AddLine({
             <li key={one.kind}>
               <button
                 type="button"
+                data-name="line-choice"
                 disabled={has}
                 aria-label={`Add: ${lineWords(line)}`}
                 onClick={() => onAdd(one.kind)}

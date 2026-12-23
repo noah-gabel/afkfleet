@@ -77,8 +77,8 @@ export const THEMES: Values<Theme> = [
   { value: "dark", label: "Dark" },
 ];
 export const PRESETS: Values<PresetSwitch> = [
-  { value: "on", label: "HugoSMP preset on" },
-  { value: "off", label: "off" },
+  { value: "on", label: "On" },
+  { value: "off", label: "Off" },
 ];
 
 export const PACES: Values<Pace> = [

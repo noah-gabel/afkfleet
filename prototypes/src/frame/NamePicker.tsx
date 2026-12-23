@@ -19,12 +19,21 @@ const CLICKS = [
   "contextmenu",
 ] as const;
 
-/** The named part `target` belongs to: the innermost one, or with `outer` the one around that. */
-function partOf(target: EventTarget | null, outer: boolean): HTMLElement | null {
-  if (!(target instanceof Element) || target.closest(APP) === null) {
+/** The innermost named part at `x`, `y`, or with `outer` the one around that. */
+function partAt(x: number, y: number, outer: boolean): HTMLElement | null {
+  const [top, ...under] = document.elementsFromPoint(x, y);
+  if (top === undefined || top.closest(APP) === null) {
     return null;
   }
-  const inner = target.closest<HTMLElement>("[data-name]");
+  let inner = top.closest<HTMLElement>("[data-name]");
+  // A bot's card is one large button over everything in it: what's under that counts too, as long as
+  // it's a part of what's on top.
+  for (const element of under) {
+    const part = element.closest<HTMLElement>("[data-name]");
+    if (part !== null && part !== inner && inner?.contains(part) === true) {
+      inner = part;
+    }
+  }
   const around = inner?.parentElement?.closest<HTMLElement>("[data-name]") ?? null;
   return outer && around !== null ? around : inner;
 }
@@ -68,6 +77,7 @@ export function NamePicker({ on }: { on: boolean }) {
   const active = on || alt;
   // Where the pointer is, also before the names are on: holding Alt shows the part at once.
   const pointer = useRef<[x: number, y: number]>([-1, -1]);
+  const copied = useRef<HTMLElement | null>(null);
 
   // Alt alone, not AltGr. The browser would open its menu at the key's release.
   useEffect(() => {
@@ -92,9 +102,13 @@ export function NamePicker({ on }: { on: boolean }) {
     let outer = false;
     const look = () => {
       if (active) {
-        const part = partOf(document.elementFromPoint(...pointer.current), outer);
+        const part = partAt(...pointer.current, outer);
         const next = part === null ? null : markOf(part);
         setMark((now) => (same(now, next) ? now : next));
+        // On another part already: that one's name is what counts now.
+        if (part !== null && part !== copied.current) {
+          setSaid(null);
+        }
       }
     };
     const onMove = (event: PointerEvent) => {
@@ -121,11 +135,12 @@ export function NamePicker({ on }: { on: boolean }) {
       if (event.type !== "click") {
         return;
       }
-      const part = partOf(event.target, event.shiftKey);
+      const part = partAt(event.clientX, event.clientY, event.shiftKey);
       const at = part === null ? null : markOf(part);
       if (at !== null) {
-        void copyText(at.name).then((copied) =>
-          setSaid({ mark: at, text: `${copied ? "Copied" : "Not copied"}: ${at.name}` }),
+        copied.current = part;
+        void copyText(at.name).then((worked) =>
+          setSaid({ mark: at, text: `${worked ? "Copied" : "Not copied"}: ${at.name}` }),
         );
       }
     };

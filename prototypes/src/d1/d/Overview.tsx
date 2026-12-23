@@ -37,18 +37,21 @@ export function Overview() {
   const withMoney = world.bots.filter((bot) => presetOf(bot) === "on");
   const total = withMoney.reduce((sum, bot) => sum + bot.balance, 0);
   return (
-    <div className="@container/home flex flex-col gap-3">
+    <div data-name="overview" className="@container/home flex flex-col gap-3">
       <ScreenHead title="Bots">
-        <Button variant="outline" onClick={openLink}>
+        <Button data-name="add-bot" variant="outline" onClick={openLink}>
           <PlusIcon aria-hidden />
           {addBot}
         </Button>
       </ScreenHead>
-      <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg border bg-card px-4 py-2.5">
+      <dl
+        data-name="overview-summary"
+        className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg border bg-card px-4 py-2.5"
+      >
         <Fact name="Online" value={`${online} of ${world.bots.length}`} />
         {withMoney.length > 0 ? <Fact name="Together" value={money(total)} /> : null}
         {needy.length > 0 ? (
-          <div className="flex items-center gap-1.5 text-warning">
+          <div data-name="needs-you" className="flex items-center gap-1.5 text-warning">
             <TriangleAlertIcon aria-hidden className="size-4" />
             <dt className="sr-only">Need you</dt>
             <dd>{plural(needy.length, "bot needs", "bots need")} you</dd>
@@ -68,7 +71,7 @@ export function Overview() {
 
 function Fact({ name, value }: { name: string; value: string }) {
   return (
-    <div className="flex items-baseline gap-2">
+    <div data-name="counter" className="flex items-baseline gap-2">
       <dt className="text-[0.8rem] text-muted-foreground">{name}</dt>
       <dd className="font-mono font-semibold">{value}</dd>
     </div>
@@ -89,7 +92,10 @@ function BotCard({ bot }: { bot: Bot }) {
   const needsYou = openProblem(bot, world) !== null;
   const preset = usePreset()(bot) === "on";
   return (
-    <article className="relative flex h-full flex-col gap-2.5 rounded-lg border bg-card p-3 hover:border-input">
+    <article
+      data-name="bot-card"
+      className="relative flex h-full flex-col gap-2.5 rounded-lg border bg-card p-3 hover:border-input"
+    >
       <div className="flex items-start gap-3">
         <BotTile name={bot.name} colour={bot.tile} size="md" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -117,7 +123,7 @@ function BotCard({ bot }: { bot: Bot }) {
           <PowerButton bot={bot} size="sm" />
         </span>
       </div>
-      <p>
+      <p data-name="bot-doing">
         <span className="font-semibold">{doing.name}</span>
         <span className="text-muted-foreground"> · {doing.line}</span>
       </p>
@@ -129,7 +135,7 @@ function BotCard({ bot }: { bot: Bot }) {
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <Vitals bot={bot} short />
         {preset ? (
-          <span className="flex flex-col items-end">
+          <span data-name="balance" className="flex flex-col items-end">
             <span className="text-[0.8rem] text-muted-foreground">Balance</span>
             <span className="font-mono text-base font-semibold">{money(bot.balance)}</span>
           </span>

@@ -55,6 +55,7 @@ export function ItemPicker({
       <div className="relative">
         <SearchIcon aria-hidden className="absolute top-2 left-2.5 size-4 text-muted-foreground" />
         <input
+          data-name="item-search"
           id={searchId}
           type="search"
           aria-label={blocks ? "Search blocks" : "Search items"}
@@ -125,6 +126,7 @@ function Grid({
               key={one.name}
               type="button"
               tabIndex={one.name === tabStop ? 0 : -1}
+              data-name="item-choice"
               aria-pressed={isPicked}
               aria-label={one.has === 0 ? one.name : `${one.name}, it has ${count(one.has)}`}
               onFocus={() => setStop(one.name)}
@@ -175,6 +177,7 @@ export function ItemWindow({
   const done = () => onDone(chosen);
   return (
     <Sheet
+      name="item-window"
       title={title}
       wide
       onClose={done}

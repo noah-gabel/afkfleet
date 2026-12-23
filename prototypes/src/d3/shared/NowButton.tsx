@@ -86,6 +86,7 @@ export function NowButton({
   return (
     <>
       <Button
+        data-name={still ? "do-it-now" : "quick-action"}
         variant="outline"
         size={size}
         aria-label={name}

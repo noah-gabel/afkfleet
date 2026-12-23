@@ -69,6 +69,7 @@ export function Inventory({ bot }: { bot: Bot }) {
   );
   return (
     <Panel
+      name="inventory"
       title="Inventory"
       aside={<span className="text-[0.8rem] text-muted-foreground">{used} of 36 slots used</span>}
     >
@@ -114,12 +115,18 @@ function SlotCell({
   const tip = useTip();
   const { item } = slot;
   if (item === null) {
-    return <span className={cx(CELL, held ? "border-2 border-primary" : "bg-muted/50")} />;
+    return (
+      <span
+        data-name="item-slot"
+        className={cx(CELL, held ? "border-2 border-primary" : "bg-muted/50")}
+      />
+    );
   }
   const { onFocus: showName, ...hover } = tip(`${item.name} × ${item.count}`, "top");
   return (
     <button
       type="button"
+      data-name="item-slot"
       data-slot-at={slot.at}
       tabIndex={tabStop ? 0 : -1}
       aria-label={`${item.name}, ${item.count}, ${slot.place}`}

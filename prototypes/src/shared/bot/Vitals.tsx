@@ -55,7 +55,7 @@ function Row({
   faded: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div data-name={kind} className="flex items-center gap-2">
       <span className="w-14 shrink-0 text-[0.8rem] text-muted-foreground">{KINDS[kind].name}</span>
       <span aria-hidden="true" className={cx("flex gap-0.5", faded && "opacity-50")}>
         {PLACES.map((place) => {
@@ -78,7 +78,7 @@ function Row({
 export function Vitals({ bot, short = false }: { bot: Bot; short?: boolean }) {
   const faded = bot.state !== "online";
   return (
-    <div className="flex flex-col gap-1">
+    <div data-name="vitals" className="flex flex-col gap-1">
       <Row kind="health" value={bot.health} short={short} faded={faded} />
       <Row kind="hunger" value={bot.hunger} short={short} faded={faded} />
     </div>

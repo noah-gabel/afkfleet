@@ -20,7 +20,7 @@ export function Admin({ part }: { part: AdminPart }) {
   const { world } = useWorld();
   const { openPlace } = useShell();
   return (
-    <div className="flex flex-col gap-4">
+    <div data-name="admin" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b">
         <ScreenTitle className="pb-2">Admin</ScreenTitle>
         <nav aria-label="Admin" className="flex gap-1">
@@ -28,6 +28,7 @@ export function Admin({ part }: { part: AdminPart }) {
             <button
               key={one.part}
               type="button"
+              data-name={`admin-${one.part}`}
               aria-current={one.part === part ? "page" : undefined}
               onClick={() => openPlace("admin", one.part)}
               className="-mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-muted-foreground -outline-offset-2 hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
@@ -46,16 +47,18 @@ export function Admin({ part }: { part: AdminPart }) {
 }
 
 function Block({
+  name,
   title,
   aside,
   children,
 }: {
+  name: string;
   title: string;
   aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-2">
+    <section data-name={name} aria-label={title} className="flex flex-col gap-2">
       <div className="flex min-h-7 items-center justify-between gap-2">
         <h2 className="font-semibold">{title}</h2>
         {aside}
@@ -84,13 +87,17 @@ function People() {
   const { note } = useAppWindow();
   return (
     <>
-      <Block title="Waiting for approval">
+      <Block name="approvals" title="Waiting for approval">
         {world.approvals.length === 0 ? (
           <p className="text-muted-foreground">Nothing waits.</p>
         ) : (
           <Rows>
             {world.approvals.map((approval) => (
-              <li key={approval.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
+              <li
+                data-name="approval-row"
+                key={approval.name}
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3"
+              >
                 <span className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-2">
                   <span>
                     <span className="font-semibold">{approval.by}</span> linked{" "}
@@ -129,10 +136,14 @@ function People() {
           </Rows>
         )}
       </Block>
-      <Block title="Users">
+      <Block name="users" title="Users">
         <Rows>
           {world.people.map((person) => (
-            <li key={person.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
+            <li
+              data-name="user-row"
+              key={person.name}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3"
+            >
               <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
                 <span className="flex items-center gap-2">
                   <span className="font-semibold">{person.name}</span>
@@ -156,6 +167,7 @@ function People() {
         </Rows>
       </Block>
       <Block
+        name="invites"
         title="Open invites"
         aside={
           <Button
@@ -173,7 +185,11 @@ function People() {
         ) : (
           <Rows>
             {world.invites.map((invite) => (
-              <li key={invite.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
+              <li
+                data-name="invite-row"
+                key={invite.id}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3"
+              >
                 <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
                   <span>
                     For a new {invite.role}, by {invite.by}
@@ -227,7 +243,7 @@ function Agents() {
       <p className="text-muted-foreground">The computers the bots run on.</p>
       <Rows>
         {agents.map((agent) => (
-          <li key={agent.name} className="flex flex-col gap-1.5 p-3">
+          <li data-name="agent-row" key={agent.name} className="flex flex-col gap-1.5 p-3">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-mono font-semibold">{agent.name}</span>
               <StatusLine tone={agent.online ? "success" : "destructive"}>

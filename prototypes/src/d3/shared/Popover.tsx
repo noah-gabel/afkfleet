@@ -92,6 +92,7 @@ export function Popover({
       <button
         ref={button}
         type="button"
+        data-name="line-blank"
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -104,6 +105,7 @@ export function Popover({
         <span
           ref={place}
           role="dialog"
+          data-name="blank-window"
           aria-label={title}
           tabIndex={-1}
           onKeyDown={onKeyDown}

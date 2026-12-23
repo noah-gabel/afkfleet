@@ -43,6 +43,7 @@ export function TemplateForm({
   const missing = template.fields.filter((field) => isMissing(field, draft[field.id]));
   return (
     <Sheet
+      name="template-form"
       title={template.name}
       mark={authorMark(template)}
       wide
@@ -109,6 +110,7 @@ export function Fields({
     <div className="flex flex-col gap-4">
       {fields.map((field) => (
         <div
+          data-name="form-field"
           key={field.id}
           className={
             missing.includes(field) ? "rounded-lg border border-destructive p-2.5" : undefined
@@ -264,6 +266,7 @@ function ItemsField({
     <Labelled field={field}>
       <Button
         variant="outline"
+        data-name="item-button"
         className="self-start"
         aria-label={`${field.label}: ${picked.length === 0 ? "none picked" : listed(picked)}`}
         onClick={() => setPicking(true)}

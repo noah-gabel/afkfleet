@@ -58,7 +58,7 @@ export function Bar({
       />
       {activity ? (
         <Choice
-          name="Preset"
+          name="HugoSMP preset"
           values={PRESETS}
           value={choices.preset}
           onChange={(preset) => onChange({ preset })}
