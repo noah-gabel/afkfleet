@@ -21,6 +21,14 @@ The new UI is designed before it's built: each topic gets a document with its op
 - [What the approved screens need](design/needs.md), for the build track: the data and actions each approved screen needs, how fresh, and what shows while it's missing.
 - [D1: structure and navigation](design/D1-structure.md): what the app is for, five options, what building and reviewing them showed, the decision (a rail of bots that opens into a list) and how it will be tested.
 
+## Spikes
+Each spike answers one question with throwaway code in `spikes/`, before anything is built on a guess ([ADR-0060](adr/0060-the-build-track-and-the-design-track.md), T2): yes, no or partly; the numbers; the risks; what building it takes.
+- [S1: the takeover](spikes/S1.md): whether your own Minecraft client can join a running bot's session, play as the bot and hand it back, and the check you run with your own client.
+- [S2: Bedrock accounts by route A](spikes/S2.md): what a bot can do through ViaProxy with ViaBedrock into a server's Geyser and Floodgate, measured against the same server without them.
+- [S3: the live view](spikes/S3.md): what the blocks around a bot cost to send, whether three.js draws them inside the app as it is, and what a Minecraft client's jar gives for textures.
+- [S4: the launchers](spikes/S4.md): which Minecraft launchers can be detected and started straight into a server, and the script that shows which a PC has.
+- [S5: how a server sends its HUD values](spikes/S5.md): what Minecraft 26.4.1 puts on the wire for the sidebar, the action bar and the boss bars, and the tool you run once with your own account.
+
 ## Decisions
 Each architecture decision record (ADR) holds one decision with its context, its consequences and the alternatives it rejected; [ADR-0001](adr/0001-use-adrs.md) says why. A new one starts from [the template](adr/0000-template.md), and an accepted one is never rewritten: a later ADR supersedes it.
 - [0001. Record architecture decisions](adr/0001-use-adrs.md)

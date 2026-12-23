@@ -1,0 +1,432 @@
+//! Repairs the HUD's and the tab list's packets azalea can't read. Its reader takes an icon (an
+//! object component: a sprite, a player's head) only in a form no server sends, and drops the
+//! whole packet that holds one: a scoreboard line with an icon would be missing in the log, and
+//! with an icon in one display name every player's name, which the summary has to know. This puts
+//! a text like `[sprite minecraft:block/stone]` in each icon's place, and azalea then reads the
+//! rest.
+
+/// The packet's bytes, its ID first, with every icon as a text; `None` for a packet that is
+/// neither the HUD's nor the tab list's, or doesn't read as `name`'s layout.
+pub fn repair(name: &str, packet: &[u8]) -> Option<Vec<u8>> {
+    let mut packet = Packet {
+        rest: packet,
+        out: Vec::with_capacity(packet.len()),
+    };
+    packet.varint()?;
+    match name {
+        "set_score" => {
+            packet.string()?;
+            packet.string()?;
+            packet.varint()?;
+            if packet.byte()? == 1 {
+                packet.text()?;
+            }
+            packet.number_format()?;
+        }
+        "set_objective" => {
+            packet.string()?;
+            if matches!(packet.byte()?, 0 | 2) {
+                packet.text()?;
+                packet.varint()?;
+                packet.number_format()?;
+            }
+        }
+        "set_player_team" => {
+            packet.string()?;
+            if matches!(packet.byte()?, 0 | 2) {
+                for _ in 0..3 {
+                    packet.text()?;
+                }
+            }
+        }
+        "boss_event" => {
+            packet.bytes(16)?;
+            if matches!(packet.varint()?, 0 | 3) {
+                packet.text()?;
+            }
+        }
+        "tab_list" => {
+            packet.text()?;
+            packet.text()?;
+        }
+        "set_action_bar_text" | "system_chat" => packet.text()?,
+        "player_info_update" => {
+            packet.players()?;
+            // Its names are what the summary takes out, so a layout that isn't sure is no layout.
+            if !packet.rest.is_empty() {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    packet.bytes(packet.rest.len())?;
+    Some(packet.out)
+}
+
+/// How deep vanilla lets NBT nest.
+const MAX_DEPTH: usize = 512;
+
+const END: u8 = 0;
+const STRING: u8 = 8;
+const LIST: u8 = 9;
+const COMPOUND: u8 = 10;
+
+/// A packet that is copied field by field. Every step ends the repair at a missing byte.
+struct Packet<'a> {
+    rest: &'a [u8],
+    out: Vec<u8>,
+}
+
+impl<'a> Packet<'a> {
+    fn bytes(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (bytes, rest) = self.rest.split_at_checked(count)?;
+        self.rest = rest;
+        self.out.extend_from_slice(bytes);
+        Some(bytes)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        self.bytes(1)?.first().copied()
+    }
+
+    fn varint(&mut self) -> Option<u32> {
+        let mut value = 0;
+        for shift in (0..35).step_by(7) {
+            let byte = self.byte()?;
+            value |= u32::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    fn string(&mut self) -> Option<()> {
+        let length = usize::try_from(self.varint()?).ok()?;
+        self.bytes(length).map(drop)
+    }
+
+    /// Whether something optional follows.
+    fn flag(&mut self) -> Option<bool> {
+        self.byte().map(|flag| flag != 0)
+    }
+
+    /// The tab list's entries: a bit for each action, then of every player what those say, in the
+    /// actions' order.
+    fn players(&mut self) -> Option<()> {
+        let actions = self.byte()?;
+        let has = |action: u32| actions >> action & 1 == 1;
+        for _ in 0..self.varint()? {
+            self.bytes(16)?;
+            // Added: the name, and the profile's properties, each with a signature or none.
+            if has(0) {
+                self.string()?;
+                for _ in 0..self.varint()? {
+                    self.string()?;
+                    self.string()?;
+                    if self.flag()? {
+                        self.string()?;
+                    }
+                }
+            }
+            // The chat session: its ID, when it expires, its key and the key's signature.
+            if has(1) && self.flag()? {
+                self.bytes(16 + 8)?;
+                self.string()?;
+                self.string()?;
+            }
+            // The game mode, whether it's listed, the latency.
+            if has(2) {
+                self.varint()?;
+            }
+            if has(3) {
+                self.byte()?;
+            }
+            if has(4) {
+                self.varint()?;
+            }
+            if has(5) && self.flag()? {
+                self.text()?;
+            }
+            // The place in the list, whether a hat is shown.
+            if has(6) {
+                self.varint()?;
+            }
+            if has(7) {
+                self.byte()?;
+            }
+        }
+        Some(())
+    }
+
+    /// Only a fixed format (the third kind) holds a text; a style is copied with the rest.
+    fn number_format(&mut self) -> Option<()> {
+        if self.byte()? == 1 && self.varint()? == 2 {
+            self.text()?;
+        }
+        Some(())
+    }
+
+    /// A component: one NBT tag without a name.
+    fn text(&mut self) -> Option<()> {
+        match self.byte()? {
+            END => Some(()),
+            kind => self.payload(kind, 0),
+        }
+    }
+
+    fn payload(&mut self, kind: u8, depth: usize) -> Option<()> {
+        match kind {
+            1 => self.bytes(1).map(drop),
+            2 => self.bytes(2).map(drop),
+            3 | 5 => self.bytes(4).map(drop),
+            4 | 6 => self.bytes(8).map(drop),
+            7 => self.array(1),
+            11 => self.array(4),
+            12 => self.array(8),
+            STRING => self.nbt_string().map(drop),
+            LIST if depth < MAX_DEPTH => {
+                let kind = self.byte()?;
+                for _ in 0..self.length()? {
+                    self.payload(kind, depth + 1)?;
+                }
+                Some(())
+            }
+            COMPOUND if depth < MAX_DEPTH => self.compound(depth),
+            _ => None,
+        }
+    }
+
+    fn length(&mut self) -> Option<usize> {
+        let length = i32::from_be_bytes(self.bytes(4)?.try_into().ok()?);
+        usize::try_from(length).ok()
+    }
+
+    fn array(&mut self, size: usize) -> Option<()> {
+        let length = self.length()?.checked_mul(size)?;
+        self.bytes(length).map(drop)
+    }
+
+    fn nbt_string(&mut self) -> Option<&'a [u8]> {
+        let length = u16::from_be_bytes(self.bytes(2)?.try_into().ok()?);
+        self.bytes(usize::from(length))
+    }
+
+    /// An icon is a compound with a `sprite` or a `player`: it gets a `text` too, and azalea
+    /// reads it as one and drops the keys a text doesn't have.
+    fn compound(&mut self, depth: usize) -> Option<()> {
+        let mut icon = None;
+        loop {
+            let kind = self.byte()?;
+            if kind == END {
+                break;
+            }
+            let name = self.nbt_string()?;
+            let value = self.rest;
+            self.payload(kind, depth + 1)?;
+            match name {
+                b"sprite" if kind == STRING => {
+                    icon = Some(
+                        [
+                            b"[sprite ",
+                            value.get(2..value.len() - self.rest.len())?,
+                            b"]",
+                        ]
+                        .concat(),
+                    );
+                }
+                b"player" => icon = Some(b"[player head]".to_vec()),
+                _ => {}
+            }
+        }
+        if let Some(icon) = icon {
+            // In front of the end's own byte.
+            self.out.pop();
+            self.out.push(STRING);
+            self.out.extend_from_slice(b"\x00\x04text");
+            self.out
+                .extend_from_slice(&u16::try_from(icon.len()).ok()?.to_be_bytes());
+            self.out.extend_from_slice(&icon);
+            self.out.push(END);
+        }
+        Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use azalea::{
+        buf::Ctx,
+        protocol::{
+            packets::{
+                ProtocolPacket as _,
+                game::{ClientboundGamePacket, c_set_player_team},
+            },
+            read::deserialize_packet,
+        },
+    };
+
+    use super::*;
+
+    // As the harness sent them (Paper 26.4.1), uncompressed.
+    const SPRITE: &[u8] = b"q\x06sprite\x03hud\x05\x01\x0a\x09\x00\x05extra\x0a\x00\x00\x00\x02\x08\x00\x06sprite\x00\x15minecraft:block/stone\x00\x08\x00\x00\x00\x09 Sprite 3\x00\x08\x00\x04text\x00\x00\x00\x01\x00";
+    const ITEM: &[u8] = b"q\x04item\x03hud\x05\x01\x0a\x09\x00\x05extra\x0a\x00\x00\x00\x02\x08\x00\x05atlas\x00\x0fminecraft:items\x08\x00\x06sprite\x00\x16minecraft:item/diamond\x00\x08\x00\x00\x00\x07 Item 3\x00\x08\x00\x04text\x00\x00\x00\x01\x00";
+    const HEAD: &[u8] = b"q\x04head\x03hud\x05\x01\x0a\x09\x00\x05extra\x0a\x00\x00\x00\x02\x0a\x00\x06player\x08\x00\x04name\x00\x07S5Other\x00\x00\x08\x00\x00\x00\x07 Head 3\x00\x08\x00\x04text\x00\x00\x00\x01\x00";
+    /// An icon as a component of its own.
+    const ICON: &[u8] = b"\x0a\x08\x00\x06sprite\x00\x03a:b\x08\x00\x05color\x00\x03red\x00";
+
+    fn read(packet: &[u8]) -> Option<ClientboundGamePacket> {
+        deserialize_packet(Ctx::default(), &mut Cursor::new(packet)).ok()
+    }
+
+    fn line(packet: &[u8]) -> (String, u32, String) {
+        let repaired = repair("set_score", packet).expect("a packet to repair");
+        let Some(ClientboundGamePacket::SetScore(score)) = read(&repaired) else {
+            panic!("azalea doesn't read {repaired:?}");
+        };
+        (score.owner, score.score, score.display.unwrap().to_string())
+    }
+
+    #[test]
+    fn azalea_reads_a_lines_icons_only_after_the_repair() {
+        assert!(
+            [SPRITE, ITEM, HEAD]
+                .iter()
+                .all(|packet| read(packet).is_none())
+        );
+
+        let text = |owner: &str, text: &str| (owner.to_owned(), 5, text.to_owned());
+        assert_eq!(
+            line(SPRITE),
+            text("sprite", "[sprite minecraft:block/stone] Sprite 3")
+        );
+        assert_eq!(
+            line(ITEM),
+            text("item", "[sprite minecraft:item/diamond] Item 3")
+        );
+        assert_eq!(line(HEAD), text("head", "[player head] Head 3"));
+    }
+
+    #[test]
+    fn a_fixed_numbers_icon_is_repaired() {
+        let packet = [b"q\x01a\x03hud\x05\x00\x01\x02".as_slice(), ICON].concat();
+        let repaired = repair("set_score", &packet).expect("a packet to repair");
+        let Some(ClientboundGamePacket::SetScore(score)) = read(&repaired) else {
+            panic!("azalea doesn't read {repaired:?}");
+        };
+        assert!(format!("{:?}", score.number_format).contains("[sprite a:b]"));
+    }
+
+    #[test]
+    fn a_teams_suffix_is_repaired_and_the_rest_stays() {
+        let packet = [
+            b"p\x01t\x00\x08\x00\x01t\x08\x00\x06Label ".as_slice(),
+            ICON,
+            b"\x00\x00\x00\x03\x01\x01o",
+        ]
+        .concat();
+        let repaired = repair("set_player_team", &packet).expect("a packet to repair");
+        let Some(ClientboundGamePacket::SetPlayerTeam(team)) = read(&repaired) else {
+            panic!("azalea doesn't read {repaired:?}");
+        };
+        let c_set_player_team::Method::Add((shown, members)) = team.method else {
+            panic!("not an added team");
+        };
+        assert_eq!(shown.player_prefix.to_string(), "Label ");
+        assert_eq!(shown.player_suffix.to_string(), "[sprite a:b]");
+        assert_eq!((shown.options, members), (3, vec!["o".to_owned()]));
+    }
+
+    /// Two players as they join, with everything a server can say of one: a signed and an unsigned
+    /// property, a chat session, an icon in the display name. Its UUIDs, texts and keys are made up.
+    fn joined() -> Vec<u8> {
+        let mut packet = b"H\xff\x02".to_vec();
+        packet.extend([1; 16]);
+        packet.extend(b"\x09Some_Name\x02\x08textures\x03abc\x01\x03def\x01p\x01v\x00");
+        packet.push(1);
+        packet.extend([2; 16 + 8]);
+        packet.extend(b"\x02ke\x03sig");
+        // Survival, listed, a latency of 300 ms; then the display name, the order and the hat.
+        packet.extend(b"\x00\x01\xac\x02\x01");
+        packet.extend(ICON);
+        packet.extend(b"\x07\x01");
+        packet.extend([3; 16]);
+        packet.extend(b"\x0bSecond_Name\x00\x00\x01\x00\x05\x00\x00\x00");
+        packet
+    }
+
+    #[test]
+    fn the_tab_lists_names_are_read_after_the_repair() {
+        assert!(read(&joined()).is_none());
+
+        let repaired = repair("player_info_update", &joined()).expect("a packet to repair");
+
+        let Some(ClientboundGamePacket::PlayerInfoUpdate(players)) = read(&repaired) else {
+            panic!("azalea doesn't read {repaired:?}");
+        };
+        let shown = |name: &Option<Box<azalea::FormattedText>>| {
+            name.as_ref().map(std::string::ToString::to_string)
+        };
+        let entries: Vec<_> = players
+            .entries
+            .iter()
+            .map(|entry| {
+                let name = entry.profile.name.as_str();
+                (
+                    name,
+                    shown(&entry.display_name),
+                    entry.listed,
+                    entry.list_order,
+                )
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                ("Some_Name", Some("[sprite a:b]".to_owned()), true, 7),
+                ("Second_Name", None, false, 0),
+            ]
+        );
+    }
+
+    /// A later change of display names alone, and what the tool writes of a packet it can read.
+    #[test]
+    fn a_tab_list_packet_of_one_action_is_repaired_too() {
+        let packet = [b"H\x20\x01".as_slice(), &[1; 16], b"\x01", ICON].concat();
+        let repaired = repair("player_info_update", &packet).expect("a packet to repair");
+        let packet = read(&repaired).expect("azalea reads it");
+        assert_eq!(packet.name(), "player_info_update");
+        assert!(format!("{packet:?}").contains("[sprite a:b]"));
+    }
+
+    #[test]
+    fn a_cut_or_longer_tab_list_packet_is_left_alone() {
+        let packet = joined();
+        for end in 0..packet.len() {
+            assert_eq!(
+                repair("player_info_update", &packet[..end]),
+                None,
+                "cut at {end}"
+            );
+        }
+        let longer = [packet, vec![0]].concat();
+        assert_eq!(repair("player_info_update", &longer), None);
+    }
+
+    #[test]
+    fn a_translated_texts_fallback_stays() {
+        let text = b"\x0a\x08\x00\x09translate\x00\x01k\x08\x00\x08fallback\x00\x04Cash\x00";
+        let packet = [b"X".as_slice(), text, b"\x01"].concat();
+        assert_eq!(repair("system_chat", &packet), Some(packet));
+    }
+
+    #[test]
+    fn a_cut_or_foreign_packet_is_left_alone() {
+        for end in 0..SPRITE.len() - 1 {
+            assert_eq!(repair("set_score", &SPRITE[..end]), None, "cut at {end}");
+        }
+        assert_eq!(repair("set_entity_data", SPRITE), None);
+    }
+}
