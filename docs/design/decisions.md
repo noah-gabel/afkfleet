@@ -41,3 +41,9 @@ Not decisions. Each gets its question in its topic.
 - **Not chosen:** the app fetching skins itself; drawn pictures only; a picture the person picks.
 - **Reason:** the user's wish for real heads, with the fewest new outside connections: none from the app, and its CSP unchanged.
 - **What it binds:** the build track adds the fetch, the face as a small piece of data on a bot, and its limits (it's a picture a stranger chose). Whether a Bedrock account has a skin to fetch waits for spike S2; until then a drawn head is its picture. The drawn head must exist in any case, and D2 decides how it looks.
+
+### D1-6. Under "Servers" a Member sees the presets and their own bots' servers (2026-12-23)
+- **Chosen:** the presets that ship with the app, each with its switch (D1-3), and the servers the person's own bots play on. A bot's server is still set on the bot, by picking a preset or typing an address.
+- **Not chosen:** also servers an admin publishes for the fleet; the whole saved list for everyone.
+- **Reason:** it leaves decision S75 (ADR-0020: only admins read servers' settings) as it is, and shows nobody where other people's bots play.
+- **What it binds:** the admins' saved servers, with their texts and chat settings, stay under Admin's rights. "Servers" is two screens by role behind one name: the presets and one's own for everyone, the fleet's settings for admins.
