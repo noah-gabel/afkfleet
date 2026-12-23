@@ -6,13 +6,17 @@
 //! - [`LiveFacts`] is what is known of a bot right now. A value that isn't
 //!   known is absent: never a 0 or a 20 that looks like a real one.
 //! - A [`LiveUpdate`] carries **values, never steps**: the value each
-//!   changed thing has now. So any hop between the bot and the page may
-//!   [`merge`](LiveUpdate::merge) two updates into one or drop the older
-//!   of two, and whoever holds a [`LiveFacts`] can hand a later viewer the
-//!   full state without asking the bot.
+//!   changed thing has now. So whoever holds a [`LiveFacts`] can hand a
+//!   later viewer the full state without asking the bot.
+//! - **Any hop between the bot and the page may
+//!   [`merge`](LiveUpdate::merge) two updates into one, and may never drop
+//!   one:** an update holds only what changed, so nothing says a dropped
+//!   value again. A hop that can't keep an update forgets the parts it named
+//!   (an update with them in [`forgotten`](LiveUpdate::forgotten)), so that
+//!   whoever reads knows they're not known, until whole values come again.
 //! - An update is bounded: [`split`](LiveUpdate::split) cuts one that is
-//!   heavier than [`LiveUpdate::MAX_WEIGHT`] into several that each fit,
-//!   and applying them in any order gives the same facts.
+//!   heavier than [`LiveUpdate::MAX_WEIGHT`] into several that each fit.
+//!   They are applied in order: the first holds what is forgotten.
 //!
 //! Every text in an item is a Minecraft server's, cleaned and bounded by
 //! [`Item`] already (security rule 7).
@@ -573,7 +577,7 @@ impl LiveUpdate {
 
     /// What an update weighs beside its items.
     const BASE_WEIGHT: usize = 160;
-    /// What the health and food weigh.
+    /// What the vitals weigh: the health, the most of it and the food.
     const VITALS_WEIGHT: usize = 16;
     /// What a place weighs beside its dimension's name.
     const PLACE_WEIGHT: usize = 48;
@@ -759,8 +763,10 @@ impl LiveUpdate {
     }
 }
 
-/// The shortest time between two updates for one bot. A page shows nothing
-/// faster, and a server can change a bot's slots as fast as it likes.
+/// The shortest time between two messages with one bot's facts: an agent
+/// sends at most one in it, a piece of a [`split`](LiveUpdate::split) update
+/// included. What changes meanwhile is merged into what still waits, so a
+/// server that changes a bot's slots as fast as it likes costs no more.
 pub const FASTEST: Duration = Duration::from_millis(250);
 
 #[cfg(test)]

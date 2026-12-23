@@ -3,17 +3,38 @@
 //!
 //! - **What crosses is fleet-core's [`LiveUpdate`]:** the value each changed
 //!   thing has now, and the parts that are no longer known. So an agent may
-//!   merge two messages that wait into one, and the server can hand a viewer
-//!   who joins later the whole of what it was told.
+//!   merge two messages that wait into one, never drop one, and the server
+//!   can hand a viewer who joins later the whole of what it was told.
 //! - **Reading rebuilds it through fleet-core's constructors:** health and
 //!   food within their ranges, a position and a look that are numbers, a slot
 //!   that is one of the bot's own, an item's texts cleaned and bounded as
-//!   fleet-core bounds them. A slot given twice, a part given twice and a
-//!   value outside its range are refused: an agent sends only what fleet-core
-//!   made.
+//!   fleet-core bounds them. A slot given twice, a part given twice, a
+//!   maximum durability of 0 and a value outside its range are refused: an
+//!   agent sends only what fleet-core made.
 //! - **Only for an agent whose hello names a [`FACTS_LEVEL`]:** an older one
 //!   ends its stream at a message it can't read, so the server never sends it
 //!   a [`WatchFacts`].
+//!
+//! # The watch (ADR-0063, F8)
+//! - **The first [`BotFacts`] after every [`WatchFacts`], the same watch
+//!   again included, names the watched parts in `forgotten` and holds them
+//!   whole,** as far as the bot knows them. It is sent even when nothing is
+//!   known. One that is too heavy is split as any other: `forgotten` is in
+//!   the first piece. A [`WatchFacts`] of no part is answered with nothing.
+//! - **A watch ends** with its stream, with the bot's `Unassign`, and with a
+//!   [`WatchFacts`] of no part. It doesn't survive an `Unassign` followed by
+//!   an `Assign`: the server sends it again.
+//! - **A watch for a bot the agent doesn't hold is ignored,** with a `debug`
+//!   line, and never ends the stream: an `Unassign` can cross it.
+//! - **The server drops a [`BotFacts`] for a bot or a part it doesn't watch,
+//!   or from a stream that doesn't hold the bot assigned,** and never ends
+//!   the stream for it: one can be on its way when a watch ends.
+//! - **The server itself forgets a bot's facts** when the stream that sent
+//!   them ends, when the bot is unassigned or placed elsewhere, and when
+//!   nobody watches the part any more.
+//! - **At most one [`BotFacts`] for a bot in
+//!   [`FASTEST`](fleet_core::live::FASTEST),** a piece of a split update
+//!   included.
 
 use std::collections::BTreeSet;
 
@@ -34,7 +55,8 @@ use crate::{ConvertError, Problem};
 pub const FACTS_LEVEL: u32 = 1;
 
 /// The parts of a bot's facts that are watched now. It replaces what was
-/// watched before; no part ends the watch.
+/// watched before; no part ends the watch. The module's docs say what an
+/// agent does with one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WatchFacts {
     /// The bot.
@@ -43,7 +65,8 @@ pub struct WatchFacts {
     pub parts: LiveParts,
 }
 
-/// What changed in a bot's facts.
+/// What changed in a bot's facts. The module's docs say which comes first
+/// after a watch, and which the server drops.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BotFacts {
     /// The bot.

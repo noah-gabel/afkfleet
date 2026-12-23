@@ -2,9 +2,10 @@
 // server tells an agent which parts of a bot's facts are wanted now, and the
 // agent sends the values that changed. A message carries values, never steps:
 // what each changed thing is now. So the agent may merge two messages that
-// wait into one, and the server can hand a viewer who joins later the whole
-// of what it was told. Every text is a Minecraft server's: the server cleans
-// and bounds it again as fleet-core does, and shows it only as plain text.
+// wait into one, never drop one, and the server can hand a viewer who joins
+// later the whole of what it was told. Every text is a Minecraft server's: the
+// server cleans and bounds it again as fleet-core does, and shows it only as
+// plain text.
 syntax = "proto3";
 
 package fleet.v1;
@@ -24,8 +25,20 @@ enum FactsPart {
 }
 
 // The parts of a bot's facts that are watched now. It replaces what was
-// watched before; no part ends the watch. An agent forgets every watch when
-// its stream ends, and the server says them again after a reconnect.
+// watched before.
+//
+// The first BotFacts after every WatchFacts, the same watch again included,
+// names the watched parts in `forgotten` and holds them whole, as far as the
+// bot knows them. It is sent even when nothing is known. One that is too heavy
+// is split as any other: `forgotten` is in the first piece. A WatchFacts of no
+// part is answered with nothing.
+//
+// A watch ends with its stream, with the bot's Unassign, and with a WatchFacts
+// of no part. It doesn't survive an Unassign followed by an Assign: the server
+// sends it again.
+//
+// A watch for a bot the agent doesn't hold is ignored, with a `debug` line, and
+// never ends the stream: an Unassign can cross it.
 message WatchFacts {
   // The bot's ID, a version 7 UUID.
   bytes bot_id = 1;
@@ -33,14 +46,26 @@ message WatchFacts {
   repeated FactsPart parts = 2;
 }
 
-// What changed in a bot's facts: the value each changed thing has now.
+// What changed in a bot's facts: the value each changed thing has now. An
+// agent sends at most one for a bot in 250 ms, a piece of a split update
+// included, and the pieces are applied in order.
+//
+// The server drops one for a bot or a part it doesn't watch, or from a stream
+// that doesn't hold the bot assigned, and never ends the stream for it: one can
+// be on its way when a watch ends.
+//
+// The server itself forgets a bot's facts when the stream that sent them ends,
+// when the bot is unassigned or placed elsewhere, and when nobody watches the
+// part any more.
 message BotFacts {
   // The bot's ID, a version 7 UUID.
   bytes bot_id = 1;
-  // The parts that are no longer known: the bot left its world, or its
-  // session can't tell. They are forgotten before the values below are taken.
+  // The parts that are no longer known: the bot left its world, its session
+  // can't tell, or an update couldn't be kept. The first message after a
+  // WatchFacts names every watched part here. They are forgotten before the
+  // values below are taken.
   repeated FactsPart forgotten = 2;
-  // Its health and food, if they changed.
+  // Its health and food, if one of them changed.
   FactsVitals vitals = 3;
   // Where it is, if that changed.
   FactsPlace place = 4;
@@ -84,7 +109,8 @@ message FactsPlace {
 message FactsSlot {
   // Its number, 5 to 45.
   uint32 index = 1;
-  // What it holds; absent for an empty slot.
+  // What it holds; absent for an empty slot. A slot that isn't known isn't
+  // named at all.
   SeenItem item = 2;
   // The uses the item has when it's new, at least 1, for an item that
   // wears. The uses it has left may be more.

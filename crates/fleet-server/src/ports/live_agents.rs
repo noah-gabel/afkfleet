@@ -340,12 +340,28 @@ pub trait LiveAgents: Send + Sync + fmt::Debug {
 
     /// Tells generation `generation` of `agent`'s live stream, the one found
     /// holding `bot`, which `parts` of the bot's live facts to send from now
-    /// on (Plan.md P18.7; ADR-0063, F1, F7). It replaces the stream's watch
-    /// of that bot, and no part ends it. Checked and queued at once, only
-    /// while that stream lives, isn't ended, holds the bot assigned and
-    /// named a facts level in its hello; never queued for later, so a watch
-    /// dies with its stream, and whoever keeps the watch sends it again
-    /// when the bot is placed anew.
+    /// on (Plan.md P18.7; ADR-0063, F1, F7, F8). It replaces the stream's
+    /// watch of that bot, and no part ends it. Checked and queued at once,
+    /// only while that stream lives, isn't ended, holds the bot assigned and
+    /// named a facts level in its hello; never queued for later.
+    ///
+    /// - **The first `BotFacts` after every watch, the same watch again
+    ///   included, names the watched parts in `forgotten` and holds them
+    ///   whole,** as far as the bot knows them. It is sent even when nothing
+    ///   is known. One that is too heavy is split as any other: `forgotten`
+    ///   is in the first piece. A watch of no part is answered with nothing.
+    /// - **A watch ends** with its stream, with the bot's `Unassign`, and
+    ///   with a watch of no part. It doesn't survive an `Unassign` followed
+    ///   by an `Assign`: whoever keeps the watch sends it again.
+    /// - **A watch for a bot the agent doesn't hold is ignored** there, and
+    ///   never ends the stream: an `Unassign` can cross it.
+    /// - **The server drops a `BotFacts` for a bot or a part it doesn't
+    ///   watch, or from a stream that doesn't hold the bot assigned,** and
+    ///   never ends the stream for it: one can be on its way when a watch
+    ///   ends.
+    /// - **The server itself forgets a bot's facts** when the stream that
+    ///   sent them ends, when the bot is unassigned or placed elsewhere, and
+    ///   when nobody watches the part any more.
     ///
     /// # Errors
     /// [`WatchRefused`].

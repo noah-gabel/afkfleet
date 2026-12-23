@@ -13,25 +13,45 @@
 //!   facts for a page that's gone.
 //! - **The cheap part for many bots, the others for one:** at most
 //!   [`WATCH_MAX_BOTS`] bots, and `place` or `inventory` for at most
-//!   [`WATCH_MAX_CLOSE`] of them.
+//!   [`WATCH_MAX_CLOSE`] of them. A person may see more bots than that: a
+//!   page watches the ones on screen.
 //! - **The answer holds the facts as they're known now,** whole
-//!   ([`WatchResponse`]): the client takes it as what it shows, and applies
-//!   the `bot_facts` events that arrive after it on top, as it does with
-//!   everything it fetches beside the events socket.
+//!   ([`WatchResponse`]).
+//! - **A refused request changes nothing:** the watch before it runs on until
+//!   its lease ends.
+//! - **One request at a time:** a client waits for the answer before it sends
+//!   the next.
+//! - **On 404** a bot it named is gone for it, and the answer doesn't say
+//!   which. The client reads its bots list again and sends the watch without
+//!   the missing ones.
 //!
 //! # The events
 //! While a session watches, every events socket of it gets `bot_facts`
 //! frames ([`EventMessage`](crate::events::EventMessage)), each with one
-//! bot's [`BotFacts`]:
-//! - **Values, never steps:** a frame names the value each changed thing has
-//!   now. What it leaves out didn't change. So a client may apply a frame
-//!   twice, and the server may merge two frames or drop the older one.
-//! - **`forgotten`** lists the parts that are no longer known: the bot left
-//!   its world, its agent went away, or the viewer no longer watches them.
-//!   A client forgets them first and applies the frame's values after.
+//! bot's [`BotFacts`]. **They carry values, never steps:** the value each
+//! changed thing has now. So the server may merge two frames into one, and
+//! never drops one unsaid: a socket that falls behind gets `resync`.
+//!
+//! How a client reads them (ADR-0063, F6; `docs/ui-contract.md` says the
+//! same):
+//! - **First the answer, then the frames.** The watch's answer is what the
+//!   page shows. Frames that arrive after the request was sent are applied on
+//!   top of it, in the order they come, as with everything fetched beside the
+//!   events socket. After `resync` the client sends the watch again and takes
+//!   its answer.
+//! - **`vitals`, `place`, `held` and each slot are each one value, replaced
+//!   whole.** A frame with `vitals` that leaves out `food` says that food
+//!   isn't known now. What a frame doesn't name at all didn't change.
+//! - **`forgotten` names the parts that the bot or the server no longer
+//!   knows:** the bot left its world, its agent went away, or an update
+//!   couldn't be kept on its way. The client forgets them first and takes the
+//!   frame's values after.
+//! - **The server never sends `forgotten` because a watch ended or changed.**
+//!   A client drops what it stopped watching by itself, and ignores a frame
+//!   for a bot, or a part, that its latest request doesn't name.
+//! - **No frame names a bot the person may no longer see.** `bot_removed` ends
+//!   that bot's facts on the client.
 //! - **What isn't known is absent,** never a 0 or a 20 that looks real.
-//! - **After `resync`** the client sends its watch again and takes the
-//!   answer as what it shows.
 //!
 //! # The inventory
 //! A bot's own slots, numbered as its inventory screen numbers them:
@@ -66,8 +86,8 @@ pub const WATCH_MAX_CLOSE: usize = 1;
 /// The longest a watch lasts without being sent again, in seconds.
 pub const WATCH_LEASE_SECS: u32 = 30;
 /// The heaviest [`LiveUpdate`] one `bot_facts` frame carries: the server
-/// cuts a heavier one with [`LiveUpdate::split_at`]. One item never weighs
-/// more, so every piece fits.
+/// cuts a heavier one with [`LiveUpdate::split_at`] and sends the pieces in
+/// order. One item never weighs more, so every piece fits.
 pub const FACTS_EVENT_MAX_WEIGHT: usize = 24 * 1024;
 /// The most bytes of one `bot_facts` frame: half of what the server buffers
 /// for a socket before a send waits.

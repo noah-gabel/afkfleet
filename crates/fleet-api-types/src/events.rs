@@ -46,8 +46,11 @@
 //! Every event about a bot, its chat or a mode reaches only a viewer who
 //! may see it, and is built for them when it's sent: what it carries equals
 //! what `GET /bots/{id}`, `GET /bots/{id}/chat` or `GET /modes` would answer
-//! them at that moment (S32–S34). An event they may not see leaves no trace:
-//! no frame, and nothing counts frames.
+//! them at that moment (S32–S34). A line of a script's log
+//! (`bot_script_log`) and what changed of a bot's live facts (`bot_facts`)
+//! are in no `GET`'s answer; the facts' whole is the answer to
+//! `PUT /events/watch`. An event they may not see leaves no trace: no frame,
+//! and nothing counts frames.
 //! - `ready`, `resync`: only `type`.
 //! - `bot`: `bot_id` and `bot`, the whole [`BotResponse`] this viewer's
 //!   `GET /bots/{id}` answers now. It comes whenever what that answer shows
@@ -73,8 +76,24 @@
 //!   bot. A declared message is named by its key alone (P15.23).
 //! - `bot_facts`: `bot_id` and `facts`, a [`BotFacts`]: what changed of the
 //!   bot's live facts, to the sockets of a session that watches it and may
-//!   still see it (P18.7; the [`facts`](crate::facts) module says how a
-//!   client reads one). It never carries what `GET /bots/{id}` shows.
+//!   still see it (P18.7). It never carries what `GET /bots/{id}` shows. A
+//!   client reads it as the [`facts`](crate::facts) module says:
+//!   - The watch's answer is what the page shows, and frames that arrive
+//!     after the request was sent are applied on top of it, in the order they
+//!     come.
+//!   - `vitals`, `place`, `held` and each slot are each one value, replaced
+//!     whole: `vitals` that leave out `food` say that food isn't known now.
+//!     What a frame doesn't name at all didn't change.
+//!   - `forgotten` names the parts that the bot or the server no longer
+//!     knows, and is applied before the frame's values. It's never sent
+//!     because a watch ended or changed: a client drops what it stopped
+//!     watching by itself, and ignores a frame for a bot, or a part, that its
+//!     latest request doesn't name.
+//!   - No frame names a bot the person may no longer see: `bot_removed` ends
+//!     that bot's facts on the client.
+//!   - A refused request changes nothing, and a client waits for each answer
+//!     before it sends the next. On 404 it reads its bots list again and sends
+//!     the watch without the missing ones.
 //! - `mode`: `mode_id` and `mode`, the [`ModeResponse`] this viewer's
 //!   `GET /modes` lists for it now: created, or changed.
 //! - `mode_removed`: `mode_id`. The viewer may no longer see the mode, or
