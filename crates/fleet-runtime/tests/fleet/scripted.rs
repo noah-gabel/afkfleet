@@ -1847,6 +1847,43 @@ mod menus {
         );
     }
 
+    /// A screen that opens within the press's own 500 ms, as a server's
+    /// rules at a join: the runner wakes the script for the press that was
+    /// too soon, as for a timer, though the script has none.
+    #[tokio::test(start_paused = true)]
+    async fn a_level_1_farms_press_too_soon_after_a_screen_is_made_when_its_time_comes() {
+        let (_harness, controller) = online(draft(FARM)).await;
+        pass(ms(299)).await;
+        assert_eq!(controller.held(), [RIGHT]);
+        let mut gate = ClickGate::new();
+        let screen = chest(&mut gate);
+
+        controller.show(showing(&screen));
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(ms(10)).await;
+        controller.show(seen());
+        let too_soon = controller.held();
+        pass(ms(150)).await;
+        let still_too_soon = controller.held();
+        pass(ms(50)).await;
+
+        assert_eq!(
+            menu_commands(&controller),
+            [MenuCommand::Close(screen.id())]
+        );
+        assert_eq!(too_soon, []);
+        assert_eq!(still_too_soon, []);
+        assert_eq!(controller.held(), [RIGHT]);
+        pass(secs(60)).await;
+        assert_eq!(
+            actions(&controller)
+                .into_iter()
+                .filter(|action| *action == GameAction::Press(RIGHT))
+                .count(),
+            2
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_click_goes_out_and_on_click_hears_its_fate_with_a_line_for_a_correction() {
         let source = "fn on_menu_open() { menu.click(0); }\nfn on_click(result) { log.info(`${result.ok} ${result.reason} ${result.slot}`); }";
