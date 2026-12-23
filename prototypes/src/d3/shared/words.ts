@@ -1,0 +1,194 @@
+// The words for what a bot is doing, the same in all three options: who has the bot, what's paused
+// meanwhile, and when each thing comes next. No word of a script's own is ever among them.
+import { count, countdown, money, span } from "../../shared/format";
+import { mainProblem } from "../../shared/world/turns";
+import type { BotTurns, Main, Tally, Task, TaskKind } from "../../shared/world/turnTypes";
+import type { Bot } from "../../shared/world/types";
+
+/** What each task is called, on a button and while it has the bot. */
+export const TASKS: Record<TaskKind, { name: string; now: string; doing: string }> = {
+  sell: { name: "Sell", now: "Sell now", doing: "Selling" },
+  payout: { name: "Pay out", now: "Pay out now", doing: "Paying out" },
+  eat: { name: "Eat", now: "Eat now", doing: "Eating" },
+  stars: { name: "Stars to spawners", now: "Buy spawners now", doing: "Buying spawners" },
+  auction: { name: "Auction", now: "List now", doing: "Listing at auction" },
+  balance: { name: "Check balance", now: "Check balance", doing: "Checking the balance" },
+  held: { name: "Sell the held item", now: "Sell the held item", doing: "Listing the held item" },
+  drop: { name: "Drop", now: "Drop now", doing: "Dropping items" },
+  vendor: { name: "Collect stars", now: "Collect now", doing: "Collecting stars" },
+};
+
+/** `doing` in the middle of a sentence. */
+export function lower(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/** What `main` is called while something else has the bot. */
+function pausedWords(main: Main): string {
+  switch (main.kind) {
+    case "stand":
+      return "then it stands still again";
+    case "click":
+      return main.button === "right" ? "farming is paused" : "hitting is paused";
+    case "mine":
+      return "mining is paused";
+    case "place":
+      return "placing is paused";
+  }
+}
+
+/** The main activity, going on. */
+export function mainWords(main: Main, turns: BotTurns): string {
+  switch (main.kind) {
+    case "stand":
+      return main.moves ? "Staying online, moving a little every 45 s" : "Standing still, online";
+    case "click": {
+      const button = main.button === "right" ? "right-click" : "left-click";
+      const use = turns.front.use?.toLowerCase();
+      if (main.button === "right" && use !== undefined) {
+        return `Farming ${use}`;
+      }
+      return main.everyMs === null
+        ? `Holding ${button}`
+        : `A ${button} every ${everyMs(main.everyMs)}`;
+    }
+    case "mine":
+      return `Mining ${turns.front.block.toLowerCase()}`;
+    case "place":
+      return `Placing ${main.block.toLowerCase()}`;
+  }
+}
+
+/** A pace: `600 ms`, `1,5 s`. */
+export function everyMs(ms: number): string {
+  return ms < 1_000 ? `${ms} ms` : `${String(ms / 1_000).replace(".", ",")} s`;
+}
+
+/** Why nothing goes on, while the bot isn't online; null while it is. */
+export function notOnline(bot: Bot): string | null {
+  switch (bot.state) {
+    case "online":
+      return null;
+    case "waiting":
+      return `Goes on when ${bot.agent} is back`;
+    case "starting":
+      return "Begins when the bot is online";
+    case "stopping":
+    case "stopped":
+      return "Begins when you start the bot";
+  }
+}
+
+/** Who has the bot and what's paused: `Selling… farming is paused`. Null when nobody has it. */
+export function turnWords(turns: BotTurns): string | null {
+  return turns.turn === null
+    ? null
+    : `${TASKS[turns.turn.kind].doing}… ${pausedWords(turns.plan.main)}`;
+}
+
+/** What `bot` is doing, in one line, whatever its state. */
+export function doingLine(bot: Bot): string {
+  const { turns } = bot;
+  if (turns === null) {
+    return "";
+  }
+  return (
+    notOnline(bot) ??
+    turnWords(turns) ??
+    mainProblem(bot, turns.plan.main) ??
+    mainWords(turns.plan.main, turns)
+  );
+}
+
+export type Phase = "running" | "waiting" | "next" | "asked" | "away";
+
+/** How it is with the task `key` of `bot`: its phase, and that in words. */
+export function taskState(bot: Bot, key: string, clock: number): { phase: Phase; text: string } {
+  const { turns } = bot;
+  const task = turns?.plan.tasks.find((one) => one.key === key);
+  if (turns === null || task === undefined) {
+    return { phase: "asked", text: "" };
+  }
+  const away = notOnline(bot);
+  if (away !== null) {
+    return { phase: "away", text: lower(away) };
+  }
+  if (turns.turn?.key === key) {
+    const again = turns.waiting.some((one) => one.key === key);
+    return {
+      phase: "running",
+      text: `${lower(TASKS[task.kind].doing)}…${again ? " and once more after that" : ""}`,
+    };
+  }
+  if (turns.waiting.some((one) => one.key === key)) {
+    const by = turns.turn === null ? null : lower(TASKS[turns.turn.kind].doing);
+    return { phase: "waiting", text: by === null ? "waiting" : `waiting: the bot is ${by}` };
+  }
+  const due = turns.due[key];
+  const nothing = turns.nothing[key];
+  const next = due === undefined ? "" : countdown(due - clock);
+  if (nothing !== undefined) {
+    return { phase: "next", text: `${nothing}, looks again in ${next}` };
+  }
+  switch (task.when.at) {
+    case "asked":
+      return { phase: "asked", text: "only when you press it" };
+    case "every":
+      return { phase: "next", text: `next in ${next}` };
+    case "level":
+      return { phase: "next", text: levelWords(bot, task, task.when.value) };
+  }
+}
+
+/** How far a bot is from the level a task waits for. */
+function levelWords(bot: Bot, task: Task, level: number): string {
+  switch (task.kind) {
+    case "payout":
+      return `has ${money(bot.balance)} of ${money(level)}`;
+    case "eat":
+      return `hunger ${bot.hunger}, eats below ${level}`;
+    case "stars":
+      return `has ${count(bot.stars)} of ${count(level)} stars`;
+    default:
+      return "";
+  }
+}
+
+const NONE: Tally = { count: 0, money: 0, times: 0 };
+
+/** What was done today under `key`. */
+export function tallyOf(bot: Bot, key: string): Tally {
+  return bot.turns?.tally[key] ?? NONE;
+}
+
+/** What a task did today, in a few words; null before its first time. */
+export function doneToday(bot: Bot, key: string, kind: TaskKind): string | null {
+  const { count: many, money: sum, times } = tallyOf(bot, key);
+  if (times === 0 && many === 0) {
+    return null;
+  }
+  switch (kind) {
+    case "sell":
+      return `sold ${count(many)} today for ${money(sum)}`;
+    case "payout":
+      return `paid out ${money(sum)} today`;
+    case "eat":
+      return `ate ${count(many)} today`;
+    case "stars":
+      return `${count(many)} spawners today`;
+    case "auction":
+      return `${count(many)} listed today, ${money(sum)} earned`;
+    case "drop":
+      return `dropped ${count(many)} today`;
+    case "vendor":
+      return `${count(many)} stars today`;
+    case "balance":
+    case "held":
+      return null;
+  }
+}
+
+/** For how long `bot` is online in a row. */
+export function online(bot: Bot, clock: number): string {
+  return bot.state === "online" ? span(clock - bot.since) : "0 s";
+}
