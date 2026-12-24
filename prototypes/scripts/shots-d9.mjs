@@ -7,7 +7,7 @@
 // needs: the installed Edge, and `pnpm install` once at the repository's root. Words picture only the ways
 // whose title has one of them (`node scripts/shots-d9.mjs maker payout`). Where the user's own file is there
 // too (`pnpm mine`), the ways through the game's sidebar and menu are pictured in it as well; those are named
-// `mine-…` and are the user's alone.
+// `…-mine-…` and are the user's alone.
 // Output: target/shots/d9/ (git ignores target/).
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -77,7 +77,7 @@ async function walk(
     }
   });
   const win = page.locator('[data-slot="app-window"]');
-  const slug = `${mine ? "mine-" : ""}${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const slug = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}${mine ? "-mine" : ""}`;
   let said = [];
   let number = 0;
   let last = "the start";
