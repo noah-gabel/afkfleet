@@ -111,10 +111,16 @@ impl Server {
     }
 
     /// A respawn. One that keeps nothing may have kept the inventory all the
-    /// same, and a server says which hotbar slot is held then, or doesn't.
+    /// same, and a server says which hotbar slot is held then, or doesn't. Into
+    /// another dimension it's the same player, whose screen may be open still:
+    /// the server goes on telling in its window until it closes it.
     fn respawns(&mut self) -> Vec<Vec<u8>> {
-        self.moves_the_bot();
-        let keeps = [0, 0, 1, 3][self.below(4)];
+        let keeps = [0, 1, 3, 3][self.below(4)];
+        if keeps == 3 {
+            self.forgets_all();
+        } else {
+            self.moves_the_bot();
+        }
         if keeps == 0 && self.below(2) == 0 {
             self.held = 0;
         }

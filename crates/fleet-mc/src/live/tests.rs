@@ -1521,6 +1521,39 @@ fn a_slot_told_in_a_window_the_bot_closed_is_not_known(
     );
 }
 
+/// A change of dimension with a chest open: the server's player is the same
+/// one, so it may tell what changed in the chest's window once more before it
+/// closes it. azalea takes that while its own copy of the chest is open, to
+/// the end of the frame with the respawn, and leaves it out after.
+#[rstest]
+#[case::in_the_respawns_frame(true, Some("3 minecraft:diamond"))]
+#[case::in_the_next_frame(false, None)]
+fn a_slot_told_in_the_old_chest_after_a_respawn_is_the_last_word(
+    #[case] in_one_frame: bool,
+    #[case] then: Option<&str>,
+) {
+    let mut scene = Scene::told();
+    scene.chest();
+    let mut frame = vec![sent(&respawn_keeping(3)), sent(&content(0, own()))];
+
+    if !in_one_frame {
+        scene.frame(core::mem::take(&mut frame));
+        assert!(scene.facts().inventory_is_whole());
+    }
+    frame.extend([
+        sent(&slot_of(WINDOW, CHEST_PLAYER, diamonds(3))),
+        sent(&slot_of(WINDOW, CHEST_PLAYER + 27, own()[36].clone())),
+        sent(&closing()),
+    ]);
+    scene.frame(frame);
+
+    let facts = scene.facts();
+    assert_eq!(at(&facts, 9).as_deref(), then);
+    assert_eq!(at(&facts, 36).as_deref(), Some("36 minecraft:dirt"));
+    let known_too = usize::from(then.is_some());
+    assert_eq!(held_and_known(&facts), (Some(0), 40 + known_too));
+}
+
 /// The same in a window nobody saw open: azalea couldn't read which kind it
 /// is, or leaves a mount's out. What comes in it may be any of the bot's 36
 /// slots, and what the server tells after it counts.
