@@ -401,14 +401,18 @@ impl OwnSlots {
     }
 
     /// `items` of the container in `window` came in `packet`, which the bot
-    /// hasn't open. If the last one was one it didn't have, this may be that
-    /// one's: any of the 36 slots, whatever was known of them.
+    /// hasn't open. If one it doesn't have is open, or was the last one, this
+    /// may be that one's: any of the 36 slots, whatever was known of them.
     pub(super) fn told_elsewhere(
         &mut self,
         packet: &Arc<ClientboundGamePacket>,
         window: WindowId,
         items: Range<usize>,
     ) {
+        if (self.open).is_some_and(|open| open.told_in == ToldIn::Unseen) {
+            self.forget_main();
+            return;
+        }
         let Some(past) = self.past else {
             return;
         };
