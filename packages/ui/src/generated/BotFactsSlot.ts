@@ -2,7 +2,8 @@
 import type { BotScreenItem } from "./BotScreenItem";
 
 /**
- * One of a bot's own slots, as it is now.
+ * One of a bot's own slots, as it is now: not known if `unknown` is true,
+ * else its `item`, else empty.
  */
 export type BotFactsSlot = { 
 /**
@@ -10,7 +11,7 @@ export type BotFactsSlot = {
  */
 slot: number, 
 /**
- * What it holds; nothing when it's empty.
+ * What it holds; left out when it's empty, and when it isn't known.
  */
 item?: BotScreenItem, 
 /**
@@ -18,4 +19,10 @@ item?: BotScreenItem,
  * beside the item's `durability`, how worn it is. The `durability` may
  * be larger than it: a server sets each on its own.
  */
-max_durability?: number, };
+max_durability?: number, 
+/**
+ * Whether what it holds isn't known now; left out unless true. It's
+ * never the same as empty: a server says nothing of a bot's armor and
+ * its offhand while a container is open.
+ */
+unknown?: boolean, };

@@ -15,6 +15,10 @@
 //!   [`WATCH_MAX_BOTS`] bots, and `place` or `inventory` for at most
 //!   [`WATCH_MAX_CLOSE`] of them. A person may see more bots than that: a
 //!   page watches the ones on screen.
+//! - **`vitals` and `inventory` need View on the bot, `place` needs Manage:**
+//!   coordinates tell where a base is. A bot the caller can't see at all is
+//!   404 for the whole request. After that, `place` for a bot they see but
+//!   don't manage is 403 for the whole request.
 //! - **The answer holds the facts as they're known now,** whole
 //!   ([`WatchResponse`]).
 //! - **A refused request changes nothing:** the watch before it runs on until
@@ -24,6 +28,8 @@
 //! - **On 404** a bot it named is gone for it, and the answer doesn't say
 //!   which. The client reads its bots list again and sends the watch without
 //!   the missing ones.
+//! - **On 403** the person doesn't manage the bot it named with `place`. The
+//!   client sends the watch without that part.
 //!
 //! # The events
 //! While a session watches, every events socket of it gets `bot_facts`
@@ -42,16 +48,23 @@
 //! - **`vitals`, `place`, `held` and each slot are each one value, replaced
 //!   whole.** A frame with `vitals` that leaves out `food` says that food
 //!   isn't known now. What a frame doesn't name at all didn't change.
-//! - **`forgotten` names the parts that the bot or the server no longer
-//!   knows:** the bot left its world, its agent went away, or an update
-//!   couldn't be kept on its way. The client forgets them first and takes the
-//!   frame's values after.
+//! - **A slot it names is one of three things:** `unknown: true` is not
+//!   known, never empty; else with an `item` it holds that; else it's empty.
+//! - **`forgotten` names the parts nothing is known of any more:** the bot
+//!   left its world, its agent went away, or an update couldn't be kept on its
+//!   way. The client forgets them first and takes the frame's values after. A
+//!   single slot that isn't known any more is named in `slots`, and the rest
+//!   of the inventory stays.
+//! - **The one `forgotten` for a reason of rights is `place`:** a viewer who
+//!   loses Manage on the bot while they watch is sent `forgotten: ["place"]`
+//!   for it at once, and no place after it. The rest of their watch goes on.
 //! - **The server never sends `forgotten` because a watch ended or changed.**
 //!   A client drops what it stopped watching by itself, and ignores a frame
 //!   for a bot, or a part, that its latest request doesn't name.
 //! - **No frame names a bot the person may no longer see.** `bot_removed` ends
 //!   that bot's facts on the client.
-//! - **What isn't known is absent,** never a 0 or a 20 that looks real.
+//! - **What isn't known is absent,** never a 0 or a 20 that looks real; a slot
+//!   that isn't known says so itself.
 //!
 //! # The inventory
 //! A bot's own slots, numbered as its inventory screen numbers them:
@@ -60,6 +73,10 @@
 //! 8, so its item is slot `36 + held`. Every item is one a script reads
 //! ([`BotScreenItem`]): each text in it is a Minecraft server's, cleaned and
 //! bounded by fleet-core, and shown as plain text.
+//!
+//! While the bot has a chest or another container open, its armor and its
+//! offhand are not known: a server says nothing of them until it closes.
+//! `docs/ui-contract.md` says how a page shows a slot that isn't known.
 
 use std::collections::BTreeSet;
 
@@ -106,7 +123,8 @@ pub const WATCH_RESPONSE_MAX_BYTES: usize = 1024 * 1024;
 pub enum FactsPart {
     /// Health and hunger: cheap, for many bots at once.
     Vitals,
-    /// Where the bot stands, where it looks and in which dimension.
+    /// Where the bot stands, where it looks and in which dimension. It needs
+    /// Manage on the bot.
     Place,
     /// The bot's own slots and the hotbar slot in its hand.
     Inventory,
@@ -158,7 +176,8 @@ pub struct WatchRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WatchBotRequest {
-    /// The bot: one the caller may see.
+    /// The bot: one the caller may see, and manage if `parts` names
+    /// `place`.
     #[ts(as = "String")]
     #[schema(schema_with = id_schema)]
     pub bot_id: BotId,
@@ -265,7 +284,7 @@ pub struct WatchedBot {
     #[schema(value_type = WatchStatus)]
     pub status: Open<WatchStatus>,
     /// The watched parts as they're known now, whole: what it leaves out
-    /// isn't known. Its `forgotten` is empty.
+    /// isn't known. `forgotten` may name such a part too.
     pub facts: BotFacts,
 }
 
@@ -273,8 +292,8 @@ pub struct WatchedBot {
 /// what changed. The module's docs say how a client reads each.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS, ToSchema)]
 pub struct BotFacts {
-    /// The parts that are no longer known. A client forgets them before it
-    /// applies the rest.
+    /// The parts nothing is known of any more. A client forgets them before
+    /// it applies the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<FactsPart>>", optional)]
     #[schema(value_type = Vec<FactsPart>, nullable = false, required = false)]
@@ -414,15 +433,16 @@ impl From<&LiveUpdate> for BotFacts {
 impl BotFactsSlot {
     /// What `slot` holds now.
     fn new(slot: LiveSlot, value: &SlotValue) -> Self {
-        let item = match value {
-            SlotValue::Item(item) => Some(item),
-            SlotValue::Empty | SlotValue::NotKnown => None,
+        let (item, unknown) = match value {
+            SlotValue::Item(item) => (Some(item), false),
+            SlotValue::Empty => (None, false),
+            SlotValue::NotKnown => (None, true),
         };
         Self {
             slot: slot.get(),
             item: item.map(|item| screen::item(item.item())),
             max_durability: item.and_then(LiveItem::max_durability),
-            unknown: false,
+            unknown,
         }
     }
 }
