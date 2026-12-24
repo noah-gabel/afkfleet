@@ -76,7 +76,7 @@ test("a bot whose agent is too old says what it needs", async ({ page, context }
   const live = await onTheBot(page, backend, OWNER);
 
   await expect(
-    live.getByText("The bot's agent needs the next release to send live values."),
+    live.getByText("The bot's agent is too old to send live values. It needs an update."),
   ).toBeVisible();
   await expect(live.getByRole("list")).toHaveCount(0);
 });

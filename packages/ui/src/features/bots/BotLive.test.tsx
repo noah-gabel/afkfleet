@@ -233,9 +233,9 @@ describe("what isn't known", () => {
   });
 
   it.each([
-    ["agent_too_old", "The bot's agent needs the next release to send live values."],
+    ["agent_too_old", "The bot's agent is too old to send live values. It needs an update."],
     ["resting" as WatchStatus, "No live values come for this bot."],
-  ] as const)("is told in one sentence for the status %s", async (status, sentence) => {
+  ] as const)("is told in words instead for the status %s", async (status, sentence) => {
     const { card } = await live({}, { status });
 
     expect(card().textContent).toBe(`Live${sentence}`);
@@ -373,7 +373,7 @@ describe("a watch that ran out", () => {
     expect(within(card()).queryByText(LAST_KNOWN)).toBeNull();
   });
 
-  it("is said beside the one sentence of a bot whose agent is too old, which stays", async () => {
+  it("is said beside what the card says of a bot whose agent is too old", async () => {
     const { card, time, refuse } = await granted({}, "agent_too_old");
     const before = card().textContent ?? "";
 

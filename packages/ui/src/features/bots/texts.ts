@@ -668,7 +668,8 @@ export function usesLeft(uses: number, max?: number): string {
 /** The card that shows a bot's health, hunger, place and inventory as they change. */
 export const LIVE_HEADING = "Live";
 /** Its agent can't send them. */
-export const LIVE_AGENT_TOO_OLD = "The bot's agent needs the next release to send live values.";
+export const LIVE_AGENT_TOO_OLD =
+  "The bot's agent is too old to send live values. It needs an update.";
 /** A status this version doesn't know: nothing comes. */
 export const LIVE_NOTHING_COMES = "No live values come for this bot.";
 /** The watch ran out and no renewal was granted: the last values stay, and nothing says they're new. */

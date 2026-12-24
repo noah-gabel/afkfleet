@@ -866,7 +866,7 @@ test("a bot's live facts: known, faded, not known, and an agent too old", async 
 
   backend.setBot("AfkBot1", { live: { status: "agent_too_old", facts: {} } });
   await push(page, { update: "refetch", reason: "resync" });
-  await expect(live.getByText(/needs the next release/)).toBeVisible();
+  await expect(live.getByText(/is too old to send live values/)).toBeVisible();
   await idle(page);
   await bothThemes(page, "a bot, its agent too old for live facts");
 
