@@ -1975,10 +1975,16 @@ fn an_unanswered_clicks_prediction_is_not_known() {
 }
 
 /// A server that did otherwise says so before it answers, so an answer with
-/// nothing before it says that the slots are as the bot predicted them.
-#[test]
-fn an_answered_clicks_prediction_is_known() {
+/// nothing before it says that the slots are as the bot predicted them. A
+/// container the server had open before the chest is no more.
+#[rstest]
+#[case::in_the_first_screen(|_: &mut Scene| {})]
+#[case::in_a_chest_over_another_screen(|scene: &mut Scene| {
+    scene.receives(opening_in(OTHER, MenuKind::Generic9x3));
+})]
+fn an_answered_clicks_prediction_is_known(#[case] before: fn(&mut Scene)) {
     let mut scene = Scene::told();
+    before(&mut scene);
     scene.chest();
     scene.clicks(ClickKind::Shift, 0);
 
