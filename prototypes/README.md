@@ -2,12 +2,13 @@
 
 Clickable prototypes for the design track. They exist to choose between ways of building the app, by clicking through them. **Nothing here ships:** no part of the app imports this folder, all data is fake and in memory, and nothing is requested from any network.
 
-It holds two topics:
+It holds three topics:
 
 - **D1, structure and navigation:** five ways to structure the app, as [docs/design/D1-structure.md](../docs/design/D1-structure.md) describes them. Option E was chosen.
 - **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E. Option A was chosen; B and C stay as they were.
+- **D9, server presets:** three ways a server's preset can be, as [docs/design/D9-presets.md](../docs/design/D9-presets.md) describes them, inside D1's option E and D3's option A. **Not decided yet; a link without a topic opens it.**
 
-Over both lies **D2, how it looks and moves**, as [docs/design/D2-look-and-motion.md](../docs/design/D2-look-and-motion.md) describes it: three looks for every screen, and three styles of motion, each chosen by itself in the bar.
+Over all of them lies **D2, how it looks and moves**, as [docs/design/D2-look-and-motion.md](../docs/design/D2-look-and-motion.md) describes it: three looks for every screen, and three styles of motion, each chosen by itself in the bar.
 
 It opens as the user decided D2: look 2, motion 2 and their own values, in the dark. The other looks and styles stay to compare. What goes wrong with those values, and what could be done about it, is in the tuning panel under **Problems and alternatives** (below).
 
@@ -35,6 +36,7 @@ Then open `http://localhost:5190`.
 | `node scripts/measure-blur.mjs` | Measures what the blur costs on this PC, into `target/shots/d2/blur.md` (below) |
 | `node scripts/shots.mjs` | D1's screenshots, into `target/shots/d1/` |
 | `node scripts/shots-d3.mjs` | D3's screenshots, into `target/shots/d3/` |
+| `node scripts/shots-d9.mjs` | D9's screenshots, into `target/shots/d9/`; `a`, `b` or `c` takes one option's alone |
 | `node scripts/check-schedule.mjs` | Checks the schedule's rules on the days the clocks change, on PCs in four time zones |
 
 The scripts open the one file, so run `pnpm single` first; `check-schedule.mjs` needs no build. They use the installed Edge and borrow Playwright from `apps/desktop`, so the repository's root needs `pnpm install` once. Each screenshot script writes an `index.md` that says what each picture shows.
@@ -42,7 +44,7 @@ The scripts open the one file, so run `pnpm single` first; `check-schedule.mjs` 
 D3's shows the task everyone tries, “make this bot sell sweet berries, and pay out every two days”, step by step up to the first payout, and counts its clicks. It fails if a payout comes too early or gives another reason. For option A it also shows everything under “Trying the jobs” below, and once more from the user's own file where that's built: those pictures are named `…-mine-…` and are never passed on. `node scripts/shots-d3.mjs a` takes option A's alone.
 
 ## The one file
-`pnpm single` writes `target/afkfleet-prototype.html`, with both topics in it. It holds the script, the styles and the fonts, opens with a double click, and needs no server and no network. A Content-Security-Policy inside it refuses every request. The script fails if anything in the file still points outside it, and if anything of a Mojang texture is in it (`scripts/no-mojang.mjs`): it's the file for friends.
+`pnpm single` writes `target/afkfleet-prototype.html`, with all topics in it. It holds the script, the styles and the fonts, opens with a double click, and needs no server and no network. A Content-Security-Policy inside it refuses every request. The script fails if anything in the file still points outside it, and if anything of a Mojang texture is in it (`scripts/no-mojang.mjs`): it's the file for friends.
 
 ## The user's own file
 `pnpm mine` writes `target/afkfleet-prototype-mine.html`: the same app, with Minecraft's own textures for items, hearts and hunger. **It's for the user alone and is never passed on;** its bar says so too.
@@ -57,17 +59,17 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 
 | Parameter | Values | What it chooses |
 |---|---|---|
-| `topic` | `d1`, `d3` | The topic: Structure, or What a bot does. Without it, D3 |
-| `o` | D1: `a` to `e`; D3: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine |
+| `topic` | `d1`, `d3`, `d9` | The topic: Structure, What a bot does, or Presets. Without it, D9 |
+| `o` | D1: `a` to `e`; D3 and D9: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. In D9: From the repository, With its own jobs, The fleet's copy |
 | `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
 | `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 2 |
 | `lab` | `open` | The motion lab is open instead of the app (below) |
 | `who` | `new`, `user`, `admin` | Who is looking: a new friend, a normal user, an admin who also writes scripts |
 | `w` | `800`, `1100`, `fill` | The app window: 800×600, 1100×720, or the rest of the page |
 | `t` | `light`, `dark` | The theme. Without it, dark |
-| `p` | `on`, `off` | D3 only: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch |
-| `right` | `control`, `manage` | D3 only: what the admin may do with `Miner_2`, which `sam` shares with them. Without it, Control |
-| `time` | `fast`, `real` | D3 only: how fast the fake world's clock goes (below) |
+| `p` | `on`, `off` | D3 and D9: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch |
+| `right` | `control`, `manage` | D3 and D9: what the admin may do with `Miner_2`, which `sam` shares with them. Without it, Control |
+| `time` | `fast`, `real` | D3 and D9: how fast the fake world's clock goes (below) |
 | `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
 | `alt` | such as `tight,fix` | Which alternatives of the tuning panel are on: `tight`, `inventory`, `fix`, `labels` |
 | `panel` | `open` | The tuning panel is open |
@@ -76,15 +78,15 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 
 How dense the app is nobody chooses: a window narrower than 960 px is compact, and the admin's tables are in any window.
 
-For example `#topic=d3&o=a&look=3&m=2&who=user&w=800&t=dark`, or `#topic=d3&only=a&who=new&w=1100&t=light`.
+For example `#topic=d9&o=c&who=admin&w=1100&t=dark`, or `#topic=d3&only=a&who=new&w=1100&t=light`.
 
 **Start over**, or another person, makes new data. Switching the option differs between the topics:
 
 - **D1 keeps it:** its options share one fake world, so the same bots can be compared in all five.
-- **D3 starts over,** as Start over does. So A, B and C are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
+- **D3 and D9 start over,** as Start over does. So A, B and C are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
 
 ## The looks and the motion
-**Look** in the bar changes every screen of both topics at once, without losing your place:
+**Look** in the bar changes every screen of all topics at once, without losing your place:
 
 | Look | What it is |
 |---|---|
@@ -117,8 +119,38 @@ What may move, and when (D2-7, D2-8):
 
 **Motion lab** in the bar opens a page with the three styles side by side, at the look that's on: a sheet, an item that arrives, one that moves between slots (also by dragging it), hearts and hunger, “Pay out now” in its button, and a line in a list. Each row plays one or all three, there and back, in a loop, or five times slower. Below them stands the inventory's slot, in the grid and alone.
 
+## Trying the presets
+D9 asks what a server's preset is, and who may change what the bots know of a server. **HugoSMP** has a preset, **Example Survival** has none; `AfkBot1` plays there, the other bots on HugoSMP. Every command, title and text of a server is made up. **Start over**, or another option, undoes everything.
+
+| Option | What an admin can do with a server's details |
+|---|---|
+| **A · From the repository** | Read them. They change with a new version of afkfleet |
+| **B · With its own jobs** | The same, and the preset brings its own jobs, each with what it declares and its script to read. Or they write a job in the Workshop |
+| **C · The fleet's copy** | Change them value by value, try them with a bot, fill them in for a server without a preset, and save them as a file |
+
+### The four things to try first
+1. **Switch a preset on.** Be the **user**, set **HugoSMP preset** in the bar to **Off**, open **Servers** and press the switch: it says what the preset does on your account before it's on. **HugoSMP preset** beside it opens the preset's own screen. A new friend is asked in the first run.
+2. **The server renames its sell menu.** Open `BerryBot`, then **Make it happen**, **HugoSMP renames its sell menu**. As the user you get one sentence and **Copy what to tell them**. As the admin, open **Servers**:
+   - A and B wait. **Make it happen**, **A new afkfleet brings a new version of HugoSMP's preset**, then **Restart 2 bots**.
+   - C has **Fix it**, which opens the form at the value, beside what the bot saw: **Use that**, **Save**, **Save it for 2 bots**.
+3. **A server without a preset.** As the admin, **Servers**, then **Details** of Example Survival. A and B say what works there and why the rest doesn't. In C, type `/sell` as the command, press **Open the sell menu now**, take the title and the button from what the bot sees, and type what the server says after a sale: `Sold {count} {item}, you got {amount}`. Once it's saved, `AfkBot1` can get the job **Sell**.
+4. **A new version of the preset.** **Make it happen**, **A new afkfleet brings a new version of HugoSMP's preset**, and look at the admin's **Servers**. In A and B it's applied. In C one value is the fleet's own from the start (the text for someone else's login), so **Decide** leads to **Keep yours** and **Take the preset's**.
+
+### What else there is
+| To see | Do this |
+|---|---|
+| A preset for the server without one | **Make it happen**, **A preset for Example Survival appears**: once as it is, and in C once after filling the form in |
+| The rename ending for a user in C | **Make it happen**, **Another admin puts HugoSMP's details right** |
+| A server that renames it again | The same entry once more: the menu is "Sell Items 3" then |
+| The preset's own jobs (B) | As the admin, **Details** of HugoSMP, then **Its own jobs**; and **Change job** on a bot there, where they're "by the HugoSMP preset" |
+| A value that differs from the preset's (C) | **Details** of HugoSMP, under **Someone else logged in**: "Yours", "The preset says", and **Take the preset's** |
+| The file (C) | **Details** of a server, **Show the file** |
+| Which version a bot runs with | The bot's page for an admin, its timeline, **Bots there** under a server's details, and **Admin**, **Audit log** |
+
+A running bot takes a new version of a preset **at its next start**. That's one of the document's open questions, and the notice says so. What an admin saves in C, it has at once.
+
 ## Trying the jobs
-D3 opens with **option A, the jobs, as they were decided** ([decisions.md](../docs/design/decisions.md), D3-1 to D3-12). Everything here is in topic D3, option A. **Start over** undoes all of it.
+D3 begins with **option A, the jobs, as they were decided** ([decisions.md](../docs/design/decisions.md), D3-1 to D3-12). Everything here is in topic D3, option A. **Start over** undoes all of it.
 
 ### The three things to try first
 1. **The time, with the wheels.** Open `BerryBot`, then **Settings** beside **Pay out**, then **On a schedule**. The two wheels take the mouse's wheel, a drag or a throw, the arrow keys (Page up and down go further), and typed digits: `0830` sets both. They go round, and a wheel on its way can be caught. **Time zone** can be searched. The line below says what comes of it: "Next payout: Friday 25 Dec, 18:00 (Berlin), in 2 days".
@@ -154,7 +186,7 @@ A payout always says what caused it: its schedule, "2 days were over", "it had m
 ## Time
 | In the bar | What it does |
 |---|---|
-| **Time: Fast** | D3's clock runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
+| **Time: Fast** | The clock of D3 and D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
 | **Time: Real** | A minute is a minute. D1 always goes at this pace |
 | **Skip a day** | A day passes at once, with every sale and payout that came due on the way. Its sales stand in the timeline by the hour |
 | **Skip to the next payout** | Time passes up to three seconds before the next payout of the bot whose page is open, so it's seen to happen; one from an amount has just been paid. If there's none, the button says why |
@@ -164,7 +196,7 @@ The fake world begins on Wednesday 23 December 2026, 14:32, in the PC's own time
 By itself, too, the world moves: chat comes in, a farm fills the inventory, hunger falls, and every few minutes a bot is kicked and comes back within seconds.
 
 ## The tuning panel
-**Tuning** in the bar opens a panel beside the app, for both topics. It changes the running app at once, and the app stays usable beside it.
+**Tuning** in the bar opens a panel beside the app, for all topics. It changes the running app at once, and the app stays usable beside it.
 
 | Part | What it changes |
 |---|---|
@@ -210,6 +242,13 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D3, filling something in | `item-window`, `item-search`, `item-choice`, `price-row`, `number-field`, `interval-field`, `amount-field`, `player-field` |
 | Accounts, and a new friend | `accounts`, `account-row`, `link-account`, `sign-in-again`, `microsoft-code`, `first-run`, `first-run-steps` |
 | Servers | `servers`, `presets`, `server-row`, `ping` |
+| D9: the list of servers | `preset-row`, `open-preset`, `open-details`, `version-check`, `preset-version`, `switch-on`, `switch-off`, `switch-it-on`, `switch-it-off`, `on-your-account`, `rules-note` |
+| D9: what an admin is told | `outdated`, `fix-it`, `restart`, `preset-news`, `decide`, `got-it`, `open-question` |
+| D9: a preset's screen | `preset`, `preset-head`, `brings`, `sample`, `chat-styles`, `account-panel`, `bots-there`, `bot-there`, `own-jobs`, `own-job`, `own-job-screen` |
+| D9: a server's details | `server-details`, `details-list`, `detail`, `no-details` |
+| D9, option C: the form | `details-form`, `details-selling`, `details-commands`, `details-sidebar`, `details-elsewhere`, `detail-…` and the value (`detail-title`), `fit`, `use-seen`, `own-value`, `back-to-preset`, `preset-asks`, `preset-ask`, `keep-yours`, `take-presets`, `works-there`, `save-bar`, `save-details`, `save-means`, `save-for-bots`, `as-file`, `show-file`, `copy-file`, `file-text` |
+| D9, option C: trying it | `try-it`, `open-sell-menu`, `what-it-saw`, `verdict`, `seen-menu`, `menu-button`, `seen-lines` |
+| D9: on a bot's screens | `bot-preset`, `misfit`, `tell-an-admin`, `copied-text`, `try-again`, `fill-in`, `by-preset`, `not-known`, `introduce-preset` |
 | Workshop | `workshop`, `script-row`, `script`, `script-text`, `script-example-row`, `script-example`, `script-declares`, `friend-sees` |
 | Admin | `admin`, `admin-people`, `admin-agents`, `admin-audit`, `approvals`, `approval-row`, `users`, `user-row`, `invites`, `invite-row`, `agent-row`, `filters` |
 | Profile and Connection | `profile`, `connection`, `setting-row` |
@@ -231,11 +270,14 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/shared/world/life.ts` | What happens by itself: chat, hunger, kicks, pings |
 | `src/shared/world/turns.ts` | D3's fake bot: one main activity, and tasks that take turns with it, one at a time |
 | `src/shared/world/schedule.ts` | When a schedule comes next, in its own time zone, over the days the clocks change |
-| `src/shared/world/make.ts` | What “Make it happen” does |
+| `src/shared/world/make.ts` | What “Make it happen” does to a bot |
+| `src/shared/world/presets.ts` | D9: what's known of a server, as values, and what follows from them |
+| `src/shared/world/servers.ts` | D9: how that changes: a rename, a new version, an admin's change, a bot that starts |
 | `src/shared/time/` | The wheels for a time of day, and the time zone's search |
 | `src/d3/a/declared.ts` | What each job says about itself: its settings out of ten controls, its background tasks, its quick actions. Option A's screens are drawn from it |
 | `src/d1/` | D1's five shells: `a/` to `e/` |
 | `src/d3/` | D3's three ways to say what a bot does: `a/`, `b/` and `c/`. Each turns its own setup into the same kind of plan for the fake bot. `shared/` holds what they have in common, such as the item window |
+| `src/d9/` | D9's screens: the list of servers, a preset, a server's details, the form with “Try it”, and what a bot's screens say. The three options share all of it; which one is on is in the fake world (`presets.option`) |
 | `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what D2's share, `screens.mjs` the screens they go through |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
 
@@ -250,7 +292,7 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 A script that's given a setting the prototype doesn't know stops with an error; so none measures something else than it says.
 
 - **`node scripts/check-d2.mjs`** tries what D2's decisions say has to hold, one line each: nothing moves under the pointer, numbers, Pause updates, secrets, Back, every entry of "Problems and alternatives", and the faults that were found once. It ends with an error if one doesn't hold. Name checks to run only those.
-- **`node scripts/measure-d2.mjs`** opens the built files and writes what it finds: how long each motion takes, whether it jumps or loses its speed when it's turned around, whether presses in the middle of one arrive, dropped frames, reduced motion, whether every button does something and every stop of the Tab key shows its focus, and whether the textures' pixels are sharp. Name parts to run only those: `times`, `turns`, `clicks`, `frames`, `reduced`, `controls`, `textures` (this one needs `pnpm mine`). Leave the PC alone while it measures frames.
+- **`node scripts/measure-d2.mjs`** opens the built files and writes what it finds: how long each motion takes, whether it jumps or loses its speed when it's turned around, whether presses in the middle of one arrive, dropped frames, reduced motion, whether every button does something and every stop of the Tab key shows its focus, and whether the textures' pixels are sharp. `--screens=D9` takes only the screens with that in their name, for the buttons and the focus. Name parts to run only those: `times`, `turns`, `clicks`, `frames`, `reduced`, `controls`, `textures` (this one needs `pnpm mine`). Leave the PC alone while it measures frames.
 - **`node scripts/contrast.mjs`** takes about eight minutes. It measures every text, icon, control and focus outline on the screen's own pixels, on every screen, in both themes and sizes, and pictures what's below its limit. Part of a screen's name runs only those and writes no report.
 
 ### What the blur costs on your PC
@@ -261,7 +303,7 @@ A script that's given a setting the prototype doesn't know stops with an error; 
 ## Adding a later topic
 1. Give it a folder beside `d1/`, such as `d4/`, with a component for each option.
 2. Reuse `shared/`. A shell tells the shared screens how to get around through `ShellContext` (`shared/shell.ts`).
-3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp` and `D3App` now.
+3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App` and `D9App` now.
 4. If it changes what the shared screens say about a bot, give them its words through a context, as D3 does (`shared/activity.ts`).
 
 ## Rules
