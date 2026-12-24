@@ -301,6 +301,29 @@ fn read_enchantments(stack: &ItemStack) -> Vec<(String, u8)> {
     script
 }
 
+/// A server's own enchantment is read by its name up to the longest an
+/// identifier has, and past that it's one without a name, however long.
+#[rstest]
+#[case::the_longest(fleet_core::script::Identifier::MAX_LEN, true)]
+#[case::one_longer(fleet_core::script::Identifier::MAX_LEN + 1, false)]
+#[case::the_longest_a_packet_carries(32_767, false)]
+fn an_enchantments_name_is_read_up_to_an_identifiers_length(
+    #[case] long: usize,
+    #[case] is_read: bool,
+) {
+    let name = format!("example:{:e>1$}", "", long - "example:".len());
+    let enchantment = Enchantment::from(Identifier::new(name.clone()));
+
+    let read = sword_and_book(&[(enchantment, 3)]).map(|stack| read_enchantments(&stack));
+
+    let expected = if is_read {
+        name
+    } else {
+        "minecraft:unknown".to_owned()
+    };
+    assert_eq!(read, [vec![(expected.clone(), 3)], vec![(expected, 3)]]);
+}
+
 /// Every one vanilla has, and a few of a server's own among them: the first
 /// sixteen by ID, as fleet-core keeps them, whatever the order they came in.
 #[rstest]

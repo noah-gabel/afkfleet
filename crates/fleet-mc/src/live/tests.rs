@@ -2213,8 +2213,9 @@ fn a_stack_without_a_count_is_not_known() {
 // --- What a look costs the host thread (Plan.md P18.7) ---
 
 /// Measures one look at every part of a bot whose 41 slots are all filled:
-/// with plain tools, with the most text a server can have in each, and with
-/// ten thousand enchantments that a server registered. The
+/// with plain tools, with the most text a server can have in each, with ten
+/// thousand enchantments that a server registered, and with as many as are
+/// read one by one under the longest names a packet carries. The
 /// `load` profile runs it and prints the lines; it asserts only that the
 /// look is the full one.
 #[test]
@@ -2231,17 +2232,28 @@ fn load_a_live_looks_cost_on_the_host_thread() {
             lines: vec![FormattedText::from(line); 256],
         });
 
-    let enchanted = plain.clone().with_component(components::Enchantments {
-        levels: (0..10_000)
-            .map(|number| azalea::Identifier::new(format!("example:e{number}")))
+    let enchanted = |count: usize, of_letters: usize| {
+        let levels: HashMap<_, _> = (0..count)
+            .map(|number| azalea::Identifier::new(format!("example:e{number:0of_letters$}")))
             .map(|id| (Enchantment::from(id), 1))
-            .collect(),
-    });
+            .collect();
+        plain
+            .clone()
+            .with_component(components::Enchantments {
+                levels: levels.clone().into_iter().collect(),
+            })
+            .with_component(components::StoredEnchantments {
+                enchantments: levels.into_iter().collect(),
+            })
+    };
+    let many = enchanted(10_000, 1);
+    let long = enchanted(64, 32_767 - "example:e".len());
 
     for (what, stack, rounds) in [
-        ("plain tools", plain, 2_000_u32),
+        ("plain tools", plain.clone(), 2_000_u32),
         ("the most text", hostile, 2_000),
-        ("ten thousand enchantments", enchanted, 20),
+        ("ten thousand enchantments", many, 20),
+        ("64 enchantments with the longest names", long, 20),
     ] {
         let mut scene = Scene::told();
         scene.content(0, vec![stack; 46]);
