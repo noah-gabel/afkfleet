@@ -28,11 +28,7 @@ async fn a_started_bot_is_seen_online_chatting_both_ways_and_stopped_as_get_show
     let mut agent = world.agent("agent-a").await;
     agent.start(&world.ledger, RunOptions::capacity(1));
     let bot = world.owner.bot("AfkBot1").await;
-    let live = world.owner.live();
-    world
-        .logs
-        .until("the socket's first fetch", async || live.refetches() == 1)
-        .await;
+    let live = world.live().await;
 
     // 1, 2: started through fleet-client, seen Online on the socket.
     world.owner.start(bot).await;
