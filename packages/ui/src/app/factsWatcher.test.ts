@@ -337,7 +337,7 @@ describe("a 404", () => {
   });
 
   it("with every bot still there waits for the next renewal", async () => {
-    const { fake, sent, want } = setup({
+    const { sent, want } = setup({
       watchFacts: async () => {
         throw refusal(404, "not_found");
       },
@@ -350,7 +350,6 @@ describe("a 404", () => {
     await later(1);
 
     expect(sent()).toHaveLength(2);
-    expect(fake.calls.filter((call) => call.method === "bots")).toHaveLength(2);
   });
 
   it("whose bots can't be read waits for the next renewal, naming them all", async () => {
@@ -385,6 +384,123 @@ describe("a 404", () => {
     await settle();
 
     expect(sent()[1]).toEqual(watchOf([TWO, ["vitals"]]));
+  });
+});
+
+describe("a server that knows no watch, and answers every one with 404", () => {
+  /** A watcher beside it: it has bots 1 and 2. `knows` makes it one that knows the watch. */
+  function older() {
+    let serves: ApiClient["watchFacts"] | null = null;
+    const watcher = setup({
+      watchFacts: async (request) => {
+        if (serves !== null) {
+          return serves(request);
+        }
+        throw refusal(404, "not_found");
+      },
+      bots: async () => ({ items: [bot(2), bot(1)] }),
+    });
+    return {
+      ...watcher,
+      knows: (watchFacts: ApiClient["watchFacts"] = async (request) => granted(request)) => {
+        serves = watchFacts;
+      },
+      /** How often the bots' list was read. */
+      listed: () => watcher.fake.calls.filter((call) => call.method === "bots").length,
+    };
+  }
+
+  it("has its bots read once, however often the same watch is refused", async () => {
+    const { sent, want, listed, known } = older();
+    want(ONE, "vitals");
+
+    await later(RENEW_EVERY_MS * 6);
+
+    expect(sent()).toHaveLength(7);
+    expect(listed()).toBe(1);
+    expect(known()).toEqual({ ...NOTHING_KNOWN, status: "not_served" });
+  });
+
+  it("has them read again when the watch names another bot, and not when it names fewer", async () => {
+    const { want, listed, known } = older();
+    const release = want(ONE, "vitals");
+    await settle();
+
+    want(TWO, "vitals");
+    await later(RENEW_EVERY_MS * 2);
+    expect(listed()).toBe(2);
+    expect(known(TWO)?.status).toBe("not_served");
+
+    release();
+    await later(RENEW_EVERY_MS * 2);
+    expect(listed()).toBe(2);
+  });
+
+  it.each([
+    [
+      "a screen read the bots",
+      (stores: ReturnType<typeof createAppStores>) => stores.facts.getState().read([bot(1)]),
+    ],
+    [
+      "the live events were read from the start",
+      (stores: ReturnType<typeof createAppStores>) => stores.facts.getState().refetched(),
+    ],
+  ])("has them read once more after %s", async (_, news) => {
+    const { stores, want, listed } = older();
+    want(ONE, "vitals");
+    await later(RENEW_EVERY_MS);
+    expect(listed()).toBe(1);
+
+    news(stores);
+    await later(RENEW_EVERY_MS * 3);
+
+    expect(listed()).toBe(2);
+  });
+
+  it("isn't asked for its bots because a watch was ended", async () => {
+    const { stores, sent, want, listed } = older();
+    const release = want(ONE, "vitals");
+    await settle();
+    stores.facts.getState().read([bot(1)]);
+
+    release();
+    await later(RENEW_EVERY_MS * 2);
+
+    expect(sent()).toEqual([watchOf([ONE, ["vitals"]]), { bots: [] }]);
+    expect(listed()).toBe(1);
+  });
+
+  it("says so at once when its bot's page is opened again, without a read", async () => {
+    const { want, listed, known } = older();
+    const release = want(ONE, "vitals");
+    await settle();
+    release();
+    await settle();
+    expect(known()).toBeUndefined();
+
+    want(ONE, "vitals");
+    await settle();
+
+    expect(known()?.status).toBe("not_served");
+    expect(listed()).toBe(1);
+  });
+
+  it("is watched from the next renewal once it's updated, and a 404 then reads the bots", async () => {
+    const { want, listed, known, knows } = older();
+    want(ONE, "vitals");
+    await settle();
+
+    knows();
+    await later(RENEW_EVERY_MS);
+    expect(known()).toMatchObject({ status: "watching", vitals: FACTS.vitals });
+
+    knows(async () => {
+      throw refusal(404, "not_found");
+    });
+    await later(RENEW_EVERY_MS);
+    expect(listed()).toBe(2);
+    // One was granted before: what's known stays, until that watch has run out.
+    expect(known()).toMatchObject({ status: "watching", vitals: FACTS.vitals });
   });
 });
 
@@ -687,6 +803,36 @@ describe("the session", () => {
     await requests.grant(1, { vitals: { food: 2 } });
 
     expect(known()?.vitals).toEqual({ food: 2 });
+  });
+
+  it("that ends while the bots are read for a 404 marks nothing as gone for the next one", async () => {
+    const list = deferred<{ items: ReturnType<typeof bot>[] }>();
+    let refuses = true;
+    const { fake, stores, sent, want, known } = setup({
+      watchFacts: async (request) => {
+        if (refuses) {
+          throw refusal(404, "not_found");
+        }
+        return granted(request);
+      },
+      bots: () => list.promise,
+    });
+    want(ONE, "vitals");
+    await settle();
+    expect(fake.calls.filter((call) => call.method === "bots")).toHaveLength(1);
+
+    refuses = false;
+    stores.session.getState().signOut();
+    stores.session.getState().signIn();
+    await settle();
+    // The person before didn't have the bot the next one watches.
+    list.resolve({ items: [] });
+    await settle();
+    await later(RENEW_EVERY_MS);
+
+    expect([...stores.facts.getState().blocks.gone]).toEqual([]);
+    expect(known()).toMatchObject({ status: "watching", vitals: FACTS.vitals });
+    expect(sent()).toEqual([1, 2, 3].map(() => watchOf([ONE, ["vitals"]])));
   });
 
   it("isn't watched during a logout, and is again when the logout failed", async () => {

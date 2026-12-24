@@ -670,7 +670,7 @@ export const LIVE_HEADING = "Live";
 /** Its agent can't send them. */
 export const LIVE_AGENT_TOO_OLD =
   "The bot's agent is too old to send live values. It needs an update.";
-/** A status this version doesn't know: nothing comes. */
+/** A status this version doesn't know, or a server older than live facts: nothing comes. */
 export const LIVE_NOTHING_COMES = "No live values come for this bot.";
 /** The watch ran out and no renewal was granted: the last values stay, and nothing says they're new. */
 export const LIVE_LAST_KNOWN = "Live values paused. This is the last known state.";

@@ -9,7 +9,10 @@
 //   change: a component that remounts sends nothing.
 // - **One request at a time.** What changes during one goes out after its answer.
 // - **404:** a bot it named is gone, and the answer doesn't say which. It reads every bot and sends the
-//   watch without the missing ones. **403:** the person doesn't manage the bot whose place it asked:
+//   watch without the missing ones. Where none is missing the server is one older than live facts,
+//   which answers any path it doesn't know so: the page says that nothing comes of those bots, and
+//   the renewals go on, for the day it's updated, without reading every bot again until the watch
+//   names another one, or a screen's read or a refetch may have said something new. **403:** the person doesn't manage the bot whose place it asked:
 //   it sends the watch without that place. Either is named again only once the server says the bot
 //   is there, or managed (`stores.facts.seen`), and at the next renewal then: so a server that
 //   contradicts itself is never asked in a loop.
@@ -51,10 +54,21 @@ interface Watching {
   wished: WatchRequest | null;
   /** The server may hold a watch: one was sent, and no empty one after it. */
   held: boolean;
+  /** The 404 after which every bot was read and none was missing; null once a watch was granted. */
+  there: AllThere | null;
   /** The next renewal. */
   renewal: ReturnType<typeof setTimeout> | undefined;
   /** The wait after a 429: nothing is sent before its end. */
   limit: ReturnType<typeof setTimeout> | undefined;
+}
+
+/** What a 404's read of the bots found, and what was read before it. */
+interface AllThere {
+  /** The bots the refused watch named, every one there. */
+  readonly bots: ReadonlySet<string>;
+  /** `reads` and `refetches` of `stores.facts` when they were read. */
+  readonly reads: number;
+  readonly refetches: number;
 }
 
 /** The facts watcher over the app's (validated, watched) client. */
@@ -124,6 +138,7 @@ export function createFactsWatcher(apiClient: ApiClient, stores: AppStores): Fac
     try {
       const answer = await apiClient.watchFacts(request);
       if (watching === current) {
+        watching.there = null;
         facts.getState().answered(answer, Date.now());
       }
     } catch (rejection) {
@@ -154,21 +169,11 @@ export function createFactsWatcher(apiClient: ApiClient, stores: AppStores): Fac
         }
         return;
       }
-      case 404: {
-        const bots = await readEveryBot(apiClient).catch(() => null);
-        if (bots === null || watching !== current) {
-          return;
-        }
-        facts.getState().seen(bots);
-        const there = new Set(bots.map((bot) => bot.id));
-        for (const { bot_id } of request.bots) {
-          if (!there.has(bot_id)) {
-            facts.getState().removed(bot_id);
-            watching.due = true;
-          }
-        }
-        return;
-      }
+      case 404:
+        return notFound(
+          watching,
+          request.bots.map(({ bot_id }) => bot_id),
+        );
       case 429: {
         const asked = (error.api.retry_after_secs ?? 0) * 1000;
         watching.limit = setTimeout(
@@ -184,6 +189,37 @@ export function createFactsWatcher(apiClient: ApiClient, stores: AppStores): Fac
       default:
         return;
     }
+  }
+
+  /** A 404 of a watch that named `named`: which of them are gone, or that the server knows no watch. */
+  async function notFound(watching: Watching, named: readonly string[]): Promise<void> {
+    const { reads, refetches } = facts.getState();
+    const { there } = watching;
+    if (named.length === 0) {
+      return;
+    }
+    if (
+      there?.reads !== reads ||
+      there.refetches !== refetches ||
+      !named.every((id) => there.bots.has(id))
+    ) {
+      const bots = await readEveryBot(apiClient).catch(() => null);
+      if (bots === null || watching !== current) {
+        return;
+      }
+      facts.getState().seen(bots);
+      const listed = new Set(bots.map((bot) => bot.id));
+      const gone = named.filter((id) => !listed.has(id));
+      if (gone.length > 0) {
+        for (const id of gone) {
+          facts.getState().removed(id);
+        }
+        watching.due = true;
+        return;
+      }
+      watching.there = { bots: new Set(named), reads, refetches };
+    }
+    facts.getState().notServed();
   }
 
   /** Sends the watch again in `RENEW_EVERY_MS`, while anything is wanted. */
@@ -256,6 +292,7 @@ function fresh(): Watching {
     due: false,
     wished: null,
     held: false,
+    there: null,
     renewal: undefined,
     limit: undefined,
   };

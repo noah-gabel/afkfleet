@@ -53,8 +53,11 @@ export interface SlotFacts {
 
 /** What the page knows of one bot. */
 export interface KnownFacts {
-  /** What became of it in the last answer; null before one. */
-  readonly status: WatchStatus | null;
+  /**
+   * What became of it in the last answer; null before one. `not_served` is the page's own word: the
+   * server refuses the watch as if the bot were gone, though it has the bot.
+   */
+  readonly status: WatchStatus | "not_served" | null;
   readonly vitals: BotVitals | null;
   readonly place: BotPlace | null;
   /** The hotbar slot in its hand, 0 to 8. */
@@ -145,6 +148,22 @@ export function unanswered(book: FactsBook): FactsBook {
     bots.set(botId, known.status === null ? { ...known, leaseEnds } : known);
   }
   return { named: book.named, bots, sent: null };
+}
+
+/**
+ * The server refused the latest request as if a bot were gone, but it has every bot of it: one
+ * older than live facts, which knows no such request. Nothing comes of its bots, then, but one a
+ * watch was granted for keeps what's known.
+ */
+export function notServed(book: FactsBook): FactsBook {
+  const bots = new Map(book.bots);
+  for (const botId of book.named.keys()) {
+    const known = bots.get(botId) ?? NOTHING_KNOWN;
+    if (known.leaseEnds === null) {
+      bots.set(botId, { ...known, status: "not_served" });
+    }
+  }
+  return { ...book, bots };
 }
 
 /** A `bot_facts` frame of `botId` came at `now`. */

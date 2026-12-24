@@ -92,7 +92,8 @@ export function BotLive({ bot }: { bot: BotResponse }) {
   const now = useNow((at) => nextChange(known, at));
   const headingId = useId();
   const slotsId = useId();
-  // Only a watched bot's facts come: a status this version doesn't know says that none do.
+  // Only a watched bot's facts come: a status this version doesn't know says that none do, and so
+  // does a server that knows no watch.
   const nothingComes =
     status === null || status === "watching"
       ? undefined

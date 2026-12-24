@@ -21,6 +21,7 @@ import {
   LAST_SLOT,
   NOTHING_KNOWN,
   narrowed,
+  notServed,
   removed,
   type SlotFacts,
   told,
@@ -502,6 +503,43 @@ describe("what's shown is only the last known state", () => {
 
     expect(known(lost).vitals).toEqual({ food: 4 });
     expect(isLastKnown(known(lost), T0 + 2)).toBe(true);
+  });
+});
+
+describe("a watch the server doesn't know, though it has its bots", () => {
+  const WATCH = watchOf([BOT, ["vitals"]]);
+  /** BOT's and OTHER's watch refused so; BOT was granted one before. */
+  const refused = () =>
+    notServed(
+      unanswered(
+        asked(watching(WHOLE), watchOf([BOT, ["vitals"]], [OTHER, ["vitals"]]), T0 + 10_000),
+      ),
+    );
+
+  it("says of a bot no watch was granted for that nothing comes, and marks nothing", () => {
+    const book = refused();
+
+    expect(known(book, OTHER)).toEqual({ ...NOTHING_KNOWN, status: "not_served" });
+    expect(isLastKnown(known(book, OTHER), T0 + 99_999)).toBe(false);
+  });
+
+  it("leaves a bot a watch was granted for as it was", () => {
+    expect(known(refused())).toEqual({ ...GRANTED, vitals: WHOLE.vitals });
+  });
+
+  it("holds while the next request is under way and refused, until one is granted", () => {
+    const sent = asked(notServed(asked(EMPTY_BOOK, WATCH, T0)), WATCH, T0 + 10_000);
+    const again = unanswered(sent);
+    const granted = answered(sent, answerOf([BOT, WHOLE]), T0 + 10_001);
+
+    expect([sent, again].map((book) => known(book))).toEqual(
+      [1, 2].map(() => ({ ...NOTHING_KNOWN, status: "not_served" })),
+    );
+    expect(known(granted)).toEqual({
+      ...GRANTED,
+      vitals: WHOLE.vitals,
+      leaseEnds: T0_ENDS + 10_000,
+    });
   });
 });
 

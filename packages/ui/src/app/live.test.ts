@@ -1299,4 +1299,19 @@ describe("the bots' live facts (ADR-0063)", () => {
     await queryClient.fetchInfiniteQuery({ ...botsQuery(fake), staleTime: 0 });
     expect(blocks()).toEqual([0, 0]);
   });
+
+  it("count each read of the bots, and no frame of one", async () => {
+    const { watch, facts, queryClient, fake } = watching({
+      bots: async () => ({ items: [bot(2), bot(1)] }),
+      bot: async () => bot(1),
+    });
+
+    await queryClient.fetchInfiniteQuery(botsQuery(fake));
+    expect(facts.getState().reads).toBe(1);
+    watch.latest().push(botFrame(bot(2, { desired_state: "running" })));
+    expect(facts.getState().reads).toBe(1);
+    await queryClient.fetchQuery(botQuery(fake, botId(1)));
+
+    expect(facts.getState().reads).toBe(2);
+  });
 });

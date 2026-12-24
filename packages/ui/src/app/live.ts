@@ -409,7 +409,7 @@ export function createLiveLayer(
       const bots = botsIn(which, event.query.state.data);
       record.known(bots);
       if (event.action.manual !== true) {
-        stores.facts.getState().seen(bots);
+        stores.facts.getState().read(bots);
       }
     } else if (
       event.action.type === "error" &&

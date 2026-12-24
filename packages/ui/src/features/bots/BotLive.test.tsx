@@ -242,6 +242,49 @@ describe("what isn't known", () => {
   });
 });
 
+describe("a server older than live facts", () => {
+  /** Bot 1's screen beside it: the bot is there, and every watch is answered 404. */
+  async function older() {
+    let updated = false;
+    const page = await live(WHOLE, {
+      handlers: {
+        bots: async () => ({ items: [seenAt("manage")] }),
+        watchFacts: async ({ bots }) => {
+          if (updated) {
+            return answerOf(...bots.map(({ bot_id }) => [bot_id, WHOLE] as const));
+          }
+          throw refusal(404, "not_found");
+        },
+      },
+    });
+    return {
+      ...page,
+      update: () => {
+        updated = true;
+      },
+    };
+  }
+
+  it("has the card say that nothing comes, for good, and no placeholder", async () => {
+    const { card, time, sent } = await older();
+    expect(card().textContent).toBe("LiveNo live values come for this bot.");
+
+    await time.advance(65_000);
+
+    expect(sent().length).toBeGreaterThan(5);
+    expect(card().textContent).toBe("LiveNo live values come for this bot.");
+  });
+
+  it("gives its values from the next renewal once it's updated", async () => {
+    const { card, time, update } = await older();
+
+    update();
+    await time.advance(10_000);
+
+    expect(value(card(), "Health")).toBe("13.5 of 20");
+  });
+});
+
 describe("a slot that stops being known", () => {
   const OPEN = factsFrame(ID, {
     slots: [5, 6, 7, 8, 45].map((slot) => ({ slot, unknown: true })),

@@ -43,6 +43,7 @@ import {
   EMPTY_BOOK,
   type FactsBook,
   narrowed,
+  notServed,
   removed,
   told,
   unanswered,
@@ -264,6 +265,8 @@ export interface FactsState {
   readonly blocks: FactsBlocks;
   /** Moved by every refetch of the live events: the watch is sent again, its answer the state. */
   readonly refetches: number;
+  /** Moved by every read of the bots a screen makes: what an earlier read said of them is old. */
+  readonly reads: number;
   /** A component wants `want` until it calls the answer. */
   want(want: FactsWant): () => void;
   /** Only what `wished` names is wanted still: the rest is dropped. */
@@ -274,6 +277,8 @@ export interface FactsState {
   answered(answer: WatchResponse, now: number): void;
   /** It was refused, or got no answer. */
   unanswered(): void;
+  /** It was refused with 404, but the server has every bot of it. */
+  notServed(): void;
   /** A `bot_facts` event of `botId` came at `now`. */
   told(botId: string, facts: BotFacts, now: number): void;
   /** The live events were read from the start again. */
@@ -284,6 +289,8 @@ export interface FactsState {
   placeRefused(botId: string): void;
   /** The server just said `bots` as they are: one that was gone is back, a place may be asked again. */
   seen(bots: readonly BotResponse[]): void;
+  /** A screen's read of the bots answered `bots`: they're `seen`, and the read counts. */
+  read(bots: readonly BotResponse[]): void;
   /** A sign-out, a sign-in or the session's end: nothing is known. What's wanted stays. */
   clear(): void;
 }
@@ -318,6 +325,7 @@ export function createAppStores(): AppStores {
         wants: new Map(),
         blocks: NO_BLOCKS,
         refetches: 0,
+        reads: 0,
         want(want) {
           numbered += 1;
           const number = numbered;
@@ -343,6 +351,9 @@ export function createAppStores(): AppStores {
         },
         unanswered() {
           set({ book: unanswered(get().book) });
+        },
+        notServed() {
+          set({ book: notServed(get().book) });
         },
         told(botId, facts, now) {
           const book = told(get().book, botId, facts, now);
@@ -374,6 +385,10 @@ export function createAppStores(): AppStores {
             }
           }
           set({ blocks: { gone, placeless } });
+        },
+        read(bots) {
+          get().seen(bots);
+          set({ reads: get().reads + 1 });
         },
         clear() {
           set({ book: EMPTY_BOOK, blocks: NO_BLOCKS });
