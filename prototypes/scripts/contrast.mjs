@@ -636,14 +636,15 @@ const browsers = await Promise.all(
 );
 const problems = [];
 
-/** The window's height while it's measured: the longest screen, D9's form with its file, has 3221 px. */
-const WINDOW = 3300;
-/** The page's: with the bar over the window, which takes up to 198 px, or its end isn't in the picture. */
-const PAGE = WINDOW + 220;
+/** The window's height while it's measured; a screen that's longer, such as D9's form, gets what it needs. */
+const WINDOW = 2600;
+/** The bar over the window takes up to 198 px of the page, or the window's end isn't in the picture. */
+const BAR = 220;
+const PAGE = WINDOW + BAR;
 
 /** Taller than it is, so that everything on a screen is in sight at once; its width decides the rest. */
 const TALL = `
-  [data-slot="app-window"] { height: ${WINDOW}px !important }
+  [data-slot="app-window"] { height: var(--measured, ${WINDOW}px) !important }
   *, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important }
 `;
 
@@ -673,6 +674,15 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
       }),
     );
     await walkTo(page, steps, 400);
+    const long = await app(page).evaluate((one) => {
+      const main = one.querySelector("main");
+      return main === null ? 0 : one.clientHeight - main.clientHeight + main.scrollHeight;
+    });
+    const tall = Math.max(WINDOW, long);
+    if (tall > WINDOW) {
+      await page.setViewportSize({ width: 1420, height: tall + BAR });
+      await app(page).evaluate((one, px) => one.style.setProperty("--measured", px), `${tall}px`);
+    }
     await page.waitForTimeout(500);
     // From here on the page stands still.
     await page.clock.pauseAt(Date.now() + 1_500);
@@ -681,7 +691,7 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
       x: Math.floor(box.x),
       y: Math.floor(box.y),
       width: Math.ceil(box.width),
-      height: WINDOW,
+      height: tall,
     };
     const shoot = async (as) => {
       await page.evaluate((as) => {
