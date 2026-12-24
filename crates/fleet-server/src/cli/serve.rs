@@ -557,8 +557,8 @@ pub fn app_with(
     let retention = retention(config, &ports.clock, &store).with_metrics(metrics.clone());
     let shutdown = CancellationToken::new();
     let facts = live_facts(&ports.clock, &fleet.registry);
-    let facts_sweep = LiveFactsSweep::new(facts.clone(), auth.tokens.clone());
-    let (sockets, live) = live_events(&auth.tickets, &events, &store, facts, &shutdown);
+    let (sockets, live) = live_events(&auth.tickets, &events, &store, facts.clone(), &shutdown);
+    let facts_sweep = LiveFactsSweep::new(facts, auth.tokens.clone(), live.rights().clone());
     let grpc = control_plane_services(
         config,
         ca,

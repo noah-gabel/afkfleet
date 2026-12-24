@@ -404,11 +404,11 @@ impl Viewer {
                 views: None,
             })));
         }
+        // Were a bot granted again, only a new watch says all that's known.
+        self.facts.judge(|bot| self.rights.facts(&self.actor, bot));
         let left: Vec<BotId> = self.seen.difference(&visible).copied().collect();
         for bot in left.into_iter().rev() {
             self.seen.remove(&bot);
-            // Were it granted again, only a new watch says all that's known.
-            self.facts.unseen(bot);
             self.slots.push_front(Queued::live(Slot::Removed(bot)));
         }
         Ok(true)
@@ -795,13 +795,16 @@ impl Project for Viewer {
         if !self.gate().await? || !self.rights.stands(&self.actor) {
             return Ok(Step::Nothing);
         }
-        let Some((bot, update)) = self.facts.take(now) else {
+        let taken = self
+            .facts
+            .take(now, |bot| self.rights.facts(&self.actor, bot));
+        let Some((bot, update)) = taken else {
             return Ok(Step::Nothing);
         };
         if self.rights.level(&self.actor, bot).is_none() {
             // Watched, but not theirs to see, nor told by the gate: a bot
             // the socket never knew they saw.
-            self.facts.unseen(bot);
+            self.facts.judge(|bot| self.rights.facts(&self.actor, bot));
             return Ok(Step::Nothing);
         }
         // What the viewer was sent something of, they hear the removal of.
@@ -977,8 +980,11 @@ mod tests {
         assert_eq!(sent, [Some(bot(1))]);
         assert_eq!(turns, 2);
         let mut left = facts.feed(session(member).session_id, Duration::ZERO);
-        assert_eq!(left.take(now).map(|(bot, _)| bot), Some(bot(1)));
-        assert_eq!(left.take(now), None, "still watched");
+        assert_eq!(
+            left.take(now, |_| LiveParts::ALL).map(|(bot, _)| bot),
+            Some(bot(1))
+        );
+        assert_eq!(left.take(now, |_| LiveParts::ALL), None, "still watched");
         drop(viewer);
         db.close().await;
     }

@@ -35,11 +35,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::{DateTime, Utc};
 use fleet_core::authz::{
-    Actor, GrantLevel, Permission, ResourceContext, UserRef, authorize, effective_level,
+    Actor, AuthzError, GrantLevel, Permission, ResourceContext, UserRef, authorize, effective_level,
 };
 use fleet_core::bot::{BotNotification, BotSnapshot};
 use fleet_core::chat::ChatFormats;
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId, UserId};
+use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::script::{ScriptLogLine, ScriptState};
 use fleet_proto::control::ChatFailedReason;
 use tokio::sync::{broadcast, watch};
@@ -247,6 +248,31 @@ impl Rights {
         )
         .ok()?;
         effective_level(viewer, owner, grant)
+    }
+
+    /// Whether `viewer` may have `parts` of `bot`'s live facts.
+    ///
+    /// # Errors
+    /// [`AuthzError::NotFound`] when they may not see the bot.
+    pub fn may_watch(
+        &self,
+        viewer: &Actor,
+        bot: BotId,
+        _parts: LiveParts,
+    ) -> Result<(), AuthzError> {
+        self.level(viewer, bot)
+            .map(|_| ())
+            .ok_or(AuthzError::NotFound)
+    }
+
+    /// The parts of `bot`'s live facts that `viewer` may have.
+    #[must_use]
+    pub fn facts(&self, viewer: &Actor, bot: BotId) -> LiveParts {
+        LiveParts::of(
+            LivePart::ALL
+                .into_iter()
+                .filter(|part| self.may_watch(viewer, bot, LiveParts::of([*part])).is_ok()),
+        )
     }
 
     /// The chat formats `bot`'s lines are read with: its current server's,

@@ -1,12 +1,14 @@
 //! `PUT /api/v1/events/watch` (Plan.md P18.7; ADR-0063, F6): who may watch
 //! what, what a watch answers, what's refused and changes nothing, and the
-//! limit of its own.
+//! limits it spends.
 
 use core::num::NonZeroU32;
 
 use fleet_core::authz::{GrantLevel, Role};
 use fleet_core::id::{BotId, UserId};
-use fleet_core::live::{LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place};
+use fleet_core::live::{
+    LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, SlotValue,
+};
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::Position;
 use fleet_core::script::menu::{Item, ItemData};
@@ -16,9 +18,11 @@ use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::super::support::{Meanwhile, Options, Person, T0, at, redacted, setup, setup_with};
+use super::bots::watched;
 use super::facts::{WATCH, asked, body, vitals};
 
 const VITALS: &[&str] = &["vitals"];
+const PLACE: &[&str] = &["place"];
 
 fn parts(parts: impl IntoIterator<Item = LivePart>) -> LiveParts {
     LiveParts::of(parts)
@@ -29,7 +33,8 @@ fn unknown() -> BotId {
     BotId::new_v7(at(T0), [0xAB; 10]).unwrap()
 }
 
-/// A place in the Nether, a sword in the hand and 32 of what a server named.
+/// A place in the Nether, a sword in the hand and 32 of what a server named,
+/// beside an open container: the armor and the offhand aren't known.
 fn close_facts() -> LiveUpdate {
     let sword = Item::new(
         "minecraft:diamond_sword".parse().unwrap(),
@@ -50,18 +55,20 @@ fn close_facts() -> LiveUpdate {
         "minecraft:the_nether".parse().unwrap(),
     )
     .unwrap();
-    LiveUpdate::default()
+    let slots = LiveSlot::all()
+        .filter(|slot| (9..=44).contains(&slot.get()))
+        .map(|slot| {
+            let value = match slot.get() {
+                36 => SlotValue::Item(LiveItem::new(sword.clone(), Some(1561))),
+                37 => SlotValue::Item(LiveItem::new(named.clone(), None)),
+                _ => SlotValue::Empty,
+            };
+            (slot, value)
+        });
+    LiveFacts::new()
         .with_place(place)
-        .with_held(HotbarSlot::try_from(0).unwrap())
-        .with_slot(
-            LiveSlot::try_new(36).unwrap(),
-            Some(LiveItem::new(sword, Some(1561))),
-        )
-        .with_slot(
-            LiveSlot::try_new(37).unwrap(),
-            Some(LiveItem::new(named, None)),
-        )
-        .with_slot(LiveSlot::try_new(38).unwrap(), None)
+        .with_known_slots(HotbarSlot::try_from(0).unwrap(), slots)
+        .whole(LiveParts::of([LivePart::Place, LivePart::Inventory]))
 }
 
 #[sqlx::test(migrations = false)]
@@ -94,8 +101,16 @@ async fn a_watch_lasts_30_s_and_answers_every_bot_in_the_requests_order(
     assert_eq!(
         answer["bots"],
         json!([
-            { "bot_id": second.to_string(), "status": "watching", "facts": {} },
-            { "bot_id": first.to_string(), "status": "watching", "facts": {} },
+            {
+                "bot_id": second.to_string(),
+                "status": "watching",
+                "facts": { "forgotten": ["vitals", "place"] },
+            },
+            {
+                "bot_id": first.to_string(),
+                "status": "watching",
+                "facts": { "forgotten": ["vitals"] },
+            },
         ])
     );
     let mut asked = asked(&mut stream);
@@ -121,7 +136,7 @@ async fn a_second_viewer_is_answered_with_what_is_known_without_the_agent(
     let viewer = setup.person(3, "viewer", Role::Member).await;
     let (account, bot) = setup.bot_of(owner.id, 10).await;
     setup
-        .share(account, viewer.id, GrantLevel::View, owner.id)
+        .share(account, viewer.id, GrantLevel::Manage, owner.id)
         .await;
     let mut stream = setup.holding_facts(1, 1, &[bot]);
     let every = ["vitals", "place", "inventory"].as_slice();
@@ -181,7 +196,10 @@ async fn a_bot_on_an_agent_of_the_last_release_answers_agent_too_old(
         .await;
 
     assert_eq!(answer["bots"][0]["status"], "agent_too_old");
-    assert_eq!(answer["bots"][0]["facts"], json!({}));
+    assert_eq!(
+        answer["bots"][0]["facts"],
+        json!({ "forgotten": ["vitals"] })
+    );
     assert_eq!(answer["bots"][1]["status"], "watching");
     assert_eq!(asked(&mut stream), []);
 }
@@ -232,6 +250,110 @@ async fn a_bot_the_caller_may_not_see_is_404_for_the_whole_watch_and_changes_not
     assert_eq!(asked(&mut stream), [], "the watch before it runs on");
     let still = setup.watch(&owner, &[(mine, VITALS)]).await;
     assert_eq!(still["bots"][0]["facts"]["vitals"]["health"], 9.0);
+}
+
+/// Where a bot is needs Manage, the user's decision: whoever only sees it or
+/// controls it is refused with 403 for its place, and watches the rest.
+#[sqlx::test(migrations = false)]
+async fn a_place_needs_manage_and_the_rest_only_view(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let mut stream = setup.holding_facts(1, 1, &[watched.bot]);
+
+    for (name, person) in watched.viewers() {
+        let manages = !matches!(name, "controller" | "viewer");
+
+        let seen = setup
+            .watch_as(person, body(&[(watched.bot, &["vitals", "place"])]))
+            .await;
+        let asked_for = asked(&mut stream);
+
+        if manages {
+            assert_eq!(seen.status, 200, "{name}: {}", seen.text);
+            let wide = parts([LivePart::Vitals, LivePart::Place]);
+            assert_eq!(asked_for, [(watched.bot, wide)], "{name}");
+        } else {
+            assert_eq!(seen.status, 403, "{name}: {}", seen.text);
+            assert_eq!(seen.code(), "forbidden", "{name}");
+            assert_eq!(asked_for, [], "{name}: a refused watch was set");
+            setup
+                .watch(person, &[(watched.bot, &["vitals", "inventory"])])
+                .await;
+            asked(&mut stream);
+        }
+        setup.watch(person, &[]).await;
+        asked(&mut stream);
+    }
+}
+
+/// A bot the caller may not see is 404 whatever else the watch names, so a
+/// 403 never comes for one, nor in place of one's 404. The 403 is for the
+/// whole request too, and the watch before it runs on.
+#[sqlx::test(migrations = false)]
+async fn a_hidden_bot_is_404_before_a_place_is_403_and_neither_changes_anything(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let (bot, hidden) = (watched.bot, watched.own);
+    let mut stream = setup.holding_facts(1, 1, &[bot, hidden]);
+    setup.watch(&watched.viewer, &[(bot, VITALS)]).await;
+    setup.tell(&stream, bot, vitals(9.0));
+    asked(&mut stream);
+
+    let watches: [(&[(BotId, &[&str])], u16); 5] = [
+        (&[(bot, PLACE), (hidden, VITALS)], 404),
+        (&[(hidden, VITALS), (bot, PLACE)], 404),
+        (&[(bot, VITALS), (hidden, PLACE)], 404),
+        (&[(hidden, PLACE)], 404),
+        (&[(bot, PLACE)], 403),
+    ];
+    for (watch, status) in watches {
+        let seen = setup.watch_as(&watched.viewer, body(watch)).await;
+
+        assert_eq!(seen.status, status, "{watch:?}: {}", seen.text);
+        assert!(!seen.text.contains(&bot.to_string()), "{}", seen.text);
+        assert!(!seen.text.contains(&hidden.to_string()), "{}", seen.text);
+        assert_eq!(asked(&mut stream), [], "{watch:?}");
+    }
+    let still = setup.watch(&watched.viewer, &[(bot, VITALS)]).await;
+    assert_eq!(still["bots"][0]["facts"]["vitals"]["health"], 9.0);
+    assert_eq!(asked(&mut stream), [], "the watch before it runs on");
+}
+
+/// What the owner's watch made the server know is nothing the answer to
+/// another viewer's watch lets slip.
+#[sqlx::test(migrations = false)]
+async fn an_answer_never_holds_a_place_that_another_viewers_watch_made_known(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let every = ["vitals", "place", "inventory"].as_slice();
+    setup.watch(&watched.member, &[(watched.bot, every)]).await;
+    setup.tell(&stream, watched.bot, vitals(9.0));
+    setup.tell(&stream, watched.bot, close_facts());
+
+    for person in [&watched.viewer, &watched.controller] {
+        let answer = setup
+            .watch(person, &[(watched.bot, &["vitals", "inventory"])])
+            .await;
+        let refused = setup.watch_as(person, body(&[(watched.bot, every)])).await;
+
+        let facts = answer["bots"][0]["facts"].as_object().unwrap();
+        assert_eq!(facts["vitals"]["health"], 9.0);
+        assert_eq!(facts["held"], 0);
+        assert!(!facts.contains_key("place"));
+        assert!(!facts.contains_key("forgotten"));
+        assert_eq!(refused.status, 403, "{}", refused.text);
+        assert!(!refused.text.contains("nether"), "{}", refused.text);
+    }
 }
 
 /// A renewal is judged on the rights as they are then, never on those the
@@ -360,10 +482,10 @@ async fn a_watch_that_breaks_a_rule_is_refused_and_changes_nothing(
     }
 }
 
-/// A watch spends its own limit and nothing of its user's other requests,
-/// and they nothing of it (F6).
+/// A watch spends the limit every request of its user spends, and one of its
+/// own besides (F6).
 #[sqlx::test(migrations = false)]
-async fn watches_have_a_limit_of_their_own(
+async fn a_watch_spends_its_users_limit_and_one_of_its_own(
     _pool: SqlitePoolOptions,
     options: SqliteConnectOptions,
 ) {
@@ -372,7 +494,7 @@ async fn watches_have_a_limit_of_their_own(
         options,
         Options {
             limits: RateLimitConfig {
-                per_user: Rate::per_minute(count(1)),
+                per_user: Rate::per_minute(count(4)),
                 facts_watches: Rate::per_minute(count(2)),
                 ..RateLimitConfig::default()
             },
@@ -392,12 +514,15 @@ async fn watches_have_a_limit_of_their_own(
         setup.get("/api/v1/me", Some(&owner.token)).await,
         setup.get("/api/v1/me", Some(&owner.token)).await,
     ];
+    let refused = setup.limits.take_refusals();
     let others = setup.watch_as(&other, body(&[])).await;
 
     assert_eq!(watches.each_ref().map(|seen| seen.status), [200, 200, 429]);
     assert_eq!(watches[2].code(), "rate_limited");
     assert_eq!(watches[2].headers["retry-after"], "30");
+    // The watches were three of the four requests.
     assert_eq!(reads.each_ref().map(|seen| seen.status), [200, 429]);
+    assert_eq!((refused.facts_watches, refused.per_user), (1, 1));
     assert_eq!(others.status, 200, "{}", others.text);
 }
 

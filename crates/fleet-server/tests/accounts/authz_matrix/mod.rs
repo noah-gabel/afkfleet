@@ -92,9 +92,10 @@ fn route(row: &Row) -> String {
 
 /// The routes the second block asks again, and the ones a Member without
 /// a grant must be answered 404 on: everything under a bot or an account,
-/// and the watch that names a bot in its body.
+/// and the watches that name a bot in their body.
 fn under_a_bot_or_an_account(row: &Row) -> bool {
-    row.scenario == Scenario::Fleet(Fleet::WatchBot)
+    let watches = [Fleet::WatchBot, Fleet::WatchPlace].map(Scenario::Fleet);
+    watches.contains(&row.scenario)
         || ["/api/v1/bots/{id}", "/api/v1/accounts/{id}"]
             .iter()
             .any(|prefix| row.path.starts_with(prefix))

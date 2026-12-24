@@ -18,6 +18,7 @@ use fleet_core::value::{AgentCapacity, AgentName};
 use fleet_proto::control::{ServerMessage, WatchFacts};
 use fleet_proto::generated as wire;
 use fleet_server::app::auth::{SocketSession, TokenService};
+use fleet_server::app::events::LiveRights;
 use fleet_server::app::live_facts::{LiveFactsService, LiveFactsSweep};
 use fleet_server::cli::serve::{self, Exit, ShutdownTimeouts};
 use fleet_server::config::DatabaseConfig;
@@ -135,7 +136,7 @@ async fn a_watch_nobody_renews_ends_while_serve_runs() {
         SessionPolicy::default(),
     );
     let mut app = app_of(Router::new(), &database);
-    app.facts = LiveFactsSweep::new(facts, tokens);
+    app.facts = LiveFactsSweep::new(facts, tokens, LiveRights::new(Arc::new(database.clone())));
     let (listener, _address) = listener().await;
     let (sender, signals) = ChannelSignals::new();
 

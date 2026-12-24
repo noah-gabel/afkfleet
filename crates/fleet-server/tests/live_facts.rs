@@ -19,7 +19,7 @@ use fleet_core::authz::{Actor, Role};
 use fleet_core::id::{AgentId, BotId, RequestId, SessionId, UserId};
 use fleet_core::live::{
     FASTEST, Food, Health, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place,
-    Vitals,
+    SlotValue, Vitals,
 };
 use fleet_core::mode::HotbarSlot;
 use fleet_core::pki::CertFingerprint;
@@ -29,8 +29,8 @@ use fleet_core::value::{AgentCapacity, AgentName};
 use fleet_proto::control::{AgentMessage, BotFacts, ServerMessage, WatchFacts};
 use fleet_server::app::auth::SocketSession;
 use fleet_server::app::live_facts::{
-    ASK_AGAIN, FactsFeed, LEASE, LEASES_PER_USER, LiveFactsService, RETELLING, TOLD_BURST,
-    WatchError, WatchedFacts,
+    ASK_AGAIN, FactsFeed, LEASE, LEASES_PER_USER, LiveFactsService, TOLD_BURST, WatchError,
+    WatchedFacts,
 };
 use fleet_server::grpc::registry::{
     Activation, AgentRegistry, Halt, Hold, HoldEntry, Lease, Verdict,
@@ -39,6 +39,7 @@ use fleet_server::ports::agent_connections::{Admitted, StreamEnd};
 use fleet_testkit::log_capture;
 use fleet_testkit::system::ManualClock;
 use proptest::prelude::*;
+use rstest::rstest;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::Level;
@@ -133,17 +134,34 @@ fn heavy(count: u32) -> LiveItem {
 /// slot.
 fn inventory(item: &LiveItem) -> LiveFacts {
     LiveFacts::new().with_known_slots(
-        Some(held(0)),
-        LiveSlot::all().map(|slot| (slot, Some(item.clone()))),
+        held(0),
+        LiveSlot::all().map(|slot| (slot, SlotValue::Item(item.clone()))),
     )
 }
 
-/// The first answer to a watch of `watched`: they're named as forgotten, and
-/// told whole (F8).
-fn answer(facts: &LiveFacts, watched: LiveParts) -> LiveUpdate {
-    let mut answer = LiveUpdate::forgetting(watched);
-    answer.merge(facts.whole(watched));
-    answer
+/// The slots a server says nothing of while a container is open: the armor
+/// and the offhand (F4).
+fn worn() -> [LiveSlot; 5] {
+    [5, 6, 7, 8, 45].map(slot)
+}
+
+/// `update` with `slots` not known any more.
+fn unknown(update: LiveUpdate, slots: impl IntoIterator<Item = LiveSlot>) -> LiveUpdate {
+    slots.into_iter().fold(update, |update, slot| {
+        update.with_slot(slot, SlotValue::NotKnown)
+    })
+}
+
+/// `facts` as they're known beside an open container.
+fn beside_a_container(facts: &LiveFacts) -> LiveFacts {
+    let mut beside = facts.clone();
+    beside.apply(&unknown(LiveUpdate::default(), worn()));
+    beside
+}
+
+/// What a viewer who sees the bot and doesn't manage it may have of it.
+fn without_place(_: BotId) -> LiveParts {
+    parts([LivePart::Vitals, LivePart::Inventory])
 }
 
 /// The service over the registry it's told by, on a clock the test moves.
@@ -282,12 +300,14 @@ impl Rig {
         self.facts.watch(session, &bots).unwrap()
     }
 
-    /// What a watch of `named` of bot `n` is answered with, as facts.
+    /// What a watch of `named` of bot `n` is answered with, as facts: always
+    /// whole.
     fn known(&self, session: SocketSession, n: u8, named: LiveParts) -> LiveFacts {
         let answer = self.watch(session, &[(n, named)]);
         assert_eq!(answer.len(), 1);
-        assert_eq!(answer[0].facts.forgotten(), LiveParts::NONE);
-        applied([&answer[0].facts])
+        let known = applied([&answer[0].facts]);
+        assert_eq!(answer[0].facts, known.whole(named));
+        known
     }
 }
 
@@ -309,9 +329,14 @@ fn applied<'a>(updates: impl IntoIterator<Item = &'a LiveUpdate>) -> LiveFacts {
     facts
 }
 
+/// The next frame `feed` has due at `now`, for a viewer who may have it all.
+fn take(feed: &mut FactsFeed, now: Instant) -> Option<(BotId, LiveUpdate)> {
+    feed.take(now, |_| LiveParts::ALL)
+}
+
 /// Every frame `feed` has due, without a wait: its gap is none.
 fn frames(feed: &mut FactsFeed) -> Vec<(BotId, LiveUpdate)> {
-    core::iter::from_fn(|| feed.take(Instant::now())).collect()
+    core::iter::from_fn(|| take(feed, Instant::now())).collect()
 }
 
 // --- What the agents are asked for ---------------------------------------------------------
@@ -338,15 +363,19 @@ fn a_first_watch_asks_the_stream_that_holds_the_bot() {
             (bot(2), parts(VITALS)),
         ]
     );
+    let answered = |n, named| WatchedFacts {
+        bot: bot(n),
+        agent_too_old: false,
+        facts: LiveUpdate::forgetting(parts(named)),
+    };
     assert_eq!(
-        answer
-            .iter()
-            .map(|watched| (watched.bot, watched.agent_too_old))
-            .collect::<Vec<_>>(),
-        [(bot(2), false), (bot(1), false)],
-        "in the request's order"
+        answer,
+        [
+            answered(2, vec![LivePart::Vitals]),
+            answered(1, vec![LivePart::Vitals, LivePart::Place]),
+        ],
+        "in the request's order, and nothing is known yet"
     );
-    assert!(answer.iter().all(|watched| watched.facts.is_empty()));
 }
 
 #[test]
@@ -356,7 +385,7 @@ fn a_second_viewer_is_given_the_whole_state_without_the_agent_being_asked_again(
     let close = parts([LivePart::Vitals, LivePart::Inventory]);
     rig.watch(session(1, 1), &[(1, close)]);
     let whole = inventory(&dirt(3)).with_vitals(vitals(7.0));
-    rig.tell(&stream, 1, answer(&whole, close));
+    rig.tell(&stream, 1, whole.whole(close));
     assert_eq!(stream.watches().len(), 1);
 
     let second = rig.known(session(2, 2), 1, close);
@@ -395,7 +424,7 @@ fn a_part_nobody_watches_any_more_is_forgotten() {
     rig.watch(session(1, 1), &[(1, parts(VITALS))]);
     rig.watch(session(2, 2), &[(1, close)]);
     let whole = inventory(&dirt(3)).with_vitals(vitals(7.0));
-    rig.tell(&stream, 1, answer(&whole, close));
+    rig.tell(&stream, 1, whole.whole(close));
 
     rig.watch(session(2, 2), &[]);
 
@@ -536,7 +565,8 @@ fn an_agent_from_before_live_facts_is_never_sent_a_watch_and_its_bots_say_so() {
     let renewed = rig.watch(session(1, 1), &[(1, parts(VITALS))]);
 
     assert!(answer[0].agent_too_old && renewed[0].agent_too_old);
-    assert!(renewed[0].facts.is_empty(), "it was never asked");
+    let nothing = LiveUpdate::forgetting(parts(VITALS));
+    assert_eq!(renewed[0].facts, nothing, "it was never asked");
     assert_eq!(stream.watches(), []);
 }
 
@@ -727,77 +757,146 @@ fn facts_nobody_asked_for_go_nowhere() {
     );
 }
 
-// --- An answer in pieces -------------------------------------------------------------------
+// --- Every message is what it says (F8) ----------------------------------------------------
 
-/// Whether the second viewer's watch makes the first one's inventory go
-/// away while the bot tells it anew.
+/// A second viewer's watch makes the bot tell everything anew, in pieces,
+/// while its armor and offhand aren't known. The first viewer hears only what
+/// differs, and nothing is forgotten.
 #[test]
-fn an_answer_in_pieces_never_makes_a_viewer_forget_what_is_told_anew() {
+fn a_second_watch_while_slots_arent_known_tells_the_first_viewer_only_what_differs() {
     let rig = Rig::new();
     let stream = rig.stream(1, &[1]);
     let first = session(1, 1);
     rig.watch(first, &[(1, parts(INVENTORY))]);
-    let before = inventory(&heavy(1));
-    for piece in answer(&before, parts(INVENTORY)).split() {
+    let before = beside_a_container(&inventory(&heavy(1)));
+    for piece in before.whole(parts(INVENTORY)).split() {
         rig.tell_next(&stream, 1, piece);
     }
     let mut feed = rig.facts.feed(first.session_id, Duration::ZERO);
-    let _whole = frames(&mut feed);
+    let mut seen = applied(frames(&mut feed).iter().map(|(_, update)| update));
+    assert_eq!(seen, before);
 
     // The second viewer asks for the vitals too, so everything is told anew.
     let more = parts([LivePart::Vitals, LivePart::Inventory]);
-    rig.watch(session(2, 2), &[(1, more)]);
-    let after = inventory(&heavy(1))
-        .with_known_slots(
-            Some(held(4)),
-            LiveSlot::all().map(|slot| (slot, (slot.get() != 40).then(|| heavy(1)))),
-        )
-        .with_vitals(vitals(7.0));
-    let pieces = answer(&after, more).split();
+    let second = rig.known(session(2, 2), 1, more);
+    let changes = LiveUpdate::default()
+        .with_held(held(4))
+        .with_slot(slot(8), SlotValue::Item(heavy(1)))
+        .with_slot(slot(40), SlotValue::Empty)
+        .with_slot(slot(44), SlotValue::NotKnown);
+    let mut after = before.clone().with_vitals(vitals(7.0));
+    after.apply(&changes);
+    let pieces = after.whole(more).split();
     let count = pieces.len();
-    let mut seen = before.clone();
-    let mut told = Vec::new();
+    let mut told = LiveUpdate::default();
     for piece in pieces {
         rig.tell_next(&stream, 1, piece);
         for (_, update) in frames(&mut feed) {
             seen.apply(&update);
-            told.push(update);
+            told.merge(update);
         }
-        assert!(seen.inventory_is_whole());
     }
 
+    assert_eq!(second, before, "what's known, whole");
     assert!(count > 1, "{count} pieces");
+    assert_eq!(told, changes);
     assert_eq!(seen, after.only(parts(INVENTORY)));
-    let changed: usize = told.iter().map(|update| update.slots().count()).sum();
-    assert_eq!(changed, 1, "only what differs is said");
     assert_eq!(rig.known(session(2, 2), 1, more), after);
 }
 
-#[test]
-fn what_an_answer_in_pieces_leaves_untold_is_forgotten_once_its_time_is_over() {
+/// The bot left its world and is in the next one before the message went
+/// out, right after a watch or long after it: what the message forgets is
+/// forgotten, and only what it tells is known.
+#[rstest]
+#[case::right_after_a_watch(Duration::ZERO)]
+#[case::long_after_it(Duration::from_secs(20))]
+fn an_inventory_forgotten_and_told_in_part_is_known_in_that_part(#[case] since: Duration) {
     let rig = Rig::new();
     let stream = rig.stream(1, &[1]);
+    let watcher = session(1, 1);
     let close = parts(INVENTORY);
-    rig.watch(session(1, 1), &[(1, close)]);
-    rig.tell(&stream, 1, answer(&inventory(&dirt(3)), close));
+    rig.watch(watcher, &[(1, close)]);
+    rig.tell(&stream, 1, inventory(&dirt(3)).whole(close));
+    let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
+    let _open = frames(&mut feed);
     rig.watch(session(2, 2), &[(1, LiveParts::ALL)]);
+    rig.clock.advance(since);
 
-    // The first piece comes, and never the others.
-    let piece = LiveUpdate::forgetting(LiveParts::ALL)
+    let update = LiveUpdate::forgetting(close)
         .with_held(held(2))
-        .with_slot(slot(5), Some(dirt(9)));
-    rig.tell_next(&stream, 1, piece);
-    let meanwhile = rig.known(session(3, 3), 1, close);
-    rig.clock.advance(RETELLING);
-    rig.facts.sweep();
-    let over = rig.known(session(3, 3), 1, close);
+        .with_slot(slot(5), SlotValue::Item(dirt(9)));
+    rig.tell_next(&stream, 1, update.clone());
 
-    assert!(meanwhile.inventory_is_whole());
-    assert_eq!(meanwhile.slot(slot(5)), Some(Some(&dirt(9))));
+    let now = LiveFacts::new().with_known_slots(held(2), [(slot(5), SlotValue::Item(dirt(9)))]);
+    assert_eq!(rig.known(session(3, 3), 1, close), now);
+    let mut seen = inventory(&dirt(3));
+    for (_, frame) in frames(&mut feed) {
+        seen.apply(&frame);
+    }
+    assert_eq!(seen, now);
+}
+
+/// A bot opens a container and closes it: five slots stop being known, and
+/// are known again. Nothing else of the inventory is told for it.
+#[test]
+fn slots_that_stop_being_known_are_told_alone_and_so_are_they_when_they_come_back() {
+    let rig = Rig::new();
+    let stream = rig.stream(1, &[1]);
+    let watcher = session(1, 1);
+    let close = parts(INVENTORY);
+    rig.watch(watcher, &[(1, close)]);
+    let whole = inventory(&dirt(3));
+    rig.tell(&stream, 1, whole.whole(close));
+    let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
+    let _open = frames(&mut feed);
+    let beside = beside_a_container(&whole);
+
+    rig.tell_next(&stream, 1, whole.diff(&beside, close));
+    let opened = frames(&mut feed);
+    let meanwhile = rig.known(session(2, 2), 1, close);
+    rig.tell_next(&stream, 1, beside.diff(&whole, close));
+    let closed = frames(&mut feed);
+
     assert_eq!(
-        over,
-        LiveFacts::new().with_known_slots(Some(held(2)), [(slot(5), Some(dirt(9)))])
+        opened,
+        [(bot(1), unknown(LiveUpdate::default(), worn()))],
+        "not known, and nothing else said"
     );
+    assert_eq!(meanwhile, beside);
+    let back = worn()
+        .into_iter()
+        .fold(LiveUpdate::default(), |back, slot| {
+            back.with_slot(slot, SlotValue::Item(dirt(3)))
+        });
+    assert_eq!(closed, [(bot(1), back)]);
+    assert_eq!(rig.known(session(2, 2), 1, close), whole);
+}
+
+/// Slots without the held one aren't known (F2): the first piece of an
+/// answer was lost, say. No viewer is told of them, so they aren't kept
+/// either, or they'd count as told once the held slot comes.
+#[test]
+fn slots_told_without_the_held_one_are_neither_known_nor_kept() {
+    let rig = Rig::new();
+    let stream = rig.stream(1, &[1]);
+    let watcher = session(1, 1);
+    let close = parts(INVENTORY);
+    rig.watch(watcher, &[(1, close)]);
+    let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
+    let mut seen = applied(frames(&mut feed).iter().map(|(_, update)| update));
+
+    let alone = LiveUpdate::default().with_slot(slot(9), SlotValue::Item(dirt(3)));
+    rig.tell_next(&stream, 1, alone);
+    let early = frames(&mut feed);
+    rig.tell_next(&stream, 1, LiveUpdate::default().with_held(held(0)));
+    for (_, frame) in frames(&mut feed) {
+        seen.apply(&frame);
+    }
+
+    assert_eq!(early, []);
+    let known = rig.known(watcher, 1, close);
+    assert_eq!(known, LiveFacts::new().with_known_slots(held(0), []));
+    assert_eq!(seen, known, "the viewer was never told of it");
 }
 
 /// The bot left its world: nothing of it is told anew.
@@ -809,7 +908,7 @@ fn a_part_the_bot_no_longer_knows_is_forgotten_at_once() {
     let whole = inventory(&dirt(3))
         .with_vitals(vitals(7.0))
         .with_place(place(1.0));
-    rig.tell(&stream, 1, answer(&whole, LiveParts::ALL));
+    rig.tell(&stream, 1, whole.whole(LiveParts::ALL));
     let mut feed = rig.facts.feed(session(1, 1).session_id, Duration::ZERO);
     let _whole = frames(&mut feed);
 
@@ -976,15 +1075,15 @@ fn a_socket_is_owed_every_change_merged_and_one_frame_a_bot_in_its_gap() {
     let healthy = |health: f32| LiveUpdate::default().with_vitals(vitals(health));
 
     rig.tell_next(&stream, 1, healthy(9.0));
-    let first = feed.take(begun);
+    let first = take(&mut feed, begun);
     for health in [8.0, 7.0, 6.0] {
         rig.tell_next(&stream, 1, healthy(health));
     }
     let within = begun + Duration::from_millis(249);
-    let too_soon = (feed.take(within), feed.due(within));
+    let too_soon = (take(&mut feed, within), feed.due(within));
     rig.tell_next(&stream, 2, healthy(3.0));
-    let another_bot = feed.take(within);
-    let merged = feed.take(begun + FASTEST);
+    let another_bot = take(&mut feed, within);
+    let merged = take(&mut feed, begun + FASTEST);
 
     assert_eq!(first, Some((bot(1), healthy(9.0))));
     assert_eq!(too_soon, (None, Some(begun + FASTEST)));
@@ -1030,13 +1129,13 @@ fn a_heavy_update_goes_out_in_pieces_in_order_and_a_change_meanwhile_joins_them(
         rig.tell_next(&stream, 1, piece);
     }
 
-    let (_, first) = feed.take(Instant::now()).unwrap();
+    let (_, first) = take(&mut feed, Instant::now()).unwrap();
     rig.tell_next(
         &stream,
         1,
         LiveUpdate::default()
-            .with_slot(slot(5), None)
-            .with_slot(slot(45), Some(dirt(1))),
+            .with_slot(slot(5), SlotValue::Empty)
+            .with_slot(slot(45), SlotValue::Item(dirt(1))),
     );
     let rest = frames(&mut feed);
 
@@ -1049,8 +1148,8 @@ fn a_heavy_update_goes_out_in_pieces_in_order_and_a_change_meanwhile_joins_them(
     }
     let seen = applied(updates);
     assert_eq!(seen, rig.known(watcher, 1, parts(INVENTORY)));
-    assert_eq!(seen.slot(slot(5)), Some(None));
-    assert_eq!(seen.slot(slot(45)), Some(Some(&dirt(1))));
+    assert_eq!(seen.slot(slot(5)), &SlotValue::Empty);
+    assert_eq!(seen.slot(slot(45)), &SlotValue::Item(dirt(1)));
 }
 
 #[test]
@@ -1071,7 +1170,7 @@ fn the_bot_whose_last_frame_is_the_longest_ago_goes_first() {
             rig.tell_next(&stream, n, LiveUpdate::default().with_vitals(health));
         }
         let now = begun + FASTEST * 2 * u32::from(turn);
-        order.push(feed.take(now).unwrap().0);
+        order.push(take(&mut feed, now).unwrap().0);
     }
 
     assert_eq!(order, [1, 2, 3, 1, 2, 3].map(bot));
@@ -1182,7 +1281,7 @@ fn a_bot_its_viewer_may_no_longer_see_leaves_their_watch_alone() {
     let told = LiveUpdate::default().with_vitals(vitals(7.0));
     rig.tell(&stream, 1, told.clone());
 
-    theirs.unseen(bot(1));
+    theirs.judge(|_| LiveParts::NONE);
     let asked = stream.watches();
     let after = LiveUpdate::default().with_vitals(vitals(6.0));
     rig.tell_next(&stream, 1, after.clone());
@@ -1194,6 +1293,173 @@ fn a_bot_its_viewer_may_no_longer_see_leaves_their_watch_alone() {
         [(bot(1), parts(VITALS))],
         "only what's still watched"
     );
+}
+
+// --- What a viewer may have (F6) ------------------------------------------------------------
+
+/// A viewer who doesn't manage the bot any more loses its place and nothing
+/// else: at every socket of the session, at once, and the agent is asked for
+/// it no more.
+#[test]
+fn a_viewer_who_loses_the_place_hears_so_at_once_and_goes_on_without_it() {
+    let rig = Rig::new();
+    let mut stream = rig.stream(1, &[1, 2]);
+    let watcher = session(1, 1);
+    let open = parts([LivePart::Vitals, LivePart::Place]);
+    rig.watch(watcher, &[(1, open), (2, parts(VITALS))]);
+    rig.watch(session(2, 2), &[(1, parts(VITALS))]);
+    let told = |health: f32, x: f64| {
+        LiveUpdate::default()
+            .with_vitals(vitals(health))
+            .with_place(place(x))
+    };
+    rig.tell_next(&stream, 1, told(9.0, 1.0));
+    let _asked = stream.watches();
+    let begun = Instant::now();
+    let mut sockets = [
+        rig.facts.feed(watcher.session_id, FASTEST),
+        rig.facts.feed(watcher.session_id, FASTEST),
+    ];
+    for feed in &mut sockets {
+        while take(feed, begun).is_some() {}
+    }
+
+    // Both wait for the gap's end when the grant is lowered.
+    rig.tell_next(&stream, 1, told(8.0, 2.0));
+    sockets[0].judge(without_place);
+    let asked = stream.watches();
+    let lost = sockets
+        .each_mut()
+        .map(|feed| (feed.take(begun, without_place), feed.due(begun)));
+    rig.tell_next(&stream, 1, told(7.0, 3.0));
+    let later = begun + FASTEST;
+    let after = sockets
+        .each_mut()
+        .map(|feed| feed.take(later, without_place));
+
+    assert_eq!(asked, [(bot(1), parts(VITALS))]);
+    let forgotten = LiveUpdate::forgetting(parts([LivePart::Place])).with_vitals(vitals(8.0));
+    for (frame, due) in lost {
+        assert_eq!(frame, Some((bot(1), forgotten.clone())));
+        assert_eq!(due, None);
+    }
+    for frame in after {
+        assert_eq!(
+            frame,
+            Some((bot(1), LiveUpdate::default().with_vitals(vitals(7.0))))
+        );
+    }
+}
+
+/// The rights are judged where a frame is taken, whoever looked before: what
+/// waits holds a place, and the frame doesn't.
+#[test]
+fn a_frame_holds_only_what_its_viewer_may_have_when_its_taken() {
+    let rig = Rig::new();
+    let mut stream = rig.stream(1, &[1, 2]);
+    let watcher = session(1, 1);
+    rig.watch(watcher, &[(1, LiveParts::ALL), (2, parts(VITALS))]);
+    let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
+    let _open = frames(&mut feed);
+    let _asked = stream.watches();
+    let told = LiveUpdate::default().with_vitals(vitals(9.0));
+    rig.tell(&stream, 1, told.clone().with_place(place(1.0)));
+    rig.tell(&stream, 2, told.clone());
+
+    // Of bot 2 they may have nothing any more.
+    let may = |of: BotId| {
+        if of == bot(1) {
+            without_place(of)
+        } else {
+            LiveParts::NONE
+        }
+    };
+    let now = Instant::now();
+    let taken = [
+        feed.take(now, may),
+        feed.take(now, may),
+        feed.take(now, may),
+    ];
+
+    let mut frame = LiveUpdate::forgetting(parts([LivePart::Place]));
+    frame.merge(told);
+    assert_eq!(taken, [Some((bot(1), frame)), None, None]);
+    assert_eq!(feed.due(now), None);
+    assert_eq!(
+        stream.watches(),
+        [(bot(1), without_place(bot(1))), (bot(2), LiveParts::NONE)]
+    );
+}
+
+/// A viewer who watched nothing but the place hears that it's gone too,
+/// though the bot leaves their watch with it.
+#[test]
+fn a_viewer_who_watched_only_the_place_hears_that_its_gone() {
+    let rig = Rig::new();
+    let mut stream = rig.stream(1, &[1]);
+    let watcher = session(1, 1);
+    let place_alone = parts([LivePart::Place]);
+    rig.watch(watcher, &[(1, place_alone)]);
+    rig.tell(&stream, 1, LiveUpdate::default().with_place(place(1.0)));
+    let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
+    let _open = frames(&mut feed);
+    let _asked = stream.watches();
+
+    feed.judge(without_place);
+    let now = Instant::now();
+    let taken = [feed.take(now, without_place), feed.take(now, without_place)];
+
+    assert_eq!(
+        taken,
+        [Some((bot(1), LiveUpdate::forgetting(place_alone))), None]
+    );
+    assert_eq!(stream.watches(), [(bot(1), LiveParts::NONE)]);
+}
+
+/// Neither does a frame that says so wait for a bot they don't see any more
+/// by then: `bot_removed` is all they hear.
+#[test]
+fn a_place_lost_with_the_bot_is_no_frame() {
+    let rig = Rig::new();
+    let stream = rig.stream(1, &[1]);
+    let watcher = session(1, 1);
+    rig.watch(watcher, &[(1, parts([LivePart::Place]))]);
+    rig.tell(&stream, 1, LiveUpdate::default().with_place(place(1.0)));
+    let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
+    let _open = frames(&mut feed);
+
+    feed.judge(without_place);
+    let now = Instant::now();
+    let taken = feed.take(now, |_| LiveParts::NONE);
+
+    assert_eq!(taken, None);
+    assert_eq!(feed.due(now), None);
+}
+
+/// Manage is taken and given back while the socket sends nothing. The page's
+/// new watch is answered with the place, and what waited since the loss
+/// must not take it away again.
+#[test]
+fn a_part_given_back_and_watched_anew_isnt_undone_by_what_waited() {
+    let rig = Rig::new();
+    let stream = rig.stream(1, &[1]);
+    let watcher = session(1, 1);
+    rig.watch(watcher, &[(1, LiveParts::ALL)]);
+    // The other one goes on, so the server goes on knowing.
+    rig.watch(session(2, 2), &[(1, LiveParts::ALL)]);
+    rig.tell(&stream, 1, LiveUpdate::default().with_place(place(1.0)));
+    let mut feed = rig.facts.feed(watcher.session_id, Duration::ZERO);
+    let _open = frames(&mut feed);
+
+    feed.judge(without_place);
+    let mut seen = rig.known(watcher, 1, LiveParts::ALL);
+    let answered = seen.clone();
+    for (_, frame) in frames(&mut feed) {
+        seen.apply(&frame);
+    }
+
+    assert_eq!(answered.place(), Some(&place(1.0)));
+    assert_eq!(seen, answered);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1228,7 +1494,7 @@ fn no_debug_output_holds_a_fact() {
     let whole = inventory(&dirt(3))
         .with_vitals(vitals(7.0))
         .with_place(place(12_345.5));
-    rig.tell(&stream, 1, answer(&whole, LiveParts::ALL));
+    rig.tell(&stream, 1, whole.whole(LiveParts::ALL));
     let answered = rig.watch(watcher, &[(1, LiveParts::ALL)]);
 
     let printed = format!("{:?} {feed:?} {answered:?}", rig.facts);
@@ -1257,8 +1523,11 @@ enum Step {
     Say,
     /// The socket sends one frame.
     Frame,
-    /// The page sends its watch again, for these parts.
+    /// The page sends its watch again, for these parts, of which it may have
+    /// no place while its user doesn't manage the bot.
     Renew(LiveParts),
+    /// The page's user manages the bot from now on, or only sees it.
+    Manage(bool),
     /// Another viewer comes for these parts, or goes.
     Other(LiveParts),
     /// The server looks everything over.
@@ -1287,7 +1556,7 @@ impl Honest {
     fn hear(&mut self, asked: LiveParts) {
         self.asked = asked;
         self.said = self.world.only(asked);
-        self.owed = answer(&self.said, asked);
+        self.owed = self.said.whole(asked);
     }
 
     /// Its next message, about a third of a whole inventory.
@@ -1301,23 +1570,49 @@ impl Honest {
     }
 }
 
+/// A bot that knows some of its slots: its armor and its offhand come and go
+/// with every container it opens, and any other may.
 fn some_facts() -> impl Strategy<Value = LiveFacts> {
-    (0_u8..20, 0_u8..4, 1_u32..4, 1_u32..4).prop_map(|(health, x, first, last)| {
-        LiveFacts::new()
+    let some_slot = || {
+        prop_oneof![
+            1 => Just(SlotValue::NotKnown),
+            1 => Just(SlotValue::Empty),
+            2 => (1_u32..4).prop_map(|count| SlotValue::Item(dirt(count))),
+        ]
+    };
+    let slots = prop::collection::vec(some_slot(), 4);
+    (0_u8..20, 0_u8..4, any::<bool>(), slots).prop_map(|(health, x, container, some)| {
+        let whole = LiveFacts::new()
             .with_known_slots(
-                Some(held(x)),
+                held(x),
                 LiveSlot::all().map(|slot| {
-                    let count = match slot.get() {
-                        5 => first,
-                        45 => last,
-                        _ => 1,
+                    let value = match slot.get() {
+                        5 => some.first(),
+                        20 => some.get(1),
+                        36 => some.get(2),
+                        45 => some.get(3),
+                        _ => None,
                     };
-                    (slot, Some(dirt(count)))
+                    (slot, value.cloned().unwrap_or(SlotValue::Item(dirt(1))))
                 }),
             )
             .with_vitals(vitals(f32::from(health)))
-            .with_place(place(f64::from(x)))
+            .with_place(place(f64::from(x)));
+        if container {
+            beside_a_container(&whole)
+        } else {
+            whole
+        }
     })
+}
+
+/// What the page's user may have of the bot, by whether they manage it.
+fn may(manages: bool) -> LiveParts {
+    if manages {
+        LiveParts::ALL
+    } else {
+        without_place(bot(1))
+    }
 }
 
 fn some_parts() -> impl Strategy<Value = LiveParts> {
@@ -1332,6 +1627,7 @@ fn step() -> impl Strategy<Value = Step> {
         6 => Just(Step::Say),
         3 => Just(Step::Frame),
         2 => some_parts().prop_map(Step::Renew),
+        1 => any::<bool>().prop_map(Step::Manage),
         1 => some_parts().prop_map(Step::Other),
         1 => Just(Step::Other(LiveParts::NONE)),
         1 => Just(Step::Sweep),
@@ -1341,13 +1637,16 @@ fn step() -> impl Strategy<Value = Step> {
 proptest! {
     /// Whatever happens in between, a page that takes its last answer and
     /// then every frame in turn holds what the bot is like, once everybody
-    /// said what they had to.
+    /// said what they had to: each slot as it is, empty or not known, and the
+    /// place only while its user manages the bot. No answer and no frame
+    /// holds a place while they don't.
     #[test]
     fn a_page_ends_up_with_what_the_bot_is_like(steps in prop::collection::vec(step(), 1..60)) {
         let rig = Rig::new();
         let mut stream = rig.stream(1, &[1]);
         let mut agent = Honest::default();
         let page = session(1, 1);
+        let mut manages = true;
         let mut watched = LiveParts::ALL;
         let mut seen = rig.known(page, 1, watched);
         let mut feed = rig.facts.feed(page.session_id, Duration::ZERO);
@@ -1367,13 +1666,23 @@ proptest! {
                     }
                 }
                 Step::Frame => {
-                    if let Some((_, frame)) = feed.take(Instant::now()) {
+                    if let Some((_, frame)) = feed.take(Instant::now(), |_| may(manages)) {
+                        prop_assert!(manages || frame.place().is_none());
                         seen.apply(&frame);
                     }
                 }
                 Step::Renew(wanted) => {
-                    watched = wanted;
-                    seen = rig.known(page, 1, watched);
+                    let wanted = parts(wanted.iter().filter(|part| may(manages).contains(*part)));
+                    if !wanted.is_empty() {
+                        watched = wanted;
+                        seen = rig.known(page, 1, watched);
+                    }
+                }
+                Step::Manage(now) => {
+                    manages = now;
+                    feed.judge(|_| may(manages));
+                    // What was lost comes back only with a new watch.
+                    watched = parts(watched.iter().filter(|part| may(manages).contains(*part)));
                 }
                 Step::Other(wanted) => {
                     let wanted = (!wanted.is_empty()).then_some((1, wanted));
@@ -1388,8 +1697,10 @@ proptest! {
         while let Some(update) = agent.say() {
             rig.tell_next(&stream, 1, update);
         }
-        for (_, frame) in frames(&mut feed) {
-            prop_assert!(frame.forgotten().iter().all(|part| watched.contains(part)));
+        while let Some((_, frame)) = feed.take(Instant::now(), |_| may(manages)) {
+            prop_assert!(manages || frame.place().is_none());
+            let unwatched = frame.forgotten().iter().find(|part| !watched.contains(*part));
+            prop_assert!(unwatched.is_none_or(|part| part == LivePart::Place));
             seen.apply(&frame);
         }
 

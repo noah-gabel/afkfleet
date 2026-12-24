@@ -66,7 +66,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use chrono::{DateTime, Utc};
 use fleet_api_types::facts::{FACTS_EVENT_MAX_WEIGHT, WATCH_LEASE_SECS};
 use fleet_core::id::{BotId, SessionId, UserId};
-use fleet_core::live::{LiveFacts, LivePart, LiveParts, LiveSlot, LiveUpdate};
+use fleet_core::live::{LiveFacts, LivePart, LiveParts, LiveSlot, LiveUpdate, SlotValue};
 use fleet_core::system::Clock;
 use fleet_core::time::{add, elapsed};
 use fleet_proto::control::FACTS_LEVEL;
@@ -76,6 +76,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
 use super::auth::{SocketCheckError, SocketSession, TokenService};
+use super::events::LiveRights;
 use crate::ports::live_agents::{FactsSource, LiveAgents, WatchRefused};
 use crate::ports::live_facts::FactsKeeper;
 
@@ -244,7 +245,7 @@ impl Bot {
             self.untold = (tells_inventory && answers).then(|| Untold {
                 held: self.facts.held().is_some(),
                 slots: LiveSlot::all()
-                    .filter(|slot| self.facts.slot(*slot).is_some())
+                    .filter(|slot| *self.facts.slot(*slot) != SlotValue::NotKnown)
                     .collect(),
                 ends_at: add(now, RETELLING),
             });
@@ -272,9 +273,13 @@ impl Bot {
         let held = self.facts.held().filter(|_| !untold.held);
         let known: Vec<_> = LiveSlot::all()
             .filter(|slot| !untold.slots.contains(slot))
-            .filter_map(|slot| Some((slot, self.facts.slot(slot)?.cloned())))
+            .map(|slot| (slot, self.facts.slot(slot).clone()))
             .collect();
-        Some(self.facts.clone().with_known_slots(held, known))
+        let inventory = LiveParts::of([LivePart::Inventory]);
+        Some(match held {
+            Some(held) => self.facts.clone().with_known_slots(held, known),
+            None => self.facts.only(all_but(inventory)),
+        })
     }
 }
 
@@ -762,7 +767,12 @@ impl LiveFactsService {
 
     /// Notes that `session`, if its lease still is the one it was checked
     /// for, counted at `commits`.
-    fn note_checked(&self, session: &SocketSession, commits: u64) {
+    fn note_checked(
+        &self,
+        session: &SocketSession,
+        commits: u64,
+        _may: impl Fn(BotId) -> LiveParts,
+    ) {
         let mut state = self.inner.state();
         if let Some(lease) = state
             .leases
@@ -846,7 +856,11 @@ impl FactsFeed {
     /// Takes the next frame due at `now`: the bot whose last one is the
     /// longest ago, and as much of what's owed of it as one frame carries.
     /// The rest stays owed.
-    pub fn take(&mut self, now: Instant) -> Option<(BotId, LiveUpdate)> {
+    pub fn take(
+        &mut self,
+        now: Instant,
+        _may: impl Fn(BotId) -> LiveParts,
+    ) -> Option<(BotId, LiveUpdate)> {
         let mut state = self.inner.state();
         let State { leases, feeds, .. } = &mut *state;
         let feed = feeds.get_mut(&self.id)?;
@@ -882,9 +896,8 @@ impl FactsFeed {
         Some((bot, first))
     }
 
-    /// The viewer may no longer see `bot`: the session doesn't watch it any
-    /// more, whatever its lease says.
-    pub fn unseen(&mut self, bot: BotId) {
+    /// The viewer may have of each bot only what `may` says now.
+    pub fn judge(&mut self, may: impl Fn(BotId) -> LiveParts) {
         let now = self.inner.clock.now();
         let mut state = self.inner.state();
         let Some(session) = state.feeds.get(&self.id).map(|feed| feed.session) else {
@@ -895,7 +908,8 @@ impl FactsFeed {
         };
         let (holder, ends_at) = (lease.session, lease.ends_at);
         let mut bots = lease.bots.clone();
-        if bots.remove(&bot).is_some() {
+        bots.retain(|bot, _| !may(*bot).is_empty());
+        if bots.len() < lease.bots.len() {
             let touched = state.set_watch(holder, bots, ends_at);
             self.inner.ask(&mut state, &touched, now);
         }
@@ -925,9 +939,10 @@ pub struct LiveFactsSweep {
 }
 
 impl LiveFactsSweep {
-    /// The sweep of `facts`, asking `tokens` whether a session still counts.
+    /// The sweep of `facts`, asking `tokens` whether a session still counts,
+    /// and `rights` what its user may still have.
     #[must_use]
-    pub const fn new(facts: LiveFactsService, tokens: TokenService) -> Self {
+    pub fn new(facts: LiveFactsService, tokens: TokenService, _rights: LiveRights) -> Self {
         Self {
             facts,
             tokens,
@@ -998,7 +1013,9 @@ impl LiveFactsSweep {
     async fn check(&self, sessions: &[SocketSession], commits: u64) {
         for session in sessions {
             match self.tokens.check_socket(session).await {
-                Ok(()) => self.facts.note_checked(session, commits),
+                Ok(()) => self
+                    .facts
+                    .note_checked(session, commits, |_| LiveParts::ALL),
                 Err(SocketCheckError::Refused(reason)) => {
                     debug!(
                         session_id = %session.session_id,
@@ -1046,10 +1063,7 @@ fn known(facts: &LiveFacts) -> LiveParts {
     let known = [
         (LivePart::Vitals, facts.vitals().is_some()),
         (LivePart::Place, facts.place().is_some()),
-        (
-            LivePart::Inventory,
-            facts.held().is_some() || LiveSlot::all().any(|slot| facts.slot(slot).is_some()),
-        ),
+        (LivePart::Inventory, facts.held().is_some()),
     ];
     let known = known
         .into_iter()
@@ -1091,8 +1105,8 @@ fn retold(update: &LiveUpdate, forgotten: LiveParts, parts: LiveParts) -> LiveUp
         if let Some(held) = update.held() {
             retold = retold.with_held(held);
         }
-        for (slot, item) in update.slots() {
-            retold = retold.with_slot(slot, item.cloned());
+        for (slot, value) in update.slots() {
+            retold = retold.with_slot(slot, value.clone());
         }
     }
     retold
@@ -1283,7 +1297,7 @@ mod tests {
             healthy(20)
                 .with_place(place)
                 .with_held(HotbarSlot::try_from(0).unwrap()),
-            |whole, slot| whole.with_slot(slot, Some(item.clone())),
+            |whole, slot| whole.with_slot(slot, SlotValue::Item(item.clone())),
         );
         tell(&service, whole);
         assert_eq!(items_at(&service).len(), LiveSlot::all().count());
@@ -1294,13 +1308,20 @@ mod tests {
         service.keeper().told(OneStream::source(), bot(), update);
     }
 
+    fn item_at(value: &SlotValue) -> Option<*const LiveItem> {
+        match value {
+            SlotValue::Item(item) => Some(core::ptr::from_ref(item)),
+            SlotValue::Empty | SlotValue::NotKnown => None,
+        }
+    }
+
     /// Where in memory each item kept of the bot is. Copying the facts puts
     /// the copy elsewhere, since the first ones still stand meanwhile.
     fn items_at(service: &LiveFactsService) -> Vec<*const LiveItem> {
         let state = service.inner.state();
         let facts = &state.bots.get(&bot()).unwrap().facts;
         LiveSlot::all()
-            .filter_map(|slot| facts.slot(slot)?.map(core::ptr::from_ref))
+            .filter_map(|slot| item_at(facts.slot(slot)))
             .collect()
     }
 
@@ -1358,10 +1379,11 @@ mod tests {
         for n in [1, 2, 3] {
             watch(session(n));
         }
-        service.note_checked(&session(1), 6);
-        service.note_checked(&session(2), 5);
+        let note = |of, commits| service.note_checked(&of, commits, |_| LiveParts::ALL);
+        note(session(1), 6);
+        note(session(2), 5);
         // Of nobody who watches, or not any more: no lease comes of it.
-        service.note_checked(&session(4), 6);
+        note(session(4), 6);
 
         let after_a_commit = service.unchecked(7);
         let at_6 = service.unchecked(6);
@@ -1370,7 +1392,7 @@ mod tests {
         let mut refreshed = session(1);
         refreshed.times.refreshed_at += chrono::TimeDelta::minutes(5);
         watch(refreshed);
-        service.note_checked(&session(1), 6);
+        note(session(1), 6);
         let anchors_moved = service.unchecked(6);
 
         assert_eq!(after_a_commit, [session(3), session(2), session(1)]);
@@ -1378,6 +1400,28 @@ mod tests {
         assert_eq!(renewed, [session(3), session(2)]);
         assert_eq!(anchors_moved.len(), 3);
         assert!(anchors_moved.contains(&refreshed));
+    }
+
+    /// A watch judged on the rights before a commit can be set after the
+    /// sweep checked its session at that commit. What it asks for beyond the
+    /// watch before it was never judged there, so it is again.
+    #[test]
+    fn a_renewal_that_asks_for_more_is_checked_again() {
+        let service = LiveFactsService::new(Arc::new(ManualClock::new(at())), Arc::new(OneStream));
+        let vitals = LiveParts::of([LivePart::Vitals]);
+        let wide = LiveParts::of([LivePart::Vitals, LivePart::Place]);
+        let watch = |parts| service.watch(session(1), &[(bot(), parts)]).unwrap();
+        watch(vitals);
+        service.note_checked(&session(1), 6, |_| LiveParts::ALL);
+
+        watch(wide);
+        let wider = service.unchecked(6);
+        service.note_checked(&session(1), 6, |_| LiveParts::ALL);
+        watch(vitals);
+        let narrower = service.unchecked(6);
+
+        assert_eq!(wider, [session(1)]);
+        assert_eq!(narrower, []);
     }
 
     /// What's owed to a viewer who reads slowly can be a whole inventory.
@@ -1389,7 +1433,7 @@ mod tests {
             let state = service.inner.state();
             let owed = state.feeds.get(&feed.id).unwrap().owed.get(&bot()).unwrap();
             owed.slots()
-                .filter_map(|(_, item)| item.map(core::ptr::from_ref))
+                .filter_map(|(_, value)| item_at(value))
                 .collect::<Vec<_>>()
         };
         let before = owed_at();

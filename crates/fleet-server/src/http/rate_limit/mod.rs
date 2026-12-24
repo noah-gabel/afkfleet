@@ -978,6 +978,48 @@ mod tests {
         assert_eq!(limits.check_facts_watch(user(1)), Ok(()));
     }
 
+    /// A watch is one of its user's requests like any other, and one of
+    /// their watches besides: the general limit first, so a watch it refuses
+    /// spends none of the other.
+    #[test]
+    fn a_watch_spends_its_users_general_limit_and_then_the_watches_own() {
+        let count = |n| NonZeroU32::new(n).unwrap();
+        let clock = ManualClock::new(start());
+        let limits = RateLimits::new(
+            &RateLimitConfig {
+                per_user: Rate::per_minute(count(3)),
+                facts_watches: Rate::per_minute(count(2)),
+                ..tight()
+            },
+            Arc::new(clock.clone()),
+        );
+        let watch = |of| limits.check_authed(RateClass::Watch, user(of)).is_ok();
+        let request = |of| limits.check_authed(RateClass::Standard, user(of)).is_ok();
+        let refused = || {
+            let refused = limits.take_refusals();
+            (refused.per_user, refused.facts_watches)
+        };
+
+        let watches = [watch(1), watch(1), watch(1)];
+        let by_the_watches = refused();
+        let request_after = request(1);
+        let by_the_general = refused();
+        let requests = [request(2), request(2), request(2), watch(2)];
+        let general_first = refused();
+        let watches_left = limits.0.facts_watches.len();
+
+        assert_eq!(watches, [true, true, false]);
+        assert_eq!(by_the_watches, (0, 1));
+        assert!(
+            !request_after,
+            "the watches spent nothing of the general one"
+        );
+        assert_eq!(by_the_general, (1, 0));
+        assert_eq!(requests, [true, true, true, false]);
+        assert_eq!(general_first, (1, 0));
+        assert_eq!(watches_left, 1, "user 2's refused watch spent one");
+    }
+
     #[test]
     fn screen_reads_are_refused_past_their_burst_apart_from_other_users() {
         let limits = RateLimits::new(&tight(), Arc::new(ManualClock::new(start())));

@@ -1,7 +1,7 @@
 //! A watched bot's live facts on the socket (Plan.md P18.7; ADR-0063, F6):
 //! which sockets get them, that they carry values and are merged, never
-//! queued, how much and how often one frame goes, and that a revoke ends
-//! them for its viewer alone.
+//! queued, how much and how often one frame goes, that a revoke ends them
+//! for its viewer alone, and that losing Manage ends the place alone.
 
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -11,7 +11,8 @@ use fleet_api_types::facts::{FACTS_EVENT_MAX_BYTES, FACTS_EVENT_MAX_WEIGHT};
 use fleet_core::authz::{GrantLevel, Role};
 use fleet_core::id::{AccountId, BotId, UserId};
 use fleet_core::live::{
-    Food, Health, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, Vitals,
+    Food, Health, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, SlotValue,
+    Vitals,
 };
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::Position;
@@ -29,8 +30,8 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::super::bots::Stream;
-use super::super::support::{Options, Person, Seen, Setup, setup, setup_entry, setup_with};
-use super::bots::{agent_event, watched};
+use super::super::support::{Options, Person, Seen, Setup, T0, at, setup, setup_entry, setup_with};
+use super::bots::{Watched, agent_event, watched};
 use super::{
     Piped, Served, Socket, closed, next, next_event, next_event_after_pings, ready, said, ticket,
 };
@@ -101,6 +102,24 @@ impl Setup {
     pub(super) async fn revoke(&self, account: AccountId, user: UserId) {
         let mut tx = self.db.write().await.unwrap();
         assert!(tx.grants().delete(account, user).await.unwrap());
+        tx.commit(setup_entry()).await.unwrap();
+    }
+
+    /// `user`'s grant on `account` is `level` from now on.
+    pub(super) async fn regrant(
+        &self,
+        account: AccountId,
+        user: UserId,
+        level: GrantLevel,
+        by: UserId,
+    ) {
+        let mut tx = self.db.write().await.unwrap();
+        assert!(
+            tx.grants()
+                .set_level(account, user, level, by, at(T0))
+                .await
+                .unwrap()
+        );
         tx.commit(setup_entry()).await.unwrap();
     }
 
@@ -206,12 +225,12 @@ async fn a_socket_that_opens_on_a_live_watch_first_gets_what_is_known(
     let mut stream = setup.holding_facts(1, 1, &[watched.bot]);
     let served = Served::start(&setup).await;
     setup
-        .watch(&watched.viewer, &[(watched.bot, &["vitals", "place"])])
+        .watch(&watched.manager, &[(watched.bot, &["vitals", "place"])])
         .await;
     setup.tell(&stream, watched.bot, vitals(9.5));
     asked(&mut stream);
 
-    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    let mut socket = ready(&setup, &served, &watched.manager.token).await;
 
     assert_eq!(
         next_event_after_pings(&mut socket).await,
@@ -278,6 +297,185 @@ async fn a_revoke_ends_the_facts_of_one_viewer_while_the_others_go_on(
         asked(&mut stream),
         [(watched.bot, LiveParts::NONE)],
         "the revoked viewer still watches"
+    );
+}
+
+/// How a viewer loses Manage on the watched bot and still sees it.
+#[derive(Debug, Clone, Copy)]
+enum Loses {
+    /// The Manager's grant is lowered.
+    GrantLoweredTo(GrantLevel),
+    /// The Admin, who managed a Member's bot, has a grant to see it, and the
+    /// Member becomes an Admin.
+    OwnerRaised,
+}
+
+impl Loses {
+    /// Who loses it.
+    fn person(self, watched: &Watched) -> &Person {
+        match self {
+            Self::GrantLoweredTo(_) => &watched.manager,
+            Self::OwnerRaised => &watched.admin,
+        }
+    }
+
+    /// Commits it.
+    async fn happen(self, setup: &Setup, watched: &Watched) {
+        let by = watched.member.id;
+        match self {
+            Self::GrantLoweredTo(level) => {
+                setup
+                    .regrant(watched.account, watched.manager.id, level, by)
+                    .await;
+            }
+            Self::OwnerRaised => {
+                let mut tx = setup.db.write().await.unwrap();
+                assert!(
+                    tx.users()
+                        .set_role(watched.member.id, Role::Admin)
+                        .await
+                        .unwrap()
+                );
+                tx.commit(setup_entry()).await.unwrap();
+            }
+        }
+    }
+}
+
+/// `health`, and where the bot is: at `x` in the overworld.
+fn vitals_at(health: f32, x: f64) -> LiveUpdate {
+    let place = Place::try_new(
+        Position::try_new(x, 64.0, 0.5).unwrap(),
+        90.0,
+        0.0,
+        "minecraft:overworld".parse().unwrap(),
+    )
+    .unwrap();
+    vitals(health).with_place(place)
+}
+
+/// The viewer who loses Manage hears at once that the place is forgotten,
+/// and never of another one, while the rest of their watch goes on. Another
+/// one who manages the bot goes on with it all, and once they stop, the
+/// agent is asked for no place any more.
+async fn the_place_alone_ends(options: SqliteConnectOptions, loses: Loses) {
+    let setup = setup_with_gap(options, Duration::ZERO).await;
+    let watched = watched(&setup).await;
+    let (bot, loser) = (watched.bot, loses.person(&watched));
+    setup
+        .share(
+            watched.account,
+            watched.admin.id,
+            GrantLevel::View,
+            watched.member.id,
+        )
+        .await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    let served = Served::start(&setup).await;
+    let mut lost = ready(&setup, &served, &loser.token).await;
+    let mut kept = ready(&setup, &served, &watched.the_owner.token).await;
+    let wide = ["vitals", "place"].as_slice();
+    for person in [loser, &watched.the_owner] {
+        setup.watch(person, &[(bot, wide)]).await;
+    }
+    asked(&mut stream);
+    setup.tell(&stream, bot, vitals_at(9.0, 1.0));
+    for socket in [&mut lost, &mut kept] {
+        let frame = next_event_after_pings(socket).await;
+        assert_eq!(frame["facts"]["place"]["x"], 1.0);
+    }
+
+    loses.happen(&setup, &watched).await;
+    let forgotten = next_event_after_pings(&mut lost).await;
+    setup.tell(&stream, bot, vitals_at(8.0, 2.0));
+    let after = next_event_after_pings(&mut lost).await;
+    let others = next_event_after_pings(&mut kept).await;
+    let still_asked = asked(&mut stream);
+    setup.watch(&watched.the_owner, &[]).await;
+    let alone_asked = asked(&mut stream);
+    let renewed = setup.watch_as(loser, body(&[(bot, wide)])).await;
+    let without = setup.watch(loser, &[(bot, VITALS)]).await;
+
+    assert_eq!(
+        forgotten,
+        json!({
+            "type": "bot_facts",
+            "bot_id": bot.to_string(),
+            "facts": { "forgotten": ["place"] },
+        })
+    );
+    assert_eq!(
+        after,
+        vitals_frame(bot, 8.0),
+        "no place, and the rest goes on"
+    );
+    assert_eq!(others["facts"]["place"]["x"], 2.0);
+    assert_eq!(still_asked, [], "the other one still watches it");
+    assert_eq!(alone_asked, [(bot, LiveParts::of([LivePart::Vitals]))]);
+    assert_eq!(renewed.status, 403, "{}", renewed.text);
+    assert_eq!(
+        without["bots"][0]["facts"],
+        json!({ "vitals": { "health": 8.0, "food": 20 } })
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_grant_lowered_to_view_ends_the_place_alone(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    the_place_alone_ends(options, Loses::GrantLoweredTo(GrantLevel::View)).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_grant_lowered_to_control_ends_the_place_alone(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    the_place_alone_ends(options, Loses::GrantLoweredTo(GrantLevel::Control)).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_owner_who_becomes_an_admin_ends_another_admins_place_alone(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    the_place_alone_ends(options, Loses::OwnerRaised).await;
+}
+
+/// What waits for a bot's next frame holds a place when the grant is
+/// lowered: the frame that goes out says that it's forgotten, and holds none.
+#[sqlx::test(migrations = false)]
+async fn a_place_that_waits_when_the_grant_is_lowered_never_reaches_its_viewer(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup_with_gap(options, Duration::from_millis(500)).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.manager.token).await;
+    setup
+        .watch(&watched.manager, &[(watched.bot, &["vitals", "place"])])
+        .await;
+    setup.tell(&stream, watched.bot, vitals_at(9.0, 1.0));
+    let first = next_event_after_pings(&mut socket).await;
+
+    setup.tell(&stream, watched.bot, vitals_at(8.0, 2.0));
+    setup
+        .regrant(
+            watched.account,
+            watched.manager.id,
+            GrantLevel::View,
+            watched.member.id,
+        )
+        .await;
+    let next = next_event_after_pings(&mut socket).await;
+
+    assert_eq!(first["facts"]["place"]["x"], 1.0);
+    assert_eq!(
+        next["facts"],
+        json!({ "forgotten": ["place"], "vitals": { "health": 8.0, "food": 20 } })
     );
 }
 
@@ -502,15 +700,13 @@ async fn a_heavy_inventory_comes_in_bounded_frames(
     let inventory = LiveParts::of([LivePart::Inventory]);
     let whole = LiveFacts::new()
         .with_known_slots(
-            Some(HotbarSlot::try_from(3).unwrap()),
-            LiveSlot::all().map(|slot| (slot, Some(heavy()))),
+            HotbarSlot::try_from(3).unwrap(),
+            LiveSlot::all().map(|slot| (slot, SlotValue::Item(heavy()))),
         )
         .whole(inventory);
     let weight = whole.weight();
-    let mut answer = LiveUpdate::forgetting(inventory);
-    answer.merge(whole);
 
-    for piece in answer.split() {
+    for piece in whole.split() {
         setup.tell(&stream, watched.bot, piece);
     }
 
@@ -653,9 +849,9 @@ async fn no_log_line_holds_a_coordinate_or_an_items_text(
     let watched = watched(&setup).await;
     let stream = setup.holding_facts(1, 1, &[watched.bot]);
     let served = Served::start(&setup).await;
-    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
+    let mut socket = ready(&setup, &served, &watched.manager.token).await;
     let close = ["place", "inventory"].as_slice();
-    setup.watch(&watched.viewer, &[(watched.bot, close)]).await;
+    setup.watch(&watched.manager, &[(watched.bot, close)]).await;
     let place = Place::try_new(
         Position::try_new(48_151.625, 64.0, -16_233.5).unwrap(),
         90.0,
@@ -673,13 +869,13 @@ async fn no_log_line_holds_a_coordinate_or_an_items_text(
     setup.tell(
         &stream,
         watched.bot,
-        LiveUpdate::default().with_place(place).with_slot(
-            LiveSlot::try_new(36).unwrap(),
-            Some(LiveItem::new(item, None)),
-        ),
+        LiveUpdate::default()
+            .with_place(place)
+            .with_held(HotbarSlot::try_from(0).unwrap())
+            .with_slot(LiveSlot::FIRST, SlotValue::Item(LiveItem::new(item, None))),
     );
     let frame = next_event_after_pings(&mut socket).await;
-    let answer = setup.watch(&watched.viewer, &[(watched.bot, close)]).await;
+    let answer = setup.watch(&watched.manager, &[(watched.bot, close)]).await;
     // Told faster than anyone may: those are lost, which has a line.
     for _ in 0..40 {
         setup.tell(&stream, watched.bot, vitals(9.0));

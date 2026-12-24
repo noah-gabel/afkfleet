@@ -1,10 +1,12 @@
 //! A watch of a bot's live facts ends with its session (Plan.md P18.7;
 //! ADR-0063, F6): the sweep asks after a commit whether each session that
-//! watches still counts, and asks again when it couldn't.
+//! watches still counts, and what its user may still have, and asks again
+//! when it couldn't.
 
 use core::time::Duration;
 use std::sync::Arc;
 
+use fleet_core::authz::GrantLevel;
 use fleet_core::id::BotId;
 use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::system::Clock as _;
@@ -34,7 +36,11 @@ async fn both_watch(setup: &Setup) -> (Watched, Stream) {
 }
 
 fn sweep(setup: &Setup) -> LiveFactsSweep {
-    LiveFactsSweep::new(setup.live_events.facts().clone(), setup.tokens.clone())
+    LiveFactsSweep::new(
+        setup.live_events.facts().clone(),
+        setup.tokens.clone(),
+        setup.live_events.rights().clone(),
+    )
 }
 
 /// `person`'s session is revoked, as a logout does.
@@ -174,6 +180,46 @@ async fn a_renewal_alone_isnt_checked_again(
     sweep.run_once().await;
 
     assert_eq!(setup.hooked.socket_checks(), before);
+}
+
+/// No socket of the Manager's is open that would judge their rights: the
+/// sweep does, so the agent isn't asked for where the bot is for somebody
+/// who may not know it, nor for anything for one who may not see it.
+#[sqlx::test(migrations = false)]
+async fn a_right_lost_without_a_socket_ends_what_the_agent_is_asked_for(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let mut stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let wide = ["vitals", "place"].as_slice();
+    setup.watch(&watched.manager, &[(watched.bot, wide)]).await;
+    let sweep = sweep(&setup);
+    sweep.run_once().await;
+    asked(&mut stream);
+    let (account, manager, by) = (watched.account, watched.manager.id, watched.member.id);
+
+    setup
+        .regrant(account, manager, GrantLevel::Control, by)
+        .await;
+    setup.hooked.fail_rights_reads();
+    sweep.run_once().await;
+    let unread = asked(&mut stream);
+    setup.hooked.answer_rights_reads();
+    sweep.run_once().await;
+    let lowered = asked(&mut stream);
+    setup.revoke(account, manager).await;
+    sweep.run_once().await;
+    let revoked = asked(&mut stream);
+
+    assert_eq!(unread, [], "the rights couldn't be read");
+    assert_eq!(
+        lowered,
+        [(watched.bot, LiveParts::of([LivePart::Vitals]))],
+        "asked for the place still"
+    );
+    assert_eq!(revoked, ended(watched.bot));
 }
 
 /// One limit for all of a sweep's checks: while the database doesn't answer,

@@ -349,6 +349,11 @@ impl HookedStore {
         *self.bots.fail_access.lock().unwrap() = true;
     }
 
+    /// Reading the live events' rights works again.
+    pub(crate) fn answer_rights_reads(&self) {
+        *self.bots.fail_access.lock().unwrap() = false;
+    }
+
     /// From now on, reading one agent as the list shows it
     /// (`AgentReads::listed`, what a disable and a release answer) fails as
     /// a busy database does.

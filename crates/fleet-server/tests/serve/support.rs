@@ -432,7 +432,11 @@ pub(crate) fn app_of(router: Router, database: &Database) -> App {
         sockets: fleet_server::http::ws::LiveSockets::new(
             tokio_util::sync::CancellationToken::new(),
         ),
-        facts: LiveFactsSweep::new(facts, tokens),
+        facts: LiveFactsSweep::new(
+            facts,
+            tokens,
+            fleet_server::app::events::LiveRights::new(Arc::new(database.clone())),
+        ),
         shutdown: tokio_util::sync::CancellationToken::new(),
     }
 }
