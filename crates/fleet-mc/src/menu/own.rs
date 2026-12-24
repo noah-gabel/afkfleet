@@ -110,6 +110,10 @@ fn first_of(kind: ScreenKind) -> Option<usize> {
     }
 }
 
+/// The bit of a respawn's data to keep that says the player itself stays, as
+/// into another dimension: after a death it's made anew.
+const KEEPS_THE_PLAYER: u8 = 2;
+
 /// Where the bot's 36 slots are told while a container is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToldIn {
@@ -201,6 +205,9 @@ pub(super) struct OwnSlots {
     window_0: Slots,
     open: Option<OpenContainer>,
     past: Option<Past>,
+    /// Whether the server may have a container open that the bot shows no
+    /// more, or never did: it then drops the bot's clicks and says nothing.
+    hidden: bool,
     /// Whether a container opened in this frame.
     opened_in_the_frame: bool,
     /// The slots the pending action's prediction changed and the server
@@ -228,13 +235,15 @@ impl OwnSlots {
     ///
     /// Into another dimension it's the same player on the server, whose
     /// container may be open there still: what's told in its window counts
-    /// after the respawn too.
+    /// after the respawn too, and until it's closed, no click does.
     pub(super) fn respawned(&mut self, data_to_keep: u8) {
         let held = (self.held).filter(|held| data_to_keep != 0 || *held == HotbarSlot::FIRST);
-        let past = self.past;
-        self.entered_a_world();
+        let before = core::mem::take(self);
         self.held = held;
-        self.past = past;
+        if data_to_keep & KEEPS_THE_PLAYER != 0 {
+            self.past = before.past;
+            self.hidden = before.hidden;
+        }
     }
 
     /// The server named the hotbar slot `held` as selected, or the bot named
@@ -264,13 +273,14 @@ impl OwnSlots {
     /// still open here.
     pub(super) fn opened_unseen(&mut self) {
         self.open_in(None, ToldIn::Unseen);
+        self.hidden = true;
         self.forget(self.predicted);
     }
 
     /// The server opened a screen of `kind` in `window`, which the frame
     /// closes too: it was never open here.
     pub(super) fn opened_and_closes_too(&mut self, window: WindowId, kind: ScreenKind) {
-        self.closed();
+        self.closed_by_the_bot();
         self.past = Some(Past {
             container: Some(Container { window, kind }),
             closes_too: true,
@@ -288,6 +298,7 @@ impl OwnSlots {
             self.forget_container();
         }
         self.closed();
+        self.hidden = false;
         self.open = Some(OpenContainer {
             container,
             told_in,
@@ -298,11 +309,13 @@ impl OwnSlots {
 
     /// The container closed, whoever closed it: azalea copied the bot's 36
     /// slots out of it into window 0, the ones the server told and the empty
-    /// ones it didn't alike.
+    /// ones it didn't alike. A sign editor or the bot's death closes it here
+    /// alone, and the server isn't told.
     pub(super) fn closed(&mut self) {
         let Some(open) = self.open.take() else {
             return;
         };
+        self.hidden = true;
         self.past = Some(Past {
             container: open.container,
             closes_too: false,
@@ -317,6 +330,14 @@ impl OwnSlots {
         };
     }
 
+    /// The bot closed what it had open, its own inventory as well, and says
+    /// so to the server before anything else: that closes whichever container
+    /// the server has open.
+    pub(super) fn closed_by_the_bot(&mut self) {
+        self.closed();
+        self.hidden = false;
+    }
+
     /// The container that ended in the frame made place for another one
     /// before azalea closed its copy of it: nothing of it was copied back.
     pub(super) fn never_copied_back(&mut self) {
@@ -329,6 +350,7 @@ impl OwnSlots {
     /// them, whatever took its place since: nobody saw what was there before.
     pub(super) fn closed_by_the_server(&mut self) {
         self.closed();
+        self.hidden = false;
         if let Some(past) = &mut self.past {
             past.closes_too = false;
         }
@@ -339,7 +361,7 @@ impl OwnSlots {
 
     /// An action on the open screen of `kind` went out, and azalea's copy
     /// has the slots `changed` of it as the action predicts them. Behind a
-    /// window the bot doesn't have, the server drops it.
+    /// container only the server has open, it's dropped.
     pub(super) fn predicted(&mut self, kind: ScreenKind, changed: &[usize]) {
         for slot in changed {
             let index = match kind {
@@ -349,7 +371,7 @@ impl OwnSlots {
             let one = index.map(Slots::one).unwrap_or_default();
             self.predicted = self.predicted.and(one);
         }
-        if self.is_behind_an_unseen() {
+        if self.hidden {
             self.forget(self.predicted);
         }
     }
@@ -587,7 +609,7 @@ impl OwnSlots {
     }
 
     fn forget_main(&mut self) {
-        self.window_0 = self.window_0.without(Slots::MAIN);
+        self.forget(Slots::MAIN);
         self.forget_told(Slots::MAIN);
     }
 

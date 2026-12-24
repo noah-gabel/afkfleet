@@ -1721,6 +1721,7 @@ fn armor_a_click_takes_off_while_a_mounts_screen_is_open_is_not_known() {
 #[rstest]
 #[case::a_sign_editor_took_its_place(|scene: &mut Scene| scene.receives(sign_editor()))]
 #[case::the_bot_died(Scene::dies)]
+#[case::the_bot_changed_dimension(|scene: &mut Scene| scene.receives(respawn_keeping(3)))]
 fn a_click_the_server_may_drop_for_a_screen_it_has_open_is_not_believed(
     #[case] ends: fn(&mut Scene),
 ) {
