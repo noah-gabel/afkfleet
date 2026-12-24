@@ -77,7 +77,7 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
   - An item's text is rendered with `render_within`, a small multiple of what fleet-core keeps.
 - **The bot's own slots and the live view (ADR-0063, B2 to B7):**
   - Whatever changes a bot's own slots, or ends a screen, tells `menu/own.rs` (`OwnSlots`), with the packet it came in: a slot it wasn't told of isn't known to the live view, and at the frame's end the last word on each slot is what azalea's copy has (`OwnSlots::settle`).
-  - fleet-mc closes azalea's copy of a screen through `Menus`' `closing` mark, once the frame's packets were read, never in between.
+  - A screen that ends while the frame's packets are read is closed in azalea's copy through `Menus`' `closing` mark, once they were all read. `close_too` and the bot's own close trigger theirs themselves, never between two packets.
   - The armor's and the offhand's slots told in window 0 behind a screen are taken too (`beside_a_screen`), which a vanilla client leaves out.
   - The held slot of the live view is the one that was named to or by the server (`held_named`), never azalea's `selected_hotbar_slot`.
   - A packet that says what the live view keeps joins `live.rs`'s `TELLS` or `menu/lost.rs`, so that an unread one ends it.

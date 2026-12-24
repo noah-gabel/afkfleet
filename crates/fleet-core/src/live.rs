@@ -434,9 +434,9 @@ impl LiveFacts {
         self.place.as_ref()
     }
 
-    /// The selected hotbar slot, if anything of the inventory is known: a bot
-    /// in a world always knows which slot it holds, so facts without it know
-    /// no slot.
+    /// The selected hotbar slot, if anything of the inventory is known: facts
+    /// without it know no slot. A bot knows it once the server or the bot
+    /// has named it to the other (ADR-0063, B4).
     #[must_use]
     pub const fn held(&self) -> Option<HotbarSlot> {
         self.held
@@ -493,7 +493,7 @@ impl LiveFacts {
     }
 
     /// The facts with what a reader knows of the inventory: the selected
-    /// hotbar slot, which a bot in a world always knows, and each slot it
+    /// hotbar slot, without which nothing of it is known, and each slot it
     /// read, with its item or as empty. Every other slot isn't known, which is
     /// never the same as empty.
     #[must_use]
