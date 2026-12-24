@@ -259,3 +259,21 @@ Shown as "Problems and alternatives" in the prototype, each with its measured ca
 ### D2-10. The blur isn't measured beside Minecraft (2026-12-24)
 - **Chosen:** "The blur I won't test. I mean people can disable or enable it in settings and it seems fine at the moment."
 - **What it binds:** it lifts D2-2's condition that the blur be measured in a visible window with Minecraft running. Blur at 5 stays the default, with its switch, and everything stays readable without it. What was measured stands as it is: once, in a visible window without the game, one late frame in about 1,080 with the blur on.
+
+## D9: server presets
+
+### D9-1. Presets are values in three steps, and people can have their own (2026-12-24)
+Asked among: the order both reviews proposed; the fleet's own copy as the prototype shows it; values from the repository only; presets that bring their own jobs.
+- **Chosen:** the reviews' order, "plus people's own presets, with these rules":
+  1. **The shipped preset is never edited itself.** An admin can correct what bots read in it (menu titles, button names, replies) for the whole fleet, but no commands.
+  2. **Everyone can make their own preset:** from scratch for any server, or with "Make my own copy" from a shipped one such as HugoSMP. In their own preset they can change everything, commands included. "It's their own responsibility."
+  3. **A preset applies only to bots where someone with Manage has picked it.** "So nobody can change what other people's bots do."
+  4. **A person can share their preset with the fleet.** If its owner changes it later, other people's bots keep the old version until someone with Manage on them accepts the new one. Show what changed.
+  5. **A copy doesn't update by itself.** If the original changes, show "The HugoSMP preset has changed" with the differences, and let the person take over single values.
+  6. **A preset holds only values, never code, and no personal data:** receivers, amounts and coordinates stay in the bot's own settings. The server checks every value.
+  7. **Every correction by an admin is in the audit log,** the app shows who changed what and when, and "Back to the shipped value" undoes it. If a new release brings its own value for something that was corrected, an admin picks one.
+  8. **A payout whose reply isn't recognised is never sent again by itself.** The bot stops that payout and asks.
+  9. **If a job holds because a menu changed, say so in plain words and who can fix it.**
+- **The order:** "first the shipped presets, then the admin's corrections, then own presets and copies. Keep the first two steps simple, but choose the file format so that step three doesn't need a new one."
+- **Not chosen:** presets that bring their own jobs (B); a fleet copy an admin edits for everyone, commands included (C as drafted).
+- **What it binds:** a preset is one form of file for all three kinds (shipped, a person's own, a copy), and a bot's setup names which preset it uses and at which version. Rule 7 means the audit log holds a corrected value's old and new text, which it doesn't for a server's settings today. Rule 8 makes "sent, and the answer wasn't understood" an end of its own for a payout.
