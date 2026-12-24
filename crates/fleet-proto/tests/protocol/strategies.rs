@@ -16,7 +16,8 @@ use fleet_core::disconnect::{
 };
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId};
 use fleet_core::live::{
-    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
+    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, SlotValue,
+    Vitals,
 };
 use fleet_core::mc::SessionCredentials;
 use fleet_core::mode::{Action, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
@@ -789,13 +790,13 @@ pub(crate) fn bot_facts() -> impl Strategy<Value = BotFacts> {
             let position = fleet_core::script::Position::try_new(x, y, z).unwrap();
             Place::try_new(position, yaw, pitch, dimension.parse().unwrap()).unwrap()
         });
-    let slots = vec(
-        (
-            5..=45_u16,
-            prop::option::of((seen_item(), prop::option::of(1..=3000_u32))),
-        ),
-        0..=6,
-    );
+    let value = prop_oneof![
+        (seen_item(), prop::option::of(1..=3000_u32))
+            .prop_map(|(item, max)| SlotValue::Item(LiveItem::new(item, max))),
+        Just(SlotValue::Empty),
+        Just(SlotValue::NotKnown),
+    ];
+    let slots = vec((5..=45_u16, value), 0..=6);
     (
         bot_id(),
         live_parts(),
@@ -815,9 +816,8 @@ pub(crate) fn bot_facts() -> impl Strategy<Value = BotFacts> {
             if let Some(held) = held {
                 update = update.with_held(HotbarSlot::try_from(held).unwrap());
             }
-            for (index, item) in slots {
-                let item = item.map(|(item, max)| LiveItem::new(item, max));
-                update = update.with_slot(LiveSlot::try_new(index).unwrap(), item);
+            for (index, value) in slots {
+                update = update.with_slot(LiveSlot::try_new(index).unwrap(), value);
             }
             BotFacts { bot_id, update }
         })

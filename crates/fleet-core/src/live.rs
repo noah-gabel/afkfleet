@@ -4,7 +4,9 @@
 //! - A watch names [`LiveParts`]: the cheap [`Vitals`] for many bots at
 //!   once, the [`Place`] and the inventory for one open page.
 //! - [`LiveFacts`] is what is known of a bot right now. A value that isn't
-//!   known is absent: never a 0 or a 20 that looks like a real one.
+//!   known is absent: never a 0 or a 20 that looks like a real one. A slot of
+//!   its inventory that isn't known says so itself ([`SlotValue::NotKnown`]),
+//!   and is never taken for an empty one.
 //! - A [`LiveUpdate`] carries **values, never steps**: the value each
 //!   changed thing has now. So whoever holds a [`LiveFacts`] can hand a
 //!   later viewer the full state without asking the bot.
@@ -14,9 +16,13 @@
 //!   value again. A hop that can't keep an update forgets the parts it named
 //!   (an update with them in [`forgotten`](LiveUpdate::forgotten)), so that
 //!   whoever reads knows they're not known, until whole values come again.
+//! - **A whole update** ([`LiveFacts::whole`]) tells every part that is known
+//!   with all its values, and names the others as forgotten. So whoever takes
+//!   it in has exactly these facts, whatever they knew before.
 //! - An update is bounded: [`split`](LiveUpdate::split) cuts one that is
 //!   heavier than [`LiveUpdate::MAX_WEIGHT`] into several that each fit.
-//!   They are applied in order: the first holds what is forgotten.
+//!   They are applied in order: the first holds what is forgotten. Only the
+//!   pieces of a whole update give the same in any order.
 //!
 //! Every text in an item is a Minecraft server's, cleaned and bounded by
 //! [`Item`] already (security rule 7).
@@ -379,13 +385,34 @@ impl LiveItem {
     }
 }
 
+/// What one of a bot's slots holds, as far as it's known: one value, which an
+/// update replaces whole.
+///
+/// **Not known is never the same as empty.** While a container is open, a
+/// server says nothing of a bot's armour and its offhand, so those five are
+/// not known until it closes, and nobody may show them as empty.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum SlotValue {
+    /// It holds this item.
+    Item(LiveItem),
+    /// It holds nothing.
+    Empty,
+    /// What it holds isn't known now.
+    #[default]
+    NotKnown,
+}
+
 /// What is known of a bot right now.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LiveFacts {
     vitals: Option<Vitals>,
     place: Option<Place>,
+    /// Known exactly while anything of the inventory is.
     held: Option<HotbarSlot>,
-    slots: BTreeMap<LiveSlot, Option<LiveItem>>,
+    /// The slots that are known. One that isn't has no entry, never one that
+    /// holds [`SlotValue::NotKnown`]. Without `held` they count as not known:
+    /// they came in a piece of an update before the one that holds it.
+    slots: BTreeMap<LiveSlot, SlotValue>,
 }
 
 impl LiveFacts {
@@ -407,17 +434,21 @@ impl LiveFacts {
         self.place.as_ref()
     }
 
-    /// The selected hotbar slot, if known.
+    /// The selected hotbar slot, if anything of the inventory is known: a bot
+    /// in a world always knows which slot it holds, so facts without it know
+    /// no slot.
     #[must_use]
     pub const fn held(&self) -> Option<HotbarSlot> {
         self.held
     }
 
-    /// What `slot` holds: `None` while it isn't known, `Some(None)` for an
-    /// empty slot.
+    /// What `slot` holds: [`SlotValue::NotKnown`] for every slot while
+    /// [`held`](Self::held) isn't known.
     #[must_use]
-    pub fn slot(&self, slot: LiveSlot) -> Option<Option<&LiveItem>> {
-        self.slots.get(&slot).map(Option::as_ref)
+    pub fn slot(&self, slot: LiveSlot) -> &SlotValue {
+        self.held
+            .and_then(|_| self.slots.get(&slot))
+            .unwrap_or(&SlotValue::NotKnown)
     }
 
     /// Whether every slot's content is known.
@@ -452,25 +483,30 @@ impl LiveFacts {
         filled: impl IntoIterator<Item = (LiveSlot, LiveItem)>,
     ) -> Self {
         self.held = Some(held);
-        self.slots = LiveSlot::all().map(|slot| (slot, None)).collect();
+        self.slots = LiveSlot::all()
+            .map(|slot| (slot, SlotValue::Empty))
+            .collect();
         for (slot, item) in filled {
-            self.slots.insert(slot, Some(item));
+            self.slots.insert(slot, SlotValue::Item(item));
         }
         self
     }
 
     /// The facts with what a reader knows of the inventory: the selected
-    /// hotbar slot, if it knows it, and each slot it read, with its item or
-    /// as empty. Every other slot isn't known, which is never the same as
-    /// empty.
+    /// hotbar slot, which a bot in a world always knows, and each slot it
+    /// read, with its item or as empty. Every other slot isn't known, which is
+    /// never the same as empty.
     #[must_use]
     pub fn with_known_slots(
         mut self,
-        held: Option<HotbarSlot>,
-        known: impl IntoIterator<Item = (LiveSlot, Option<LiveItem>)>,
+        held: HotbarSlot,
+        known: impl IntoIterator<Item = (LiveSlot, SlotValue)>,
     ) -> Self {
-        self.held = held;
-        self.slots = known.into_iter().collect();
+        self.held = Some(held);
+        self.slots = known
+            .into_iter()
+            .filter(|(_, value)| *value != SlotValue::NotKnown)
+            .collect();
         self
     }
 
@@ -486,9 +522,13 @@ impl LiveFacts {
         only
     }
 
-    /// Whether anything of the inventory is known.
-    fn knows_inventory(&self) -> bool {
-        self.held.is_some() || !self.slots.is_empty()
+    /// Whether anything of `part` is known.
+    const fn knows(&self, part: LivePart) -> bool {
+        match part {
+            LivePart::Vitals => self.vitals.is_some(),
+            LivePart::Place => self.place.is_some(),
+            LivePart::Inventory => self.held.is_some(),
+        }
     }
 
     /// Forgets `part`.
@@ -505,7 +545,9 @@ impl LiveFacts {
 
     /// The update that turns these facts into `newer`, for `parts` alone:
     /// the value of everything that differs, and which parts are no longer
-    /// known. Applying it to these facts gives `newer`'s `parts`.
+    /// known. Applying it to these facts gives `newer`'s `parts`. A slot that
+    /// isn't known any more is told alone, as [`SlotValue::NotKnown`]; the
+    /// inventory is forgotten only when `newer` knows nothing of it.
     #[must_use]
     pub fn diff(&self, newer: &Self, parts: LiveParts) -> LiveUpdate {
         let mut update = LiveUpdate::default();
@@ -531,42 +573,53 @@ impl LiveFacts {
         update
     }
 
-    /// [`diff`](Self::diff)'s part for the inventory. A slot that was known
-    /// and isn't any more can't be said alone, so the whole inventory is
-    /// forgotten then, and what `newer` knows of it is told anew.
+    /// [`diff`](Self::diff)'s part for the inventory.
     fn diff_inventory(&self, newer: &Self, update: &mut LiveUpdate) {
-        if !newer.knows_inventory() {
-            if self.knows_inventory() {
+        if !newer.knows(LivePart::Inventory) {
+            if self.knows(LivePart::Inventory) || !self.slots.is_empty() {
                 update.forget(LivePart::Inventory);
             }
-            return;
-        }
-        let lost = (self.held.is_some() && newer.held.is_none())
-            || self
-                .slots
-                .keys()
-                .any(|slot| !newer.slots.contains_key(slot));
-        if lost {
-            update.forget(LivePart::Inventory);
-            update.held = newer.held;
-            update.slots.clone_from(&newer.slots);
             return;
         }
         if newer.held != self.held {
             update.held = newer.held;
         }
-        for (slot, item) in &newer.slots {
-            if self.slots.get(slot) != Some(item) {
-                update.slots.insert(*slot, item.clone());
+        for slot in LiveSlot::all() {
+            // What was told of a slot counts here even before the held slot
+            // came: whoever took the same updates in has it too.
+            let before = self.slots.get(&slot).unwrap_or(&SlotValue::NotKnown);
+            let now = newer.slot(slot);
+            if before != now {
+                update.slots.insert(slot, now.clone());
             }
         }
     }
 
-    /// Everything known, as one update: what a viewer who joins later is
-    /// given first.
+    /// `parts` whole, as one update: what a viewer who joins later is given
+    /// first, and what an agent answers a watch with. A part that is known is
+    /// told with all its values: of the inventory, the held slot and all 41
+    /// slots, each with its item, as empty or as not known. A part nothing is
+    /// known of is named in [`forgotten`](LiveUpdate::forgotten).
+    ///
+    /// Applying it gives exactly these facts' `parts`, whatever was known
+    /// before, and so do its [`split`](LiveUpdate::split) pieces in any order.
     #[must_use]
     pub fn whole(&self, parts: LiveParts) -> LiveUpdate {
-        Self::new().diff(self, parts)
+        let unknown = parts.iter().filter(|part| !self.knows(*part));
+        let mut update = LiveUpdate::forgetting(LiveParts::of(unknown));
+        if parts.contains(LivePart::Vitals) {
+            update.vitals = self.vitals;
+        }
+        if parts.contains(LivePart::Place) {
+            update.place.clone_from(&self.place);
+        }
+        if parts.contains(LivePart::Inventory) && self.knows(LivePart::Inventory) {
+            update.held = self.held;
+            update.slots = LiveSlot::all()
+                .map(|slot| (slot, self.slot(slot).clone()))
+                .collect();
+        }
+        update
     }
 
     /// Takes `update` in: first what it forgets, then its values.
@@ -583,8 +636,11 @@ impl LiveFacts {
         if let Some(held) = update.held {
             self.held = Some(held);
         }
-        for (slot, item) in &update.slots {
-            self.slots.insert(*slot, item.clone());
+        for (slot, value) in &update.slots {
+            match value {
+                SlotValue::NotKnown => self.slots.remove(slot),
+                SlotValue::Item(_) | SlotValue::Empty => self.slots.insert(*slot, value.clone()),
+            };
         }
     }
 }
@@ -596,7 +652,7 @@ pub struct LiveUpdate {
     vitals: Option<Vitals>,
     place: Option<Place>,
     held: Option<HotbarSlot>,
-    slots: BTreeMap<LiveSlot, Option<LiveItem>>,
+    slots: BTreeMap<LiveSlot, SlotValue>,
 }
 
 impl LiveUpdate {
@@ -649,10 +705,10 @@ impl LiveUpdate {
         self
     }
 
-    /// The update with what `slot` holds now; `None` for an empty slot.
+    /// The update with what `slot` holds now.
     #[must_use]
-    pub fn with_slot(mut self, slot: LiveSlot, item: Option<LiveItem>) -> Self {
-        self.slots.insert(slot, item);
+    pub fn with_slot(mut self, slot: LiveSlot, value: SlotValue) -> Self {
+        self.slots.insert(slot, value);
         self
     }
 
@@ -681,9 +737,11 @@ impl LiveUpdate {
         self.held
     }
 
-    /// The slots that changed, in order, each with what it holds now.
-    pub fn slots(&self) -> impl Iterator<Item = (LiveSlot, Option<&LiveItem>)> {
-        self.slots.iter().map(|(slot, item)| (*slot, item.as_ref()))
+    /// The slots that changed, in order, each with what it holds now. A slot
+    /// that isn't known any more is named too, as
+    /// [`SlotValue::NotKnown`].
+    pub fn slots(&self) -> impl Iterator<Item = (LiveSlot, &SlotValue)> {
+        self.slots.iter().map(|(slot, value)| (*slot, value))
     }
 
     /// Whether the update says nothing.
@@ -703,11 +761,7 @@ impl LiveUpdate {
         let place = self.place.as_ref().map_or(0, |place| {
             Self::PLACE_WEIGHT + place.dimension().as_str().len()
         });
-        let slots: usize = self
-            .slots
-            .values()
-            .map(|item| Self::slot_weight(item.as_ref()))
-            .sum();
+        let slots: usize = self.slots.values().map(Self::slot_weight).sum();
         Self::BASE_WEIGHT
             + self.vitals.map_or(0, |_| Self::VITALS_WEIGHT)
             + place
@@ -715,9 +769,14 @@ impl LiveUpdate {
             + slots
     }
 
-    /// What one slot with `item` adds to an update's weight.
-    fn slot_weight(item: Option<&LiveItem>) -> usize {
-        Self::SLOT_WEIGHT + item.map_or(0, LiveItem::weight)
+    /// What one slot with `value` adds to an update's weight: one that isn't
+    /// known weighs what an empty one does.
+    fn slot_weight(value: &SlotValue) -> usize {
+        Self::SLOT_WEIGHT
+            + match value {
+                SlotValue::Item(item) => item.weight(),
+                SlotValue::Empty | SlotValue::NotKnown => 0,
+            }
     }
 
     /// Notes that `part` is no longer known, and drops this update's own
@@ -755,7 +814,9 @@ impl LiveUpdate {
     /// The update as messages that each weigh at most
     /// [`MAX_WEIGHT`](Self::MAX_WEIGHT): none for an empty update, one for
     /// most. What it forgets is in the first; the slots follow in order.
-    /// Applying them in turn gives what applying the update gives.
+    /// Applying them in turn gives what applying the update gives. The order
+    /// matters where the first forgets a part that a later one tells of; in a
+    /// [`whole`](LiveFacts::whole) update none does.
     #[must_use]
     pub fn split(self) -> Vec<Self> {
         self.split_at(Self::MAX_WEIGHT)
@@ -781,12 +842,12 @@ impl LiveUpdate {
             held,
             slots: BTreeMap::new(),
         };
-        for (slot, item) in slots {
-            let adds = Self::slot_weight(item.as_ref());
+        for (slot, value) in slots {
+            let adds = Self::slot_weight(&value);
             if !piece.is_empty() && piece.weight().saturating_add(adds) > max {
                 pieces.push(core::mem::take(&mut piece));
             }
-            piece.slots.insert(slot, item);
+            piece.slots.insert(slot, value);
         }
         if !piece.is_empty() {
             pieces.push(piece);
@@ -826,6 +887,26 @@ mod tests {
 
     fn slot(index: u16) -> LiveSlot {
         LiveSlot::try_new(index).unwrap()
+    }
+
+    fn holds(name: &str, count: u32) -> SlotValue {
+        SlotValue::Item(item(name, count))
+    }
+
+    /// The armour and the offhand: what a server says nothing of while a
+    /// container is open.
+    fn worn() -> impl Iterator<Item = LiveSlot> {
+        [5, 6, 7, 8, 45].map(slot).into_iter()
+    }
+
+    /// `facts` as a reader has them while a container is open: the same
+    /// inventory, its armour and its offhand not known.
+    fn beside_a_container(facts: &LiveFacts) -> LiveFacts {
+        let worn: Vec<LiveSlot> = worn().collect();
+        let read = LiveSlot::all()
+            .filter(|slot| !worn.contains(slot))
+            .map(|slot| (slot, facts.slot(slot).clone()));
+        facts.clone().with_known_slots(facts.held().unwrap(), read)
     }
 
     fn vitals(health: f32, food: u8) -> Vitals {
@@ -973,7 +1054,7 @@ mod tests {
         assert_eq!(facts.vitals(), None);
         assert_eq!(facts.place(), None);
         assert_eq!(facts.held(), None);
-        assert_eq!(facts.slot(slot(9)), None);
+        assert_eq!(facts.slot(slot(9)), &SlotValue::NotKnown);
         assert!(!facts.inventory_is_whole());
     }
 
@@ -981,11 +1062,8 @@ mod tests {
     fn a_whole_inventory_says_which_slots_are_empty() {
         let facts = full();
         assert!(facts.inventory_is_whole());
-        assert_eq!(facts.slot(slot(10)), Some(None));
-        assert_eq!(
-            facts.slot(slot(9)).unwrap().unwrap().item().count().get(),
-            64
-        );
+        assert_eq!(facts.slot(slot(10)), &SlotValue::Empty);
+        assert_eq!(facts.slot(slot(9)), &holds("minecraft:dirt", 64));
     }
 
     /// A container shows the bot's 36 slots, and neither its armour nor its
@@ -993,35 +1071,64 @@ mod tests {
     #[test]
     fn a_slot_nobody_read_is_not_known_and_never_empty() {
         let facts = LiveFacts::new().with_known_slots(
-            None,
+            held(4),
             [
-                (slot(9), Some(item("minecraft:dirt", 64))),
-                (slot(36), None),
+                (slot(9), holds("minecraft:dirt", 64)),
+                (slot(36), SlotValue::Empty),
             ],
         );
 
-        assert_eq!(facts.slot(slot(9)), Some(Some(&item("minecraft:dirt", 64))));
-        assert_eq!(facts.slot(slot(36)), Some(None));
-        assert_eq!(facts.slot(LiveSlot::FIRST), None);
-        assert_eq!(facts.slot(LiveSlot::LAST), None);
-        assert_eq!(facts.held(), None);
+        assert_eq!(facts.slot(slot(9)), &holds("minecraft:dirt", 64));
+        assert_eq!(facts.slot(slot(36)), &SlotValue::Empty);
+        assert_eq!(facts.slot(LiveSlot::FIRST), &SlotValue::NotKnown);
+        assert_eq!(facts.slot(LiveSlot::LAST), &SlotValue::NotKnown);
+        assert_eq!(facts.held(), Some(held(4)));
         assert!(!facts.inventory_is_whole());
     }
 
     #[test]
+    fn a_slot_a_reader_names_as_not_known_is_as_if_it_left_it_out() {
+        let named = LiveFacts::new().with_known_slots(
+            held(4),
+            [(slot(9), SlotValue::Empty), (slot(45), SlotValue::NotKnown)],
+        );
+        let left_out = LiveFacts::new().with_known_slots(held(4), [(slot(9), SlotValue::Empty)]);
+
+        assert_eq!(named, left_out);
+        assert_eq!(named.slot(slot(45)), &SlotValue::NotKnown);
+    }
+
+    /// A reader that couldn't read one slot still knows which slot is held.
+    #[test]
+    fn an_inventory_without_a_known_slot_is_known_by_its_held_slot() {
+        let facts = LiveFacts::new().with_known_slots(held(4), []);
+
+        let whole = facts.whole(LiveParts::ALL);
+
+        assert_eq!(whole.held(), Some(held(4)));
+        assert_eq!(
+            whole.slots().collect::<Vec<_>>(),
+            LiveSlot::all()
+                .map(|slot| (slot, &SlotValue::NotKnown))
+                .collect::<Vec<_>>()
+        );
+        assert!(!whole.forgotten().contains(LivePart::Inventory));
+    }
+
+    #[test]
     fn the_slots_a_reader_knows_replace_what_was_known_before() {
-        let facts = full().with_known_slots(Some(held(1)), [(slot(10), None)]);
+        let facts = full().with_known_slots(held(1), [(slot(10), SlotValue::Empty)]);
 
         assert_eq!(facts.held(), Some(held(1)));
-        assert_eq!(facts.slot(slot(10)), Some(None));
-        assert_eq!(facts.slot(slot(9)), None);
+        assert_eq!(facts.slot(slot(10)), &SlotValue::Empty);
+        assert_eq!(facts.slot(slot(9)), &SlotValue::NotKnown);
     }
 
     #[test]
     fn a_reader_that_knows_every_slot_knows_the_whole_inventory() {
-        let known = LiveSlot::all().map(|slot| (slot, None));
+        let known = LiveSlot::all().map(|slot| (slot, SlotValue::Empty));
 
-        let facts = LiveFacts::new().with_known_slots(Some(held(2)), known);
+        let facts = LiveFacts::new().with_known_slots(held(2), known);
 
         assert_eq!(facts, LiveFacts::new().with_inventory(held(2), []));
         assert!(facts.inventory_is_whole());
@@ -1045,6 +1152,167 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_update_names_the_held_slot_and_all_41_slots_each_with_its_value() {
+        let facts = beside_a_container(&full());
+
+        let whole = facts.whole(LiveParts::of([LivePart::Inventory]));
+
+        assert!(whole.forgotten().is_empty());
+        assert_eq!(whole.held(), Some(held(2)));
+        let named: Vec<(LiveSlot, &SlotValue)> = whole.slots().collect();
+        let expected: Vec<(LiveSlot, &SlotValue)> = LiveSlot::all()
+            .map(|slot| (slot, facts.slot(slot)))
+            .collect();
+        assert_eq!(named, expected);
+        let of = |value: &SlotValue| named.iter().filter(|(_, named)| *named == value).count();
+        assert_eq!(of(&SlotValue::NotKnown), 5);
+        assert_eq!(of(&SlotValue::Empty), 34);
+    }
+
+    #[test]
+    fn a_whole_update_forgets_the_parts_nothing_is_known_of() {
+        let facts = LiveFacts::new().with_vitals(vitals(20.0, 18));
+
+        let whole = facts.whole(LiveParts::ALL);
+
+        assert_eq!(
+            whole,
+            LiveUpdate::forgetting(LiveParts::of([LivePart::Place, LivePart::Inventory]))
+                .with_vitals(vitals(20.0, 18))
+        );
+        assert_eq!(
+            facts.whole(LiveParts::of([LivePart::Vitals])),
+            LiveUpdate::default().with_vitals(vitals(20.0, 18))
+        );
+    }
+
+    /// Whatever a viewer knew before: nothing has to be forgotten first.
+    #[test]
+    fn a_whole_update_replaces_an_inventory_it_never_forgets() {
+        let now = beside_a_container(&full()).with_vitals(vitals(3.0, 1));
+        let mut viewer = LiveFacts::new().with_inventory(
+            held(7),
+            LiveSlot::all().map(|slot| (slot, item("minecraft:stone", 1))),
+        );
+
+        let whole = now.whole(LiveParts::ALL);
+        viewer.apply(&whole);
+
+        assert!(whole.forgotten().is_empty());
+        assert_eq!(viewer, now);
+    }
+
+    /// Every order of `items`.
+    fn orders<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
+        if items.is_empty() {
+            return vec![Vec::new()];
+        }
+        (0..items.len())
+            .flat_map(|first| {
+                let mut rest = items.to_vec();
+                let first = rest.remove(first);
+                orders(&rest).into_iter().map(move |mut order| {
+                    order.insert(0, first.clone());
+                    order
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_pieces_of_a_whole_update_can_be_applied_in_every_order() {
+        let known = beside_a_container(&full());
+        let without_a_place = LiveFacts::new()
+            .with_vitals(vitals(1.0, 2))
+            .with_known_slots(held(0), known.slots.clone());
+        let before = [
+            LiveFacts::new(),
+            full(),
+            full().with_inventory(held(8), [(slot(45), item("minecraft:totem", 1))]),
+        ];
+
+        for facts in [known, without_a_place] {
+            let max = LiveUpdate::default().weight() + 150;
+            let pieces = facts.whole(LiveParts::ALL).split_at(max);
+            assert!((3..=5).contains(&pieces.len()), "{} pieces", pieces.len());
+            for order in orders(&pieces) {
+                for before in &before {
+                    let mut viewer = before.clone();
+                    for piece in &order {
+                        viewer.apply(piece);
+                    }
+                    assert_eq!(viewer, facts, "{order:?}");
+                }
+            }
+        }
+    }
+
+    /// A piece of a whole update can come before the one that holds the held
+    /// slot.
+    #[test]
+    fn slots_told_before_the_held_slot_are_known_once_it_comes() {
+        let slots = LiveUpdate::default().with_slot(slot(9), holds("minecraft:dirt", 64));
+        let mut facts = LiveFacts::new();
+
+        facts.apply(&slots);
+        assert_eq!(facts.slot(slot(9)), &SlotValue::NotKnown);
+        assert_eq!(
+            facts.whole(LiveParts::ALL),
+            LiveUpdate::forgetting(LiveParts::ALL)
+        );
+        assert_eq!(
+            full().diff(&facts, LiveParts::of([LivePart::Inventory])),
+            LiveUpdate::forgetting(LiveParts::of([LivePart::Inventory]))
+        );
+
+        facts.apply(&LiveUpdate::default().with_held(held(3)));
+        assert_eq!(facts.slot(slot(9)), &holds("minecraft:dirt", 64));
+    }
+
+    #[test]
+    fn a_slot_that_is_no_longer_known_is_told_alone() {
+        let before = full();
+        let after = beside_a_container(&before);
+
+        let opened = before.diff(&after, LiveParts::ALL);
+        let closed = after.diff(&before, LiveParts::ALL);
+
+        let mut expected = LiveUpdate::default();
+        for slot in worn() {
+            expected = expected.with_slot(slot, SlotValue::NotKnown);
+        }
+        assert_eq!(opened, expected);
+        let named: Vec<(u16, &SlotValue)> = closed
+            .slots()
+            .map(|(slot, value)| (slot.get(), value))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (5, &SlotValue::Empty),
+                (6, &SlotValue::Empty),
+                (7, &SlotValue::Empty),
+                (8, &SlotValue::Empty),
+                (45, &holds("minecraft:shield", 1)),
+            ]
+        );
+        assert!(closed.forgotten().is_empty());
+        assert_eq!(closed.held(), None);
+    }
+
+    #[test]
+    fn an_update_makes_a_slot_not_known() {
+        let mut facts = full();
+
+        facts.apply(&LiveUpdate::default().with_slot(slot(9), SlotValue::NotKnown));
+
+        assert_eq!(facts.slot(slot(9)), &SlotValue::NotKnown);
+        assert_eq!(facts.slot(slot(10)), &SlotValue::Empty);
+        assert_eq!(facts.held(), Some(held(2)));
+        assert!(!facts.inventory_is_whole());
+    }
+
+    #[test]
     fn a_diff_holds_only_what_differs() {
         let before = full();
         let after = full().with_vitals(vitals(17.5, 18)).with_inventory(
@@ -1060,11 +1328,14 @@ mod tests {
         assert_eq!(update.vitals(), Some(vitals(17.5, 18)));
         assert_eq!(update.place(), None);
         assert_eq!(update.held(), None);
-        let slots: Vec<(u16, Option<u32>)> = update
+        let slots: Vec<(u16, &SlotValue)> = update
             .slots()
-            .map(|(slot, item)| (slot.get(), item.map(|item| item.item().count().get())))
+            .map(|(slot, value)| (slot.get(), value))
             .collect();
-        assert_eq!(slots, [(9, Some(63)), (45, None)]);
+        assert_eq!(
+            slots,
+            [(9, &holds("minecraft:dirt", 63)), (45, &SlotValue::Empty)]
+        );
         assert!(update.forgotten().is_empty());
     }
 
@@ -1103,13 +1374,13 @@ mod tests {
         let mut facts = full();
         let update = LiveUpdate::forgetting(LiveParts::of([LivePart::Inventory]))
             .with_held(held(7))
-            .with_slot(slot(9), None);
+            .with_slot(slot(9), SlotValue::Empty);
 
         facts.apply(&update);
 
         assert_eq!(facts.held(), Some(held(7)));
-        assert_eq!(facts.slot(slot(9)), Some(None));
-        assert_eq!(facts.slot(slot(38)), None);
+        assert_eq!(facts.slot(slot(9)), &SlotValue::Empty);
+        assert_eq!(facts.slot(slot(38)), &SlotValue::NotKnown);
         assert_eq!(facts.vitals(), Some(vitals(20.0, 18)));
     }
 
@@ -1119,27 +1390,39 @@ mod tests {
         assert_eq!(facts.vitals(), None);
         assert!(facts.place().is_some());
         assert_eq!(facts.held(), None);
-        assert_eq!(facts.slot(slot(9)), None);
+        assert_eq!(facts.slot(slot(9)), &SlotValue::NotKnown);
     }
 
     #[test]
     fn a_later_update_replaces_an_earlier_ones_values() {
         let mut first = LiveUpdate::default()
             .with_vitals(vitals(10.0, 10))
-            .with_slot(slot(9), Some(item("minecraft:dirt", 1)))
-            .with_slot(slot(10), Some(item("minecraft:stone", 2)));
+            .with_slot(slot(9), holds("minecraft:dirt", 1))
+            .with_slot(slot(10), holds("minecraft:stone", 2))
+            .with_slot(slot(11), holds("minecraft:stone", 3))
+            .with_slot(slot(12), SlotValue::NotKnown);
         let later = LiveUpdate::default()
             .with_vitals(vitals(9.0, 10))
-            .with_slot(slot(9), None);
+            .with_slot(slot(9), SlotValue::Empty)
+            .with_slot(slot(11), SlotValue::NotKnown)
+            .with_slot(slot(12), SlotValue::Empty);
 
         first.merge(later);
 
         assert_eq!(first.vitals(), Some(vitals(9.0, 10)));
-        let slots: Vec<(u16, bool)> = first
+        let slots: Vec<(u16, &SlotValue)> = first
             .slots()
-            .map(|(slot, item)| (slot.get(), item.is_some()))
+            .map(|(slot, value)| (slot.get(), value))
             .collect();
-        assert_eq!(slots, [(9, false), (10, true)]);
+        assert_eq!(
+            slots,
+            [
+                (9, &SlotValue::Empty),
+                (10, &holds("minecraft:stone", 2)),
+                (11, &SlotValue::NotKnown),
+                (12, &SlotValue::Empty),
+            ]
+        );
     }
 
     #[test]
@@ -1147,7 +1430,7 @@ mod tests {
         let mut first = LiveUpdate::default()
             .with_place(place(1.0, "minecraft:overworld"))
             .with_held(held(1))
-            .with_slot(slot(9), Some(item("minecraft:dirt", 1)));
+            .with_slot(slot(9), holds("minecraft:dirt", 1));
         let later = LiveUpdate::forgetting(LiveParts::of([LivePart::Inventory]));
 
         first.merge(later);
@@ -1191,13 +1474,38 @@ mod tests {
     #[test]
     fn a_slot_heavier_than_a_message_travels_alone() {
         let update = LiveUpdate::default()
-            .with_slot(slot(9), Some(item("minecraft:dirt", 1)))
-            .with_slot(slot(10), Some(item("minecraft:stone", 1)));
+            .with_slot(slot(9), holds("minecraft:dirt", 1))
+            .with_slot(slot(10), SlotValue::NotKnown);
 
         let pieces = update.split_at(1);
 
-        assert_eq!(pieces.len(), 2);
-        assert!(pieces.iter().all(|piece| piece.slots().count() == 1));
+        assert_eq!(
+            pieces,
+            [
+                LiveUpdate::default().with_slot(slot(9), holds("minecraft:dirt", 1)),
+                LiveUpdate::default().with_slot(slot(10), SlotValue::NotKnown),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_slot_that_is_not_known_weighs_what_an_empty_one_does() {
+        let of = |value| LiveUpdate::default().with_slot(slot(9), value).weight();
+
+        assert_eq!(of(SlotValue::NotKnown), of(SlotValue::Empty));
+        assert!(of(SlotValue::Empty) > LiveUpdate::default().weight());
+        assert_eq!(
+            of(holds("minecraft:dirt", 1)),
+            of(SlotValue::Empty) + item("minecraft:dirt", 1).weight()
+        );
+    }
+
+    #[test]
+    fn an_update_that_says_only_that_a_slot_is_not_known_is_a_message() {
+        let update = LiveUpdate::default().with_slot(slot(45), SlotValue::NotKnown);
+
+        assert!(!update.is_empty());
+        assert_eq!(update.clone().split(), [update]);
     }
 
     #[test]
@@ -1287,29 +1595,41 @@ mod tests {
         (-100.0_f64..100.0).prop_map(|x| place(x, "minecraft:overworld"))
     }
 
-    /// Some slots, each with an item or empty.
-    fn slots_strategy() -> impl Strategy<Value = BTreeMap<LiveSlot, Option<LiveItem>>> {
-        let one = (
-            (5_u16..=45).prop_map(slot),
-            prop::option::of(item_strategy()),
-        );
+    /// A slot's value: an item, empty or not known.
+    fn value_strategy() -> impl Strategy<Value = SlotValue> {
+        prop_oneof![
+            item_strategy().prop_map(SlotValue::Item),
+            Just(SlotValue::Empty),
+            Just(SlotValue::NotKnown),
+        ]
+    }
+
+    /// Some slots, each with any of the three values.
+    fn slots_strategy() -> impl Strategy<Value = BTreeMap<LiveSlot, SlotValue>> {
+        let one = ((5_u16..=45).prop_map(slot), value_strategy());
         prop::collection::vec(one, 0..12).prop_map(BTreeMap::from_iter)
     }
 
     /// Facts of which anything may be unknown: the inventory not at all,
-    /// partly or wholly known, and each of the vitals known or not.
+    /// some of its slots or a few of them not, or wholly known, and each of
+    /// the vitals known or not.
     fn facts_strategy() -> impl Strategy<Value = LiveFacts> {
         let inventory = prop_oneof![
             Just(LiveFacts::new()),
-            (
-                prop::option::of((0_u8..=8).prop_map(held)),
-                slots_strategy()
-            )
+            ((0_u8..=8).prop_map(held), slots_strategy())
                 .prop_map(|(selected, slots)| LiveFacts::new().with_known_slots(selected, slots)),
             ((0_u8..=8).prop_map(held), slots_strategy()).prop_map(|(selected, slots)| {
-                let filled = slots
-                    .into_iter()
-                    .filter_map(|(slot, item)| Some((slot, item?)));
+                let known = LiveSlot::all().map(|slot| {
+                    let value = slots.get(&slot).cloned();
+                    (slot, value.unwrap_or(SlotValue::Empty))
+                });
+                LiveFacts::new().with_known_slots(selected, known)
+            }),
+            ((0_u8..=8).prop_map(held), slots_strategy()).prop_map(|(selected, slots)| {
+                let filled = slots.into_iter().filter_map(|(slot, value)| match value {
+                    SlotValue::Item(item) => Some((slot, item)),
+                    SlotValue::Empty | SlotValue::NotKnown => None,
+                });
                 LiveFacts::new().with_inventory(selected, filled)
             }),
         ];
@@ -1344,6 +1664,17 @@ mod tests {
             })
     }
 
+    /// Facts as any updates leave them: also ones that heard of slots before
+    /// they heard which one is held.
+    fn reached_strategy() -> impl Strategy<Value = LiveFacts> {
+        (facts_strategy(), prop::option::of(update_strategy())).prop_map(|(mut facts, update)| {
+            if let Some(update) = update {
+                facts.apply(&update);
+            }
+            facts
+        })
+    }
+
     fn parts_strategy() -> impl Strategy<Value = LiveParts> {
         (0_u8..8).prop_map(|bits| {
             LiveParts::of(
@@ -1357,13 +1688,61 @@ mod tests {
     proptest! {
         #[test]
         fn applying_a_diff_gives_the_newer_facts_parts(
-            before in facts_strategy(),
+            before in reached_strategy(),
             after in facts_strategy(),
             parts in parts_strategy(),
         ) {
             let mut viewer = before.only(parts);
             viewer.apply(&before.diff(&after, parts));
             prop_assert_eq!(viewer, after.only(parts));
+        }
+
+        /// A part is forgotten only when nothing of it is known any more, so
+        /// no update forgets what it then tells.
+        #[test]
+        fn a_diff_and_a_whole_update_forget_only_a_part_nothing_is_known_of(
+            before in reached_strategy(),
+            after in facts_strategy(),
+            parts in parts_strategy(),
+        ) {
+            let known = LiveParts::of(
+                [
+                    (LivePart::Vitals, after.vitals().is_some()),
+                    (LivePart::Place, after.place().is_some()),
+                    (LivePart::Inventory, after.held().is_some()),
+                ]
+                .into_iter()
+                .filter_map(|(part, known)| known.then_some(part)),
+            );
+            for part in parts.iter() {
+                let whole = after.whole(parts).forgotten().contains(part);
+                prop_assert_eq!(whole, !known.contains(part), "{:?}", part);
+                let diff = before.diff(&after, parts).forgotten().contains(part);
+                prop_assert!(!(diff && known.contains(part)), "{:?}", part);
+            }
+        }
+
+        #[test]
+        fn a_whole_update_gives_its_facts_whatever_was_known_and_in_any_order(
+            before in reached_strategy(),
+            facts in facts_strategy(),
+            parts in parts_strategy(),
+            max in 1_usize..2_000,
+            order in prop::collection::vec(any::<u32>(), LiveSlot::COUNT + 1),
+        ) {
+            let pieces = facts.whole(parts).split_at(max);
+            prop_assert!(pieces.len() <= order.len(), "{} pieces", pieces.len());
+            let mut pieces: Vec<(u32, LiveUpdate)> = order.into_iter().zip(pieces).collect();
+            pieces.sort_by_key(|(place, _)| *place);
+
+            let mut viewer = before.clone();
+            for (_, piece) in &pieces {
+                viewer.apply(piece);
+            }
+
+            prop_assert_eq!(viewer.only(parts), facts.only(parts));
+            let others = LiveParts::of(LivePart::ALL.into_iter().filter(|part| !parts.contains(*part)));
+            prop_assert_eq!(viewer.only(others), before.only(others));
         }
 
         #[test]
@@ -1389,7 +1768,7 @@ mod tests {
 
         #[test]
         fn merging_any_two_updates_is_applying_them_in_turn(
-            start in facts_strategy(),
+            start in reached_strategy(),
             first in update_strategy(),
             second in update_strategy(),
         ) {
@@ -1407,7 +1786,7 @@ mod tests {
 
         #[test]
         fn the_pieces_of_a_diff_give_the_newer_facts(
-            before in facts_strategy(),
+            before in reached_strategy(),
             after in facts_strategy(),
             max in 1_usize..2_000,
         ) {
@@ -1421,7 +1800,7 @@ mod tests {
 
         #[test]
         fn the_pieces_of_any_update_in_turn_give_what_the_update_gives(
-            before in facts_strategy(),
+            before in reached_strategy(),
             update in update_strategy(),
             max in 1_usize..2_000,
         ) {
