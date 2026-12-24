@@ -150,6 +150,38 @@ Found while the three were built (2026-12-24), before any review.
 
 **Option B can't show its reason here:** its advantage is a server that works differently, and the one preset's Sell does what ours does. It looks almost like A. "Write a job in the Workshop" is a dead end for most admins.
 
+## What the reviews found
+Two reviewers who hadn't seen the work, on 2026-12-24, from 191 screenshots without the game's textures.
+
+**A person who can't code, once as a friend and once as the fleet's admin** (in the order C, A, B):
+- **Ranking: C, A, B, as both.** In C the admin repairs a renamed menu in four clicks ("BerryBot sees 'Sell Items 2'. Use that."), and the friends' bots sell again the same evening without the friends pressing anything: "like repairing, not programming". A is honest and a dead end: the friend is told "Tell an admin", and the admin can only wait, with no date. B is A's wait plus a way out into a page of code. "If the server never changed anything, I'd be just as happy with A."
+- **"Off" isn't off.** With the preset off a bot still sells, and switching it off only hides selling and payouts: "if I switch it off because I'm scared, my bot goes on selling and paying, and now I can't see it."
+- **The friend isn't told who changed what** on their account after an admin's fix.
+- **The warning doesn't say what happened:** "isn't the one this preset knows" was read twice; they never learned the menu simply has a new name.
+- **A value that can't be tried doesn't say what a mistake costs** (one sale, then the job stops; nothing is lost).
+- **An update in C asks the admin to choose between texts they can't judge,** and applies the choice at once where everything else asks twice.
+- **The curly brackets** of a reply's pattern were the one thing in C that felt like programming; pasting the server's sentence and letting the app make the blanks would do.
+- **Filling in a server by hand** makes a "preset" that is "on for you", though nothing was switched on.
+
+**Architecture and security:**
+- **Ranking as drafted: A, C, B.** C as drafted lets an Admin decide what the Owner's and other Admins' bots type, which today's rights refuse (an Admin holds Manage on Members' bots, not on those). **With its findings answered, C's idea is right, built in this order:**
+  1. **A, built for overrides:** values from the build, one revision for all of a server's values, a job that holds when the server doesn't fit and goes on by itself, and a fleet's "don't use this preset here".
+  2. **An admin's corrections to what a bot *reads*:** a menu's title, a button's name, a sidebar's label, a reply, the login texts, for every bot at once. That covers the renamed menu, the main case against A, and changes no command.
+  3. **The form for a server without a preset, commands included.** A new command harms nobody by itself: a job there starts only when someone sets it on a bot and sees what it types. *Changing* a command reaches only the bots the editor holds Manage on; the others' holders are asked.
+  **B not at all:** its one advantage is what the Workshop is for; its author writes the declaration that says whether a job gives something away; and a stranger's code can't be tested by a reviewer against that server.
+- **What a value is, as a type, is missing.** A command is a name in a closed set of slots (sell, balance, pay, …), with words only in a repository preset; a job's command is judged by what its slot does, never by putting it on the chat's allowlist (a listed command passes with any arguments). A reply is today's declared pattern, read only as a reply, never at any time.
+- **Reply patterns:** a capture can't be free text, so "You sold {count} {item} for {amount}" can't be written; and a payout needs two patterns nobody listed (the balance's answer and the server's word that it paid).
+- **A payment whose answer isn't understood must never be tried again by itself:** it's an end of its own, and the next turn asks for the balance first. A sale proves itself by the items leaving the inventory; the answer only fills the counters.
+- **One revision, taken at a turn's start:** otherwise a job compares an old menu with a new title. That makes one clock for an admin's save and a preset's new version. "Doesn't fit" is a held state, like "not on its spot", not a stop; nobody has to restart anything.
+- **The merge is exact only if the fleet stores what differs,** never a copy, with the preset's value it differed from. Lists (the login texts) merge an entry at a time.
+- **A preset meets today's settings** (login texts, chat formats, which any Admin edits) without the draft saying how; chat formats are missing from what a preset holds, and they are what keeps a player's line from being read as the server's.
+- **The switch looks like consent and isn't:** the note on the rules and "what it does on your account" belong where a job is set on a bot, not at a switch that changes only the screen.
+- **Rights the draft passes over:** someone with View learns which server a bot plays on from the preset's line (S54 keeps that from them); in C a Member is shown servers the fleet set up for others (S75); the confirmation "for 2 bots" can't count bots the admin may not see; "Try it" types an unsaved command (Manage on that bot, a limit, an audit entry) and shows the whole sidebar (spike S5's rule is that a line nobody asked about never leaves the agent).
+- **The sidebar's values:** a label must match a whole line's start exactly once; a value that can't be read is shown short, plain and marked as the server's words; a payout "from an amount" may be *triggered* by the shown value and takes its amount from the command's answer.
+- **"A test holds that none names a person" promises too much:** a test can hold a closed form, no digits outside a pattern's blanks, a public domain as address. It can't know that a word is a name; a reviewer's checklist carries that. Proposing a preset says in public that one runs bots there.
+- **The audit log** holds counts, never a text, for a server's settings today; "who made my bot type that" needs the old and new value, for these values alone.
+- **Checked and found right:** values reach a bot from the fleet's server, never from an app; a bot reads its values whoever has the switch on, and the switch changes no right; stopping instead of clicking something else; a command's name isn't something S75 kept from Members.
+
 ## Recommendation
 **Option C, with A's file as what it starts from,** and the Workshop for what no values can describe.
 
@@ -161,16 +193,22 @@ Why:
 
 What speaks against it: the two truths, and the size. If the first build must be small, A is C without the form: start with A's file and the fleet's copy as read-only, and add the editing after. The reviews should say whether that cut is clean.
 
-**This is a recommendation before anyone has tried it.** Of the three earlier first recommendations, two didn't survive their reviews or the user's own hands.
+**After the reviews:** both rank C first as an idea; the architecture review ranks it behind A as drafted, and gives the order that makes it sound: A built for overrides, then an admin's corrections to what a bot reads, then the form with commands. B is out for both. The recommendation is that order.
+
+**This was written before anyone had tried it.** Of the three earlier first recommendations, two didn't survive their reviews or the user's own hands.
 
 ## Open questions for the user
-Asked one at a time, after the reviews and after they've tried the prototype.
-1. Which option, or which mix.
-2. Where a person's switched-on presets are kept: on the fleet's server (they follow the person to another PC) or on the PC.
-3. What a person is shown before they switch a preset on: the note on the server's rules alone, or also what it types and reads on their account, and must they confirm it.
-4. What a preset's update does to running bots: at once, at their next start, or when an admin says so.
-5. May a Member see a server's details (the command, the menu's title), or only that a preset exists and what it brings? (S75 keeps servers' settings to admins today.)
-6. Which servers get a preset first, beside HugoSMP.
+Asked one at a time, after they've tried the prototype.
+1. Which option, or the order the reviews propose (A built for overrides; then corrections to what a bot reads; then the form with commands).
+2. May an Admin change what the Owner's and other Admins' bots type, or does each bot's holder say yes?
+3. What "off" means: only what a person sees (as decided in D1-3 and D1-4), or may switching off also stop that person's bots from selling and paying out?
+4. Where the note on the server's rules and "what it types on your account" are shown: at the switch, or where a job is set on a bot.
+5. Where a person's switched-on presets are kept: on the fleet's server or on the PC.
+6. May an Admin switch a preset off for the whole fleet?
+7. May someone with View see a bot's balance and its preset, and so where it plays (S54)?
+8. May the audit log hold a command's and a title's old and new text?
+9. May "Try it" show the whole sidebar once (spike S5's rule)?
+10. Which servers get a preset first, beside HugoSMP.
 
 ## How this will be tested
 Written once an option is approved.
