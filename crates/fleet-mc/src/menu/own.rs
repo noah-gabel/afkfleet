@@ -147,7 +147,8 @@ struct OpenContainer {
 /// window until it has read the bot's close.
 #[derive(Debug, Clone, Copy)]
 struct Past {
-    container: Container,
+    /// `None` for one the bot didn't have.
+    container: Option<Container>,
     /// Whether the frame that opened it closes it too (`super::close_too`):
     /// what it tells until then counts.
     closes_too: bool,
@@ -251,7 +252,7 @@ impl OwnSlots {
     pub(super) fn opened_and_closes_too(&mut self, window: WindowId, kind: ScreenKind) {
         self.closed();
         self.past = Some(Past {
-            container: Container { window, kind },
+            container: Some(Container { window, kind }),
             closes_too: true,
         });
         self.opened_in_the_frame = true;
@@ -282,8 +283,8 @@ impl OwnSlots {
         let Some(open) = self.open.take() else {
             return;
         };
-        self.past = open.container.map(|container| Past {
-            container,
+        self.past = Some(Past {
+            container: open.container,
             closes_too: false,
         });
         self.window_0 = match open.told_in {
@@ -400,18 +401,28 @@ impl OwnSlots {
     }
 
     /// `items` of the container in `window` came in `packet`, which the bot
-    /// hasn't open.
+    /// hasn't open. If the last one was one it didn't have, this may be that
+    /// one's: any of the 36 slots, whatever was known of them.
     pub(super) fn told_elsewhere(
         &mut self,
         packet: &Arc<ClientboundGamePacket>,
         window: WindowId,
         items: Range<usize>,
     ) {
-        let Some(past) = self.past.filter(|past| past.container.window == window) else {
+        let Some(past) = self.past else {
             return;
         };
+        let Some(container) = past.container else {
+            if self.open.is_none() {
+                self.forget_main();
+            }
+            return;
+        };
+        if container.window != window {
+            return;
+        }
         for item in items {
-            if let Some(index) = of_container(past.container.kind, item) {
+            if let Some(index) = of_container(container.kind, item) {
                 if past.closes_too {
                     self.window_0 = self.window_0.and(Slots::one(index));
                 }
@@ -487,7 +498,7 @@ impl OwnSlots {
             // container's.
             Some("container_set_content") if self.open.is_some() => {
                 self.forget_container();
-                self.frame.retain(|index, _| !Slots::MAIN.holds(*index));
+                self.forget_told(Slots::MAIN);
             }
             // The open one is closed on the server: what its window told is
             // the past.
@@ -511,7 +522,17 @@ impl OwnSlots {
     fn forget_all_slots(&mut self) {
         self.window_0 = Slots::default();
         self.forget_container();
-        self.frame.clear();
+        self.forget_told(Slots::ALL);
+    }
+
+    fn forget_main(&mut self) {
+        self.window_0 = self.window_0.without(Slots::MAIN);
+        self.forget_told(Slots::MAIN);
+    }
+
+    /// Leaves out what the frame's packets told so far of `slots`.
+    fn forget_told(&mut self, slots: Slots) {
+        self.frame.retain(|index, _| !slots.holds(*index));
     }
 
     fn forget_container(&mut self) {
