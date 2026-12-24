@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use fleet_api_types::bots::BotResponse;
 use fleet_api_types::chat::ChatLine;
 use fleet_api_types::events::{EventMessage, EventMessageKind};
+use fleet_api_types::facts::BotFacts;
 use fleet_api_types::ids::ChatRequestId;
 use fleet_client::{LiveEnd, LiveEvents, LiveStop, LiveUpdate, MemoryStore, RefetchReason};
 use fleet_core::id::BotId;
@@ -143,6 +144,22 @@ impl Live {
             }
             _ => None,
         })
+    }
+
+    /// Every `bot_facts` frame of `bot` so far, in order.
+    pub(crate) fn facts(&self, bot: BotId) -> Vec<BotFacts> {
+        self.updates()
+            .into_iter()
+            .filter_map(|update| match update {
+                Update::Event(event)
+                    if event.kind.known() == Some(EventMessageKind::BotFacts)
+                        && event.bot_id == Some(bot) =>
+                {
+                    event.facts
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// The chat lines the socket brought for `bot` from its server, in order:

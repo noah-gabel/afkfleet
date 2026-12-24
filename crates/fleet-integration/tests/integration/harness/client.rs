@@ -15,6 +15,7 @@ use fleet_api_types::bots::{BotModeRequest, BotPatchRequest, BotResponse};
 use fleet_api_types::chat::{
     ChatCommandRequest, ChatPage, ChatPageQuery, ChatSendRequest, ChatSendResponse,
 };
+use fleet_api_types::facts::{FactsPart, WatchBotRequest, WatchRequest, WatchResponse};
 use fleet_api_types::invites::CreateInviteRequest;
 use fleet_api_types::mfa::CODE_MAX_CHARS;
 use fleet_api_types::modes::{
@@ -386,6 +387,15 @@ impl Owner {
             .await
     }
 
+    /// Sets the Owner's watch to `parts` of `bot` (`PUT /events/watch`).
+    pub(crate) async fn watch(
+        &self,
+        bot: BotId,
+        parts: &[FactsPart],
+    ) -> Result<WatchResponse, ClientError> {
+        self.client.watch_facts(&watch_of(bot, parts)).await
+    }
+
     /// `bot` as `GET /bots/{id}` shows it to the Owner now.
     pub(crate) async fn shown(&self, bot: BotId) -> BotResponse {
         self.client.bot(bot).await.unwrap()
@@ -444,9 +454,28 @@ impl Member {
         }
     }
 
+    /// Sets their watch to `parts` of `bot` (`PUT /events/watch`).
+    pub(crate) async fn watch(
+        &self,
+        bot: BotId,
+        parts: &[FactsPart],
+    ) -> Result<WatchResponse, ClientError> {
+        self.client.watch_facts(&watch_of(bot, parts)).await
+    }
+
     /// Their live events, for the case to read as it likes.
     pub(crate) fn live_events(&self) -> LiveEvents<MemoryStore> {
         self.client.live_events()
+    }
+}
+
+/// A watch of `parts` of `bot` alone.
+fn watch_of(bot: BotId, parts: &[FactsPart]) -> WatchRequest {
+    WatchRequest {
+        bots: vec![WatchBotRequest {
+            bot_id: bot,
+            parts: parts.to_vec(),
+        }],
     }
 }
 
