@@ -443,7 +443,7 @@ expression: document
         "description": "A bot's live facts: in a watch's answer whole, in a `bot_facts` event\nwhat changed. The module's docs say how a client reads each.",
         "properties": {
           "forgotten": {
-            "description": "The parts that are no longer known. A client forgets them before it\napplies the rest.",
+            "description": "The parts nothing is known of any more. A client forgets them before\nit applies the rest.",
             "items": {
               "$ref": "#/components/schemas/FactsPart"
             },
@@ -473,11 +473,11 @@ expression: document
         "type": "object"
       },
       "BotFactsSlot": {
-        "description": "One of a bot's own slots, as it is now.",
+        "description": "One of a bot's own slots, as it is now: not known if `unknown` is true,\nelse its `item`, else empty.",
         "properties": {
           "item": {
             "$ref": "#/components/schemas/BotScreenItem",
-            "description": "What it holds; nothing when it's empty."
+            "description": "What it holds; left out when it's empty, and when it isn't known."
           },
           "max_durability": {
             "maximum": 4294967295,
@@ -488,6 +488,10 @@ expression: document
             "maximum": 45,
             "minimum": 5,
             "type": "integer"
+          },
+          "unknown": {
+            "description": "Whether what it holds isn't known now; left out unless true. It's\nnever the same as empty: a server says nothing of a bot's armor and\nits offhand while a container is open.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3628,7 +3632,7 @@ expression: document
           },
           "facts": {
             "$ref": "#/components/schemas/BotFacts",
-            "description": "The watched parts as they're known now, whole: what it leaves out\nisn't known. Its `forgotten` is empty."
+            "description": "The watched parts as they're known now, whole: what it leaves out\nisn't known. `forgotten` may name such a part too."
           },
           "status": {
             "$ref": "#/components/schemas/WatchStatus",
