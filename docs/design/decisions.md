@@ -290,3 +290,9 @@ Asked because both reviewers found the per-person switch misleading: with it off
 - **Chosen:** no switch at all. A bot on a preset's server shows what the preset brings to everyone who may see that bot.
 - **Not chosen:** a view switch said plainly (the design track's recommendation); a switch that also stops the person's bots.
 - **What it binds:** **it replaces D1-3** (a preset is switched on by each app user for themselves) and the switch in D1-6: under "Servers" a person sees the presets and their own bots' servers, with nothing to switch. Nothing is stored per person for presets. What a job types on an account, and the note on the server's rules, are shown where a job is set on a bot. The first run's "Where do your bots play?" only says where the first bot will play.
+
+### D9-4. Someone with View sees everything about a bot's preset (2026-12-24)
+Asked because S54 (ADR-0019) keeps a bot's server from someone who may only view it, and a preset's name and values tell where a bot plays.
+- **Chosen:** a viewer sees the preset's name, its values and its timeline lines, as everyone else who may see the bot.
+- **Not chosen:** the values without the preset's name (the design track's recommendation); none of it below Control.
+- **What it binds:** **it lifts S54 for a bot whose server has a preset:** which preset a bot uses, and so where it plays, is told to everyone who may view it. The server's address itself, and a bot on a server without a preset, stay as S54 has them. The ADR's amendment is written when it's built.
