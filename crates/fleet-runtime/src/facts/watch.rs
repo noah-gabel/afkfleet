@@ -132,6 +132,14 @@ mod tests {
     use super::super::FactsSlot;
     use super::*;
 
+    /// The watch's next update, if one comes within a minute: a watch that is
+    /// never answered fails its test instead of holding it.
+    async fn next_of(watch: &mut FactsWatch) -> Option<LiveUpdate> {
+        tokio::time::timeout(Duration::from_mins(1), watch.next())
+            .await
+            .expect("the watch is answered")
+    }
+
     /// How long until the watch's first update came, after `rests`.
     async fn first_after(rests: impl IntoIterator<Item = Duration>) -> Duration {
         let begun = Instant::now();
@@ -139,7 +147,7 @@ mod tests {
         for rest in rests {
             watch.rest_until(begun + rest);
         }
-        let first = watch.next().await;
+        let first = next_of(&mut watch).await;
         assert_eq!(first, Some(LiveUpdate::forgetting(LiveParts::ALL)));
         begun.elapsed()
     }
@@ -162,8 +170,8 @@ mod tests {
         let mut now = slot.watch(LiveParts::ALL);
         let begun = Instant::now();
 
-        before.rest_until(begun + Duration::from_mins(1));
-        let first = now.next().await;
+        before.rest_until(begun + Duration::from_secs(5));
+        let first = next_of(&mut now).await;
 
         assert_eq!(first, Some(LiveUpdate::forgetting(LiveParts::ALL)));
         assert_eq!(begun.elapsed(), Duration::ZERO);
