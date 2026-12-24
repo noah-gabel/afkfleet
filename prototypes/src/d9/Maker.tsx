@@ -147,8 +147,14 @@ export function Maker({ from }: { from: From }) {
     note(isNew ? `“${name}” is made. Put it on a bot to use it.` : `“${name}” is changed.`);
     openServer?.(ownScreen(filled.id), true);
   };
+  const whole = useTabInView();
   return (
-    <div data-name="preset-maker">
+    // What the Tab key reaches stands above the bar at the bottom, not behind it.
+    <div
+      ref={whole}
+      data-name="preset-maker"
+      className="[&_:is(button,input,select,textarea)]:scroll-mb-20"
+    >
       <Moves className="flex flex-col gap-3">
         <ScreenHead
           title={
@@ -553,6 +559,25 @@ function LineNow({ label, kind, bot }: { label: string; kind: string; bot: Bot |
   );
 }
 
+/**
+ * Brings the whole control into view that the Tab key has reached: of a field to write in, the browser
+ * shows no more than the line the caret is in. A click moves nothing (D2-8).
+ */
+function useTabInView() {
+  const whole = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = whole.current;
+    const show = (event: KeyboardEvent) => {
+      if (event.key === "Tab" && event.target instanceof HTMLElement) {
+        event.target.scrollIntoView({ block: "nearest" });
+      }
+    };
+    box?.addEventListener("keyup", show);
+    return () => box?.removeEventListener("keyup", show);
+  }, []);
+  return whole;
+}
+
 function SaveBar({
   isNew,
   why,
@@ -571,7 +596,7 @@ function SaveBar({
       className="sticky -bottom-4 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 surface-float p-3"
     >
       <p className="min-w-0 flex-1 basis-60">{why ?? means}</p>
-      <Button disabled={why !== null} onClick={onSave}>
+      <Button className="scroll-mb-2!" disabled={why !== null} onClick={onSave}>
         {isNew ? "Make it" : "Keep the changes"}
       </Button>
     </div>
