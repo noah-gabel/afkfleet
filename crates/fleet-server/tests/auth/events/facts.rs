@@ -356,7 +356,7 @@ async fn next_facts(socket: &mut Socket) -> Value {
 }
 
 /// `health`, and where the bot is: at `x` in the overworld.
-fn vitals_at(health: f32, x: f64) -> LiveUpdate {
+pub(super) fn vitals_at(health: f32, x: f64) -> LiveUpdate {
     let place = Place::try_new(
         Position::try_new(x, 64.0, 0.5).unwrap(),
         90.0,

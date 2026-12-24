@@ -19,7 +19,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::super::support::{Meanwhile, Options, Person, T0, at, redacted, setup, setup_with};
 use super::bots::watched;
-use super::facts::{WATCH, asked, body, vitals};
+use super::facts::{WATCH, asked, body, vitals, vitals_at};
 
 const VITALS: &[&str] = &["vitals"];
 const PLACE: &[&str] = &["place"];
@@ -326,6 +326,46 @@ async fn a_hidden_bot_is_404_before_a_place_is_403_and_neither_changes_anything(
     let still = setup.watch(&watched.viewer, &[(bot, VITALS)]).await;
     assert_eq!(still["bots"][0]["facts"]["vitals"]["health"], 9.0);
     assert_eq!(asked(&mut stream), [], "the watch before it runs on");
+}
+
+/// Every bot's parts are judged, wherever it stands in the watch: a viewer's
+/// own bot named beside one they only see is no way to its place, which the
+/// server knows here from its owner's watch.
+#[sqlx::test(migrations = false)]
+async fn a_place_is_403_wherever_its_bot_stands_in_the_watch(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let (_, mine) = setup.bot_of(watched.viewer.id, 30).await;
+    let (_, another) = setup.bot_of(watched.viewer.id, 31).await;
+    let bot = watched.bot;
+    let mut stream = setup.holding_facts(1, 1, &[bot, mine, another]);
+    let wide = ["vitals", "place"].as_slice();
+    setup.watch(&watched.member, &[(bot, wide)]).await;
+    setup.tell(&stream, bot, vitals_at(9.0, 48_151.5));
+    let known = setup.watch(&watched.member, &[(bot, wide)]).await;
+    asked(&mut stream);
+
+    let watches: [&[Named]; 4] = [
+        &[(mine, VITALS), (bot, PLACE)],
+        &[(bot, PLACE), (mine, VITALS)],
+        &[(mine, VITALS), (another, VITALS), (bot, PLACE)],
+        &[(mine, VITALS), (bot, PLACE), (another, VITALS)],
+    ];
+    for watch in watches {
+        let seen = setup.watch_as(&watched.viewer, body(watch)).await;
+
+        assert_eq!(seen.status, 403, "{watch:?}: {}", seen.text);
+        assert_eq!(seen.code(), "forbidden");
+        assert!(!seen.text.contains("48151.5"), "{}", seen.text);
+        for id in [bot, mine, another] {
+            assert!(!seen.text.contains(&id.to_string()), "{}", seen.text);
+        }
+        assert_eq!(asked(&mut stream), [], "{watch:?}: a refused watch was set");
+    }
+    assert_eq!(known["bots"][0]["facts"]["place"]["x"], 48_151.5);
 }
 
 /// What the owner's watch made the server know is nothing the answer to
