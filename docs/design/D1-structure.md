@@ -116,7 +116,7 @@ The place where the bots play is the frame, and everything about it is on one bo
 A's home, with the three things the reviews asked for.
 
 - **Navigation:** A's sidebar, **always with words**. Under **Bots** it lists the person's own bots by name, each with its state and a mark when it needs its person; bots shared by others follow under a small heading. More than eight are reached through the home screen.
-- **Home:** one line on top ("Online 2 of 3 · Together 286,56M · 1 bot needs you"), then the cards, those that need their person first, with the button that fixes it on the card ("Sign in again").
+- **Home:** one line on top ("Online 2 of 3 · Together 136,76M · 1 bot needs you"), then the cards, those that need their person first, with the button that fixes it on the card ("Sign in again").
 - **A bot:** one click from anywhere, as on B's rail, and by name.
 
 **Good:**
@@ -182,7 +182,7 @@ Two reviewers who hadn't seen the work, on 2026-12-23. Both reviewed A, B and C;
 - **What they'd change in A:** words on the menu; C's line on top; a jump from one bot to another; bots with a problem first, with the button that fixes it.
 - **Words they didn't understand:** agent, preset, audit log ("History would do"), Take over ("do I play as the bot? does it stop its job?"), Pay out now ("to whom?"), Check balance ("it's already there"), Link an account ("I wanted 'add a bot'"), Setup, Connection, Workshop, and the dot in `.SpareAlt`.
 - **Questions nobody answers:** "Every bot plays with an account of its own: do I have to buy a second one? Can I still play myself?" and "Will an admin have to approve my account?"
-- **Numbers:** `270,30M` and `1.284` read the wrong way round beside English words.
+- **Numbers:** `120,50M` and `1.284` read the wrong way round beside English words.
 
 **Architecture, security, and Java and Bedrock alike:**
 - **Ranking: A with the bots in its sidebar, then A, then B, then C.** That mix is option D.
@@ -262,7 +262,7 @@ What the build track has to deliver for it is in [needs.md](needs.md).
 ## Carried to later topics
 - **D2:** how the drawn head looks; the column's fold as motion; the mark for "needs you".
 - **D3:** the word "Job"; what lives in the Workshop, and whether a Member's own step modes sit there; who may use a quick action that pays money out (Control or Manage).
-- **D4:** whether a bot's row and card show money; health and hunger on the cards; numbers as the server writes them (`270,30M`) or in the app's own form; moving items in the app's inventory to move them on the bot (the user's wish); where the edition is shown.
+- **D4:** whether a bot's row and card show money; health and hunger on the cards; numbers as the server writes them (`120,50M`) or in the app's own form; moving items in the app's inventory to move them on the bot (the user's wish); where the edition is shown.
 - **D6:** what a new friend is told before linking: that a bot needs a Minecraft account of its own, and whether an admin has to approve it.
 - **D7:** what "Take over" says before it's pressed, also to someone who owns only Bedrock.
 - **D9:** where a person's switched-on presets are kept (the fleet's server or the PC).
