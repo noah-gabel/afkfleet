@@ -124,7 +124,8 @@ export function Dock() {
       openBot: (name) => go({ at: "bot", name }),
       openPlace: (place, part = "people") => go({ at: "place", place, part, sub: null }),
       openScript: (sub) => go({ at: "place", place: "workshop", part: "people", sub }),
-      openServer: (sub) => go({ at: "place", place: "servers", part: "people", sub }),
+      openServer: (sub, instead) =>
+        go({ at: "place", place: "servers", part: "people", sub }, instead),
       openLink: () => setLinking(true),
     }),
     [go],

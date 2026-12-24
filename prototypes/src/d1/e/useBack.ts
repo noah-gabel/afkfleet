@@ -41,13 +41,15 @@ export function useBack<V>(
   const landing = useRef(false);
 
   const go = useCallback(
-    (view: V) =>
+    /** `instead`: the screen that's open is done with, and there's no going back to it. */
+    (view: V, instead = false) =>
       setAll((now) => {
-        const last = now.at(-1);
+        const before = instead ? now.slice(0, -1) : now;
+        const last = before.at(-1);
         // Opening what's open is no step.
         return last !== undefined && same(last.view, view)
-          ? now
-          : [...now, { view, kept: new Map() }];
+          ? before
+          : [...before, { view, kept: new Map() }];
       }),
     [same],
   );
