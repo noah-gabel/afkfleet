@@ -636,9 +636,14 @@ const browsers = await Promise.all(
 );
 const problems = [];
 
+/** The window's height while it's measured: the longest screen, D9's form with its file, has 3221 px. */
+const WINDOW = 3300;
+/** The page's: with the bar over the window, which takes up to 198 px, or its end isn't in the picture. */
+const PAGE = WINDOW + 220;
+
 /** Taller than it is, so that everything on a screen is in sight at once; its width decides the rest. */
 const TALL = `
-  [data-slot="app-window"] { height: 2600px !important }
+  [data-slot="app-window"] { height: ${WINDOW}px !important }
   *, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important }
 `;
 
@@ -646,7 +651,7 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
   const page = await judge
     .context()
     .browser()
-    .newPage({ viewport: { width: 1420, height: 2700 } });
+    .newPage({ viewport: { width: 1420, height: PAGE } });
   page.on("pageerror", (error) => problems.push(`${name}: ${error}`));
   const setting = { file, look, theme, size };
   try {
@@ -676,7 +681,7 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
       x: Math.floor(box.x),
       y: Math.floor(box.y),
       width: Math.ceil(box.width),
-      height: 2600,
+      height: WINDOW,
     };
     const shoot = async (as) => {
       await page.evaluate((as) => {
@@ -760,7 +765,7 @@ async function everyTexture(judge, setting, take) {
   const page = await judge
     .context()
     .browser()
-    .newPage({ viewport: { width: 1420, height: 2700 } });
+    .newPage({ viewport: { width: 1420, height: PAGE } });
   await page.clock.install();
   const { look, theme, size } = setting;
   await load(page, MINE, {
@@ -805,7 +810,7 @@ async function everyTexture(judge, setting, take) {
       }, as);
       shots.push(
         (
-          await page.screenshot({ clip: { x: 0, y: 0, width: 1420, height: box.y + 2600 } })
+          await page.screenshot({ clip: { x: 0, y: 0, width: 1420, height: box.y + WINDOW } })
         ).toString("base64"),
       );
     }

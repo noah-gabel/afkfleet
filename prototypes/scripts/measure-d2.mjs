@@ -7,7 +7,7 @@
 //
 // Run `pnpm single` first (and `pnpm mine` for the last part), then: `node scripts/measure-d2.mjs [part …]`,
 // with none of the parts for all: times turns clicks frames reduced controls textures. A part or a setting
-// that doesn't exist is an error.
+// that doesn't exist is an error. `--screens=D9` takes only the screens with that in their name, for `controls`.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -131,13 +131,22 @@ const parts = {
   controls,
   textures,
 };
-const asked = process.argv.slice(2);
+const only = process.argv.find((one) => one.startsWith("--screens="))?.split("=")[1] ?? "";
+if (!WALKS.some(([name]) => name.includes(only))) {
+  throw new Error(`no screen with ${only}: ${WALKS.map(([name]) => name).join("; ")}`);
+}
+const asked = process.argv.slice(2).filter((one) => !one.startsWith("--screens="));
 for (const name of askedOf(Object.keys(parts), asked)) {
   await parts[name]();
 }
 await browser.close();
 writeFileSync(
-  join(OUT, asked.length === 0 ? "measured.md" : `measured-${asked.join("-")}.md`),
+  join(
+    OUT,
+    asked.length === 0 && only === ""
+      ? "measured.md"
+      : `measured-${[...asked, only].filter(Boolean).join("-")}.md`,
+  ),
   `# Measured on the D2 prototype\n\nBy \`scripts/measure-d2.mjs\`, ${browserName()}.\n\n${said.join("\n")}\n`,
 );
 
@@ -618,7 +627,7 @@ async function controls() {
   say();
   const rows = [];
   const bad = [];
-  for (const [name, choices, steps] of WALKS) {
+  for (const [name, choices, steps] of WALKS.filter(([one]) => one.includes(only))) {
     const row = [name];
     const page = await browser.newPage({ viewport: { width: 1420, height: 900 } });
     const url = linkTo(FILE, { who: "user", w: 1100, m: 3, look: 2, t: "light", ...choices });
@@ -626,6 +635,11 @@ async function controls() {
       await page.goto("about:blank");
       await page.goto(url);
       for (const step of steps) {
+        if (typeof step === "function") {
+          await step(page);
+          await page.clock.runFor(500);
+          continue;
+        }
         await app(page)
           .getByRole("button", { name: step })
           .filter({ visible: true })
