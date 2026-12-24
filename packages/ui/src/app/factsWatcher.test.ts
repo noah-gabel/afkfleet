@@ -253,6 +253,26 @@ describe("one request at a time", () => {
   });
 });
 
+describe("a component that goes and comes back while a request is out", () => {
+  it("gets its facts right after that request's answer, which no longer counted for it", async () => {
+    const requests = held();
+    const { want, known } = setup({ watchFacts: requests.watchFacts });
+    const release = want(ONE, "vitals");
+    await settle();
+
+    release();
+    await settle();
+    want(ONE, "vitals");
+    await settle();
+    await requests.grant(0);
+    expect(requests.requests).toHaveLength(2);
+    await requests.grant(1);
+
+    expect(known()?.vitals).toEqual(FACTS.vitals);
+    expect(requests.requests).toHaveLength(2);
+  });
+});
+
 describe("a 404", () => {
   /** Refuses every watch that names a bot `gone` holds. */
   const without = (gone: Set<string>) => async (request: WatchRequest) => {

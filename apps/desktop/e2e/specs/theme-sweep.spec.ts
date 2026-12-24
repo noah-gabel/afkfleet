@@ -6,12 +6,14 @@
 // app's default colours.
 
 import { SCRIPT_API } from "@afkfleet/ui/generated/script-api";
+import type { WatchStatus } from "@afkfleet/ui/generated/WatchStatus";
 import type { Page } from "@playwright/test";
 import { type FakeBackend, MEMBER, NEW_USER, OWNER } from "../fake/backend";
+import { CONTAINER_OPENS, IN_A_WORLD } from "../fake/facts";
 import { expect, fakeBackend, shooting, test } from "../fixtures";
 
 import { NOW } from "../shots";
-import { enterCode, expectHome, idle, logIn, push } from "./steps";
+import { ahead, enterCode, expectHome, idle, logIn, push } from "./steps";
 import {
   AA,
   bothThemes,
@@ -819,6 +821,67 @@ test("a bot's console in every look, and its screen stacked and loading", async 
   await bothThemes(page, "a bot, loading");
   backend.release();
   await expect(page.getByRole("heading", { name: "AfkBot2", level: 1 })).toBeVisible();
+});
+
+test("a bot's live facts: known, faded, not known, and an agent too old", async ({
+  page,
+  context,
+}) => {
+  const backend = await fakeBackend(context);
+  const account = backend.addAccount(OWNER);
+  backend.share(account, MEMBER, "view");
+  backend.setBot("AfkBot1", {
+    desiredState: "running",
+    status: { kind: "reported", state: "online" },
+    live: IN_A_WORLD,
+  });
+  await signIn(page, backend, OWNER);
+  await page.getByRole("link", { name: "Open AfkBot1" }).click();
+  const live = page.getByRole("main").getByRole("region", { name: "Live" });
+  await expect(live.getByText("13.5 of 20")).toBeVisible();
+  await bothThemes(page, "a bot, its live facts", { height: 1700 });
+
+  // The last values stay while live updates are down; the next event says they're up again.
+  await push(page, {
+    update: "disconnected",
+    disconnect: { why: "lost" },
+    retry_in_secs: 600,
+  });
+  await expect(page.getByText(/^Live updates paused/).first()).toBeAttached();
+  await expect(live.getByText("13.5 of 20")).toBeVisible();
+  await bothThemes(page, "a bot, its live facts while live updates are down", { height: 1700 });
+
+  await push(page, backend.tellFacts("AfkBot1", CONTAINER_OPENS));
+  await ahead(page, 11_000);
+  await push(page, backend.tellFacts("AfkBot1", { held: 1 }));
+  await expect(live.getByText(/^Not known since/)).toHaveCount(5);
+  await bothThemes(page, "a bot, its armor not known for a while", { height: 1700 });
+
+  await push(page, backend.tellFacts("AfkBot1", { forgotten: ["vitals", "place", "inventory"] }));
+  await expect(live.getByText("Not known", { exact: true })).toHaveCount(11);
+  await bothThemes(page, "a bot, nothing known of its live facts", { height: 1100 });
+
+  backend.setBot("AfkBot1", { live: { status: "agent_too_old", facts: {} } });
+  await push(page, { update: "refetch", reason: "resync" });
+  await expect(live.getByText(/needs the next release/)).toBeVisible();
+  await idle(page);
+  await bothThemes(page, "a bot, its agent too old for live facts");
+
+  backend.setBot("AfkBot1", { live: { status: "resting" as WatchStatus, facts: {} } });
+  await push(page, { update: "refetch", reason: "resync" });
+  await expect(live.getByText("No live values come for this bot.")).toBeVisible();
+  await idle(page);
+  await bothThemes(page, "a bot, no live facts come");
+
+  backend.setBot("AfkBot1", { live: IN_A_WORLD });
+  await page.getByRole("button", { name: "Log out" }).click();
+  await logIn(page, MEMBER);
+  await enterCode(page, backend.code(MEMBER));
+  await expectHome(page, MEMBER);
+  await page.getByRole("link", { name: "Open AfkBot1" }).click();
+  await expect(live.getByText("13.5 of 20")).toBeVisible();
+  await expect(live.getByText("Position")).toHaveCount(0);
+  await bothThemes(page, "a bot, its live facts, below Manage", { height: 1500 });
 });
 
 test("a bot waiting for its agent, as the Owner and as a Member", async ({ page, context }) => {

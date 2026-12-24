@@ -43,7 +43,10 @@ interface Watching {
   busy: boolean;
   /** The watch is to be sent as soon as it may be, changed or not. */
   due: boolean;
-  /** The last union sent, before what can't be asked was left out of it; null before the first. */
+  /**
+   * The last union sent, before what can't be asked was left out of it; null before the first, and
+   * once something of it was dropped.
+   */
   wished: WatchRequest | null;
   /** The server may hold a watch: one was sent, and no empty one after it. */
   held: boolean;
@@ -79,7 +82,12 @@ export function createFactsWatcher(apiClient: ApiClient, stores: AppStores): Fac
   /** Drops what's no longer wanted, and sends the watch if it's to be sent now. */
   function next(watching: Watching): void {
     const wished = unionOf([...facts.getState().wants.values()]);
+    const { book } = facts.getState();
     facts.getState().narrow(wished);
+    if (facts.getState().book !== book) {
+      // What's dropped comes only with a new watch, also when it's wanted again before the next.
+      watching.wished = null;
+    }
     if (
       watching.busy ||
       watching.limit !== undefined ||

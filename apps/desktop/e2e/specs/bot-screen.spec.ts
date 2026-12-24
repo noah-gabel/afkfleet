@@ -144,7 +144,10 @@ async function withBanner(page: Page, backend: FakeBackend): Promise<void> {
   await expect(chat(page)).toBeVisible();
 }
 
-/** The column scrolled to its end: what scrolls, and the room below the screen's last element. */
+/**
+ * The column scrolled to its end, and beside the console the left column to its own: what scrolls, and
+ * the room below the screen's last element.
+ */
 const atTheEnd = (page: Page) =>
   page.locator("[data-slot=content]").evaluate((column) => {
     column.scrollTop = column.scrollHeight;
@@ -156,6 +159,7 @@ const atTheEnd = (page: Page) =>
     if (main === null || main === undefined || !(left instanceof HTMLElement) || !chat || !log) {
       throw new Error("no screen to measure");
     }
+    left.scrollTop = left.scrollHeight;
     let last = 0;
     for (const element of main.querySelectorAll("*")) {
       const box = element.getBoundingClientRect();
