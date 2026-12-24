@@ -82,7 +82,9 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
   - The held slot of the live view is the one that was named to or by the server (`held_named`), never azalea's `selected_hotbar_slot`.
   - A packet that says what the live view keeps joins `live.rs`'s `TELLS` or `menu/lost.rs`, so that an unread one ends it.
   - A new order of closes and slots is first a step of `live/tests/orders.rs`.
-  - What a look reads of an item has a bound a server can't raise: texts through `render_within`, enchantments through `MOST_LISTED`.
+  - What nobody knows any more is doubted (`OwnSlots::doubt`), never taken out of what was told: a script reads azalea's copies, and those are put right by what was told all the same.
+  - An action that predicts slots names them to `OwnSlots::predicted`, and its fate goes to `OwnSlots::ended`. Whatever ends a container on the bot alone, without a close to the server, leaves `hidden` set: no click is believed until the server opens or closes one, or the bot sends a close.
+  - What a look reads of an item has a bound a server can't raise: texts through `render_within`, enchantments through `MOST_LISTED`, and a name's length is looked at before its text is made.
 
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).

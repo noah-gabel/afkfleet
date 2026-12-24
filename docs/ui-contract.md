@@ -71,6 +71,7 @@ The parts (`FactsPart`):
 | **The bot died on a vanilla server with another hotbar slot in its hand than the first** | **The whole inventory** | The bot selects another hotbar slot or the server names one. Without either, for the rest of the session (Plan.md P18.28 ends this) |
 | The server sent something about a slot or the health that the bot couldn't read | That slot, or all of them; the health and hunger | The server says it again. For a slot of a bot that stands still, that can take hours |
 | The server moved the bot with a message the bot couldn't read | The position | The bot's next world |
+| The bot clicked in a screen and the server never answered that click, or the bot closed the screen before the answer | The slots that click changed | The server says them again |
 | The bot's agent has more chat waiting than its link carries | Nothing: the facts come late, and the page keeps the last ones | The chat went out |
 
 ### The events
