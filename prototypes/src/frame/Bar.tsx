@@ -1,7 +1,7 @@
 // The prototype's own bar: which topic and option, which look and motion, for whom and with which right
-// on a shared bot, how large the window is, the theme, D3's preset switch, its time and what can be made
-// to happen, the element names, the tuning panel, and Start over. It has a surface of its own, so nobody
-// takes it for a part of the app.
+// on a shared bot, how large the window is, the theme, the preset switch of D3 and D9, their time and what
+// can be made to happen, the element names, the tuning panel, and Start over. It has a surface of its own,
+// so nobody takes it for a part of the app.
 import {
   ChevronsRightIcon,
   FlaskConicalIcon,
@@ -48,7 +48,7 @@ export function Bar({
   onMoves: (moves: MovesId) => void;
   onStartOver: () => void;
 }) {
-  const activity = choices.topic === "d3";
+  const activity = choices.topic !== "d1";
   return (
     <header
       data-slot="prototype-bar"
@@ -124,7 +124,7 @@ export function Bar({
       {activity ? (
         <>
           <Time pace={choices.time} onPace={(time) => onChange({ time })} />
-          <MakeItHappen />
+          <MakeItHappen servers={choices.topic === "d9"} />
         </>
       ) : null}
       <span className="ml-auto flex gap-1.5">

@@ -1,11 +1,13 @@
 // The whole page: the prototype's bar, and under it the app window with the chosen option for the
 // chosen person. D1's options share one fake world, so the same bots can be compared five times. D3's
-// each start from the same state: switching the option there starts over, as another person or Start over
-// does in both topics.
+// and D9's each start from the same state: switching the option there starts over, as another person or
+// Start over does in every topic.
 import { useCallback, useEffect, useState } from "react";
 import { OptionApp } from "../d1/OptionApp";
 import { D3App } from "../d3/D3App";
 import { startActivity } from "../d3/start";
+import { D9App } from "../d9/D9App";
+import { startPresets } from "../d9/start";
 import { MotionLab } from "../lab/MotionLab";
 import { OrderProvider } from "../shared/order";
 import { usePixels } from "../shared/pictures/Pixels";
@@ -66,8 +68,10 @@ export function Prototype() {
   const activity = activityOption(option);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another run is a reason for a new world
   const startD1 = useCallback(() => seed(who), [who, run]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: so is coming back from the other topic
-  const startD3 = useCallback(() => startActivity(who, activity), [who, run, activity, inD1]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: so is coming back from another topic
+  const startD3 = useCallback(() => startActivity(who, activity), [who, run, activity, topic]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as for D3
+  const startD9 = useCallback(() => startPresets(who, activity), [who, run, activity, topic]);
   return (
     <ThemeContext
       value={{
@@ -85,8 +89,8 @@ export function Prototype() {
       >
         <RightContext value={choices.right}>
           <WorldProvider
-            starts={{ d1: startD1, d3: startD3 }}
-            at={inD1 ? "d1" : "d3"}
+            starts={{ d1: startD1, d3: startD3, d9: startD9 }}
+            at={topic}
             speed={inD1 ? SPEEDS.real : SPEEDS[time]}
           >
             <div className="flex h-dvh flex-col bg-desk">
@@ -134,7 +138,13 @@ export function Prototype() {
                     >
                       <VisitContext value={visited}>
                         <OrderProvider>
-                          {inD1 ? <OptionApp option={option} /> : <D3App option={activity} />}
+                          {inD1 ? (
+                            <OptionApp option={option} />
+                          ) : topic === "d3" ? (
+                            <D3App option={activity} />
+                          ) : (
+                            <D9App />
+                          )}
                         </OrderProvider>
                       </VisitContext>
                     </AppWindow>

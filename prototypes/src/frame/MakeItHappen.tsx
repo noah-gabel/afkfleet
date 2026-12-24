@@ -1,9 +1,11 @@
 // The bar's "Make it happen": every state of a job somebody should see without waiting for chance, for the
-// bot whose page is open. What can't happen to it now says why instead of doing nothing. Each of them is
-// undone by Start over, and the ones that last have their own way back here.
+// bot whose page is open, and in D9 what happens to a server, whatever is open. What can't happen now says
+// why instead of doing nothing. Each of them is undone by Start over, and the ones that last have their own
+// way back here.
 import { ChevronDownIcon, ZapIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cannotMake, type Made } from "../shared/world/make";
+import { cannotMakeToServer, type MadeToServer } from "../shared/world/servers";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
 
@@ -19,7 +21,19 @@ const ALL: readonly { what: Made; label: string }[] = [
   { what: "stop-over", label: "Stop it over a due payout" },
 ];
 
-export function MakeItHappen() {
+const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
+  { what: "rename", label: "HugoSMP renames its sell menu" },
+  { what: "fixed", label: "Another admin puts HugoSMP's details right" },
+  { what: "version", label: "A new afkfleet brings a new version of HugoSMP's preset" },
+  { what: "appears", label: "A preset for Example Survival appears" },
+];
+
+export function MakeItHappen({
+  servers,
+}: {
+  /** D9: a server can change too. */
+  servers: boolean;
+}) {
   const { world, act } = useWorld();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
@@ -61,34 +75,71 @@ export function MakeItHappen() {
       </BarButton>
       {open ? (
         <span className="absolute top-full left-0 z-20 mt-1.5 flex w-76 flex-col rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
+          {servers ? (
+            <>
+              <span className="px-2 py-1 text-frame-muted">To the servers</span>
+              <Entries
+                all={TO_SERVERS}
+                why={(what) => cannotMakeToServer(world, what)}
+                onMake={(what) => {
+                  act({ type: "make-server", what });
+                  setOpen(false);
+                }}
+              />
+            </>
+          ) : null}
           <span className="px-2 py-1 text-frame-muted">
-            {bot === null ? "Open a bot's page first." : `To ${bot}`}
+            {bot !== null
+              ? `To ${bot}`
+              : servers
+                ? "More, for a bot whose page is open."
+                : "Open a bot's page first."}
           </span>
           {bot === null ? null : (
-            <ul className="flex flex-col">
-              {ALL.map(({ what, label }) => {
-                const why = cannotMake(world, what, bot);
-                return (
-                  <li key={what}>
-                    <button
-                      type="button"
-                      disabled={why !== null}
-                      onClick={() => {
-                        act({ type: "make", what, bot });
-                        setOpen(false);
-                      }}
-                      className="flex w-full flex-col rounded-md px-2 py-1 text-left font-semibold enabled:hover:bg-frame-accent disabled:font-normal disabled:text-frame-muted"
-                    >
-                      {label}
-                      {why === null ? null : <span>{why}</span>}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <Entries
+              all={ALL}
+              why={(what) => cannotMake(world, what, bot)}
+              onMake={(what) => {
+                act({ type: "make", what, bot });
+                setOpen(false);
+              }}
+            />
           )}
         </span>
       ) : null}
     </span>
+  );
+}
+
+/** What can be made to happen, each with why it can't now. */
+function Entries<T extends string>({
+  all,
+  why,
+  onMake,
+}: {
+  all: readonly { what: T; label: string }[];
+  /** Null if it can. */
+  why: (what: T) => string | null;
+  onMake: (what: T) => void;
+}) {
+  return (
+    <ul className="flex flex-col">
+      {all.map(({ what, label }) => {
+        const reason = why(what);
+        return (
+          <li key={what}>
+            <button
+              type="button"
+              disabled={reason !== null}
+              onClick={() => onMake(what)}
+              className="flex w-full flex-col rounded-md px-2 py-1 text-left font-semibold enabled:hover:bg-frame-accent disabled:font-normal disabled:text-frame-muted"
+            >
+              {label}
+              {reason === null ? null : <span>{reason}</span>}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

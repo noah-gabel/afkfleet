@@ -9,11 +9,14 @@ import { type AlternativeId, inOrder, isAlternative } from "./alternatives";
 import { LOOK_NAMES, type LookId, PC_REDUCES } from "./looks";
 import { formatTuning, parseTuning, type Tuning, unreadTuning } from "./tuning";
 
-/** What is being chosen between: D1's structures, or D3's ways to say what a bot does. */
-export type Topic = "d1" | "d3";
+/**
+ * What is being chosen between: D1's structures, D3's ways to say what a bot does, or D9's ways a server's
+ * preset can be.
+ */
+export type Topic = "d1" | "d3" | "d9";
 /** The structures of D1: the first three, D, the mix their reviews pointed to, and E, the user's. */
 export type OptionId = "a" | "b" | "c" | "d" | "e";
-/** D3's three options, all inside D1's option E. */
+/** D3's three options, all inside D1's option E, and D9's three, all inside D3's option A. */
 export type ActivityOption = "a" | "b" | "c";
 /** The app window's size. */
 export type WindowSize = "800" | "1100" | "fill";
@@ -42,11 +45,11 @@ export interface Choices {
   who: Persona;
   size: WindowSize;
   theme: Theme;
-  /** D3 only: D1 looks as if it were on. */
+  /** Not in D1, which looks as if it were on. */
   preset: PresetSwitch;
-  /** D3 only. */
+  /** Not in D1. */
   right: Right;
-  /** D3 only: D1 always goes at the real pace. */
+  /** Not in D1, which always goes at the real pace. */
   time: Pace;
   /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
   tuning: Tuning;
@@ -66,7 +69,10 @@ export type Values<T extends string> = readonly { value: T; label: string }[];
 export const TOPICS: Values<Topic> = [
   { value: "d1", label: "D1 · Structure" },
   { value: "d3", label: "D3 · What a bot does" },
+  { value: "d9", label: "D9 · Presets" },
 ];
+/** What a bare link opens: the topic that's being decided. */
+const FIRST_TOPIC: Topic = "d9";
 export const OPTIONS: Values<OptionId> = [
   { value: "a", label: "A · Bots home" },
   { value: "b", label: "B · Bot rail" },
@@ -78,6 +84,11 @@ export const ACTIVITY_OPTIONS: Values<ActivityOption> = [
   { value: "a", label: "A · Jobs" },
   { value: "b", label: "B · Templates" },
   { value: "c", label: "C · Routine" },
+];
+export const PRESET_OPTIONS: Values<ActivityOption> = [
+  { value: "a", label: "A · From the repository" },
+  { value: "b", label: "B · With its own jobs" },
+  { value: "c", label: "C · The fleet's copy" },
 ];
 export const PEOPLE: Values<Persona> = [
   { value: "new", label: "New friend" },
@@ -121,10 +132,10 @@ export function known<T extends string>(values: Values<T>, raw: unknown): T | nu
 
 /** The options `topic` offers. */
 export function optionsOf(topic: Topic): Values<OptionId> {
-  return topic === "d1" ? OPTIONS : ACTIVITY_OPTIONS;
+  return { d1: OPTIONS, d3: ACTIVITY_OPTIONS, d9: PRESET_OPTIONS }[topic];
 }
 
-/** `option` as one of D3's, the first where it's only D1's. */
+/** `option` as one of D3's or D9's, the first where it's only D1's. */
 export function activityOption(option: OptionId): ActivityOption {
   return known(ACTIVITY_OPTIONS, option) ?? "a";
 }
@@ -135,7 +146,7 @@ export const DECIDED = { look: "2", moves: "2", theme: "dark" } as const;
 /** The choices `hash` names. */
 export function parseChoices(hash: string): Choices {
   const given = new URLSearchParams(hash.replace(/^#/, ""));
-  const topic = known(TOPICS, given.get("topic")) ?? "d3";
+  const topic = known(TOPICS, given.get("topic")) ?? FIRST_TOPIC;
   const only = known(optionsOf(topic), given.get("only"));
   const look = known(LOOK_NAMES, given.get("look")) ?? DECIDED.look;
   const moves = known(MOVES, given.get("m")) ?? DECIDED.moves;
@@ -184,7 +195,7 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
  */
 export function unreadOf(hash: string): readonly string[] {
   const given = new URLSearchParams(hash.replace(/^#/, ""));
-  const topic = known(TOPICS, given.get("topic")) ?? "d3";
+  const topic = known(TOPICS, given.get("topic")) ?? FIRST_TOPIC;
   return [...given]
     .filter(([key, value]) => PARAMETERS[key]?.(value, topic) !== true)
     .map(([key, value]) => `${key}=${value}`);
@@ -195,7 +206,7 @@ export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
   const { panel, names, right, alternatives } = choices;
   const first = only === null ? `o=${option}` : `only=${only}`;
-  const last = topic === "d3" ? `&p=${preset}&right=${right}&time=${time}` : "";
+  const last = topic === "d1" ? "" : `&p=${preset}&right=${right}&time=${time}`;
   const tune = formatTuning(look, choices.tuning);
   const alt = alternatives.length === 0 ? "" : `&alt=${alternatives.join(",")}`;
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
