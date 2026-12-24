@@ -8,14 +8,18 @@ const make = (what) => async (page) => {
   await menu.getByRole("button", { name: "Make it happen" }).click();
   await menu.getByRole("button", { name: what }).click();
 };
-/** A press on the switch called `name`. */
-const flip = (name) => (page) =>
-  app(page).getByRole("switch", { name }).filter({ visible: true }).first().click();
+/** Until the part called `name` is there. */
+const until = (name) => (page) => named(page, name).first().waitFor({ timeout: 40_000 });
 const RENAME = "HugoSMP renames its sell menu";
-const NEW_VERSION = "A new afkfleet brings a new version of HugoSMP's preset";
-/** D9's option `o` for a user, and for an admin. */
-const d9 = (o) => ({ topic: "d9", o });
-const d9Admin = (o) => ({ topic: "d9", o, who: "admin" });
+/** D9 for a user, and for an admin. */
+const d9 = { topic: "d9" };
+const d9Admin = { topic: "d9", who: "admin" };
+/** The way to a preset's screen, by its name. */
+const preset = (name) => [
+  /^Servers/,
+  (page) => named(page, "open-preset").filter({ hasText: name }).first().click(),
+];
+const COPY = [...preset("HugoSMP"), /^Make my own copy/];
 
 /** The screens a look is measured on: a name, what to open, and the buttons to press. */
 export const WALKS = [
@@ -35,21 +39,68 @@ export const WALKS = [
   ["Workshop", { topic: "d3", o: "a", who: "admin" }, [/^Workshop/]],
   ["D3 B", { topic: "d3", o: "b" }, [/^BerryBot/]],
   ["D3 C", { topic: "d3", o: "c" }, [/^BerryBot/]],
-  ["D9, servers", d9("a"), [/^Servers/]],
-  ["D9, a preset", d9("a"), [/^Servers/, /^HugoSMP preset/]],
+  ["D9, servers", d9, [/^Servers/]],
+  ["D9, the shipped preset", d9, preset("HugoSMP")],
   [
-    "D9, switching one on",
-    { ...d9("a"), p: "off" },
-    [/^Servers/, flip("HugoSMP preset"), /^Not now/, flip("HugoSMP preset")],
+    "D9, a value that doesn't fit",
+    d9Admin,
+    [/^BerryBot/, make(RENAME), until("held-job"), ...preset("HugoSMP")],
   ],
-  ["D9, a job that stopped", d9("a"), [/^BerryBot/, make(RENAME)]],
-  ["D9 A, servers, admin", d9Admin("a"), [make(RENAME), make(NEW_VERSION), /^Servers/]],
-  ["D9 A, details", d9Admin("a"), [/^Servers/, /^Details of HugoSMP/]],
-  ["D9 B, its own job", d9Admin("b"), [/^Servers/, /^Details of HugoSMP/, /^Sell, by the/]],
-  ["D9 B, no preset", d9Admin("b"), [/^Servers/, /^Details of Example Survival/]],
-  ["D9 C, a value that doesn't fit", d9Admin("c"), [make(RENAME), /^Servers/, /^Fix it/]],
-  ["D9 C, not saved", d9Admin("c"), [make(RENAME), /^Servers/, /^Fix it/, /^Use that/, /^Save$/]],
-  ["D9 C, value by value", d9Admin("c"), [make(NEW_VERSION), /^Servers/, /^Decide/]],
+  [
+    "D9, correcting it",
+    d9Admin,
+    [/^BerryBot/, make(RENAME), until("held-job"), ...preset("HugoSMP"), /^Use that/],
+  ],
+  [
+    "D9, a new release asks",
+    d9Admin,
+    [
+      make("A new release that also has a corrected value"),
+      ...preset("HugoSMP"),
+      /^Back to the shipped value/,
+    ],
+  ],
+  [
+    "D9, one's own preset",
+    d9,
+    [
+      make("A new release, with a new HugoSMP preset"),
+      ...preset("My HugoSMP"),
+      /^Share with the fleet/,
+    ],
+  ],
+  ["D9, the preset maker", d9, [/^Servers/, /^New preset/]],
+  [
+    "D9, a command that names a player",
+    d9,
+    [...COPY, (page) => app(page).getByLabel("Pays a player").fill("/pay AfkMain")],
+  ],
+  ["D9, the sidebar", d9, [...COPY, /^Pick the balance's line/]],
+  ["D9, the menu", d9, [...COPY, /^Open menu/, until("game-menu")]],
+  ["D9, the answers", d9, [...COPY, /^Pick the server's answer to a sale/]],
+  [
+    "D9, which preset",
+    d9,
+    [/^BerryBot/, /^Use another/, (page) => named(page, "choice-card").nth(1).click()],
+  ],
+  ["D9, a job that waits", d9, [/^BerryBot/, make(RENAME), until("held-job")]],
+  [
+    "D9, a payout nobody knows",
+    d9,
+    [
+      /^BerryBot/,
+      make("HugoSMP confirms a payout in other words"),
+      until("unsure-payout"),
+      /^Settings of Pay out/,
+    ],
+  ],
+  [
+    "D9, a shared preset has changed",
+    d9Admin,
+    [/^AfkBot1/, make("The owner of a shared preset changes it")],
+  ],
+  ["D9, what a job types", d9, [/^BerryBot/, /^Change job/, /^Sell/]],
+  ["D9, with View alone", { ...d9, right: "view" }, [/^Miner_2/]],
 ];
 
 const press =
@@ -87,9 +138,7 @@ export const SCREENS = [
   ["D3 A, an auction's prices", a, [...AUCTION, /^Done/]],
   ["D3 A, time zones", a, [/^BerryBot/, /^Settings of Pay/, /^On a sch/, press("zone-picker")]],
   ["D3 B, templates", { topic: "d3", o: "b" }, [/^BerryBot/, press("change-template")]],
-  ["D9, a new friend", { ...d9("a"), who: "new", p: "off" }, [/^Next/, /^Next/, /^Next/, /^Next/]],
-  ["D9 C, an empty form", d9Admin("c"), [/^Servers/, /^Details of Example Survival/]],
-  ["D9 C, as a file", d9Admin("c"), [/^Servers/, /^Details of HugoSMP/, /^Show the file/]],
+  ["D9, a new friend", { ...d9, who: "new" }, [/^Next/, /^Next/, /^Next/]],
   ["D3 C, a line off", { topic: "d3", o: "c" }, [/^BerryBot/, press("line-switch")]],
   ["D3 C, add a line", { topic: "d3", o: "c" }, [/^BerryBot/, press("add-line")]],
   ...["a", "b", "c", "d"].flatMap((o) => [

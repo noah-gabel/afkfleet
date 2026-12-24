@@ -3,7 +3,8 @@
 //
 // Run `pnpm single` first (and `pnpm mine` for the user's own file), then from this folder:
 // `node scripts/contrast.mjs`. With a word, only the screens with it in their name: `… contrast.mjs payout`;
-// with `--one`, only look 2 in the dark at 1100. Neither writes the report.
+// with `--one`, only look 2 in the dark at 1100; with `--decided`, only look 2 without the tuning panel's
+// alternatives, in both files, both themes and both sizes. None of them writes the report.
 // It writes target/shots/d2/contrast.md and, for everything below its limit, a picture into
 // target/shots/d2/contrast/ (git ignores target/). About five minutes. Exit code 1 if something that
 // has a limit is below it.
@@ -25,7 +26,8 @@ const MOJANG = join(dirname(fileURLToPath(import.meta.url)), "../target/mojang")
 mkdirSync(PICTURES, { recursive: true });
 
 const isOne = process.argv.includes("--one");
-const asked = process.argv.slice(2).filter((word) => word !== "--one");
+const isDecided = process.argv.includes("--decided");
+const asked = process.argv.slice(2).filter((word) => !word.startsWith("--"));
 const wrong = asked.filter((word) => !SCREENS.some(([name]) => name.includes(word)));
 if (wrong.length > 0) {
   throw new Error(
@@ -213,6 +215,22 @@ function probe({ typed }) {
           box: part,
           text: `${[...icon.classList].find((one) => one.startsWith("lucide-")) ?? "icon"} (${name || label})`,
           where: where(icon),
+          rim: null,
+        });
+      }
+    }
+    // The user's own file draws the game's letters: the box around them is measured as an icon's is.
+    for (const drawn of scope.querySelectorAll("[data-game-text]")) {
+      const frame = drawn.parentElement;
+      const part = inSight(frame.getBoundingClientRect(), frame);
+      if (!hidden(frame) && part !== null) {
+        frame.setAttribute("data-probe", "");
+        out.push({
+          kind: "text",
+          how: "ink",
+          box: part,
+          text: drawn.getAttribute("data-game-text"),
+          where: where(frame),
           rim: null,
         });
       }
@@ -630,9 +648,9 @@ async function compareOutline({ shot, from, found }) {
 
 // ---- one screen
 
-/** One picture after the other is taken in a browser, so there are several. */
+/** One picture after the other is taken in a browser, so there are several; for some screens fewer do. */
 const browsers = await Promise.all(
-  Array.from({ length: 6 }, () => chromium.launch({ channel: "msedge" })),
+  Array.from({ length: asked.length > 0 ? 3 : 6 }, () => chromium.launch({ channel: "msedge" })),
 );
 const problems = [];
 
@@ -855,6 +873,13 @@ for (const [file, look] of [
       settings.push({ file, look, theme, size });
     }
   }
+}
+if (isDecided) {
+  settings.splice(
+    0,
+    settings.length,
+    ...settings.filter(({ file, look }) => look === 2 && file !== "changed"),
+  );
 }
 if (isOne) {
   settings.splice(0, settings.length, { file: "friends'", look: 2, theme: "dark", size: 1100 });
