@@ -506,6 +506,15 @@ impl HookedStore {
         *self.after_commit.lock().unwrap() = Some(change);
     }
 
+    /// Every session of `user` is revoked now.
+    async fn revoke_sessions(&self, user: UserId) {
+        let now = self.clock.now();
+        let mut tx = self.inner.write().await.unwrap();
+        let revoked = tx.sessions().revoke_all_for_user(user, None, now).await;
+        assert!(revoked.unwrap() > 0);
+        tx.commit(setup_entry()).await.unwrap();
+    }
+
     /// Lands `change` now.
     pub(crate) async fn apply(&self, change: Meanwhile) {
         let now = self.clock.now();
@@ -535,12 +544,7 @@ impl HookedStore {
                 assert!(tx.sessions().revoke(session, now).await.unwrap());
                 tx.commit(setup_entry()).await.unwrap();
             }
-            Meanwhile::RevokeSessions(user) => {
-                let mut tx = self.inner.write().await.unwrap();
-                let revoked = tx.sessions().revoke_all_for_user(user, None, now).await;
-                assert!(revoked.unwrap() > 0);
-                tx.commit(setup_entry()).await.unwrap();
-            }
+            Meanwhile::RevokeSessions(user) => self.revoke_sessions(user).await,
             Meanwhile::ChangePassword => {
                 let changed = now.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
                 sqlx::query!(
