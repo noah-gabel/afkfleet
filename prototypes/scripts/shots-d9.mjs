@@ -38,6 +38,8 @@ const gone = (part) => ({ gone: part });
 const make = (what) => ({ make: what });
 /** `text` typed into the field called `field`. */
 const type = (field, text) => ({ field, text });
+/** `option` chosen in the list called `field`. */
+const choose = (field, option) => ({ field, option });
 /** The part called `part` scrolled into sight, the one with `words` in it. */
 const show = (part, words = "") => ({ show: part, words });
 /** A click on the part called `part`, the one with `words` in it. */
@@ -133,9 +135,18 @@ async function walk(
         said.push(`the keys ${step.keys.join(", ")}`);
         await page.waitForTimeout(300);
       } else if (step.field !== undefined) {
-        const field = win.getByLabel(step.field, { exact: true }).filter({ visible: true }).last();
-        await field.fill(step.text, { timeout: 4000 });
-        said.push(`${step.text} typed into ${step.field}`);
+        // A list's label may stand around it, and then holds the list's own words too.
+        const field = win
+          .getByLabel(step.field, { exact: step.option === undefined })
+          .filter({ visible: true })
+          .last();
+        if (step.option === undefined) {
+          await field.fill(step.text, { timeout: 4000 });
+          said.push(`${step.text} typed into ${step.field}`);
+        } else {
+          await field.selectOption({ label: step.option }, { timeout: 4000 });
+          said.push(`${step.option} chosen in ${step.field}`);
+        }
         await page.waitForTimeout(250);
       } else if (step.show !== undefined) {
         await part(step.show, step.words).evaluate(
@@ -464,6 +475,21 @@ const WAYS = [
       BACK,
       gone("held-job"),
       picture("the-job-goes-on"),
+    ],
+  ],
+  [
+    "No bot to look through",
+    { width: 1100 },
+    [
+      /^Servers/,
+      /^New preset/,
+      choose("Its server", "Example Creative"),
+      type("Its name", "Creative by hand"),
+      type("The balance's line", "Coins"),
+      until(/No bot reads it until you say how/, "every-value-is-typed"),
+      choose("How the balance is read", "A whole number"),
+      /^Make it/,
+      until(/For Example Creative: the balance/, "it-is-made"),
     ],
   ],
   [
