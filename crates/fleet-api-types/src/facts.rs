@@ -15,6 +15,10 @@
 //!   [`WATCH_MAX_BOTS`] bots, and `place` or `inventory` for at most
 //!   [`WATCH_MAX_CLOSE`] of them. A person may see more bots than that: a
 //!   page watches the ones on screen.
+//! - **`vitals` and `inventory` need View on the bot, `place` needs Manage:**
+//!   coordinates tell where a base is. A bot the caller can't see at all is
+//!   404 for the whole request. After that, `place` for a bot they see but
+//!   don't manage is 403 for the whole request.
 //! - **The answer holds the facts as they're known now,** whole
 //!   ([`WatchResponse`]).
 //! - **A refused request changes nothing:** the watch before it runs on until
@@ -24,6 +28,8 @@
 //! - **On 404** a bot it named is gone for it, and the answer doesn't say
 //!   which. The client reads its bots list again and sends the watch without
 //!   the missing ones.
+//! - **On 403** the person doesn't manage the bot it named with `place`. The
+//!   client sends the watch without that part.
 //!
 //! # The events
 //! While a session watches, every events socket of it gets `bot_facts`
@@ -42,16 +48,23 @@
 //! - **`vitals`, `place`, `held` and each slot are each one value, replaced
 //!   whole.** A frame with `vitals` that leaves out `food` says that food
 //!   isn't known now. What a frame doesn't name at all didn't change.
-//! - **`forgotten` names the parts that the bot or the server no longer
-//!   knows:** the bot left its world, its agent went away, or an update
-//!   couldn't be kept on its way. The client forgets them first and takes the
-//!   frame's values after.
+//! - **A slot it names is one of three things:** `unknown: true` is not
+//!   known, never empty; else with an `item` it holds that; else it's empty.
+//! - **`forgotten` names the parts nothing is known of any more:** the bot
+//!   left its world, its agent went away, or an update couldn't be kept on its
+//!   way. The client forgets them first and takes the frame's values after. A
+//!   single slot that isn't known any more is named in `slots`, and the rest
+//!   of the inventory stays.
+//! - **The one `forgotten` for a reason of rights is `place`:** a viewer who
+//!   loses Manage on the bot while they watch is sent `forgotten: ["place"]`
+//!   for it at once, and no place after it. The rest of their watch goes on.
 //! - **The server never sends `forgotten` because a watch ended or changed.**
 //!   A client drops what it stopped watching by itself, and ignores a frame
 //!   for a bot, or a part, that its latest request doesn't name.
 //! - **No frame names a bot the person may no longer see.** `bot_removed` ends
 //!   that bot's facts on the client.
-//! - **What isn't known is absent,** never a 0 or a 20 that looks real.
+//! - **What isn't known is absent,** never a 0 or a 20 that looks real; a slot
+//!   that isn't known says so itself.
 //!
 //! # The inventory
 //! A bot's own slots, numbered as its inventory screen numbers them:
@@ -60,10 +73,16 @@
 //! 8, so its item is slot `36 + held`. Every item is one a script reads
 //! ([`BotScreenItem`]): each text in it is a Minecraft server's, cleaned and
 //! bounded by fleet-core, and shown as plain text.
+//!
+//! While the bot has a chest or another container open, its armor and its
+//! offhand are not known: a server says nothing of them until it closes.
+//! `docs/ui-contract.md` says how a page shows a slot that isn't known.
 
 use std::collections::BTreeSet;
 
-use fleet_core::live::{Food, Health, LiveItem, LivePart, LiveParts, LiveUpdate, MaxHealth};
+use fleet_core::live::{
+    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, SlotValue,
+};
 use fleet_core::mode::HotbarSlot;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
@@ -104,7 +123,8 @@ pub const WATCH_RESPONSE_MAX_BYTES: usize = 1024 * 1024;
 pub enum FactsPart {
     /// Health and hunger: cheap, for many bots at once.
     Vitals,
-    /// Where the bot stands, where it looks and in which dimension.
+    /// Where the bot stands, where it looks and in which dimension. It needs
+    /// Manage on the bot.
     Place,
     /// The bot's own slots and the hotbar slot in its hand.
     Inventory,
@@ -156,7 +176,8 @@ pub struct WatchRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WatchBotRequest {
-    /// The bot: one the caller may see.
+    /// The bot: one the caller may see, and manage if `parts` names
+    /// `place`.
     #[ts(as = "String")]
     #[schema(schema_with = id_schema)]
     pub bot_id: BotId,
@@ -263,7 +284,7 @@ pub struct WatchedBot {
     #[schema(value_type = WatchStatus)]
     pub status: Open<WatchStatus>,
     /// The watched parts as they're known now, whole: what it leaves out
-    /// isn't known. Its `forgotten` is empty.
+    /// isn't known. `forgotten` may name such a part too.
     pub facts: BotFacts,
 }
 
@@ -271,8 +292,8 @@ pub struct WatchedBot {
 /// what changed. The module's docs say how a client reads each.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS, ToSchema)]
 pub struct BotFacts {
-    /// The parts that are no longer known. A client forgets them before it
-    /// applies the rest.
+    /// The parts nothing is known of any more. A client forgets them before
+    /// it applies the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<FactsPart>>", optional)]
     #[schema(value_type = Vec<FactsPart>, nullable = false, required = false)]
@@ -349,13 +370,14 @@ pub struct BotPlace {
     pub dimension: BoundedText<SCREEN_ID_MAX_CHARS>,
 }
 
-/// One of a bot's own slots, as it is now.
+/// One of a bot's own slots, as it is now: not known if `unknown` is true,
+/// else its `item`, else empty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, ToSchema)]
 pub struct BotFactsSlot {
     /// Its number, 5 to 45, as the bot's inventory screen numbers it.
     #[schema(schema_with = integer_schema::<5, 45>)]
     pub slot: u16,
-    /// What it holds; nothing when it's empty.
+    /// What it holds; left out when it's empty, and when it isn't known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     #[schema(nullable = false)]
@@ -367,6 +389,12 @@ pub struct BotFactsSlot {
     #[ts(optional)]
     #[schema(schema_with = integer_schema::<1, { u32::MAX }>, nullable = false)]
     pub max_durability: Option<u32>,
+    /// Whether what it holds isn't known now; left out unless true. It's
+    /// never the same as empty: a server says nothing of a bot's armor and
+    /// its offhand while a container is open.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub unknown: bool,
 }
 
 impl From<&LiveUpdate> for BotFacts {
@@ -396,12 +424,25 @@ impl From<&LiveUpdate> for BotFacts {
             held: update.held().map(HotbarSlot::get),
             slots: update
                 .slots()
-                .map(|(slot, item)| BotFactsSlot {
-                    slot: slot.get(),
-                    item: item.map(|item| screen::item(item.item())),
-                    max_durability: item.and_then(LiveItem::max_durability),
-                })
+                .map(|(slot, value)| BotFactsSlot::new(slot, value))
                 .collect(),
+        }
+    }
+}
+
+impl BotFactsSlot {
+    /// What `slot` holds now.
+    fn new(slot: LiveSlot, value: &SlotValue) -> Self {
+        let (item, unknown) = match value {
+            SlotValue::Item(item) => (Some(item), false),
+            SlotValue::Empty => (None, false),
+            SlotValue::NotKnown => (None, true),
+        };
+        Self {
+            slot: slot.get(),
+            item: item.map(|item| screen::item(item.item())),
+            max_durability: item.and_then(LiveItem::max_durability),
+            unknown,
         }
     }
 }
@@ -431,7 +472,7 @@ fn max_health_schema() -> RefOr<Schema> {
 mod tests {
     use core::num::NonZeroU32;
 
-    use fleet_core::live::{LiveFacts, LiveSlot, Place, Vitals};
+    use fleet_core::live::{LiveFacts, Place, Vitals};
     use fleet_core::script::Position;
     use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
     use rstest::rstest;
@@ -674,8 +715,12 @@ mod tests {
                 food: None,
             })
             .with_held(HotbarSlot::LAST)
-            .with_slot(LiveSlot::LAST, Some(LiveItem::new(sword(), Some(1561))))
-            .with_slot(LiveSlot::FIRST, None);
+            .with_slot(
+                LiveSlot::LAST,
+                SlotValue::Item(LiveItem::new(sword(), Some(1561))),
+            )
+            .with_slot(LiveSlot::FIRST, SlotValue::Empty)
+            .with_slot(LiveSlot::try_new(8).unwrap(), SlotValue::NotKnown);
 
         let facts = BotFacts::from(&update);
 
@@ -687,6 +732,7 @@ mod tests {
                 "held": 8,
                 "slots": [
                     { "slot": 5 },
+                    { "slot": 8, "unknown": true },
                     {
                         "slot": 45,
                         "item": {
@@ -730,27 +776,62 @@ mod tests {
         );
     }
 
+    /// The bot's own slots as they're known beside an open container: the
+    /// armor and the offhand aren't.
     #[test]
-    fn whole_facts_name_every_known_slot_and_no_forgotten_part() {
-        let known = LiveFacts::new().with_inventory(
-            HotbarSlot::FIRST,
-            [(LiveSlot::LAST, LiveItem::new(sword(), None))],
-        );
+    fn whole_facts_name_every_slot_and_which_of_them_are_not_known() {
+        let hotbar = LiveSlot::try_new(36).unwrap();
+        let read = LiveSlot::all()
+            .filter(|slot| (9..=44).contains(&slot.get()))
+            .map(|slot| (slot, SlotValue::Empty))
+            .chain([(hotbar, SlotValue::Item(LiveItem::new(sword(), None)))]);
+        let known = LiveFacts::new().with_known_slots(HotbarSlot::FIRST, read);
+
+        let facts = BotFacts::from(&known.whole(LiveParts::of([LivePart::Inventory])));
+
+        assert_eq!(facts.forgotten, []);
+        assert_eq!(facts.held, Some(0));
+        assert_eq!(facts.slots.len(), LiveSlot::COUNT);
+        let named = |which: fn(&BotFactsSlot) -> bool| -> Vec<u16> {
+            let slots = facts.slots.iter().filter(|slot| which(slot));
+            slots.map(|slot| slot.slot).collect()
+        };
+        assert_eq!(named(|slot| slot.item.is_some()), [36]);
+        assert_eq!(named(|slot| slot.unknown), [5, 6, 7, 8, 45]);
+    }
+
+    /// A part nothing is known of is absent, and named besides.
+    #[test]
+    fn whole_facts_forget_the_parts_nothing_is_known_of() {
+        let known = LiveFacts::new().with_place(place());
 
         let facts = BotFacts::from(&known.whole(LiveParts::ALL));
 
-        assert_eq!(facts.forgotten, []);
+        assert_eq!(
+            facts.forgotten,
+            [FactsPart::Vitals.into(), FactsPart::Inventory.into()]
+        );
         assert_eq!(facts.vitals, None);
-        assert_eq!(facts.place, None);
-        assert_eq!(facts.held, Some(0));
-        assert_eq!(facts.slots.len(), LiveSlot::COUNT);
-        let filled: Vec<u16> = facts
-            .slots
-            .iter()
-            .filter(|slot| slot.item.is_some())
-            .map(|slot| slot.slot)
-            .collect();
-        assert_eq!(filled, [45]);
+        assert!(facts.place.is_some());
+        assert_eq!(facts.held, None);
+        assert_eq!(facts.slots, []);
+    }
+
+    /// A client reads a slot by `unknown` first; a server that leaves it out
+    /// says that the slot is known.
+    #[test]
+    fn a_slot_round_trips_with_each_of_its_three_values() {
+        let unknown = BotFactsSlot::new(LiveSlot::LAST, &SlotValue::NotKnown);
+        let empty = BotFactsSlot::new(LiveSlot::LAST, &SlotValue::Empty);
+        let item = SlotValue::Item(LiveItem::new(sword(), Some(1561)));
+        let filled = BotFactsSlot::new(LiveSlot::LAST, &item);
+
+        for (slot, says) in [(&unknown, true), (&empty, false), (&filled, false)] {
+            let json = serde_json::to_value(slot).unwrap();
+            assert_eq!(json.get("unknown"), says.then_some(&json!(true)), "{json}");
+            assert_eq!(json.get("item").is_some(), slot == &filled, "{json}");
+            assert_eq!(&serde_json::from_value::<BotFactsSlot>(json).unwrap(), slot);
+        }
     }
 
     #[test]

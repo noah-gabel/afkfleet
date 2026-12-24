@@ -114,7 +114,9 @@ fn account(
                 GrantLevel::Control
             }
         }
-        Permission::ConfigureBot
+        // Coordinates tell where a base is (ADR-0063, F6).
+        Permission::ViewBotPlace
+        | Permission::ConfigureBot
         | Permission::ManageGrants
         | Permission::RelinkAccount
         | Permission::DeleteAccount => GrantLevel::Manage,
@@ -179,6 +181,7 @@ fn global(actor: &Actor, permission: Permission) -> Result<(), AuthzError> {
         | Permission::ConfigureServerSettings => actor.role >= Role::Admin,
         Permission::CreateInvite { role } => handles_invites_for(actor, role),
         Permission::ViewBot
+        | Permission::ViewBotPlace
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -215,6 +218,7 @@ fn invite(actor: &Actor, permission: Permission, role: Role) -> Result<(), Authz
     match permission {
         Permission::RevokeInvite => {}
         Permission::ViewBot
+        | Permission::ViewBotPlace
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -268,6 +272,7 @@ fn mode(
         // scripted mode they own and could no longer edit.
         Permission::DeleteMode => Some((visibility, ModeKind::Steps)),
         Permission::ViewBot
+        | Permission::ViewBotPlace
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -340,6 +345,7 @@ fn user(actor: &Actor, permission: Permission, target: UserRef) -> Result<(), Au
         // (ADR-0020, S50).
         Permission::ReviewUserGrants => actor.role == Role::Owner && manages_user(actor, target),
         Permission::ViewBot
+        | Permission::ViewBotPlace
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -391,6 +397,7 @@ fn personal(actor: &Actor, permission: Permission, owner: UserId) -> Result<(), 
     match permission {
         Permission::UsePersonal => {}
         Permission::ViewBot
+        | Permission::ViewBotPlace
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -544,7 +551,7 @@ mod tests {
     }
 
     /// How many variants [`Permission`] has.
-    const PERMISSION_VARIANTS: usize = 30;
+    const PERMISSION_VARIANTS: usize = 31;
 
     /// The variant's index, and the kind of context it applies to.
     ///
@@ -583,6 +590,7 @@ mod tests {
             Permission::LeaveAccount => (27, Kind::Account),
             Permission::ViewServerSettings => (28, Kind::Global),
             Permission::ConfigureServerSettings => (29, Kind::Global),
+            Permission::ViewBotPlace => (30, Kind::Account),
         }
     }
 
@@ -603,6 +611,7 @@ mod tests {
         let unlisted = chat("/op AfkBot1");
         vec![
             ("ViewBot", Permission::ViewBot),
+            ("ViewBotPlace", Permission::ViewBotPlace),
             ("ControlBot", Permission::ControlBot),
             (
                 "SendChat: plain chat or an allowlisted command",
@@ -1125,6 +1134,53 @@ mod tests {
         );
     }
 
+    // Accounts: where a bot is (ADR-0063, F6).
+
+    #[rstest]
+    #[case::a_member_with_view(Role::Member, Role::Member, Some(View), Err(Forbidden))]
+    #[case::a_member_with_control(Role::Member, Role::Member, Some(Control), Err(Forbidden))]
+    #[case::a_member_with_manage(Role::Member, Role::Member, Some(Manage), Ok(()))]
+    #[case::a_member_without_a_grant(Role::Member, Role::Member, None, Err(NotFound))]
+    #[case::an_admin_over_a_member(Role::Admin, Role::Member, None, Ok(()))]
+    #[case::an_admin_with_control_on_anothers(
+        Role::Admin,
+        Role::Admin,
+        Some(Control),
+        Err(Forbidden)
+    )]
+    #[case::an_admin_without_a_grant_on_the_owners(Role::Admin, Role::Owner, None, Err(NotFound))]
+    #[case::the_owner_over_an_admin(Role::Owner, Role::Admin, None, Ok(()))]
+    fn seeing_where_a_bot_is_needs_manage(
+        #[case] viewer: Role,
+        #[case] owner: Role,
+        #[case] grant: Option<GrantLevel>,
+        #[case] expected: Result<(), AuthzError>,
+    ) {
+        let account = account(other(owner), grant);
+
+        assert_eq!(
+            authorize(&actor(viewer), Permission::ViewBotPlace, &account),
+            expected
+        );
+    }
+
+    #[rstest]
+    #[case::owner(Role::Owner)]
+    #[case::admin(Role::Admin)]
+    #[case::member(Role::Member)]
+    fn everyone_sees_where_their_own_bot_is(#[case] role: Role) {
+        let owner = actor(role);
+
+        assert_eq!(
+            authorize(
+                &owner,
+                Permission::ViewBotPlace,
+                &account(myself(&owner), None)
+            ),
+            Ok(())
+        );
+    }
+
     // Accounts: grants.
 
     #[rstest]
@@ -1268,6 +1324,11 @@ mod tests {
                     assert_eq!(
                         level == Some(Manage),
                         allowed(Permission::ConfigureBot),
+                        "{case}"
+                    );
+                    assert_eq!(
+                        level == Some(Manage),
+                        allowed(Permission::ViewBotPlace),
                         "{case}"
                     );
                 }
