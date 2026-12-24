@@ -491,7 +491,9 @@ impl Menus {
 
     /// A slot packet, as a vanilla client applies it: the cursor, a hotbar
     /// slot of window 0 at any time, another slot of window 0 only while
-    /// no server screen is open, and a slot of the open screen.
+    /// no server screen is open, and a slot of the open screen. One thing a
+    /// vanilla client leaves out is taken too:
+    /// [`worn_behind_a_screen`](Self::worn_behind_a_screen).
     fn slot(&mut self, inventory: &mut Inventory, packet: &ClientboundContainerSetSlot) {
         let window = WindowId::new(packet.container_id);
         let state = StateId::new(packet.state_id);
@@ -505,6 +507,7 @@ impl Menus {
             0 => {
                 let hotbar = Player::is_hotbar_slot(index);
                 if self.container().is_some() && !hotbar {
+                    self.worn_behind_a_screen(inventory, index, &packet.item_stack);
                     return;
                 }
                 self.own.told_slot(index);
@@ -550,6 +553,22 @@ impl Menus {
         let bots = inventory.container_menu.as_deref()?.player_slots_range();
         let of_36 = index.checked_sub(*bots.start())?;
         (index <= *bots.end()).then_some(WINDOW_0_FIRST + of_36)
+    }
+
+    /// A slot of window 0 that isn't the hotbar's while a server's screen is
+    /// open: the armor's and the offhand's, which a Paper server tells there
+    /// when they change, and says nothing more of them after the close.
+    /// azalea leaves them out, so window 0 would keep what the bot wore
+    /// before. It takes them, for what a script reads and for the bot's
+    /// live facts; nothing of the open screen or of its clicks hears of it.
+    fn worn_behind_a_screen(&mut self, inventory: &mut Inventory, index: usize, stack: &ItemStack) {
+        if !Player::ARMOR_SLOTS.contains(&index) && index != Player::OFFHAND_SLOT {
+            return;
+        }
+        if let Some(slot) = inventory.inventory_menu.slot_mut(index) {
+            *slot = stack.clone();
+        }
+        self.own.told_slot(index);
     }
 
     /// A slot of the bot's own inventory, which azalea leaves out: it's
