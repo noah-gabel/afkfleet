@@ -42,6 +42,8 @@ use fleet_core::mode::HotbarSlot;
 use fleet_core::script::menu::{Click, ClickKind, MenuAction};
 use rstest::rstest;
 
+mod orders;
+
 use super::{LivePlugin, read};
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::menu::MenuPlugin;
@@ -1091,6 +1093,39 @@ fn slots_azalea_never_copied_back_are_not_known() {
     assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
     scene.content(0, own());
     assert_eq!(known(&scene.facts()), every_slot());
+}
+
+/// A screen that opens and closes in one frame with no content: azalea has
+/// copied its empty slots over window 0 before fleet-mc reads of either.
+#[rstest]
+#[case::a_chest(|_: &mut Scene| {}, MenuKind::Generic9x3)]
+#[case::a_jukebox(|_: &mut Scene| {}, MenuKind::Jukebox)]
+#[case::a_lectern(|_: &mut Scene| {}, MenuKind::Lectern)]
+#[case::a_chest_that_would_be_closed_too(
+    |scene: &mut Scene| { scene.chest(); scene.bot_closes(); },
+    MenuKind::Generic9x3
+)]
+fn slots_a_screen_of_one_frame_took_away_are_not_known(
+    #[case] before: fn(&mut Scene),
+    #[case] kind: MenuKind,
+) {
+    let mut scene = Scene::told();
+    before(&mut scene);
+
+    scene.frame([
+        sent(&slot_of(0, 36, diamonds(3))),
+        sent(&opening(kind)),
+        sent(&closing()),
+    ]);
+
+    let facts = scene.facts();
+    assert_eq!(known(&facts), [5, 6, 7, 8, 36, 45]);
+    assert_eq!(at(&facts, 36).as_deref(), Some("3 minecraft:diamond"));
+    scene.slot(0, 9, diamonds(9));
+    assert_eq!(
+        at(&scene.facts(), 9).as_deref(),
+        Some("9 minecraft:diamond")
+    );
 }
 
 /// What the server tells in a window the bot has closed, before it read the

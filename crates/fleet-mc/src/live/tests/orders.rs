@@ -1,0 +1,300 @@
+//! Whatever a server says of the bot's slots, in whatever order and split
+//! into whatever frames, **a slot that's known is what the server told of it
+//! last** (ADR-0063, F2): the orders [`super`]'s cases don't name, through
+//! azalea's own reader and handlers.
+
+use azalea::packet::game::DeathEvent;
+use azalea::protocol::packets::game::ClientboundAwardStats;
+use fleet_core::system::SecureRandom as _;
+use fleet_testkit::system::SeededRandom;
+
+use super::*;
+
+/// What the server last told of one of the bot's slots in this world.
+#[derive(Debug, Clone, PartialEq)]
+enum Last {
+    /// Nothing, or nothing azalea could read: no value of it is known.
+    Nothing,
+    Told(ItemStack),
+}
+
+/// A server that may say anything, and what it said.
+struct Server {
+    random: SeededRandom,
+    slots: Vec<Last>,
+    /// The window it opened last, if the bot can have read of what kind.
+    window: Option<(i32, MenuKind)>,
+    next_window: i32,
+    next_item: i32,
+}
+
+/// The screens it opens: one laid out as a chest, one otherwise than a
+/// chest, and the two azalea lays out otherwise than the server.
+const KINDS: [MenuKind; 4] = [
+    MenuKind::Generic9x3,
+    MenuKind::Hopper,
+    MenuKind::Jukebox,
+    MenuKind::Lectern,
+];
+
+/// Where the bot's 36 slots start in a window of `kind`, as the server
+/// numbers it.
+fn bots_first(kind: MenuKind) -> Option<usize> {
+    match kind {
+        MenuKind::Generic9x3 | MenuKind::Jukebox => Some(27),
+        MenuKind::Hopper => Some(5),
+        _ => None,
+    }
+}
+
+impl Server {
+    fn new(seed: u64) -> Self {
+        Self {
+            random: SeededRandom::new(seed),
+            slots: vec![Last::Nothing; 46],
+            window: None,
+            next_window: 1,
+            next_item: 1,
+        }
+    }
+
+    /// A number below `bound`.
+    fn below(&self, bound: usize) -> usize {
+        let mut bytes = [0; 4];
+        self.random.fill(&mut bytes).unwrap();
+        usize::try_from(u32::from_le_bytes(bytes)).unwrap() % bound
+    }
+
+    /// An empty slot now and then, and otherwise an item no slot had yet.
+    fn item(&mut self) -> ItemStack {
+        self.next_item += 1;
+        if self.below(5) == 0 {
+            ItemStack::Empty
+        } else {
+            ItemStack::new(ItemKind::Stone, self.next_item)
+        }
+    }
+
+    fn tells(&mut self, slot: usize) -> ItemStack {
+        let item = self.item();
+        self.slots[slot] = Last::Told(item.clone());
+        item
+    }
+
+    fn forgets_all(&mut self) {
+        self.slots.fill(Last::Nothing);
+    }
+
+    /// Another world: nothing the server told counts, and its windows are
+    /// numbered from the start again, as a player made anew numbers them.
+    fn moves_the_bot(&mut self) {
+        self.forgets_all();
+        self.window = None;
+        self.next_window = 1;
+    }
+
+    /// Window 0's whole content.
+    fn inventory(&mut self) -> Vec<u8> {
+        let items = (0..46).map(|slot| self.tells(slot)).collect();
+        sent(&content(0, items))
+    }
+
+    /// What the server says next, with its name.
+    fn says(&mut self) -> (&'static str, Vec<Vec<u8>>) {
+        let window = self.window;
+        let one = |packet: &ClientboundGamePacket| vec![sent(packet)];
+        match self.below(20) {
+            0 | 1 => ("the inventory", vec![self.inventory()]),
+            2 => {
+                let slot = 36 + self.below(9);
+                let item = self.tells(slot);
+                let slot = u16::try_from(slot).unwrap();
+                ("a hotbar slot", one(&slot_of(0, slot, item)))
+            }
+            3 => {
+                let slot = [5, 6, 7, 8, 45][self.below(5)];
+                let item = self.tells(slot);
+                let slot = u16::try_from(slot).unwrap();
+                ("armor or the offhand", one(&slot_of(0, slot, item)))
+            }
+            4 => {
+                let slot = 9 + self.below(27);
+                let item = self.tells(slot);
+                let slot = u16::try_from(slot).unwrap();
+                ("a slot of window 0", one(&slot_of(0, slot, item)))
+            }
+            5 => {
+                // Numbered 0 to 8 for the hotbar, then as window 0 is.
+                let slot = self.below(36);
+                let item = self.tells(if slot < 9 { 36 + slot } else { slot });
+                let slot = u32::try_from(slot).unwrap();
+                ("a slot by itself", one(&slot_by_itself(slot, item)))
+            }
+            6..=8 => {
+                let kind = KINDS[self.below(KINDS.len())];
+                let number = self.next_window;
+                self.next_window += 1;
+                self.window = Some((number, kind));
+                ("a screen opens", one(&opening_in(number, kind)))
+            }
+            9..=11 => {
+                let Some((number, kind)) = window else {
+                    return ("nothing", vec![]);
+                };
+                let mut items = vec![ItemStack::Empty; bots_first(kind).unwrap_or(1)];
+                // Now and then a content that ends among the bot's slots.
+                let bots = if self.below(6) == 0 {
+                    self.below(36)
+                } else {
+                    36
+                };
+                if bots_first(kind).is_some() {
+                    items.extend((0..bots).map(|of_36| self.tells(9 + of_36)));
+                }
+                ("a screen's content", one(&content(number, items)))
+            }
+            12 | 13 => {
+                let Some((number, first)) =
+                    window.and_then(|(number, kind)| Some((number, bots_first(kind)?)))
+                else {
+                    return ("nothing", vec![]);
+                };
+                let of_36 = self.below(36);
+                let item = self.tells(9 + of_36);
+                let slot = u16::try_from(first + of_36).unwrap();
+                ("a slot of the screen", one(&slot_of(number, slot, item)))
+            }
+            14 => ("a close", one(&closing())),
+            15 => ("a sign editor", one(&sign_editor())),
+            16 => {
+                self.moves_the_bot();
+                ("another world", one(&respawn()))
+            }
+            17 => {
+                self.window = None;
+                let opens = ClientboundGamePacket::MountScreenOpen(ClientboundMountScreenOpen {
+                    container_id: self.next_window,
+                    inventory_columns: 5,
+                    entity_id: MinecraftEntityId(11),
+                });
+                ("a mount's screen", one(&opens))
+            }
+            18 => {
+                let replies = ClientboundGamePacket::AwardStats(ClientboundAwardStats {
+                    stats: std::collections::HashMap::new(),
+                });
+                ("the reply to a close", one(&replies))
+            }
+            _ => self.says_something_rare(),
+        }
+    }
+
+    fn says_something_rare(&mut self) -> (&'static str, Vec<Vec<u8>>) {
+        match self.below(4) {
+            0 => {
+                self.moves_the_bot();
+                let packets = vec![
+                    start_configuration(),
+                    finish_configuration(),
+                    sent(&login(BOT)),
+                ];
+                ("another server", packets)
+            }
+            1 => {
+                let slot = 9 + self.below(36);
+                self.slots[slot] = Last::Nothing;
+                let slot = u16::try_from(slot).unwrap();
+                let packet = slot_of(0, slot, marked(ItemKind::Dirt));
+                ("a slot nobody can read", vec![unread(&packet)])
+            }
+            2 => {
+                self.window = None;
+                let packet = ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
+                    container_id: self.next_window,
+                    menu_type: MenuKind::Generic9x3,
+                    title: mark(),
+                });
+                ("a screen nobody can read", vec![unread(&packet)])
+            }
+            _ => {
+                self.forgets_all();
+                ("a packet without a name", vec![vec![0xff, 0x7f]])
+            }
+        }
+    }
+}
+
+/// Each slot that's known is what `server` told last.
+fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
+    let facts = scene.facts();
+    for index in LiveSlot::all() {
+        let last = &server.slots[usize::from(index.get())];
+        let right = match facts.slot(index) {
+            SlotValue::NotKnown => true,
+            SlotValue::Empty => *last == Last::Told(ItemStack::Empty),
+            SlotValue::Item(item) => {
+                let count = i32::try_from(item.item().count().get()).unwrap();
+                *last == Last::Told(ItemStack::new(ItemKind::Stone, count))
+            }
+        };
+        assert!(
+            right,
+            "slot {index:?} is known as {:?}, and the server told {last:?} last: {said:#?}",
+            facts.slot(index)
+        );
+    }
+}
+
+/// One session's worth of what a server may say, `steps` things long.
+fn a_session(seed: u64, steps: usize) -> usize {
+    let mut server = Server::new(seed);
+    let mut scene = Scene::new();
+    let mut said = vec![format!("seed {seed}")];
+    let mut frame = vec![sent(&login(BOT)), server.inventory()];
+    let mut known_slots = 0;
+    for _ in 0..steps {
+        let (what, packets) = server.says();
+        said.push(what.to_owned());
+        frame.extend(packets);
+        // Some frames hold one packet, some many.
+        if server.below(3) != 0 {
+            continue;
+        }
+        if server.below(12) == 0 {
+            said.push("the bot dies".to_owned());
+            let bot = scene.bot;
+            scene.app.world_mut().write_message(DeathEvent {
+                entity: bot,
+                packet: None,
+            });
+        }
+        said.push("- the frame's end".to_owned());
+        scene.frame(core::mem::take(&mut frame));
+        assert_known_is_the_latest(&scene, &server, &said);
+        known_slots += known(&scene.facts()).len();
+        if server.below(4) == 0
+            && let Some(screen) = scene.view().screen
+        {
+            said.push("the bot closes the screen".to_owned());
+            scene.command(MenuCommand::Close(screen.id()));
+            assert_known_is_the_latest(&scene, &server, &said);
+        }
+    }
+
+    // However it went, a close and a whole inventory make it all known.
+    frame.push(sent(&closing()));
+    frame.push(server.inventory());
+    said.push("a close and the inventory".to_owned());
+    scene.frame(frame);
+    assert_known_is_the_latest(&scene, &server, &said);
+    assert!(scene.facts().inventory_is_whole(), "{said:#?}");
+    known_slots
+}
+
+#[test]
+fn a_known_slot_is_the_servers_latest_in_whatever_order_it_told() {
+    let known_slots: usize = (0..4).map(|seed| a_session(seed, 500)).sum();
+
+    // It isn't true only because nothing is ever known.
+    assert!(known_slots > 4_000, "{known_slots} known slots in all");
+}
