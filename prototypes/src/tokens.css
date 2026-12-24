@@ -414,6 +414,13 @@
   --color-console-fg: var(--console-fg);
   --color-console-muted: var(--console-muted);
   --color-console-accent: var(--console-accent);
+  --color-game-scene: var(--game-scene);
+  --color-game-panel: var(--game-panel);
+  --color-game-head: var(--game-head);
+  --color-game-fg: var(--game-fg);
+  --color-game-lit: var(--game-lit);
+  --color-game-menu-fg: var(--game-menu-fg);
+  --color-game-menu-lit: var(--game-menu-lit);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -504,6 +511,15 @@
   --console-fg: #16191c;
   --console-muted: #4a5057;
   --console-accent: #3a5587;
+  /* The server's sidebar and menu as the game draws them: their own colours, the same in both themes but the
+     world behind them. */
+  --game-scene: #55665b;
+  --game-panel: rgb(0 0 0 / 0.55);
+  --game-head: rgb(0 0 0 / 0.65);
+  --game-fg: #ffffff;
+  --game-lit: rgb(255 255 255 / 0.22);
+  --game-menu-fg: #404040;
+  --game-menu-lit: rgb(255 255 255 / 0.5);
   --chart-1: #415e93;
   --chart-2: #0b6b5c;
   --chart-3: #8a5200;
@@ -611,6 +627,13 @@
   --console-fg: #e4e7ea;
   --console-muted: #a1a7ae;
   --console-accent: #9eb8e7;
+  --game-scene: #2c3831;
+  --game-panel: rgb(0 0 0 / 0.55);
+  --game-head: rgb(0 0 0 / 0.65);
+  --game-fg: #ffffff;
+  --game-lit: rgb(255 255 255 / 0.22);
+  --game-menu-fg: #404040;
+  --game-menu-lit: rgb(255 255 255 / 0.5);
   --chart-1: #9eb8e7;
   --chart-2: #4fd6bf;
   --chart-3: #eeb158;

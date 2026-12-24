@@ -27,6 +27,8 @@ const MOST = { manifest: 4 * MIB, version: 1 * MIB, jar: 100 * MIB, entries: 100
 /** A texture is a small picture: neither its bytes nor its sides may be more. */
 const MOST_BYTES = 64 * 1024;
 const MOST_SIDE = 16;
+/** The game's letters and the screen of a chest are whole sheets of pictures: only these two, and as large. */
+const SHEETS = { font: 128, chest: 256 };
 
 const sha1 = (bytes) => createHash("sha1").update(bytes).digest("hex");
 const refuse = (why) => {
@@ -136,7 +138,7 @@ function listOf(jar) {
 }
 
 /** One picture out of `jar`: its bytes as they are, once its sizes and its checksum are right. */
-function textureOf(jar, files, name, side) {
+function textureOf(jar, files, name, side, most = MOST_SIDE) {
   const file = files.get(`assets/minecraft/textures/${name}.png`);
   if (file === undefined) {
     refuse(`the jar has no texture ${name}`);
@@ -154,7 +156,7 @@ function textureOf(jar, files, name, side) {
   }
   const isPicture = bytes.toString("latin1", 1, 4) === "PNG" && bytes.length > 24;
   const [width, height] = isPicture ? [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] : [0, 0];
-  if (width !== side || height !== side || side > MOST_SIDE) {
+  if (width !== side || height !== side || side > most) {
     refuse(`${name} is ${width} × ${height}, not ${side} × ${side}`);
   }
   return bytes;
@@ -172,6 +174,10 @@ for (const kind of Object.values(NAMES.vitals)) {
   for (const name of Object.values(kind)) {
     textures[name] = textureOf(jar, files, name, 9).toString("base64");
   }
+}
+for (const [what, side] of Object.entries(SHEETS)) {
+  const name = NAMES.screens[what];
+  textures[name] = textureOf(jar, files, name, side, side).toString("base64");
 }
 writeFileSync(join(FOLDER, "textures.json"), JSON.stringify(textures));
 process.stdout.write(

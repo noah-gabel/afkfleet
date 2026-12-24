@@ -63,6 +63,7 @@
     "Shop voucher": "item/paper",
     "Star shard": "item/nether_star"
   },
+  "screens": { "font": "font/ascii", "chest": "gui/container/generic_54" },
   "vitals": {
     "heart": {
       "empty": "gui/sprites/hud/heart/container",
