@@ -1640,6 +1640,45 @@ fn a_slot_told_in_a_window_nobody_heard_of_leaves_the_36_unknown(#[case] before:
     assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
 }
 
+/// Or in one the bot has open and takes for one it doesn't have: in a frame
+/// with another server in it, an opening nobody could read has no exact
+/// place, so it counts as after the chest's.
+#[rstest]
+#[case::a_slot(slot_of(WINDOW, CHEST_PLAYER, diamonds(3)))]
+#[case::a_whole_content(content(WINDOW, chest(27, &[(); 36].map(|()| diamonds(3)))))]
+fn what_a_chest_told_that_is_taken_for_an_unseen_one_leaves_the_36_unknown(
+    #[case] told: ClientboundGamePacket,
+) {
+    let mut scene = Scene::told();
+    scene.frame([
+        start_configuration(),
+        finish_configuration(),
+        sent(&login(BOT)),
+        sent(&held(0)),
+        cut(&opening_in(OTHER, MenuKind::Generic9x3)),
+        sent(&opening_in(WINDOW, MenuKind::Generic9x3)),
+    ]);
+
+    scene.frame([sent(&content(0, own())), sent(&told), sent(&closing())]);
+
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
+}
+
+/// A click in the bot's own inventory behind a mount's screen: the server
+/// drops it, and answers what's behind it as if it had done it.
+#[test]
+fn armor_a_click_takes_off_while_a_mounts_screen_is_open_is_not_known() {
+    let mut scene = Scene::told();
+    scene.command(MenuCommand::OpenInventory);
+    scene.receives(mounts_opening(OTHER));
+
+    scene.clicks(ClickKind::Shift, 5);
+    scene.receives(reply());
+    scene.closes();
+
+    assert_eq!(known(&scene.facts()), [6, 7, 8, 45]);
+}
+
 /// And in one that ends in the frame that told in it, whatever ends it: what
 /// the frame told before it is no longer the server's last word on any of the
 /// 36, and what it told after it is.
