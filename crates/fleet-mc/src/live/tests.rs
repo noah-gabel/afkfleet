@@ -291,6 +291,15 @@ fn opening_in(window: i32, kind: MenuKind) -> ClientboundGamePacket {
     })
 }
 
+/// A mount's screen, which azalea leaves out: the bot has no such window.
+fn mounts_opening(window: i32) -> ClientboundGamePacket {
+    ClientboundGamePacket::MountScreenOpen(ClientboundMountScreenOpen {
+        container_id: window,
+        inventory_columns: 5,
+        entity_id: MinecraftEntityId(11),
+    })
+}
+
 fn content(window: i32, items: Vec<ItemStack>) -> ClientboundGamePacket {
     ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
         container_id: window,
@@ -1516,17 +1525,11 @@ fn a_slot_told_in_a_window_the_bot_closed_is_not_known(
 /// is, or leaves a mount's out. What comes in it may be any of the bot's 36
 /// slots, and what the server tells after it counts.
 #[rstest]
-#[case::an_opening_nobody_read(|scene: &mut Scene| scene.cant_read(cut(&opening_in(OTHER, MenuKind::Generic9x3))))]
-#[case::a_mounts(|scene: &mut Scene| scene.receives(ClientboundGamePacket::MountScreenOpen(
-    ClientboundMountScreenOpen {
-        container_id: OTHER,
-        inventory_columns: 5,
-        entity_id: MinecraftEntityId(11),
-    },
-)))]
-fn a_slot_told_in_a_window_nobody_saw_leaves_the_36_unknown(#[case] opens: fn(&mut Scene)) {
+#[case::an_opening_nobody_read(cut(&opening_in(OTHER, MenuKind::Generic9x3)))]
+#[case::a_mounts(sent(&mounts_opening(OTHER)))]
+fn a_slot_told_in_a_window_nobody_saw_leaves_the_36_unknown(#[case] opens: Vec<u8>) {
     let mut scene = Scene::told();
-    opens(&mut scene);
+    scene.frame([opens]);
     scene.closes();
     scene.content(0, own());
     let before = scene.facts();
@@ -1543,6 +1546,32 @@ fn a_slot_told_in_a_window_nobody_saw_leaves_the_36_unknown(#[case] opens: fn(&m
     assert_eq!(at(&facts, 37).as_deref(), Some("2 minecraft:diamond"));
     scene.content(0, own());
     assert!(scene.facts().inventory_is_whole());
+}
+
+/// And in one that ends in the frame that told in it, whatever ends it: what
+/// the frame told before it is no longer the server's last word on any of the
+/// 36, and what it told after it is.
+#[rstest]
+fn a_slot_told_in_a_window_nobody_saw_that_ends_in_the_frame_leaves_the_36_unknown(
+    #[values(cut(&opening_in(OTHER, MenuKind::Generic9x3)), sent(&mounts_opening(OTHER)))]
+    opens: Vec<u8>,
+    #[values(closing(), sign_editor(), opening_in(OTHER + 1, MenuKind::Lectern))]
+    ends: ClientboundGamePacket,
+) {
+    let mut scene = Scene::told();
+
+    scene.frame([
+        sent(&slot_of(0, 36, diamonds(1))),
+        opens,
+        sent(&slot_of(OTHER, CHEST_PLAYER + 27, diamonds(3))),
+        sent(&slot_of(0, 37, diamonds(2))),
+        sent(&ends),
+    ]);
+    scene.closes();
+
+    let facts = scene.facts();
+    assert_eq!(known(&facts), [5, 6, 7, 8, 37, 45]);
+    assert_eq!(at(&facts, 37).as_deref(), Some("2 minecraft:diamond"));
 }
 
 /// A slot of window 0 outside the hotbar, told while a chest is open:
@@ -1622,13 +1651,7 @@ fn a_lecterns_window_tells_none_of_the_bots_slots() {
 fn a_mounts_screen_leaves_the_bots_slots_unknown() {
     let mut scene = Scene::told();
 
-    scene.receives(ClientboundGamePacket::MountScreenOpen(
-        ClientboundMountScreenOpen {
-            container_id: WINDOW,
-            inventory_columns: 5,
-            entity_id: MinecraftEntityId(11),
-        },
-    ));
+    scene.receives(mounts_opening(WINDOW));
     let open = scene.facts();
     scene.closes();
 

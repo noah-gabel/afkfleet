@@ -28,7 +28,7 @@ struct Server {
     slots: Vec<Last>,
     /// The hotbar slot it has the bot hold, whether it said so or not.
     held: u8,
-    /// The window it opened last, if the bot can have read of what kind.
+    /// The window it opened last, whether the bot saw it open or not.
     window: Option<(i32, MenuKind)>,
     next_window: i32,
     next_item: i32,
@@ -125,6 +125,14 @@ impl Server {
         packets
     }
 
+    /// A window it opens, which it goes on telling the bot's slots in.
+    fn opens(&mut self, kind: MenuKind) -> i32 {
+        let number = self.next_window;
+        self.next_window += 1;
+        self.window = Some((number, kind));
+        number
+    }
+
     /// Window 0's whole content.
     fn inventory(&mut self) -> Vec<u8> {
         let items = (0..46).map(|slot| self.tells(slot)).collect();
@@ -164,9 +172,7 @@ impl Server {
             }
             6..=8 => {
                 let kind = KINDS[self.below(KINDS.len())];
-                let number = self.next_window;
-                self.next_window += 1;
-                self.window = Some((number, kind));
+                let number = self.opens(kind);
                 ("a screen opens", one(&opening_in(number, kind)))
             }
             9..=11 => {
@@ -200,9 +206,9 @@ impl Server {
             15 => ("a sign editor", one(&sign_editor())),
             16 => ("another world", self.respawns()),
             17 => {
-                self.window = None;
+                // The bot has no such window, whatever is told in it.
                 let opens = ClientboundGamePacket::MountScreenOpen(ClientboundMountScreenOpen {
-                    container_id: self.next_window,
+                    container_id: self.opens(MenuKind::Hopper),
                     inventory_columns: 5,
                     entity_id: MinecraftEntityId(11),
                 });
@@ -248,9 +254,8 @@ impl Server {
                 ("a slot nobody can read", vec![unread(&packet)])
             }
             2 => {
-                self.window = None;
                 let packet = ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
-                    container_id: self.next_window,
+                    container_id: self.opens(MenuKind::Generic9x3),
                     menu_type: MenuKind::Generic9x3,
                     title: mark(),
                 });
