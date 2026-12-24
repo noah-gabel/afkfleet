@@ -351,6 +351,23 @@ async function option(o, counted) {
     picture("audit-log"),
   ]);
   if (o === "c") {
+    await walk("A value that can't be tried", o, WIDE, [
+      /^Servers/,
+      /^Details of HugoSMP/,
+      type("What the server says after a sale", "Sold for {amount}"),
+      /^Save$/,
+      picture("before-saving"),
+      /^Save it for/,
+      /^BerryBot/,
+      until(/The server's answer to a sale isn't the one/, "it-stopped-after-a-sale"),
+      /^Fix it/,
+      picture("what-the-bot-got"),
+      /^Use that, with blanks/,
+      /^Save$/,
+      /^Save it for/,
+      /^BerryBot/,
+      until(/^Farming/, "goes-on"),
+    ]);
     const steps = await walk("The server without a preset", o, WIDE, [
       /^Servers/,
       /^Details of Example Survival/,

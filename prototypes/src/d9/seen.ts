@@ -1,6 +1,15 @@
 // Option C, "Try it": what a bot saw when it opened a server's sell menu, and whether each value fits that.
 // Only what can be seen without selling, paying or being thrown out can be tried; the rest says so.
-import { type DetailKey, type Details, menuOf, readAs, sidebarOf } from "../shared/world/presets";
+import {
+  type DetailKey,
+  type Details,
+  detailOf,
+  type Misfit,
+  menuOf,
+  readAs,
+  repliedTo,
+  sidebarOf,
+} from "../shared/world/presets";
 import type { Bot } from "../shared/world/types";
 
 export interface Seen {
@@ -23,6 +32,9 @@ export const seenBy = (bot: Bot, real: Details, command: string, at: number): Se
   menu: command !== "" && command === real.sell ? { title: real.title, slots: menuOf(real) } : null,
   lines: sidebarOf(real, bot),
 });
+
+/** What stands in the blanks where the app shows a server's answer. */
+const A_SALE = { count: 1920, what: "sweet berries", money: 1_248_000 };
 
 export interface Fit {
   /** Null while there's nothing filled in to compare. */
@@ -106,6 +118,29 @@ export function fitOf(key: DetailKey, draft: Details, seen: Seen | null): Fit | 
         says: `${bot} sees the buttons ${quoted(names)}. Which one sells?`,
         uses: names.map((label) => ({ label, values: { button: label } })),
       };
+}
+
+/**
+ * What the job of `bot` ran into, for a value that opening the menu can't show: the server's answer to a
+ * sale, or a command it doesn't know. Null for the others, and once a command is another one.
+ */
+export function ranInto(
+  { key, knows, sees }: Misfit,
+  bot: Pick<Bot, "name">,
+  draft: Details,
+): Fit | null {
+  if (key === "reply") {
+    return draft.reply === sees
+      ? { fits: true, says: `It's what ${bot.name} got after its sale.`, uses: [] }
+      : {
+          fits: false,
+          says: `After its sale ${bot.name} got “${repliedTo(sees, A_SALE)}”.`,
+          uses: [{ label: "Use that, with blanks", values: { reply: sees } }],
+        };
+  }
+  return detailOf(key).kind === "command" && key !== "sell" && draft[key] === knows
+    ? { fits: false, says: `The server told ${bot.name}: “Unknown command”.`, uses: [] }
+    : null;
 }
 
 /** The values a try can tell something about. */

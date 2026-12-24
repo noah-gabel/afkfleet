@@ -23,14 +23,15 @@ import {
   hasDetails,
   inWords,
   lacks,
+  type Misfit,
   READINGS,
   shownValue,
   wrongIn,
 } from "../shared/world/presets";
-import type { ServerId } from "../shared/world/types";
+import type { Bot, ServerId } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { CopyOut } from "./CopyOut";
-import { type Fit, fitOf, type Seen, seenBy, TRIED } from "./seen";
+import { type Fit, fitOf, ranInto, type Seen, seenBy, TRIED } from "./seen";
 import { TryIt } from "./TryIt";
 import { botsOn, OWN_JOBS, presetsOf, stoppedOn, together } from "./words";
 
@@ -40,8 +41,8 @@ function useKeptValue<T>(key: string, start: T): [T, (value: T) => void] {
   return [text === "" ? start : (JSON.parse(text) as T), (value) => setText(JSON.stringify(value))];
 }
 
-/** What the first bot that stopped here saw, so that an admin needn't open the menu again. */
-function useStopped(server: ServerId): Seen | null {
+/** What the first bot that stopped here ran into and saw, so that an admin needn't open the menu again. */
+function useStopped(server: ServerId): { bot: Bot; misfit: Misfit; saw: Seen } | null {
   const { world } = useWorld();
   const [first] = stoppedOn(world, server);
   const { real, runs } = presetsOf(world);
@@ -50,8 +51,9 @@ function useStopped(server: ServerId): Seen | null {
     return null;
   }
   const { bot, misfit } = first;
-  const saw = { ...real[server], [misfit.key]: misfit.sees };
-  return seenBy(bot, saw, known.details.sell, bot.turns?.fault?.at ?? 0);
+  const was = { ...real[server], [misfit.key]: misfit.sees };
+  const saw = seenBy(bot, was, known.details.sell, bot.turns?.fault?.at ?? 0);
+  return { bot, misfit, saw };
 }
 
 export function Form({ server, focus }: { server: ServerId; focus: DetailKey | null }) {
@@ -62,16 +64,20 @@ export function Form({ server, focus }: { server: ServerId; focus: DetailKey | n
   const [changes, setChanges] = useKeptValue<Partial<Details>>("draft", {});
   const [tried, setTried] = useKeptValue<Seen | null>("seen", null);
   const stopped = useStopped(server);
-  const seen = stopped !== null && (tried === null || stopped.at > tried.at) ? stopped : tried;
+  const seen =
+    stopped !== null && (tried === null || stopped.saw.at > tried.at) ? stopped.saw : tried;
   const draft: Details = { ...copy.details, ...changes };
   const changed = DETAIL_KEYS.filter((key) => draft[key] !== copy.details[key]);
   const change = (values: Partial<Details>) => setChanges({ ...changes, ...values });
+  const fitFor = (key: DetailKey) =>
+    fitOf(key, draft, seen) ??
+    (stopped?.misfit.key === key ? ranInto(stopped.misfit, stopped.bot, draft) : null);
   const group = (id: DetailGroup) => (
     <GroupPanel
       group={id}
       server={server}
       draft={draft}
-      seen={seen}
+      fitFor={fitFor}
       focus={focus}
       onChange={change}
     />
@@ -105,7 +111,7 @@ export function Form({ server, focus }: { server: ServerId; focus: DetailKey | n
           server={server}
           draft={draft}
           changed={changed}
-          seen={seen}
+          fitFor={fitFor}
           onDrop={() => setChanges({})}
           onSave={() => {
             act({ type: "save-details", server, details: draft });
@@ -129,14 +135,15 @@ function GroupPanel({
   group,
   server,
   draft,
-  seen,
+  fitFor,
   focus,
   onChange,
 }: {
   group: DetailGroup;
   server: ServerId;
   draft: Details;
-  seen: Seen | null;
+  /** How a value fits what a bot saw, where one did. */
+  fitFor: (key: DetailKey) => Fit | null;
   focus: DetailKey | null;
   onChange: (values: Partial<Details>) => void;
 }) {
@@ -151,7 +158,7 @@ function GroupPanel({
             server={server}
             detail={detail}
             draft={draft}
-            fit={fitOf(detail.key, draft, seen)}
+            fit={fitFor(detail.key)}
             wanted={focus === detail.key}
             onChange={onChange}
           />
@@ -429,14 +436,14 @@ function SaveBar({
   server,
   draft,
   changed,
-  seen,
+  fitFor,
   onDrop,
   onSave,
 }: {
   server: ServerId;
   draft: Details;
   changed: readonly DetailKey[];
-  seen: Seen | null;
+  fitFor: (key: DetailKey) => Fit | null;
   onDrop: () => void;
   onSave: () => void;
 }) {
@@ -445,9 +452,12 @@ function SaveBar({
   const [asking, setAsking] = useState(false);
   const { name } = serverOf(server);
   const wrong = changed.filter((key) => wrongIn(key, draft[key]) !== null);
-  const untried = changed.filter(
-    (key) => TRIED.includes(key) && draft[key] !== "" && fitOf(key, draft, seen)?.fits !== true,
+  const open = changed.filter(
+    (key) => draft[key] !== "" && detailOf(key).kind !== "reading" && fitFor(key)?.fits !== true,
   );
+  const untried = open.filter((key) => TRIED.includes(key));
+  // No try can show these: they'd take a sale, a payment, or somebody's login.
+  const later = open.filter((key) => !TRIED.includes(key));
   const bots = botsOn(world, server)
     .filter((bot) => bot.state === "online")
     .map((bot) => bot.name);
@@ -481,6 +491,9 @@ function SaveBar({
               {untried.length === 1 ? "fits" : "fit"}.
             </span>
           )}
+          {later.length === 0
+            ? null
+            : ` Whether ${together(later.map(inWords))} ${later.length === 1 ? "fits" : "fit"} shows when a bot first needs ${later.length === 1 ? "it" : "them"}.`}
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
