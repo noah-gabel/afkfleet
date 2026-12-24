@@ -348,10 +348,13 @@ fn a_session(seed: u64, steps: usize) -> usize {
     }
 
     // However it went, a close, the held slot's name and a whole inventory
-    // make it all known.
-    frame.extend([sent(&closing()), server.names(), server.inventory()]);
-    said.push("a close, the held slot and the inventory".to_owned());
+    // make it all known. In a frame of their own: a packet nobody read has no
+    // exact place in one that a configuration is in, and counts at its end
+    // too (`crate::unread`).
     scene.frame(frame);
+    said.push("- the frame's end, a close, the held slot and the inventory".to_owned());
+    assert_known_is_the_latest(&scene, &server, &said);
+    scene.frame([sent(&closing()), server.names(), server.inventory()]);
     assert_known_is_the_latest(&scene, &server, &said);
     assert!(scene.facts().inventory_is_whole(), "{said:#?}");
     known_slots
