@@ -293,8 +293,10 @@ fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
     }
 }
 
-/// One session's worth of what a server may say, `steps` things long.
-fn a_session(seed: u64, steps: usize) -> usize {
+/// One session's worth of what a server may say, `steps` things long, with
+/// about `in_a_frame` of them in each frame. Returns how many slots were
+/// known, over all its frames.
+fn a_session(seed: u64, steps: usize, in_a_frame: usize) -> usize {
     let mut server = Server::new(seed);
     let mut scene = Scene::new();
     // What the bot names itself, which reaches the server at once here.
@@ -316,7 +318,7 @@ fn a_session(seed: u64, steps: usize) -> usize {
         said.push(what.to_owned());
         frame.extend(packets);
         // Some frames hold one packet, some many.
-        if server.below(3) != 0 {
+        if server.below(in_a_frame) != 0 {
             continue;
         }
         if server.below(12) == 0 {
@@ -360,10 +362,17 @@ fn a_session(seed: u64, steps: usize) -> usize {
     known_slots
 }
 
-#[test]
-fn a_known_slot_is_the_servers_latest_in_whatever_order_it_told() {
-    let known_slots: usize = (0..4).map(|seed| a_session(seed, 500)).sum();
+/// Long frames as well: several closes and openings in one are what an order
+/// needs to go wrong.
+#[rstest]
+#[case::in_short_frames(3, 4_000)]
+#[case::in_long_frames(8, 1_000)]
+fn a_known_slot_is_the_servers_latest_in_whatever_order_it_told(
+    #[case] in_a_frame: usize,
+    #[case] at_least: usize,
+) {
+    let known_slots: usize = (0..4).map(|seed| a_session(seed, 500, in_a_frame)).sum();
 
     // It isn't true only because nothing is ever known.
-    assert!(known_slots > 4_000, "{known_slots} known slots in all");
+    assert!(known_slots > at_least, "{known_slots} known slots in all");
 }
