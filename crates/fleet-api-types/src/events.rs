@@ -82,18 +82,21 @@
 //!     after the request was sent are applied on top of it, in the order they
 //!     come.
 //!   - `vitals`, `place`, `held` and each slot are each one value, replaced
-//!     whole: `vitals` that leave out `food` say that food isn't known now.
-//!     What a frame doesn't name at all didn't change.
-//!   - `forgotten` names the parts that the bot or the server no longer
-//!     knows, and is applied before the frame's values. It's never sent
-//!     because a watch ended or changed: a client drops what it stopped
-//!     watching by itself, and ignores a frame for a bot, or a part, that its
-//!     latest request doesn't name.
+//!     whole: `vitals` that leave out `food` say that food isn't known now,
+//!     and a slot with `unknown: true` isn't known, which is never the same
+//!     as empty. What a frame doesn't name at all didn't change.
+//!   - `forgotten` names the parts nothing is known of any more, and is
+//!     applied before the frame's values. A viewer who loses Manage on the
+//!     bot while they watch is sent it for `place`. It's never sent because a
+//!     watch ended or changed: a client drops what it stopped watching by
+//!     itself, and ignores a frame for a bot, or a part, that its latest
+//!     request doesn't name.
 //!   - No frame names a bot the person may no longer see: `bot_removed` ends
 //!     that bot's facts on the client.
 //!   - A refused request changes nothing, and a client waits for each answer
 //!     before it sends the next. On 404 it reads its bots list again and sends
-//!     the watch without the missing ones.
+//!     the watch without the missing ones. On 403 it sends the watch without
+//!     `place`.
 //! - `mode`: `mode_id` and `mode`, the [`ModeResponse`] this viewer's
 //!   `GET /modes` lists for it now: created, or changed.
 //! - `mode_removed`: `mode_id`. The viewer may no longer see the mode, or

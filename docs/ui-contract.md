@@ -52,9 +52,9 @@ The parts (`FactsPart`):
 
 **Reading one slot,** in this order:
 1. **`unknown: true`: what it holds isn't known.**
-   - The slot keeps showing the item the page last showed in it.
-   - After more than 10 seconds of not being known, that item is shown slightly faded.
-   - It's never shown as empty. Where the page has no item to keep (it never knew the slot, or knew it as empty), it shows a placeholder.
+   - The slot keeps showing what the page last showed in it: its item, or an empty slot where it was last known as empty. So nothing blinks when a bot opens a container.
+   - After more than 10 seconds of not being known, it is shown slightly faded.
+   - A slot is never shown as empty because it stopped being known. A slot the page never knew shows a placeholder.
 2. **Else with an `item`: it holds that.**
 3. **Else it's empty.**
 
