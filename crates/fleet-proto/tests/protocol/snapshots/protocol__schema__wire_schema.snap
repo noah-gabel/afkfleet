@@ -174,6 +174,7 @@ message fleet.v1.FactsSlot
   1 index: uint32
   2 item: fleet.v1.SeenItem
   3 max_durability: optional uint32
+  4 unknown: bool
 message fleet.v1.FactsVitals
   1 health: optional float
   2 food: optional uint32

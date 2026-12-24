@@ -8,19 +8,27 @@
 //! - **Reading rebuilds it through fleet-core's constructors:** health and
 //!   food within their ranges, a position and a look that are numbers, a slot
 //!   that is one of the bot's own, an item's texts cleaned and bounded as
-//!   fleet-core bounds them. A slot given twice, a part given twice, a
-//!   maximum health or durability of 0 and a value outside its range are
-//!   refused: an agent sends only what fleet-core made.
+//!   fleet-core bounds them. A slot given twice, a part given twice, a slot
+//!   that isn't known and holds something, a maximum health or durability of 0
+//!   and a value outside its range are refused: an agent sends only what
+//!   fleet-core made.
 //! - **Only for an agent whose hello names a [`FACTS_LEVEL`]:** an older one
 //!   ends its stream at a message it can't read, so the server never sends it
 //!   a [`WatchFacts`].
 //!
 //! # The watch (ADR-0063, F8)
 //! - **The first [`BotFacts`] after every [`WatchFacts`], the same watch
-//!   again included, names the watched parts in `forgotten` and holds them
-//!   whole,** as far as the bot knows them. It is sent even when nothing is
-//!   known. One that is too heavy is split as any other: `forgotten` is in
-//!   the first piece. A [`WatchFacts`] of no part is answered with nothing.
+//!   again included, tells every watched part whole**
+//!   ([`LiveFacts::whole`](fleet_core::live::LiveFacts::whole)): the vitals as
+//!   they are; the place; the inventory's held slot and all 41 slots, each as
+//!   an item, as empty or as not known. `forgotten` names a watched part
+//!   instead when nothing of it is known. It forgets nothing that it then
+//!   tells. It is sent even when nothing is known. One that is too heavy is
+//!   split as any other. A [`WatchFacts`] of no part is answered with nothing.
+//! - **`forgotten`, and a slot that isn't known, may come at any time and
+//!   more than once for one watch:** a bot that isn't running yet, a session's
+//!   end, a look that failed. The server takes each as what it says, never as
+//!   the answer to its last watch.
 //! - **A watch ends** with its stream, with the bot's `Unassign`, and with a
 //!   [`WatchFacts`] of no part. It doesn't survive an `Unassign` followed by
 //!   an `Assign`: the server sends it again.
@@ -137,15 +145,16 @@ impl TryFrom<wire::BotFacts> for BotFacts {
 
 /// Writes what one slot holds now.
 fn slot_to_wire(slot: LiveSlot, value: &SlotValue) -> wire::FactsSlot {
-    let item = match value {
-        SlotValue::Item(item) => Some(item),
-        SlotValue::Empty | SlotValue::NotKnown => None,
+    let (item, unknown) = match value {
+        SlotValue::Item(item) => (Some(item), false),
+        SlotValue::Empty => (None, false),
+        SlotValue::NotKnown => (None, true),
     };
     wire::FactsSlot {
         index: u32::from(slot.get()),
         item: item.map(|item| item_to_wire(item.item())),
         max_durability: item.and_then(LiveItem::max_durability),
-        unknown: false,
+        unknown,
     }
 }
 
@@ -242,6 +251,11 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
         if !taken.insert(number) {
             return Err(ConvertError::new("BotFacts.slots", Problem::DuplicateSlot).at(index));
         }
+        // A slot says one of three things: fleet-core makes none that isn't
+        // known and holds something.
+        if slot.unknown && (slot.item.is_some() || slot.max_durability.is_some()) {
+            return Err(out_of_range("FactsSlot.unknown").at(index));
+        }
         // Only an item wears, and 0 uses are no maximum: fleet-core makes
         // neither, so a correct sender never sends them.
         if slot
@@ -255,6 +269,7 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
                 let item = item_from_wire(item).map_err(|e| e.at(index))?;
                 SlotValue::Item(LiveItem::new(item, slot.max_durability))
             }
+            None if slot.unknown => SlotValue::NotKnown,
             None => SlotValue::Empty,
         };
         update = update.with_slot(number, value);
