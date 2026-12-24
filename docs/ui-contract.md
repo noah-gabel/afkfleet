@@ -58,7 +58,7 @@ The parts (`FactsPart`):
 2. **Else with an `item`: it holds that.**
 3. **Else it's empty.**
 
-**While the bot has a chest or another container open, its armor and its offhand are not known: show them as unknown, never as empty.** A server says nothing of those five slots until the container closes, and a bot that sells or stores can open one every few seconds.
+**While the bot has a chest or another container open, its armor and its offhand are not known: show them as point 1 says, never as empty.** A server says nothing of those five slots until the container closes, and a bot that sells or stores can open one every few seconds.
 
 ### The events
 While a session watches, its events socket gets `bot_facts` frames (`EventMessage` with `bot_id` and `facts`).
