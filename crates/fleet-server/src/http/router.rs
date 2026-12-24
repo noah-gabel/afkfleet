@@ -72,7 +72,7 @@
 //! | `POST /api/v1/server-settings/chat-format-preview` | user (Admin+) | which sender unsaved chat formats read from a line; nothing stored |
 //! | `POST /api/v1/events/ticket` | user | a single-use ticket for one live events socket of this session, 30 s |
 //! | `GET /api/v1/events` | user, with a ticket of this session | the live events socket (101); any other ticket 404, the user's sockets all open 429 |
-//! | `PUT /api/v1/events/watch` | user (View on every bot named) (Watch) | the bots whose live facts this session watches for the next 30 s, in place of those before; their facts as known now |
+//! | `PUT /api/v1/events/watch` | user (View on every bot named, Manage on one named with its `place`) (Watch) | the bots whose live facts this session watches for the next 30 s, in place of those before; their facts as known now |
 //! | `GET /api/openapi.json` | public | the `OpenAPI` document, only in dev mode ([`openapi`](super::openapi)) |
 //!
 //! The health routes have no `/api/v1` prefix. Both answer `200` with an

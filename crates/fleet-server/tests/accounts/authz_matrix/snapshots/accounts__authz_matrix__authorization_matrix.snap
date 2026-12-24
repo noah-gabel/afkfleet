@@ -80,7 +80,8 @@ POST /api/v1/bots/{id}/command                    a command off the allowlist, a
 GET /api/v1/bots/{id}/screen                      a bot that isn't online                               401        404                   200                   200                   200                   200                   200
 POST /api/v1/events/ticket                                                                              401        200                   200                   200                   200                   200                   200
 GET /api/v1/events                                an upgrade with the session's ticket                  401        101                   101                   101                   101                   101                   101
-PUT /api/v1/events/watch                          a bot                                                 401        404                   200                   200                   200                   200                   200
+PUT /api/v1/events/watch                          a bot's vitals and inventory                          401        404                   200                   200                   200                   200                   200
+PUT /api/v1/events/watch                          a bot's vitals and place                              401        404                   403                   403                   200                   200                   200
 PUT /api/v1/events/watch                          no bot, which ends the watch                          401        200                   200                   200                   200                   200                   200
 GET /api/v1/modes                                                                                       401        200                   200                   200                   200                   200                   200
 POST /api/v1/modes                                a private mode                                        401        201                   201                   201                   201                   201                   201
@@ -138,4 +139,5 @@ POST /api/v1/bots/{id}/chat                 plain chat, a bot that isn't online 
 POST /api/v1/bots/{id}/chat                 an allowlisted command, a bot that isn't online       404     404    409 bot_not_online
 POST /api/v1/bots/{id}/command              a command off the allowlist, a bot that isn't online  404     404    409 bot_not_online
 GET /api/v1/bots/{id}/screen                a bot that isn't online                               404     404    200
-PUT /api/v1/events/watch                    a bot                                                 404     404    200
+PUT /api/v1/events/watch                    a bot's vitals and inventory                          404     404    200
+PUT /api/v1/events/watch                    a bot's vitals and place                              404     404    200

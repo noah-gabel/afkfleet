@@ -12,13 +12,14 @@ use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::system::Clock as _;
 use fleet_server::app::live_facts::{LEASE, LiveFactsSweep};
 use fleet_server::ports::store::Store as _;
+use serde_json::json;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::super::bots::Stream;
 use super::super::support::{Meanwhile, Person, Setup, setup, setup_entry};
 use super::bots::{Watched, watched};
-use super::commit_anything;
-use super::facts::{asked, body};
+use super::facts::{asked, body, vitals};
+use super::{Served, commit_anything, next_event_after_pings, ready};
 
 /// The Viewer and the Controller watch their bot's vitals, over the stream
 /// that was asked for them.
@@ -137,10 +138,10 @@ async fn a_lease_made_right_after_its_session_ended_ends_at_the_next_sweep(
     let sweep = Arc::new(sweep(&setup));
     let (hooked, session) = (setup.hooked.clone(), watched.viewer.session);
     let sweeping = Arc::clone(&sweep);
-    let place = body(&[(watched.bot, &["place"])]);
+    let more = body(&[(watched.bot, &["inventory"])]);
 
     let late = setup
-        .watch_late(&watched.viewer, place, async move {
+        .watch_late(&watched.viewer, more, async move {
             hooked.apply(Meanwhile::RevokeSession(session)).await;
             sweeping.run_once().await;
         })
@@ -153,7 +154,10 @@ async fn a_lease_made_right_after_its_session_ended_ends_at_the_next_sweep(
     let vitals = LiveParts::of([LivePart::Vitals]);
     assert_eq!(
         both,
-        Some((watched.bot, vitals.union(LiveParts::of([LivePart::Place]))))
+        Some((
+            watched.bot,
+            vitals.union(LiveParts::of([LivePart::Inventory]))
+        ))
     );
     assert_eq!(
         after,
@@ -220,6 +224,35 @@ async fn a_right_lost_without_a_socket_ends_what_the_agent_is_asked_for(
         "asked for the place still"
     );
     assert_eq!(revoked, ended(watched.bot));
+}
+
+/// A commit that changed a right, and no hint that says so: the socket hears
+/// of it from the sweep, at the latest.
+#[sqlx::test(migrations = false)]
+async fn a_socket_hears_of_a_lost_place_from_the_sweep_when_nothing_else_says_so(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = ready(&setup, &served, &watched.manager.token).await;
+    let wide = ["vitals", "place"].as_slice();
+    setup.watch(&watched.manager, &[(watched.bot, wide)]).await;
+    setup.tell(&stream, watched.bot, vitals(9.0));
+    let first = next_event_after_pings(&mut socket).await;
+    let (manager, by) = (watched.manager.id, watched.member.id);
+
+    setup
+        .regrant(watched.account, manager, GrantLevel::View, by)
+        .await;
+    sweep(&setup).run_once().await;
+    let next = next_event_after_pings(&mut socket).await;
+
+    assert_eq!(first["facts"]["vitals"]["health"], 9.0);
+    assert_eq!(next["type"], "bot_facts");
+    assert_eq!(next["facts"], json!({ "forgotten": ["place"] }));
 }
 
 /// One limit for all of a sweep's checks: while the database doesn't answer,

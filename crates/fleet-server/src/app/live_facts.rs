@@ -8,8 +8,8 @@
 //! - **A lease a session** ([`LiveFactsService::watch`]): the bots it
 //!   watches, each with its parts, for [`LEASE`]. Each request replaces it.
 //!   It ends with an empty request, by its time, or soon after its session:
-//!   [`LiveFactsSweep`] asks after every commit, and for every new lease,
-//!   whether the session still counts.
+//!   [`LiveFactsSweep`] asks after every commit, for every new lease and
+//!   for one that names more than before, whether the session still counts.
 //! - **What an agent is asked for** is the union of every live lease's parts
 //!   for a bot. A watch goes out when that union changes, when the bot is
 //!   placed anew or its agent comes back, and with no part once no lease
@@ -24,15 +24,23 @@
 //!   update a bot, never a queue: it can't grow past what the facts
 //!   themselves weigh, and nothing in it is dropped unsaid.
 //!
-//! # An answer in pieces
-//! The first facts after a watch name its parts as forgotten and hold them
-//! whole (F8), and a heavy inventory comes in several messages with the
-//! forgetting in the first. Taken word for word, a second viewer's watch
-//! would make the first one's inventory disappear for a few seconds. So
-//! within [`RETELLING`] of a watch, a message that forgets the inventory
-//! **and** tells some of it is read as the start of that answer: what was
-//! known stays until it's told anew, and what isn't told anew by then is
-//! forgotten.
+//! # What a message says
+//! Each is taken as what it says, whenever it comes, and never as the answer
+//! to the last watch (F8): `forgotten` forgets, and a value replaces. An
+//! answer forgets nothing that it then tells, so telling everything anew for
+//! a second viewer changes nothing for the first: each is owed only what
+//! differs from what was known before.
+//!
+//! # Who may have what
+//! `vitals` and `inventory` need View on the bot, `place` needs Manage (F6).
+//! - A request is judged by its handler, whole, before it comes here.
+//! - What a session watches is judged again by each of its sockets, after
+//!   every commit ([`FactsFeed::judge`]) and for every frame
+//!   ([`FactsFeed::take`]), and by the sweep, for a session without a socket.
+//! - A part its user may not have any more leaves the watch, and the agent is
+//!   asked for it no more unless another viewer may have it. Every socket of
+//!   the session says at once that it's forgotten. A bot they may not see at
+//!   all leaves without a word: its `bot_removed` says so.
 //!
 //! # Bounds
 //! - [`LEASES_PER_USER`] leases a user: one more is refused, never made room
@@ -66,7 +74,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use chrono::{DateTime, Utc};
 use fleet_api_types::facts::{FACTS_EVENT_MAX_WEIGHT, WATCH_LEASE_SECS};
 use fleet_core::id::{BotId, SessionId, UserId};
-use fleet_core::live::{LiveFacts, LivePart, LiveParts, LiveSlot, LiveUpdate, SlotValue};
+use fleet_core::live::{LiveFacts, LivePart, LiveParts, LiveUpdate};
 use fleet_core::system::Clock;
 use fleet_core::time::{add, elapsed};
 use fleet_proto::control::FACTS_LEVEL;
@@ -98,10 +106,6 @@ pub const TOLD_EVERY: Duration = Duration::from_millis(125);
 /// agent's, which a slow connection can hold back and deliver together.
 pub const TOLD_BURST: u32 = 16;
 
-/// How long after a watch an inventory may still be told in pieces: the
-/// heaviest takes 14 messages, one every 250 ms, so under 4 s.
-pub const RETELLING: Duration = Duration::from_secs(10);
-
 /// The shortest gap between a watch and the same one sent again because
 /// facts were lost.
 pub const ASK_AGAIN: Duration = Duration::from_secs(5);
@@ -130,7 +134,8 @@ pub struct WatchedFacts {
     /// Whether the agent that holds the bot now is from before live facts,
     /// so nothing comes.
     pub agent_too_old: bool,
-    /// What's known now of the parts the request names, whole.
+    /// What's known now of the parts the request names, whole; the ones
+    /// nothing is known of are named as forgotten.
     pub facts: LiveUpdate,
 }
 
@@ -217,8 +222,6 @@ struct Bot {
     /// What's known of it: only ever from the stream that was asked, and
     /// only parts it was asked for.
     facts: LiveFacts,
-    /// What an answer that comes in pieces hasn't told anew yet.
-    untold: Option<Untold>,
     /// Whether facts were lost since the watch, or may have been, so it goes
     /// out again.
     lost: bool,
@@ -234,52 +237,20 @@ impl Bot {
             .fold(LiveParts::NONE, LiveParts::union)
     }
 
-    /// The facts as they are once `update` is taken in at `now`.
-    fn take_in(&mut self, update: &LiveUpdate, now: DateTime<Utc>) -> LiveFacts {
+    /// The facts as they are once `update` is taken in, as what it says.
+    fn take_in(&self, update: &LiveUpdate) -> LiveFacts {
         let mut newer = self.facts.clone();
-        let tells_inventory = update.held().is_some() || update.slots().next().is_some();
-        if update.forgotten().contains(LivePart::Inventory) {
-            let answers = self
-                .asked
-                .is_some_and(|asked| elapsed(asked.at, now) < RETELLING);
-            self.untold = (tells_inventory && answers).then(|| Untold {
-                held: self.facts.held().is_some(),
-                slots: LiveSlot::all()
-                    .filter(|slot| *self.facts.slot(*slot) != SlotValue::NotKnown)
-                    .collect(),
-                ends_at: add(now, RETELLING),
-            });
-        }
-        if self.untold.is_some() {
-            let inventory = LiveParts::of([LivePart::Inventory]);
-            let others = limited(update, all_but(inventory)).forgotten();
-            newer.apply(&retold(update, others, LiveParts::ALL));
-        } else {
-            newer.apply(update);
-        }
-        if let Some(untold) = &mut self.untold {
-            untold.told(update);
-            if untold.is_empty() {
-                self.untold = None;
-            }
+        newer.apply(update);
+        if newer.held().is_none() {
+            // Slots told without the held one aren't known (F2), and no
+            // viewer is told of them. Kept, they'd count as told once it
+            // comes. The first piece of an answer was lost, say, and the
+            // whole of it is asked for again.
+            newer.apply(&LiveUpdate::forgetting(LiveParts::of([
+                LivePart::Inventory,
+            ])));
         }
         newer
-    }
-
-    /// The facts without what an answer in pieces left untold, once its
-    /// time is over at `now`.
-    fn settle(&mut self, now: DateTime<Utc>) -> Option<LiveFacts> {
-        let untold = self.untold.take_if(|untold| now >= untold.ends_at)?;
-        let held = self.facts.held().filter(|_| !untold.held);
-        let known: Vec<_> = LiveSlot::all()
-            .filter(|slot| !untold.slots.contains(slot))
-            .map(|slot| (slot, self.facts.slot(slot).clone()))
-            .collect();
-        let inventory = LiveParts::of([LivePart::Inventory]);
-        Some(match held {
-            Some(held) => self.facts.clone().with_known_slots(held, known),
-            None => self.facts.only(all_but(inventory)),
-        })
     }
 }
 
@@ -296,27 +267,6 @@ impl Asked {
     /// the clock was set back, and the gap would last until it caught up.
     fn is_over(&self, gap: Duration, now: DateTime<Utc>) -> bool {
         now < self.at || elapsed(self.at, now) >= gap
-    }
-}
-
-/// What an answer that comes in pieces hasn't told anew yet.
-struct Untold {
-    held: bool,
-    slots: BTreeSet<LiveSlot>,
-    ends_at: DateTime<Utc>,
-}
-
-impl Untold {
-    /// `update` told some of it.
-    fn told(&mut self, update: &LiveUpdate) {
-        self.held &= update.held().is_none();
-        for (slot, _) in update.slots() {
-            self.slots.remove(&slot);
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        !self.held && self.slots.is_empty()
     }
 }
 
@@ -365,14 +315,12 @@ impl Feed {
         self.wake.notify_one();
     }
 
-    /// Only what `bots` names is owed from now on.
-    fn limit(&mut self, bots: &BTreeMap<BotId, LiveParts>) {
+    /// Only `of` each bot is owed from now on, of what waits already.
+    fn limit(&mut self, of: impl Fn(BotId) -> LiveParts) {
         self.owed.retain(|bot, owed| {
-            let Some(parts) = bots.get(bot) else {
-                return false;
-            };
-            if !both(named(owed), all_but(*parts)).is_empty() {
-                *owed = limited(owed, *parts);
+            let parts = of(*bot);
+            if !both(named(owed), all_but(parts)).is_empty() {
+                *owed = limited(owed, parts);
             }
             !owed.is_empty()
         });
@@ -426,12 +374,21 @@ impl State {
         ends_at: DateTime<Utc>,
     ) -> Vec<BotId> {
         let id = session.session_id;
-        let (before, checked) = self.leases.remove(&id).map_or_default(|lease| {
-            (
-                lease.bots,
-                lease.checked.filter(|_| lease.session == session),
-            )
-        });
+        let before = self.leases.remove(&id);
+        let checked = before
+            .as_ref()
+            .filter(|lease| lease.session == session)
+            .and_then(|lease| lease.checked);
+        let before = before.map_or_default(|lease| lease.bots);
+        let part_of = |bots: &BTreeMap<BotId, LiveParts>, bot: BotId| {
+            bots.get(&bot).copied().unwrap_or(LiveParts::NONE)
+        };
+        // What wasn't watched before was judged by the request alone, on
+        // rights a commit may have outrun: it's checked like a new lease.
+        let more = bots
+            .iter()
+            .any(|(bot, parts)| !both(*parts, all_but(part_of(&before, *bot))).is_empty());
+        let checked = checked.filter(|_| !more);
         for bot in before.keys().filter(|bot| !bots.contains_key(bot)) {
             if let Some(entry) = self.bots.get_mut(bot) {
                 entry.watchers.remove(&id);
@@ -445,7 +402,10 @@ impl State {
                 .insert(id, *parts);
         }
         for feed in self.feeds.values_mut().filter(|feed| feed.session == id) {
-            feed.limit(&bots);
+            // The answer tells whole what wasn't watched before: what still
+            // waits of it, that it was forgotten when its viewer lost it,
+            // would undo that.
+            feed.limit(|bot| both(part_of(&before, bot), part_of(&bots, bot)));
         }
         let touched = before.keys().chain(bots.keys()).copied();
         let touched: BTreeSet<BotId> = touched.collect();
@@ -459,6 +419,46 @@ impl State {
             self.leases.insert(id, lease);
         }
         touched.into_iter().collect()
+    }
+
+    /// Takes from `session`'s watch every part that `may` doesn't allow of its
+    /// bot, and names the bots this changed. Each socket of the session owes
+    /// its viewer a frame that says so, at once; of a bot they may have
+    /// nothing of any more, it owes nothing. Copies nothing when nothing is
+    /// lost.
+    fn narrow(&mut self, session: SessionId, may: impl Fn(BotId) -> LiveParts) -> Vec<BotId> {
+        let Some(lease) = self.leases.get(&session) else {
+            return Vec::new();
+        };
+        let lost: Vec<(BotId, LiveParts)> = lease
+            .bots
+            .iter()
+            .map(|(bot, parts)| (*bot, both(*parts, all_but(may(*bot)))))
+            .filter(|(_, lost)| !lost.is_empty())
+            .collect();
+        if lost.is_empty() {
+            return Vec::new();
+        }
+        let (holder, ends_at) = (lease.session, lease.ends_at);
+        let kept = lease.bots.iter().filter_map(|(bot, parts)| {
+            let kept = both(*parts, may(*bot));
+            (!kept.is_empty()).then_some((*bot, kept))
+        });
+        let touched = self.set_watch(holder, kept.collect(), ends_at);
+        for feed in self
+            .feeds
+            .values_mut()
+            .filter(|feed| feed.session == session)
+        {
+            for (bot, lost) in &lost {
+                if !may(*bot).is_empty() {
+                    feed.owe(*bot, LiveUpdate::forgetting(*lost));
+                    // Whenever the bot's last frame was.
+                    feed.sent.remove(bot);
+                }
+            }
+        }
+        touched
     }
 
     /// Ends `session`'s watch, and names the bots it watched.
@@ -490,6 +490,20 @@ impl Inner {
         over.into_iter()
             .flat_map(|session| state.end_watch(session))
             .collect()
+    }
+
+    /// [`State::narrow`], and the agents are asked for what's still watched.
+    fn narrow(
+        &self,
+        state: &mut State,
+        session: SessionId,
+        may: impl Fn(BotId) -> LiveParts,
+        now: DateTime<Utc>,
+    ) {
+        let touched = state.narrow(session, may);
+        if !touched.is_empty() {
+            self.ask(state, &touched, now);
+        }
     }
 
     /// Brings what the agents are asked for in line with who watches `bots`
@@ -524,7 +538,6 @@ impl Inner {
             .is_some_and(|asked| Some(asked.source) != source);
         if moved {
             entry.asked = None;
-            entry.untold = None;
             entry.lost = false;
             state.forget(bot, LiveParts::ALL);
         }
@@ -536,9 +549,6 @@ impl Inner {
         let unwatched = both(known(&entry.facts), all_but(wanted));
         if !unwatched.is_empty() {
             entry.facts.apply(&LiveUpdate::forgetting(unwatched));
-        }
-        if !wanted.contains(LivePart::Inventory) {
-            entry.untold = None;
         }
         let due = match entry.asked {
             None => !wanted.is_empty(),
@@ -570,7 +580,6 @@ impl Inner {
                         "a watch of a bot's live facts wasn't sent"
                     );
                     entry.asked = None;
-                    entry.untold = None;
                     state.forget(bot, LiveParts::ALL);
                 }
             }
@@ -599,7 +608,7 @@ impl Inner {
         // not have heard yet that a part isn't watched any more.
         let parts = both(asked.parts, entry.wanted());
         if entry.pace.admit(now) {
-            let newer = entry.take_in(&limited(update, parts), now);
+            let newer = entry.take_in(&limited(update, parts));
             state.change(bot, newer);
             return;
         }
@@ -616,9 +625,6 @@ impl Inner {
             agent_id = %source.agent,
             "an agent told a bot's live facts too fast: these are lost and asked for again"
         );
-        if lost.contains(LivePart::Inventory) {
-            entry.untold = None;
-        }
         entry.lost = true;
         state.forget(bot, lost);
         self.ask_one(&mut state, bot, Some(source), now);
@@ -668,7 +674,8 @@ impl LiveFactsService {
     /// of what it watched before; none ends the watch. Answers each bot in
     /// the order given, with what's known of the parts given.
     ///
-    /// The caller has checked that the session's user may see every one.
+    /// The caller has checked that the session's user may have every part it
+    /// names of its bot.
     ///
     /// # Errors
     /// [`WatchError::TooManyWatches`] for a session that doesn't watch yet,
@@ -706,10 +713,10 @@ impl LiveFactsService {
                 agent_too_old: sources
                     .get(&bot)
                     .is_some_and(|source| source.level < FACTS_LEVEL),
-                facts: state
-                    .bots
-                    .get(&bot)
-                    .map_or_default(|entry| entry.facts.whole(parts)),
+                facts: state.bots.get(&bot).map_or_else(
+                    || LiveUpdate::forgetting(parts),
+                    |entry| entry.facts.whole(parts),
+                ),
             })
             .collect())
     }
@@ -729,9 +736,8 @@ impl LiveFactsService {
         }
     }
 
-    /// Looks everything over: ends the leases that are over, forgets what an
-    /// answer in pieces left untold, and asks every stream whatever it isn't
-    /// asked yet.
+    /// Looks everything over: ends the leases that are over, and asks every
+    /// stream whatever it isn't asked yet.
     pub fn sweep(&self) {
         let now = self.inner.clock.now();
         let mut state = self.inner.state();
@@ -741,11 +747,6 @@ impl LiveFactsService {
         let bots: Vec<BotId> = state.bots.keys().copied().collect();
         if bots.is_empty() {
             return;
-        }
-        for &bot in &bots {
-            if let Some(newer) = state.bots.get_mut(&bot).and_then(|entry| entry.settle(now)) {
-                state.change(bot, newer);
-            }
         }
         self.inner.ask(&mut state, &bots, now);
     }
@@ -766,13 +767,15 @@ impl LiveFactsService {
     }
 
     /// Notes that `session`, if its lease still is the one it was checked
-    /// for, counted at `commits`.
+    /// for, counted at `commits`, and that its user may have of each bot
+    /// what `may` says.
     fn note_checked(
         &self,
         session: &SocketSession,
         commits: u64,
-        _may: impl Fn(BotId) -> LiveParts,
+        may: impl Fn(BotId) -> LiveParts,
     ) {
+        let now = self.inner.clock.now();
         let mut state = self.inner.state();
         if let Some(lease) = state
             .leases
@@ -780,6 +783,7 @@ impl LiveFactsService {
             .filter(|lease| lease.session == *session)
         {
             lease.checked = Some(commits);
+            self.inner.narrow(&mut state, session.session_id, may, now);
         }
     }
 
@@ -799,7 +803,7 @@ impl LiveFactsService {
         if let Some(lease) = state.leases.get(&session) {
             for (bot, parts) in &lease.bots {
                 if let Some(entry) = state.bots.get(bot) {
-                    feed.owe(*bot, stated(&entry.facts, *parts));
+                    feed.owe(*bot, entry.facts.whole(*parts));
                 }
             }
         }
@@ -855,15 +859,19 @@ impl FactsFeed {
 
     /// Takes the next frame due at `now`: the bot whose last one is the
     /// longest ago, and as much of what's owed of it as one frame carries.
-    /// The rest stays owed.
+    /// The rest stays owed. `may` says what its viewer may have of a bot now;
+    /// whatever they may not any more is in no frame, and leaves their watch
+    /// as [`judge`](Self::judge) says. `None` too when that leaves nothing of
+    /// the bot.
     pub fn take(
         &mut self,
         now: Instant,
-        _may: impl Fn(BotId) -> LiveParts,
+        may: impl Fn(BotId) -> LiveParts,
     ) -> Option<(BotId, LiveUpdate)> {
+        let clock_now = self.inner.clock.now();
         let mut state = self.inner.state();
-        let State { leases, feeds, .. } = &mut *state;
-        let feed = feeds.get_mut(&self.id)?;
+        let feed = state.feeds.get(&self.id)?;
+        let session = feed.session;
         let bot = feed
             .owed
             .keys()
@@ -872,11 +880,18 @@ impl FactsFeed {
             .filter(|(ready, _)| ready.is_none_or(|at| at <= now))
             .min()?
             .1;
-        let mut pieces = feed
-            .owed
-            .remove(&bot)?
-            .split_at(FACTS_EVENT_MAX_WEIGHT)
-            .into_iter();
+        let parts = may(bot);
+        let this_bot = |of| if of == bot { parts } else { LiveParts::ALL };
+        self.inner.narrow(&mut state, session, this_bot, clock_now);
+        let State { leases, feeds, .. } = &mut *state;
+        let feed = feeds.get_mut(&self.id)?;
+        let owed = feed.owed.remove(&bot)?;
+        if parts.is_empty() {
+            // Not watched any more, and what waited said that a part is
+            // forgotten: they don't even see the bot now.
+            return None;
+        }
+        let mut pieces = owed.split_at(FACTS_EVENT_MAX_WEIGHT).into_iter();
         let first = pieces.next()?;
         let rest = pieces.reduce(|mut rest, piece| {
             rest.merge(piece);
@@ -896,23 +911,18 @@ impl FactsFeed {
         Some((bot, first))
     }
 
-    /// The viewer may have of each bot only what `may` says now.
+    /// The viewer may have of each bot only what `may` says now. Whatever
+    /// else their session watches leaves its watch, whatever its lease says,
+    /// and comes back only with a new one. A part they lost of a bot they
+    /// still see is owed as forgotten, on every socket of the session and due
+    /// at once.
     pub fn judge(&mut self, may: impl Fn(BotId) -> LiveParts) {
         let now = self.inner.clock.now();
         let mut state = self.inner.state();
         let Some(session) = state.feeds.get(&self.id).map(|feed| feed.session) else {
             return;
         };
-        let Some(lease) = state.leases.get(&session) else {
-            return;
-        };
-        let (holder, ends_at) = (lease.session, lease.ends_at);
-        let mut bots = lease.bots.clone();
-        bots.retain(|bot, _| !may(*bot).is_empty());
-        if bots.len() < lease.bots.len() {
-            let touched = state.set_watch(holder, bots, ends_at);
-            self.inner.ask(&mut state, &touched, now);
-        }
+        self.inner.narrow(&mut state, session, may, now);
     }
 
     /// Waits until something new is owed. Cancel-safe: what was owed while
@@ -928,12 +938,14 @@ impl Drop for FactsFeed {
     }
 }
 
-/// Looks the watches over every [`SWEEP_INTERVAL`], and ends those of
-/// sessions that no longer count. `serve` owns its one task.
+/// Looks the watches over every [`SWEEP_INTERVAL`], ends those of sessions
+/// that no longer count, and takes from the others what their users may not
+/// have any more. `serve` owns its one task.
 #[derive(Debug)]
 pub struct LiveFactsSweep {
     facts: LiveFactsService,
     tokens: TokenService,
+    rights: LiveRights,
     /// The most all checks of one run take together.
     checks_timeout: Duration,
 }
@@ -942,10 +954,11 @@ impl LiveFactsSweep {
     /// The sweep of `facts`, asking `tokens` whether a session still counts,
     /// and `rights` what its user may still have.
     #[must_use]
-    pub fn new(facts: LiveFactsService, tokens: TokenService, _rights: LiveRights) -> Self {
+    pub const fn new(facts: LiveFactsService, tokens: TokenService, rights: LiveRights) -> Self {
         Self {
             facts,
             tokens,
+            rights,
             checks_timeout: CHECKS_TIMEOUT,
         }
     }
@@ -984,7 +997,9 @@ impl LiveFactsSweep {
 
     /// One run: the sweep, and then the check of every session that watches
     /// and wasn't checked since the last commit, whether that commit landed
-    /// before its lease was made or after. All checks together take at most
+    /// before its lease was made or after: whether it still counts, and what
+    /// its user may have of each bot. A socket judges the same, and sooner; a
+    /// session may watch without one. All checks together take at most
     /// [`CHECKS_TIMEOUT`], so while the database doesn't answer the sweeps go
     /// on, and leases end by their own time. A check that fails, or that the
     /// time didn't reach, is made at the next run, ahead of the others.
@@ -1009,13 +1024,25 @@ impl LiveFactsSweep {
     }
 
     /// Checks each of `sessions` in turn, noting the ones that count at
-    /// `commits` and ending the watches of the ones that don't any more.
+    /// `commits` and ending the watches of the ones that don't any more. None
+    /// is noted while the rights can't be read, so each is due again.
     async fn check(&self, sessions: &[SocketSession], commits: u64) {
+        // One read, shared with every socket: none when one of them made it.
+        let rights = match self.rights.at_least(commits).await {
+            Ok(rights) => Some(rights),
+            Err(error) => {
+                debug!(%error, "the rights of who watches live facts couldn't be read");
+                None
+            }
+        };
         for session in sessions {
             match self.tokens.check_socket(session).await {
-                Ok(()) => self
-                    .facts
-                    .note_checked(session, commits, |_| LiveParts::ALL),
+                Ok(()) => {
+                    if let Some(rights) = &rights {
+                        let may = |bot| rights.facts(&session.actor, bot);
+                        self.facts.note_checked(session, commits, may);
+                    }
+                }
                 Err(SocketCheckError::Refused(reason)) => {
                     debug!(
                         session_id = %session.session_id,
@@ -1089,43 +1116,22 @@ fn named(update: &LiveUpdate) -> LiveParts {
 
 /// What `update` says of `parts`.
 fn limited(update: &LiveUpdate, parts: LiveParts) -> LiveUpdate {
-    retold(update, both(update.forgotten(), parts), parts)
-}
-
-/// `forgotten`, and then what `update` holds of `parts`.
-fn retold(update: &LiveUpdate, forgotten: LiveParts, parts: LiveParts) -> LiveUpdate {
-    let mut retold = LiveUpdate::forgetting(forgotten);
+    let mut limited = LiveUpdate::forgetting(both(update.forgotten(), parts));
     if let Some(vitals) = update.vitals().filter(|_| parts.contains(LivePart::Vitals)) {
-        retold = retold.with_vitals(vitals);
+        limited = limited.with_vitals(vitals);
     }
     if let Some(place) = update.place().filter(|_| parts.contains(LivePart::Place)) {
-        retold = retold.with_place(place.clone());
+        limited = limited.with_place(place.clone());
     }
     if parts.contains(LivePart::Inventory) {
         if let Some(held) = update.held() {
-            retold = retold.with_held(held);
+            limited = limited.with_held(held);
         }
         for (slot, value) in update.slots() {
-            retold = retold.with_slot(slot, value.clone());
+            limited = limited.with_slot(slot, value.clone());
         }
     }
-    retold
-}
-
-/// Everything there is to say of `parts` to a viewer who may hold older
-/// facts: the values known, and which parts aren't, or not whole.
-fn stated(facts: &LiveFacts, parts: LiveParts) -> LiveUpdate {
-    let unknown = [
-        (LivePart::Vitals, facts.vitals().is_none()),
-        (LivePart::Place, facts.place().is_none()),
-        (LivePart::Inventory, !facts.inventory_is_whole()),
-    ];
-    let unknown = unknown
-        .into_iter()
-        .filter_map(|(part, unknown)| (unknown && parts.contains(part)).then_some(part));
-    let mut stated = LiveUpdate::forgetting(LiveParts::of(unknown));
-    stated.merge(facts.whole(parts));
-    stated
+    limited
 }
 
 #[cfg(test)]
@@ -1137,7 +1143,7 @@ mod tests {
     use fleet_core::bot::Lifecycle;
     use fleet_core::chat::ChatMessage;
     use fleet_core::id::{AgentId, ChatRequestId};
-    use fleet_core::live::{Food, LiveItem, Place, Vitals};
+    use fleet_core::live::{Food, LiveItem, LiveSlot, Place, SlotValue, Vitals};
     use fleet_core::mode::HotbarSlot;
     use fleet_core::script::Position;
     use fleet_core::script::menu::{Item, ItemData};

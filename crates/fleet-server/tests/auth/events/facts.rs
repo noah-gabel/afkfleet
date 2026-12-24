@@ -319,7 +319,7 @@ impl Loses {
         }
     }
 
-    /// Commits it.
+    /// Commits it, and tells the bus what the service that does it tells.
     async fn happen(self, setup: &Setup, watched: &Watched) {
         let by = watched.member.id;
         match self {
@@ -337,7 +337,20 @@ impl Loses {
                         .unwrap()
                 );
                 tx.commit(setup_entry()).await.unwrap();
+                setup.events.role_changed(watched.member.id);
             }
+        }
+        setup.events.bots(&[watched.bot]);
+    }
+}
+
+/// The next frame of live facts. What the hints make may come before it: the
+/// `bot` read anew, and `resync` for an Admin when somebody's role changed.
+async fn next_facts(socket: &mut Socket) -> Value {
+    loop {
+        let frame = next_event_after_pings(socket).await;
+        if frame["type"] != "bot" && frame["type"] != "resync" {
+            return frame;
         }
     }
 }
@@ -381,15 +394,15 @@ async fn the_place_alone_ends(options: SqliteConnectOptions, loses: Loses) {
     asked(&mut stream);
     setup.tell(&stream, bot, vitals_at(9.0, 1.0));
     for socket in [&mut lost, &mut kept] {
-        let frame = next_event_after_pings(socket).await;
+        let frame = next_facts(socket).await;
         assert_eq!(frame["facts"]["place"]["x"], 1.0);
     }
 
     loses.happen(&setup, &watched).await;
-    let forgotten = next_event_after_pings(&mut lost).await;
+    let forgotten = next_facts(&mut lost).await;
     setup.tell(&stream, bot, vitals_at(8.0, 2.0));
-    let after = next_event_after_pings(&mut lost).await;
-    let others = next_event_after_pings(&mut kept).await;
+    let after = next_facts(&mut lost).await;
+    let others = next_facts(&mut kept).await;
     let still_asked = asked(&mut stream);
     setup.watch(&watched.the_owner, &[]).await;
     let alone_asked = asked(&mut stream);

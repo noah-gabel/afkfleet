@@ -103,9 +103,9 @@ pub struct RateLimitConfig {
     /// bot's agent, so this bounds what one viewer asks of the agents.
     pub screen_reads: Rate,
     /// Watches of the bots' live facts, sent and renewed, per user
-    /// (`facts_watches_per_user_per_min`; Plan.md P18.7; ADR-0063, F6). A
-    /// class of its own: a page that renews its watch every ten seconds
-    /// spends nothing of its user's other requests.
+    /// (`facts_watches_per_user_per_min`; Plan.md P18.7; ADR-0063, F6):
+    /// spent besides `per_user`, so this bounds how often one viewer
+    /// changes what the agents are asked for.
     pub facts_watches: Rate,
     /// `Enroll` calls on the gRPC port, per client IP
     /// (`enroll_per_ip_per_min`; ADR-0019, S14): spent before the request

@@ -372,10 +372,15 @@ pub trait LiveAgents: Send + Sync + fmt::Debug {
     /// named a facts level in its hello; never queued for later.
     ///
     /// - **The first `BotFacts` after every watch, the same watch again
-    ///   included, names the watched parts in `forgotten` and holds them
-    ///   whole,** as far as the bot knows them. It is sent even when nothing
-    ///   is known. One that is too heavy is split as any other: `forgotten`
-    ///   is in the first piece. A watch of no part is answered with nothing.
+    ///   included, tells every watched part whole:** the vitals as they are;
+    ///   the place; the inventory's held slot and all 41 slots, each as an
+    ///   item, as empty or as not known. `forgotten` names a watched part
+    ///   instead when nothing of it is known. It forgets nothing that it then
+    ///   tells. It is sent even when nothing is known. One that is too heavy
+    ///   is split as any other. A watch of no part is answered with nothing.
+    /// - **`forgotten`, and a slot that isn't known, may come at any time and
+    ///   more than once for one watch.** Each is taken as what it says, never
+    ///   as the answer to the last watch.
     /// - **A watch ends** with its stream, with the bot's `Unassign`, and
     ///   with a watch of no part. It doesn't survive an `Unassign` followed
     ///   by an `Assign`: whoever keeps the watch sends it again.

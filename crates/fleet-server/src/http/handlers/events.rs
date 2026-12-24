@@ -44,7 +44,11 @@
 //!      frame: `bot` when the viewer may see the bot, `bot_removed` when they
 //!      saw it and no longer may;
 //!   5. a mode's events are read once, at the first one's place, and the
-//!      viewer saw it when they could see it under any of their `was` (R49).
+//!      viewer saw it when they could see it under any of their `was` (R49);
+//!   6. a frame of a bot's live facts holds only the parts the viewer may
+//!      have when it's sent, whatever they watch. A part they lost of a bot
+//!      they still see, `place` with Manage, is told as forgotten at once,
+//!      and no more of it comes (Plan.md P18.7; ADR-0063, F6).
 
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -404,7 +408,8 @@ impl Viewer {
                 views: None,
             })));
         }
-        // Were a bot granted again, only a new watch says all that's known.
+        // What they may not have any more leaves the watch: were it granted
+        // again, only a new watch says all that's known.
         self.facts.judge(|bot| self.rights.facts(&self.actor, bot));
         let left: Vec<BotId> = self.seen.difference(&visible).copied().collect();
         for bot in left.into_iter().rev() {
@@ -801,12 +806,6 @@ impl Project for Viewer {
         let Some((bot, update)) = taken else {
             return Ok(Step::Nothing);
         };
-        if self.rights.level(&self.actor, bot).is_none() {
-            // Watched, but not theirs to see, nor told by the gate: a bot
-            // the socket never knew they saw.
-            self.facts.judge(|bot| self.rights.facts(&self.actor, bot));
-            return Ok(Step::Nothing);
-        }
         // What the viewer was sent something of, they hear the removal of.
         self.seen.insert(bot);
         let facts = BotFacts::from(&update);

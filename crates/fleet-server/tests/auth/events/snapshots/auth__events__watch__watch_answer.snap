@@ -18,6 +18,103 @@ expression: "redacted(&whole, &[(bot.to_string(), \"bot\")])"
         },
         "slots": [
           {
+            "slot": 5,
+            "unknown": true
+          },
+          {
+            "slot": 6,
+            "unknown": true
+          },
+          {
+            "slot": 7,
+            "unknown": true
+          },
+          {
+            "slot": 8,
+            "unknown": true
+          },
+          {
+            "slot": 9
+          },
+          {
+            "slot": 10
+          },
+          {
+            "slot": 11
+          },
+          {
+            "slot": 12
+          },
+          {
+            "slot": 13
+          },
+          {
+            "slot": 14
+          },
+          {
+            "slot": 15
+          },
+          {
+            "slot": 16
+          },
+          {
+            "slot": 17
+          },
+          {
+            "slot": 18
+          },
+          {
+            "slot": 19
+          },
+          {
+            "slot": 20
+          },
+          {
+            "slot": 21
+          },
+          {
+            "slot": 22
+          },
+          {
+            "slot": 23
+          },
+          {
+            "slot": 24
+          },
+          {
+            "slot": 25
+          },
+          {
+            "slot": 26
+          },
+          {
+            "slot": 27
+          },
+          {
+            "slot": 28
+          },
+          {
+            "slot": 29
+          },
+          {
+            "slot": 30
+          },
+          {
+            "slot": 31
+          },
+          {
+            "slot": 32
+          },
+          {
+            "slot": 33
+          },
+          {
+            "slot": 34
+          },
+          {
+            "slot": 35
+          },
+          {
             "item": {
               "count": 1,
               "enchantments": [
@@ -47,6 +144,28 @@ expression: "redacted(&whole, &[(bot.to_string(), \"bot\")])"
           },
           {
             "slot": 38
+          },
+          {
+            "slot": 39
+          },
+          {
+            "slot": 40
+          },
+          {
+            "slot": 41
+          },
+          {
+            "slot": 42
+          },
+          {
+            "slot": 43
+          },
+          {
+            "slot": 44
+          },
+          {
+            "slot": 45,
+            "unknown": true
           }
         ],
         "vitals": {

@@ -11,11 +11,10 @@
 //!   `Standard` and `Watch` spend nothing more per IP. It's a route layer, so a
 //!   404 or 405 spends no class token ([`RateLimits::check_class`]).
 //! - **Every authed request spends its user's limit,** in `AuthUser`, right
-//!   after authentication ([`RateLimits::check_user`]), or, on a route of the
-//!   class `Watch`, the user's own limit of watches of the bots' live facts
-//!   ([`RateLimits::check_facts_watch`]): a page renews its watch every ten
-//!   seconds, and neither takes from the other
-//!   ([`RateLimits::check_authed`]; Plan.md P18.7; ADR-0063, F6). How many of
+//!   after authentication ([`RateLimits::check_user`]). On a route of the
+//!   class `Watch` it then spends the user's own limit of watches of the
+//!   bots' live facts too ([`RateLimits::check_facts_watch`],
+//!   [`RateLimits::check_authed`]; Plan.md P18.7; ADR-0063, F6). How many of
 //!   a user's sessions watch at once is `app::live_facts`'s to bound; what it
 //!   refuses counts here ([`RateLimits::facts_session_refused`]).
 //! - **Creating a grant by a username spends its own per-user limit** too,
@@ -449,17 +448,19 @@ impl RateLimits {
     }
 
     /// Spends one of `user`'s requests to a route of `class`, which
-    /// `AuthUser` does once it knows them: one of their watches on a
-    /// [`RateClass::Watch`] route, one of all their other requests on any
-    /// other, so neither takes from the other (Plan.md P18.7; ADR-0063, F6).
+    /// `AuthUser` does once it knows them: one of all their requests, and on a
+    /// [`RateClass::Watch`] route then one of their watches too (Plan.md
+    /// P18.7; ADR-0063, F6). A request the first limit refuses spends nothing
+    /// of the second.
     ///
     /// # Errors
-    /// [`Refused`] when that bucket is empty.
+    /// [`Refused`] when one of the buckets is empty.
     pub fn check_authed(&self, class: RateClass, user: UserId) -> Result<(), Refused> {
+        self.check_user(user)?;
         match class {
             RateClass::Watch => self.check_facts_watch(user),
             RateClass::Standard | RateClass::Login | RateClass::Refresh | RateClass::Register => {
-                self.check_user(user)
+                Ok(())
             }
         }
     }

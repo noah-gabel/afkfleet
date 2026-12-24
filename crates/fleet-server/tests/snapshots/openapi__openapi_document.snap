@@ -8095,7 +8095,7 @@ expression: document
                 }
               }
             },
-            "description": "The session watches these bots for `expires_in` seconds, in place of what it watched before: send the same request again before they're over. Each bot in the request's order, with whether its facts come and what is known of the parts now, whole; what changes from here on comes as `bot_facts` events on the session's sockets. An empty list ends the watch."
+            "description": "The session watches these bots for `expires_in` seconds, in place of what it watched before: send the same request again before they're over. Each bot in the request's order, with whether its facts come and what is known of the parts now, whole (`forgotten` names those nothing is known of); what changes from here on comes as `bot_facts` events on the session's sockets. An empty list ends the watch."
           },
           "400": {
             "content": {
@@ -8116,6 +8116,16 @@ expression: document
               }
             },
             "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`place` of a bot the caller may see but doesn't manage. Nothing changed."
           },
           "404": {
             "content": {
@@ -8145,7 +8155,7 @@ expression: document
                 }
               }
             },
-            "description": "Too many watches sent: the caller's own `facts_watches_per_user_per_min`, which nothing else spends; or 10 of the caller's sessions watch already. Nothing changed.",
+            "description": "Too many requests: a watch spends the caller's `per_user_per_sec`, as every request does, and then their `facts_watches_per_user_per_min`; or 10 of the caller's sessions watch already. Nothing changed.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",

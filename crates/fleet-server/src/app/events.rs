@@ -228,44 +228,63 @@ impl Rights {
         self.at
     }
 
-    /// The level `viewer` holds on `bot`, `None` when they may not see it or
-    /// it's gone.
-    #[must_use]
-    pub fn level(&self, viewer: &Actor, bot: BotId) -> Option<GrantLevel> {
+    /// `bot`'s account as `authorize()` judges `viewer` on it, `None` when the
+    /// bot is gone.
+    fn account(&self, viewer: &Actor, bot: BotId) -> Option<ResourceContext> {
         let bot = self.bots.get(&bot)?;
         // One read holds every bot's owner; a snapshot without it judges the
         // bot seen by no one.
         let owner = self.users.get(&bot.owner)?;
-        let owner = UserRef {
-            id: owner.user,
-            role: owner.role,
+        Some(ResourceContext::Account {
+            owner: UserRef {
+                id: owner.user,
+                role: owner.role,
+            },
+            grant: self.grants.get(&(bot.account, viewer.id)).copied(),
+        })
+    }
+
+    /// The level `viewer` holds on `bot`, `None` when they may not see it or
+    /// it's gone.
+    #[must_use]
+    pub fn level(&self, viewer: &Actor, bot: BotId) -> Option<GrantLevel> {
+        let account = self.account(viewer, bot)?;
+        authorize(viewer, Permission::ViewBot, &account).ok()?;
+        let ResourceContext::Account { owner, grant } = account else {
+            return None;
         };
-        let grant = self.grants.get(&(bot.account, viewer.id)).copied();
-        authorize(
-            viewer,
-            Permission::ViewBot,
-            &ResourceContext::Account { owner, grant },
-        )
-        .ok()?;
         effective_level(viewer, owner, grant)
     }
 
-    /// Whether `viewer` may have `parts` of `bot`'s live facts.
+    /// Whether `viewer` may have `parts` of `bot`'s live facts: every one
+    /// needs View on the bot, and `place` Manage besides, since coordinates
+    /// tell where a base is (ADR-0063, F6).
     ///
     /// # Errors
-    /// [`AuthzError::NotFound`] when they may not see the bot.
+    /// - [`AuthzError::NotFound`] when they may not see the bot, or it's
+    ///   gone, whatever `parts` holds.
+    /// - [`AuthzError::Forbidden`] when they may see it, but not have one of
+    ///   `parts`.
     pub fn may_watch(
         &self,
         viewer: &Actor,
         bot: BotId,
-        _parts: LiveParts,
+        parts: LiveParts,
     ) -> Result<(), AuthzError> {
-        self.level(viewer, bot)
-            .map(|_| ())
-            .ok_or(AuthzError::NotFound)
+        let account = self.account(viewer, bot).ok_or(AuthzError::NotFound)?;
+        authorize(viewer, Permission::ViewBot, &account)?;
+        for part in parts.iter() {
+            let needed = match part {
+                LivePart::Vitals | LivePart::Inventory => Permission::ViewBot,
+                LivePart::Place => Permission::ViewBotPlace,
+            };
+            authorize(viewer, needed, &account)?;
+        }
+        Ok(())
     }
 
-    /// The parts of `bot`'s live facts that `viewer` may have.
+    /// The parts of `bot`'s live facts that `viewer` may have: none when they
+    /// may not see it.
     #[must_use]
     pub fn facts(&self, viewer: &Actor, bot: BotId) -> LiveParts {
         LiveParts::of(

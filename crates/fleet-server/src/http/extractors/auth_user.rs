@@ -19,8 +19,8 @@
 //! - **A database failure isn't a refusal:** busy is 503, anything else 500.
 //! - **Every authed request spends its user's rate limit** (§7.4), right after
 //!   authentication: past it, 429 with `Retry-After`. On a route of the class
-//!   [`Watch`](RateClass::Watch) that's the user's limit of watches, on every
-//!   other their requests' (Plan.md P18.7).
+//!   [`Watch`](RateClass::Watch) it then spends the user's limit of watches
+//!   too (Plan.md P18.7).
 //! - **Authorizing:** [`AuthUser::require`] asks `fleet_core::authz::authorize`
 //!   for the actor, so every authed handler decides through the one
 //!   function. Step-up is checked by the step-up actions themselves, with

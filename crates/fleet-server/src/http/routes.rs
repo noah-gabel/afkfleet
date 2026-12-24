@@ -93,7 +93,8 @@ pub const STEP_UP_EXTENSION: &str = "x-step-up";
 
 /// Which of §7.4's request limits a route spends, besides the global
 /// per-IP limit every request spends (Plan.md P7.10). Every authed route
-/// also spends its user's limit, or [`Watch`](Self::Watch) its own.
+/// also spends its user's limit, and [`Watch`](Self::Watch) one more of
+/// theirs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RateClass {
     /// Only the global per-IP limit.
@@ -105,10 +106,9 @@ pub enum RateClass {
     Refresh,
     /// `POST /auth/register`: 5 an hour per IP by default.
     Register,
-    /// `PUT /events/watch`: its user's own limit of watches, 60 a minute
-    /// by default, in place of the one their other requests spend, so a
-    /// page that renews its watch every ten seconds never competes with
-    /// them (Plan.md P18.7; ADR-0063, F6).
+    /// `PUT /events/watch`: its user's limit of watches, 60 a minute by
+    /// default, besides the one every request of theirs spends (Plan.md
+    /// P18.7; ADR-0063, F6).
     Watch,
 }
 

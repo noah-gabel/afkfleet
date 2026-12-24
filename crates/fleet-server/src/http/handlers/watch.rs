@@ -1,21 +1,23 @@
 //! The bots' live facts, watched (Plan.md P18.7; ADR-0063, F6):
 //! `PUT /api/v1/events/watch`.
 //!
-//! - **Who:** any session, for bots its user may see (`ViewBot`), each one
-//!   judged by `authorize()` ([`Rights::level`]) on the rights as they are
-//!   now, the snapshot every live events socket judges on. One bot they may
-//!   not see, or that doesn't exist, makes the whole request 404, and the
-//!   answer never says which.
+//! - **Who:** any session, for bots its user may see (`ViewBot`), and for the
+//!   `place` of bots they manage (`ViewBotPlace`): coordinates tell where a
+//!   base is. Each is judged by `authorize()` ([`Rights::may_watch`]) on the
+//!   rights as they are now, the snapshot every live events socket judges on.
+//!   One bot they may not see, or that doesn't exist, makes the whole request
+//!   404, and the answer never says which. Only when they may see them all is
+//!   the `place` of one they don't manage a 403, for the whole request too.
 //! - **"Now" is behind the body,** which may take as long as a request may:
 //!   whoever was disabled, or got another role, since the headers were judged
 //!   is refused as their next request will be, 401 ([`Rights::stands`]).
-//! - **Its limit** is a class of its own ([`RateClass::Watch`]): the
-//!   caller's `[rate_limits] facts_watches_per_user_per_min`, spent by
-//!   `AuthUser` in place of the limit their other requests spend.
+//! - **It spends two limits** ([`RateClass::Watch`]), both in `AuthUser`: the
+//!   one every authed request spends, and then the caller's `[rate_limits]
+//!   facts_watches_per_user_per_min`.
 //! - **A refused request changes nothing:** the watch before it runs on.
 //! - **It stores nothing and changes nothing of a bot,** so no audit entry.
 //!
-//! [`Rights::level`]: crate::app::events::Rights::level
+//! [`Rights::may_watch`]: crate::app::events::Rights::may_watch
 //! [`Rights::stands`]: crate::app::events::Rights::stands
 //! [`RateClass::Watch`]: crate::http::routes::RateClass::Watch
 
@@ -25,7 +27,7 @@ use fleet_api_types::ErrorResponse;
 use fleet_api_types::facts::{
     BotFacts, WATCH_LEASE_SECS, WatchRequest, WatchResponse, WatchStatus, WatchedBot,
 };
-
+use fleet_core::live::LiveParts;
 use tracing::debug;
 
 use crate::app::auth::SocketSession;
@@ -43,12 +45,13 @@ use crate::http::router::AppState;
     tag = "events",
     request_body = WatchRequest,
     responses(
-        (status = 200, description = "The session watches these bots for `expires_in` seconds, in place of what it watched before: send the same request again before they're over. Each bot in the request's order, with whether its facts come and what is known of the parts now, whole; what changes from here on comes as `bot_facts` events on the session's sockets. An empty list ends the watch.", body = WatchResponse),
+        (status = 200, description = "The session watches these bots for `expires_in` seconds, in place of what it watched before: send the same request again before they're over. Each bot in the request's order, with whether its facts come and what is known of the parts now, whole (`forgotten` names those nothing is known of); what changes from here on comes as `bot_facts` events on the session's sockets. An empty list ends the watch.", body = WatchResponse),
         (status = 400, description = "Not JSON, or not this shape.", body = ErrorResponse),
         (status = 401, description = "No valid access token.", body = ErrorResponse),
+        (status = 403, description = "`place` of a bot the caller may see but doesn't manage. Nothing changed.", body = ErrorResponse),
         (status = 404, description = "One of the bots is unknown, or one the caller may not see; the answer doesn't say which. Nothing changed.", body = ErrorResponse),
         (status = 422, description = "`bots` breaks a rule: more than 256, one named twice, a bot without a part or with one twice, or `place` or `inventory` for more than one.", body = ErrorResponse),
-        (status = 429, description = "Too many watches sent: the caller's own `facts_watches_per_user_per_min`, which nothing else spends; or 10 of the caller's sessions watch already. Nothing changed.", body = ErrorResponse,
+        (status = 429, description = "Too many requests: a watch spends the caller's `per_user_per_sec`, as every request does, and then their `facts_watches_per_user_per_min`; or 10 of the caller's sessions watch already. Nothing changed.", body = ErrorResponse,
             headers(("Retry-After" = u32, description = "Seconds to wait before trying again."))),
         (status = "default", description = "Any other answer the server gives, in the error envelope.", body = ErrorResponse),
     ),
@@ -74,11 +77,13 @@ pub(crate) async fn watch(
         );
         return Err(ApiError::Unauthorized);
     }
-    if watches
-        .iter()
-        .any(|(bot, _)| rights.level(&actor, *bot).is_none())
-    {
-        return Err(ApiError::NotFound);
+    // Every bot first, and only then what's asked of it: a 403 for one says
+    // nothing about another that the caller may not see.
+    for (bot, _) in &watches {
+        rights.may_watch(&actor, *bot, LiveParts::NONE)?;
+    }
+    for (bot, parts) in &watches {
+        rights.may_watch(&actor, *bot, *parts)?;
     }
     let session = SocketSession {
         actor,
