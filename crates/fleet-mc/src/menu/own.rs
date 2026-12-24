@@ -141,8 +141,6 @@ struct OpenContainer {
     container: Option<Container>,
     told_in: ToldIn,
     told: Slots,
-    /// Whether it opened in this frame.
-    just_opened: bool,
 }
 
 /// The container the bot had last. The server may go on telling slots in its
@@ -194,6 +192,8 @@ pub(super) struct OwnSlots {
     window_0: Slots,
     open: Option<OpenContainer>,
     past: Option<Past>,
+    /// Whether a container opened in this frame.
+    opened_in_the_frame: bool,
     /// The last packet of the frame that told each slot, by window 0's
     /// numbers, until the frame's end.
     frame: BTreeMap<usize, Tell>,
@@ -254,6 +254,7 @@ impl OwnSlots {
             container: Container { window, kind },
             closes_too: true,
         });
+        self.opened_in_the_frame = true;
     }
 
     /// A container that opens in place of another: azalea copies nothing of
@@ -270,8 +271,8 @@ impl OwnSlots {
             container,
             told_in,
             told: Slots::default(),
-            just_opened: true,
         });
+        self.opened_in_the_frame = true;
     }
 
     /// The container closed, whoever closed it: azalea copied the bot's 36
@@ -302,16 +303,17 @@ impl OwnSlots {
     }
 
     /// The server closes what's open, and azalea did so before a packet of
-    /// the frame was read. If it opened in the same frame, its copy's slots
-    /// are in window 0 by now, the empty ones nobody told among them, and
-    /// nobody saw what was there before.
+    /// the frame was read. If a container opened in the same frame, its
+    /// copy's slots are in window 0 by now, the empty ones nobody told among
+    /// them, whatever took its place since: nobody saw what was there before.
     pub(super) fn closed_by_the_server(&mut self) {
-        let closed_too = (self.past.as_mut())
-            .is_some_and(|past| core::mem::replace(&mut past.closes_too, false));
-        if closed_too || self.open.is_some_and(|open| open.just_opened) {
+        self.closed();
+        if let Some(past) = &mut self.past {
+            past.closes_too = false;
+        }
+        if self.opened_in_the_frame {
             self.never_copied_back();
         }
-        self.closed();
     }
 
     /// Notes what `packet` told of slot `index` of window 0.
@@ -420,20 +422,16 @@ impl OwnSlots {
 
     /// Whether the frame's end has something to put right.
     pub(super) fn is_unsettled(&self) -> bool {
-        !self.frame.is_empty()
-            || self.past.is_some_and(|past| past.closes_too)
-            || self.open.is_some_and(|open| open.just_opened)
+        !self.frame.is_empty() || self.opened_in_the_frame
     }
 
     /// The frame's end, once every close it asked for ran: each slot its
     /// packets told is in azalea's copy as the last of them told it, or it
     /// isn't known.
     pub(super) fn settle(&mut self, inventory: &mut Mut<'_, Inventory>) {
+        self.opened_in_the_frame = false;
         if let Some(past) = &mut self.past {
             past.closes_too = false;
-        }
-        if let Some(open) = &mut self.open {
-            open.just_opened = false;
         }
         for (index, tell) in core::mem::take(&mut self.frame) {
             let one = Slots::one(index);
