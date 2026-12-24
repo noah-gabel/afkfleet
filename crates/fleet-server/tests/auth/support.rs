@@ -272,7 +272,7 @@ impl HookedStore {
             sessions: HookedSessions {
                 inner: inner.clone(),
                 fail_find: Arc::default(),
-                hang_find: Arc::default(),
+                hang_find: Arc::new(tokio::sync::watch::Sender::new(false)),
                 hanging: Arc::new(tokio::sync::watch::Sender::new(0)),
                 find_behind_writes: Arc::default(),
                 found: Arc::new(tokio::sync::watch::Sender::new(0)),
@@ -327,7 +327,13 @@ impl HookedStore {
     /// From now on, `SessionReads::find` never answers, as a database stuck
     /// behind a long write; every other read works (P11.5).
     pub(crate) fn hang_socket_checks(&self) {
-        *self.sessions.hang_find.lock().unwrap() = true;
+        self.sessions.hang_find.send_replace(true);
+    }
+
+    /// Every `SessionReads::find` that hangs answers now, as every later one
+    /// does.
+    pub(crate) fn release_socket_checks(&self) {
+        self.sessions.hang_find.send_replace(false);
     }
 
     /// From now on, `SessionReads::find` first waits for the write
@@ -1017,8 +1023,8 @@ impl BotReads for HookedBots {
 struct HookedSessions {
     inner: Database,
     fail_find: Arc<Mutex<bool>>,
-    hang_find: Arc<Mutex<bool>>,
-    /// How many `find`s hang.
+    hang_find: Arc<tokio::sync::watch::Sender<bool>>,
+    /// How many `find`s hang, or did.
     hanging: Arc<tokio::sync::watch::Sender<u32>>,
     /// Each `find` waits for the write connection first.
     find_behind_writes: Arc<Mutex<bool>>,
@@ -1043,9 +1049,11 @@ impl SessionReads for HookedSessions {
         if *self.fail_find.lock().unwrap() {
             return Err(StoreError::Busy);
         }
-        if *self.hang_find.lock().unwrap() {
+        let mut hang = self.hang_find.subscribe();
+        if *hang.borrow() {
             self.hanging.send_modify(|hanging| *hanging += 1);
-            return std::future::pending().await;
+            // The sender is this struct's own, so it isn't gone.
+            hang.wait_for(|hang| !hang).await.unwrap();
         }
         let behind_writes = *self.find_behind_writes.lock().unwrap();
         if behind_writes {

@@ -19,7 +19,7 @@ use super::super::bots::Stream;
 use super::super::support::{Meanwhile, Person, Setup, setup, setup_entry};
 use super::bots::{Watched, watched};
 use super::facts::{asked, body, vitals};
-use super::{Served, commit_anything, next_event_after_pings, ready};
+use super::{PATIENCE, Served, commit_anything, next_event_after_pings, ready};
 
 /// The Viewer and the Controller watch their bot's vitals, over the stream
 /// that was asked for them.
@@ -253,6 +253,38 @@ async fn a_socket_hears_of_a_lost_place_from_the_sweep_when_nothing_else_says_so
     assert_eq!(first["facts"]["vitals"]["health"], 9.0);
     assert_eq!(next["type"], "bot_facts");
     assert_eq!(next["facts"], json!({ "forgotten": ["place"] }));
+}
+
+/// The Viewer is given Manage and watches the place while the sweep still
+/// asks after their session: the sweep judges what they watch now on the
+/// rights as they are now, not on those from before it asked.
+#[sqlx::test(migrations = false)]
+async fn a_right_given_while_the_sweep_checks_isnt_taken_back(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let mut stream = setup.holding_facts(1, 1, &[watched.bot]);
+    let viewer = &watched.viewer;
+    setup.watch(viewer, &[(watched.bot, &["vitals"])]).await;
+    asked(&mut stream);
+    let sweep = sweep(&setup).with_checks_timeout(PATIENCE);
+    setup.hooked.hang_socket_checks();
+
+    let meanwhile = async {
+        setup.hooked.until_a_socket_check_hangs(PATIENCE).await;
+        let (level, by) = (GrantLevel::Manage, watched.member.id);
+        setup.regrant(watched.account, viewer.id, level, by).await;
+        setup
+            .watch(viewer, &[(watched.bot, &["vitals", "place"])])
+            .await;
+        setup.hooked.release_socket_checks();
+    };
+    tokio::join!(sweep.run_once(), meanwhile);
+
+    let wide = LiveParts::of([LivePart::Vitals, LivePart::Place]);
+    assert_eq!(asked(&mut stream), [(watched.bot, wide)]);
 }
 
 /// One limit for all of a sweep's checks: while the database doesn't answer,
