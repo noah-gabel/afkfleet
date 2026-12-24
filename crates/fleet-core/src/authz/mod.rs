@@ -19,6 +19,9 @@
 //!   A pending link is approved or refused by someone above its owner (the
 //!   Owner for Admins' and Members' links, an Admin for Members'), whatever
 //!   grant anyone holds ([`Permission::ReviewLink`]).
+//! - **Where a bot is** needs Manage ([`Permission::ViewBotPlace`]): View
+//!   and Control show its state, its chat and what it carries, never its
+//!   position.
 //! - **Commands.** A `/command` that isn't on the [`CommandAllowlist`] needs
 //!   Manage, whether it's sent as chat or in a mode the bot switches to.
 //! - **Modes.** Built-in modes are read-only, even for the Owner. Shared

@@ -339,12 +339,13 @@ fn script_reports() -> Vec<AgentMessage> {
 }
 
 /// A watched bot's live facts with every kind of value: each part forgotten
-/// and told anew, a slot with a worn item and an empty one (P18.7).
+/// and told anew, a slot with a worn item, an empty one and one that isn't
+/// known (P18.7).
 fn live_facts() -> Option<AgentMessage> {
     use core::num::NonZeroU32;
 
     use fleet_core::live::{
-        Food, Health, LiveItem, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
+        Food, Health, LiveItem, LiveSlot, LiveUpdate, MaxHealth, Place, SlotValue, Vitals,
     };
     use fleet_core::mode::HotbarSlot;
     use fleet_core::script::Position;
@@ -372,9 +373,10 @@ fn live_facts() -> Option<AgentMessage> {
         .with_held(HotbarSlot::FIRST)
         .with_slot(
             LiveSlot::try_new(36).ok()?,
-            Some(LiveItem::new(pickaxe, Some(1561))),
+            SlotValue::Item(LiveItem::new(pickaxe, Some(1561))),
         )
-        .with_slot(LiveSlot::LAST, None);
+        .with_slot(LiveSlot::LAST, SlotValue::Empty)
+        .with_slot(LiveSlot::FIRST, SlotValue::NotKnown);
     Some(AgentMessage::Facts(BotFacts {
         bot_id: BotId::try_from(ID).ok()?,
         update,
@@ -435,6 +437,8 @@ fn server_messages() -> Vec<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use fleet_core::live::SlotValue;
+
     use super::*;
     use crate::TARGETS;
 
@@ -551,12 +555,14 @@ mod tests {
         assert_eq!(facts.update.forgotten(), LiveParts::ALL);
         assert!(facts.update.vitals().is_some() && facts.update.place().is_some());
         assert!(facts.update.held().is_some());
-        let filled: Vec<bool> = facts
-            .update
-            .slots()
-            .map(|(_, item)| item.is_some())
-            .collect();
-        assert_eq!(filled, [true, false]);
+        let slots: Vec<&SlotValue> = facts.update.slots().map(|(_, value)| value).collect();
+        assert!(
+            matches!(
+                slots[..],
+                [SlotValue::NotKnown, SlotValue::Item(_), SlotValue::Empty]
+            ),
+            "{slots:?}"
+        );
         // A welcome, an unassignment, a scripted bot's assignment and a
         // watch of every part.
         let server = server_messages();

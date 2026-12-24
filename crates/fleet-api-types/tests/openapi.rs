@@ -1165,6 +1165,7 @@ fn an_open_field_lists_exactly_its_enums_known_values() {
 #[case::vitals_food("BotVitals", "food")]
 #[case::facts_slot_item("BotFactsSlot", "item")]
 #[case::facts_slot_max_durability("BotFactsSlot", "max_durability")]
+#[case::facts_slot_unknown("BotFactsSlot", "unknown")]
 #[case::field_error_line("FieldError", "line")]
 #[case::field_error_column("FieldError", "column")]
 fn every_new_optional_field_is_left_out_never_null(#[case] component: &str, #[case] field: &str) {
