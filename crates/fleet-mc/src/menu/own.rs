@@ -19,9 +19,11 @@
 //!
 //! **A slot is known only once the server told it:** azalea starts with
 //! empty slots, in window 0 and in every container it opens, and an empty
-//! slot nobody told would be a guess. One the server told in a packet azalea
-//! couldn't read (ADR-0062) isn't known either, and since such a packet says
-//! only its name, no slot it may have been is.
+//! slot nobody told would be a guess. It starts again at the end of every
+//! configuration, before the next server has said anything, so what the last
+//! one told ends at the configuration's start. One the server told in a
+//! packet azalea couldn't read (ADR-0062) isn't known either, and since such
+//! a packet says only its name, no slot it may have been is.
 
 use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
@@ -109,7 +111,8 @@ pub(super) struct OwnSlots {
 }
 
 impl OwnSlots {
-    /// The bot enters a world: nothing of the last one's inventory counts.
+    /// The bot enters a world, or the server configures it anew: nothing of
+    /// the last one's inventory counts.
     pub(super) fn entered_a_world(&mut self) {
         *self = Self::default();
     }

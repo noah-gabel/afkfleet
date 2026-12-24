@@ -704,7 +704,16 @@ fn read_packets(
     for (before, received) in packets.read().enumerate() {
         read_lost(&mut lost, before, &mut commands, &mut bots);
         let bot = received.entity;
-        let Ok((_, mut menus, mut inventory, _)) = bots.get_mut(bot) else {
+        let Ok((_, mut menus, inventory, _)) = bots.get_mut(bot) else {
+            continue;
+        };
+        // The server configures the bot anew. azalea has taken its inventory
+        // away already, and gives it one of empty slots at the
+        // configuration's end, before the next server has said anything.
+        if let ClientboundGamePacket::StartConfiguration(_) = &*received.packet {
+            menus.own.entered_a_world();
+        }
+        let Some(mut inventory) = inventory else {
             continue;
         };
         match &*received.packet {
@@ -789,11 +798,12 @@ fn read_packets(
     read_lost(&mut lost, usize::MAX, &mut commands, &mut bots);
 }
 
-/// What [`read_packets`] reads and writes of a bot.
+/// What [`read_packets`] reads and writes of a bot. It has no inventory
+/// while the server configures it.
 type Screens = (
     Entity,
     &'static mut Menus,
-    &'static mut Inventory,
+    Option<&'static mut Inventory>,
     Has<InGameState>,
 );
 
@@ -812,8 +822,8 @@ fn read_lost<'a>(
         let Some(what) = lost::lost(name) else {
             continue;
         };
-        for (bot, mut menus, _, in_game) in &mut *bots {
-            if name.is_none() && !in_game {
+        for (bot, mut menus, inventory, in_game) in &mut *bots {
+            if inventory.is_none() || (name.is_none() && !in_game) {
                 continue;
             }
             debug!(

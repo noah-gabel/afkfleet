@@ -15,6 +15,10 @@
 //!   ([`Placement`]), as a script's snapshot is.
 //! - **The slots** are read where the server last told each
 //!   (`menu::own_slots`): with a container open, window 0 is stale.
+//! - **From a configuration's start to the next server's word** nothing is:
+//!   a proxy that moves the bot has its connection configured anew, and
+//!   azalea puts it back into the game, with its defaults, before that
+//!   server has said anything. So what the last one said ends at the start.
 //!
 //! Every value a server chose that no bot can have (a health that is no
 //! number, 21 food, a maximum of 0) is left out by itself.
@@ -51,7 +55,8 @@ const PLAYERS_MAX_HEALTH: f64 = 20.0;
 const KEEPS_ATTRIBUTES: u8 = 1;
 
 /// On the bot: its health, the most of it and its food, as the server said
-/// them since the bot entered its world.
+/// them since the bot entered its world. A server that configures the bot
+/// anew ends what was said, as a login does.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Told {
     health: Option<Health>,
@@ -176,7 +181,9 @@ fn read_packets(
             continue;
         };
         match &*received.packet {
-            ClientboundGamePacket::Login(_) => *told = Told::default(),
+            ClientboundGamePacket::Login(_) | ClientboundGamePacket::StartConfiguration(_) => {
+                *told = Told::default();
+            }
             ClientboundGamePacket::Respawn(respawn) => told.respawned(respawn.data_to_keep),
             ClientboundGamePacket::SetHealth(health) => told.told_health(health),
             ClientboundGamePacket::UpdateAttributes(attributes)

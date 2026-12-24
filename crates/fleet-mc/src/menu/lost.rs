@@ -148,12 +148,19 @@ mod tests {
     }
 
     /// The packets `read_packets` reads that make no screen unsure, and why.
-    const LEFT_OUT: [(&str, &str); 1] = [(
-        "award_stats",
-        "the barrier's reply: without it the action's fate is unanswered, and \
-         the gate counts every later reply one behind for the session, so \
-         later actions end unanswered too: more careful, never less",
-    )];
+    const LEFT_OUT: [(&str, &str); 2] = [
+        (
+            "award_stats",
+            "the barrier's reply: without it the action's fate is unanswered, and \
+             the gate counts every later reply one behind for the session, so \
+             later actions end unanswered too: more careful, never less",
+        ),
+        (
+            "start_configuration",
+            "it holds nothing, and changes no screen: the next server's login ends \
+             the one that's open",
+        ),
+    ];
 
     /// `OpenScreen` as azalea's reader names it, `open_screen`.
     fn snake(variant: &str) -> String {
@@ -184,7 +191,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(read.len(), 12, "{read:?}");
+        assert_eq!(read.len(), 13, "{read:?}");
         for name in read {
             assert!(
                 lost(Some(&name)).is_some() != LEFT_OUT.iter().any(|(left, _)| *left == name),
