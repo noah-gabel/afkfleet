@@ -373,8 +373,9 @@ impl OwnSlots {
                 ScreenKind::Inventory => Some(*slot),
                 _ => of_container(kind, *slot),
             };
-            let one = index.map(Slots::one).unwrap_or_default();
-            self.predicted = self.predicted.and(one);
+            if let Some(index) = index {
+                self.predicted = self.predicted.and(Slots::one(index));
+            }
         }
         if self.hidden {
             self.forget(self.predicted);

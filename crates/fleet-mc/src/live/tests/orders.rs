@@ -616,7 +616,7 @@ fn a_session(seed: u64, steps: usize, in_a_frame: usize) -> usize {
     // exact place in one that a configuration is in, and counts at its end
     // too (`crate::unread`).
     session.scene.frame(frame);
-    session.after("- the frame's end, a close, the held slot and the inventory");
+    session.after("- the frame's end");
     let server = &mut session.server;
     let last = [sent(&closing()), server.names(), server.inventory()];
     session.scene.frame(last);
