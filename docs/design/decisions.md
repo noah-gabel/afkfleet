@@ -2,6 +2,33 @@
 
 Every decision here is the user's, asked one question at a time. Each entry has the date, what was chosen, the reason, and what it binds. Newest last within a topic.
 
+## For the whole track
+
+### T-1. Bedrock is on hold (2026-12-23)
+- **Chosen:** "Leave room for an account's edition, but design nothing that depends on it."
+- **What it binds:** an account may carry an edition mark, and nothing more. No screen, step, text or choice is about Bedrock; topic D8 (the screens for Bedrock accounts) rests; reviews no longer check "Java and Bedrock alike". In D1-5, the clause about Bedrock accounts' skins rests with it: a bot without a fetchable skin gets a drawn head, whatever the reason.
+
+### T-2. What every prototype has (2026-12-23)
+- **Chosen:** every prototype has a tuning panel (speed, spring, spacing, colours, light and dark, reduce motion) with "Copy settings"; a way to click an element and copy its name; and fake data that moves like the real thing.
+- **Reason:** the user tunes the look and the motion by hand and reports back with values and names instead of descriptions.
+- **What it binds:** a prototype isn't shown to the user without them. Settings the user pastes back are recorded with the topic they belong to.
+
+### T-3. The user plays before any question (2026-12-23)
+- **Chosen:** for D3, the user plays all three options with one task before any question is asked: **"make this bot sell sweet berries, and pay out every two days".**
+- **What it binds:** the task is D3's test task, in place of the brief's shorter one. Paying out by time ("every two days") must exist in every option, and a prototype needs a way to let two days pass.
+
+### T-4. The order after D3 (2026-12-23)
+- **Chosen:** D2, the look, comes right after D3, before the other topics.
+
+### T-5. Real textures in the user's own prototype file, and nowhere else (2026-12-23)
+- **Chosen:** in the file the user plays themselves, hearts, hunger and items use Mojang's own textures, read from the 26.4.1 client jar downloaded from Mojang's server by the URL and hash in its version manifest (as spike S3 did), into a gitignored `target/`. The pixels stay sharp, never smoothed.
+- **The limits, in the user's words:** "Never open a launcher's folder." "Nothing of Mojang's goes into git, a PR or a file for friends; the friends' file gets our own icons."
+- **What it binds:** two builds of every prototype file from the same source, the user's and the friends'. This replaces, for the user's own file only, the earlier rule that a prototype uses no Mojang texture. Screenshots that show such a texture stay local too.
+
+### T-6. Motion is chosen by comparing styles on the same moments (2026-12-23)
+- **Chosen:** "The current animations aren't good enough." D2 shows two or three motion styles side by side on the same six moments: a sheet opens and closes; an item arrives in a slot; an item moves between slots; hearts change; "Pay out now" goes from button to progress to result; a line is added to a list. Calm, Apple-like, interruptible, and "Reduce motion" respected.
+- **What it binds:** D2's motion isn't decided from a description or from one implementation. A motion style is a choice of its own, beside the look.
+
 ## D1: structure and navigation
 
 ### D1-1. The app is built and polished for a few bots per person (2026-12-23)
@@ -71,3 +98,164 @@ Not decisions. Each gets its question in its topic.
 - **Not chosen:** "History" for the admins' audit log: it stays "Audit log".
 - **Reason:** the reviewer who played a new friend looked for "add a bot" and couldn't tell the two "servers" apart; only admins see the audit log, and its name says what it is.
 - **What it binds:** the three words, wherever the new UI is built. "Job" for what a bot does is D3's question; what lives in the Workshop is too.
+
+### D1-11. The Back button stays as it is in the app today (2026-12-23)
+- **Chosen:** "Please keep the back button in the UI like it is already."
+- **What it is today** (ADR-0020, U111, S126): one row over the content, which never scrolls away and keeps its height; in it, "← Back" when there's somewhere to go back to; also Alt+Left and the mouse's side button; never past the first screen after signing in. No screen has a back link of its own.
+- **What it binds:** the new structure (D1-2) keeps that row over the content, beside the bots' column. The prototype's own back links ("← Accounts" over a bot's page) are replaced by it. U111 stands unchanged.
+
+## D3: what a bot does
+
+All of 2026-12-23, after the user had played the three options with the task "make this bot sell sweet berries, and pay out every two days".
+
+### D3-1. Option A: jobs, background tasks and quick actions
+- **Chosen:** "I like option A (jobs) the most. Build on that. The line that says what the bot is doing is good, keep it. Balance and stars are fine where they are."
+- **Not chosen:** B (templates with settings) and C (the routine). Both reviews had ranked C first; the user played all three and chose A.
+- **What it binds:** a bot has one job, picked from a catalogue; background tasks run beside it; quick actions are buttons. The status line stays. Balance and stars stay where the prototype shows them.
+
+### D3-2. Sell: when the inventory is full
+- **Chosen:** "My bot sells as soon as the inventory is full, many times a minute." **"When the inventory is full" is the default** for when to sell; "every X minutes" stays as a choice.
+- **With "when full":** no countdown and no progress bar. The line reads like "Farming sweet berries · 1,2M per hour · last sale 6 s ago". "Sold today" and "earned today" stay.
+- **The timeline sums up the current hour in one line that updates,** as it does for past hours. If the server sends a chat line for every sale, those are grouped too.
+- **It only stands out when something is wrong,** for example no sale for 5 minutes although it should be selling.
+- **What it binds:** a sale is no event worth a person's eye; the rate and the last sale are. "Full" means the inventory has no free slot (the design track's reading; the build may refine it to "no room for what it farms").
+
+### D3-3. A payout at a real time of day, and one time picker everywhere
+- **Chosen:** besides "from an amount", a payout has a **schedule:** every day, every X days, or chosen weekdays, at a time the person picks, for example "every 2 days at 18:00".
+- **The picker:** a spinner with two wheels, hour and minute, 24 hours. Scroll, drag, arrow keys and typing all work.
+- **The time zone:** next to it, searchable. The default is the PC's time zone, or Europe/Berlin if it can't be read. No location lookup.
+- **In plain words:** "Next payout: Friday 25 Dec, 18:00 (Berlin), in 2 days".
+- **Summer time:** a time that doesn't exist that day runs at the next possible moment; a time that comes twice runs once.
+- **"Use this same picker everywhere a time of day is set."**
+- **What it binds:** "every X days" counts from the day it's set, so the first payout is X days later at that time (the user's example, read on a Wednesday 23 Dec). The zone is stored with the schedule, as a name.
+
+### D3-4. The script decides what the app shows
+- **Chosen:** a job's script declares its settings, the background tasks that can run beside it (Pay out, Eat, Stars to spawners) and its quick actions (Sell now, Pay out now), as it already declares its commands and reply patterns. **The app shows exactly those.** "A job without payout shows no payout toggle and no 'Pay out now', not even greyed out. A job that declares nothing shows neither box."
+- **A fixed set of controls:** switch, number, amount, item, time of day, duration, choice, player name. "It never brings its own layout or code, and its labels are plain text. The server checks every value against the declaration."
+- **Changing the job:** tasks the new job doesn't support are off, but their settings are kept for when the person switches back.
+- **What it binds:** this is option B's declaration underneath option A's screens. Nothing a script declares can add a control, a layout or markup.
+
+### D3-5. A job's picture is a real item in an inventory slot
+- **Chosen:** "Remove the hand-drawn pictures. Each job shows a real Minecraft item in an inventory slot: Sell the item it sells, Mine a pickaxe, Place the block it places. The script declares which item."
+- **Also:** "Hearts, hunger and all items use the real textures, our own drawings are only the fallback. Buttons get one clean icon set."
+- **What it binds:** with T-5: in the app the textures are the person's own Minecraft's; in the user's own prototype file Mojang's; in a file for friends and in git, our drawn fallback.
+
+### D3-6. A schedule survives, and a missed payout pays once
+- **Chosen:** "The schedule must survive a stop, a job change and a restart. If a payout was due while the bot was offline, it pays once when it's back, never several times."
+- **What it binds:** the fleet's server keeps, per task of a bot, when it last ran, how that ended and when it's next due. **This narrows D1-8,** which said nothing in the first build depends on a stored history: one record per task is stored; a feed of events still isn't.
+
+### D3-7. A change restarts only what was changed
+- **Chosen:** "A change restarts only the job or task that was changed. A payout that's already running finishes first."
+
+### D3-8. On a shared bot, what gives something away needs Manage
+- **Chosen:** "On a shared bot, only Manage can change the receiver, prices, amounts and the schedule. Control can start, pause and use 'Sell now'. 'Pay out now' needs Manage."
+- **What it binds:** **it amends the user's guard 4 of ADR-0037** (a receiver or any other name is always fixed in the declared message): a receiver becomes a setting, typed by someone who holds Manage, checked by the server as a player's name, and never taken from chat. The amendment is written into the ADR when this is built.
+
+### D3-9. The user's tuning values are D2's starting point
+- **Chosen:** `{"speed":1,"bounce":0.35,"stiffness":0.5,"spacing":1,"hue":262,"tint":"cool","radius":8,"reduceMotion":false,"theme":"light"}`
+- **What it binds:** every look of D2 starts from these: the accent's hue, a cool background, 8 px corners, this spring.
+
+### D3-10. Two more controls: an item with a price, and the bot's spot
+Asked because D3-4's set of eight had neither, while the prototype's jobs use both.
+- **Chosen:** both join the set. "Item with a price" as proposed, for the auction. **The spot,** with the user's rules:
+  1. **Off its spot, the job pauses. It doesn't stop.** Once the bot is back, it waits a set time and goes on by itself. "My own scripts work like this today: a server restart or world change moves the bot, and it must not click or sell in the lobby."
+  2. **Setup takes no extra step:** the spot is filled with the bot's current position; "Use current position" updates it. The wait before it goes on is a duration, 10 seconds by default.
+  3. **A spot is the world plus coordinates with some room around them,** 1 block by default. Coordinates can be decimals and are never compared exactly.
+  4. **The same control can also take a block:** "Use the block it's looking at". Place and Mine need that.
+  5. **The script declares whether a job has a spot.** AFK doesn't need one.
+  6. **The coordinates are shown only to people with Manage.** Everyone else sees "On its spot" or "Paused, not on its spot".
+  7. **The app says honestly that the bot doesn't walk back by itself.**
+- **Not chosen:** dropping the spot (the design track's recommendation, because a script can't walk a bot back); adding neither.
+- **Reason:** the spot isn't about walking back. It keeps a bot from clicking or selling where it doesn't belong.
+- **What it binds:** "paused, not on its spot" is a state of a job, beside running and paused for a task. While it holds, the job's tasks that act in the world (Sell, the auction) rest too. The fixed set has ten controls.
+
+### D3-11. On a shared bot, Control changes everything but the four
+Asked because D3-8 named what Control can't change and what it can do, and left the job and its other settings open.
+- **Chosen:** someone with Control may change the job and every setting except the receiver, prices, amounts and the schedule, "exactly as you wrote it". Those four, and "Pay out now", need Manage (D3-8).
+- **Not chosen:** Control changing nothing (the design track's recommendation: one sentence, and almost any setting can move goods); Control only switching between jobs someone with Manage had set up.
+- **What it binds:** which items a bot sells, drops or lists, when it sells, and its spot are Control's to change. The server judges each setting by its kind: a receiver (player name), a price, an amount or a schedule needs Manage; everything else Control. With D3-10's rule 6, someone with Control can set the spot ("Use current position") without being shown its coordinates.
+
+### D3-12. A normal user sees what a job sent and read, as plain activity
+Asked because "a normal user never sees a script" met the user's guard 5 of ADR-0037 (every match and every send is a line in the script's log in the app).
+- **Chosen:** the bot's page keeps a quiet "What it sent and read" view behind a link: each command the job sent and each server line it reacted to, with the time, as plain lines. No script text, no line numbers, no internals. The script's own log is only for whoever may edit the script. Guard 5 stays true in other words. With three additions:
+  1. **Repeats are grouped:** "/sell sent 214 times this hour", which can be opened to see the single times. "Otherwise my berry bot fills the list within minutes."
+  2. **Today's rule stays:** people without the right to edit see a command as its name only, for example "/pay", because a command can hold a password. **One exception:** someone with Manage on the bot also sees the receiver and the amount of a payout, since they set those themselves.
+  3. **An error is one plain sentence** for a normal user: what stopped and what they can do, for example "Selling stopped because of a fault in the job. Tell an admin." The link next to it copies the time and an error ID, nothing from the script. The admin finds the full log with that ID.
+- **Not chosen:** no view at all for normal users; the full log as today.
+- **What it binds:** a receiver and an amount are shown only to Manage, on the payout's settings as in this view (the design track's reading of addition 2: everyone else sees that a payout exists and when it's next due, not to whom or how much). Every error of a job gets an ID that the script's full log carries too.
+
+## D2: the look and the motion
+
+All of 2026-12-23, after the user had tuned the prototype in their own file, with both reviews in.
+
+### D2-1. Look 2 and motion 2, with the user's values as the defaults
+- **Chosen:** "Look 2 and motion 2 as they are in the prototype, with these values as the new defaults":
+  `{"look":2,"motion":2,"density":"auto","theme":"dark","speed":1,"bounce":0.35,"stiffness":0.5,"spacing":1,"radius":8,"hue":262,"tint":"cool","type":1.07,"shadow":1,"blur":5,"state":1,"reduceMotion":false}`
+- **In words:** look 2, "Soft depth" (cards on a ground with a short soft shadow, layers for what floats); motion 2, "Settle" (things are set down where they belong, with a little depth); accent hue 262 on a cool ground; 8 px corners as the base; a spring with 35 % bounce at stiffness 0.5; type at 1.07; shadow 1; state colours at 1.
+- **One change to Settle:** "Leave out scaling the whole page while a sheet is open, as the review advises."
+- **Not chosen:** look 1 (Graphite), look 3 (Quiet); motion 1 (Travel), motion 3 (Dissolve).
+- **What it binds, and what it replaces:** this look replaces the direction chosen in Phase 11 (ADR-0020): U91 ("Bridge": small corners, hairlines), U92 (cool graphite and blue), U100 (4 px corners); and U101's corner scale changes (cards and sheets are rounder than controls, and small labels are pills). The typefaces, the wordmark and the logo stay (U93 to U95). The ADR's amendment is written when the look is built.
+
+### D2-2. Blur behind sheets, at 5, with a way to turn it off
+- **Chosen:** "Blur: I do want it, at 5. […] Measure it in a visible window, with Minecraft running next to it. It needs a setting to turn it off, and everything must stay readable without it."
+- **What it binds:** the measurement is owed before the build: in a window on the screen, beside a running Minecraft, blur on against blur off (the first measurement compared nothing: both runs had blur on, in a window nobody saw). The switch is one more thing the app keeps on the PC (S92, already amended by D1-9). Without blur, what's behind a sheet is dimmed enough that the sheet reads as on top.
+
+### D2-3. Dark is the preferred theme; light is as finished
+- **Chosen:** "Dark is my preference. Light stays available and has to look just as finished."
+- **What it binds:** dark is the theme the design is judged in first, and the prototype's default. Both themes pass every check; neither is derived carelessly from the other. Which theme the app starts in on a new PC (dark, or Windows' own setting as today) isn't said here.
+
+### D2-4. Density adapts to the window by itself
+- **Chosen:** "Density 'auto' adapts to the window size by itself. No separate setting for it in the first version."
+- **What it binds:** a small window gets the compact form without anyone choosing; nothing is stored for it.
+
+### D2-5. Contrast is checked with these values, also where it wasn't
+- **Chosen:** "Check the contrast in both themes with these values, also for placeholders, disabled text, text over textures and focused controls, since those weren't measured."
+- **What it binds:** "none below AA" may only be said of what was measured, and this is the list. Disabled text is measured and reported even though the standard exempts it.
+
+### D2-6. A value that causes a real problem is shown with its alternative
+- **Chosen:** "If one of these values causes a real problem, tell me which one and show me the alternative in the prototype."
+
+### D2-7. Sheets for choosing, inline for confirming
+Asked because the prototype opens sheets, the app has none, and ADR-0017 records "inline confirmations, no dialog" as the user's choice.
+- **Chosen:** a sheet opens where something is picked or set up (items, a job, a schedule, adding a bot). A confirmation (stop, remove, pay out) stays in place on the page, as today. A sheet that shows a secret, such as a Microsoft link's code, closes at once with no fade.
+- **Not chosen:** sheets for everything; no sheets.
+- **What it binds:** ADR-0017's decision stands in what it was about, confirmations. The sheet is a component of the app's own (the usual library's adds styles the app's policy blocks): focus kept inside, the page behind inert, Escape, focus back to what opened it.
+
+### D2-8. Nothing moves by itself under the pointer
+Asked because a bot that starts to need its person moved to the front by itself, and could put another bot's button under a press.
+- **Chosen:** the order of cards and rows changes by itself only while the pointer and the keyboard focus are elsewhere. While the person is on the list it stays still, and a small line offers the new order ("1 bot needs you: show it first"). A number that changes by itself changes in place without rolling; it rolls only after the person's own action. Chat and timeline get one "Pause updates" control.
+- **Not chosen:** an order that never changes; everything moving as in the prototype.
+- **What it binds:** no motion may change what is under a press. It also answers the standard's rule that content updating by itself can be paused (WCAG 2.2.2).
+
+### D3-13. On a shared bot, Control sees the balance
+Asked because building D3-12 showed that the balance gives a payout's amount away: it drops by exactly that much.
+- **Chosen:** accept it. Someone with Control sees the balance as before. Hidden from them stay the receiver, the amount as a number in the settings and views, and a command's arguments.
+- **Not chosen:** hiding the balance, the earnings and the totals from Control; showing Control the amount too.
+- **Reason:** the balance is what a friend running a bot most needs to see; the receiver is the sensitive part.
+
+### D3-14. Control may switch a payout on and off
+Asked because D3-11's four things Control can't change don't include the switch, while switching it on sends money.
+- **Chosen:** Control switches the Pay out task both ways. It can only ever pay the receiver, and by the amount or the schedule, that someone with Manage set.
+- **Not chosen:** Control only switching it off (the design track's recommendation); only Manage touching it.
+- **What it binds:** with D3-8, "Pay out now" still needs Manage: Control can let a payout that Manage set up run, and can't cause one at a moment of its own choosing.
+
+### D3-15. "The schedule" means the schedule of what moves money or items away
+Asked because D3-8 gives "the schedule" to Manage, and a job can have other times.
+- **Chosen:** Manage is needed for the schedule of anything that gives something away: a payout's, and the auction's listing time, since a listing hands items to whoever buys. A time that gives nothing away (when a bot eats) is Control's. The server judges by what the task does, not by the kind of control.
+- **Not chosen:** only the payout's; every time and schedule.
+- **What it binds:** it refines D3-11: the four things (receiver, prices, amounts, schedule) are judged by what they belong to. A task or job declares, and the server decides from the declaration, whether it gives something away.
+
+### As built, by the design track: the auction has a spot
+D3-10 says the auction rests while the bot is off its spot, and the first list of the auction's settings had none. It has one now, or it could never rest.
+
+### D2-9. Of the five problems, only the result's time changes (2026-12-23)
+Shown as "Problems and alternatives" in the prototype, each with its measured case (D2-6).
+- **Chosen:** "For everything except the last problem I take my own values. Only the 4 s result can change to 8 seconds."
+  - **A result stays 8 seconds,** or until another screen opens, in place of 4.
+  - **Kept as the user has it:** the overview at 800×600 (a third card cut off; two whole bots of an admin's five); a bot's page at 800×600 with the inventory below the fold; "Start" in the accent on a stopped bot's card while "Sign in again" is quiet; labels and states on a grey ground like buttons.
+- **Not chosen:** the tighter overview for small windows; the inventory first in a small window; the accent on the button that fixes a bot; labels without a ground.
+- **What it binds:** these four are decided, not open faults: a later review that finds them again is answered with this entry. The bot's page is D4's topic, which may place the inventory anew for its own reasons.
+
+### D2-10. The blur isn't measured beside Minecraft (2026-12-24)
+- **Chosen:** "The blur I won't test. I mean people can disable or enable it in settings and it seems fine at the moment."
+- **What it binds:** it lifts D2-2's condition that the blur be measured in a visible window with Minecraft running. Blur at 5 stays the default, with its switch, and everything stays readable without it. What was measured stands as it is: once, in a visible window without the game, one late frame in about 1,080 with the blur on.

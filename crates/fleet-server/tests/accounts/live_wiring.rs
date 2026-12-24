@@ -5,6 +5,11 @@
 //! taking any one service's `live_hints` out of `cli/serve.rs` turns its
 //! test red. The bots' and the grants' services are fleet-client's serve
 //! table's.
+//!
+//! The bots' live facts (Plan.md P18.7) are wired there too: a watch over
+//! the API reaches the stream that holds the bot, what the stream tells
+//! comes back, and the sweep ends the watch of a session that was logged
+//! out.
 
 use core::time::Duration;
 use std::collections::BTreeMap;
@@ -14,15 +19,18 @@ use axum::http::Method;
 use fleet_core::account::AccountStatus;
 use fleet_core::authz::Role;
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, RequestId};
+use fleet_core::live::{Health, LivePart, LiveParts, LiveUpdate, Vitals};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
-use fleet_proto::control::{ServerMessage, Welcome};
+use fleet_proto::control::{AgentMessage, BotFacts, ServerMessage, Welcome};
 use fleet_proto::generated as wire;
 use fleet_server::app::events::BusEvent;
-use fleet_server::grpc::registry::{Activation, Halt};
+use fleet_server::grpc::registry::{
+    Activation, AgentRegistry, Halt, Hold, HoldEntry, Lease, Verdict,
+};
 use fleet_server::infra::crypto::vault::{VaultKeys, XChaChaVault};
 use fleet_server::infra::pki::{CertificateAuthority, Ed25519Key};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
-use fleet_server::ports::agent_connections::Presented;
+use fleet_server::ports::agent_connections::{Admitted, Presented, StreamEnd};
 use fleet_server::ports::agents::NewAgentCert;
 use fleet_server::ports::msauth::{PollOutcome, RefreshError};
 use fleet_server::ports::store::Store as _;
@@ -33,7 +41,7 @@ use serde_json::json;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -329,6 +337,52 @@ async fn on_the_plane(setup: &HttpSetup, agent: AgentId, cert: &AgentCert) -> Bo
     bot
 }
 
+/// The live stream of `agent` with `cert`, welcomed, its hello at the facts
+/// level `facts`: its lease, its queue and its end.
+fn welcomed(
+    registry: &AgentRegistry,
+    agent: AgentId,
+    cert: &AgentCert,
+    facts: u32,
+) -> (
+    Lease,
+    mpsc::Receiver<wire::ServerMessage>,
+    oneshot::Receiver<StreamEnd>,
+) {
+    let lease = registry
+        .claim(&Admitted {
+            request: RequestId::new_v7(at(T0), [1; 10]).unwrap(),
+            agent,
+            name: AgentName::try_from("agent-4").unwrap(),
+            fingerprint: cert.fingerprint,
+            not_after: cert.not_after,
+            peer: None,
+        })
+        .unwrap();
+    let (queue, queued) = mpsc::channel(8);
+    let welcome = wire::ServerMessage::try_from(ServerMessage::Welcome(Welcome {
+        heartbeat_interval: Duration::from_secs(10),
+        agent_id: agent,
+    }))
+    .unwrap();
+    let ended = registry
+        .activate(
+            &lease,
+            Activation {
+                queue,
+                halt: Halt::default(),
+                connected_at: at(T0),
+                capacity: AgentCapacity::try_from(5_u32).unwrap(),
+                script_api: 1,
+                facts,
+                running: Vec::new(),
+                welcome,
+            },
+        )
+        .unwrap();
+    (lease, queued, ended)
+}
+
 #[sqlx::test(migrations = false)]
 async fn an_agents_hello_tells_the_bus_its_bots(
     _pool: SqlitePoolOptions,
@@ -372,6 +426,80 @@ async fn an_agents_hello_tells_the_bus_its_bots(
     bots_hint(&mut bus, bot).await;
 }
 
+/// The parts of the watch `queued` holds next, which is `bot`'s.
+fn asked(queued: &mut mpsc::Receiver<wire::ServerMessage>, bot: BotId) -> LiveParts {
+    match ServerMessage::try_from(queued.try_recv().expect("a watch")).unwrap() {
+        ServerMessage::WatchFacts(watch) => {
+            assert_eq!(watch.bot_id, bot);
+            watch.parts
+        }
+        other => panic!("not a watch: {other:?}"),
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_watch_reaches_the_bots_stream_and_ends_with_its_session(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let (ca, agent, cert) = plane(4);
+    let mut setup = HttpSetup::with_control_plane(options, ca).await;
+    let bot = on_the_plane(&setup, agent, &cert).await;
+    let owner = setup.person(1, Role::Owner).await;
+    let routes = setup.app.as_ref().unwrap().grpc.as_ref().unwrap();
+    let registry = routes.sweep.registry.clone();
+    let (lease, mut queued, _ended) = welcomed(&registry, agent, &cert, 1);
+    registry
+        .settle(
+            agent,
+            lease.generation(),
+            [(
+                bot,
+                HoldEntry {
+                    hold: Hold::Assigned,
+                    since: at(T0),
+                    sent: None,
+                    stopping: None,
+                },
+            )]
+            .into(),
+            ServerMessage::Reconcile(Vec::new()),
+        )
+        .unwrap();
+    while queued.try_recv().is_ok() {}
+    let watch = json!({ "bots": [{ "bot_id": bot.to_string(), "parts": ["vitals"] }] });
+
+    let first = setup
+        .api(Method::PUT, "/events/watch", &owner, Some(watch.clone()))
+        .await;
+    let watched = asked(&mut queued, bot);
+    let update = LiveUpdate::default().with_vitals(Vitals {
+        health: Some(Health::try_new(9.5).unwrap()),
+        max_health: None,
+        food: None,
+    });
+    let told = BotFacts {
+        bot_id: bot,
+        update,
+    };
+    let (verdict, _) = registry.admit(&lease, &AgentMessage::Facts(told.clone()));
+    let Verdict::Facts(source) = verdict else {
+        panic!("the facts didn't pass: {verdict:?}");
+    };
+    registry.tell_facts(source, told);
+    let second = setup
+        .api(Method::PUT, "/events/watch", &owner, Some(watch))
+        .await;
+    let out = setup.api(Method::POST, "/auth/logout", &owner, None).await;
+    setup.app.as_mut().unwrap().facts.run_once().await;
+
+    assert_eq!(first.status, 200, "{}", first.text);
+    assert_eq!(watched, LiveParts::of([LivePart::Vitals]));
+    assert_eq!(second.body["bots"][0]["facts"]["vitals"]["health"], 9.5);
+    assert_eq!(out.status, 204, "{}", out.text);
+    assert_eq!(asked(&mut queued, bot), LiveParts::NONE);
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_reconciler_pass_tells_the_bus_the_bots_it_held(
     _pool: SqlitePoolOptions,
@@ -388,36 +516,7 @@ async fn a_reconciler_pass_tells_the_bus_the_bots_it_held(
 
     // The agent's stream, welcomed: the reconciler's full reconcile holds
     // its bot, which nothing else tells.
-    let lease = registry
-        .claim(&fleet_server::ports::agent_connections::Admitted {
-            request: RequestId::new_v7(at(T0), [1; 10]).unwrap(),
-            agent,
-            name: AgentName::try_from("agent-4").unwrap(),
-            fingerprint: cert.fingerprint,
-            not_after: cert.not_after,
-            peer: None,
-        })
-        .unwrap();
-    let (queue, _queued) = mpsc::channel(8);
-    let welcome = wire::ServerMessage::try_from(ServerMessage::Welcome(Welcome {
-        heartbeat_interval: Duration::from_secs(10),
-        agent_id: agent,
-    }))
-    .unwrap();
-    let _ended = registry
-        .activate(
-            &lease,
-            Activation {
-                queue,
-                halt: Halt::default(),
-                connected_at: at(T0),
-                capacity: AgentCapacity::try_from(5_u32).unwrap(),
-                script_api: 1,
-                running: Vec::new(),
-                welcome,
-            },
-        )
-        .unwrap();
+    let (_lease, _queued, _ended) = welcomed(&registry, agent, &cert, 0);
 
     bots_hint(&mut bus, bot).await;
     stop.cancel();

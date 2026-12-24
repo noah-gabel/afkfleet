@@ -14,6 +14,7 @@
 
 use core::fmt;
 use core::num::NonZeroU64;
+use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{BotSnapshot, LastReport, LastState, Lifecycle};
@@ -213,6 +214,24 @@ pub enum ScreenRefused {
     Unsendable,
 }
 
+/// Where a bot's live facts come from: the live stream that holds it
+/// assigned, and which of the bot's placements there it is (Plan.md P18.7;
+/// ADR-0063, F8). Facts from another stream, or from the same stream before
+/// the bot was let go and given back, have another source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FactsSource {
+    /// The stream's agent.
+    pub agent: AgentId,
+    /// The stream's generation.
+    pub generation: u64,
+    /// The number of this placement, never given twice: a watch doesn't
+    /// survive an `Unassign` followed by an `Assign`.
+    pub placement: u64,
+    /// The facts level the stream's hello named: 0 for an agent from before
+    /// live facts, which is never sent a watch.
+    pub level: u32,
+}
+
 /// Why a watch of a bot's live facts didn't go to a stream (Plan.md P18.7;
 /// ADR-0063, F5, F7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -227,9 +246,11 @@ pub enum WatchRefused {
     /// its stream on a message it can't read: it's never sent one.
     #[error("the stream's agent doesn't send live facts")]
     AgentTooOld,
-    /// The stream's queue was full, which ends the stream.
-    #[error("the stream's queue is full")]
-    QueueFull,
+    /// Half the stream's queue waits already: a watch takes no more of it,
+    /// so no viewer can fill it, which would end the stream. The stream goes
+    /// on, with the watch it had; ask again later.
+    #[error("the stream has no room for a watch now")]
+    Busy,
     /// The watch couldn't be written, which a valid one never is.
     #[error("the watch can't be written")]
     Unsendable,
@@ -338,6 +359,11 @@ pub trait LiveAgents: Send + Sync + fmt::Debug {
         bot: BotId,
     ) -> Result<ScreenWait, ScreenRefused>;
 
+    /// Where the live facts of each of `bots` come from: the live stream that
+    /// holds it assigned, for each that has one that isn't ended (Plan.md
+    /// P18.7).
+    fn facts_sources(&self, bots: &[BotId]) -> HashMap<BotId, FactsSource>;
+
     /// Tells generation `generation` of `agent`'s live stream, the one found
     /// holding `bot`, which `parts` of the bot's live facts to send from now
     /// on (Plan.md P18.7; ADR-0063, F1, F7, F8). It replaces the stream's
@@ -346,10 +372,15 @@ pub trait LiveAgents: Send + Sync + fmt::Debug {
     /// named a facts level in its hello; never queued for later.
     ///
     /// - **The first `BotFacts` after every watch, the same watch again
-    ///   included, names the watched parts in `forgotten` and holds them
-    ///   whole,** as far as the bot knows them. It is sent even when nothing
-    ///   is known. One that is too heavy is split as any other: `forgotten`
-    ///   is in the first piece. A watch of no part is answered with nothing.
+    ///   included, tells every watched part whole:** the vitals as they are;
+    ///   the place; the inventory's held slot and all 41 slots, each as an
+    ///   item, as empty or as not known. `forgotten` names a watched part
+    ///   instead when nothing of it is known. It forgets nothing that it then
+    ///   tells. It is sent even when nothing is known. One that is too heavy
+    ///   is split as any other. A watch of no part is answered with nothing.
+    /// - **`forgotten`, and a slot that isn't known, may come at any time and
+    ///   more than once for one watch.** Each is taken as what it says, never
+    ///   as the answer to the last watch.
     /// - **A watch ends** with its stream, with the bot's `Unassign`, and
     ///   with a watch of no part. It doesn't survive an `Unassign` followed
     ///   by an `Assign`: whoever keeps the watch sends it again.

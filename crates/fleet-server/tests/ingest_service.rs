@@ -1410,6 +1410,7 @@ fn held_registry(
                 connected_at: at(T0),
                 capacity: AgentCapacity::try_from(4_u32).unwrap(),
                 script_api: 1,
+                facts: 0,
                 running: vec![snapshot(
                     BotState::Online {
                         since: at(T0),

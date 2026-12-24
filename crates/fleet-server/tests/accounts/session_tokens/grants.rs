@@ -150,6 +150,7 @@ async fn rig(setup: &Setup, account: AccountId) -> Rig {
                 connected_at: now,
                 capacity: AgentCapacity::try_from(10_u32).unwrap(),
                 script_api: 1,
+                facts: 0,
                 running: Vec::new(),
                 welcome: wire::ServerMessage::default(),
             },

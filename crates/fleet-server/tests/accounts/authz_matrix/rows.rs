@@ -137,6 +137,12 @@ pub(crate) enum Fleet {
     BotScriptedMode,
     ResetFailedBot,
     ResumePausedBot,
+    /// The holder's bot named in a watch of its live facts (P18.7).
+    WatchBot,
+    /// Where that bot is, which needs Manage (ADR-0063, F6).
+    WatchPlace,
+    /// A watch that names no bot.
+    EndWatch,
 }
 
 /// The rows of modes and the servers' settings.
@@ -450,6 +456,13 @@ async fn fleet(case: Fleet, path: &str, world: &World) -> Call {
                 .await;
             Call::to(bot)
         }
+        Fleet::WatchBot => Call::to(path).with(json!({
+            "bots": [{ "bot_id": world.bot.to_string(), "parts": ["vitals", "inventory"] }],
+        })),
+        Fleet::WatchPlace => Call::to(path).with(json!({
+            "bots": [{ "bot_id": world.bot.to_string(), "parts": ["vitals", "place"] }],
+        })),
+        Fleet::EndWatch => Call::to(path).with(json!({ "bots": [] })),
     }
 }
 
@@ -637,6 +650,9 @@ fn fleet_rows() -> Vec<Row> {
         GET "/api/v1/bots/{id}/screen" "a bot that isn't online" => F::Bot;
         POST "/api/v1/events/ticket" "" => Plain;
         GET "/api/v1/events" "an upgrade with the session's ticket" => Socket;
+        PUT "/api/v1/events/watch" "a bot's vitals and inventory" => F::WatchBot;
+        PUT "/api/v1/events/watch" "a bot's vitals and place" => F::WatchPlace;
+        PUT "/api/v1/events/watch" "no bot, which ends the watch" => F::EndWatch;
     ]
 }
 
