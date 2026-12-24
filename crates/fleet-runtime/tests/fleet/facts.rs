@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use fleet_core::disconnect::DisconnectReason;
 use fleet_core::live::{
     FASTEST, Food, Health, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place,
-    Vitals,
+    SlotValue, Vitals,
 };
 use fleet_core::mc::{SessionError, SessionEvent};
 use fleet_core::mode::HotbarSlot;
@@ -239,7 +239,7 @@ async fn updates_nobody_took_yet_are_merged_into_one() {
     let expected = LiveUpdate::default()
         .with_vitals(vitals(16))
         .with_place(place(2.5))
-        .with_slot(slot(36), Some(item(5)));
+        .with_slot(slot(36), SlotValue::Item(item(5)));
     let updates: Vec<&LiveUpdate> = told.iter().map(|(_, update)| update).collect();
     assert_eq!(updates, [&expected]);
     assert_eq!(
@@ -482,7 +482,9 @@ async fn a_change_meanwhile_is_merged_into_the_pieces_that_still_wait() {
     let mut watch = watch(&harness.fleet, BOT, LiveParts::ALL).await;
     let mut told = vec![within(&mut watch, SECOND).await.unwrap()];
     let last = LiveSlot::LAST;
-    let newer = heavy_facts('a').whole(LiveParts::ALL).with_slot(last, None);
+    let newer = heavy_facts('a')
+        .whole(LiveParts::ALL)
+        .with_slot(last, SlotValue::Empty);
     controller.show_facts(applied(LiveFacts::new(), [&newer]));
     told.extend(
         all_within(&mut watch, secs(10))
@@ -492,13 +494,13 @@ async fn a_change_meanwhile_is_merged_into_the_pieces_that_still_wait() {
     );
 
     assert!(told.len() <= unchanged, "{} pieces", told.len());
-    let offhand: Vec<Option<&LiveItem>> = told
+    let offhand: Vec<&SlotValue> = told
         .iter()
         .flat_map(LiveUpdate::slots)
         .filter(|(slot, _)| *slot == last)
-        .map(|(_, item)| item)
+        .map(|(_, value)| value)
         .collect();
-    assert_eq!(offhand, [None], "never the item it replaced");
+    assert_eq!(offhand, [&SlotValue::Empty], "never the item it replaced");
 }
 
 /// A server that rewrites every item as fast as it can: each slot still

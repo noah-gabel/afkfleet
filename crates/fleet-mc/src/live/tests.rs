@@ -29,7 +29,9 @@ use azalea::registry::item::components::{self, AttributeModifier};
 use azalea::registry::item::{ItemStack, ItemStackData};
 use azalea::world::{WorldName, Worlds};
 use azalea::{Event, FormattedText, InGameState, Vec3};
-use fleet_core::live::{Food, Health, LiveFacts, LivePart, LiveParts, LiveSlot, MaxHealth, Vitals};
+use fleet_core::live::{
+    Food, Health, LiveFacts, LivePart, LiveParts, LiveSlot, MaxHealth, SlotValue, Vitals,
+};
 use fleet_core::mc::{MenuCommand, MenuView};
 use fleet_core::mode::HotbarSlot;
 use rstest::rstest;
@@ -295,15 +297,21 @@ fn slot(index: u16) -> LiveSlot {
 /// What the facts say of slot `index`: `None` if it isn't known, an empty
 /// text for an empty slot.
 fn at(facts: &LiveFacts, index: u16) -> Option<String> {
-    facts.slot(slot(index)).map(|item| {
-        item.map_or_default(|item| format!("{} {}", item.item().count(), item.item().id().as_str()))
-    })
+    match facts.slot(slot(index)) {
+        SlotValue::NotKnown => None,
+        SlotValue::Empty => Some(String::new()),
+        SlotValue::Item(item) => Some(format!(
+            "{} {}",
+            item.item().count(),
+            item.item().id().as_str()
+        )),
+    }
 }
 
 /// The slots that are known.
 fn known(facts: &LiveFacts) -> Vec<u16> {
     LiveSlot::all()
-        .filter(|slot| facts.slot(*slot).is_some())
+        .filter(|slot| *facts.slot(*slot) != SlotValue::NotKnown)
         .map(LiveSlot::get)
         .collect()
 }
@@ -842,12 +850,10 @@ fn a_packet_that_isnt_about_the_bots_slots_changes_nothing() {
 fn told_item(stack: ItemStack) -> fleet_core::live::LiveItem {
     let mut scene = Scene::told();
     scene.slot(0, 9, stack);
-    scene
-        .facts()
-        .slot(slot(9))
-        .flatten()
-        .expect("the item is known")
-        .clone()
+    match scene.facts().slot(slot(9)) {
+        SlotValue::Item(item) => item.clone(),
+        other => panic!("the item is known, not {other:?}"),
+    }
 }
 
 #[test]

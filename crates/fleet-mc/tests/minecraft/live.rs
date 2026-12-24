@@ -9,7 +9,9 @@
 
 use std::time::Instant;
 
-use fleet_core::live::{Food, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, MaxHealth};
+use fleet_core::live::{
+    Food, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, MaxHealth, SlotValue,
+};
 use fleet_core::mc::SessionHandle as _;
 
 use crate::checks::ticks_pass;
@@ -77,9 +79,9 @@ async fn until(bench: &Bench, what: &str, done: impl Fn(&LiveFacts) -> bool) -> 
 fn shown(known: &LiveFacts) -> String {
     let slots: Vec<String> = LiveSlot::all()
         .filter_map(|slot| match known.slot(slot) {
-            None => Some(format!("{}: not known", slot.get())),
-            Some(None) => None,
-            Some(Some(item)) => Some(format!("{}: {}", slot.get(), named(item))),
+            SlotValue::NotKnown => Some(format!("{}: not known", slot.get())),
+            SlotValue::Empty => None,
+            SlotValue::Item(item) => Some(format!("{}: {}", slot.get(), named(item))),
         })
         .collect();
     format!(
@@ -101,9 +103,11 @@ fn slot(index: u16) -> LiveSlot {
 /// What the facts say of slot `index`: `None` if it isn't known, an empty
 /// text for an empty slot.
 fn at(known: &LiveFacts, index: u16) -> Option<String> {
-    known
-        .slot(slot(index))
-        .map(|item| item.map_or_default(named))
+    match known.slot(slot(index)) {
+        SlotValue::NotKnown => None,
+        SlotValue::Empty => Some(String::new()),
+        SlotValue::Item(item) => Some(named(item)),
+    }
 }
 
 fn holds(known: &LiveFacts, index: u16, what: &str) -> bool {
@@ -148,7 +152,9 @@ async fn the_slots_while_a_container_is_open(bench: &mut Bench) {
             && holds(known, OFFHAND, "5 minecraft:torch")
     })
     .await;
-    let helmet = before.slot(slot(HEAD)).flatten().unwrap();
+    let SlotValue::Item(helmet) = before.slot(slot(HEAD)) else {
+        panic!("the helmet is known: {}", shown(&before));
+    };
     assert_eq!(helmet.item().durability(), Some(155));
     assert_eq!(helmet.max_durability(), Some(165));
     assert!(before.inventory_is_whole(), "{}", shown(&before));
@@ -285,7 +291,8 @@ async fn the_vitals_and_the_place(bench: &Bench) {
     let vitals = facts(bench, LiveParts::of([LivePart::Vitals])).await;
     assert!(vitals.vitals().is_some());
     assert_eq!(vitals.place(), None);
-    assert_eq!((vitals.held(), vitals.slot(slot(9))), (None, None));
+    assert_eq!(vitals.held(), None);
+    assert_eq!(*vitals.slot(slot(9)), SlotValue::NotKnown);
 
     bench.rcon(&format!("kill {NAME}")).await;
     until(bench, "a dead bot's health of 0", |known| {

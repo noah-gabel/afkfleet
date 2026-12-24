@@ -27,7 +27,7 @@ use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
 use azalea::entity::inventory::Inventory;
 use azalea::registry::item::ItemStack;
-use fleet_core::live::{LiveItem, LiveSlot};
+use fleet_core::live::{LiveSlot, SlotValue};
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::menu::ScreenKind;
 
@@ -248,34 +248,33 @@ impl OwnSlots {
 /// What is known of the bot's own slots right now, for its live facts.
 pub(crate) struct Known {
     /// The selected hotbar slot.
-    pub(crate) held: Option<HotbarSlot>,
+    pub(crate) held: HotbarSlot,
     /// Each slot that's known, with its item or as empty.
-    pub(crate) slots: Vec<(LiveSlot, Option<LiveItem>)>,
+    pub(crate) slots: Vec<(LiveSlot, SlotValue)>,
 }
 
 /// Reads `bot`'s own slots, each where it is the server's latest. Only a
-/// slot that holds something is looked into.
+/// slot that holds something is looked into. `None` while the server hasn't
+/// said which hotbar slot is selected: then no slot is known.
 pub(crate) fn own_slots(world: &World, bot: Entity) -> Option<Known> {
     let (menus, inventory) = (world.get::<Menus>(bot)?, world.get::<Inventory>(bot)?);
     let own = &menus.own;
+    if !own.entered {
+        return None;
+    }
+    let held = HotbarSlot::try_from(inventory.selected_hotbar_slot).ok()?;
     let slots = LiveSlot::all()
         .filter_map(|slot| {
             let stack = stack(inventory, own.copy_of(slot)?, slot)?;
             // A stack that can't be read as an item isn't an empty slot.
-            let item = match stack {
-                ItemStack::Empty => None,
-                ItemStack::Present(_) => Some(live_item(stack)?),
+            let value = match stack {
+                ItemStack::Empty => SlotValue::Empty,
+                ItemStack::Present(_) => SlotValue::Item(live_item(stack)?),
             };
-            Some((slot, item))
+            Some((slot, value))
         })
         .collect();
-    Some(Known {
-        held: own
-            .entered
-            .then(|| HotbarSlot::try_from(inventory.selected_hotbar_slot).ok())
-            .flatten(),
-        slots,
-    })
+    Some(Known { held, slots })
 }
 
 /// `slot` in azalea's `copy`.

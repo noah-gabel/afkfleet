@@ -106,11 +106,11 @@ impl Told {
         let mut weight = piece.weight();
         let mut full = false;
         for had_its_turn in [false, true] {
-            for (slot, item) in whole.slots() {
+            for (slot, value) in whole.slots() {
                 if has_had_its_turn(slot) != had_its_turn {
                     continue;
                 }
-                let alone = LiveUpdate::default().with_slot(slot, item.cloned());
+                let alone = LiveUpdate::default().with_slot(slot, value.clone());
                 let adds = alone.weight().saturating_sub(empty);
                 // A slot heavier than a message would travel alone, as in
                 // `LiveUpdate::split`: none is, and none is ever stuck.
@@ -137,7 +137,7 @@ mod tests {
     use std::sync::Arc;
     use std::task::Wake;
 
-    use fleet_core::live::{Food, LiveItem, LivePart, Place, Vitals};
+    use fleet_core::live::{Food, LiveItem, LivePart, Place, SlotValue, Vitals};
     use fleet_core::mode::HotbarSlot;
     use fleet_core::script::Position;
     use fleet_core::script::menu::{Item, ItemData, Lore};
@@ -175,11 +175,11 @@ mod tests {
     /// slots, empty, light or heavy.
     fn any_facts() -> impl Strategy<Value = LiveFacts> {
         let slot = prop_oneof![
-            1 => Just(None),
-            1 => Just(Some(None)),
-            1 => prop::char::range('a', 'c').prop_map(|letter| Some(Some(item(letter, 0)))),
+            1 => Just(SlotValue::NotKnown),
+            1 => Just(SlotValue::Empty),
+            1 => prop::char::range('a', 'c').prop_map(|letter| SlotValue::Item(item(letter, 0))),
             3 => prop::char::range('a', 'c')
-                .prop_map(|letter| Some(Some(item(letter, Lore::MAX_LINES)))),
+                .prop_map(|letter| SlotValue::Item(item(letter, Lore::MAX_LINES))),
         ];
         (
             prop::option::of(0..=20_u8),
@@ -195,12 +195,11 @@ mod tests {
                 if let Some(x) = x {
                     facts = facts.with_place(place(f64::from(x)));
                 }
-                facts.with_known_slots(
-                    held.map(|held| HotbarSlot::try_from(held).unwrap()),
-                    LiveSlot::all()
-                        .zip(slots)
-                        .filter_map(|(slot, known)| known.map(|item| (slot, item))),
-                )
+                if let Some(held) = held {
+                    let held = HotbarSlot::try_from(held).unwrap();
+                    facts = facts.with_known_slots(held, LiveSlot::all().zip(slots));
+                }
+                facts
             })
     }
 
