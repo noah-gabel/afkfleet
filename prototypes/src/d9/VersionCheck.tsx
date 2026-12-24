@@ -17,15 +17,3 @@ export function VersionCheck({ server }: { server: ServerId }) {
     </span>
   );
 }
-
-/** A choice of the design's that's still open, said where it shows. */
-export function OpenQuestion({ children }: { children: string }) {
-  return (
-    <p
-      data-name="open-question"
-      className="border-l-2 border-dashed border-input pl-2.5 text-note text-muted-foreground"
-    >
-      Not decided yet: {children}
-    </p>
-  );
-}

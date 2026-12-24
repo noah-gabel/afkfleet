@@ -11,6 +11,7 @@ import {
   type Misfit,
   misfitOf,
   misfitWords,
+  paidTo,
   repliedTo,
 } from "./presets";
 import { cityOf, clockAt, momentAt, nextRun, PC_ZONE, scheduleWords } from "./schedule";
@@ -43,6 +44,8 @@ const TAKES: Record<TaskKind, number> = {
 const BRIEF = 0.5;
 /** How long one takes that the server never answers. */
 const HANGS = 4;
+/** How long the bar's slow payout takes: long enough to read what waits for it. */
+const DRAGS = 8;
 /** After how long without a sale something must be wrong, in minutes. */
 const NO_SALE = 5;
 const HOUR = 3_600;
@@ -93,12 +96,10 @@ interface Hand {
   /** A day is skipped: whole turns fit into a step. */
   skips: boolean;
   /** D9: what the bot knows of its server, and how that really is; null in the other topics. */
-  server: { known: Details; real: Details } | null;
+  server: { name: string; known: Details; real: Details } | null;
   happened: Happened[];
   /** What the server says in the chat about it. */
   said: Said[];
-  /** D9: its job stopped at something its preset doesn't know. */
-  misfit: Misfit | null;
 }
 
 /** A line of the server's; `sums` where all of its kind are one line. */
@@ -112,7 +113,6 @@ export interface Stepped {
   bot: Bot;
   happened: readonly Happened[];
   said: readonly Said[];
-  misfit: Misfit | null;
 }
 
 /** `bot` one step of `step` seconds later. */
@@ -121,16 +121,16 @@ export function stepTurns(
   at: Pick<Hand, "clock" | "step" | "speed" | "skips" | "server">,
 ): Stepped {
   if (bot.turns === null) {
-    return { bot, happened: [], said: [], misfit: null };
+    return { bot, happened: [], said: [] };
   }
   const { clock, skips } = at;
-  const hand: Hand = { ...at, bot, run: bot.turns, happened: [], said: [], misfit: null };
+  const hand: Hand = { ...at, bot, run: bot.turns, happened: [], said: [] };
   if (bot.state !== "online") {
     // A turn is cut when the bot goes, and what it was for is due again once it's back.
     if (hand.run.turn !== null || hand.run.waiting.length > 0 || hand.run.goesOnAt !== null) {
       hand.run = { ...hand.run, turn: null, waiting: [], goesOnAt: null };
     }
-    return { bot: { ...bot, turns: hand.run }, happened: [], said: [], misfit: null };
+    return { bot: { ...bot, turns: hand.run }, happened: [], said: [] };
   }
   if (bot.since === clock) {
     // It has just joined: everything comes soon, and nothing at once. A broken job begins again.
@@ -143,6 +143,7 @@ export function stepTurns(
     };
   }
   keepToSpot(hand);
+  letGo(hand);
   watchSales(hand);
   sellListings(hand);
   const { turn } = hand.run;
@@ -159,14 +160,13 @@ export function stepTurns(
     endTurn(hand, hand.run.turn);
     beginNext(hand);
   }
-  if (hand.run.turn === null && !rests(hand.run)) {
+  if (hand.run.turn === null && !rests(hand.run) && !isLookedThrough(hand)) {
     doMain(hand);
   }
   return {
     bot: { ...hand.bot, turns: hand.run },
     happened: hand.happened,
     said: hand.said,
-    misfit: hand.misfit,
   };
 }
 
@@ -204,13 +204,58 @@ function keepToSpot(hand: Hand) {
   }
 }
 
+/** A job that waited since the server wasn't as its preset said goes on by itself once the two fit. */
+function letGo(hand: Hand) {
+  const { held, due, lookedUntil } = hand.run;
+  if (lookedUntil !== null && hand.clock >= lookedUntil) {
+    hand.run = { ...hand.run, lookedUntil: null };
+  }
+  if (held === null) {
+    return;
+  }
+  const misfit =
+    hand.server === null ? null : misfitOf(held.kind, hand.server.known, hand.server.real);
+  if (misfit !== null) {
+    // It may be another one by now: what's said is always what's so.
+    hand.run = { ...hand.run, held: { ...held, misfit } };
+    return;
+  }
+  hand.run = {
+    ...hand.run,
+    held: null,
+    sellsSince: hand.clock,
+    due: { ...due, [held.key]: hand.clock },
+  };
+  hand.happened.push({
+    kind: "bot",
+    phrase: "goes on with its job: its preset fits the server again",
+  });
+}
+
+/** Whether somebody looks at a menu through the bot right now: nothing else may use it meanwhile. */
+const isLookedThrough = ({ run, clock }: Hand): boolean =>
+  run.lookedUntil !== null && clock < run.lookedUntil;
+
+/** `run` with one more line of what it sent and read, at `clock`. */
+export function withExchange(
+  run: BotTurns,
+  clock: number,
+  one: Omit<Exchange, "id" | "at">,
+): BotTurns {
+  const id = (run.exchanges[0]?.id ?? 0) + 1;
+  return {
+    ...run,
+    exchanges: [{ ...one, id, at: clock }, ...run.exchanges.slice(0, EXCHANGES_KEPT)],
+  };
+}
+
 const kindOf = (plan: Plan, key: string): TaskKind =>
   plan.tasks.find((one) => one.key === key)?.kind ?? "balance";
 
-/** Whether the job rests, or `kind` with it: off its spot, or broken. */
+/** Whether the job rests, or `kind` with it: off its spot, broken, or held by its server. */
 export function rests(run: BotTurns, kind?: TaskKind): boolean {
   if (kind === undefined || ACTS.includes(kind)) {
-    return run.offAt !== null || run.fault !== null;
+    return run.offAt !== null || run.fault !== null || run.held !== null;
   }
   // Food is in its bag wherever it is; a command works only in the world it belongs to.
   const { post } = run.plan;
@@ -259,12 +304,7 @@ function watchSales(hand: Hand) {
 
 /** Writes down that the job sent or read something. */
 function exchanged(hand: Hand, one: Omit<Exchange, "id" | "at">) {
-  const { exchanges } = hand.run;
-  const id = (exchanges[0]?.id ?? 0) + 1;
-  hand.run = {
-    ...hand.run,
-    exchanges: [{ ...one, id, at: hand.clock }, ...exchanges.slice(0, EXCHANGES_KEPT)],
-  };
+  hand.run = withExchange(hand.run, hand.clock, one);
 }
 const sent = (hand: Hand, command: string, detail: string | null = null) =>
   exchanged(hand, { sent: true, kind: command, text: command, detail });
@@ -322,6 +362,7 @@ export function withPlan(run: BotTurns, plan: Plan, clock: number): BotTurns {
     needs: same(sold ?? undefined, selling) ? run.needs : null,
     sellsSince: same(sold ?? undefined, selling) ? run.sellsSince : clock,
     fault: isNewJob ? null : run.fault,
+    held: run.held !== null && has(run.held.key) ? run.held : null,
     // Only being away from the new job's spot keeps it waiting.
     ...(plan.post === undefined ? { offAt: null, goesOnAt: null } : {}),
     turn: run.turn !== null && has(run.turn.key) ? run.turn : null,
@@ -332,7 +373,7 @@ export function withPlan(run: BotTurns, plan: Plan, clock: number): BotTurns {
 
 /** `run` with a click on `key`: it takes its turn at the next step, or waits. The next is refused. */
 export function askedNow(run: BotTurns, key: string): BotTurns {
-  if (run.waiting.some((one) => one.key === key && one.clicked)) {
+  if (run.unsure?.key === key || run.waiting.some((one) => one.key === key && one.clicked)) {
     return run;
   }
   const clicks = run.waiting.filter((one) => one.clicked);
@@ -396,7 +437,12 @@ function firstDue(
 /** Whether `task`'s time has come. */
 function isDue(hand: Hand, task: Task): boolean {
   const at = hand.run.due[task.key];
-  if (at === undefined || hand.clock < at || rests(hand.run, task.kind)) {
+  if (
+    at === undefined ||
+    hand.clock < at ||
+    rests(hand.run, task.kind) ||
+    hand.run.unsure?.key === task.key
+  ) {
     return false;
   }
   if (task.kind === "sell" && hand.run.noSales) {
@@ -529,7 +575,7 @@ function beginNext(hand: Hand) {
   const { run } = hand;
   // What can't go on now lets the others past: a payout waits for its world, food doesn't.
   const next = run.waiting.find((one) => !rests(run, kindOf(run.plan, one.key)));
-  if (run.turn !== null || next === undefined) {
+  if (run.turn !== null || next === undefined || isLookedThrough(hand)) {
     return;
   }
   const rest = run.waiting.filter((one) => one !== next);
@@ -540,15 +586,18 @@ function beginNext(hand: Hand) {
   }
   const hangs = task.kind === "payout" && hand.run.willHang;
   const quiet = task.when.at === "full" && !next.clicked;
+  const drags = task.kind === "payout" && hand.run.slowPayout;
+  const takes = hangs ? HANGS : drags ? DRAGS : quiet ? BRIEF : TAKES[task.kind];
   hand.run = {
     ...hand.run,
     waiting: rest,
+    slowPayout: drags ? false : hand.run.slowPayout,
     turn: {
       key: task.key,
       kind: task.kind,
       why: causeOf(hand, task, next.clicked),
       startedAt: hand.clock,
-      doneAt: hand.clock + (hangs ? HANGS : quiet ? BRIEF : TAKES[task.kind]) * hand.speed,
+      doneAt: hand.clock + takes * hand.speed,
       hangs,
       quiet,
       clicked: next.clicked,
@@ -705,36 +754,34 @@ function endTurn(hand: Hand, turn: Turn) {
 }
 
 /**
- * A turn that found something else than the bot's preset says. What the job itself does stops it; what
- * runs beside is tried again later, as when the server doesn't answer.
+ * A turn that found something else than the bot's preset says. What the job itself does waits until the two
+ * fit; what runs beside is tried again later, as when the server doesn't answer.
  */
 function didNotFit(hand: Hand, turn: Turn, task: Task, misfit: Misfit) {
-  const stops = ACTS.includes(task.kind);
+  const waits = ACTS.includes(task.kind);
   if (misfit.key === "reply") {
     // It has sold, and doesn't recognize the answer.
     effect(hand, turn, task);
-  } else {
+  } else if (misfit.knows !== "") {
     const opens = misfit.key === "title" || misfit.key === "button";
     sent(hand, opens ? commandOf(hand, "sell", "/sell") : misfit.knows);
     read(hand, "misfit", "Something its preset doesn't know");
   }
-  const words = misfitWords(misfit.key);
+  const words = misfitWords(misfit, hand.server?.name ?? "The server");
+  const { [task.key]: _over, ...outcome } = hand.run.outcome;
   hand.run = {
     ...hand.run,
     turn: null,
-    outcome: {
-      ...hand.run.outcome,
-      [task.key]: { text: "Didn't fit", at: hand.clock, good: false, clicked: turn.clicked },
-    },
+    outcome,
     due: { ...hand.run.due, [task.key]: hand.clock + RETRY },
-    ...(stops
-      ? { waiting: [], fault: { at: hand.clock, id: "", misfit } }
+    ...(waits
+      ? { waiting: [], held: { at: hand.clock, key: task.key, kind: task.kind, misfit } }
       : {
           problem: { ...hand.run.problem, [task.key]: `${words} Tried again in 5 minutes.` },
         }),
   };
-  if (stops) {
-    hand.misfit = misfit;
+  if (waits) {
+    hand.happened.push({ kind: "bot", phrase: `waits with its job: ${words.replace(/\.$/, "")}` });
   }
 }
 
@@ -779,14 +826,36 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
         kind: "payout",
         phrase: `paid out ${money(all)} to ${task.to}: ${why}`,
       });
-      hand.said.push({ text: `You paid ${task.to} ${money(all)}`, sums: false });
+      const answer = paidTo(hand.server?.real.paid || "You paid {player} {amount}", task.to, all);
+      hand.said.push({ text: answer, sums: false });
       read(hand, "balance", "It read its balance", `Balance: ${money(all)}`);
       sent(
         hand,
         commandOf(hand, "pay", "/pay"),
         `${commandOf(hand, "pay", "/pay")} ${task.to} ${all}`,
       );
-      read(hand, "paid", "The server confirmed the payout", `You paid ${task.to} ${money(all)}`);
+      if (hand.server !== null && hand.server.known.paid !== hand.server.real.paid) {
+        // The money is gone, and nobody can say whether it arrived. It's never sent again by itself.
+        read(hand, "unsure", "An answer to a payout its preset doesn't know", answer);
+        hand.run = {
+          ...hand.run,
+          unsure: {
+            key: task.key,
+            at: hand.clock,
+            money: all,
+            to: task.to,
+            said: answer,
+            left: false,
+          },
+        };
+        hand.happened.push({
+          kind: "payout",
+          phrase:
+            "stopped its payouts: the server's answer to the last one wasn't one its preset knows",
+        });
+        return { text: "The answer wasn't known", good: false };
+      }
+      read(hand, "paid", "The server confirmed the payout", answer);
       return { text: `Paid out ${money(all)}`, good: true };
     }
     case "eat": {
@@ -1077,6 +1146,10 @@ export function freshTurns(
     noSales: false,
     needs: null,
     fault: null,
+    held: null,
+    unsure: null,
+    lookedUntil: null,
+    slowPayout: false,
     exchanges: [],
     tally: {},
     outcome: {},

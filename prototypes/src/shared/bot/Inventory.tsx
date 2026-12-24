@@ -3,6 +3,7 @@
 // the line below. The arrow keys move between them, so the grid is one stop for the Tab key. A stack that
 // comes in is seen coming, one that's gone is seen leaving, and one can be dragged to another slot.
 import { type KeyboardEvent, useRef, useState } from "react";
+import { useControls } from "../../frame/rights";
 import { useTip } from "../../frame/window";
 import { ItemIcon } from "../icons";
 import { Rolling } from "../motion/Rolling";
@@ -41,8 +42,9 @@ export function Inventory({ bot }: { bot: Bot }) {
   const grid = useRef<HTMLDivElement>(null);
   const { world, act } = useWorld();
   const own = wasAsked(world, [bot]);
+  const controls = useControls()(bot);
   useStacks(grid, bot.slots, (from, to) => {
-    if (from < bot.slots.length && to < bot.slots.length) {
+    if (controls && from < bot.slots.length && to < bot.slots.length) {
       act({ type: "move-stack", bot: bot.name, from, to });
     }
   });

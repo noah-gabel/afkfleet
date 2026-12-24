@@ -15,7 +15,7 @@ import {
 import { countOf, withMore, without } from "./items";
 import { live, liveSkipping } from "./life";
 import { putBack } from "./post";
-import { joined, serverFor, stoppedBy } from "./servers";
+import { looking, serverFor } from "./servers";
 import { stepTurns } from "./turns";
 import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";
@@ -227,14 +227,20 @@ function paced(world: World, speed: number): World {
         ? null
         : { ...turns.turn, startedAt: at(turns.turn.startedAt), doneAt: at(turns.turn.doneAt) },
     goesOnAt: turns.goesOnAt === null ? null : at(turns.goesOnAt),
+    lookedUntil: turns.lookedUntil === null ? null : at(turns.lookedUntil),
     away:
       turns.away === null || turns.away.backAt === null
         ? turns.away
         : { ...turns.away, backAt: at(turns.away.backAt) },
   });
+  const look = world.presets?.look;
   return {
     ...world,
     speed,
+    presets:
+      world.presets === null || look == null
+        ? world.presets
+        : { ...world.presets, look: { ...look, opensAt: at(look.opensAt) } },
     bots: world.bots.map((bot) => ({
       ...bot,
       settlesAt: at(bot.settlesAt),
@@ -260,15 +266,11 @@ function onward(world: World, seconds: number, keep: ((sale: Sale) => void) | nu
   }
   for (const bot of world.bots) {
     next = settle(next, bot, keep !== null);
-    const isOnline = next.bots.some((one) => one.name === bot.name && one.state === "online");
-    if (isOnline && bot.state !== "online") {
-      next = joined(next, bot.name);
-    }
   }
   for (const bot of next.bots) {
     next = bot.turns === null ? work(next, bot, seconds) : takeTurns(next, bot, seconds, keep);
   }
-  return next;
+  return looking(next);
 }
 
 /** At midnight today becomes yesterday, and what's counted by the day begins again. */
@@ -370,7 +372,7 @@ function takeTurns(
       next = happened(next, { ...one, bot: bot.name, byItself: true });
     }
   }
-  return step.misfit === null ? next : stoppedBy(next, bot.name, step.misfit);
+  return next;
 }
 
 /** What D1's jobs do in a second: collected, mined, placed or clicked. */

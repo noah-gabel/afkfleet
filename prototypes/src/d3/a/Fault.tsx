@@ -4,7 +4,6 @@
 import { CheckIcon, CopyIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { copyText } from "../../frame/copy";
-import { useActivity } from "../../shared/activity";
 import { faultWords } from "../../shared/bot/Problem";
 import { timeOfDay } from "../../shared/format";
 import { useShell } from "../../shared/shell";
@@ -18,14 +17,10 @@ export const whenOf = (at: number) => `${dateOf(at, 0, true)}, ${timeOfDay(at)}`
 export function JobFault({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
   const { openPlace } = useShell();
-  const presets = useActivity()?.presets;
   const [copied, setCopied] = useState<boolean | null>(null);
   const fault = bot.turns?.fault;
   if (fault == null) {
     return null;
-  }
-  if (fault.misfit !== undefined && presets !== undefined) {
-    return <presets.Misfit bot={bot} />;
   }
   const text = `${whenOf(fault.at)}, ${fault.id}`;
   return (

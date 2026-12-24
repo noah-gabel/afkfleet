@@ -3,7 +3,8 @@
 // with the next job that can have it.
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
-import { useManages } from "../../frame/rights";
+import { useControls, useManages } from "../../frame/rights";
+import { useActivity } from "../../shared/activity";
 import { LastPayout } from "../../shared/bot/LastPayout";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
@@ -80,13 +81,15 @@ function BackgroundTask({
   const { world } = useWorld();
   const [setup, change] = useSetup(bot, "a");
   const manages = useManages()(bot);
+  const controls = useControls()(bot);
+  const presets = useActivity()?.presets;
   const [open, setOpen] = useState(false);
   const { on } = setup[id];
   const wants = id === "payout" && on ? payoutWants(setup.payout) : null;
   const unready = wants !== null;
   const state = taskState(bot, id, world.clock);
   const today = doneToday(bot, id, id);
-  const shown = (open || unready) && !locked;
+  const shown = (open || unready) && !locked && controls;
   const settings = useComing<HTMLDivElement>();
   // How much it has of what it waits for says the amount it waits for.
   const hides =
@@ -95,16 +98,21 @@ function BackgroundTask({
   return (
     <li data-name="background-task" data-key={id} className="flex flex-col gap-2 py-2.5">
       <div className="flex items-start gap-3">
-        <Switch
-          label={name}
-          on={on}
-          onChange={(next) => {
-            change({ ...setup, [id]: { ...setup[id], on: next } });
-            setOpen(next && !locked);
-          }}
-        />
+        {controls ? (
+          <Switch
+            label={name}
+            on={on}
+            onChange={(next) => {
+              change({ ...setup, [id]: { ...setup[id], on: next } });
+              setOpen(next && !locked);
+            }}
+          />
+        ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="leading-7 font-semibold">{name}</span>
+          <span className="leading-7 font-semibold">
+            {name}
+            {controls ? null : on ? ", on" : ", off"}
+          </span>
           <span
             data-name="task-state"
             className={cx(
@@ -126,7 +134,7 @@ function BackgroundTask({
           </span>
           {id === "payout" ? <LastPayout bot={bot} task={id} /> : null}
         </div>
-        {locked || unready ? null : (
+        {locked || unready || !controls ? null : (
           <Button
             variant="ghost"
             size="sm"
@@ -141,6 +149,7 @@ function BackgroundTask({
         )}
       </div>
       <TaskProblem bot={bot} task={id} />
+      {id === "payout" && on && presets !== undefined ? <presets.Unsure bot={bot} /> : null}
       {shown ? (
         <div
           ref={settings}
@@ -148,6 +157,9 @@ function BackgroundTask({
           className="flex flex-wrap gap-x-5 gap-y-3 surface-quiet p-3"
         >
           <Controls bot={bot} setup={setup} group={id} next="Next payout" onChange={change} />
+          {presets !== undefined && (id === "payout" || id === "stars") ? (
+            <presets.Types bot={bot} kind={id} />
+          ) : null}
         </div>
       ) : null}
     </li>

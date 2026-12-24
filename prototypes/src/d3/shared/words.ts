@@ -136,8 +136,14 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
     const by = turns.turn === null ? null : lower(TASKS[turns.turn.kind].doing);
     return { phase: "waiting", text: by === null ? "waiting" : `waiting: the bot is ${by}` };
   }
+  if (turns.unsure?.key === key) {
+    return { phase: "away", text: "stopped until you say that the last one arrived" };
+  }
   if (rests(turns, task.kind)) {
-    return { phase: "away", text: "waits until the bot is back on its spot" };
+    return {
+      phase: "away",
+      text: turns.offAt === null ? "waits with the job" : "waits until the bot is back on its spot",
+    };
   }
   const due = turns.due[key];
   const nothing = turns.nothing[key];

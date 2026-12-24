@@ -1,12 +1,11 @@
-// D9: what a fleet knows of a server. A server's details are values and nothing else: the commands, the
-// sell menu's title and button, the lines the server prints. Every one of them is made up here. Nothing in
-// this file changes the fake world; servers.ts does.
+// D9: what a fleet knows of a server. A preset is values and nothing else, whoever made it: the commands,
+// the sell menu's title and button, the lines the server prints. There are three kinds of the same form:
+// one that ships with afkfleet and applies by itself, a person's own, and a copy of another. Every value is
+// made up here. Nothing in this file changes the fake world; servers.ts does.
 import { count, money } from "../format";
+import { ITEMS } from "./items";
 import type { TaskKind } from "./turnTypes";
 import type { Bot, ServerId } from "./types";
-
-/** D9's three ways a preset can be: a file of values, a bundle with jobs, the fleet's own copy. */
-export type PresetOption = "a" | "b" | "c";
 
 export type DetailKey =
   | "sell"
@@ -15,6 +14,7 @@ export type DetailKey =
   | "reply"
   | "balance"
   | "pay"
+  | "paid"
   | "auction"
   | "stars"
   | "money"
@@ -26,14 +26,15 @@ export type DetailKey =
 /** Everything known of one server; "" is what nobody has filled in. */
 export type Details = Readonly<Record<DetailKey, string>>;
 
-export type DetailGroup = "selling" | "commands" | "sidebar" | "elsewhere";
+export type DetailGroup = "selling" | "paying" | "commands" | "sidebar" | "elsewhere";
 
 export const GROUPS: Readonly<Record<DetailGroup, { title: string; about: string }>> = {
   selling: { title: "The sell menu", about: "What Sell opens, presses and waits for." },
-  commands: {
-    title: "Other commands",
-    about: "Only their names. Who gets money is each bot's own setting.",
+  paying: {
+    title: "Paying out",
+    about: "Who gets money, and how much, is each bot's own setting and never in a preset.",
   },
+  commands: { title: "Other commands", about: "Only their names." },
   sidebar: {
     title: "The server's sidebar",
     about: "The lines at the right of the game that a bot reads.",
@@ -80,16 +81,22 @@ export const DETAILS: readonly Detail[] = [
     label: "What the server says after a sale",
     kind: "pattern",
     example: "You sold {count} {item} for {amount}",
-    hint: "{count}, {item} and {amount} stand for what's different each time.",
   },
   {
     key: "balance",
-    group: "commands",
+    group: "paying",
     label: "Says the balance",
     kind: "command",
     example: "/balance",
   },
-  { key: "pay", group: "commands", label: "Pays a player", kind: "command", example: "/pay" },
+  { key: "pay", group: "paying", label: "Pays a player", kind: "command", example: "/pay" },
+  {
+    key: "paid",
+    group: "paying",
+    label: "What the server says after a payout",
+    kind: "pattern",
+    example: "You paid {player} {amount}",
+  },
   {
     key: "auction",
     group: "commands",
@@ -148,6 +155,7 @@ const IN_WORDS: Readonly<Record<DetailKey, string>> = {
   reply: "the server's answer to a sale",
   balance: "the balance's command",
   pay: "the command that pays",
+  paid: "the server's answer to a payout",
   auction: "the auction's command",
   stars: "the stars' command",
   money: "the balance's line",
@@ -178,6 +186,68 @@ export function shownValue(key: DetailKey, value: string): string {
 
 const COMMAND = /^\/[a-z][a-z0-9_-]{0,31}$/i;
 
+/** The blanks a pattern can have, and what each stands for. */
+export const BLANKS: Readonly<Partial<Record<DetailKey, readonly Blank[]>>> = {
+  reply: [
+    { name: "count", label: "how many" },
+    { name: "item", label: "what" },
+    { name: "amount", label: "how much" },
+  ],
+  paid: [
+    { name: "player", label: "who" },
+    { name: "amount", label: "how much" },
+  ],
+};
+export interface Blank {
+  name: string;
+  label: string;
+}
+
+/** The pattern `value` in its parts: the server's own words, and the blanks between them. */
+export function partsOf(key: DetailKey, value: string): readonly (string | Blank)[] {
+  const blanks = BLANKS[key] ?? [];
+  return value
+    .split(/(\{[a-z]+\})/)
+    .filter((part) => part !== "")
+    .map((part) => blanks.find((one) => part === `{${one.name}}`) ?? part);
+}
+
+/** An amount or a number as a server writes it. */
+const NUMBER = /\d[\d.,]*\s?[KMB]?\b/gi;
+
+/**
+ * The server's sentence `text` as the pattern `key` holds: what's different each time becomes a blank.
+ * `players`: the names that may stand in it. Null where it has no amount, so it's another sentence.
+ */
+export function withBlanks(
+  key: DetailKey,
+  text: string,
+  players: readonly string[],
+): string | null {
+  const blanks = BLANKS[key] ?? [];
+  const has = (name: string) => blanks.some((one) => one.name === name);
+  let made = text;
+  for (const player of players) {
+    made = has("player") ? made.replace(player, "{player}") : made;
+  }
+  const item = ITEMS.find((one) => made.toLowerCase().includes(one.name.toLowerCase()));
+  if (has("item") && item !== undefined) {
+    const at = made.toLowerCase().indexOf(item.name.toLowerCase());
+    made = `${made.slice(0, at)}{item}${made.slice(at + item.name.length)}`;
+  }
+  // The last number is the amount, and one before it is how many.
+  const numbers = [...made.matchAll(NUMBER)];
+  const last = numbers.at(-1);
+  if (last === undefined) {
+    return null;
+  }
+  made = `${made.slice(0, last.index)}{amount}${made.slice(last.index + last[0].length)}`;
+  const first = numbers[0];
+  return has("count") && first !== undefined && first !== last
+    ? `${made.slice(0, first.index)}{count}${made.slice(first.index + first[0].length)}`
+    : made;
+}
+
 /** What's wrong with `value` as the detail `key`; null if it can be kept. Empty always can. */
 export function wrongIn(key: DetailKey, value: string): string | null {
   if (value === "") {
@@ -187,17 +257,36 @@ export function wrongIn(key: DetailKey, value: string): string | null {
     case "command":
       return COMMAND.test(value)
         ? null
-        : value.startsWith("/")
-          ? "Only the command's name, such as /sell. No player and no amount after it."
-          : "A command begins with /.";
-    case "pattern":
-      return value.includes("{amount}")
-        ? null
-        : "It needs {amount}, where the server says how much it was.";
+        : !value.startsWith("/")
+          ? "A command begins with /."
+          : key === "pay"
+            ? "Only the command's name, such as /pay. Who gets money, and how much, is each bot's own setting. A preset never names a player."
+            : "Only the command's name, such as /sell. No player and no amount after it: a preset holds nothing of a person.";
+    case "pattern": {
+      const unknown = [...value.matchAll(/\{([^}]*)\}/g)].find(
+        ([, name]) => !(BLANKS[key] ?? []).some((one) => one.name === name),
+      );
+      return unknown !== undefined
+        ? `There's no blank ${unknown[0]} here.`
+        : value.includes("{amount}")
+          ? null
+          : "It needs a blank for how much: {amount}.";
+    }
     default:
       return null;
   }
 }
+
+/** What an admin can correct in a shipped preset: what bots read, and never what they type. */
+const CORRECTABLE: readonly DetailKey[] = [
+  "title",
+  "button",
+  "reply",
+  "paid",
+  "money",
+  "starsLine",
+];
+export const isCorrectable = (key: DetailKey): boolean => CORRECTABLE.includes(key);
 
 /** What a server without details has. */
 export const NO_DETAILS: Details = {
@@ -207,6 +296,7 @@ export const NO_DETAILS: Details = {
   reply: "",
   balance: "",
   pay: "",
+  paid: "",
   auction: "",
   stars: "",
   money: "",
@@ -219,10 +309,11 @@ export const NO_DETAILS: Details = {
 const HUGO: Details = {
   sell: "/sell",
   title: "Sell Items",
-  button: "Sell",
+  button: "Sell all",
   reply: "You sold {count} {item} for {amount}",
   balance: "/balance",
   pay: "/pay",
+  paid: "You paid {player} {amount}",
   auction: "/ah",
   stars: "/stars",
   money: "Money",
@@ -237,10 +328,11 @@ const EXAMPLE: Details = {
   ...NO_DETAILS,
   sell: "/sell",
   title: "Market",
-  button: "Sell all",
+  button: "Sell everything",
   reply: "Sold {count} {item}, you got {amount}",
   balance: "/balance",
   pay: "/pay",
+  paid: "{amount} went to {player}",
   money: "Coins",
   moneyKind: "comma",
   elsewhere: "You are online from another place",
@@ -253,61 +345,133 @@ export const REAL: Readonly<Record<ServerId, Details>> = {
   creative: NO_DETAILS,
 };
 
-/** What a new version of HugoSMP's preset knows more: one text each time, until there's none left. */
+/** What a new release's preset knows more: one text each time, until there's none left. */
 export const MORE_TEXTS: readonly string[] = [
   "Your account was opened on another PC",
   "A newer session took over",
 ];
 
+/** What a new release says about a value that an admin corrected: something else again. */
+export const RELEASE_SAYS: Readonly<Partial<Record<DetailKey, string>>> = {
+  title: "Sell your items",
+  button: "Sell everything",
+  reply: "Sold {count} {item} for {amount}",
+  paid: "{amount} sent to {player}",
+  money: "Balance",
+  starsLine: "Star count",
+};
+
+/** What HugoSMP says after a payout once it's changed. */
+export const OTHER_PAID = "Payment of {amount} to {player} complete";
+
+/** Commands a server knows under a second name too. */
+const ALSO: Readonly<Record<string, readonly string[]>> = {
+  "/sell": ["/sellmenu"],
+  "/balance": ["/bal"],
+  "/ah": ["/auction"],
+};
+
 /** The version of HugoSMP's preset the prototype opens with. */
 export const FIRST_VERSION = 3;
 
-export interface Preset {
-  version: number;
-  details: Details;
-}
-
-/** One server as the fleet has it. */
-export interface ServerCopy {
-  /** The newest preset that ships for it; null where there's none. */
-  preset: Preset | null;
-  /** What the fleet's bots are given: the preset's, and in C with what an admin changed. */
-  details: Details;
-  /** C: what an admin had changed and the newest preset says anew. They decide. */
-  asks: readonly DetailKey[];
-  /** What the newest preset changed by itself. */
-  came: readonly DetailKey[];
-}
-
-/** What a bot runs with since its last start, or since an admin's change. */
-export interface Run {
-  /** Of the preset; null where the fleet's own details are all there is, or none. */
-  version: number | null;
-  details: Details;
-}
-
-/** Something the admin's Servers screen says until they've read it. */
-export interface Notice {
-  id: number;
-  server: ServerId;
-  /** `version`: a newer one. `appeared`: the server had none before. */
-  what: "version" | "appeared";
-  version: number;
+/** What an admin put in the place of a shipped value, for the whole fleet. */
+export interface Correction {
+  text: string;
+  who: string;
+  /** On the world's clock. */
   at: number;
+}
+
+/** The preset that ships for a server. It's never edited itself: corrections lie beside it. */
+export interface Shipped {
+  version: number;
+  details: Details;
+  corrections: Readonly<Partial<Record<DetailKey, Correction>>>;
+  /** What's corrected and the newest release says anew: an admin picks one of the two. */
+  asks: readonly DetailKey[];
+}
+
+/** A preset somebody made themselves, from scratch or as a copy. */
+export interface OwnPreset {
+  id: string;
+  name: string;
+  owner: string;
+  server: ServerId;
+  /** One more with each change. */
+  version: number;
+  details: Details;
+  /** Whether everyone in the fleet can pick it. */
+  shared: boolean;
+  /** What it was copied from, as that was when its owner last looked at the differences. */
+  copied: { version: number; details: Details } | null;
+}
+
+/** A person's own preset on a bot: with the values its people accepted, whatever became of it since. */
+export interface Picked {
+  id: string;
+  version: number;
+  details: Details;
+  /** The version they said no to. */
+  kept: number | null;
+}
+
+/** What a menu, or a command without one, showed to a bot. */
+export type Opened =
+  | { what: "menu"; title: string; slots: readonly (MenuButton | null)[] }
+  /** The server only said something. */
+  | { what: "said"; text: string }
+  /** The bot left before it could look. */
+  | { what: "gone" };
+
+/** Something in a menu: its name, and the item it's drawn as. */
+export interface MenuButton {
+  name: string;
+  item: string;
+}
+
+/** A menu being opened through a bot, for whoever fills in a preset. It's kept nowhere else. */
+export interface Look {
+  bot: string;
+  command: string;
+  /** `waits`: a payout runs, and nothing may come between. */
+  state: "waits" | "opens" | "open";
+  /** When it's open, on the world's clock. */
+  opensAt: number;
+  opened: Opened | null;
 }
 
 /** Everything D9 adds to the fake world. */
 export interface PresetWorld {
-  option: PresetOption;
   /** How each server is now, whatever anybody knows of it. */
   real: Readonly<Record<ServerId, Details>>;
-  servers: Readonly<Record<ServerId, ServerCopy>>;
-  /** Which presets the person has on. HugoSMP's is the bar's choice and isn't here. */
-  on: Readonly<Partial<Record<ServerId, boolean>>>;
-  /** By the bot's name; one that never ran has none. */
-  runs: Readonly<Record<string, Run>>;
-  notices: readonly Notice[];
+  shipped: Readonly<Partial<Record<ServerId, Shipped>>>;
+  own: readonly OwnPreset[];
+  /** By the bot's name; one without goes by the preset that ships for its server. */
+  picks: Readonly<Record<string, Picked>>;
+  look: Look | null;
+  /** The latest looks through bots, for the limit. */
+  looked: readonly { what: LookAt; at: number }[];
+  /** The bar's: a payout has just begun when the next menu is to be opened. */
+  payoutFirst: boolean;
 }
+
+export type LookAt = "sidebar" | "menu";
+
+/** How often a person may look, within this many seconds. */
+export const LOOKS = { within: 10 * 60, sidebar: 40, menu: 6 } as const;
+
+/** The shipped values with what an admin corrected in them: what the bots go by. */
+export function withCorrections({ details, corrections }: Shipped): Details {
+  const known = { ...details };
+  for (const key of DETAIL_KEYS) {
+    known[key] = corrections[key]?.text ?? details[key];
+  }
+  return known;
+}
+
+/** Where `one` says something else than `other`. */
+export const differs = (one: Details, other: Details): readonly DetailKey[] =>
+  DETAIL_KEYS.filter((key) => one[key] !== other[key]);
 
 /** What didn't fit: which detail, what the bot knew, and what it saw. */
 export interface Misfit {
@@ -316,11 +480,11 @@ export interface Misfit {
   sees: string;
 }
 
-/** What each task needs to know of a server. */
+/** What each task needs to know of a server. The answer to a payout is only known once it's paid. */
 const NEEDS: Partial<Record<TaskKind, readonly DetailKey[]>> = {
   sell: ["sell", "title", "button", "reply"],
   auction: ["auction"],
-  payout: ["balance", "pay"],
+  payout: ["balance", "pay", "paid"],
   stars: ["stars"],
   balance: ["balance"],
 };
@@ -335,9 +499,15 @@ export function lacks(details: Details, kind: TaskKind): readonly DetailKey[] {
   return (NEEDS[kind] ?? []).filter((key) => details[key] === "");
 }
 
+/** Whether `knows` does on a server what `is` does there. */
+const fits = (key: DetailKey, knows: string, is: string): boolean =>
+  knows === is || (detailOf(key).kind === "command" && ALSO[is]?.includes(knows) === true);
+
 /** The first thing about `kind` that isn't as `known` has it; null if all of it fits. */
 export function misfitOf(kind: TaskKind, known: Details, real: Details): Misfit | null {
-  const key = (NEEDS[kind] ?? []).find((one) => known[one] !== real[one]);
+  const key = (NEEDS[kind] ?? []).find(
+    (one) => one !== "paid" && !fits(one, known[one], real[one]),
+  );
   return key === undefined ? null : { key, knows: known[key], sees: real[key] };
 }
 
@@ -348,34 +518,21 @@ export function readsOf(known: Details, real: Details): { balance: boolean; star
   return { balance: reads("money", "moneyKind"), stars: reads("starsLine", "starsKind") };
 }
 
-/** The one plain sentence for what doesn't fit. It names no value: everybody may read it. */
-export function misfitWords(key: DetailKey): string {
+/** What isn't as the preset says, in plain words. `server`: its name. */
+export function misfitWords({ key, knows, sees }: Misfit, server: string): string {
+  if (knows === "") {
+    return `Its preset doesn't say ${inWords(key)}.`;
+  }
   switch (key) {
     case "title":
-      return "The sell menu isn't the one this preset knows.";
+      return `${server}'s sell menu has another name now: “${sees}”.`;
     case "button":
-      return "The sell menu hasn't got the button this preset knows.";
+      return `The button that sells has another name on ${server} now: “${sees}”.`;
     case "reply":
-      return "The server's answer to a sale isn't the one this preset knows.";
-    case "sell":
-      return "The server doesn't know the command this preset sells with.";
-    case "auction":
-      return "The server doesn't know the command this preset lists with.";
-    case "stars":
-      return "The server doesn't know the command this preset buys spawners with.";
+      return `${server} answers a sale in other words now.`;
     default:
-      return "The server doesn't know the command this preset pays out with.";
+      return `${server} doesn't know the command ${knows}.`;
   }
-}
-
-/** Where the fleet's details differ from its preset's; without one, everything that's filled in. */
-export function ownKeys({ preset, details }: ServerCopy): readonly DetailKey[] {
-  return DETAIL_KEYS.filter((key) => details[key] !== (preset?.details[key] ?? ""));
-}
-
-/** Whether the server has something to switch on: a preset, or details the fleet filled in. */
-export function hasDetails({ preset, details }: ServerCopy): boolean {
-  return preset !== null || DETAIL_KEYS.some((key) => details[key] !== "");
 }
 
 /** The server's line `text` as a bot reads it; null where that gives no number. */
@@ -399,26 +556,87 @@ export function readAs(kind: string, text: string): string | null {
 /** The sidebar as `bot` sees it on its server, the lines nobody reads included. */
 export function sidebarOf(
   real: Details,
-  bot: Pick<Bot, "server" | "balance" | "stars">,
-): readonly { label: string; value: string }[] {
-  return [
-    {
-      label: bot.server === "hugo" ? "Rank" : "World",
-      value: bot.server === "hugo" ? "Farmer" : "Overworld",
-    },
-    ...(real.money === "" ? [] : [{ label: real.money, value: money(bot.balance) }]),
-    ...(real.starsLine === "" ? [] : [{ label: real.starsLine, value: count(bot.stars) }]),
-    { label: "Online", value: bot.server === "hugo" ? "128" : "42" },
-  ];
+  bot: Seen<"server" | "balance" | "stars">,
+): { title: string; lines: readonly { label: string; value: string }[] } {
+  const inHugo = bot.server === "hugo";
+  return {
+    title: inHugo ? "HugoSMP" : bot.server === "example" ? "Example" : "Creative",
+    lines: [
+      { label: inHugo ? "Rank" : "World", value: inHugo ? "Farmer" : "Overworld" },
+      ...(real.money === "" ? [] : [{ label: real.money, value: money(bot.balance) }]),
+      ...(real.starsLine === "" ? [] : [{ label: real.starsLine, value: count(bot.stars) }]),
+      ...(inHugo ? [{ label: "Gems", value: "42" }] : []),
+      { label: "Online", value: inHugo ? "128" : "42" },
+    ],
+  };
+}
+/** A part of a bot. */
+type Seen<Key extends keyof Bot> = { readonly [One in Key]: Bot[One] };
+
+/** How a line of the sidebar is most likely read. */
+export const guessedKind = (value: string): string =>
+  /^[\d.,]+\s*[KMB]$/i.test(value)
+    ? value.includes(".")
+      ? "point"
+      : "comma"
+    : /^[\d.,]+$/.test(value)
+      ? "whole"
+      : "";
+
+/** A chest's slots, with `buttons` at their places. */
+function chest(rows: number, buttons: Readonly<Record<number, MenuButton>>) {
+  return Array.from({ length: rows * 9 }, (_, at) => buttons[at] ?? null);
 }
 
-/** What's in a server's sell menu: 27 slots, null where nothing is, with the names of its buttons. */
-export function menuOf(real: Details): readonly (string | null)[] {
-  const slots: (string | null)[] = Array.from({ length: 27 }, () => null);
-  slots[18] = "Back";
-  slots[22] = real.button;
-  slots[26] = "Close";
-  return slots;
+/** What a bot sees on a server that's `real` when it types `command`. */
+export function openedBy(real: Details, command: string, bot: Seen<"balance">): Opened {
+  const is = (key: DetailKey) => real[key] !== "" && fits(key, command, real[key]);
+  if (is("sell")) {
+    return {
+      what: "menu",
+      title: real.title,
+      slots: chest(3, {
+        11: { name: "What the shop pays", item: "Book" },
+        13: { name: real.button, item: "Emerald" },
+        15: { name: "Your last sales", item: "Paper" },
+        18: { name: "Back", item: "Arrow" },
+        26: { name: "Close", item: "Redstone" },
+      }),
+    };
+  }
+  if (is("auction")) {
+    return {
+      what: "menu",
+      title: "Auction House",
+      slots: chest(4, {
+        10: { name: "Diamond", item: "Diamond" },
+        11: { name: "Oak log", item: "Oak log" },
+        12: { name: "Honey bottle", item: "Honey bottle" },
+        14: { name: "Obsidian", item: "Obsidian" },
+        27: { name: "Page before", item: "Arrow" },
+        31: { name: "Your listings", item: "Paper" },
+        35: { name: "Next page", item: "Arrow" },
+      }),
+    };
+  }
+  if (is("stars")) {
+    return {
+      what: "menu",
+      title: "Star Shop",
+      slots: chest(3, {
+        12: { name: "Spawner", item: "Spawner" },
+        14: { name: "Shop voucher", item: "Shop voucher" },
+        26: { name: "Close", item: "Redstone" },
+      }),
+    };
+  }
+  if (is("balance")) {
+    return { what: "said", text: `Your balance: ${money(bot.balance)}` };
+  }
+  return {
+    what: "said",
+    text: is("pay") ? `Usage: ${command} <player> <amount>` : "Unknown command",
+  };
 }
 
 /** The server's answer to a sale, its blanks filled in. */
@@ -432,56 +650,9 @@ export function repliedTo(
     .replace("{amount}", money(sale.money));
 }
 
-/** The details of the server `name` as the file a preset is, ready to be proposed. */
-export function asFile(
-  { name, address, version }: { name: string; address: string | null; version: string },
-  { preset, details }: Pick<ServerCopy, "preset" | "details">,
-): string {
-  const quoted = (value: string) => JSON.stringify(value);
-  const table = (title: string, entries: readonly (readonly [string, string])[]) => {
-    const filled = entries.filter(([, value]) => value !== "");
-    return filled.length === 0
-      ? []
-      : ["", `[${title}]`, ...filled.map(([key, value]) => `${key} = ${quoted(value)}`)];
-  };
-  const read = (line: DetailKey, kind: DetailKey) =>
-    details[line] === ""
-      ? ""
-      : `${details[line]}, ${details[kind] === "" ? "not read" : details[kind]}`;
-  return [
-    "# An afkfleet preset: values only, and nothing of a person",
-    `name = ${quoted(name)}`,
-    `address = ${quoted(address ?? "the server's public address")}`,
-    `game = ${quoted(version)}`,
-    `version = ${(preset?.version ?? 0) + 1}`,
-    ...table("commands", [
-      ["sell", details.sell],
-      ["balance", details.balance],
-      ["pay", details.pay],
-      ["auction", details.auction],
-      ["stars", details.stars],
-    ]),
-    ...table("sell_menu", [
-      ["title", details.title],
-      ["button", details.button],
-      ["reply", details.reply],
-    ]),
-    ...table("sidebar", [
-      ["balance", read("money", "moneyKind")],
-      ["stars", read("starsLine", "starsKind")],
-    ]),
-    ...(details.elsewhere === ""
-      ? []
-      : [
-          "",
-          "[someone_else]",
-          `texts = [${details.elsewhere.split("\n").filter(Boolean).map(quoted).join(", ")}]`,
-        ]),
-    "",
-    "[rules]",
-    `note = ${quoted(RULES_NOTE)}`,
-  ].join("\n");
-}
+/** The server's answer to a payout, its blanks filled in. */
+export const paidTo = (answer: string, to: string, amount: number): string =>
+  answer.replace("{player}", to).replace("{amount}", money(amount));
 
 /** What every preset says about its server's rules. */
 export const RULES_NOTE = "Check this server's rules on bots before you use this.";

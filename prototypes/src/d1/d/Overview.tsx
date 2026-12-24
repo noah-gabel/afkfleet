@@ -5,6 +5,7 @@
 import { PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useAlternative } from "../../frame/alternatives";
+import { useControls } from "../../frame/rights";
 import { useIsCompact } from "../../frame/window";
 import { useActivity, useAddLabel, useDoing } from "../../shared/activity";
 import { PowerButton } from "../../shared/bot/PowerButton";
@@ -151,6 +152,7 @@ function BotCard({
   const needsYou = openProblem(bot, world) !== null;
   const preset = usePreset()(bot) === "on";
   const reads = useReads()(bot);
+  const controls = useControls()(bot);
   const fixFirst = useAlternative("fix");
   const isCompact = useIsCompact();
   const tight = useAlternative("tight") && isCompact;
@@ -185,9 +187,11 @@ function BotCard({
             </span>
           </span>
         </div>
-        <span className="relative">
-          <PowerButton bot={bot} size="sm" quiet={fixFirst} />
-        </span>
+        {controls ? (
+          <span className="relative">
+            <PowerButton bot={bot} size="sm" quiet={fixFirst} />
+          </span>
+        ) : null}
       </div>
       {/* Two lines in any case: one that's longer for a moment would move everything under it. */}
       <p data-name="bot-doing" className="line-clamp-2 min-h-[2lh]">

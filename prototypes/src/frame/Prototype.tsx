@@ -1,7 +1,7 @@
 // The whole page: the prototype's bar, and under it the app window with the chosen option for the
 // chosen person. D1's options share one fake world, so the same bots can be compared five times. D3's
-// and D9's each start from the same state: switching the option there starts over, as another person or
-// Start over does in every topic.
+// each start from the same state: switching the option there starts over, as another person or Start over
+// does in every topic. D9 is one thing, without options.
 import { useCallback, useEffect, useState } from "react";
 import { OptionApp } from "../d1/OptionApp";
 import { D3App } from "../d3/D3App";
@@ -71,7 +71,7 @@ export function Prototype() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: so is coming back from another topic
   const startD3 = useCallback(() => startActivity(who, activity), [who, run, activity, topic]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D3
-  const startD9 = useCallback(() => startPresets(who, activity), [who, run, activity, topic]);
+  const startD9 = useCallback(() => startPresets(who), [who, run, topic]);
   return (
     <ThemeContext
       value={{
@@ -83,7 +83,7 @@ export function Prototype() {
     >
       <PresetContext
         value={{
-          on: inD1 || preset === "on",
+          on: topic !== "d3" || preset === "on",
           setOn: (on) => change({ preset: on ? "on" : "off" }),
         }}
       >

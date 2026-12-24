@@ -17,9 +17,25 @@ import { chatted, happened, withBot } from "./change";
 import { jobOf, serverOf } from "./jobs";
 import { type Made, made } from "./make";
 import { beginQuick, SALE_EVERY, skipDay, skipToPayout, tick } from "./pass";
-import type { DetailKey, Details } from "./presets";
+import type { DetailKey } from "./presets";
 import { newBot, nextName } from "./seed";
-import { decided, type MadeToServer, madeToServer, readNotice, saved, triedWith } from "./servers";
+import {
+  answered,
+  corrected,
+  type Draft,
+  decided,
+  kept,
+  lookOver,
+  type MadeToServer,
+  madeToServer,
+  menuLooked,
+  payoutAnswered,
+  picked,
+  shared,
+  sidebarLooked,
+  takenBack,
+  tookOver,
+} from "./servers";
 import { type Shown, shown } from "./show";
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
@@ -41,20 +57,28 @@ export type Action =
   | { type: "again"; bot: string }
   | { type: "start"; bot: string }
   | { type: "stop"; bot: string }
-  /** D9: off and on again, so it takes what's new. */
-  | { type: "restart"; bot: string }
-  /** D9: the prototype's bar makes something happen to a server. */
+  /** D9: the prototype's bar makes something happen to a server or to a preset. */
   | { type: "make-server"; what: MadeToServer }
-  /** D9: the person's own switch of a server's preset; HugoSMP's is the bar's choice. */
-  | { type: "preset"; server: ServerId; on: boolean }
-  /** D9, C: an admin keeps what's known of a server. */
-  | { type: "save-details"; server: ServerId; details: Details }
-  /** D9, C: the preset's value or the fleet's own, where a new version says it anew. */
+  /** D9: an admin corrects what bots read in a shipped preset, or takes that back. */
+  | { type: "correct"; server: ServerId; key: DetailKey; text: string }
+  | { type: "take-back-correction"; server: ServerId; key: DetailKey }
+  /** D9: a new release's value or the corrected one, where it says something new about it. */
   | { type: "decide"; server: ServerId; key: DetailKey; takes: boolean }
-  /** D9, C: a bot opened the sell menu for an admin. */
-  | { type: "tried"; server: ServerId; bot: string }
-  /** D9: an admin has read what came. */
-  | { type: "read-notice"; id: number }
+  /** D9: a preset of the person's own, new or changed. */
+  | { type: "keep-preset"; preset: Draft }
+  | { type: "share-preset"; id: string; on: boolean }
+  /** D9: what a bot goes by: a preset, or with null the one that ships for its server. */
+  | { type: "pick-preset"; bot: string; id: string | null }
+  /** D9: the owner of a bot's preset changed it: taken, or not. */
+  | { type: "answer-change"; bot: string; takes: boolean }
+  /** D9: a value of a copy's original that changed: taken over, or not. */
+  | { type: "take-over"; id: string; key: DetailKey; takes: boolean }
+  /** D9: whoever fills in a preset looks at a server through a bot. */
+  | { type: "look-sidebar"; bot: string }
+  | { type: "look-menu"; bot: string; command: string }
+  | { type: "look-over" }
+  /** D9: a payout whose answer nobody knew has arrived, or stays stopped. */
+  | { type: "payout-answered"; bot: string; arrived: boolean }
   | { type: "job"; bot: string; job: JobId }
   | { type: "say"; bot: string; text: string }
   | { type: "quick"; target: string; bots: readonly string[]; action: ActionId }
@@ -119,35 +143,32 @@ function reduce(world: World, action: Action): World {
         })),
         { kind: "bot", phrase: `stopped ${action.bot}`, bot: action.bot },
       );
-    case "restart":
-      return happened(
-        withBot(world, action.bot, (bot) => ({
-          ...bot,
-          state: "starting",
-          settlesAt: world.clock + SETTLES * world.speed,
-        })),
-        { kind: "bot", phrase: `restarted ${action.bot}`, bot: action.bot },
-      );
     case "make-server":
       return madeToServer(world, action.what);
-    case "preset":
-      return world.presets === null
-        ? world
-        : {
-            ...world,
-            presets: {
-              ...world.presets,
-              on: { ...world.presets.on, [action.server]: action.on },
-            },
-          };
-    case "save-details":
-      return saved(world, action.server, action.details);
+    case "correct":
+      return corrected(world, action.server, action.key, action.text);
+    case "take-back-correction":
+      return takenBack(world, action.server, action.key);
     case "decide":
       return decided(world, action.server, action.key, action.takes);
-    case "tried":
-      return triedWith(world, action.server, action.bot);
-    case "read-notice":
-      return readNotice(world, action.id);
+    case "keep-preset":
+      return kept(world, action.preset);
+    case "share-preset":
+      return shared(world, action.id, action.on);
+    case "pick-preset":
+      return picked(world, action.bot, action.id);
+    case "answer-change":
+      return answered(world, action.bot, action.takes);
+    case "take-over":
+      return tookOver(world, action.id, action.key, action.takes);
+    case "look-sidebar":
+      return sidebarLooked(world, action.bot);
+    case "look-menu":
+      return menuLooked(world, action.bot, action.command);
+    case "look-over":
+      return lookOver(world);
+    case "payout-answered":
+      return payoutAnswered(world, action.bot, action.arrived);
     case "job": {
       const before = world.bots.find((bot) => bot.name === action.bot);
       if (before === undefined || before.job === action.job) {

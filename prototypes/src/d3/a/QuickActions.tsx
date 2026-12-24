@@ -3,6 +3,7 @@
 // asked under the buttons, where the press was: a sheet is for setting up, not for confirming (D2-7).
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useManages } from "../../frame/rights";
+import { useActivity } from "../../shared/activity";
 import { isHere } from "../../shared/bot/state";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
@@ -31,6 +32,7 @@ export function QuickActions({ bot }: { bot: Bot }) {
   const preset = usePreset()(bot);
   const brings = useBrings()(bot);
   const manages = useManages()(bot);
+  const presets = useActivity()?.presets;
   const [asking, setAsking] = useState(false);
   const buttons = useRef<HTMLDivElement>(null);
   if (preset !== "on") {
@@ -104,6 +106,7 @@ export function QuickActions({ bot }: { bot: Bot }) {
       {setup.payout.on ? null : (
         <div className="mt-2 empty:hidden">
           <TaskProblem bot={bot} task="payout" />
+          {presets === undefined ? null : <presets.Unsure bot={bot} />}
         </div>
       )}
       {asking ? (

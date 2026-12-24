@@ -7,7 +7,7 @@ import { SignInAgain } from "../screens/LinkAccount";
 import { useShell } from "../shell";
 import { Button } from "../ui";
 import { misfitWords } from "../world/presets";
-import { isBehind } from "../world/servers";
+import { fixerOf, serverFor } from "../world/servers";
 import { jobDoing } from "../world/turns";
 import type { Bot, World } from "../world/types";
 import { useWorld } from "../world/world";
@@ -25,27 +25,35 @@ function problemOf(bot: Bot, world: World): string | null {
   return bot.problem;
 }
 
-/** What a job that met something its preset doesn't know waits for, in a short sentence. */
-export function misfitWaits(bot: Bot, world: World): string {
-  if (isBehind(world, bot)) {
-    return "A restart takes the newer version.";
+/** What the job of `bot` waits for, since its server isn't as its preset says; null while it doesn't. */
+export function heldWords(bot: Bot, world: World): string | null {
+  const held = bot.turns?.held;
+  const server = serverFor(world, bot);
+  return held == null || server === null ? null : misfitWords(held.misfit, server.name);
+}
+
+/** Who can put that right, in a short sentence. */
+export function whoFixes(bot: Bot, world: World): string {
+  const held = bot.turns?.held;
+  const fixer = held == null ? null : fixerOf(world, bot, held.misfit.key);
+  switch (fixer?.who) {
+    case undefined:
+      return "";
+    case "me":
+      return "You can put that right.";
+    case "admin":
+      return "An admin can put that right for everyone.";
+    case "release":
+      return "That comes with a new release of afkfleet.";
+    default:
+      return `${fixer?.who} can put that right.`;
   }
-  if (world.persona !== "admin") {
-    return "Tell an admin.";
-  }
-  return world.presets?.option === "c"
-    ? "Its server's details can be put right."
-    : "This waits for a new version of afkfleet.";
 }
 
 /** That the job of `bot` broke, in one sentence, and what to do about it. */
 export function faultWords(bot: Bot, world: World): string {
   const { turns } = bot;
   const { persona } = world;
-  const misfit = turns?.fault?.misfit;
-  if (misfit !== undefined) {
-    return `${misfitWords(misfit.key)} ${misfitWaits(bot, world)}`;
-  }
   const what = turns === null ? "The job" : jobDoing(turns.plan);
   return `${what} stopped because of a fault in the job. ${
     persona === "admin" ? "Its error ID leads to the reason." : "Tell an admin."
@@ -58,7 +66,17 @@ function jobProblem(bot: Bot, world: World): string | null {
   if (turns === null || bot.state !== "online") {
     return null;
   }
-  return turns.fault === null ? (turns.needs?.text ?? null) : faultWords(bot, world);
+  if (turns.fault !== null) {
+    return faultWords(bot, world);
+  }
+  const held = heldWords(bot, world);
+  if (held !== null) {
+    return `${held} The job waits. ${whoFixes(bot, world)}`;
+  }
+  // Only who may say something to it is told; for the others the bot just goes on.
+  return turns.unsure !== null && !turns.unsure.left
+    ? "It paid out, but the server's answer wasn't one its preset knows. It won't pay again until somebody says so."
+    : (turns.needs?.text ?? null);
 }
 
 /** What's wrong with `bot`'s account or its way online, and still open. */
@@ -116,7 +134,7 @@ export function Problem({
           Sign in again
         </Button>
       ) : null}
-      {urgent && !signIn && bot.turns?.fault?.misfit !== undefined && Fix !== undefined ? (
+      {urgent && !signIn && bot.turns?.held != null && Fix !== undefined ? (
         <Fix bot={bot} variant={fix} />
       ) : null}
       {bot.state === "waiting" && world.persona === "admin" ? (

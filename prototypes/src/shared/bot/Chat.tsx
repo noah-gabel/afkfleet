@@ -1,6 +1,7 @@
 // The server's chat as the bot reads it, as plain text, and a line to say something back.
 import { ChevronDownIcon, SendHorizontalIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { useControls } from "../../frame/rights";
 import { arrive, relocate } from "../motion/acts";
 import { cx, Panel } from "../ui";
 import { hourOf } from "../world/change";
@@ -75,6 +76,7 @@ export function Chat({
 }) {
   const { act } = useWorld();
   const words = useChatWords(bot);
+  const controls = useControls()(bot);
   /** The hours whose sales are shown one by one. */
   const [opened, setOpened] = useState<readonly number[]>([]);
   const [text, setText] = useState("");
@@ -168,39 +170,41 @@ export function Chat({
           </li>
         ))}
       </ol>
-      <form
-        className="mt-2 flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const said = text.trim();
-          if (said !== "" && bot.state === "online") {
-            follows.current = true;
-            act({ type: "say", bot: bot.name, text: said });
-            setText("");
-          }
-        }}
-      >
-        <input
-          type="text"
-          aria-label={`Say something as ${bot.name}`}
-          placeholder={online ? `Say something as ${bot.name}` : "Only while it's online"}
-          disabled={!online}
-          value={text}
-          maxLength={256}
-          onChange={(event) => setText(event.target.value)}
-          data-name="chat-input"
-          className="h-8 w-full min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-60"
-        />
-        <button
-          type="submit"
-          data-name="chat-send"
-          aria-label="Send"
-          disabled={!online || text.trim() === ""}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground control-size motion-fade hover:bg-primary/90 disabled:opacity-50"
+      {controls ? (
+        <form
+          className="mt-2 flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const said = text.trim();
+            if (said !== "" && bot.state === "online") {
+              follows.current = true;
+              act({ type: "say", bot: bot.name, text: said });
+              setText("");
+            }
+          }}
         >
-          <SendHorizontalIcon aria-hidden className="size-4" />
-        </button>
-      </form>
+          <input
+            type="text"
+            aria-label={`Say something as ${bot.name}`}
+            placeholder={online ? `Say something as ${bot.name}` : "Only while it's online"}
+            disabled={!online}
+            value={text}
+            maxLength={256}
+            onChange={(event) => setText(event.target.value)}
+            data-name="chat-input"
+            className="h-8 w-full min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-60"
+          />
+          <button
+            type="submit"
+            data-name="chat-send"
+            aria-label="Send"
+            disabled={!online || text.trim() === ""}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground control-size motion-fade hover:bg-primary/90 disabled:opacity-50"
+          >
+            <SendHorizontalIcon aria-hidden className="size-4" />
+          </button>
+        </form>
+      ) : null}
     </Panel>
   );
 }

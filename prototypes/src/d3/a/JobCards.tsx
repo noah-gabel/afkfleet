@@ -4,10 +4,10 @@
 // or quick actions has no such card (D3-4).
 import { MapPinIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
-import { useManages } from "../../frame/rights";
-import type { Activity } from "../../shared/activity";
+import { useControls, useManages } from "../../frame/rights";
+import { type Activity, useActivity } from "../../shared/activity";
 import { openProblem, Problem } from "../../shared/bot/Problem";
-import { PresetOff } from "../../shared/PresetOff";
+import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Button, Panel } from "../../shared/ui";
 import { isOnSpot, postHere } from "../../shared/world/post";
@@ -31,12 +31,13 @@ import { SetUpJob } from "./SetUpJob";
 import { NO_WAY_BACK, placeWords } from "./SpotField";
 
 function Cards({ bot }: { bot: Bot }) {
+  const controls = useControls()(bot);
   const { tasks, actions } = jobInfo(setupOf(bot, "a").job);
   return (
     <>
       <JobCard bot={bot} />
       {tasks.length === 0 ? null : <BackgroundTasks bot={bot} />}
-      {actions.length === 0 ? null : <QuickActions bot={bot} />}
+      {actions.length === 0 || !controls ? null : <QuickActions bot={bot} />}
     </>
   );
 }
@@ -46,6 +47,8 @@ function JobCard({ bot }: { bot: Bot }) {
   const [setup, change] = useSetup(bot, "a");
   const preset = usePreset()(bot);
   const manages = useManages()(bot);
+  const controls = useControls()(bot);
+  const presets = useActivity()?.presets;
   const [open, setOpen] = useState<"change" | "edit" | null>(null);
   const job = jobInfo(setup.job);
   const locked = job.needsPreset && preset !== "on";
@@ -61,14 +64,16 @@ function JobCard({ bot }: { bot: Bot }) {
       name="job-card"
       title={`Job: ${job.name}`}
       aside={
-        <Button
-          data-name="change-job"
-          variant="outline"
-          size="sm"
-          onClick={() => setOpen("change")}
-        >
-          Change job
-        </Button>
+        controls ? (
+          <Button
+            data-name="change-job"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen("change")}
+          >
+            Change job
+          </Button>
+        ) : null
       }
     >
       <div className="flex flex-col gap-3">
@@ -91,6 +96,7 @@ function JobCard({ bot }: { bot: Bot }) {
         </div>
         <OffItsSpot bot={bot} />
         <JobFault bot={bot} />
+        {presets === undefined ? null : <presets.Held bot={bot} />}
         {needs == null ? null : (
           <div
             data-name="job-needs-you"
@@ -104,8 +110,12 @@ function JobCard({ bot }: { bot: Bot }) {
         <Counters all={jobCounters(bot, world)} />
         <TaskProblem bot={bot} task={job.id} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
-        {locked ? <PresetOff bot={bot} why="to change how it does this" /> : null}
-        {(locked || job.settings.length === 0) && bot.sharedBy !== null ? null : (
+        {!locked ? null : preset === "none" ? (
+          <NoPreset bot={bot} what={`The settings of ${job.name}`} />
+        ) : (
+          <PresetOff bot={bot} why="to change how it does this" />
+        )}
+        {!controls || ((locked || job.settings.length === 0) && bot.sharedBy !== null) ? null : (
           <div className="-mx-1 flex flex-wrap gap-1 rule-t pt-2 empty:hidden">
             {locked || job.settings.length === 0 ? null : (
               <Button
@@ -184,6 +194,7 @@ function SpotLine({ bot }: { bot: Bot }) {
 
 /** What to do about a bot that isn't where its job belongs. */
 function OffItsSpot({ bot }: { bot: Bot }) {
+  const controls = useControls()(bot);
   const [setup, change] = useSetup(bot, "a");
   const { turns } = bot;
   const { job } = setup;
@@ -202,7 +213,7 @@ function OffItsSpot({ bot }: { bot: Bot }) {
           ? `${bot.name} isn't where its job belongs, so it clicks and sells nothing. ${NO_WAY_BACK}`
           : "The server has put it into another world, so it waits. If it doesn't get back by itself, bring it back, or take it over."}
       </p>
-      {inWorld ? (
+      {inWorld && controls ? (
         <Button
           data-name="use-position"
           variant="outline"

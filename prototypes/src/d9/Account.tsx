@@ -1,47 +1,40 @@
-// "What it does on your account": the commands a bot types because of a preset, by their names, and what it
-// reads, in plain words. The note on the server's rules stands under it wherever a preset is switched on.
+// What a job types on the account because of the preset its bot goes by, and the note on the server's own
+// rules: they stand where a job is set on a bot (D9-3).
 import { ArrowDownLeftIcon, ArrowUpRightIcon, ScaleIcon } from "lucide-react";
 import { RULES_NOTE } from "../shared/world/presets";
-import type { ServerId } from "../shared/world/types";
+import { knownTo } from "../shared/world/servers";
+import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { presetsOf, readBy, typedBy } from "./words";
+import { readFor, type Typing, typedBy } from "./words";
 
-export function OnYourAccount({ server }: { server: ServerId }) {
+/** `kind` null: no job is chosen yet, so there's only the note. */
+export function Types({ bot, kind }: { bot: Bot; kind: Typing | null }) {
   const { world } = useWorld();
-  const { details } = presetsOf(world).servers[server];
-  const reads = readBy(details);
-  return (
-    <div data-name="on-your-account" className="flex flex-col gap-2.5">
-      <div>
-        <h3 className="text-note font-semibold">
-          Your bots type, when a job or a button needs it:
-        </h3>
-        <ul className="mt-1 flex flex-col gap-0.5">
-          {typedBy(details).map(({ command, does }) => (
-            <li key={command} className="flex items-start gap-2">
-              <ArrowUpRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-              <span>
-                <span className="font-mono font-semibold">{command}</span> {does}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      {reads.length === 0 ? null : (
-        <div>
-          <h3 className="text-note font-semibold">They read:</h3>
-          <ul className="mt-1 flex flex-col gap-0.5">
-            {reads.map((one) => (
-              <li key={one} className="flex items-start gap-2">
-                <ArrowDownLeftIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-                <span>{one}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+  if (kind === null) {
+    return <RulesNote />;
+  }
+  const typed = typedBy(knownTo(world, bot), kind);
+  return typed.length === 0 ? null : (
+    <section data-name="types-on-account" className="flex w-full flex-col gap-2 rule-t pt-3">
+      <h3 className="text-note font-semibold">
+        What it types on {bot.sharedBy === null ? "your" : `${bot.sharedBy}'s`} account
+      </h3>
+      <ul className="flex flex-col gap-1">
+        {typed.map(({ command, does }) => (
+          <li key={command} className="flex items-start gap-2">
+            <ArrowUpRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+            <span>
+              <span className="font-mono font-semibold">{command}</span> {does}
+            </span>
+          </li>
+        ))}
+        <li className="flex items-start gap-2">
+          <ArrowDownLeftIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+          <span>It reads {readFor(kind)}.</span>
+        </li>
+      </ul>
       <RulesNote />
-    </div>
+    </section>
   );
 }
 

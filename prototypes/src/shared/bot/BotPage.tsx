@@ -4,7 +4,7 @@
 import { GamepadIcon } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { useAlternative } from "../../frame/alternatives";
-import { useManages } from "../../frame/rights";
+import { useControls, useManages } from "../../frame/rights";
 import { useAppWindow, useIsCompact } from "../../frame/window";
 import { useActivity } from "../activity";
 import { capital, count, money } from "../format";
@@ -20,6 +20,7 @@ import { Badge, Button, cx, EditionMark, Panel, ScreenTitle, StatusLine } from "
 import { wasAsked } from "../world/change";
 import { dayName, sentence } from "../world/events";
 import { ACTION_IDS, serverOf } from "../world/jobs";
+import { nameOfPreset } from "../world/servers";
 import type { Bot, FleetEvent } from "../world/types";
 import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
@@ -51,6 +52,7 @@ export function BotPage({ bot }: { bot: Bot }) {
         {activity !== null && accountProblem(bot, world) !== null ? (
           <Problem bot={bot} boxed />
         ) : null}
+        {activity?.presets === undefined ? null : <activity.presets.News bot={bot} />}
         {/* Two columns where there's room, and one below it: then the second goes under the first. */}
         <Moves name="bot-parts" className="grid gap-cards @min-[42rem]/bot:grid-cols-2">
           <Moves key="does" part="does" className="flex min-w-0 flex-col gap-cards">
@@ -102,6 +104,7 @@ function Said({
 function Header({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const { note } = useAppWindow();
+  const controls = useControls()(bot);
   const PresetLine = useActivity()?.presets?.Line;
   const { word, tone } = STATE[bot.state];
   return (
@@ -125,17 +128,23 @@ function Header({ bot }: { bot: Bot }) {
         </div>
         {PresetLine === undefined ? null : <PresetLine bot={bot} />}
       </div>
-      <div className="flex gap-2">
-        <Button
-          data-name="take-over"
-          variant="outline"
-          onClick={() => note("Opens your Minecraft as this bot. Designed later (D7).")}
-        >
-          <GamepadIcon aria-hidden />
-          Take over
-        </Button>
-        <PowerButton bot={bot} />
-      </div>
+      {controls ? (
+        <div className="flex gap-2">
+          <Button
+            data-name="take-over"
+            variant="outline"
+            onClick={() => note("Opens your Minecraft as this bot. Designed later (D7).")}
+          >
+            <GamepadIcon aria-hidden />
+            Take over
+          </Button>
+          <PowerButton bot={bot} />
+        </div>
+      ) : (
+        <p data-name="only-view" className="text-note text-muted-foreground">
+          You can see it, not control it.
+        </p>
+      )}
     </header>
   );
 }
@@ -178,6 +187,7 @@ function Has({ bot }: { bot: Bot }) {
   const preset = usePreset()(bot);
   const reads = useReads()(bot);
   const manages = useManages()(bot);
+  const presetName = `${nameOfPreset(world, bot)} preset`;
   const moved = bot.turns?.moved ?? null;
   // For four real seconds: a sale or a payout is seen where the money is.
   const recent = moved !== null && world.clock - moved.at < 4 * world.speed ? moved.amount : null;
@@ -223,7 +233,7 @@ function Has({ bot }: { bot: Bot }) {
                 <p className="text-muted-foreground">It can't read a balance here.</p>
               )}
               <div className="ml-auto">
-                <Badge>{serverOf(bot.server).name} preset</Badge>
+                <Badge>{presetName}</Badge>
               </div>
             </dl>
             {/* A job without a payout says nothing of one, not even of an old one. */}

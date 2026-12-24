@@ -23,9 +23,12 @@ const ALL: readonly { what: Made; label: string }[] = [
 
 const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
   { what: "rename", label: "HugoSMP renames its sell menu" },
-  { what: "fixed", label: "Another admin puts HugoSMP's details right" },
-  { what: "version", label: "A new afkfleet brings a new version of HugoSMP's preset" },
-  { what: "appears", label: "A preset for Example Survival appears" },
+  { what: "fixed", label: "Another admin puts the HugoSMP preset right" },
+  { what: "version", label: "A new release, with a new HugoSMP preset" },
+  { what: "version-asks", label: "A new release that also has a corrected value" },
+  { what: "owner", label: "The owner of a shared preset changes it" },
+  { what: "payout-answer", label: "HugoSMP confirms a payout in other words" },
+  { what: "payout-first", label: "A payout runs when the next menu is opened" },
 ];
 
 export function MakeItHappen({
@@ -77,7 +80,7 @@ export function MakeItHappen({
         <span className="absolute top-full left-0 z-20 mt-1.5 flex w-76 flex-col rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
           {servers ? (
             <>
-              <span className="px-2 py-1 text-frame-muted">To the servers</span>
+              <span className="px-2 py-1 text-frame-muted">To the servers and the presets</span>
               <Entries
                 all={TO_SERVERS}
                 why={(what) => cannotMakeToServer(world, what)}

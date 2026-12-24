@@ -1,43 +1,86 @@
 // The fake fleet D9 starts with: D3's option A as it was decided, and what the fleet knows of each server.
-// HugoSMP has a preset, Example Survival has none, and AfkBot1 plays there, so everybody has both kinds.
-// In option C an admin changed one value weeks ago, so a difference is there to see from the start.
+// HugoSMP has a preset that ships, with one value an admin corrected days ago. Example Survival has none, but
+// kim made one and shared it, which AfkBot1 goes by. sam shared another for HugoSMP, and kim has a copy of
+// her own on SpareAlt; Miner_2 is sam's, who shared it with her.
 import { startActivity } from "../d3/start";
 import {
+  type Details,
   FIRST_VERSION,
-  NO_DETAILS,
-  type PresetOption,
+  type OwnPreset,
+  type Picked,
   type PresetWorld,
   REAL,
-  type Run,
-  type ServerCopy,
 } from "../shared/world/presets";
-import type { Bot, ChatLine, FleetEvent, Persona, World } from "../shared/world/types";
+import { FIRST_SHIPPED } from "../shared/world/servers";
+import type { Account, Bot, ChatLine, FleetEvent, Persona, World } from "../shared/world/types";
 
-/** What the fleet of option C says itself: another text than the preset's. */
-const OWN_TEXT = "Someone joined with your account";
+/** HugoSMP's preset as it ships: the button's name isn't the one the server has. */
+const SHIPPED: Details = { ...REAL.hugo, button: "Sell" };
 
-const NOTHING: ServerCopy = { preset: null, details: NO_DETAILS, asks: [], came: [] };
+/** Four days ago at 21:12. */
+const CORRECTED = { text: REAL.hugo.button, who: "sam", at: (21.2 - 4 * 24) * 3_600 };
 
-function presetsOf(option: PresetOption, bots: readonly Bot[]): PresetWorld {
-  const preset = { version: FIRST_VERSION, details: REAL.hugo };
-  const details = option === "c" ? { ...REAL.hugo, elsewhere: OWN_TEXT } : REAL.hugo;
-  const servers = {
-    hugo: { preset, details, asks: [], came: [] },
-    example: NOTHING,
-    creative: NOTHING,
+/** The copy only its owner sees. */
+const KIMS_COPY: OwnPreset = {
+  id: "own-kim-1",
+  name: "My HugoSMP",
+  owner: "kim",
+  server: "hugo",
+  version: 2,
+  details: { ...REAL.hugo, balance: "/bal" },
+  shared: false,
+  copied: { version: FIRST_VERSION, details: REAL.hugo },
+};
+
+const SHARED: readonly OwnPreset[] = [
+  {
+    id: "own-kim-2",
+    name: "Example Survival",
+    owner: "kim",
+    server: "example",
+    version: 1,
+    details: REAL.example,
+    shared: true,
+    copied: null,
+  },
+  {
+    id: "own-sam-1",
+    name: "HugoSMP, second commands",
+    owner: "sam",
+    server: "hugo",
+    version: 1,
+    details: { ...REAL.hugo, sell: "/sellmenu", balance: "/bal", auction: "/auction" },
+    shared: true,
+    copied: { version: FIRST_VERSION, details: REAL.hugo },
+  },
+];
+
+const pickOf = ({ id, version, details }: OwnPreset): Picked => ({
+  id,
+  version,
+  details,
+  kept: null,
+});
+
+function presetsOf(persona: Persona, bots: readonly Bot[]): PresetWorld {
+  const own = persona === "user" ? [KIMS_COPY, ...SHARED] : SHARED;
+  const goesBy: Readonly<Record<string, string>> = {
+    AfkBot1: "own-kim-2",
+    ...(persona === "user" ? { SpareAlt: "own-kim-1" } : {}),
   };
   return {
-    option,
     real: REAL,
-    servers,
-    on: {},
-    runs: Object.fromEntries(
-      bots.map(({ name, server }): [string, Run] => [
-        name,
-        { version: servers[server].preset?.version ?? null, details: servers[server].details },
-      ]),
+    shipped: { hugo: FIRST_SHIPPED(SHIPPED, { button: CORRECTED }) },
+    own,
+    picks: Object.fromEntries(
+      bots.flatMap(({ name }) => {
+        const preset = own.find((one) => one.id === goesBy[name]);
+        return preset === undefined ? [] : [[name, pickOf(preset)]];
+      }),
     ),
-    notices: [],
+    look: null,
+    looked: [],
+    payoutFirst: false,
   };
 }
 
@@ -57,13 +100,27 @@ const EXAMPLE_CHAT: readonly [string, string | null, string][] = [
 const chat = (): readonly ChatLine[] =>
   EXAMPLE_CHAT.map(([time, from, text], at) => ({ id: at + 1, time, from, text }));
 
-/** AfkBot1 as D9 has it: on the server without a preset, and with nothing wrong with its account. */
+/** What sam shared with kim: a bot whose preset kim sees, whatever kim's right on it is. */
+function sharedWithKim(persona: Persona) {
+  if (persona !== "user") {
+    return { bots: [], accounts: [], events: [] };
+  }
+  const { bots, accounts, events } = startActivity("admin", "a");
+  const isIt = (name: string | null) => name === "Miner_2";
+  return {
+    bots: bots.filter((one) => isIt(one.name)),
+    accounts: accounts.filter((one) => isIt(one.name)),
+    events: events.filter((one) => isIt(one.bot)),
+  };
+}
+
+/** AfkBot1 as D9 has it: on the server no preset ships for, and with nothing wrong with its account. */
 const moved = (bot: Bot): Bot =>
   bot.name === "AfkBot1" ? { ...bot, server: "example", stars: 0, chat: chat() } : bot;
 
-/** What came with version 3, and which of the person's bots took it when. */
-function versions(persona: Persona, option: PresetOption): readonly FleetEvent[] {
-  const now = `runs with version ${FIRST_VERSION} of the HugoSMP preset now, version ${FIRST_VERSION - 1} before`;
+/** What came with version 3, what was corrected in it, and what else happened to the presets. */
+function versions(persona: Persona): readonly FleetEvent[] {
+  const now = `goes by version ${FIRST_VERSION} of the HugoSMP preset now`;
   const event = (day: number, time: string, subject: string, phrase: string): FleetEvent => ({
     id: 0,
     day,
@@ -74,54 +131,78 @@ function versions(persona: Persona, option: PresetOption): readonly FleetEvent[]
     who: null,
     bot: subject === "afkfleet" ? null : subject,
   });
+  const by = (
+    day: number,
+    time: string,
+    who: string,
+    phrase: string,
+    bot: string | null = null,
+  ) => ({
+    ...event(day, time, who, phrase),
+    who,
+    bot,
+  });
+  const isKim = persona === "user";
   return [
     event(
-      1,
+      5,
       "06:14",
       "afkfleet",
       `was updated and brought version ${FIRST_VERSION} of the HugoSMP preset`,
     ),
-    event(0, "09:42", "BerryBot", now),
-    event(1, "17:20", "SpareAlt", now),
-    ...(persona === "admin"
+    event(5, "06:14", "BerryBot", now),
+    by(
+      4,
+      "21:12",
+      "sam",
+      "corrected the button that sells in the HugoSMP preset for the fleet, from “Sell” to “Sell all”",
+    ),
+    by(3, "19:20", "sam", "shared the preset “HugoSMP, second commands” with the fleet"),
+    by(2, "18:40", "kim", "shared the preset “Example Survival” with the fleet"),
+    by(
+      1,
+      "09:10",
+      isKim ? "kim" : "alex",
+      `changed what AfkBot1 goes by to ${isKim ? "their own" : "kim's"} preset “Example Survival”`,
+      "AfkBot1",
+    ),
+    ...(isKim
       ? [
-          event(0, "10:05", "Miner_2", now),
-          event(0, "07:58", "StarCollector", now),
-          ...(option === "c"
-            ? [
-                {
-                  ...event(
-                    4,
-                    "21:12",
-                    "sam",
-                    "changed HugoSMP's details: the texts for someone else's login",
-                  ),
-                  who: "sam",
-                },
-              ]
-            : []),
+          by(1, "17:12", "kim", "changed the balance's command in the preset “My HugoSMP”"),
+          by(
+            1,
+            "17:14",
+            "kim",
+            "changed what SpareAlt goes by to their own preset “My HugoSMP”",
+            "SpareAlt",
+          ),
         ]
       : []),
   ];
 }
 
-/** The world `persona` starts D9's `option` in. */
-export function startPresets(persona: Persona, option: PresetOption): World {
+/** The world `persona` starts D9 in. */
+export function startPresets(persona: Persona): World {
   const world = startActivity(persona, "a");
-  const bots = world.bots.map(moved);
+  const shared = sharedWithKim(persona);
+  const bots = [...world.bots.map(moved), ...shared.bots];
   const events = [
     ...world.events.filter((one) => one.bot !== "AfkBot1" || one.kind !== "sale"),
-    ...(persona === "new" ? [] : versions(persona, option)),
+    ...shared.events,
+    ...(persona === "new" ? [] : versions(persona)),
   ];
   return {
     ...world,
     bots,
-    accounts: world.accounts.map((one) =>
-      one.name === "AfkBot1" ? { ...one, state: "linked" } : one,
-    ),
+    accounts: [
+      ...world.accounts.map(
+        (one): Account => (one.name === "AfkBot1" ? { ...one, state: "linked" } : one),
+      ),
+      ...shared.accounts,
+    ],
     events: events
       .toSorted((one, other) => one.day - other.day || other.time.localeCompare(one.time))
       .map((event, at) => ({ ...event, id: at + 1 })),
-    presets: presetsOf(option, bots),
+    presets: presetsOf(persona, bots),
   };
 }

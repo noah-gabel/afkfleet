@@ -10,13 +10,13 @@ import { LOOK_NAMES, type LookId, PC_REDUCES } from "./looks";
 import { formatTuning, parseTuning, type Tuning, unreadTuning } from "./tuning";
 
 /**
- * What is being chosen between: D1's structures, D3's ways to say what a bot does, or D9's ways a server's
- * preset can be.
+ * What's shown: D1's structures and D3's ways to say what a bot does, each to be chosen between, or D9's
+ * server presets, which are decided and have no options.
  */
 export type Topic = "d1" | "d3" | "d9";
 /** The structures of D1: the first three, D, the mix their reviews pointed to, and E, the user's. */
 export type OptionId = "a" | "b" | "c" | "d" | "e";
-/** D3's three options, all inside D1's option E, and D9's three, all inside D3's option A. */
+/** D3's three options, all inside D1's option E. */
 export type ActivityOption = "a" | "b" | "c";
 /** The app window's size. */
 export type WindowSize = "800" | "1100" | "fill";
@@ -26,7 +26,7 @@ export type Theme = "light" | "dark";
 export type PresetSwitch = "on" | "off";
 
 /** What the signed-in person may do with the bots others shared with them: D3-8 splits it here. */
-export type Right = "control" | "manage";
+export type Right = "view" | "control" | "manage";
 
 /** How fast the fake world's clock runs. */
 export type Pace = "fast" | "real";
@@ -34,7 +34,7 @@ export type Pace = "fast" | "real";
 /** What the bar holds. */
 export interface Choices {
   topic: Topic;
-  /** One of the topic's options. */
+  /** One of the topic's options; D9 has none. */
   option: OptionId;
   /** Which of D2's looks is on, over every topic and option. */
   look: LookId;
@@ -45,7 +45,7 @@ export interface Choices {
   who: Persona;
   size: WindowSize;
   theme: Theme;
-  /** Not in D1, which looks as if it were on. */
+  /** D3's alone: D1 looks as if it were on, and D9 has no switch. */
   preset: PresetSwitch;
   /** Not in D1. */
   right: Right;
@@ -85,11 +85,6 @@ export const ACTIVITY_OPTIONS: Values<ActivityOption> = [
   { value: "b", label: "B · Templates" },
   { value: "c", label: "C · Routine" },
 ];
-export const PRESET_OPTIONS: Values<ActivityOption> = [
-  { value: "a", label: "A · From the repository" },
-  { value: "b", label: "B · With its own jobs" },
-  { value: "c", label: "C · The fleet's copy" },
-];
 export const PEOPLE: Values<Persona> = [
   { value: "new", label: "New friend" },
   { value: "user", label: "Normal user" },
@@ -113,10 +108,14 @@ export const PRESETS: Values<PresetSwitch> = [
   { value: "off", label: "Off" },
 ];
 
-export const RIGHTS: Values<Right> = [
+const RIGHTS: Values<Right> = [
   { value: "control", label: "Control" },
   { value: "manage", label: "Manage" },
 ];
+const RIGHTS_IN_D9: Values<Right> = [{ value: "view", label: "View" }, ...RIGHTS];
+
+/** The rights `topic` has screens for. */
+export const rightsOf = (topic: Topic): Values<Right> => (topic === "d9" ? RIGHTS_IN_D9 : RIGHTS);
 
 export const PACES: Values<Pace> = [
   { value: "fast", label: "Fast" },
@@ -130,12 +129,12 @@ export function known<T extends string>(values: Values<T>, raw: unknown): T | nu
   return values.find((one) => one.value === raw)?.value ?? null;
 }
 
-/** The options `topic` offers. */
+/** The options `topic` offers; none where it's decided. */
 export function optionsOf(topic: Topic): Values<OptionId> {
-  return { d1: OPTIONS, d3: ACTIVITY_OPTIONS, d9: PRESET_OPTIONS }[topic];
+  return { d1: OPTIONS, d3: ACTIVITY_OPTIONS, d9: [] }[topic];
 }
 
-/** `option` as one of D3's or D9's, the first where it's only D1's. */
+/** `option` as one of D3's, the first where it's only D1's. */
 export function activityOption(option: OptionId): ActivityOption {
   return known(ACTIVITY_OPTIONS, option) ?? "a";
 }
@@ -160,7 +159,7 @@ export function parseChoices(hash: string): Choices {
     size: known(SIZES, given.get("w")) ?? "1100",
     theme: known(THEMES, given.get("t")) ?? DECIDED.theme,
     preset: known(PRESETS, given.get("p")) ?? "on",
-    right: known(RIGHTS, given.get("right")) ?? "control",
+    right: known(rightsOf(topic), given.get("right")) ?? "control",
     time: known(PACES, given.get("time")) ?? "fast",
     tuning: parseTuning(given.get("tune"), look),
     alternatives: inOrder((given.get("alt") ?? "").split(",").filter(isAlternative)),
@@ -179,8 +178,8 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
   who: (value) => known(PEOPLE, value) !== null,
   w: (value) => known(SIZES, value) !== null,
   t: (value) => known(THEMES, value) !== null,
-  p: (value) => known(PRESETS, value) !== null,
-  right: (value) => known(RIGHTS, value) !== null,
+  p: (value, topic) => topic !== "d9" && known(PRESETS, value) !== null,
+  right: (value, topic) => known(rightsOf(topic), value) !== null,
   time: (value) => known(PACES, value) !== null,
   tune: (value) => unreadTuning(value).length === 0,
   alt: (value) => value.split(",").every(isAlternative),
@@ -205,12 +204,13 @@ export function unreadOf(hash: string): readonly string[] {
 export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
   const { panel, names, right, alternatives } = choices;
-  const first = only === null ? `o=${option}` : `only=${only}`;
-  const last = topic === "d1" ? "" : `&p=${preset}&right=${right}&time=${time}`;
+  const first = topic === "d9" ? "" : only === null ? `&o=${option}` : `&only=${only}`;
+  const last =
+    topic === "d1" ? "" : `${topic === "d9" ? "" : `&p=${preset}`}&right=${right}&time=${time}`;
   const tune = formatTuning(look, choices.tuning);
   const alt = alternatives.length === 0 ? "" : `&alt=${alternatives.join(",")}`;
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
-  return `#topic=${topic}&${first}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${
+  return `#topic=${topic}${first}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${
     tune === "" ? "" : `&tune=${tune}`
   }${alt}${frame}`;
 }
@@ -242,7 +242,11 @@ export function useChoices(): [Choices, (change: Partial<Choices>) => void] {
     setChoices((now) => {
       const next = { ...now, ...some };
       // Another topic starts on its first option, unless it has the one that was open.
-      return { ...next, option: known(optionsOf(next.topic), next.option) ?? "a" };
+      return {
+        ...next,
+        option: known(optionsOf(next.topic), next.option) ?? "a",
+        right: known(rightsOf(next.topic), next.right) ?? "control",
+      };
     });
   }, []);
   return [choices, change];

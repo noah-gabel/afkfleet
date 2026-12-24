@@ -1,5 +1,5 @@
 // The prototype's own bar: which topic and option, which look and motion, for whom and with which right
-// on a shared bot, how large the window is, the theme, the preset switch of D3 and D9, their time and what
+// on a shared bot, how large the window is, the theme, D3's preset switch, the time in both and what
 // can be made to happen, the element names, the tuning panel, and Start over. It has a surface of its own,
 // so nobody takes it for a part of the app.
 import {
@@ -25,7 +25,7 @@ import {
   type Pace,
   PEOPLE,
   PRESETS,
-  RIGHTS,
+  rightsOf,
   SIZES,
   THEMES,
   TOPICS,
@@ -49,6 +49,7 @@ export function Bar({
   onStartOver: () => void;
 }) {
   const activity = choices.topic !== "d1";
+  const options = optionsOf(choices.topic);
   return (
     <header
       data-slot="prototype-bar"
@@ -68,12 +69,14 @@ export function Bar({
             value={choices.topic}
             onChange={(topic) => onChange({ topic })}
           />
-          <Choice
-            name="Option"
-            values={optionsOf(choices.topic)}
-            value={choices.option}
-            onChange={(option) => onChange({ option })}
-          />
+          {options.length === 0 ? null : (
+            <Choice
+              name="Option"
+              values={options}
+              value={choices.option}
+              onChange={(option) => onChange({ option })}
+            />
+          )}
         </>
       ) : null}
       <Choice name="Look" values={LOOK_NAMES} value={choices.look} onChange={onLook} />
@@ -92,7 +95,7 @@ export function Bar({
         value={choices.who}
         onChange={(who) => onChange({ who })}
       />
-      {activity ? (
+      {choices.topic === "d3" ? (
         <Choice
           name="HugoSMP preset"
           values={PRESETS}
@@ -100,11 +103,12 @@ export function Bar({
           onChange={(preset) => onChange({ preset })}
         />
       ) : null}
-      {/* Only the admin has a bot somebody else shared. */}
-      {activity && choices.who === "admin" ? (
+      {/* Who has a bot somebody else shared: the admin, and in D9 the normal user too. */}
+      {activity &&
+      (choices.who === "admin" || (choices.topic === "d9" && choices.who === "user")) ? (
         <Choice
           name="Right on a shared bot"
-          values={RIGHTS}
+          values={rightsOf(choices.topic)}
           value={choices.right}
           onChange={(right) => onChange({ right })}
         />

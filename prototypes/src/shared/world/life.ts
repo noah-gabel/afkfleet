@@ -9,7 +9,6 @@ import { type Dice, diceAt } from "./dice";
 import { countOf, FOOD, without } from "./items";
 import { SERVERS } from "./jobs";
 import { inLobby } from "./post";
-import { joined } from "./servers";
 import type { Bot, ServerId, World } from "./types";
 
 /** How often, in real seconds, on average. */
@@ -113,10 +112,7 @@ export function liveSkipping(world: World, seconds: number): World {
       const one = { kind: "connection", bot: bot.name, byItself: true } as const;
       next = happened(next, { ...one, phrase: "was disconnected: the connection timed out" });
       next = happened(next, { ...one, phrase: `is back online after ${span(away)}` });
-      next = joined(
-        withBot(next, bot.name, (now) => ({ ...now, since: next.clock })),
-        bot.name,
-      );
+      next = withBot(next, bot.name, (now) => ({ ...now, since: next.clock }));
     }
   }
   return { ...next, life: { ...next.life, dice: dice.state() } };

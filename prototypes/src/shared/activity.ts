@@ -3,23 +3,27 @@
 // Workshop show them without knowing which option is open.
 import { type ComponentType, createContext, useContext } from "react";
 import { jobLine, jobOf } from "./world/jobs";
-import type { Bot, ServerId } from "./world/types";
+import type { Bot } from "./world/types";
 import { useWorld } from "./world/world";
 
 /** D9: what a server's preset is to a person, in the places other screens have for it. */
 export interface PresetParts {
   /** The Servers screen, or the one under it that `screen` names. */
   Screen: ComponentType<{ screen: string | null }>;
-  /** On a bot's page: which preset its server has, and whether it's on. */
+  /** On a bot's page: which preset it goes by, and how to use another one. */
   Line: ComponentType<{ bot: Bot }>;
-  /** On its job: the server isn't as the preset says. */
-  Misfit: ComponentType<{ bot: Bot }>;
-  /** The one thing to do about that, as a button; nothing where there's nothing to do. */
+  /** On a bot's page: whoever made its preset changed it, and someone with Manage says whether it's taken. */
+  News: ComponentType<{ bot: Bot }>;
+  /** On its job, which waits: the server isn't as its preset says, and who can put that right. */
+  Held: ComponentType<{ bot: Bot }>;
+  /** On its job: a payout went out, and the server's answer wasn't one its preset knows. */
+  Unsure: ComponentType<{ bot: Bot }>;
+  /** Where a job is set: what it types on the account, and the note on the server's rules. */
+  Types: ComponentType<{ bot: Bot; kind: "sell" | "auction" | "payout" | "stars" | null }>;
+  /** The way to the value that has to be put right, for who can do that. */
   Fix: ComponentType<{ bot: Bot; variant: "default" | "outline" }>;
-  /** What can be done about a server without a preset. */
-  NoneYet: ComponentType<{ server: ServerId }>;
-  /** In the first run, once the person said where their bots play. */
-  Introduce: ComponentType<{ server: ServerId; onDone: () => void }>;
+  /** What can be done for a bot that goes by no preset. */
+  NoneYet: ComponentType<{ bot: Bot }>;
 }
 
 export interface Activity {
@@ -46,7 +50,7 @@ export interface Activity {
     Example: ComponentType;
     Faults?: ComponentType;
   };
-  /** Only in D9: the other topics have one preset, and a switch for it. */
+  /** Only in D9: the other topics have one preset, which D3 has a switch for. */
   presets?: PresetParts;
 }
 

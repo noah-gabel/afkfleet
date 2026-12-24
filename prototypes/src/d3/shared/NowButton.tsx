@@ -29,12 +29,16 @@ export function useNow(bot: Bot, key: string) {
   const off =
     turns === null || kind === undefined || !rests(turns, kind)
       ? null
-      : turns.fault === null
-        ? "It isn't on its spot. Nothing is sold or sent until it's back"
-        : turns.fault.misfit === undefined
-          ? "Its job has a fault"
-          : "Its job has stopped: the server isn't as its preset says";
-  const away = notOnline(bot) ?? off;
+      : turns.fault !== null
+        ? "Its job has a fault"
+        : turns.offAt === null
+          ? "Its job waits: the server isn't as its preset says"
+          : "It isn't on its spot. Nothing is sold or sent until it's back";
+  const unsure =
+    turns?.unsure?.key === key
+      ? "Nobody knows yet whether its last payout arrived. Say so first"
+      : null;
+  const away = notOnline(bot) ?? unsure ?? off;
   return {
     away,
     /** From 0 to 1, or null when it hasn't got the bot. */

@@ -1,16 +1,16 @@
-// What a server's details mean in plain words: what they bring, what a bot types and reads because of
-// them, who holds them, and what's to do where a server isn't as they say.
-import type { Group } from "../d3/a/declared";
+// What a preset means in plain words: what it brings, what a bot types and reads because of it, and which
+// bots go by it.
 import { listed } from "../shared/format";
 import {
   allows,
+  type DetailKey,
   type Details,
-  hasDetails,
-  type Misfit,
-  ownKeys,
+  detailOf,
+  type OwnPreset,
   type PresetWorld,
-  type ServerCopy,
+  type Shipped,
 } from "../shared/world/presets";
+import type { TaskKind } from "../shared/world/turnTypes";
 import type { Bot, ServerId, World } from "../shared/world/types";
 
 /** D9's part of the world, which every screen here needs. */
@@ -27,21 +27,6 @@ export function together(names: readonly string[]): string {
   return names.length < 2 ? last : `${names.slice(0, -1).join(", ")} and ${last}`;
 }
 
-/** The jobs and tasks a server's details make possible, as they're called elsewhere. */
-export const OWN_JOBS: readonly {
-  group: Group & ("sell" | "auction" | "payout" | "stars");
-  name: string;
-  beside: boolean;
-}[] = [
-  { group: "sell", name: "Sell", beside: false },
-  { group: "auction", name: "Auction", beside: false },
-  { group: "payout", name: "Pay out", beside: true },
-  { group: "stars", name: "Stars to spawners", beside: true },
-];
-
-/** The jobs that work on any server. */
-export const ANYWHERE: readonly string[] = ["AFK", "Click-farm", "Mine", "Place"];
-
 /** What `details` bring, in the middle of a sentence. */
 export function broughtBy(details: Details): readonly string[] {
   return [
@@ -53,56 +38,82 @@ export function broughtBy(details: Details): readonly string[] {
   ].filter((one) => one !== null);
 }
 
-/** Each command a bot may type because of `details`: its name, and what for. */
-export function typedBy(details: Details): readonly { command: string; does: string }[] {
-  return [
-    { command: details.sell, does: "opens the sell menu, where it sells what you picked" },
-    { command: details.balance, does: "asks for the balance" },
-    { command: details.pay, does: "pays the player you chose, when you said so" },
-    { command: details.auction, does: "puts items up for auction at your prices" },
-    { command: details.stars, does: "turns stars into spawners" },
-  ].filter((one) => one.command !== "");
-}
+/** The tasks that type something because of a preset. */
+export type Typing = "sell" | "auction" | "payout" | "stars";
 
-/** What a bot reads because of `details`. */
-export function readBy(details: Details): readonly string[] {
-  const values = [
-    details.money === "" ? null : "balance",
-    details.starsLine === "" ? null : "stars",
-  ].filter((one) => one !== null);
-  return [
-    allows(details, "sell") ? "the sell menu, and the server's answer to a sale" : null,
-    values.length === 0 ? null : `your ${listed(values)} at the side of the game's screen`,
-    details.elsewhere === ""
-      ? null
-      : "the server's message that someone else logged in, so it makes room for you",
-  ].filter((one) => one !== null);
-}
+const TYPES: readonly { kind: Typing; key: DetailKey; does: string }[] = [
+  { kind: "sell", key: "sell", does: "opens the sell menu, where it sells only what you picked" },
+  { kind: "auction", key: "auction", does: "puts items up for auction at your prices" },
+  { kind: "payout", key: "balance", does: "asks for the balance first" },
+  { kind: "payout", key: "pay", does: "sends the money to the player you chose" },
+  { kind: "stars", key: "stars", does: "turns stars into spawners" },
+];
 
-/** `Version 3`, `Version 3, with 1 value of your fleet's own`, `Set up by your fleet`. */
-export function versionWords(copy: ServerCopy): string {
-  if (copy.preset === null) {
-    return hasDetails(copy) ? "Set up by your fleet" : "No preset";
+/** Each command a bot types for `kind` because of `details`, by its name, and what for. */
+export const typedBy = (
+  details: Details,
+  kind: Typing,
+): readonly { command: string; does: string }[] =>
+  TYPES.filter((one) => one.kind === kind && details[one.key] !== "").map(({ key, does }) => ({
+    command: details[key],
+    does,
+  }));
+
+/** What a bot reads for `kind`. */
+export function readFor(kind: TaskKind): string {
+  switch (kind) {
+    case "sell":
+      return "the menu that opens, and the server's answer to the sale";
+    case "payout":
+      return "its balance, and the server's answer to the payout";
+    case "auction":
+      return "the server's answer to each listing";
+    default:
+      return "its stars at the side of the game's screen";
   }
-  const own = ownKeys(copy).length;
-  const version = `Version ${copy.preset.version}`;
-  return own === 0
-    ? version
-    : `${version}, with ${own === 1 ? "1 value" : `${own} values`} of your fleet's own`;
 }
 
-/** The bots of the person's that play on `server`. */
-export const botsOn = (world: World, server: ServerId): readonly Bot[] =>
-  world.bots.filter((bot) => bot.server === server);
+/** Where `now` types other commands than `before`: `/bal instead of /balance`. */
+export const otherCommands = (now: Details, before: Details): readonly string[] =>
+  (Object.keys(now) as DetailKey[])
+    .filter((key) => detailOf(key).kind === "command" && now[key] !== before[key])
+    .map((key) =>
+      now[key] === ""
+        ? `nothing in the place of ${before[key]}`
+        : before[key] === ""
+          ? `${now[key]} too`
+          : `${now[key]} instead of ${before[key]}`,
+    );
 
-/** Those whose job stopped, since the server isn't as their preset says. */
-export function stoppedOn(world: World, server: ServerId): readonly { bot: Bot; misfit: Misfit }[] {
-  return botsOn(world, server).flatMap((bot) => {
-    const misfit = bot.state === "online" ? bot.turns?.fault?.misfit : undefined;
-    return misfit === undefined ? [] : [{ bot, misfit }];
-  });
+/** `Version 3`, `Version 3, with 1 correction`. */
+export function versionWords({ version, corrections }: Shipped): string {
+  const many = Object.keys(corrections).length;
+  return many === 0
+    ? `Version ${version}`
+    : `Version ${version}, with ${many === 1 ? "1 correction" : `${many} corrections`}`;
 }
 
-/** Whether the newest details of `server` say something else than what didn't fit. */
-export const isAnswered = ({ details }: ServerCopy, { key, knows }: Misfit): boolean =>
-  details[key] !== knows;
+/** The bots the person can see that go by the preset that ships for `server`. */
+export const goByShipped = (world: World, server: ServerId): readonly Bot[] =>
+  presetsOf(world).shipped[server] === undefined
+    ? []
+    : world.bots.filter(
+        (bot) => bot.server === server && presetsOf(world).picks[bot.name] === undefined,
+      );
+
+/** The bots the person can see that go by the preset `id`. */
+export const goByOwn = (world: World, id: string): readonly Bot[] =>
+  world.bots.filter((bot) => presetsOf(world).picks[bot.name]?.id === id);
+
+/** `kim's`, or `your own`. */
+export const ofWhom = ({ me }: World, { owner }: Pick<OwnPreset, "owner">): string =>
+  owner === me ? "your own" : `${owner}'s`;
+
+/** The names of `bots` in a phrase, or how many where they are many. */
+export const botsWords = (bots: readonly Bot[]): string =>
+  bots.length <= 3
+    ? together(bots.map((bot) => bot.name))
+    : listed(
+        bots.map((one) => one.name),
+        "bots",
+      );

@@ -212,11 +212,30 @@ export interface BotTurns {
   noSales: boolean;
   /** What only its person can put right, in plain words. */
   needs: { key: string; text: string; at: number } | null;
+  /** The job broke: when, and the number an admin finds the reason under. */
+  fault: { at: number; id: string } | null;
   /**
-   * The job broke: when, and the number an admin finds the reason under. `misfit`: nothing in the job is
-   * wrong, the server isn't as the bot's preset says (D9).
+   * D9: the server isn't as the bot's preset says, so the job waits. It goes on by itself once the two fit
+   * again: nobody has to start anything.
    */
-  fault: { at: number; id: string; misfit?: Misfit } | null;
+  held: { at: number; key: string; kind: TaskKind; misfit: Misfit } | null;
+  /**
+   * D9: a payout went out, and the server's answer wasn't one the preset knows. It's never sent again until
+   * somebody says so; the rest of the job goes on. `left`: they said it stays stopped.
+   */
+  unsure: {
+    key: string;
+    at: number;
+    money: number;
+    to: string;
+    /** What the server said. */
+    said: string;
+    left: boolean;
+  } | null;
+  /** D9: somebody looks at a menu through it, and its job pauses until then. */
+  lookedUntil: number | null;
+  /** The bar's: its next payout takes long enough to see something wait for it. */
+  slowPayout: boolean;
   /** What the job sent and read, the newest first. */
   exchanges: readonly Exchange[];
   /** Since when each task could have had its turn: the bot was on, and its job had it. */

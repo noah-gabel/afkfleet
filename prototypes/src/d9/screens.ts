@@ -1,39 +1,46 @@
-// The screens under Servers, each as the short name the shell keeps for the way back: a preset's own
-// screen, a server's details for an admin, and in option B one of a preset's own jobs.
-import { type Group, JOBS, TASKS_BESIDE } from "../d3/a/declared";
+// The screens under Servers, each as the short name the shell keeps for the way back: a preset that ships,
+// one that somebody made, and the form one is made or changed in.
 import { DETAIL_KEYS, type DetailKey } from "../shared/world/presets";
 import type { ServerId } from "../shared/world/types";
 
 export type Screen =
   | { at: "list" }
-  | { at: "preset"; server: ServerId }
   /** `focus`: the value the person came for. */
-  | { at: "details"; server: ServerId; focus: DetailKey | null }
-  | { at: "job"; server: ServerId; group: Group };
-
-export const presetScreen = (server: ServerId): string => server;
-export const detailsScreen = (server: ServerId, focus?: DetailKey): string =>
-  focus === undefined ? `${server} details` : `${server} details ${focus}`;
-export const jobScreen = (server: ServerId, group: Group): string => `${server} job ${group}`;
+  | { at: "shipped"; server: ServerId; focus: DetailKey | null }
+  | { at: "own"; id: string }
+  | { at: "new"; server: ServerId | null }
+  | { at: "copy"; server: ServerId }
+  | { at: "edit"; id: string; focus: DetailKey | null };
 
 const SERVER_IDS: readonly ServerId[] = ["hugo", "example", "creative"];
-const GROUPS: readonly Group[] = [
-  ...JOBS.map((job) => job.id),
-  ...Object.values(TASKS_BESIDE).map((task) => task.id),
-];
+
+const named = (...parts: readonly (string | undefined)[]) =>
+  parts.filter((one) => one !== undefined).join(" ");
+
+export const shippedScreen = (server: ServerId, focus?: DetailKey): string =>
+  named("shipped", server, focus);
+export const ownScreen = (id: string): string => named("own", id);
+export const newScreen = (server?: ServerId): string => named("new", server);
+export const copyScreen = (server: ServerId): string => named("copy", server);
+export const editScreen = (id: string, focus?: DetailKey): string => named("edit", id, focus);
 
 /** The screen named `name`; the list for none, and for a name nobody gave. */
 export function readScreen(name: string | null): Screen {
-  const [first, what, which] = (name ?? "").split(" ");
-  const server = SERVER_IDS.find((one) => one === first);
-  if (server === undefined) {
-    return { at: "list" };
+  const [what = "", which = "", key] = (name ?? "").split(" ");
+  const server = SERVER_IDS.find((one) => one === which);
+  const focus = DETAIL_KEYS.find((one) => one === key) ?? null;
+  switch (what) {
+    case "shipped":
+      return server === undefined ? { at: "list" } : { at: "shipped", server, focus };
+    case "copy":
+      return server === undefined ? { at: "list" } : { at: "copy", server };
+    case "new":
+      return { at: "new", server: server ?? null };
+    case "own":
+      return { at: "own", id: which };
+    case "edit":
+      return { at: "edit", id: which, focus };
+    default:
+      return { at: "list" };
   }
-  if (what === "details") {
-    return { at: "details", server, focus: DETAIL_KEYS.find((key) => key === which) ?? null };
-  }
-  const group = GROUPS.find((one) => one === which);
-  return what === "job" && group !== undefined
-    ? { at: "job", server, group }
-    : { at: "preset", server };
 }

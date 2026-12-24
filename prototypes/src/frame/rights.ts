@@ -14,3 +14,9 @@ export function useManages(): (bot: Pick<Bot, "sharedBy">) => boolean {
   const right = useContext(RightContext);
   return (bot) => bot.sharedBy === null || right === "manage";
 }
+
+/** Whether the person may do more with `bot` than look at it: with View alone, nothing acts on it. */
+export function useControls(): (bot: Pick<Bot, "sharedBy">) => boolean {
+  const right = useContext(RightContext);
+  return (bot) => bot.sharedBy === null || right !== "view";
+}

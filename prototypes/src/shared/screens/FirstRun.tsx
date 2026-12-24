@@ -24,25 +24,7 @@ export function FirstRun() {
   // D1's words for it are "jobs" and "quick actions", which only one of D3's options has.
   const activity = useActivity();
   const inD1 = activity === null;
-  const Introduce = activity?.presets?.Introduce;
-  const [introducing, setIntroducing] = useState(false);
   const last = step === STEPS.length - 1;
-  if (introducing && Introduce !== undefined) {
-    const done = () => {
-      setIntroducing(false);
-      setStep(step + 1);
-    };
-    return (
-      <main className="flex h-full flex-col items-center overflow-y-auto p-6">
-        <div
-          data-name="first-run"
-          className="m-auto flex min-h-96 w-full max-w-md flex-col gap-4 surface-card p-6"
-        >
-          <Introduce server={server} onDone={done} />
-        </div>
-      </main>
-    );
-  }
   return (
     <main className="flex h-full flex-col items-center overflow-y-auto p-6">
       <div
@@ -67,7 +49,11 @@ export function FirstRun() {
         <div aria-live="polite" className="flex flex-col gap-1.5">
           <h1 className="type-hero">{title}</h1>
           <p className="text-muted-foreground">
-            {step === 3 && !inD1 ? "This decides what your bots can do there." : line}
+            {step !== 3 || inD1
+              ? line
+              : activity.presets === undefined
+                ? "This decides what your bots can do there."
+                : "This says where your first bot will play. You can change it for each bot later."}
           </p>
         </div>
         {step === 3 ? (
@@ -106,8 +92,6 @@ export function FirstRun() {
             onClick={() => {
               if (last) {
                 act({ type: "first-run", server });
-              } else if (step === 3 && server === "hugo" && Introduce !== undefined) {
-                setIntroducing(true);
               } else {
                 setStep(step + 1);
               }

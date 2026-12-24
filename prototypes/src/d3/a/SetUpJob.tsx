@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useManages } from "../../frame/rights";
 import { useAppWindow } from "../../frame/window";
+import { useActivity } from "../../shared/activity";
 import { isHere } from "../../shared/bot/state";
 import { capital, listed } from "../../shared/format";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
@@ -13,7 +14,6 @@ import { Button } from "../../shared/ui";
 import { serverOf } from "../../shared/world/jobs";
 import { postHere } from "../../shared/world/post";
 import type { Bot, JobId } from "../../shared/world/types";
-import { useWorld } from "../../shared/world/world";
 import type { JobSetup } from "../own";
 import { PriceList } from "../shared/Prices";
 import { useSetup } from "../shared/useSetup";
@@ -75,7 +75,7 @@ export function SetUpJob({
   const { note } = useAppWindow();
   const preset = usePreset()(bot);
   const brings = useBrings()(bot);
-  const { world } = useWorld();
+  const presets = useActivity()?.presets;
   const manages = useManages()(bot);
   const [draft, setDraft] = useState<JobSetup>(() => withSpot(setup, setup.job, bot));
   const [at, setAt] = useState<At>(edit ? { view: "all", job: setup.job } : { view: "catalogue" });
@@ -106,8 +106,6 @@ export function SetUpJob({
     const offered = JOBS.filter((job) => canDo(job.id));
     const missed = preset === "on" ? JOBS.filter((job) => !canDo(job.id)) : [];
     const { name: server } = serverOf(bot.server);
-    // D9, B: a preset's jobs are its own, beside those that are the same everywhere.
-    const hasOwnJobs = world.presets?.option === "b";
     const choose = (job: JobId) => {
       setDraft(withSpot(draft, job, bot));
       if (jobInfo(job).settings.length === 0) {
@@ -142,11 +140,6 @@ export function SetUpJob({
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="font-semibold">
                       {job.name}
-                      {hasOwnJobs && job.needsPreset ? (
-                        <span data-name="by-preset" className="font-normal text-muted-foreground">
-                          , by the {server} preset
-                        </span>
-                      ) : null}
                       {isNow ? (
                         <span className="font-normal text-muted-foreground"> · its job now</span>
                       ) : null}
@@ -175,6 +168,7 @@ export function SetUpJob({
             knows.
           </p>
         )}
+        {presets === undefined || preset !== "on" ? null : <presets.Types bot={bot} kind={null} />}
       </Sheet>
     );
   }
@@ -184,6 +178,11 @@ export function SetUpJob({
   const title = `${bot.name}'s job: ${name}`;
   const back = () => setAt({ view: "catalogue" });
   const start = on && !(edit && job === setup.job) ? "Start" : "Save";
+  // D9: what the job types on the account, and the note on the server's rules, where it's set.
+  const types =
+    presets !== undefined && (job === "sell" || job === "auction") ? (
+      <presets.Types bot={bot} kind={job} />
+    ) : null;
 
   if (at.view === "saved") {
     const beside = besideWords({ ...draft, job }, manages);
@@ -222,6 +221,7 @@ export function SetUpJob({
         >
           Change the settings
         </Button>
+        {types}
       </Sheet>
     );
   }
@@ -247,6 +247,7 @@ export function SetUpJob({
         }
       >
         <Controls bot={bot} setup={draft} group={job} next={NEXT} onChange={setDraft} />
+        {types}
       </Sheet>
     );
   }
@@ -293,6 +294,7 @@ export function SetUpJob({
         draft={draft}
         onChange={setDraft}
       />
+      {last ? types : null}
     </Sheet>
   );
 }

@@ -1,33 +1,34 @@
-// "Servers" (D1-6): on top the presets, each with this person's own switch, and under them where bots play.
-// A Member sees the servers of their own bots and no value of any; an admin sees the fleet's, what came
-// with an update, and which server isn't as its preset says.
+// "Servers" (D1-6, D9-1 to D9-4): on top the presets that come with afkfleet, which apply by themselves, then
+// the person's own and those shared with the fleet, then where their bots play. Nothing here is switched.
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { NOT_HERE, useAppWindow } from "../frame/window";
-import { plural } from "../shared/format";
+import { capital, plural } from "../shared/format";
 import { ServerMark } from "../shared/icons";
 import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Badge, Button, Panel, Rows, ScreenHead } from "../shared/ui";
-import { SERVERS } from "../shared/world/jobs";
-import { hasDetails } from "../shared/world/presets";
-import type { Server } from "../shared/world/types";
+import { SERVERS, serverOf } from "../shared/world/jobs";
+import type { OwnPreset } from "../shared/world/presets";
+import { changedInOriginal, heldOn } from "../shared/world/servers";
+import type { Bot, Server } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { Notices } from "./Notices";
-import { Outdated } from "./Outdated";
-import { detailsScreen, presetScreen } from "./screens";
-import { usePresetToggle } from "./usePresetToggle";
+import { newScreen, ownScreen, shippedScreen } from "./screens";
 import { VersionCheck } from "./VersionCheck";
-import { ANYWHERE, botsOn, broughtBy, presetsOf, stoppedOn, together, versionWords } from "./words";
+import { broughtBy, goByOwn, goByShipped, presetsOf, together, versionWords } from "./words";
 
 export function ServersList() {
   const { world } = useWorld();
   const { note } = useAppWindow();
+  const { openServer } = useShell();
   const admin = world.persona === "admin";
-  const { servers } = presetsOf(world);
-  const presets = SERVERS.filter(({ id }) => hasDetails(servers[id]));
-  // A Member's list is where their own bots play; a fleet's other servers are an admin's matter.
-  const shown = SERVERS.filter(({ id }) => admin || botsOn(world, id).length > 0);
-  const unfit = SERVERS.filter(({ id }) => stoppedOn(world, id).length > 0);
+  const { shipped, own } = presetsOf(world);
+  const come = SERVERS.filter(({ id }) => shipped[id] !== undefined);
+  // The person's own first. One of somebody else's that isn't shared isn't here.
+  const made = own
+    .filter((one) => one.owner === world.me || one.shared)
+    .toSorted((one, other) => Number(other.owner === world.me) - Number(one.owner === world.me));
+  const played = SERVERS.filter(({ id }) => world.bots.some((bot) => bot.server === id));
   return (
     <div data-name="servers">
       <Moves className="flex flex-col gap-3">
@@ -42,27 +43,54 @@ export function ServersList() {
             </Button>
           ) : null}
         </ScreenHead>
-        {admin ? unfit.map(({ id }) => <Outdated key={id} server={id} />) : null}
-        {admin ? <Notices /> : null}
-        <Panel name="presets" title="Presets">
+        <Panel name="shipped-presets" title="Presets that come with afkfleet">
           <p className="mb-2 text-muted-foreground">
-            What a server lets your bots do beside standing there. Everyone switches them on for
-            themselves.
+            A preset knows a server: what to type there, and what the answers mean. It applies by
+            itself to every bot on its server.
           </p>
           <Moves as="ul" className="-mb-1 rule-y">
-            {presets.map((server) => (
-              <PresetRow key={server.id} server={server} />
+            {come.map((server) => (
+              <ShippedRow key={server.id} server={server} />
             ))}
           </Moves>
         </Panel>
+        <Panel
+          name="own-presets"
+          title="Your own, and shared with the fleet"
+          aside={
+            <Button
+              data-name="new-preset"
+              variant="outline"
+              size="sm"
+              onClick={() => openServer?.(newScreen())}
+            >
+              <PlusIcon aria-hidden />
+              New preset
+            </Button>
+          }
+        >
+          <p className="mb-2 text-muted-foreground">
+            Anyone can make one, for any server. A bot goes by it once someone with Manage picks it
+            on the bot's page.
+          </p>
+          {made.length === 0 ? (
+            <p data-name="no-own-presets">None yet.</p>
+          ) : (
+            <Moves as="ul" className="-mb-1 rule-y">
+              {made.map((preset) => (
+                <OwnRow key={preset.id} preset={preset} />
+              ))}
+            </Moves>
+          )}
+        </Panel>
         <h2 data-key="where" className="mt-1 type-section">
-          {admin ? "The fleet's servers" : "Where your bots play"}
+          Where your bots play
         </h2>
-        {shown.length === 0 ? (
+        {played.length === 0 ? (
           <p className="text-muted-foreground">Nowhere yet: you have no bot.</p>
         ) : (
           <Rows>
-            {shown.map((server) => (
+            {played.map((server) => (
               <ServerRow key={server.id} server={server} admin={admin} />
             ))}
           </Rows>
@@ -72,60 +100,138 @@ export function ServersList() {
   );
 }
 
-function PresetRow({ server: { id, name } }: { server: Server }) {
-  const { world } = useWorld();
-  const { openServer } = useShell();
-  const { control, question } = usePresetToggle(id);
-  const copy = presetsOf(world).servers[id];
-  const bots = botsOn(world, id).length;
-  const brings = together(broughtBy(copy.details));
+/** A preset's row: its name leads to its screen, `about` and `more` stand under it. */
+function PresetRow({
+  name,
+  label,
+  server,
+  badge,
+  about,
+  more,
+  news,
+  onOpen,
+}: {
+  name: string;
+  label: string;
+  server: Server;
+  badge?: ReactNode;
+  about: string;
+  more: ReactNode;
+  /** What waits for the person there. */
+  news: string | null;
+  onOpen: () => void;
+}) {
   return (
-    <li data-name="preset-row" data-key={id} className="flex flex-col gap-2.5 py-3">
-      <div className="flex items-start gap-3">
-        <ServerMark id={id} size="size-11" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+    <li data-name={name} className="flex items-start gap-3 py-3">
+      <ServerMark id={server.id} size="size-11" />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <button
             type="button"
             data-name="open-preset"
-            onClick={() => openServer?.(presetScreen(id))}
-            className="flex items-center gap-1 self-start rounded-sm text-left font-semibold underline-offset-4 hover:underline"
+            onClick={onOpen}
+            className="flex items-center gap-1 rounded-sm text-left font-semibold underline-offset-4 hover:underline"
           >
-            {name} preset
+            {label}
             <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
           </button>
-          <span>
-            {brings.charAt(0).toUpperCase()}
-            {brings.slice(1)}.
+          {badge}
+        </span>
+        <span>{about}</span>
+        <span className="flex flex-wrap gap-x-3 text-note text-muted-foreground">{more}</span>
+        {news === null ? null : (
+          <span data-name="preset-news" className="text-note font-semibold tone-warning tone-word">
+            {news}
           </span>
-          <span className="flex flex-wrap gap-x-3 text-note text-muted-foreground">
-            <span>
-              {bots === 0
-                ? "None of your bots plays there"
-                : `${plural(bots, "of your bots plays", "of your bots play")} there`}
-            </span>
-            <VersionCheck server={id} />
-            {copy.preset === null ? <span>{versionWords(copy)}</span> : null}
-          </span>
-        </div>
-        {control}
+        )}
       </div>
-      {question}
     </li>
   );
 }
 
-function ServerRow({
-  server: { id, name, motd, address },
-  admin,
-}: {
-  server: Server;
-  admin: boolean;
-}) {
+const usedBy = (bots: readonly Bot[]): string =>
+  bots.length === 0
+    ? "None of your bots uses it"
+    : plural(bots.length, "of your bots uses it", "of your bots use it");
+
+function ShippedRow({ server }: { server: Server }) {
   const { world } = useWorld();
   const { openServer } = useShell();
-  const copy = presetsOf(world).servers[id];
-  const bots = botsOn(world, id);
-  const has = hasDetails(copy);
+  const shipped = presetsOf(world).shipped[server.id];
+  if (shipped === undefined) {
+    return null;
+  }
+  const admin = world.persona === "admin";
+  const bots = goByShipped(world, server.id);
+  const held = admin ? heldOn(world, (bot) => bots.includes(bot)) : [];
+  const { asks } = shipped;
+  return (
+    <PresetRow
+      name="shipped-row"
+      label={server.name}
+      server={server}
+      about={`Brings ${together(broughtBy(shipped.details))}.`}
+      more={
+        <>
+          <span>{usedBy(bots)}</span>
+          <VersionCheck server={server.id} />
+          <span>{versionWords(shipped)}</span>
+        </>
+      }
+      news={
+        held.length > 0
+          ? "Something isn't as it says any more. You can put it right."
+          : admin && asks.length > 0
+            ? `The new version says something else for ${plural(asks.length, "corrected value")}. You decide.`
+            : null
+      }
+      onOpen={() => openServer?.(shippedScreen(server.id, held[0]?.key))}
+    />
+  );
+}
+
+function OwnRow({ preset }: { preset: OwnPreset }) {
+  const { world } = useWorld();
+  const { openServer } = useShell();
+  const server = serverOf(preset.server);
+  const isMine = preset.owner === world.me;
+  const brings = broughtBy(preset.details);
+  return (
+    <PresetRow
+      name="own-row"
+      label={preset.name}
+      server={server}
+      badge={
+        <Badge strong={isMine}>
+          {isMine ? (preset.shared ? "Yours, shared" : "Only you") : `By ${preset.owner}`}
+        </Badge>
+      }
+      about={
+        brings.length === 0
+          ? `For ${server.name}. Nothing is filled in yet.`
+          : `For ${server.name}: ${together(brings)}.`
+      }
+      more={
+        <>
+          <span>{usedBy(goByOwn(world, preset.id))}</span>
+          <VersionCheck server={preset.server} />
+        </>
+      }
+      news={
+        isMine && changedInOriginal(world, preset) !== null
+          ? `The ${server.name} preset has changed. Your copy hasn't.`
+          : null
+      }
+      onOpen={() => openServer?.(ownScreen(preset.id))}
+    />
+  );
+}
+
+function ServerRow({ server, admin }: { server: Server; admin: boolean }) {
+  const { world } = useWorld();
+  const { note } = useAppWindow();
+  const { id, name, motd, address } = server;
+  const bots = world.bots.filter((bot) => bot.server === id);
   return (
     <li
       data-name="server-row"
@@ -134,27 +240,14 @@ function ServerRow({
     >
       <ServerMark id={id} size="size-11" />
       <div className="flex min-w-0 flex-1 basis-52 flex-col gap-0.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold">{name}</span>
-          <Badge strong={has}>{has ? `${name} preset` : "No preset"}</Badge>
-          {admin && has ? (
-            <span data-name="preset-version" className="text-note text-muted-foreground">
-              {versionWords(copy)}
-            </span>
-          ) : null}
-        </div>
+        <span className="font-semibold">{name}</span>
         <span className="truncate">{motd}</span>
         <span className="text-note text-muted-foreground">
-          {address ?? "Its address comes with the preset"} ·{" "}
-          {bots.length === 0 ? "no bot of yours" : together(bots.map((bot) => bot.name))}
+          {address === null ? "" : `${address} · `}
+          {capital(together(bots.map((bot) => bot.name)))}
         </span>
-        {has || admin ? null : (
-          <span className="text-note text-muted-foreground">
-            {together(ANYWHERE)} work there. Selling and payouts need a preset.
-          </span>
-        )}
       </div>
-      <div className="flex shrink-0 flex-col gap-0.5">
+      <div className="flex w-44 shrink-0 flex-col gap-0.5">
         <span data-name="ping" className="font-mono text-xs">
           {world.life.pings[id]} ms
         </span>
@@ -162,13 +255,12 @@ function ServerRow({
       </div>
       {admin ? (
         <Button
-          data-name="open-details"
           variant="outline"
           size="sm"
-          aria-label={`Details of ${name}`}
-          onClick={() => openServer?.(detailsScreen(id))}
+          aria-label={`Edit ${name}`}
+          onClick={() => note(`Editing a server: ${NOT_HERE.toLowerCase()}`)}
         >
-          Details
+          Edit
         </Button>
       ) : null}
     </li>
