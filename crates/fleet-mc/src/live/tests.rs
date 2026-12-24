@@ -1381,6 +1381,45 @@ fn window_0_is_as_it_was_told_behind_the_next_screen(#[case] next: MenuKind) {
     assert_eq!(at(&facts, 9), known);
 }
 
+/// A jukebox, a chest that tells the bot's slots, and a third screen, all in
+/// one frame: the third stands before what the chest told, not before what
+/// the bot had when the jukebox opened.
+#[rstest]
+#[case::a_lectern(MenuKind::Lectern)]
+#[case::a_jukebox(MenuKind::Jukebox)]
+fn what_a_chest_between_two_screens_told_is_what_the_bot_has(#[case] next: MenuKind) {
+    let of_a_script = |scene: &Scene| -> Vec<_> {
+        let inventory = scene.view().inventory;
+        (9..45)
+            .map(|index| {
+                let item = inventory.slot(index).and_then(|slot| slot.item());
+                item.map(|item| u16::try_from(item.count().get()).unwrap())
+            })
+            .collect()
+    };
+    let mut scene = Scene::told();
+
+    scene.frame([
+        sent(&opening(MenuKind::Jukebox)),
+        sent(&opening_in(OTHER, MenuKind::Generic9x3)),
+        sent(&content(OTHER, chest(27, &other()[9..45]))),
+        sent(&opening_in(OTHER + 1, next)),
+    ]);
+    let open = of_a_script(&scene);
+    scene.closes();
+
+    let as_told: Vec<_> = (9..45).map(Some).collect();
+    assert_eq!(open, as_told, "for a script, while the screen is open");
+    assert_eq!(
+        of_a_script(&scene),
+        as_told,
+        "for a script, once it's closed"
+    );
+    // A jukebox's window has the bot's slots, and told none of them.
+    let known = (next == MenuKind::Lectern).then(|| "9 minecraft:stone".to_owned());
+    assert_eq!(at(&scene.facts(), 9), known);
+}
+
 /// A screen that opens and closes in one frame with no content: azalea has
 /// copied its empty slots over window 0 before fleet-mc reads of either.
 #[rstest]
