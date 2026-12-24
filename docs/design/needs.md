@@ -149,3 +149,35 @@ A job, a background task and a quick action are scripts, and each declares what 
 - **A job's picture:** the declared item in an inventory slot.
 - **Chat lines of one kind in a row** (a line per sale) are grouped into one that counts. Which lines are of one kind comes with D5's chat classes.
 - **States to draw:** a setup that's incomplete ("Say who gets the money, then it begins"); a thing the server's preset lacks; an agent too old for a job.
+
+## D2: the look and the motion
+Decided on 2026-12-23 and 24 (D2-1 to D2-10, D3-9, T-5, D1-11). The look needs almost nothing from the engine or the server; it needs a good deal in the app, and it changes the app's checks. What the architecture review found is summed up in [D2](D2-look-and-motion.md), "What the reviews found".
+
+### From the server and the agent
+| What the screen shows | Needs | Exists | How fresh | While it's missing |
+|---|---|---|---|---|
+| Hearts, hunger and items as the game's own pictures (T-5, D3-5) | **A reader of its own for the client jar's flat pictures:** the item textures and the interface's sprites for hearts and food. The live view's reader (spike S3) reads block models for a 3D view, which isn't this. Which picture belongs to which item; a block that has no flat picture is shown by its block's face; tinted items and animated strips need their rule | No | Read once per version of the game, kept on the PC | Our drawn pictures |
+| An item with no picture at all (a chest, a head, a banner have none even in the jar; a real bot can hold any item) | One neutral tile with the item's name, beside the drawn set | No | - | - |
+| Where the jar comes from | As the build track decided for the live view (Plan.md P18.9): asked once, one known file, checked by its hash. The look asks nothing new | In work | - | Our drawn pictures |
+| How pictures reach the window | Small pictures as `data:` addresses pass the app's policy as it is (`img-src 'self' data:`). One sheet of the pictures in use, sent once, not a call per slot | No | - | - |
+| "Blur behind windows" (D2-2) | Nothing from the server. One more value kept on the PC (S92, already amended by D1-9) | No | - | Blur on |
+
+### In the app
+- **The tokens:** one look, folded into the app's two themes: the user's values (D2-1) as `:root` and `.dark`, with the window's own background colour changed to match (`window_theme.rs` and its test). The corner scale grows a step (cards and sheets are rounder than controls) and pills exist for small labels: the theme guard's list and the radius test change with them, under an ADR that amends U91, U92, U100 and U101.
+- **A Sheet and a Menu of the app's own** (D2-7): focus kept inside, the page behind inert, Escape, focus back to what opened it, stacking, scrolling at 800×600; a mode for sheets that show a secret, which close at once and leave nothing on the page. The usual library's components add styles the app's policy blocks.
+- **A motion module:** a spring that keeps a motion's speed when it's turned around; position, scale and opacity only; the six moments of motion 2, the fold and a rolling number on it. With it:
+  - **an "off" for tests** (everything at its end at once) and **a "nothing moves" signal** that the contrast sweep and the screenshots wait for: today's checks only finish what the browser itself animates, and would catch a frame in between;
+  - "reduce motion" read from the PC and followed when it changes;
+  - a leaving copy of something removed carries no IDs and is cleaned up when its parent goes;
+  - the fold sets the final layout at once and moves the content from its old place, so the page is laid out once and never flips its columns on the way.
+- **What may move by itself** (D2-8): a list keeps its order while the pointer or the focus is on it and offers the new one; a number that changes by itself is replaced in place; one "Pause updates" for chat and timeline.
+- **An inventory slot and an item's picture** as components, used by the inventory, the item window and a job's picture; a count over a picture with a rim in the card's colour, so it's readable over any texture.
+- **Density by the window's width** (D2-4): compact under about 960 px, and for the admin's tables anywhere. No stored value.
+- **The time picker's wheels** (D3-3) on the same motion module.
+- **Back** (D1-11): unchanged.
+
+### The app's checks
+- **The contrast sweep** gets a row for every new screen and state, and measures what the prototype's check measured: text over a picture and over a progress fill, placeholders, a really focused control.
+- **Every screenshot baseline is made anew** (280 today), each read before it's accepted, so the look changes in one pull request.
+- **Tests that say something is gone** meet the leaving copy for a few frames: they use the motion's "off".
+- **The unit tests' stand-ins** learn what the motion asks of the browser (frames, the size observer, the reduced-motion query).

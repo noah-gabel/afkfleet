@@ -1,6 +1,6 @@
 # D3: what a bot does (the modes rethink)
 
-- **Status:** draft for review. Nothing here is decided except what [decisions.md](decisions.md) lists.
+- **Status:** decided on 2026-12-23: option A, built on what a job's script declares (see "What was decided"). The options, the reviews and the first recommendation stay below as the record of how it got there.
 - **Date:** 2026-12-23
 - **Builds on:** [D1](D1-structure.md) (the structure, option E) and [spike S6](S6-jobs-and-tasks.md) (a job, its tasks and quick actions on one bot).
 - **Prototype:** the options below, clickable, inside D1's structure, on the design track's local branch (`prototypes/`).
@@ -212,16 +212,59 @@ What speaks against it: the combinations. The limits have to be chosen with care
 
 **This was written before the prototypes existed,** and building them already weakened it: reason 4 holds only for selling alone, and reason 3 only for what has a line (see "What building the prototypes showed"). It stands here as it was, for the reviews to judge. D1's first recommendation didn't survive its reviews.
 
-## Open questions for the user
-Asked one at a time, after the reviews.
-1. Which option, or which mix.
-2. Which things make the first set (jobs, tasks and actions, or lines).
-3. Do today's step modes stay as a simple editor in the Workshop, or is "stand still and move a little" enough for normal users, with steps only for script authors?
-4. What a running bot shows: which counters, and how a problem is worded.
-5. Who may use something that gives money away: Control or Manage.
-6. May one bot copy another's whole setup, also another person's shared bot?
-7. One lease or two (S6): may a balance check run while the bot keeps farming?
-8. What a Member with their own step modes keeps (they may write private ones today).
+## What was decided
+On 2026-12-23, after the user had played all three options in the prototype with one task. Each is in [decisions.md](decisions.md) with its reason and what it binds.
+
+| | Decision |
+|---|---|
+| D3-1 | **Option A: jobs, background tasks and quick actions.** Both reviews had ranked C first; the user played all three and chose A |
+| D3-2 | Sell's default is "when the inventory is full"; a line like "Farming sweet berries · 1,2M per hour · last sale 6 s ago"; the hour as one line in the timeline; sales grouped in chat; it stands out only when something is wrong |
+| D3-3 | A payout on a schedule (every day, every X days, chosen weekdays, at a time) with one time picker everywhere: two wheels, a searchable time zone, the result in plain words, summer time handled |
+| D3-4 | A job's script declares its settings, its background tasks and its quick actions; the app shows exactly those, from a fixed set of controls; the server checks every value |
+| D3-5 | A job's picture is a real item in an inventory slot; real textures everywhere, our drawings as the fallback |
+| D3-6 | A schedule survives a stop, a job change and a restart; a payout missed while offline pays once |
+| D3-7 | A change restarts only what was changed; a running payout finishes first |
+| D3-8 | On a shared bot, the receiver, prices, amounts and the schedule, and "Pay out now", need Manage |
+| D3-10 | Two more controls: an item with a price, and the bot's spot (off its spot a job pauses and goes on by itself; the coordinates only for Manage; the bot never walks back) |
+| D3-11 | On a shared bot, Control changes the job and every other setting |
+| D3-12 | A normal user sees "What it sent and read" as plain, grouped activity; a command as its name only; a fault as one sentence with an error ID |
+| D3-13 | Control sees the balance |
+| D3-14 | Control may switch a payout on and off |
+| D3-15 | "The schedule" that needs Manage is that of anything that moves money or items away, the auction's listing time included |
+
+So the outcome is option A's screens on option B's declaration: what a friend sees is designed per job, and what a job may show comes from what its script declares. Option C's list isn't built.
+
+**What the build track has to deliver for it** is in [needs.md](needs.md), under D3. Three of the decisions change earlier ones: D3-6 narrows D1-8 (one stored record per task), D3-8 amends guard 4 of ADR-0037 (a receiver becomes a setting), and D3-12 keeps guard 5 in other words.
+
+## Carried on
+- **The first set of jobs** in the prototype is Sell, Mine, Place, Auction, Click-farm and AFK, with the tasks Pay out, Eat and Stars to spawners. Which of them ship first, and what each declares exactly, is decided with the presets (D9) and when they're built.
+- **Today's modes:** nothing of them is lost if every existing mode stays and is offered as a job without settings. Where a person's own step modes and the script editor live (the Workshop) wasn't asked.
+- **"Set up like another bot"** is in the prototype for a person's own bots. For a shared bot it needs one server action with a right on each side, or it stays out of the first build. Not asked.
+- **Found while building, not asked:** how often a real bot sells (the user's sells many times a minute, so an hour's line counts hundreds); "no sale for 5 minutes" is five minutes more than the time between two sales when it sells by the clock; someone with Control can replace a spot they can't see, and can't put it back.
+- **D9:** what a preset's update may change on a running bot, and where a person's switched-on presets are kept.
+- **D4:** the bot's page, with the job's card, its tasks and actions on it.
 
 ## How this will be tested
-Written once an option is approved. The task is the user's (T-3): **"make this bot sell sweet berries, and pay out every two days".** The user plays all three options with it before any question is asked.
+### Acceptance criteria
+The modes are right when all of these hold, for a normal user who has never seen a script.
+
+1. **A job without help:** from a bot's page, "Change job" leads through a job's own few steps to a running job, with sensible defaults; a job that needs no setting starts at one click.
+2. **Exactly what a job declares:** a job without a payout shows no payout switch and no "Pay out now", not greyed out; a job that declares nothing shows neither the tasks' nor the actions' box. No control exists that isn't one of the ten.
+3. **Sell when the inventory is full** is the default. Then there's no countdown and no progress bar; the line gives the rate per hour and the time since the last sale; the timeline has one line for the current hour; sale lines in chat are one group.
+4. **It's quiet when it works and loud when it doesn't:** when it should be selling and doesn't for too long, the job shows a problem in plain words and the bot is marked as needing its person.
+5. **The time picker:** scrolling, dragging, the arrow keys and typing each set hour and minute; the zone is found by typing part of its name and starts as the PC's own; the next time is said in plain words and is right on the two nights the clocks change (a time that doesn't exist runs at the next possible moment, one that comes twice runs once).
+6. **A schedule holds:** after a stop, a change of job and back, and a restart, the next payout is the same moment; a payout that came due while the bot was off pays once when it's back and says so.
+7. **A change restarts only its part:** changing a payout doesn't reset the job's rate or "last sale"; a payout that's running finishes first.
+8. **Nothing gives anything away before it's complete,** and every payout says what caused it.
+9. **Off its spot** a job pauses, says so, and goes on by itself after its wait once the bot is back; nothing is sold or clicked meanwhile; the screen says the bot doesn't walk back.
+10. **On a shared bot,** someone with Control can start, stop, change the job and its other settings, switch a payout and press "Sell now"; they can't change or see a receiver, a price or an amount, can't change a schedule that moves money or items away, and aren't offered "Pay out now". The server refuses each of these, not only the screen.
+11. **"What it sent and read"** shows every command and every matched line with its time, repeats grouped, a command as its name only, and never a script's text. A fault is one sentence with a copyable time and error ID.
+12. **A second press never undoes anything:** it waits its turn, and a third is refused with a reason.
+13. **Switching jobs loses nothing:** a job left and come back to has its settings, and its tasks as they were.
+
+### The task a friend must manage without help
+The user's own (T-3), given to a friend who has never seen the app, signed in as a normal user, with a bot that only stays online and has sweet berries in its inventory:
+
+> "Make this bot sell sweet berries, and pay out every two days."
+
+**It's managed when** the friend gets there without a hint, in under three minutes, and can then say, from the screen alone, what the bot is doing now, when it will pay out next, and to whom. In the prototype it takes 8 clicks from the bot's page. What they hesitate at and the words they stumble over are written down, whatever the outcome.

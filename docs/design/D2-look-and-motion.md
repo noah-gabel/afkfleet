@@ -1,6 +1,6 @@
 # D2: the look and the motion
 
-- **Status:** draft for review. Nothing here is decided except what [decisions.md](decisions.md) lists.
+- **Status:** decided on 2026-12-23 and 24: look 2 and motion 2 with the user's own values (see "What was decided"). The looks, the styles, the reviews and the first recommendation stay below as the record of how it got there.
 - **Date:** 2026-12-23
 - **Builds on:** [D1](D1-structure.md) (the structure: a rail of bots that opens into a list). It's shown on D1's screens and on [D3](D3-modes.md)'s, whichever of D3's options is chosen.
 - **Prototype:** three looks, switchable over every screen of the prototype, each tunable in the tuning panel (speed, spring, spacing, corners, colours), on the design track's local branch.
@@ -176,17 +176,59 @@ Why: it's the only one of the three that answers all three parts of the problem 
 
 **This is a recommendation before anyone has seen the three.** Both earlier first recommendations changed after the prototypes. The user tunes the numbers themselves; what they hand back replaces the values here.
 
-## Open questions for the user
-Asked one at a time, after the user has tuned the prototype. What they hand back from the tuning panel counts as an answer.
-1. Which look, or which mix.
-2. Which motion style, or which mix (both reviews point away from Travel as the only one).
-3. **The new look replaces "Bridge", its small corners and its blue** (decisions U91, U92, U100 and U101 of ADR-0020). Is that meant?
-4. **May the app have sheets,** and is confirming still done inline (ADR-0017)?
-5. **May the order of bots change by itself under the pointer,** or is a changed order only offered? May numbers roll by themselves?
-6. The accent: one fixed colour, or a person's choice from a closed list.
-7. A compact setting: by the window's size alone, or also a switch (a switch is one more stored value, S92).
-8. Blur behind sheets: yes, or never.
-9. No animation library, as proposed?
+## What was decided
+On 2026-12-23 and 24, after the user had tuned the prototype in their own file. Each is in [decisions.md](decisions.md) with its reason and what it binds.
+
+| | Decision |
+|---|---|
+| D3-9, D2-1 | **Look 2, "Soft depth", and motion 2, "Settle",** with the user's values as the defaults: dark, accent hue 262 on a cool ground, 8 px corners as the base, a spring with 35 % bounce at stiffness 0.5, type at 1.07, shadow 1, state colours at 1. Settle doesn't scale the page while a sheet is open |
+| D2-2, D2-10 | Blur behind sheets at 5, with a switch to turn it off; everything stays readable without it. Not measured beside a running game: the switch is the answer |
+| D2-3 | Dark is the preferred theme; light is as finished |
+| D2-4 | Density adapts to the window by itself; no setting |
+| D2-5 | Contrast is checked with these values, also for placeholders, disabled text, text over textures and focused controls |
+| D2-7 | Sheets for choosing and setting up; confirming stays inline |
+| D2-8 | Nothing changes place by itself under the pointer or the focus; a new order is offered; a number rolls only after the person's own action; chat and timeline can be paused |
+| D2-9 | Of the five problems found with the user's values, one changes: a result stays 8 seconds. The other four stay as the user has them |
+| T-5 | Hearts, hunger and items are the game's own textures; ours are the fallback |
+| D1-11 | The Back button stays as it is in the app today |
+
+**This look replaces the one chosen in Phase 11** (ADR-0020): U91 ("Bridge"), U92 (graphite and blue) and U100 (4 px corners); U101's corner scale changes. The typefaces, the wordmark and the logo stay.
+
+**What the check found with these values** (2026-12-23, in Edge, from the screen's own pixels; 44 screens, both themes, 800×600 and 1100×720, with and without the game's textures): nothing below its limit. The least text is 4.71 in dark and 5.06 in light, against 4.5; a field's line 3.29 and 3.13, against 3; a focus outline 6.38 and 4.87. Disabled text, which the standard exempts, is 3.16 and 2.50. Three things were below their limit and were put right in the prototype: a count over an item's picture at 800×600, the line of a price field in a dark sheet, and a switched-off line. For the real app: a count over a texture needs its rim in the card's colour, or it falls to 2.34 on the worst texture.
+
+**What the build track has to deliver for it** is in [needs.md](needs.md), under D2.
+
+## Carried on
+- **Which theme the app starts in on a new PC** (dark, or Windows' own setting as today) wasn't asked.
+- **The accent** is one fixed colour, the user's hue. A person's own accent wasn't asked for; if it ever is, it's a closed list of checked colours, not a free hue.
+- **No animation library:** the prototype shows a small spring of our own does it. That's the proposal for the build; it becomes a decision with its ADR there.
+- **The four problems the user keeps** (D2-9) are decided, not open: a small window shows two whole bots of an admin's five; a bot's inventory is below the fold at 800×600; "Start" on a stopped bot is in the accent; labels have a ground like buttons. D4 may place the inventory anew for its own reasons.
+- **Not tried in the prototype:** the real app's check build; a weak PC; a screen reader; a real press of the mouse's side button for Back.
 
 ## How this will be tested
-Written once a look is approved: acceptance criteria (among them the measured times, AA in both themes, reduce motion, an interrupted motion), and what a friend is asked.
+### Acceptance criteria
+The look and the motion are right when all of these hold, in dark and in light, at 800×600 and 1100×720.
+
+1. **The values:** the app's tokens give the user's values (D2-1) in both themes, and nothing in a component has a colour, a corner or a duration of its own.
+2. **Contrast:** every text, placeholder and typed value holds 4.5 to 1 (large text 3), every line of a control and every focus outline 3 to 1, on the ground it really stands on, texts over a picture and over a progress fill included. The app's own sweep measures it on every screen; "none below" is said only of what it measured.
+3. **Both themes are finished:** no screen in light is a weaker copy of its dark one, or the other way round.
+4. **Depth says what's on top:** a card rests on the ground, a sheet and a menu float above it with the page dimmed and blurred behind. With the blur switched off, a sheet still reads as on top and everything stays readable.
+5. **Settle, everywhere:** a sheet, a menu, an arriving item, an item changing slots, hearts and hunger, a button becoming its progress and its result, a line added or removed, and the column's fold each move as in the prototype's motion 2. The page behind a sheet isn't scaled.
+6. **Each is in place within 350 ms,** and the last settling is under a pixel.
+7. **Interruptible:** a second press in the middle of a motion acts at once; the motion turns around from where it is, with its speed, without a jump. Nothing is unclickable while it moves.
+8. **A second press never undoes an action** that has begun.
+9. **Nothing moves under a press:** while the pointer or the focus is on a list, its order holds, and a new order is offered. A number that changes by itself doesn't roll. Chat and timeline can be paused.
+10. **Reduce motion,** the PC's and at once when it changes: nothing travels; each change still shows by a fade or in place.
+11. **A sheet with a secret on it** closes at once, and nothing of it is left on the page.
+12. **Pictures of the game** are never smoothed: every one is a whole multiple of its own pixels, at 100, 125, 150 and 200 % Windows scaling.
+13. **A result stays 8 seconds,** or until another screen opens.
+14. **Density:** a window under about 960 px wide is compact by itself, and the admin's tables are compact anywhere.
+15. **The tests can see it:** the motion has an "off" for tests and says when nothing moves, so the contrast sweep and the pixel-exact baselines never catch a frame in between.
+16. **Back** is where and what it is today.
+
+### What a friend is asked
+There's no task for a look. A friend who has never seen the app gets it for two minutes beside a running game, in a small window, and is then asked three things, without the app in front of them:
+
+> "Were all your bots fine? What was the last thing one of them did? Was there anything on the screen you weren't sure you could press?"
+
+**It's right when** they answer the first two correctly from memory, and name nothing for the third that is in fact a button or in fact a label. What they call ugly, loud or confusing is written down, whatever the outcome.
