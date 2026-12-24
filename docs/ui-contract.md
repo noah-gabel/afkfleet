@@ -6,7 +6,7 @@ The data and the actions the app's interface can build on, with their types and 
 - **A type's name is its generated TypeScript type** in `packages/ui/src/generated/`, written by `just gen` from the Rust type of the same name in `fleet-api-types`. The interface never writes one by hand.
 - **"Needs"** is the least right a person must hold on the bot's account: View, Control or Manage (Plan.md §7.3). A bot a person may not view doesn't exist for them: every route answers 404 for it, and no event names it.
 - **Every text that comes from a Minecraft server** (chat, an item's name and lore, a kick's reason) is cleaned and bounded before it reaches the interface, and is shown as plain text, never as markup.
-- **A value that isn't known is left out.** The interface shows a placeholder for it, never a 0.
+- **A value that isn't known is left out.** The interface shows a placeholder for it, never a 0. A slot of a bot's live inventory says so itself, and is shown as "Reading one slot" below says.
 - **"Built"** says how far a thing is: *contract* (its types and limits are fixed and tested, nothing sends it yet), *server* (the API answers), *app* (the interface can call it).
 
 ## A bot's live facts
@@ -16,22 +16,22 @@ Health and hunger, where a bot stands, and what it carries, while a page shows t
 | | |
 |---|---|
 | **Action** | `PUT /api/v1/events/watch` with a `WatchRequest`; the answer is a `WatchResponse` |
-| **Needs** | View on every bot named. One the person can't see is 404 for the whole request |
+| **Needs** | View on every bot named, and **Manage** on the one named with `place`. A bot the person can't see at all is 404 for the whole request. After that, `place` for a bot they see but don't manage is 403 for the whole request |
 | **What it does** | Sets the session's whole watch: the bots named, each with its parts. A bot left out is no longer watched; `{"bots": []}` ends the watch |
 | **How long it lasts** | `expires_in` seconds, at most 30. The page sends the same request again while it shows the facts (every 10 seconds is the intended pace). A watch nobody renews ends by itself |
 | **Limits** | At most 256 bots. Each bot once, with one to three parts, each once. `place` or `inventory` for **at most one bot**: the one a page is open on. Breaking one is 422 at `bots`. A person may see more than 256 bots: a page watches the ones on screen |
-| **A refused request** | It changes nothing: the watch before it runs on until its lease ends. **On 404** a bot it named is gone for the person, and the answer doesn't say which: read the bots list again and send the watch without the missing ones |
+| **A refused request** | It changes nothing: the watch before it runs on until its lease ends. **On 404** a bot it named is gone for the person, and the answer doesn't say which: read the bots list again and send the watch without the missing ones. **On 403** they don't manage the bot named with `place`: send the watch without that part |
 | **One request at a time** | Wait for the answer before you send the next |
-| **The answer** | Each bot in the request's order as a `WatchedBot`: its `status` and its `facts` **as they're known now, whole.** What `facts` leaves out isn't known |
+| **The answer** | Each bot in the request's order as a `WatchedBot`: its `status` and its `facts` **as they're known now, whole.** What `facts` leaves out isn't known; of the inventory it names all 41 slots, or nothing when nothing of it is known |
 | **`status`** | `watching`: its facts come while it's in a world on a live agent, and from then on if it isn't yet. `agent_too_old`: its agent can't send facts and needs the next release; nothing comes. A newer server may send another value: treat it as "nothing comes" |
 
 The parts (`FactsPart`):
 
-| Part | What it holds | Meant for |
-|---|---|---|
-| `vitals` | Health and hunger | Many bots at once: the overview's cards |
-| `place` | Position, where the bot looks, the dimension | The one bot a page is open on |
-| `inventory` | The bot's own 41 slots and the hotbar slot in its hand | The one bot a page is open on |
+| Part | What it holds | Needs | Meant for |
+|---|---|---|---|
+| `vitals` | Health and hunger | View | Many bots at once: the overview's cards |
+| `place` | Position, where the bot looks, the dimension | **Manage:** coordinates tell where a base is | The one bot a page is open on |
+| `inventory` | The bot's own 41 slots and the hotbar slot in its hand | View | The one bot a page is open on |
 
 ### The facts (`BotFacts`)
 | Field | Type | Says |
@@ -43,19 +43,31 @@ The parts (`FactsPart`):
 | `place.yaw`, `place.pitch` | number | Where it looks, in degrees, as the server counts them |
 | `place.dimension` | text, at most 128 characters | The dimension's identifier, such as `minecraft:the_nether` |
 | `held` | integer, 0 to 8 | The hotbar slot in the bot's hand. Its item is slot `36 + held` |
-| `slots[]` | `BotFactsSlot` | Each slot it names, as it is now. A slot neither the answer nor a frame named isn't known, which is not the same as empty |
+| `slots[]` | `BotFactsSlot` | Each slot it names, as it is now: an item, empty or not known. A slot neither the answer nor a frame named isn't known, which is not the same as empty |
 | `slots[].slot` | integer, 5 to 45 | 5 to 8 the armor from the head down, 9 to 35 the main rows, 36 to 44 the hotbar, 45 the offhand: the numbers a script and `GET /bots/{id}/screen` use |
-| `slots[].item` | `BotScreenItem` | What the slot holds: its identifier, count, name, lore, a potion's kind, its enchantments and the uses it has left. Left out for an empty slot |
+| `slots[].item` | `BotScreenItem` | What the slot holds: its identifier, count, name, lore, a potion's kind, its enchantments and the uses it has left. Left out for an empty slot, and for one that isn't known |
 | `slots[].max_durability` | integer, at least 1 | The uses the item has when new, for an item that wears. With the item's `durability` it says how worn it is. The `durability` may be larger than it |
-| `forgotten[]` | `FactsPart` | In an event only: the parts that are no longer known |
+| `slots[].unknown` | `true`, or left out | What the slot holds isn't known now, which is not the same as empty |
+| `forgotten[]` | `FactsPart` | In an event: the parts nothing is known of any more. An answer may name the watched parts nothing is known of, which it leaves out as well |
+
+**Reading one slot,** in this order:
+1. **`unknown: true`: what it holds isn't known.**
+   - The slot keeps showing the item the page last showed in it.
+   - After more than 10 seconds of not being known, that item is shown slightly faded.
+   - It's never shown as empty. Where the page has no item to keep (it never knew the slot, or knew it as empty), it shows a placeholder.
+2. **Else with an `item`: it holds that.**
+3. **Else it's empty.**
+
+**While the bot has a chest or another container open, its armor and its offhand are not known: show them as unknown, never as empty.** A server says nothing of those five slots until the container closes, and a bot that sells or stores can open one every few seconds.
 
 ### The events
 While a session watches, its events socket gets `bot_facts` frames (`EventMessage` with `bot_id` and `facts`).
 
 - **A frame carries values, never steps:** the value each changed thing has now.
 - **First the answer, then the frames.** The watch's answer is what the page shows. Frames that arrive after the request was sent are applied on top of it, in the order they come, as with everything fetched beside the events socket. After `resync`, send the watch again and take its answer.
-- **`vitals`, `place`, `held` and each slot are each one value, replaced whole.** A frame with `vitals` that leaves out `food` says that food isn't known now, and a slot named without an `item` is empty now. What a frame doesn't name at all didn't change.
-- **`forgotten` names the parts that the bot or the server no longer knows:** the bot left its world, its agent went away, or an update couldn't be kept on its way. Forget them first, then take the frame's values.
+- **`vitals`, `place`, `held` and each slot are each one value, replaced whole.** A frame with `vitals` that leaves out `food` says that food isn't known now, and a slot is read as above. What a frame doesn't name at all didn't change.
+- **`forgotten` names the parts nothing is known of any more:** the bot left its world, its agent went away, or an update couldn't be kept on its way. Forget them first, then take the frame's values. A single slot that isn't known any more is named in `slots`, and the rest of the inventory stays.
+- **The one `forgotten` for a reason of rights is `place`:** a person who loses Manage on the bot while they watch is sent `forgotten: ["place"]` for it at once, and no place after it. The rest of their watch goes on.
 - **The server never sends `forgotten` because a watch ended or changed.** Drop what you stopped watching yourself, and ignore a frame for a bot, or a part, that your latest request doesn't name.
 - **No frame names a bot the person may no longer see.** `bot_removed` ends that bot's facts.
 - **How fresh:** a change is on its way within a second. A bot sends at most one message in 250 ms, a piece of a large update included, and what changes meanwhile is merged into what still waits. So a full inventory of items with long names and lore can take a few seconds to arrive.
