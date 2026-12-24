@@ -24,7 +24,7 @@ use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::registry::item::components;
 use azalea::registry::item::template::ItemStackTemplate;
 use azalea::registry::item::{ItemStack, ItemStackData};
-use fleet_core::script::menu::{ItemData, ServerText};
+use fleet_core::script::menu::{Enchantments, Item, ItemData, ServerText};
 use rstest::rstest;
 
 use crate::menu::canon::ITEM_BYTES;
@@ -264,6 +264,86 @@ fn a_data_packs_enchantment_reads_as_itself() {
             ("minecraft:sharpness".to_owned(), 5)
         ]
     );
+}
+
+/// So many enchantments of a server's own, which sort before vanilla's.
+fn a_servers_own(count: usize) -> impl Iterator<Item = (Enchantment, i32)> {
+    (0..count).map(|number| {
+        let id = Identifier::new(format!("example:e{number:06}"));
+        (Enchantment::from(id), 7)
+    })
+}
+
+/// A sword with the enchantments, and a book that stores them.
+fn sword_and_book(listed: &[(Enchantment, i32)]) -> [ItemStack; 2] {
+    [
+        ItemStack::new(ItemKind::DiamondSword, 1).with_component(components::Enchantments {
+            levels: levels(listed),
+        }),
+        ItemStack::new(ItemKind::EnchantedBook, 1).with_component(components::StoredEnchantments {
+            enchantments: levels(listed),
+        }),
+    ]
+}
+
+/// The enchantments a script and a page read of `stack`, on it or stored:
+/// both read the same.
+fn read_enchantments(stack: &ItemStack) -> Vec<(String, u8)> {
+    let of = |item: &Item| {
+        (item.enchantments().iter())
+            .chain(item.stored_enchantments().iter())
+            .map(|(id, level)| (id.as_str().to_owned(), level))
+            .collect::<Vec<_>>()
+    };
+    let script = of(&super::item(stack).unwrap());
+    assert_eq!(of(super::live_item(stack).unwrap().item()), script);
+    script
+}
+
+/// Every one vanilla has, and a few of a server's own among them: the first
+/// sixteen by ID, as fleet-core keeps them, whatever the order they came in.
+#[rstest]
+#[case::as_many_as_are_kept(0, 16)]
+#[case::one_more_than_are_kept(1, 16)]
+#[case::all_of_vanillas_and_more(20, Enchantment::ALL.len())]
+fn the_first_enchantments_by_id_are_kept(#[case] own: usize, #[case] of_vanilla: usize) {
+    let listed: Vec<_> = (Enchantment::ALL.iter().take(of_vanilla))
+        .map(|enchantment| (enchantment.clone(), 1))
+        .chain(a_servers_own(own))
+        .collect();
+    let mut first: Vec<_> = (listed.iter())
+        .map(|(enchantment, level)| {
+            let level = u8::try_from(*level).unwrap();
+            (enchantment.into_ident().to_string(), level)
+        })
+        .collect();
+    first.sort();
+    first.truncate(Enchantments::MAX);
+
+    for stack in sword_and_book(&listed) {
+        assert_eq!(read_enchantments(&stack), first);
+    }
+}
+
+/// A server that registers a hundred thousand and lists them all: a look
+/// reads vanilla's among them alone, each by its own key, so its cost
+/// doesn't grow with the list, and what's kept is the same at every look
+/// and in every copy of the item.
+#[test]
+fn far_more_enchantments_than_an_item_has_are_vanillas_alone() {
+    let listed: Vec<_> = a_servers_own(100_000)
+        .chain([(Enchantment::Unbreaking, 3), (Enchantment::Sharpness, 5)])
+        .collect();
+
+    for stack in sword_and_book(&listed) {
+        assert_eq!(
+            read_enchantments(&stack),
+            [
+                ("minecraft:sharpness".to_owned(), 5),
+                ("minecraft:unbreaking".to_owned(), 3),
+            ]
+        );
+    }
 }
 
 /// An item past its limit (Plan.md P17.20): a mebibyte of custom data, a

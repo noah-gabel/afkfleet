@@ -29,6 +29,7 @@ use azalea::protocol::packets::game::{
     ClientboundSetPlayerInventory, ClientboundStartConfiguration, ClientboundUpdateAttributes,
 };
 use azalea::registry::builtin::{Attribute, ItemKind, MenuKind};
+use azalea::registry::data::Enchantment;
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::registry::item::components::{self, AttributeModifier};
 use azalea::registry::item::{ItemStack, ItemStackData};
@@ -1676,7 +1677,8 @@ fn a_stack_without_a_count_is_not_known() {
 // --- What a look costs the host thread (Plan.md P18.7) ---
 
 /// Measures one look at every part of a bot whose 41 slots are all filled:
-/// with plain tools, and with the most text a server can have in each. The
+/// with plain tools, with the most text a server can have in each, and with
+/// ten thousand enchantments that a server registered. The
 /// `load` profile runs it and prints the lines; it asserts only that the
 /// look is the full one.
 #[test]
@@ -1693,10 +1695,20 @@ fn load_a_live_looks_cost_on_the_host_thread() {
             lines: vec![FormattedText::from(line); 256],
         });
 
-    for (what, stack) in [("plain tools", plain), ("the most text", hostile)] {
+    let enchanted = plain.clone().with_component(components::Enchantments {
+        levels: (0..10_000)
+            .map(|number| azalea::Identifier::new(format!("example:e{number}")))
+            .map(|id| (Enchantment::from(id), 1))
+            .collect(),
+    });
+
+    for (what, stack, rounds) in [
+        ("plain tools", plain, 2_000_u32),
+        ("the most text", hostile, 2_000),
+        ("ten thousand enchantments", enchanted, 20),
+    ] {
         let mut scene = Scene::told();
         scene.content(0, vec![stack; 46]);
-        let rounds = 2_000_u32;
         let begun = Instant::now();
         for _ in 0..rounds {
             assert!(scene.facts().inventory_is_whole());
