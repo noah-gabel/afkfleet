@@ -15,6 +15,7 @@ use fleet_core::live::{
     Food, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, SlotValue,
 };
 use fleet_core::mc::SessionHandle as _;
+use fleet_core::mode::{GameAction, HotbarSlot};
 
 use crate::checks::ticks_pass;
 use crate::harness::{Mode, Server, WITHIN, within};
@@ -37,8 +38,10 @@ async fn slow_live_facts_on_vanilla() {
 
     the_slots_while_a_container_is_open(&mut bench).await;
     the_vitals_and_the_place(&bench).await;
+    the_held_slot_through_a_death(&bench, AfterADeath::SaysNothingOfIt).await;
     a_maximum_that_isnt_20_after_a_join(&mut bench).await;
     another_world(&bench).await;
+    the_held_slot_out_of_the_end(&bench).await;
 
     within("disconnect", bench.session.disconnect()).await;
 }
@@ -50,9 +53,20 @@ async fn slow_live_facts_on_paper() {
 
     the_slots_while_a_container_is_open(&mut bench).await;
     the_vitals_and_the_place(&bench).await;
+    the_held_slot_through_a_death(&bench, AfterADeath::NamesTheHeldSlot).await;
     a_maximum_that_isnt_20_after_a_join(&mut bench).await;
 
     within("disconnect", bench.session.disconnect()).await;
+}
+
+fn health(known: &LiveFacts) -> Option<f32> {
+    Some(known.vitals()?.health?.get())
+}
+
+fn is_in(known: &LiveFacts, dimension: &str) -> bool {
+    known
+        .place()
+        .is_some_and(|place| place.dimension().as_str() == dimension)
 }
 
 async fn facts(bench: &Bench, parts: LiveParts) -> LiveFacts {
@@ -340,7 +354,6 @@ async fn a_lectern(bench: &Bench) {
 
 /// Health, its maximum and food as the server says them, through a death.
 async fn the_vitals_and_the_place(bench: &Bench) {
-    let health = |known: &LiveFacts| Some(known.vitals()?.health?.get());
     let most = |known: &LiveFacts| Some(known.vitals()?.max_health?.get());
     let from = heard_so_far(bench);
 
@@ -408,6 +421,144 @@ async fn the_vitals_and_the_place(bench: &Bench) {
     assert_eq!(most(&alive), Some(30.0), "a base outlives a death");
 }
 
+/// What a server says of the held slot after a death, measured on 26.4.1.
+#[derive(Debug, Clone, Copy)]
+enum AfterADeath {
+    /// Paper's.
+    NamesTheHeldSlot,
+    /// Vanilla's.
+    SaysNothingOfIt,
+}
+
+/// The hotbar slot the server has the bot hold, by its own word.
+async fn the_servers_held(bench: &Bench) -> u8 {
+    let told = bench
+        .rcon(&format!("data get entity {NAME} SelectedItemSlot"))
+        .await;
+    (told.trim().rsplit(' ').next())
+        .and_then(|slot| slot.parse().ok())
+        .unwrap_or_else(|| panic!("no slot in {told:?}"))
+}
+
+/// The bot selects a hotbar slot, and azalea's next tick tells the server.
+async fn selects(bench: &Bench, slot: u8) {
+    let slot = HotbarSlot::try_from(slot).unwrap();
+    let action = GameAction::SelectHotbarSlot { slot };
+    assert_eq!(
+        within("a hotbar slot", bench.session.perform(action)).await,
+        Ok(())
+    );
+    ticks_pass(&bench.session, 5).await;
+}
+
+/// A bot that selected another slot than the first dies and respawns, once
+/// with a server that drops the inventory and once with one that keeps it.
+/// Paper then says which slot is held. **Vanilla doesn't, and it's the first
+/// one or the bot's own:** nobody knows, and no slot with it, until the bot
+/// names one itself.
+async fn the_held_slot_through_a_death(bench: &Bench, after_it: AfterADeath) {
+    for keeps in [false, true] {
+        let rule = bench
+            .rcon(&format!("gamerule minecraft:keep_inventory {keeps}"))
+            .await;
+        assert!(rule.contains(&format!("set to {keeps}")), "{rule}");
+        selects(bench, 4).await;
+        assert_eq!(the_servers_held(bench).await, 4);
+        let before = until(bench, "the selected slot", LiveFacts::inventory_is_whole).await;
+        assert_eq!(before.held().map(HotbarSlot::get), Some(4));
+
+        bench.rcon(&format!("kill {NAME}")).await;
+        until(bench, "a dead bot's health of 0", |known| {
+            health(known) == Some(0.0)
+        })
+        .await;
+        let died = heard_so_far(bench);
+        assert_eq!(within("the respawn", bench.session.respawn()).await, Ok(()));
+        until(bench, "a living bot's health", |known| {
+            health(known).is_some_and(|health| health > 0.0)
+        })
+        .await;
+        ticks_pass(&bench.session, 20).await;
+
+        let servers = the_servers_held(bench).await;
+        let alive = facts(bench, LiveParts::ALL).await;
+        eprintln!(
+            "MEASURE {} live facts: after a death that keeps the inventory: {keeps}, the server \
+             has slot {servers} held, the bot knows {:?} and {} slots; the server said {:?}",
+            bench.name,
+            alive.held(),
+            LiveSlot::COUNT - not_known(&alive).len(),
+            heard_since(bench, died)
+        );
+        match after_it {
+            AfterADeath::NamesTheHeldSlot => {
+                assert_eq!(alive.held().map(HotbarSlot::get), Some(servers));
+                assert!(alive.inventory_is_whole(), "{}", shown(&alive));
+            }
+            AfterADeath::SaysNothingOfIt => {
+                assert_eq!(servers, if keeps { 4 } else { 0 });
+                assert_eq!(alive.held(), None);
+                assert_eq!(not_known(&alive).len(), LiveSlot::COUNT);
+                // The bot believes it's selected, so nothing goes out.
+                selects(bench, 4).await;
+                assert_eq!(the_servers_held(bench).await, servers);
+                assert_eq!(facts(bench, LiveParts::ALL).await.held(), None);
+            }
+        }
+
+        selects(bench, 6).await;
+        assert_eq!(the_servers_held(bench).await, 6);
+        let named = until(
+            bench,
+            "the slot the bot named",
+            LiveFacts::inventory_is_whole,
+        )
+        .await;
+        assert_eq!(named.held().map(HotbarSlot::get), Some(6));
+    }
+    bench.rcon("gamerule minecraft:keep_inventory false").await;
+}
+
+/// Out of the End, the one respawn that keeps the bot's attributes alone.
+/// The server says nothing of the held slot, and it's still the bot's.
+async fn the_held_slot_out_of_the_end(bench: &Bench) {
+    for command in [
+        "execute in minecraft:the_end run forceload add 100 0".to_owned(),
+        "execute in minecraft:the_end run fill 98 59 -2 102 59 2 minecraft:obsidian".to_owned(),
+        format!("execute in minecraft:the_end run tp {NAME} 100.5 60 0.5"),
+    ] {
+        bench.rcon(&command).await;
+    }
+    until(bench, "everything known in the End", |known| {
+        is_in(known, "minecraft:the_end") && known.inventory_is_whole()
+    })
+    .await;
+    selects(bench, 7).await;
+    let from = heard_so_far(bench);
+    bench
+        .rcon("execute in minecraft:the_end run setblock 100 60 0 minecraft:end_portal")
+        .await;
+    ticks_pass(&bench.session, 20).await;
+    assert_eq!(
+        within("the credits' end", bench.session.respawn()).await,
+        Ok(())
+    );
+
+    let out = until(bench, "everything known out of the End", |known| {
+        is_in(known, "minecraft:overworld") && known.inventory_is_whole()
+    })
+    .await;
+
+    eprintln!(
+        "MEASURE {} live facts: out of the End {}; the server said {:?}",
+        bench.name,
+        shown(&out),
+        heard_since(bench, from)
+    );
+    assert_eq!(the_servers_held(bench).await, 7);
+    assert_eq!(out.held().map(HotbarSlot::get), Some(7));
+}
+
 /// A bot whose maximum the server set to 30 before it joined: the first
 /// maximum that's known is 30, never a player's 20.
 async fn a_maximum_that_isnt_20_after_a_join(bench: &mut Bench) {
@@ -443,9 +594,7 @@ async fn another_world(bench: &Bench) {
         ))
         .await;
     let there = until(bench, "everything known in the nether", |known| {
-        known
-            .place()
-            .is_some_and(|place| place.dimension().as_str() == "minecraft:the_nether")
+        is_in(known, "minecraft:the_nether")
             && known
                 .vitals()
                 .is_some_and(|vitals| vitals.health.is_some() && vitals.max_health.is_some())

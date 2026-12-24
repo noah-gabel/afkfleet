@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use azalea::app::App;
+use azalea::client_inventory::SetSelectedHotbarSlotEvent;
 use azalea::connection::RawConnection;
 use azalea::core::attribute_modifier_operation::AttributeModifierOperation;
 use azalea::core::entity_id::MinecraftEntityId;
@@ -149,6 +150,7 @@ impl Scene {
     fn told() -> Self {
         let mut scene = Self::new();
         scene.reads_only(login(BOT));
+        scene.receives(held(0));
         scene.content(0, own());
         scene.reads_only(health(13.5, 17));
         scene.reads_only(attributes(BOT, &[(Attribute::MovementSpeed, 0.1, vec![])]));
@@ -217,6 +219,15 @@ impl Scene {
     fn bot_closes(&mut self) {
         let open = self.view().screen.expect("a screen is open").id();
         self.command(MenuCommand::Close(open));
+    }
+
+    /// The bot selects a hotbar slot, and a game tick passes, in which azalea
+    /// tells the server if it isn't the last one it told.
+    fn selects(&mut self, slot: u8) {
+        let entity = self.bot;
+        let world = self.app.world_mut();
+        world.trigger(SetSelectedHotbarSlotEvent { entity, slot });
+        world.run_schedule(GameTick);
     }
 
     fn command(&mut self, command: MenuCommand) {
@@ -320,6 +331,19 @@ fn sign_editor() -> ClientboundGamePacket {
 
 fn held(slot: u32) -> ClientboundGamePacket {
     ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot { slot })
+}
+
+/// A respawn that keeps what `data_to_keep` says: nothing after a death, the
+/// attributes out of the End, and all of the bot's data into another
+/// dimension.
+fn respawn_keeping(data_to_keep: u8) -> ClientboundGamePacket {
+    let ClientboundGamePacket::Respawn(packet) = respawn() else {
+        unreachable!("a respawn is one");
+    };
+    ClientboundGamePacket::Respawn(ClientboundRespawn {
+        data_to_keep,
+        ..packet
+    })
 }
 
 /// The server configures the bot anew, as a proxy does that moves it to
@@ -700,14 +724,8 @@ fn a_maximum_through_a_respawn(
             AttributeModifierOperation::AddValue,
         )],
     ));
-    let ClientboundGamePacket::Respawn(packet) = respawn() else {
-        unreachable!("a respawn is one");
-    };
 
-    scene.reads_only(ClientboundGamePacket::Respawn(ClientboundRespawn {
-        data_to_keep,
-        ..packet
-    }));
+    scene.reads_only(respawn_keeping(data_to_keep));
     scene.reads_only(health(20.0, 20));
     let after_the_health = scene.facts().vitals();
     scene.reads_only(attributes(BOT, &[(Attribute::MovementSpeed, 0.1, vec![])]));
@@ -733,6 +751,8 @@ fn a_maximum_through_a_respawn(
 #[case::a_login(cut(&login(BOT)), None, false)]
 #[case::one_without_a_name(vec![0xff, 0x7f], None, false)]
 #[case::a_place(cut(&teleport(FEET)), Some(vitals(13.5, Some(20.0), 17)), false)]
+#[case::a_configurations_start([start_configuration(), vec![0]].concat(), None, false)]
+#[case::the_held_slot(cut(&held(0)), Some(vitals(13.5, Some(20.0), 17)), true)]
 fn what_a_packet_nobody_read_may_have_changed_is_not_known(
     #[case] bytes: Vec<u8>,
     #[case] left: Option<Vitals>,
@@ -833,19 +853,104 @@ fn a_place_nobody_read_is_known_again_in_the_next_world(#[case] bytes: Vec<u8>) 
 
 // --- The inventory ---
 
+/// The held slot, by its number, and how many slots are known with it.
+fn held_and_known(facts: &LiveFacts) -> (Option<u8>, usize) {
+    (facts.held().map(HotbarSlot::get), known(facts).len())
+}
+
 #[test]
 fn the_selected_hotbar_slot_is_known_with_the_inventory() {
     let mut scene = Scene::told();
-    let bot = scene.bot;
 
-    scene
-        .app
-        .world_mut()
-        .get_mut::<Inventory>(bot)
-        .unwrap()
-        .selected_hotbar_slot = 4;
+    scene.selects(4);
 
-    assert_eq!(scene.facts().held(), Some(HotbarSlot::try_from(4).unwrap()));
+    assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
+/// After a death a server that keeps nothing makes the player anew: with the
+/// first hotbar slot selected, or, where a death keeps the inventory, with
+/// the one from before. Measured on vanilla 26.4.1, which says neither, nor
+/// which of the two it is. Another world that keeps something keeps the slot
+/// too.
+#[rstest]
+#[case::a_death_with_another_slot_selected(4, 0, (None, 0))]
+#[case::a_death_with_the_first_one_selected(0, 0, (Some(0), 41))]
+#[case::out_of_the_end(4, 1, (Some(4), 41))]
+#[case::another_dimension(4, 3, (Some(4), 41))]
+fn the_held_slot_through_a_respawn(
+    #[case] selected: u8,
+    #[case] data_to_keep: u8,
+    #[case] then: (Option<u8>, usize),
+) {
+    let mut scene = Scene::told();
+    scene.selects(selected);
+
+    scene.frame([
+        sent(&respawn_keeping(data_to_keep)),
+        sent(&content(0, own())),
+        sent(&health(20.0, 20)),
+    ]);
+
+    assert_eq!(held_and_known(&scene.facts()), then);
+}
+
+/// How long nobody knows: until the server names the slot, as Paper does
+/// after a death and every server at a login, or until the bot names one
+/// itself. azalea says nothing of the slot it believes is selected already.
+#[rstest]
+#[case::the_server_names_it(|scene: &mut Scene| scene.receives(held(4)), (Some(4), 41))]
+#[case::the_server_names_another(|scene: &mut Scene| scene.receives(held(0)), (Some(0), 41))]
+#[case::the_bot_selects_another(|scene: &mut Scene| scene.selects(6), (Some(6), 41))]
+#[case::the_bot_selects_the_same(|scene: &mut Scene| scene.selects(4), (None, 0))]
+#[case::another_content(|scene: &mut Scene| scene.content(0, own()), (None, 0))]
+#[case::a_slot_no_hotbar_has(|scene: &mut Scene| scene.receives(held(9)), (None, 0))]
+fn a_held_slot_nobody_knows_is_known_once_it_is_named(
+    #[case] names: fn(&mut Scene),
+    #[case] then: (Option<u8>, usize),
+) {
+    let mut scene = Scene::told();
+    scene.selects(4);
+    scene.frame([sent(&respawn_keeping(0)), sent(&content(0, own()))]);
+
+    names(&mut scene);
+
+    assert_eq!(held_and_known(&scene.facts()), then);
+}
+
+/// The packets of one frame count in the order they came, an unread one that
+/// names the held slot among them (ADR-0062).
+#[rstest]
+#[case::named_after_a_respawn(vec![sent(&respawn_keeping(0)), sent(&held(4))], Some(4))]
+#[case::named_before_a_respawn(vec![sent(&held(4)), sent(&respawn_keeping(0))], None)]
+#[case::nobody_read_it(vec![cut(&held(4))], None)]
+#[case::named_after_one_nobody_read(vec![cut(&held(2)), sent(&held(4))], Some(4))]
+#[case::nobody_read_the_last(vec![sent(&held(4)), cut(&held(2))], None)]
+fn the_held_slot_is_what_the_frames_packets_named_last(
+    #[case] mut packets: Vec<Vec<u8>>,
+    #[case] then: Option<u8>,
+) {
+    let mut scene = Scene::told();
+    packets.push(sent(&content(0, own())));
+
+    scene.frame(packets);
+
+    assert_eq!(scene.facts().held().map(HotbarSlot::get), then);
+}
+
+/// azalea names its own first slot to the server it was moved to, before
+/// that server has said anything. It isn't what that server has.
+#[test]
+fn what_azalea_names_between_two_servers_is_no_held_slot() {
+    let mut scene = Scene::told();
+    scene.selects(4);
+
+    scene.frame([start_configuration(), finish_configuration()]);
+    scene.app.world_mut().run_schedule(GameTick);
+    let between = scene.facts();
+    scene.frame([sent(&login(BOT)), sent(&content(0, own()))]);
+
+    assert_eq!(between, LiveFacts::new());
+    assert_eq!(held_and_known(&scene.facts()), (None, 0));
 }
 
 /// The trap: a server tells the bot's 36 slots in the open container's
@@ -913,21 +1018,24 @@ fn a_chest_tells_five_slots_as_not_known_and_then_as_they_are() {
     assert_eq!(at(&after, 45).as_deref(), Some(""));
 }
 
-/// The server says which hotbar slot is selected right before the first
-/// whole content: until then nothing of the inventory is known, a slot it
-/// told by itself included.
+/// Until the server says which hotbar slot is selected nothing of the
+/// inventory is known, a slot it told by itself and a whole content
+/// included. At a login it says so right before the first content.
 #[test]
 fn no_slot_is_known_before_the_held_one_is() {
     let mut scene = Scene::new();
     scene.reads_only(login(BOT));
 
     scene.slot(0, 36, ItemStack::new(ItemKind::Dirt, 1));
-    let before = scene.facts();
+    let one_slot = scene.facts();
     scene.content(0, own());
+    let all_of_them = scene.facts();
+    scene.receives(held(0));
 
-    assert_eq!(before.held(), None);
-    assert_eq!(known(&before), Vec::<u16>::new());
-    assert_eq!(before.whole(LiveParts::ALL).slots().count(), 0);
+    for before in [one_slot, all_of_them] {
+        assert_eq!(held_and_known(&before), (None, 0));
+        assert_eq!(before.whole(LiveParts::ALL).slots().count(), 0);
+    }
     assert!(scene.facts().inventory_is_whole());
 }
 
@@ -1412,6 +1520,8 @@ fn a_mounts_screen_leaves_the_bots_slots_unknown() {
 })), true)]
 // It may have been of the vitals too.
 #[case::a_packet_without_a_name(vec![0xff, 0x7f], false)]
+#[case::a_configurations_start([start_configuration(), vec![0]].concat(), false)]
+#[case::the_held_slot(cut(&held(0)), true)]
 fn slots_a_packet_nobody_read_may_have_changed_are_not_known(
     #[case] bytes: Vec<u8>,
     #[case] vitals_are_left: bool,
@@ -1426,6 +1536,7 @@ fn slots_a_packet_nobody_read_may_have_changed_are_not_known(
         facts.vitals(),
         vitals_are_left.then(|| vitals(13.5, Some(20.0), 17))
     );
+    scene.receives(held(0));
     scene.content(0, own());
     scene.closes();
     scene.content(0, own());

@@ -1,10 +1,14 @@
 //! Whatever a server says of the bot's slots, in whatever order and split
 //! into whatever frames, **a slot that's known is what the server told of it
-//! last** (ADR-0063, F2): the orders [`super`]'s cases don't name, through
-//! azalea's own reader and handlers.
+//! last, and a held slot that's known is the one the server has** (ADR-0063,
+//! F2): the orders [`super`]'s cases don't name, through azalea's own reader
+//! and handlers.
 
-use azalea::packet::game::DeathEvent;
-use azalea::protocol::packets::game::ClientboundAwardStats;
+use std::sync::Mutex;
+
+use azalea::ecs::observer::On;
+use azalea::packet::game::{DeathEvent, SendGamePacketEvent};
+use azalea::protocol::packets::game::{ClientboundAwardStats, ServerboundGamePacket};
 use fleet_core::system::SecureRandom as _;
 use fleet_testkit::system::SeededRandom;
 
@@ -22,6 +26,8 @@ enum Last {
 struct Server {
     random: SeededRandom,
     slots: Vec<Last>,
+    /// The hotbar slot it has the bot hold, whether it said so or not.
+    held: u8,
     /// The window it opened last, if the bot can have read of what kind.
     window: Option<(i32, MenuKind)>,
     next_window: i32,
@@ -52,6 +58,7 @@ impl Server {
         Self {
             random: SeededRandom::new(seed),
             slots: vec![Last::Nothing; 46],
+            held: 0,
             window: None,
             next_window: 1,
             next_item: 1,
@@ -93,6 +100,31 @@ impl Server {
         self.next_window = 1;
     }
 
+    /// Another hotbar slot than before, or the same.
+    fn holds_any(&mut self) {
+        self.held = u8::try_from(self.below(9)).unwrap();
+    }
+
+    /// It says which hotbar slot the bot holds.
+    fn names(&self) -> Vec<u8> {
+        sent(&held(u32::from(self.held)))
+    }
+
+    /// A respawn. One that keeps nothing may have kept the inventory all the
+    /// same, and a server says which hotbar slot is held then, or doesn't.
+    fn respawns(&mut self) -> Vec<Vec<u8>> {
+        self.moves_the_bot();
+        let keeps = [0, 0, 1, 3][self.below(4)];
+        if keeps == 0 && self.below(2) == 0 {
+            self.held = 0;
+        }
+        let mut packets = vec![sent(&respawn_keeping(keeps))];
+        if self.below(2) == 0 {
+            packets.push(self.names());
+        }
+        packets
+    }
+
     /// Window 0's whole content.
     fn inventory(&mut self) -> Vec<u8> {
         let items = (0..46).map(|slot| self.tells(slot)).collect();
@@ -103,7 +135,7 @@ impl Server {
     fn says(&mut self) -> (&'static str, Vec<Vec<u8>>) {
         let window = self.window;
         let one = |packet: &ClientboundGamePacket| vec![sent(packet)];
-        match self.below(20) {
+        match self.below(22) {
             0 | 1 => ("the inventory", vec![self.inventory()]),
             2 => {
                 let slot = 36 + self.below(9);
@@ -166,10 +198,7 @@ impl Server {
             }
             14 => ("a close", one(&closing())),
             15 => ("a sign editor", one(&sign_editor())),
-            16 => {
-                self.moves_the_bot();
-                ("another world", one(&respawn()))
-            }
+            16 => ("another world", self.respawns()),
             17 => {
                 self.window = None;
                 let opens = ClientboundGamePacket::MountScreenOpen(ClientboundMountScreenOpen {
@@ -185,20 +214,31 @@ impl Server {
                 });
                 ("the reply to a close", one(&replies))
             }
+            19 | 20 => {
+                self.holds_any();
+                ("the held slot", vec![self.names()])
+            }
             _ => self.says_something_rare(),
         }
     }
 
     fn says_something_rare(&mut self) -> (&'static str, Vec<Vec<u8>>) {
-        match self.below(4) {
+        match self.below(5) {
             0 => {
                 self.moves_the_bot();
+                self.holds_any();
                 let packets = vec![
                     start_configuration(),
                     finish_configuration(),
                     sent(&login(BOT)),
+                    self.names(),
                 ];
                 ("another server", packets)
+            }
+            3 => {
+                self.holds_any();
+                let packet = cut(&held(u32::from(self.held)));
+                ("a held slot nobody can read", vec![packet])
             }
             1 => {
                 let slot = 9 + self.below(36);
@@ -218,15 +258,23 @@ impl Server {
             }
             _ => {
                 self.forgets_all();
+                self.holds_any();
                 ("a packet without a name", vec![vec![0xff, 0x7f]])
             }
         }
     }
 }
 
-/// Each slot that's known is what `server` told last.
+/// Each slot that's known is what `server` told last, and the held one the
+/// one it has.
 fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
     let facts = scene.facts();
+    let held = facts.held().map(HotbarSlot::get);
+    assert!(
+        held.is_none_or(|held| held == server.held),
+        "slot {held:?} is known as held, and the server has {}: {said:#?}",
+        server.held
+    );
     for index in LiveSlot::all() {
         let last = &server.slots[usize::from(index.get())];
         let right = match facts.slot(index) {
@@ -249,8 +297,19 @@ fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
 fn a_session(seed: u64, steps: usize) -> usize {
     let mut server = Server::new(seed);
     let mut scene = Scene::new();
+    // What the bot names itself, which reaches the server at once here.
+    let named = Arc::new(Mutex::new(None));
+    let names = Arc::clone(&named);
+    scene
+        .app
+        .add_observer(move |packet: On<SendGamePacketEvent>| {
+            if let ServerboundGamePacket::SetCarriedItem(held) = &packet.packet {
+                *names.lock().unwrap() = Some(u8::try_from(held.slot).unwrap());
+            }
+        });
+    scene.app.world_mut().run_schedule(GameTick);
     let mut said = vec![format!("seed {seed}")];
-    let mut frame = vec![sent(&login(BOT)), server.inventory()];
+    let mut frame = vec![sent(&login(BOT)), server.names(), server.inventory()];
     let mut known_slots = 0;
     for _ in 0..steps {
         let (what, packets) = server.says();
@@ -279,12 +338,19 @@ fn a_session(seed: u64, steps: usize) -> usize {
             scene.command(MenuCommand::Close(screen.id()));
             assert_known_is_the_latest(&scene, &server, &said);
         }
+        if server.below(6) == 0 {
+            let slot = u8::try_from(server.below(9)).unwrap();
+            said.push(format!("the bot selects slot {slot}"));
+            scene.selects(slot);
+            server.held = named.lock().unwrap().take().unwrap_or(server.held);
+            assert_known_is_the_latest(&scene, &server, &said);
+        }
     }
 
-    // However it went, a close and a whole inventory make it all known.
-    frame.push(sent(&closing()));
-    frame.push(server.inventory());
-    said.push("a close and the inventory".to_owned());
+    // However it went, a close, the held slot's name and a whole inventory
+    // make it all known.
+    frame.extend([sent(&closing()), server.names(), server.inventory()]);
+    said.push("a close, the held slot and the inventory".to_owned());
     scene.frame(frame);
     assert_known_is_the_latest(&scene, &server, &said);
     assert!(scene.facts().inventory_is_whole(), "{said:#?}");
