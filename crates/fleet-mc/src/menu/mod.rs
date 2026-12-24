@@ -279,6 +279,22 @@ impl Menus {
         }
     }
 
+    /// Keeps the bot's 36 slots from here on, since a screen opens that azalea
+    /// lays out otherwise: the ones kept already, or window 0's.
+    ///
+    /// What the frame told before this opening is newer than either: a close
+    /// may have taken it from window 0 since, and another screen in between
+    /// told it in its own window.
+    fn keep_all(&mut self, inventory: &Inventory) {
+        let mut slots = (self.kept.take()).unwrap_or_else(|| Box::new(bots_slots(inventory)));
+        for (index, stack) in self.own.told_so_far() {
+            if let Some(slot) = slots.get_mut(index) {
+                slot.clone_from(stack);
+            }
+        }
+        self.kept = Some(slots);
+    }
+
     /// Keeps `stack` as the bot's slot `index` of 36, while they're kept.
     fn keep(&mut self, index: usize, stack: &ItemStack) {
         if let Some(slot) = self
@@ -627,7 +643,18 @@ impl Plugin for MenuPlugin {
                         .insert(Menus::new(reports.clone()));
                 },
             )
-            .add_observer(names_the_held_slot)
+            // The bot names its selected hotbar slot to the server, whoever
+            // selected it: azalea sends it in the next tick, unless it named
+            // the same one last. azalea sends a packet only in the game.
+            .add_observer(
+                |sent: On<SendGamePacketEvent>, mut bots: Query<&mut Menus, With<InGameState>>| {
+                    if let ServerboundGamePacket::SetCarriedItem(held) = &sent.packet
+                        && let Ok(mut menus) = bots.get_mut(sent.sent_by)
+                    {
+                        menus.own.held_named(held.slot);
+                    }
+                },
+            )
             // A death of the frame first, then its packets in order: both
             // end a screen, and a screen the server opens after a death
             // stays open. Then azalea's copies of the bot's slots put right,
@@ -705,17 +732,7 @@ fn read_packets(
                     continue;
                 }
                 if !kind.shows_slots() {
-                    let mut slots =
-                        (menus.kept.take()).unwrap_or_else(|| Box::new(bots_slots(&inventory)));
-                    // What the frame told before this opening is newer: a
-                    // close may have taken it from window 0 since, and
-                    // another screen in between told it in its own window.
-                    for (index, stack) in menus.own.told_so_far() {
-                        if let Some(slot) = slots.get_mut(index) {
-                            slot.clone_from(stack);
-                        }
-                    }
-                    menus.kept = Some(slots);
+                    menus.keep_all(&inventory);
                 }
                 let_go(&mut commands, bot);
             }
@@ -785,9 +802,13 @@ fn read_packets(
         }
     }
     read_lost(&mut lost, usize::MAX, &mut commands, &mut bots);
-    // azalea's copies of the screens that ended, now that no packet of the
-    // frame can put another screen in their place.
-    for (bot, mut menus, inventory, _) in &mut bots {
+    close_ended(&mut commands, &mut bots);
+}
+
+/// Closes azalea's copies of the screens that ended in the frame, once no
+/// packet of it can put another screen in their place.
+fn close_ended(commands: &mut Commands, bots: &mut Query<Screens, With<LocalEntity>>) {
+    for (bot, mut menus, inventory, _) in bots {
         if !menus.closing {
             continue;
         }
@@ -796,20 +817,6 @@ fn read_packets(
         if inventory.is_some() {
             commands.trigger(ClientsideCloseContainerEvent { entity: bot });
         }
-    }
-}
-
-/// The bot names its selected hotbar slot to the server, whoever selected
-/// it: azalea sends it in the next tick, unless it named the same one last.
-/// azalea sends a packet only in the game.
-fn names_the_held_slot(
-    sent: On<SendGamePacketEvent>,
-    mut bots: Query<&mut Menus, With<InGameState>>,
-) {
-    if let ServerboundGamePacket::SetCarriedItem(held) = &sent.packet
-        && let Ok(mut menus) = bots.get_mut(sent.sent_by)
-    {
-        menus.own.held_named(held.slot);
     }
 }
 

@@ -301,12 +301,12 @@ fn a_session(seed: u64, steps: usize, in_a_frame: usize) -> usize {
     let mut scene = Scene::new();
     // What the bot names itself, which reaches the server at once here.
     let named = Arc::new(Mutex::new(None));
-    let names = Arc::clone(&named);
+    let as_sent = Arc::clone(&named);
     scene
         .app
         .add_observer(move |packet: On<SendGamePacketEvent>| {
             if let ServerboundGamePacket::SetCarriedItem(held) = &packet.packet {
-                *names.lock().unwrap() = Some(u8::try_from(held.slot).unwrap());
+                *as_sent.lock().unwrap() = Some(u8::try_from(held.slot).unwrap());
             }
         });
     scene.app.world_mut().run_schedule(GameTick);
