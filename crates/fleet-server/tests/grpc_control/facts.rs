@@ -80,7 +80,11 @@ async fn a_watch_goes_down_the_bots_stream_and_its_facts_come_back(
     let handled = call.next().await.unwrap();
     let second = facts.watch(session(&port), &watch).unwrap();
 
-    assert_eq!(first[0].facts, LiveUpdate::default());
+    assert_eq!(
+        first[0].facts,
+        LiveUpdate::forgetting(watch[0].1),
+        "nothing is known yet"
+    );
     assert!(!first[0].agent_too_old);
     let Some(ServerMessage::WatchFacts(WatchFacts { bot_id, parts })) = asked else {
         panic!("not a watch: {asked:?}");
