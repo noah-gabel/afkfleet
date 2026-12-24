@@ -1346,25 +1346,36 @@ fn slots_azalea_never_copied_back_are_not_known() {
 /// A screen that opens and closes in one frame with no content: azalea has
 /// copied its empty slots over window 0 before fleet-mc reads of either.
 #[rstest]
-#[case::a_chest(|_: &mut Scene| {}, MenuKind::Generic9x3)]
-#[case::a_jukebox(|_: &mut Scene| {}, MenuKind::Jukebox)]
-#[case::a_lectern(|_: &mut Scene| {}, MenuKind::Lectern)]
+#[case::a_chest(|_: &mut Scene| {}, MenuKind::Generic9x3, vec![])]
+#[case::a_jukebox(|_: &mut Scene| {}, MenuKind::Jukebox, vec![])]
+#[case::a_lectern(|_: &mut Scene| {}, MenuKind::Lectern, vec![])]
 #[case::a_chest_that_would_be_closed_too(
     |scene: &mut Scene| { scene.chest(); scene.bot_closes(); },
-    MenuKind::Generic9x3
+    MenuKind::Generic9x3,
+    vec![]
+)]
+#[case::a_chest_whose_place_a_sign_took(
+    |_: &mut Scene| {},
+    MenuKind::Generic9x3,
+    vec![sent(&sign_editor())]
+)]
+#[case::a_lectern_whose_place_a_sign_took(
+    |_: &mut Scene| {},
+    MenuKind::Lectern,
+    vec![sent(&sign_editor())]
 )]
 fn slots_a_screen_of_one_frame_took_away_are_not_known(
     #[case] before: fn(&mut Scene),
     #[case] kind: MenuKind,
+    #[case] between: Vec<Vec<u8>>,
 ) {
     let mut scene = Scene::told();
     before(&mut scene);
 
-    scene.frame([
-        sent(&slot_of(0, 36, diamonds(3))),
-        sent(&opening(kind)),
-        sent(&closing()),
-    ]);
+    let mut packets = vec![sent(&slot_of(0, 36, diamonds(3))), sent(&opening(kind))];
+    packets.extend(between);
+    packets.push(sent(&closing()));
+    scene.frame(packets);
 
     let facts = scene.facts();
     assert_eq!(known(&facts), [5, 6, 7, 8, 36, 45]);
