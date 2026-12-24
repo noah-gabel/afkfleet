@@ -923,6 +923,7 @@ fn a_held_slot_nobody_knows_is_known_once_it_is_named(
 #[case::named_after_a_respawn(vec![sent(&respawn_keeping(0)), sent(&held(4))], Some(4))]
 #[case::named_before_a_respawn(vec![sent(&held(4)), sent(&respawn_keeping(0))], None)]
 #[case::nobody_read_it(vec![cut(&held(4))], None)]
+#[case::nobody_read_which_packet_it_was(vec![vec![0xff, 0x7f]], None)]
 #[case::named_after_one_nobody_read(vec![cut(&held(2)), sent(&held(4))], Some(4))]
 #[case::nobody_read_the_last(vec![sent(&held(4)), cut(&held(2))], None)]
 fn the_held_slot_is_what_the_frames_packets_named_last(
@@ -935,6 +936,20 @@ fn the_held_slot_is_what_the_frames_packets_named_last(
     scene.frame(packets);
 
     assert_eq!(scene.facts().held().map(HotbarSlot::get), then);
+}
+
+/// The server names a slot, and before the next game tick the bot goes back
+/// to the one it named last: azalea says nothing of it, and the server has
+/// its own.
+#[test]
+fn a_slot_the_bot_never_named_to_the_server_is_not_held() {
+    let mut scene = Scene::told();
+    scene.selects(4);
+
+    scene.receives(held(1));
+    scene.selects(4);
+
+    assert_eq!(held_and_known(&scene.facts()), (Some(1), 41));
 }
 
 /// azalea names its own first slot to the server it was moved to, before
