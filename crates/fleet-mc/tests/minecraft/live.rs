@@ -3,14 +3,16 @@
 //!
 //! **The trap they pin:** while a container is open, a server tells the
 //! bot's 36 slots in the container's own window and says nothing of the
-//! bot's own window 0, so that one goes stale. The `MEASURE` lines say what
-//! the server told while a container was open: nothing of the armor and the
-//! offhand, on either server.
+//! bot's own window 0, so that one goes stale. The container shows neither
+//! the armor nor the offhand: a watch is told that those five slots aren't
+//! known, each alone, and what they hold once it's closed. The `MEASURE`
+//! lines say what each server told of them and when.
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use fleet_core::live::{
-    Food, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, MaxHealth, SlotValue,
+    Food, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, SlotValue,
 };
 use fleet_core::mc::SessionHandle as _;
 
@@ -25,6 +27,9 @@ const LECTERN: (i32, i32, i32) = (-2, FEET, 0);
 /// The helmet's slot and the offhand's.
 const HEAD: u16 = 5;
 const OFFHAND: u16 = 45;
+
+/// The slots a container doesn't show: the armor's four and the offhand's.
+const WORN: [u16; 5] = [HEAD, 6, 7, 8, OFFHAND];
 
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_live_facts_on_vanilla() {
@@ -56,8 +61,67 @@ async fn facts(bench: &Bench, parts: LiveParts) -> LiveFacts {
         .expect("the session answers")
 }
 
+/// What a watch would be told: the bot is looked at a game tick at a time,
+/// and each look is told as what differs from the one before.
+struct Watched {
+    known: LiveFacts,
+    told: Vec<LiveUpdate>,
+}
+
+impl Watched {
+    const fn from(known: LiveFacts) -> Self {
+        Self {
+            known,
+            told: Vec::new(),
+        }
+    }
+
+    async fn until(
+        &mut self,
+        bench: &Bench,
+        what: &str,
+        done: impl Fn(&LiveFacts) -> bool,
+    ) -> LiveFacts {
+        until(bench, what, |known| {
+            let update = self.known.diff(known, LiveParts::ALL);
+            if !update.is_empty() {
+                self.told.push(update);
+            }
+            self.known.clone_from(known);
+            done(known)
+        })
+        .await
+    }
+
+    /// The updates since the last call. None forgot a part.
+    fn told(&mut self) -> Vec<LiveUpdate> {
+        for update in &self.told {
+            assert!(update.forgotten().is_empty(), "{:?}", self.told);
+        }
+        core::mem::take(&mut self.told)
+    }
+}
+
+/// The slots `updates` say aren't known, whatever they say later.
+fn lost(updates: &[LiveUpdate]) -> BTreeSet<u16> {
+    updates
+        .iter()
+        .flat_map(LiveUpdate::slots)
+        .filter(|(_, value)| **value == SlotValue::NotKnown)
+        .map(|(slot, _)| slot.get())
+        .collect()
+}
+
+/// The slots that aren't known.
+fn not_known(known: &LiveFacts) -> Vec<u16> {
+    LiveSlot::all()
+        .filter(|slot| *known.slot(*slot) == SlotValue::NotKnown)
+        .map(LiveSlot::get)
+        .collect()
+}
+
 /// Waits until the facts satisfy `done`, a game tick at a time.
-async fn until(bench: &Bench, what: &str, done: impl Fn(&LiveFacts) -> bool) -> LiveFacts {
+async fn until(bench: &Bench, what: &str, mut done: impl FnMut(&LiveFacts) -> bool) -> LiveFacts {
     let deadline = Instant::now() + WITHIN;
     loop {
         let known = facts(bench, LiveParts::ALL).await;
@@ -163,64 +227,82 @@ async fn the_slots_while_a_container_is_open(bench: &mut Bench) {
     bench
         .rcon(&format!("setblock {x} {y} {z} minecraft:chest"))
         .await;
+    let mut watched = Watched::from(before.clone());
+    let opened = heard_so_far(bench);
     bench
         .use_at(f64::from(x) + 0.5, f64::from(y) + 0.5, 0.5)
         .await;
+    watched
+        .until(bench, "five slots not known beside the chest", |known| {
+            not_known(known) == WORN
+        })
+        .await;
     bench.screen("Chest").await;
-    let opened = heard_so_far(bench);
     // The trap: window 0 hears of none of these.
     replace(bench, "inventory.5", "minecraft:dirt 7").await;
     replace(bench, "inventory.0", "minecraft:air").await;
     replace(bench, "armor.head", "minecraft:diamond_helmet").await;
     replace(bench, "weapon.offhand", "minecraft:emerald 2").await;
-    let open = until(bench, "the dirt, while the chest is open", |known| {
-        holds(known, 14, "7 minecraft:dirt")
-    })
-    .await;
+    let open = watched
+        .until(bench, "the dirt, while the chest is open", |known| {
+            holds(known, 14, "7 minecraft:dirt")
+        })
+        .await;
     ticks_pass(&bench.session, 20).await;
-    let later = facts(bench, LiveParts::ALL).await;
+    let later = watched
+        .until(bench, "the diamonds gone from slot 9", |known| {
+            holds(known, 9, "")
+        })
+        .await;
+    let told = watched.told();
     eprintln!(
-        "MEASURE {} live facts: while the chest was open the server said {:?}",
+        "MEASURE {} live facts: while the chest was open the server said {:?}; a watch was \
+         told of {} updates, slots {:?} as not known",
         bench.name,
-        heard_since(bench, opened)
+        heard_since(bench, opened),
+        told.len(),
+        lost(&told)
     );
-    assert_eq!(at(&later, 9).as_deref(), Some(""), "the diamonds are gone");
     assert!(holds(&open, 38, "64 minecraft:cobblestone"));
     assert_eq!(later.held(), before.held());
-    for (index, now) in [
-        (HEAD, "1 minecraft:diamond_helmet"),
-        (OFFHAND, "2 minecraft:emerald"),
-    ] {
-        let known = at(&later, index);
-        assert!(
-            known.is_none() || known.as_deref() == Some(now),
-            "slot {index} is not known or what it holds, never what it held: {known:?}"
-        );
-    }
+    assert_eq!(not_known(&later), WORN, "as long as the chest is open");
+    assert!(WORN.iter().all(|slot| lost(&told).contains(slot)));
 
     let closed = heard_so_far(bench);
     bench.close().await;
-    let after = until(bench, "every slot as it is, after the close", |known| {
-        known.inventory_is_whole()
-            && holds(known, 9, "")
-            && holds(known, 14, "7 minecraft:dirt")
-            && holds(known, HEAD, "1 minecraft:diamond_helmet")
-            && holds(known, OFFHAND, "2 minecraft:emerald")
-    })
-    .await;
+    let after = watched
+        .until(bench, "every slot as it is, after the close", |known| {
+            known.inventory_is_whole()
+                && holds(known, 9, "")
+                && holds(known, 14, "7 minecraft:dirt")
+                && holds(known, HEAD, "1 minecraft:diamond_helmet")
+                && holds(known, OFFHAND, "2 minecraft:emerald")
+        })
+        .await;
+    let told = watched.told();
     eprintln!(
-        "MEASURE {} live facts: after the close {}; the server said {:?}",
+        "MEASURE {} live facts: after the close {}; the server said {:?}; a watch was told {told:?}",
         bench.name,
         shown(&after),
         heard_since(bench, closed)
     );
+    assert_eq!(lost(&told), BTreeSet::new(), "no slot is lost by the close");
+    for index in WORN {
+        assert!(
+            (told.iter().flat_map(LiveUpdate::slots)).any(|(slot, _)| slot.get() == index),
+            "slot {index} is told again: {told:?}"
+        );
+    }
 
     a_lectern(bench).await;
 }
 
 /// A lectern's window has the book alone, so the server says nothing of any
-/// of the bot's slots while it's open.
+/// of the bot's slots while it's open: none is known, each told alone, and
+/// the held one still is.
 async fn a_lectern(bench: &Bench) {
+    let before = facts(bench, LiveParts::ALL).await;
+    let held = before.held();
     let (x, y, z) = LECTERN;
     bench
         .rcon(&format!(
@@ -232,25 +314,28 @@ async fn a_lectern(bench: &Bench) {
         .await;
     bench.screen("Lectern").await;
     let opened = heard_so_far(bench);
+    let mut watched = Watched::from(before);
     replace(bench, "inventory.6", "minecraft:gravel 9").await;
     ticks_pass(&bench.session, 20).await;
-    let open = facts(bench, LiveParts::ALL).await;
+    let open = watched
+        .until(bench, "no slot known beside the lectern", |known| {
+            not_known(known).len() == LiveSlot::COUNT
+        })
+        .await;
     eprintln!(
         "MEASURE {} live facts: while the lectern was open the server said {:?}",
         bench.name,
         heard_since(bench, opened)
     );
-    let known = at(&open, 15);
-    assert!(
-        known.is_none() || known.as_deref() == Some("9 minecraft:gravel"),
-        "not known, never empty: {known:?}"
-    );
+    assert_eq!(open.held(), held, "the held slot is known");
 
     bench.close().await;
-    until(bench, "the gravel, after the lectern's close", |known| {
-        known.inventory_is_whole() && holds(known, 15, "9 minecraft:gravel")
-    })
-    .await;
+    watched
+        .until(bench, "the gravel, after the lectern's close", |known| {
+            known.inventory_is_whole() && holds(known, 15, "9 minecraft:gravel")
+        })
+        .await;
+    let _told = watched.told();
 }
 
 /// Health, its maximum and food as the server says them, through a death.

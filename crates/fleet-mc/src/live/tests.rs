@@ -30,7 +30,8 @@ use azalea::registry::item::{ItemStack, ItemStackData};
 use azalea::world::{WorldName, Worlds};
 use azalea::{Event, FormattedText, InGameState, Vec3};
 use fleet_core::live::{
-    Food, Health, LiveFacts, LivePart, LiveParts, LiveSlot, MaxHealth, SlotValue, Vitals,
+    Food, Health, LiveFacts, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, SlotValue,
+    Vitals,
 };
 use fleet_core::mc::{MenuCommand, MenuView};
 use fleet_core::mode::HotbarSlot;
@@ -618,6 +619,57 @@ fn the_armor_and_the_offhand_are_not_known_while_a_container_is_open() {
     scene.chest();
 
     assert_eq!(known(&scene.facts()), main_slots());
+}
+
+/// What a watch is told of a chest that opens and closes (F4): five slots,
+/// each alone, and nothing is forgotten.
+#[test]
+fn a_chest_tells_five_slots_as_not_known_and_then_as_they_are() {
+    let mut scene = Scene::told();
+    let before = scene.facts();
+
+    scene.chest();
+    let open = scene.facts();
+    scene.closes();
+    scene.slot(0, 45, ItemStack::Empty);
+    let after = scene.facts();
+
+    let five = [5, 6, 7, 8, 45];
+    let told = |value: fn(&LiveFacts, LiveSlot) -> SlotValue, of: &LiveFacts| {
+        five.into_iter()
+            .map(slot)
+            .fold(LiveUpdate::default(), |update, slot| {
+                update.with_slot(slot, value(of, slot))
+            })
+    };
+    assert_eq!(
+        before.diff(&open, LiveParts::ALL),
+        told(|_, _| SlotValue::NotKnown, &open)
+    );
+    assert_eq!(
+        open.diff(&after, LiveParts::ALL),
+        told(|facts, slot| facts.slot(slot).clone(), &after)
+    );
+    assert_eq!(at(&after, 5).as_deref(), Some("1 minecraft:iron_helmet"));
+    assert_eq!(at(&after, 45).as_deref(), Some(""));
+}
+
+/// The server says which hotbar slot is selected right before the first
+/// whole content: until then nothing of the inventory is known, a slot it
+/// told by itself included.
+#[test]
+fn no_slot_is_known_before_the_held_one_is() {
+    let mut scene = Scene::new();
+    scene.reads_only(login(BOT));
+
+    scene.slot(0, 36, ItemStack::new(ItemKind::Dirt, 1));
+    let before = scene.facts();
+    scene.content(0, own());
+
+    assert_eq!(before.held(), None);
+    assert_eq!(known(&before), Vec::<u16>::new());
+    assert_eq!(before.whole(LiveParts::ALL).slots().count(), 0);
+    assert!(scene.facts().inventory_is_whole());
 }
 
 #[test]
