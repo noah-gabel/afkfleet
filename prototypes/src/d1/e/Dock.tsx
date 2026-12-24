@@ -152,7 +152,7 @@ export function Dock() {
             </div>
             <main
               key={view.at === "place" && view.place === "admin" ? "admin" : keyOf(view)}
-              className="relative min-h-0 flex-1 overflow-y-auto p-4 pt-1"
+              className="relative min-h-0 flex-1 overflow-y-auto p-4 pt-1 -outline-offset-2"
             >
               <KeptContext value={step?.kept ?? null}>
                 {view.at === "place" ? (
