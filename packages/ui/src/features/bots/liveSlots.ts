@@ -1,9 +1,18 @@
-// The Live card's list of slots (Plan.md P18.7), from what the page knows (api/liveFacts.ts). Pure.
+// The Live card's list of slots, and when the card next changes by itself (Plan.md P18.7), from what
+// the page knows (api/liveFacts.ts). Pure.
 //
 // The five slots a container hides (the armor and the offhand) and every slot with an item have a row
 // of their own. The rest, empty or never known, is told in runs: consecutive slots that stand the
 // same are one row.
-import { FADE_AFTER_MS, FIRST_SLOT, isFaded, LAST_SLOT, type SlotFacts } from "../../api/liveFacts";
+import {
+  FADE_AFTER_MS,
+  FIRST_SLOT,
+  isFaded,
+  isLastKnown,
+  type KnownFacts,
+  LAST_SLOT,
+  type SlotFacts,
+} from "../../api/liveFacts";
 
 /** One row: the slots from `first` to `last`, which all stand as `slot` says; null: never known. */
 export interface SlotRow {
@@ -48,4 +57,15 @@ export function nextFade(slots: ReadonlyMap<number, SlotFacts>, now: number): nu
     .filter((slot) => slot.unknownSince !== null && !isFaded(slot, now))
     .map((slot) => (slot.unknownSince ?? now) + FADE_AFTER_MS + 1 - now);
   return Math.min(...waits);
+}
+
+/**
+ * In how many milliseconds after `now` the card next shows something else by itself: a slot fades,
+ * or `known` is only the last known state from then. Infinity when neither comes.
+ */
+export function nextChange(known: KnownFacts, now: number): number {
+  const { slots, leaseEnds } = known;
+  const runsOut =
+    leaseEnds === null || isLastKnown(known, now) ? Number.POSITIVE_INFINITY : leaseEnds - now;
+  return Math.min(nextFade(slots, now), runsOut);
 }

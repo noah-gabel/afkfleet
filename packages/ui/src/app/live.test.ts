@@ -1214,7 +1214,7 @@ describe("the bots' live facts (ADR-0063)", () => {
   function watching(handlers: Partial<ApiClient> = {}) {
     const layer = setup(handlers);
     const facts = layer.stores.facts;
-    facts.getState().asked(watchOf([botId(1), ["place"]], [botId(2), ["place"]]));
+    facts.getState().asked(watchOf([botId(1), ["place"]], [botId(2), ["place"]]), Date.now());
     return { ...layer, facts, places: () => [...facts.getState().book.bots.keys()] };
   }
 

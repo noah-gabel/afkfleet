@@ -6,18 +6,20 @@
 // What isn't known is a quiet placeholder, never a number, never "Empty", never an error. A slot that
 // stops being known (a container the bot opens hides its armor and its offhand) keeps showing what
 // it last held, and after 10 seconds it's muted and says since when. While live updates are down the
-// last values stay, under the frame's own line about it. The values are no status region: a screen
-// reader would read out every change.
+// last values stay, under the frame's own line about it. When the watch itself ran out, its
+// renewals refused, they stay too, and one line of the card's own says that this is the last known
+// state, until a renewal is granted. That line is a status region, which a screen reader hears once; the
+// values are none: it would read out every change.
 import { useId } from "react";
 
-import { HOTBAR, isFaded } from "../../../api/liveFacts";
+import { HOTBAR, isFaded, isLastKnown } from "../../../api/liveFacts";
 import { Facts } from "../../../components/Facts";
 import { Card } from "../../../components/ui/card";
 import type { BotResponse } from "../../../generated/BotResponse";
 import type { FactsPart } from "../../../generated/FactsPart";
 import { useNow } from "../../../hooks/useNow";
 import { useLiveFacts } from "../hooks/useLiveFacts";
-import { nextFade, type SlotRow, slotRows } from "../liveSlots";
+import { nextChange, type SlotRow, slotRows } from "../liveSlots";
 import { botActions } from "../permissions";
 import {
   heldLine,
@@ -29,6 +31,7 @@ import {
   LIVE_HELD,
   LIVE_HUNGER,
   LIVE_INVENTORY,
+  LIVE_LAST_KNOWN,
   LIVE_NOT_KNOWN,
   LIVE_NOTHING_COMES,
   LIVE_POSITION,
@@ -84,11 +87,9 @@ function Row({ row, held, now }: { row: SlotRow; held: boolean; now: number }) {
 /** `bot`'s Live card. */
 export function BotLive({ bot }: { bot: BotResponse }) {
   const manages = botActions(bot.account.level).place;
-  const { status, vitals, place, held, slots } = useLiveFacts(
-    bot.id,
-    manages ? MANAGERS_PARTS : PARTS,
-  );
-  const now = useNow((at) => nextFade(slots, at));
+  const known = useLiveFacts(bot.id, manages ? MANAGERS_PARTS : PARTS);
+  const { status, vitals, place, held, slots } = known;
+  const now = useNow((at) => nextChange(known, at));
   const headingId = useId();
   const slotsId = useId();
   // Only a watched bot's facts come: a status this version doesn't know says that none do.
@@ -121,9 +122,14 @@ export function BotLive({ bot }: { bot: BotResponse }) {
   return (
     <section aria-labelledby={headingId}>
       <Card className="gap-3 p-3">
-        <h2 id={headingId} className="text-base font-semibold">
-          {LIVE_HEADING}
-        </h2>
+        <div>
+          <h2 id={headingId} className="text-base font-semibold">
+            {LIVE_HEADING}
+          </h2>
+          <p role="status" className="text-sm text-muted-foreground">
+            {isLastKnown(known, now) ? LIVE_LAST_KNOWN : null}
+          </p>
+        </div>
         {nothingComes === undefined ? (
           <>
             <Facts

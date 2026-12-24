@@ -16,6 +16,7 @@ import {
   type FactsBook,
   FIRST_SLOT,
   isFaded,
+  isLastKnown,
   type KnownFacts,
   LAST_SLOT,
   NOTHING_KNOWN,
@@ -29,6 +30,10 @@ import {
 const BOT = botId(1);
 const OTHER = botId(2);
 const T0 = 1_800_000_000_000;
+/** When a watch sent at T0 ends: an answer of these tests says 30 seconds. */
+const T0_ENDS = T0 + 30_000;
+/** A bot whose watch was granted at T0, nothing known of it. */
+const GRANTED: KnownFacts = { ...NOTHING_KNOWN, status: "watching", leaseEnds: T0_ENDS };
 
 const HELMET = item("minecraft:diamond_helmet");
 const SWORD = item("minecraft:diamond_sword");
@@ -56,7 +61,7 @@ function watching(
   status: WatchStatus = "watching",
 ): FactsBook {
   const watch = watchOf([BOT, parts]);
-  return answered(asked(EMPTY_BOOK, watch), answerOf([BOT, facts, status]), T0);
+  return answered(asked(EMPTY_BOOK, watch, T0), answerOf([BOT, facts, status]), T0);
 }
 
 /** A bot whose every value is known: its helmet on, a sword in its hand, the rest empty. */
@@ -101,9 +106,9 @@ describe("a watch's answer", () => {
     const watch = watchOf([BOT, ["vitals", "place", "inventory"]]);
 
     const book = answered(
-      asked(watching(WHOLE), watch),
+      asked(watching(WHOLE), watch, T0 + 1),
       answerOf([BOT, { vitals: { food: 3 } }]),
-      T0 + 1,
+      T0 + 2,
     );
 
     expect(known(book)).toEqual({
@@ -112,13 +117,14 @@ describe("a watch's answer", () => {
       place: null,
       held: null,
       slots: new Map(),
+      leaseEnds: T0_ENDS + 1,
     });
   });
 
   it("knows nothing of a part it names in forgotten", () => {
     const book = watching({ forgotten: ["vitals", "place", "inventory"] });
 
-    expect(known(book)).toEqual({ ...NOTHING_KNOWN, status: "watching" });
+    expect(known(book)).toEqual(GRANTED);
   });
 
   it.each(["agent_too_old", "resting" as WatchStatus] as const)(
@@ -132,7 +138,7 @@ describe("a watch's answer", () => {
     const watch = watchOf([BOT, ["vitals"]]);
 
     const book = answered(
-      asked(EMPTY_BOOK, watch),
+      asked(EMPTY_BOOK, watch, T0),
       answerOf([BOT, { vitals: { food: 1 } }], [OTHER, { vitals: { food: 2 } }]),
       T0,
     );
@@ -142,8 +148,7 @@ describe("a watch's answer", () => {
 
   it("holds no part its request doesn't name", () => {
     expect(known(watching(WHOLE, ["vitals"]))).toEqual({
-      ...NOTHING_KNOWN,
-      status: "watching",
+      ...GRANTED,
       vitals: { health: 13.5, max_health: 20, food: 17 },
     });
   });
@@ -200,6 +205,7 @@ describe("a frame", () => {
       held: 3,
       // What slot 5 held was forgotten: nothing is left to show in it.
       slots: new Map([[9, holds(PAPER)]]),
+      leaseEnds: T0_ENDS,
     });
   });
 
@@ -232,7 +238,7 @@ describe("a frame", () => {
       T0 + 1,
     );
 
-    expect(known(after)).toEqual({ ...NOTHING_KNOWN, status: "watching", vitals: { food: 6 } });
+    expect(known(after)).toEqual({ ...GRANTED, vitals: { food: 6 } });
   });
 
   it("is ignored for a slot no bot has", () => {
@@ -269,7 +275,11 @@ describe("a slot that isn't known", () => {
 
     const first = told(watching(WHOLE), BOT, UNKNOWN, T0 + 5);
     const again = told(first, BOT, UNKNOWN, T0 + 6000);
-    const renewed = answered(asked(again, watch), answerOf([BOT, { held: 0, slots }]), T0 + 9000);
+    const renewed = answered(
+      asked(again, watch, T0),
+      answerOf([BOT, { held: 0, slots }]),
+      T0 + 9000,
+    );
 
     expect(slot(renewed, 5)).toEqual({ last: { item: HELMET }, unknownSince: T0 + 5 });
     expect(slot(renewed, 45)).toEqual({ last: null, unknownSince: T0 + 5 });
@@ -295,7 +305,7 @@ describe("a slot that isn't known", () => {
     const watch = watchOf([BOT, ["inventory"]]);
 
     const book = answered(
-      asked(watching(WHOLE), watch),
+      asked(watching(WHOLE), watch, T0),
       answerOf([BOT, { held: 0, slots: [slotOf(36, SWORD)] }]),
       T0 + 7,
     );
@@ -317,7 +327,7 @@ describe("frames that came after the request was sent", () => {
   const WATCH = watchOf([BOT, ["vitals", "place", "inventory"]]);
 
   it("count at once, and go on top of the answer", () => {
-    const sent = asked(EMPTY_BOOK, WATCH);
+    const sent = asked(EMPTY_BOOK, WATCH, T0);
 
     const early = told(sent, BOT, { vitals: { food: 4 }, slots: [slotOf(9, PAPER)] }, T0 + 1);
     const book = answered(early, answerOf([BOT, WHOLE]), T0 + 2);
@@ -331,7 +341,7 @@ describe("frames that came after the request was sent", () => {
   });
 
   it("forget on top of the answer, the parts they name alone", () => {
-    const early = told(asked(EMPTY_BOOK, WATCH), BOT, { forgotten: ["place"] }, T0 + 1);
+    const early = told(asked(EMPTY_BOOK, WATCH, T0), BOT, { forgotten: ["place"] }, T0 + 1);
 
     const book = answered(early, answerOf([BOT, WHOLE]), T0 + 2);
 
@@ -341,7 +351,7 @@ describe("frames that came after the request was sent", () => {
 
   it("keep the item the answer knew in a slot they say isn't known", () => {
     const early = told(
-      asked(EMPTY_BOOK, WATCH),
+      asked(EMPTY_BOOK, WATCH, T0),
       BOT,
       { slots: [{ slot: 5, unknown: true }] },
       T0 + 1,
@@ -353,12 +363,12 @@ describe("frames that came after the request was sent", () => {
   });
 
   it("count no more once it's answered or refused: the next answer is the state again", () => {
-    const early = told(asked(EMPTY_BOOK, WATCH), BOT, { vitals: { food: 4 } }, T0 + 1);
+    const early = told(asked(EMPTY_BOOK, WATCH, T0), BOT, { vitals: { food: 4 } }, T0 + 1);
     const once = answered(early, answerOf([BOT, WHOLE]), T0 + 2);
-    const refused = unanswered(told(asked(once, WATCH), BOT, { vitals: { food: 5 } }, T0 + 3));
+    const refused = unanswered(told(asked(once, WATCH, T0), BOT, { vitals: { food: 5 } }, T0 + 3));
 
     const after = [once, refused].map((book) =>
-      known(answered(asked(book, WATCH), answerOf([BOT, WHOLE]), T0 + 4)),
+      known(answered(asked(book, WATCH, T0), answerOf([BOT, WHOLE]), T0 + 4)),
     );
 
     expect(known(refused).vitals).toEqual({ food: 5 });
@@ -370,7 +380,8 @@ describe("frames that came after the request was sent", () => {
     // before the answer, and the same frames after it.
     const random = seeded(7);
     for (let round = 0; round < 300; round += 1) {
-      const start = random(2) === 0 ? asked(EMPTY_BOOK, WATCH) : asked(watching(WHOLE), WATCH);
+      const start =
+        random(2) === 0 ? asked(EMPTY_BOOK, WATCH, T0) : asked(watching(WHOLE), WATCH, T0);
       const answer = answerOf([BOT, anyFacts(random, true)]);
       const frames = Array.from({ length: random(5) }, () => anyFacts(random, false));
       const at = T0 + 50;
@@ -394,15 +405,15 @@ describe("what's watched", () => {
   it("is the latest request's: a bot or a part it leaves out is dropped at once", () => {
     const both = watchOf([BOT, ["vitals", "place", "inventory"]], [OTHER, ["vitals"]]);
     const book = answered(
-      asked(EMPTY_BOOK, both),
+      asked(EMPTY_BOOK, both, T0),
       answerOf([BOT, WHOLE], [OTHER, { vitals: { food: 2 } }]),
       T0,
     );
 
-    const after = asked(book, watchOf([BOT, ["vitals"]]));
+    const after = asked(book, watchOf([BOT, ["vitals"]]), T0 + 1);
 
     expect([...after.bots.keys()]).toEqual([BOT]);
-    expect(known(after)).toEqual({ ...NOTHING_KNOWN, status: "watching", vitals: WHOLE.vitals });
+    expect(known(after)).toEqual({ ...GRANTED, vitals: WHOLE.vitals });
     expect(told(after, OTHER, { vitals: { food: 3 } }, T0 + 1)).toEqual(after);
   });
 
@@ -411,7 +422,7 @@ describe("what's watched", () => {
 
     const book = narrowed(watching(WHOLE), watch);
 
-    expect(known(book)).toEqual({ ...NOTHING_KNOWN, status: "watching", vitals: WHOLE.vitals });
+    expect(known(book)).toEqual({ ...GRANTED, vitals: WHOLE.vitals });
     expect(known(told(book, BOT, { place: PLACE }, T0 + 1)).place).toBeNull();
     expect(narrowed(book, watchOf())).toEqual(EMPTY_BOOK);
   });
@@ -424,7 +435,7 @@ describe("what's watched", () => {
 
   it("holds nothing of a removed bot, whatever comes, until a watch names it again", () => {
     const watch = watchOf([BOT, ["vitals", "place", "inventory"]]);
-    const sent = asked(watching(WHOLE), watch);
+    const sent = asked(watching(WHOLE), watch, T0);
 
     const gone = removed(sent, BOT);
     const late = answered(
@@ -432,10 +443,65 @@ describe("what's watched", () => {
       answerOf([BOT, WHOLE]),
       T0 + 2,
     );
-    const again = answered(asked(late, watch), answerOf([BOT, WHOLE]), T0 + 3);
+    const again = answered(asked(late, watch, T0), answerOf([BOT, WHOLE]), T0 + 3);
 
     expect([gone.bots.size, late.bots.size]).toEqual([0, 0]);
     expect(known(again).place).toEqual(PLACE);
+  });
+});
+
+describe("what's shown is only the last known state", () => {
+  const WATCH = watchOf([BOT, ["vitals"]]);
+
+  it("once the last granted watch has run out, counted from when its request was sent", () => {
+    // Its answer took 4 seconds.
+    const book = answered(asked(EMPTY_BOOK, WATCH, T0), answerOf([BOT, WHOLE]), T0 + 4_000);
+
+    expect(isLastKnown(known(book), T0_ENDS - 1)).toBe(false);
+    expect(isLastKnown(known(book), T0_ENDS)).toBe(true);
+    expect(known(book).vitals).toEqual(WHOLE.vitals);
+  });
+
+  it("for as long as its answer said the watch lasts", () => {
+    const answer = { ...answerOf([BOT, WHOLE]), expires_in: 12 };
+
+    const book = answered(asked(EMPTY_BOOK, WATCH, T0), answer, T0 + 1);
+
+    expect(isLastKnown(known(book), T0 + 11_999)).toBe(false);
+    expect(isLastKnown(known(book), T0 + 12_000)).toBe(true);
+  });
+
+  it("through a request under way, a refusal and a frame, until the next answer", () => {
+    const sent = asked(watching(WHOLE), WATCH, T0 + 20_000);
+    const refused = unanswered(sent);
+    const framed = told(refused, BOT, { vitals: { food: 2 } }, T0 + 25_000);
+    const again = answered(asked(framed, WATCH, T0 + 40_000), answerOf([BOT, WHOLE]), T0 + 41_000);
+
+    for (const book of [sent, refused, framed]) {
+      expect(isLastKnown(known(book), T0_ENDS - 1)).toBe(false);
+      expect(isLastKnown(known(book), T0_ENDS)).toBe(true);
+    }
+    expect(isLastKnown(known(again), T0 + 69_999)).toBe(false);
+    expect(isLastKnown(known(again), T0 + 70_000)).toBe(true);
+  });
+
+  it("for the bots that watch named alone: one never granted shows nothing to mark", () => {
+    const both = watchOf([BOT, ["vitals"]], [OTHER, ["vitals"]]);
+
+    const book = unanswered(asked(watching(WHOLE), both, T0 + 20_000));
+
+    expect(isLastKnown(known(book), T0_ENDS)).toBe(true);
+    expect(isLastKnown(known(book, OTHER), T0 + 99_999)).toBe(false);
+  });
+
+  it("at once where only frames told it, of a watch whose answer never came", () => {
+    const early = told(asked(EMPTY_BOOK, WATCH, T0), BOT, { vitals: { food: 4 } }, T0 + 1);
+    expect(isLastKnown(known(early), T0 + 2)).toBe(false);
+
+    const lost = unanswered(early);
+
+    expect(known(lost).vitals).toEqual({ food: 4 });
+    expect(isLastKnown(known(lost), T0 + 2)).toBe(true);
   });
 });
 
@@ -445,7 +511,7 @@ describe("a place that was forgotten", () => {
     const later = told(lost, BOT, { vitals: { food: 9 }, held: 2 }, T0 + 2);
     const watch = watchOf([BOT, ["vitals", "place", "inventory"]]);
 
-    const again = answered(asked(later, watch), answerOf([BOT, WHOLE]), T0 + 3);
+    const again = answered(asked(later, watch, T0), answerOf([BOT, WHOLE]), T0 + 3);
 
     expect([known(lost).place, known(later).place]).toEqual([null, null]);
     expect(known(again).place).toEqual(PLACE);

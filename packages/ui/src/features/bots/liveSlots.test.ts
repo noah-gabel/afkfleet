@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { SlotFacts } from "../../api/liveFacts";
+import { type KnownFacts, NOTHING_KNOWN, type SlotFacts } from "../../api/liveFacts";
 import { item } from "../../test/facts";
-import { nextFade, type SlotRow, slotRows } from "./liveSlots";
+import { nextChange, nextFade, type SlotRow, slotRows } from "./liveSlots";
 
 const T0 = 1_800_000_000_000;
 const EMPTY: SlotFacts = { last: null, unknownSince: null };
@@ -82,5 +82,25 @@ describe("the next fade", () => {
     const slots = new Map([[5, HELMET] as const, [6, { last: null, unknownSince: T0 }] as const]);
 
     expect(nextFade(slots, T0 + 10_001)).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe("the next change", () => {
+  /** A bot whose watch ends 30 seconds after T0, and whose slot 5 isn't known since `lost`. */
+  const known = (lost: number | null): KnownFacts => ({
+    ...NOTHING_KNOWN,
+    slots: new Map([[5, { last: null, unknownSince: lost }]]),
+    leaseEnds: T0 + 30_000,
+  });
+
+  it("is the watch's end, or a slot's fade where that comes first", () => {
+    expect(nextChange(known(null), T0 + 1_000)).toBe(29_000);
+    expect(nextChange(known(T0 + 25_000), T0 + 26_000)).toBe(4_000);
+    expect(nextChange(known(T0), T0 + 1_000)).toBe(9_001);
+  });
+
+  it("isn't a watch's end that passed, nor one of a bot no watch was granted for", () => {
+    expect(nextChange(known(null), T0 + 30_000)).toBe(Number.POSITIVE_INFINITY);
+    expect(nextChange(NOTHING_KNOWN, T0)).toBe(Number.POSITIVE_INFINITY);
   });
 });

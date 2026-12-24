@@ -15,7 +15,8 @@
 //   contradicts itself is never asked in a loop.
 // - **429:** what's shown stays, and nothing is sent before the next renewal, or before the wait the
 //   server asked for where that's longer, whatever changes meanwhile. After any other failure the
-//   next renewal tries again.
+//   next renewal tries again. While they go on being refused the watch the server has runs out, and
+//   the page says that it shows the last known state (liveFacts.ts, `isLastKnown`).
 // - **While the banner is up it sends nothing** (watched.ts raises it, for `unreachable` and its like):
 //   the shell checks the server, and the watch goes on when the banner goes down.
 // - **A session of its own:** a sign-out, a sign-in and the session's end drop everything the page
@@ -119,7 +120,7 @@ export function createFactsWatcher(apiClient: ApiClient, stores: AppStores): Fac
     watching.due = false;
     watching.wished = wished;
     watching.held = request.bots.length > 0;
-    facts.getState().asked(request);
+    facts.getState().asked(request, Date.now());
     try {
       const answer = await apiClient.watchFacts(request);
       if (watching === current) {

@@ -15,6 +15,9 @@
 // - **A slot that stops being known keeps what it last held,** its item or nothing, and since when it
 //   isn't known. So it never reads as empty for that; a slot the page never knew isn't in the book.
 // - **What isn't known is null or left out,** never a number.
+// - **A watch is a lease.** `expires_in` seconds after the last granted one was sent the server sends
+//   nothing more, not even a `forgotten`: what's known stays, and is only the last known state
+//   (`isLastKnown`) until the next answer.
 import type { BotFacts } from "../generated/BotFacts";
 import type { BotFactsSlot } from "../generated/BotFactsSlot";
 import type { BotPlace } from "../generated/BotPlace";
@@ -57,6 +60,11 @@ export interface KnownFacts {
   /** The hotbar slot in its hand, 0 to 8. */
   readonly held: number | null;
   readonly slots: ReadonlyMap<number, SlotFacts>;
+  /**
+   * Until when the last granted watch that names it sends its facts, in ms since the epoch; null
+   * before one.
+   */
+  readonly leaseEnds: number | null;
 }
 
 /** A `bot_facts` frame, and when it came. */
@@ -72,8 +80,9 @@ export interface FactsBook {
   readonly named: ReadonlyMap<string, ReadonlySet<FactsPart>>;
   /** What's known of each of them; one nothing was told of has none. */
   readonly bots: ReadonlyMap<string, KnownFacts>;
-  /** A request on its way: what was known when it was sent, and the frames since; else null. */
+  /** A request on its way: when it was sent, what was known then, and the frames since; else null. */
   readonly sent: {
+    readonly at: number;
     readonly known: ReadonlyMap<string, KnownFacts>;
     readonly frames: readonly Frame[];
   } | null;
@@ -86,26 +95,33 @@ export const NOTHING_KNOWN: KnownFacts = {
   place: null,
   held: null,
   slots: new Map(),
+  leaseEnds: null,
 };
 
 /** Nothing watched. */
 export const EMPTY_BOOK: FactsBook = { named: new Map(), bots: new Map(), sent: null };
 
-/** `request` is on its way: it's what's watched from now, and the frames from now go on its answer. */
-export function asked(book: FactsBook, request: WatchRequest): FactsBook {
+/**
+ * `request` is on its way since `now`: it's what's watched from now, and the frames from now go on
+ * its answer.
+ */
+export function asked(book: FactsBook, request: WatchRequest, now: number): FactsBook {
   const named = new Map(request.bots.map(({ bot_id, parts }) => [bot_id, new Set(parts)]));
   const known = kept(book.bots, named);
-  return { named, bots: known, sent: { known, frames: [] } };
+  return { named, bots: known, sent: { at: now, known, frames: [] } };
 }
 
 /** The latest request's answer came at `now`: it's the state, and the frames since go on top. */
 export function answered(book: FactsBook, answer: WatchResponse, now: number): FactsBook {
   const before = book.sent?.known ?? book.bots;
+  // The server counts from when the request came, which is no earlier than this.
+  const leaseEnds = (book.sent?.at ?? now) + answer.expires_in * 1000;
   const bots = new Map<string, KnownFacts>();
   for (const { bot_id, status, facts } of answer.bots) {
     const parts = book.named.get(bot_id);
     if (parts !== undefined) {
-      bots.set(bot_id, stateOf(before.get(bot_id) ?? NOTHING_KNOWN, status, facts, parts, now));
+      const known = stateOf(before.get(bot_id) ?? NOTHING_KNOWN, status, facts, parts, now);
+      bots.set(bot_id, { ...known, leaseEnds });
     }
   }
   for (const { botId, facts, at } of book.sent?.frames ?? []) {
@@ -117,9 +133,18 @@ export function answered(book: FactsBook, answer: WatchResponse, now: number): F
   return { named: book.named, bots, sent: null };
 }
 
-/** The latest request was refused, or got no answer: what's known stays. */
+/**
+ * The latest request was refused, or got no answer: what's known stays, for as long as the last
+ * granted watch runs. What only frames told has no such watch: the answer before them was lost, and
+ * it's the last known state from now.
+ */
 export function unanswered(book: FactsBook): FactsBook {
-  return { ...book, sent: null };
+  const bots = new Map<string, KnownFacts>();
+  for (const [botId, known] of book.bots) {
+    const leaseEnds = known.leaseEnds ?? book.sent?.at ?? null;
+    bots.set(botId, known.status === null ? { ...known, leaseEnds } : known);
+  }
+  return { named: book.named, bots, sent: null };
 }
 
 /** A `bot_facts` frame of `botId` came at `now`. */
@@ -166,6 +191,11 @@ export function isFaded(slot: SlotFacts, now: number): boolean {
   return slot.unknownSince !== null && now - slot.unknownSince > FADE_AFTER_MS;
 }
 
+/** Whether `known` is only the last known state at `now`: the watch that told it has run out. */
+export function isLastKnown(known: KnownFacts, now: number): boolean {
+  return known.leaseEnds !== null && now >= known.leaseEnds;
+}
+
 /** `book` with only what `named` names. */
 function under(book: FactsBook, named: FactsBook["named"]): FactsBook {
   const sent = book.sent === null ? null : { ...book.sent, known: kept(book.sent.known, named) };
@@ -198,6 +228,7 @@ function without(known: KnownFacts, gone: (part: FactsPart) => boolean): KnownFa
     place: gone("place") ? null : known.place,
     held: gone("inventory") ? null : known.held,
     slots: gone("inventory") ? NOTHING_KNOWN.slots : known.slots,
+    leaseEnds: known.leaseEnds,
   };
 }
 
@@ -239,6 +270,7 @@ function changed(
       inventory && facts.slots !== undefined
         ? changedSlots(left.slots, facts.slots, now)
         : left.slots,
+    leaseEnds: left.leaseEnds,
   };
 }
 

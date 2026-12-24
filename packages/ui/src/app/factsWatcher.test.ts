@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiClient } from "../api/ApiClient";
 import { FakeApiClient, fakeApiError } from "../api/FakeApiClient";
-import { EMPTY_BOOK } from "../api/liveFacts";
+import { EMPTY_BOOK, isLastKnown, NOTHING_KNOWN } from "../api/liveFacts";
 import type { BotFacts } from "../generated/BotFacts";
 import type { FactsPart } from "../generated/FactsPart";
 import type { WatchRequest } from "../generated/WatchRequest";
@@ -529,6 +529,53 @@ describe("another failure", () => {
     expect(sent()).toHaveLength(3);
     expect(known()?.vitals).toEqual(FACTS.vitals);
   });
+});
+
+describe("a watch that runs out", () => {
+  it("runs from when its request was sent, however long its answer took", async () => {
+    const requests = held();
+    const { want, known } = setup({ watchFacts: requests.watchFacts });
+    const sentAt = Date.now();
+    want(ONE, "vitals");
+    await settle();
+
+    await later(4_000);
+    await requests.grant(0);
+
+    expect(known()?.leaseEnds).toBe(sentAt + 30_000);
+  });
+
+  it.each([429, 500])(
+    "while every renewal answers %s leaves the last known state, until one is granted",
+    async (status) => {
+      let refuses = false;
+      const { sent, want, known } = setup({
+        watchFacts: async (request) => {
+          if (refuses) {
+            throw refusal(status, status === 429 ? "rate_limited" : "internal");
+          }
+          return granted(request);
+        },
+      });
+      const lastKnown = () => isLastKnown(known() ?? NOTHING_KNOWN, Date.now());
+      want(ONE, "vitals");
+      await later(RENEW_EVERY_MS * 6);
+      expect(lastKnown()).toBe(false);
+
+      // The last granted one was sent just now.
+      refuses = true;
+      await later(29_999);
+      expect(lastKnown()).toBe(false);
+      await later(1);
+      expect(sent()).toHaveLength(7 + 3);
+      expect(lastKnown()).toBe(true);
+      expect(known()?.vitals).toEqual(FACTS.vitals);
+
+      refuses = false;
+      await later(RENEW_EVERY_MS);
+      expect(lastKnown()).toBe(false);
+    },
+  );
 });
 
 describe("the banner", () => {

@@ -671,6 +671,8 @@ export const LIVE_HEADING = "Live";
 export const LIVE_AGENT_TOO_OLD = "The bot's agent needs the next release to send live values.";
 /** A status this version doesn't know: nothing comes. */
 export const LIVE_NOTHING_COMES = "No live values come for this bot.";
+/** The watch ran out and no renewal was granted: the last values stay, and nothing says they're new. */
+export const LIVE_LAST_KNOWN = "Live values paused. This is the last known state.";
 /** Its values' labels. */
 export const LIVE_HEALTH = "Health";
 export const LIVE_HUNGER = "Hunger";

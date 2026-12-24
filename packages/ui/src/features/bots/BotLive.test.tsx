@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../../api/ApiClient";
 import { fakeWatch } from "../../api/FakeApiClient";
 import type { BotFacts } from "../../generated/BotFacts";
+import type { ErrorCode } from "../../generated/ErrorCode";
 import type { GrantLevel } from "../../generated/GrantLevel";
 import type { WatchRequest } from "../../generated/WatchRequest";
 import type { WatchStatus } from "../../generated/WatchStatus";
@@ -292,6 +293,106 @@ describe("a slot that stops being known", () => {
 
     expect(rows(card())[0]).toEqual(["Slot 5 · head", "Not known"]);
     expect(rows(card())[1]).toEqual(["Slot 6 · chest", "Empty"]);
+  });
+});
+
+describe("a watch that ran out", () => {
+  const LAST_KNOWN = "Live values paused. This is the last known state.";
+  const REFUSED: readonly (readonly [number, ErrorCode])[] = [
+    [429, "rate_limited"],
+    [500, "internal"],
+  ];
+
+  /** Bot 1's screen, its first watch granted with `facts`; `refuse` says how the next ones end. */
+  async function granted(facts: BotFacts, status: WatchStatus = "watching") {
+    let refused: readonly [number, ErrorCode] | null = null;
+    const page = await live(facts, {
+      handlers: {
+        watchFacts: async ({ bots }) => {
+          if (refused !== null) {
+            throw refusal(...refused);
+          }
+          return answerOf(...bots.map(({ bot_id }) => [bot_id, facts, status] as const));
+        },
+      },
+    });
+    return {
+      ...page,
+      refuse: (next: readonly [number, ErrorCode] | null) => {
+        refused = next;
+      },
+      mark: () => within(page.card()).queryByText(LAST_KNOWN),
+    };
+  }
+
+  it.each(REFUSED)(
+    "says once that it's the last known state while renewals answer %s, keeping every value",
+    async (status, code) => {
+      const { card, time, refuse, mark } = await granted(WHOLE);
+      const values = () => [value(card(), "Health"), value(card(), "Position"), rows(card())];
+      const before = values();
+
+      refuse([status, code]);
+      await time.advance(29_000);
+      expect(mark()).toBeNull();
+      await time.advance(1_500);
+
+      expect(mark()).toBeTruthy();
+      expect(values()).toEqual(before);
+
+      refuse(null);
+      await time.advance(10_000);
+      expect(mark()).toBeNull();
+      expect(values()).toEqual(before);
+    },
+  );
+
+  it("isn't said while renewals are granted", async () => {
+    const { time, mark } = await granted(WHOLE);
+
+    await time.advance(65_000);
+
+    expect(mark()).toBeNull();
+  });
+
+  it("isn't said where no watch was ever granted: there's nothing it could mean", async () => {
+    const { card, time } = await live(
+      {},
+      {
+        handlers: {
+          watchFacts: async () => {
+            throw refusal(500, "internal");
+          },
+        },
+      },
+    );
+
+    await time.advance(65_000);
+
+    expect(value(card(), "Health")).toBe("Not known");
+    expect(within(card()).queryByText(LAST_KNOWN)).toBeNull();
+  });
+
+  it("is said beside the one sentence of a bot whose agent is too old, which stays", async () => {
+    const { card, time, refuse } = await granted({}, "agent_too_old");
+    const before = card().textContent ?? "";
+
+    refuse([500, "internal"]);
+    await time.advance(30_500);
+
+    expect(card().textContent).toBe(before.replace(/^Live/, `Live${LAST_KNOWN}`));
+  });
+
+  it("is told to a screen reader once, when it changes", async () => {
+    const { card, time, refuse } = await granted(WHOLE);
+    const status = within(card()).getByRole("status");
+    expect(status.textContent).toBe("");
+
+    refuse([500, "internal"]);
+    await time.advance(30_500);
+
+    expect(within(card()).getByRole("status")).toBe(status);
+    expect(status.textContent).toBe(LAST_KNOWN);
   });
 });
 

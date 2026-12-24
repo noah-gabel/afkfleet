@@ -268,8 +268,8 @@ export interface FactsState {
   want(want: FactsWant): () => void;
   /** Only what `wished` names is wanted still: the rest is dropped. */
   narrow(wished: WatchRequest): void;
-  /** `request` is on its way. */
-  asked(request: WatchRequest): void;
+  /** `request` is on its way since `now`. */
+  asked(request: WatchRequest, now: number): void;
   /** Its answer came at `now`. */
   answered(answer: WatchResponse, now: number): void;
   /** It was refused, or got no answer. */
@@ -335,8 +335,8 @@ export function createAppStores(): AppStores {
             set({ book });
           }
         },
-        asked(request) {
-          set({ book: asked(get().book, request) });
+        asked(request, now) {
+          set({ book: asked(get().book, request, now) });
         },
         answered(answer, now) {
           set({ book: answered(get().book, answer, now) });
