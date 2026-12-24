@@ -2,7 +2,7 @@
 
 For the build track: the data and the actions each approved screen needs, how fresh the data must be, and what the screen shows while it's missing. Only approved topics are here. The decisions behind each line are in [decisions.md](decisions.md).
 
-**"Exists" is as read from the code on 2026-12-23,** before `docs/ui-contract.md` was on `main`. Where the two disagree, the contract is right, and this file gets corrected.
+**"Exists" was first read from the code on 2026-12-23,** and checked against [`docs/ui-contract.md`](../ui-contract.md) on 2026-12-24, when it was on `main`. Where the two disagree, the contract is right, and this file gets corrected.
 
 **Rules for every screen:**
 - A value that isn't there yet shows as a quiet placeholder of the value's own size, never as 0 and never as an error.
@@ -24,7 +24,7 @@ Approved in the broad overview on 2026-12-23 (D1-2 to D1-10).
 | "Online 2 of 3" | Counted in the app from the list | Yes | Live | Not shown until the list is there |
 | "1 bot needs you" | Counted in the app from the marks above | Yes | Live | Not shown |
 | A bot's balance and other preset values, and "Together" | **New (D1-4):** each bot on a server with a preset reads its values by itself, whoever has the preset on. Per bot: each value, and when it was read. Shown only to a person who switched that preset on (D1-3) | No | After each sale or payout, and otherwise once a minute | A dash. A value older than 5 minutes shows its age. "Together" adds only values it has, and says so when a bot is left out |
-| Health and hunger on a card (if D4 keeps them there) | The build track's live facts for **every bot on the overview at once,** not only for one open page | No (planned for one open page) | Every 5 to 10 s is enough on a card | The card without them |
+| Health and hunger on a card (if D4 keeps them there) | The live facts' `vitals` part for every bot on the overview at once | **Contract** (ui-contract, "A bot's live facts": `vitals` for up to 256 bots at once, a change within a second; the agent's, the server's and the app's sides still to come) | Every 5 to 10 s is enough on a card | The card without them |
 | Start and Stop on a card | The start and stop actions | Yes | - | Disabled, with why (no Control) |
 | "Sign in again" on a card | The link-again flow | Yes | - | - |
 | Quick actions on a card | From D3 and D9 | No | - | Not shown |
@@ -108,7 +108,7 @@ A job, a background task and a quick action are scripts, and each declares what 
 
 ### The engine and the runtime
 - **S6's list:** a new API level; a turn's start, pause and resume as hooks; a task's "finished" and "failed"; timers that stand still in a pause; the arbiter in the script runner, with one instance per job, task and action.
-- **Two leases from the start** (the body; the chat line): S6's own condition for it is met twice, by a balance that refreshes by itself (D1-4) and by a job that mines. If spike S5 shows the balance can be read from the server's HUD, the balance needs no command and no lease.
+- **One lease or two** (the body; the chat line): S6 said to build two at once if a balance refreshes by itself or a job mines. Spike S5 has since answered yes ([S5](../spikes/S5.md)): the values on a server's sidebar are plain text and can be read without a command, so the balance that's *shown* needs no lease. An exact amount (a payout) still asks by command, inside its own turn. What's left of the case for two leases is a job that mines; that's the build's to weigh.
 - **A change restarts only what changed** (D3-7): a bot's setup is compared part by part; an untouched job or task keeps its instance, its state and its place in time; a turn that's running finishes first.
 - **A share of time for the job,** kept by the arbiter, in place of a count of tasks: tasks and clicks together never take more than it.
 - **A cut turn** (a kick, a death) runs again a bounded number of times, then pauses with a reason. A person's click is never run again by itself.
