@@ -371,10 +371,10 @@ fn vitals_at(health: f32, x: f64) -> LiveUpdate {
 /// and never of another one, while the rest of their watch goes on. Another
 /// one who manages the bot goes on with it all, and once they stop, the
 /// agent is asked for no place any more.
-async fn the_place_alone_ends(options: SqliteConnectOptions, loses: Loses) {
+async fn the_place_alone_ends(options: SqliteConnectOptions, how: Loses) {
     let setup = setup_with_gap(options, Duration::ZERO).await;
     let watched = watched(&setup).await;
-    let (bot, loser) = (watched.bot, loses.person(&watched));
+    let (bot, viewer) = (watched.bot, how.person(&watched));
     setup
         .share(
             watched.account,
@@ -385,10 +385,10 @@ async fn the_place_alone_ends(options: SqliteConnectOptions, loses: Loses) {
         .await;
     let mut stream = setup.holding_facts(1, 1, &[bot]);
     let served = Served::start(&setup).await;
-    let mut lost = ready(&setup, &served, &loser.token).await;
+    let mut lost = ready(&setup, &served, &viewer.token).await;
     let mut kept = ready(&setup, &served, &watched.the_owner.token).await;
     let wide = ["vitals", "place"].as_slice();
-    for person in [loser, &watched.the_owner] {
+    for person in [viewer, &watched.the_owner] {
         setup.watch(person, &[(bot, wide)]).await;
     }
     asked(&mut stream);
@@ -398,7 +398,7 @@ async fn the_place_alone_ends(options: SqliteConnectOptions, loses: Loses) {
         assert_eq!(frame["facts"]["place"]["x"], 1.0);
     }
 
-    loses.happen(&setup, &watched).await;
+    how.happen(&setup, &watched).await;
     let forgotten = next_facts(&mut lost).await;
     setup.tell(&stream, bot, vitals_at(8.0, 2.0));
     let after = next_facts(&mut lost).await;
@@ -406,8 +406,8 @@ async fn the_place_alone_ends(options: SqliteConnectOptions, loses: Loses) {
     let still_asked = asked(&mut stream);
     setup.watch(&watched.the_owner, &[]).await;
     let alone_asked = asked(&mut stream);
-    let renewed = setup.watch_as(loser, body(&[(bot, wide)])).await;
-    let without = setup.watch(loser, &[(bot, VITALS)]).await;
+    let renewed = setup.watch_as(viewer, body(&[(bot, wide)])).await;
+    let without = setup.watch(viewer, &[(bot, VITALS)]).await;
 
     assert_eq!(
         forgotten,

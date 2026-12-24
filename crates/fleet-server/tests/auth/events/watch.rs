@@ -24,6 +24,9 @@ use super::facts::{WATCH, asked, body, vitals};
 const VITALS: &[&str] = &["vitals"];
 const PLACE: &[&str] = &["place"];
 
+/// A bot in a watch, with its parts.
+type Named = (BotId, &'static [&'static str]);
+
 fn parts(parts: impl IntoIterator<Item = LivePart>) -> LiveParts {
     LiveParts::of(parts)
 }
@@ -305,7 +308,7 @@ async fn a_hidden_bot_is_404_before_a_place_is_403_and_neither_changes_anything(
     setup.tell(&stream, bot, vitals(9.0));
     asked(&mut stream);
 
-    let watches: [(&[(BotId, &[&str])], u16); 5] = [
+    let watches: [(&[Named], u16); 5] = [
         (&[(bot, PLACE), (hidden, VITALS)], 404),
         (&[(hidden, VITALS), (bot, PLACE)], 404),
         (&[(bot, VITALS), (hidden, PLACE)], 404),
