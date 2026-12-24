@@ -447,6 +447,26 @@ const WAYS = [
     ],
   ],
   [
+    "One's own preset doesn't fit any more",
+    { width: 1100 },
+    [
+      /^BerryBot/,
+      /^Use another/,
+      press("choice-card", "My HugoSMP"),
+      /^Use it on BerryBot/,
+      make(RENAME),
+      until(/has another name now/, "the-job-waits"),
+      press("put-it-right"),
+      picture("at-the-value"),
+      /^Use that/,
+      picture("the-value-is-taken"),
+      /^Keep the changes/,
+      BACK,
+      gone("held-job"),
+      picture("the-job-goes-on"),
+    ],
+  ],
+  [
     "Sharing one's own",
     { width: 1100 },
     [
