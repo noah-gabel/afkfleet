@@ -32,6 +32,9 @@
 //   know, a bot's 404 drops it, and each sign-in and sign-out clears it.
 // - **The lines a bot's chat remembers** (`stores.chatRecall`, P15.26): each sign-in, sign-out and
 //   session end drops them all, and a `bot_removed` its bot's.
+// - **The bots' live facts** (`stores.facts`, P18.7) take each `bot_facts` event, are asked again
+//   after each refetch, lose a bot at its `bot_removed` or its read's 404, and learn from a bot's
+//   frame or a finished read that it's there and whether the person manages it.
 // - **The chat's loss count** (S70, R115, `stores.live`): moved at each start, the current
 //   watch's end and every refetch, so a pending chat mark ends with what may have been
 //   missed; and whether the current watch is live, from its refetch until it goes down.
@@ -44,6 +47,7 @@ import { type LivePatch, patchesFor, READ_AGAIN } from "../api/livePatches";
 import { BOTS_LIST_KEY, botKey } from "../api/queries";
 import type { BotPage } from "../generated/BotPage";
 import type { BotResponse } from "../generated/BotResponse";
+import type { EventMessage } from "../generated/EventMessage";
 import type { LiveDisconnect } from "../generated/LiveDisconnect";
 import type { LiveUpdateMessage } from "../generated/LiveUpdateMessage";
 import type { AppStores, LiveHint } from "./stores";
@@ -160,6 +164,7 @@ export function createLiveLayer(
       case "refetch":
         hint({ kind: "none" });
         lost(true);
+        stores.facts.getState().refetched();
         holds.clear();
         for (const query of cache.getAll()) {
           readOnceMore(query);
@@ -171,9 +176,7 @@ export function createLiveLayer(
         for (const patch of patchesFor(update.event, cachedBot)) {
           change(patch);
         }
-        if (update.event.type === "bot_removed" && update.event.bot_id !== undefined) {
-          stores.chatRecall.getState().forget(update.event.bot_id);
-        }
+        told(update.event);
         return;
       case "disconnected":
         stores.live.getState().setConnected(false);
@@ -181,6 +184,20 @@ export function createLiveLayer(
         return;
       default:
         return;
+    }
+  }
+
+  /** What `event` changes in the stores: the bots' live facts and the lines a chat remembers. */
+  function told(event: EventMessage): void {
+    const { type, bot_id: botId, bot, facts } = event;
+    const live = stores.facts.getState();
+    if (type === "bot" && bot !== undefined) {
+      live.seen([bot]);
+    } else if (type === "bot_facts" && botId !== undefined && facts !== undefined) {
+      live.told(botId, facts, Date.now());
+    } else if (type === "bot_removed" && botId !== undefined) {
+      live.removed(botId);
+      stores.chatRecall.getState().forget(botId);
     }
   }
 
@@ -376,7 +393,8 @@ export function createLiveLayer(
 
   /**
    * What a bots query's read tells the live record (S71): the bots it read, where the record
-   * doesn't know them yet; and that a bot whose read answered 404 is gone.
+   * doesn't know them yet; and that a bot whose read answered 404 is gone. The live facts learn
+   * both too, the bots only from a read: what an event writes over a list says nothing of the rest.
    */
   function recorded(event: QueryCacheNotifyEvent): void {
     if (event.type !== "updated") {
@@ -388,11 +406,10 @@ export function createLiveLayer(
     }
     const record = stores.record.getState();
     if (event.action.type === "success") {
-      const data: unknown = event.query.state.data;
-      if (which === "one" && isBot(data)) {
-        record.known([data]);
-      } else if (which === "list" && isBotPages(data)) {
-        record.known(data.pages.flatMap((page) => page.items));
+      const bots = botsIn(which, event.query.state.data);
+      record.known(bots);
+      if (event.action.manual !== true) {
+        stores.facts.getState().seen(bots);
       }
     } else if (
       event.action.type === "error" &&
@@ -402,6 +419,7 @@ export function createLiveLayer(
     ) {
       record.drop(id);
       stores.chatRecall.getState().forget(id);
+      stores.facts.getState().removed(id);
     }
   }
 
@@ -460,6 +478,14 @@ export function createLiveLayer(
       }
     },
   };
+}
+
+/** The bots `data` holds: a bot's query's one, or every one of the list's loaded pages. */
+function botsIn(which: "list" | "one", data: unknown): readonly BotResponse[] {
+  if (which === "one") {
+    return isBot(data) ? [data] : [];
+  }
+  return isBotPages(data) ? data.pages.flatMap((page) => page.items) : [];
 }
 
 /** Whether `data` is a bot, as a bot's query holds it. */

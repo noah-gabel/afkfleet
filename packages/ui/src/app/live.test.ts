@@ -35,6 +35,7 @@ import type { AccountResponse } from "../generated/AccountResponse";
 import type { BotPage } from "../generated/BotPage";
 import type { LiveUpdateMessage } from "../generated/LiveUpdateMessage";
 import { account, accountId } from "../test/accounts";
+import { factsFrame, PLACE, watchOf } from "../test/facts";
 import { deferred } from "../test/fixtures";
 import {
   accountFrame,
@@ -1205,5 +1206,97 @@ describe("the loss counter and the connected flag (S70, R115)", () => {
     await settle();
 
     expect(queryClient.getQueryData(chatOutcomesKey(botId(1)))).toEqual({});
+  });
+});
+
+describe("the bots' live facts (ADR-0063)", () => {
+  /** A signed-in layer whose latest facts watch names bots 1 and 2, with their place. */
+  function watching(handlers: Partial<ApiClient> = {}) {
+    const layer = setup(handlers);
+    const facts = layer.stores.facts;
+    facts.getState().asked(watchOf([botId(1), ["place"]], [botId(2), ["place"]]));
+    return { ...layer, facts, places: () => [...facts.getState().book.bots.keys()] };
+  }
+
+  it("take each bot_facts event, and drop a removed bot's", () => {
+    const { watch, facts, places } = watching();
+    watch.latest().push(factsFrame(botId(1), { place: PLACE }));
+    watch.latest().push(factsFrame(botId(2), { place: PLACE }));
+    watch.latest().push(factsFrame(botId(3), { place: PLACE }));
+    expect(places()).toEqual([botId(1), botId(2)]);
+    expect(facts.getState().book.bots.get(botId(1))?.place).toEqual(PLACE);
+
+    watch.latest().push(event({ type: "bot_removed", bot_id: botId(1) }));
+
+    expect(places()).toEqual([botId(2)]);
+    expect([...facts.getState().blocks.gone]).toEqual([botId(1)]);
+  });
+
+  it("never reach the query cache", () => {
+    const { watch, queryClient } = watching();
+
+    watch.latest().push(factsFrame(botId(1), { place: PLACE }));
+
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+
+  it.each(["ready", "resync", "unreadable"] as const)("are watched again after %s", (reason) => {
+    const { watch, facts } = watching();
+
+    watch.latest().push(refetch(reason));
+
+    expect(facts.getState().refetches).toBe(1);
+  });
+
+  it("drop a bot whose read answers 404", async () => {
+    const { watch, queryClient, places } = watching();
+    const read = (status: number) =>
+      queryClient
+        .fetchQuery({
+          queryKey: botKey(botId(1)),
+          queryFn: () => Promise.reject(refusal(status, status === 404 ? "not_found" : "internal")),
+        })
+        .catch(() => {});
+    watch.latest().push(factsFrame(botId(1), { place: PLACE }));
+
+    await read(500);
+    expect(places()).toEqual([botId(1)]);
+    await read(404);
+
+    expect(places()).toEqual([]);
+  });
+
+  it("know a bot is there, and managed, from its frame or a read, never from another bot's", async () => {
+    const managed = bot(1, { account: account(1, { level: "manage" }) });
+    const { watch, facts, queryClient, fake } = watching({
+      bots: async () => ({ items: [bot(2), managed] }),
+      bot: async () => managed,
+    });
+    const blocked = () => {
+      facts.getState().removed(botId(1));
+      facts.getState().placeRefused(botId(1));
+    };
+    const blocks = () => {
+      const { gone, placeless } = facts.getState().blocks;
+      return [gone.size, placeless.size];
+    };
+    await queryClient.fetchInfiniteQuery(botsQuery(fake));
+    await queryClient.fetchQuery(botQuery(fake, botId(1)));
+
+    // The cached list still says it's managed when bot 2's frame is written into it.
+    blocked();
+    watch.latest().push(botFrame(bot(2, { desired_state: "running" })));
+    expect(blocks()).toEqual([1, 1]);
+
+    watch.latest().push(botFrame(managed));
+    expect(blocks()).toEqual([0, 0]);
+
+    blocked();
+    await queryClient.fetchQuery({ ...botQuery(fake, botId(1)), staleTime: 0 });
+    expect(blocks()).toEqual([0, 0]);
+
+    blocked();
+    await queryClient.fetchInfiniteQuery({ ...botsQuery(fake), staleTime: 0 });
+    expect(blocks()).toEqual([0, 0]);
   });
 });
