@@ -141,8 +141,10 @@ struct Planned {
     /// azalea's copy of the inventory as predicted; `None` when nothing
     /// is predicted.
     after: Option<Inventory>,
-    /// The slots the prediction changes.
+    /// The slots the prediction changes, for the gate: a batch names none.
     predicted: Vec<u16>,
+    /// The slots of the screen the prediction changes.
+    changed: Vec<usize>,
     /// Whether the prediction is what the server does when the action goes
     /// through; when it may not be, a correction of it is `unclear`.
     sure: bool,
@@ -188,6 +190,8 @@ struct Group {
     packets: Vec<ServerboundGamePacket>,
     /// azalea's copy as the last move left it; `None` when no move went.
     after: Option<Inventory>,
+    /// The slots of the screen the moves changed.
+    changed: Vec<usize>,
     /// Whether every move was predicted as the server does it.
     sure: bool,
 }
@@ -248,6 +252,7 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
     // counted until it's sent below; or it owes the one of a batch of
     // several groups until the last of them (`pace`).
     let barrier_behind = !menus.gate.owes_batch_barrier();
+    menus.own.predicted(screen.kind(), &planned.changed);
     menus.batch = planned.left;
     debug!(
         kind = action_kind(action),
@@ -337,10 +342,10 @@ fn plan(
             };
             Planned {
                 packets: vec![packet.into_variant()],
-                predicted: changed
-                    .into_iter()
-                    .filter_map(|slot| u16::try_from(slot).ok())
+                predicted: (changed.iter())
+                    .filter_map(|slot| u16::try_from(*slot).ok())
                     .collect(),
+                changed,
                 after: Some(after),
                 sure,
                 left: None,
@@ -369,6 +374,7 @@ fn one(packet: ServerboundGamePacket) -> Planned {
         packets: vec![packet],
         after: None,
         predicted: Vec::new(),
+        changed: Vec::new(),
         sure: true,
         left: None,
     }
@@ -418,6 +424,7 @@ fn plan_batch(
         packets: group.packets,
         after: group.after,
         predicted: Vec::new(),
+        changed: group.changed,
         sure: group.sure,
         left,
     })
@@ -443,6 +450,7 @@ fn group(
     let carried = HashedStack::from_item_stack(&after.carried);
     let mut datas = Datas::new(after.menu());
     let mut packets = Vec::new();
+    let mut changed = Vec::new();
     let mut sure = true;
     while packets.len() < most
         && let Some(slot) = left.pop_front()
@@ -473,11 +481,13 @@ fn group(
             carried_item: carried.clone(),
         };
         packets.push(packet.into_variant());
+        changed.extend(moved.changed);
         sure &= moved.sure;
     }
     Group {
         after: (!packets.is_empty()).then_some(after),
         packets,
+        changed,
         sure,
     }
 }
@@ -521,12 +531,15 @@ pub(super) fn pace(menus: &mut Menus, inventory: &Inventory) -> Option<Tick> {
             state: open.state,
         };
         let per_tick = paced.per_tick;
-        group(inventory, onto, &mut paced.left, &paced.clicked, per_tick)
+        let group = group(inventory, onto, &mut paced.left, &paced.clicked, per_tick);
+        menus.own.predicted(onto.kind, &group.changed);
+        group
     } else {
         paced.left.clear();
         Group {
             packets: Vec::new(),
             after: None,
+            changed: Vec::new(),
             sure: true,
         }
     };

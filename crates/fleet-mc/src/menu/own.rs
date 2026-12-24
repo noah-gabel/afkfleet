@@ -33,6 +33,14 @@
 //! vanilla client leave out is only compared: of a window the bot has
 //! closed, before the server read the close, and of window 0 beside an open
 //! container. If it isn't what azalea's copy has, it isn't known.
+//!
+//! **A click's prediction is the one value here that isn't the server's:**
+//! it's shown at once, as a vanilla client shows it, and the server says
+//! nothing of a click it did as predicted. It corrects any other before it
+//! answers the click, so an answered one's slots are the server's. One whose
+//! screen was gone it drops without a word: so a click that ends without
+//! having been confirmed (`replaced`, `unanswered`) takes the slots it
+//! changed with it, until the server tells them ([`OwnSlots::ended`]).
 
 use core::ops::Range;
 use std::collections::BTreeMap;
@@ -47,7 +55,7 @@ use azalea::protocol::packets::game::ClientboundGamePacket;
 use azalea::registry::item::ItemStack;
 use fleet_core::live::{LiveSlot, SlotValue};
 use fleet_core::mode::HotbarSlot;
-use fleet_core::script::menu::{ScreenKind, WindowId};
+use fleet_core::script::menu::{ClickFate, ScreenKind, WindowId};
 
 use super::read::live_item;
 use super::{BOTS_SLOTS, Menus, WINDOW_0_FIRST, Within, held_in, put_right, servers_bots_slots};
@@ -195,6 +203,9 @@ pub(super) struct OwnSlots {
     past: Option<Past>,
     /// Whether a container opened in this frame.
     opened_in_the_frame: bool,
+    /// The slots the pending action's prediction changed and the server
+    /// hasn't told since.
+    predicted: Slots,
     /// The last packet of the frame that told each slot, by window 0's
     /// numbers, until the frame's end.
     frame: BTreeMap<usize, Tell>,
@@ -248,9 +259,12 @@ impl OwnSlots {
         self.open_in(Some(Container { window, kind }), told_in);
     }
 
-    /// The server opened a window the bot doesn't have.
+    /// The server opened a window the bot doesn't have. It drops a click it
+    /// hadn't read by then, and nothing else says so: the click's screen is
+    /// still open here.
     pub(super) fn opened_unseen(&mut self) {
         self.open_in(None, ToldIn::Unseen);
+        self.forget(self.predicted);
     }
 
     /// The server opened a screen of `kind` in `window`, which the frame
@@ -323,6 +337,29 @@ impl OwnSlots {
         }
     }
 
+    /// An action on the open screen of `kind` went out, and azalea's copy
+    /// has the slots `changed` of it as the action predicts them.
+    pub(super) fn predicted(&mut self, kind: ScreenKind, changed: &[usize]) {
+        for slot in changed {
+            let index = match kind {
+                ScreenKind::Inventory => Some(*slot),
+                _ => of_container(kind, *slot),
+            };
+            let one = index.map(Slots::one).unwrap_or_default();
+            self.predicted = self.predicted.and(one);
+        }
+    }
+
+    /// The pending action ended with `fate`. Unless the server confirmed or
+    /// corrected it, nobody knows the slots it changed.
+    pub(super) fn ended(&mut self, fate: ClickFate) {
+        let predicted = core::mem::take(&mut self.predicted);
+        match fate {
+            ClickFate::Replaced | ClickFate::Unanswered => self.forget(predicted),
+            ClickFate::Ok | ClickFate::Rejected | ClickFate::Unclear => {}
+        }
+    }
+
     /// Notes what `packet` told of slot `index` of window 0.
     fn tell(
         &mut self,
@@ -332,6 +369,7 @@ impl OwnSlots {
         left_out: bool,
     ) {
         if Slots::ALL.holds(index) {
+            self.predicted = self.predicted.without(Slots::one(index));
             let packet = Arc::clone(packet);
             self.frame.insert(
                 index,

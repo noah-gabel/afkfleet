@@ -784,6 +784,7 @@ fn read_packets(
             ClientboundGamePacket::AwardStats(_) => {
                 if let Some(result) = menus.gate.barrier_answered() {
                     debug!(fate = %result.fate, slot = ?result.slot, "a click's barrier was answered");
+                    menus.own.ended(result.fate);
                     menus.reports.menu(MenuReport::Clicked(result));
                 }
             }
@@ -1075,6 +1076,7 @@ fn expire(mut bots: Query<&mut Menus, With<LocalEntity>>) {
         let now = menus.now();
         if let Some(result) = menus.gate.expire(now) {
             debug!(slot = ?result.slot, "a click had no answer in time");
+            menus.own.ended(result.fate);
             menus.reports.menu(MenuReport::Clicked(result));
         }
     }
