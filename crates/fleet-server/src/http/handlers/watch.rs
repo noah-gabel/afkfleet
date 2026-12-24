@@ -6,6 +6,9 @@
 //!   now, the snapshot every live events socket judges on. One bot they may
 //!   not see, or that doesn't exist, makes the whole request 404, and the
 //!   answer never says which.
+//! - **"Now" is behind the body,** which may take as long as a request may:
+//!   whoever was disabled, or got another role, since the headers were judged
+//!   is refused as their next request will be, 401 ([`Rights::stands`]).
 //! - **Its limit** is a class of its own ([`RateClass::Watch`]): the
 //!   caller's `[rate_limits] facts_watches_per_user_per_min`, spent by
 //!   `AuthUser` in place of the limit their other requests spend.
@@ -13,6 +16,7 @@
 //! - **It stores nothing and changes nothing of a bot,** so no audit entry.
 //!
 //! [`Rights::level`]: crate::app::events::Rights::level
+//! [`Rights::stands`]: crate::app::events::Rights::stands
 //! [`RateClass::Watch`]: crate::http::routes::RateClass::Watch
 
 use axum::Json;
@@ -21,6 +25,8 @@ use fleet_api_types::ErrorResponse;
 use fleet_api_types::facts::{
     BotFacts, WATCH_LEASE_SECS, WatchRequest, WatchResponse, WatchStatus, WatchedBot,
 };
+
+use tracing::debug;
 
 use crate::app::auth::SocketSession;
 use crate::app::live_facts::{WatchError, WatchedFacts};
@@ -54,9 +60,20 @@ pub(crate) async fn watch(
 ) -> Result<Json<WatchResponse>, ApiError> {
     let actor = user.actor();
     let watches = request.watches();
-    // One snapshot judges every bot, as new as the last commit.
+    // One snapshot judges every bot, as new as the last commit: taken here,
+    // behind the body, which may have come long after the headers.
     let rights = state.events.rights();
     let rights = rights.at_least(rights.count()).await?;
+    if !rights.stands(&actor) {
+        // Disabled, gone or in another role since the headers were judged:
+        // their next request is refused just so (R31).
+        debug!(
+            user_id = %actor.id,
+            session_id = %user.session_id(),
+            "a watch of live facts was refused: its user changed while it came"
+        );
+        return Err(ApiError::Unauthorized);
+    }
     if watches
         .iter()
         .any(|(bot, _)| rights.level(&actor, *bot).is_none())
@@ -73,7 +90,10 @@ pub(crate) async fn watch(
         .facts()
         .watch(session, &watches)
         .map_err(|error| match error {
-            WatchError::TooManyWatches { retry_after } => ApiError::RateLimited { retry_after },
+            WatchError::TooManyWatches { retry_after } => {
+                state.limits.facts_session_refused();
+                ApiError::RateLimited { retry_after }
+            }
         })?;
     Ok(Json(WatchResponse {
         // Nothing lasts that watches nothing.

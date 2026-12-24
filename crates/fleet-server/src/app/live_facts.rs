@@ -102,8 +102,10 @@ pub const RETELLING: Duration = Duration::from_secs(10);
 /// facts were lost.
 pub const ASK_AGAIN: Duration = Duration::from_secs(5);
 
-/// How long one sweep waits for one session's check.
-pub const CHECKS_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long one sweep waits for all of its sessions' checks together, so a
+/// database that doesn't answer holds the next one up by no more. A check
+/// reads one row by its ID, so the time is enough for thousands.
+pub const CHECKS_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Why a watch was refused; the one before it runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -188,6 +190,9 @@ struct Lease {
     session: SocketSession,
     bots: BTreeMap<BotId, LiveParts>,
     ends_at: DateTime<Utc>,
+    /// The commit count at which `session` was last found to count, `None`
+    /// until it was.
+    checked: Option<u64>,
 }
 
 impl Lease {
@@ -278,6 +283,14 @@ struct Asked {
     at: DateTime<Utc>,
 }
 
+impl Asked {
+    /// Whether it went out at least `gap` before `now`, or after it: then
+    /// the clock was set back, and the gap would last until it caught up.
+    fn is_over(&self, gap: Duration, now: DateTime<Utc>) -> bool {
+        now < self.at || elapsed(self.at, now) >= gap
+    }
+}
+
 /// What an answer that comes in pieces hasn't told anew yet.
 struct Untold {
     held: bool,
@@ -350,13 +363,34 @@ impl Feed {
             let Some(parts) = bots.get(bot) else {
                 return false;
             };
-            *owed = limited(owed, *parts);
+            if !both(named(owed), all_but(*parts)).is_empty() {
+                *owed = limited(owed, *parts);
+            }
             !owed.is_empty()
         });
     }
 }
 
 impl State {
+    /// Forgets what's known of `parts` of `bot`, and says so to every viewer
+    /// who watches them. Copies nothing, and is nothing when nothing of them
+    /// is known.
+    fn forget(&mut self, bot: BotId, parts: LiveParts) {
+        let Some(entry) = self.bots.get_mut(&bot) else {
+            return;
+        };
+        let gone = both(known(&entry.facts), parts);
+        if gone.is_empty() {
+            return;
+        }
+        entry.facts.apply(&LiveUpdate::forgetting(gone));
+        for feed in self.feeds.values_mut() {
+            if let Some(watched) = entry.watchers.get(&feed.session) {
+                feed.owe(bot, LiveUpdate::forgetting(both(gone, *watched)));
+            }
+        }
+    }
+
     /// Makes `newer` the facts of `bot`, and owes every viewer what differs
     /// of the parts they watch.
     fn change(&mut self, bot: BotId, newer: LiveFacts) {
@@ -384,7 +418,12 @@ impl State {
         ends_at: DateTime<Utc>,
     ) -> Vec<BotId> {
         let id = session.session_id;
-        let before = self.leases.remove(&id).map_or_default(|lease| lease.bots);
+        let (before, checked) = self.leases.remove(&id).map_or_default(|lease| {
+            (
+                lease.bots,
+                lease.checked.filter(|_| lease.session == session),
+            )
+        });
         for bot in before.keys().filter(|bot| !bots.contains_key(bot)) {
             if let Some(entry) = self.bots.get_mut(bot) {
                 entry.watchers.remove(&id);
@@ -407,6 +446,7 @@ impl State {
                 session,
                 bots,
                 ends_at,
+                checked,
             };
             self.leases.insert(id, lease);
         }
@@ -478,22 +518,23 @@ impl Inner {
             entry.asked = None;
             entry.untold = None;
             entry.lost = false;
-            state.change(bot, LiveFacts::new());
+            state.forget(bot, LiveParts::ALL);
         }
         let Some(entry) = state.bots.get_mut(&bot) else {
             return;
         };
         // What nobody watches any more is forgotten, and there's nobody to
-        // tell.
-        entry.facts = entry.facts.only(wanted);
+        // tell. Nothing is copied: every sweep and every renewal come here.
+        let unwatched = both(known(&entry.facts), all_but(wanted));
+        if !unwatched.is_empty() {
+            entry.facts.apply(&LiveUpdate::forgetting(unwatched));
+        }
         if !wanted.contains(LivePart::Inventory) {
             entry.untold = None;
         }
         let due = match entry.asked {
             None => !wanted.is_empty(),
-            Some(asked) => {
-                asked.parts != wanted || (entry.lost && elapsed(asked.at, now) >= ASK_AGAIN)
-            }
+            Some(asked) => asked.parts != wanted || (entry.lost && asked.is_over(ASK_AGAIN, now)),
         };
         if let (Some(source), true) = (source, due) {
             match self
@@ -522,7 +563,7 @@ impl Inner {
                     );
                     entry.asked = None;
                     entry.untold = None;
-                    state.change(bot, LiveFacts::new());
+                    state.forget(bot, LiveParts::ALL);
                 }
             }
         }
@@ -548,10 +589,18 @@ impl Inner {
         };
         // What the stream was asked for and somebody still watches: it may
         // not have heard yet that a part isn't watched any more.
-        let update = limited(&limited(update, asked.parts), entry.wanted());
+        let parts = both(asked.parts, entry.wanted());
         if entry.pace.admit(now) {
-            let newer = entry.take_in(&update, now);
+            let newer = entry.take_in(&limited(update, parts), now);
             state.change(bot, newer);
+            return;
+        }
+        // Too fast, so it isn't believed, and must cost next to nothing
+        // however often it comes: this runs under the one lock. Only the
+        // first one since the last believed one or the last watch gets past
+        // here, and nothing of it, or of what's kept, is copied.
+        let lost = both(named(update), parts);
+        if lost.is_empty() || (entry.lost && both(known(&entry.facts), lost).is_empty()) {
             return;
         }
         debug!(
@@ -559,13 +608,11 @@ impl Inner {
             agent_id = %source.agent,
             "an agent told a bot's live facts too fast: these are lost and asked for again"
         );
-        let lost = named(&update);
         if lost.contains(LivePart::Inventory) {
             entry.untold = None;
         }
         entry.lost = true;
-        let newer = entry.facts.only(all_but(lost));
-        state.change(bot, newer);
+        state.forget(bot, lost);
         self.ask_one(&mut state, bot, Some(source), now);
     }
 }
@@ -695,21 +742,33 @@ impl LiveFactsService {
         self.inner.ask(&mut state, &bots, now);
     }
 
-    /// The sessions that watch.
-    fn sessions(&self) -> Vec<SocketSession> {
-        let state = self.inner.state();
-        state.leases.values().map(|lease| lease.session).collect()
-    }
-
     /// The sessions that watch and weren't found to count at `commits` yet,
     /// the ones checked the longest ago first.
-    fn unchecked(&self, _commits: u64) -> Vec<SocketSession> {
-        self.sessions()
+    fn unchecked(&self, commits: u64) -> Vec<SocketSession> {
+        let state = self.inner.state();
+        let mut due: Vec<_> = state
+            .leases
+            .values()
+            .filter(|lease| lease.checked != Some(commits))
+            .map(|lease| (lease.checked, lease.session))
+            .collect();
+        drop(state);
+        due.sort_unstable_by_key(|(checked, session)| (*checked, session.session_id));
+        due.into_iter().map(|(_, session)| session).collect()
     }
 
-    /// Notes that `session`, as its lease holds it, still counted at
-    /// `commits`.
-    const fn note_checked(&self, _session: &SocketSession, _commits: u64) {}
+    /// Notes that `session`, if its lease still is the one it was checked
+    /// for, counted at `commits`.
+    fn note_checked(&self, session: &SocketSession, commits: u64) {
+        let mut state = self.inner.state();
+        if let Some(lease) = state
+            .leases
+            .get_mut(&session.session_id)
+            .filter(|lease| lease.session == *session)
+        {
+            lease.checked = Some(commits);
+        }
+    }
 
     /// What `session`'s viewer on one more socket is owed, from now on: first
     /// everything known of what the session watches, then every change. A
@@ -858,9 +917,8 @@ impl Drop for FactsFeed {
 pub struct LiveFactsSweep {
     facts: LiveFactsService,
     tokens: TokenService,
-    /// The commit count the sessions were last checked at.
-    checked: Option<u64>,
-    limit: Duration,
+    /// The most all checks of one run take together.
+    checks_timeout: Duration,
 }
 
 impl LiveFactsSweep {
@@ -870,20 +928,22 @@ impl LiveFactsSweep {
         Self {
             facts,
             tokens,
-            checked: None,
-            limit: CHECKS_TIMEOUT,
+            checks_timeout: CHECKS_TIMEOUT,
         }
     }
 
-    /// The same, waiting for its checks at most `limit` in place of
+    /// The same, waiting for its checks at most `checks_timeout` in place of
     /// [`CHECKS_TIMEOUT`]: for tests.
     #[must_use]
-    pub fn with_checks_timeout(self, limit: Duration) -> Self {
-        Self { limit, ..self }
+    pub fn with_checks_timeout(self, checks_timeout: Duration) -> Self {
+        Self {
+            checks_timeout,
+            ..self
+        }
     }
 
     /// Runs every [`SWEEP_INTERVAL`] until `stop` is cancelled.
-    pub async fn run(mut self, stop: CancellationToken) {
+    pub async fn run(self, stop: CancellationToken) {
         let mut ticks = tokio::time::interval(SWEEP_INTERVAL);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -904,35 +964,51 @@ impl LiveFactsSweep {
         }
     }
 
-    /// One run: the sweep, and once a commit landed since the last one, the
-    /// check of every session that watches. A check that fails is made again
-    /// at the next run, and the lease ends by its own time.
-    pub async fn run_once(&mut self) {
+    /// One run: the sweep, and then the check of every session that watches
+    /// and wasn't checked since the last commit, whether that commit landed
+    /// before its lease was made or after. All checks together take at most
+    /// [`CHECKS_TIMEOUT`], so while the database doesn't answer the sweeps go
+    /// on, and leases end by their own time. A check that fails, or that the
+    /// time didn't reach, is made at the next run, ahead of the others.
+    pub async fn run_once(&self) {
         self.facts.sweep();
-        let sessions = self.facts.sessions();
-        if sessions.is_empty() {
-            return;
-        }
+        // Read before the checks: a commit that lands meanwhile makes them
+        // due again.
         let commits = *self.tokens.socket_commits().borrow();
-        if self.checked == Some(commits) {
+        let due = self.facts.unchecked(commits);
+        if due.is_empty() {
             return;
         }
-        let mut failed = false;
+        // Dropping a check that waits only drops a read, and each one that
+        // answered was noted at once.
+        let checks = self.check(&due, commits);
+        if tokio::time::timeout(self.checks_timeout, checks)
+            .await
+            .is_err()
+        {
+            debug!("the sessions that watch live facts couldn't all be checked in time");
+        }
+    }
+
+    /// Checks each of `sessions` in turn, noting the ones that count at
+    /// `commits` and ending the watches of the ones that don't any more.
+    async fn check(&self, sessions: &[SocketSession], commits: u64) {
         for session in sessions {
-            match tokio::time::timeout(self.limit, self.tokens.check_socket(&session)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(SocketCheckError::Refused(reason))) => {
+            match self.tokens.check_socket(session).await {
+                Ok(()) => self.facts.note_checked(session, commits),
+                Err(SocketCheckError::Refused(reason)) => {
                     debug!(
                         session_id = %session.session_id,
                         reason,
                         "a watch of live facts ended with its session"
                     );
-                    self.facts.end(&session);
+                    self.facts.end(session);
                 }
-                Ok(Err(SocketCheckError::Store(_))) | Err(_) => failed = true,
+                Err(SocketCheckError::Store(error)) => {
+                    debug!(%error, "a session that watches live facts couldn't be checked");
+                }
             }
         }
-        self.checked = (!failed).then_some(commits);
     }
 }
 
@@ -957,6 +1033,27 @@ fn all_but(parts: LiveParts) -> LiveParts {
     )
 }
 
+/// The parts that are in `a` and in `b`.
+fn both(a: LiveParts, b: LiveParts) -> LiveParts {
+    LiveParts::of(a.iter().filter(|part| b.contains(*part)))
+}
+
+/// The parts of which anything is known.
+fn known(facts: &LiveFacts) -> LiveParts {
+    let known = [
+        (LivePart::Vitals, facts.vitals().is_some()),
+        (LivePart::Place, facts.place().is_some()),
+        (
+            LivePart::Inventory,
+            facts.held().is_some() || LiveSlot::all().any(|slot| facts.slot(slot).is_some()),
+        ),
+    ];
+    let known = known
+        .into_iter()
+        .filter_map(|(part, known)| known.then_some(part));
+    LiveParts::of(known)
+}
+
 /// Every part `update` says something of.
 fn named(update: &LiveUpdate) -> LiveParts {
     let said = [
@@ -975,13 +1072,7 @@ fn named(update: &LiveUpdate) -> LiveParts {
 
 /// What `update` says of `parts`.
 fn limited(update: &LiveUpdate, parts: LiveParts) -> LiveUpdate {
-    let forgotten = LiveParts::of(
-        update
-            .forgotten()
-            .iter()
-            .filter(|part| parts.contains(*part)),
-    );
-    retold(update, forgotten, parts)
+    retold(update, both(update.forgotten(), parts), parts)
 }
 
 /// `forgotten`, and then what `update` holds of `parts`.

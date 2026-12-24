@@ -226,6 +226,7 @@ impl Refusals {
             && self.grant_candidates == 0
             && self.screen_reads == 0
             && self.facts_watches == 0
+            && self.facts_sessions == 0
             && self.enroll == 0
             && self.connect == 0
             && self.bot_actions == 0
@@ -248,6 +249,7 @@ struct Counters {
     grant_candidates: AtomicU64,
     screen_reads: AtomicU64,
     facts_watches: AtomicU64,
+    facts_sessions: AtomicU64,
     enroll: AtomicU64,
     connect: AtomicU64,
     bot_actions: AtomicU64,
@@ -482,7 +484,13 @@ impl RateLimits {
     /// watch as they may ([`LEASES_PER_USER`]).
     ///
     /// [`LEASES_PER_USER`]: crate::app::live_facts::LEASES_PER_USER
-    pub const fn facts_session_refused(&self) {}
+    pub fn facts_session_refused(&self) {
+        self.0
+            .refused
+            .facts_sessions
+            .fetch_add(1, Ordering::Relaxed);
+        self.1.rate_limit_refused(Limit::FactsSessions);
+    }
 
     /// Spends one of `ip`'s `Enroll` calls, which the gRPC port's
     /// interceptor does before the request is read (ADR-0019, S14).
@@ -701,7 +709,7 @@ impl RateLimits {
             grant_candidates: take(&refused.grant_candidates),
             screen_reads: take(&refused.screen_reads),
             facts_watches: take(&refused.facts_watches),
-            facts_sessions: 0,
+            facts_sessions: take(&refused.facts_sessions),
             enroll: take(&refused.enroll),
             connect: take(&refused.connect),
             bot_actions: take(&refused.bot_actions),

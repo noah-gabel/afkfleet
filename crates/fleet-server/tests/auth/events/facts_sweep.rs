@@ -61,7 +61,7 @@ async fn a_watch_ends_with_its_session_and_the_others_go_on(
 ) {
     let setup = setup(options).await;
     let (watched, mut stream) = both_watch(&setup).await;
-    let mut sweep = sweep(&setup);
+    let sweep = sweep(&setup);
     sweep.run_once().await;
     assert_eq!(asked(&mut stream), [], "both sessions count");
 
@@ -85,7 +85,7 @@ async fn sessions_are_checked_once_after_a_commit_and_again_when_a_check_failed(
 ) {
     let setup = setup(options).await;
     let (watched, mut stream) = both_watch(&setup).await;
-    let mut sweep = sweep(&setup);
+    let sweep = sweep(&setup);
     let before = setup.hooked.socket_checks();
 
     sweep.run_once().await;
@@ -128,7 +128,7 @@ async fn a_lease_made_right_after_its_session_ended_ends_at_the_next_sweep(
     setup
         .watch(&watched.controller, &[(watched.bot, &["vitals"])])
         .await;
-    let sweep = Arc::new(tokio::sync::Mutex::new(sweep(&setup)));
+    let sweep = Arc::new(sweep(&setup));
     let (hooked, session) = (setup.hooked.clone(), watched.viewer.session);
     let sweeping = Arc::clone(&sweep);
     let place = body(&[(watched.bot, &["place"])]);
@@ -136,11 +136,11 @@ async fn a_lease_made_right_after_its_session_ended_ends_at_the_next_sweep(
     let late = setup
         .watch_late(&watched.viewer, place, async move {
             hooked.apply(Meanwhile::RevokeSession(session)).await;
-            sweeping.lock().await.run_once().await;
+            sweeping.run_once().await;
         })
         .await;
     let both = asked(&mut stream).pop();
-    sweep.lock().await.run_once().await;
+    sweep.run_once().await;
     let after = asked(&mut stream);
 
     assert_eq!(late.status, 200, "{}", late.text);
@@ -164,7 +164,7 @@ async fn a_renewal_alone_isnt_checked_again(
 ) {
     let setup = setup(options).await;
     let (watched, _stream) = both_watch(&setup).await;
-    let mut sweep = sweep(&setup);
+    let sweep = sweep(&setup);
     sweep.run_once().await;
     let before = setup.hooked.socket_checks();
 
@@ -185,7 +185,7 @@ async fn checks_that_hang_hold_a_sweep_for_one_limit_and_leases_still_end(
 ) {
     let setup = setup(options).await;
     let (watched, mut stream) = both_watch(&setup).await;
-    let mut sweep = sweep(&setup).with_checks_timeout(Duration::from_millis(50));
+    let sweep = sweep(&setup).with_checks_timeout(Duration::from_millis(50));
     setup.hooked.hang_socket_checks();
 
     sweep.run_once().await;

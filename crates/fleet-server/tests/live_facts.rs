@@ -36,10 +36,12 @@ use fleet_server::grpc::registry::{
     Activation, AgentRegistry, Halt, Hold, HoldEntry, Lease, Verdict,
 };
 use fleet_server::ports::agent_connections::{Admitted, StreamEnd};
+use fleet_testkit::log_capture;
 use fleet_testkit::system::ManualClock;
 use proptest::prelude::*;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
+use tracing::Level;
 
 const T0: &str = "2027-01-15T08:00:00Z";
 
@@ -892,6 +894,24 @@ fn facts_told_too_fast_are_forgotten_and_asked_for_again_at_most_once_in_5_s() {
     );
     assert_eq!(asked_at_once, 0);
     assert_eq!(stream.watches(), [(bot(1), watched)]);
+}
+
+/// Once what's lost is said, the rest of a flood does nothing at all: the
+/// line each loss leaves is there once, not once a message.
+#[test]
+fn a_flood_of_facts_is_dealt_with_once() {
+    log_capture::install().unwrap();
+    let rig = Rig::new();
+    let stream = rig.stream(1, &[1]);
+    rig.watch(session(1, 1), &[(1, parts(VITALS))]);
+
+    for n in 0..200_u8 {
+        let health = vitals(f32::from(n % 20));
+        rig.tell(&stream, 1, LiveUpdate::default().with_vitals(health));
+    }
+
+    let lines = log_capture::count_at("fleet_server::app::live_facts", Level::DEBUG, "too fast");
+    assert_eq!(lines, 1);
 }
 
 /// Only what somebody watches can be lost: an agent that's too fast with

@@ -74,6 +74,7 @@ afkfleet_rate_limit_refusals_total{limit="chat_per_bot"} 0
 afkfleet_rate_limit_refusals_total{limit="chat_per_user"} 0
 afkfleet_rate_limit_refusals_total{limit="connect"} 0
 afkfleet_rate_limit_refusals_total{limit="enroll"} 0
+afkfleet_rate_limit_refusals_total{limit="facts_sessions"} 0
 afkfleet_rate_limit_refusals_total{limit="facts_watches"} 0
 afkfleet_rate_limit_refusals_total{limit="fresh_sessions"} 0
 afkfleet_rate_limit_refusals_total{limit="grant_candidates"} 0
