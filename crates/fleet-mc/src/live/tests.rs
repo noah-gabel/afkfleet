@@ -11,24 +11,28 @@ use azalea::core::attribute_modifier_operation::AttributeModifierOperation;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
+use azalea::entity::indexing::{EntityIdIndex, EntityUuidIndex};
 use azalea::entity::inventory::Inventory;
 use azalea::entity::metadata::Health as Points;
 use azalea::entity::{HasClientLoaded, LocalEntity, LookDirection, PlayerAbilities, Position};
-use azalea::local_player::Hunger;
-use azalea::packet::game::{ReceiveGamePacketEvent, process_packet};
+use azalea::local_player::{Hunger, WorldHolder};
+use azalea::packet::game::{ReceiveGamePacketEvent, WorldLoadedEvent, process_packet};
+use azalea::player::GameProfileComponent;
 use azalea::protocol::packets::ConnectionProtocol;
+use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
 use azalea::protocol::packets::game::c_update_attributes::AttributeSnapshot;
 use azalea::protocol::packets::game::{
     ClientboundContainerClose, ClientboundContainerSetContent, ClientboundContainerSetSlot,
     ClientboundGamePacket, ClientboundMountScreenOpen, ClientboundOpenScreen, ClientboundRespawn,
-    ClientboundSetHealth, ClientboundSetPlayerInventory, ClientboundUpdateAttributes,
+    ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundSetPlayerInventory,
+    ClientboundStartConfiguration, ClientboundUpdateAttributes,
 };
 use azalea::registry::builtin::{Attribute, ItemKind, MenuKind};
-use azalea::registry::holder::Registries;
+use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::registry::item::components::{self, AttributeModifier};
 use azalea::registry::item::{ItemStack, ItemStackData};
 use azalea::world::{WorldName, Worlds};
-use azalea::{Event, FormattedText, InGameState, Vec3};
+use azalea::{ClientInformation, Event, FormattedText, InGameState, Vec3};
 use fleet_core::live::{
     Food, Health, LiveFacts, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, SlotValue,
     Vitals,
@@ -41,7 +45,7 @@ use super::{LivePlugin, read};
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::menu::MenuPlugin;
 use crate::script::ScriptPlugin;
-use crate::testing::{Written, login, mark, respawn, sent_with, teleport};
+use crate::testing::{Written, login, mark, respawn, sent, sent_with, teleport};
 use crate::unread::UnreadPlugin;
 
 const BOT: MinecraftEntityId = MinecraftEntityId(7);
@@ -51,9 +55,17 @@ const WINDOW: i32 = 3;
 /// Where the bot's 36 slots start in a chest of three rows.
 const CHEST_PLAYER: u16 = 27;
 
+/// A game profile, any: azalea's handlers only copy its UUID. Its type is
+/// left to inference, so fleet-mc names nothing of azalea's `auth` module
+/// but `sessionserver` and `certs` (`.claude/rules/rust.md`).
+fn any_profile<T: Default>() -> T {
+    T::default()
+}
+
 /// An App with fleet-mc's plugins that the facts are read behind, and a bot
 /// that has entered the game and heard nothing yet. azalea's own defaults
-/// are there: 20 food, 1 health and an inventory of empty slots.
+/// are there: 20 food, 1 health and an inventory of empty slots. The bot has
+/// what azalea's own handlers need of a session, a world change's included.
 struct Scene {
     app: App,
     bot: Entity,
@@ -75,7 +87,9 @@ impl Scene {
         let mut app = App::new();
         app.add_message::<azalea::packet::game::DeathEvent>()
             .add_message::<azalea::packet::config::ReceiveConfigPacketEvent>()
-            .add_message::<azalea::packet::login::ReceiveLoginPacketEvent>();
+            .add_message::<azalea::packet::login::ReceiveLoginPacketEvent>()
+            .add_message::<WorldLoadedEvent>()
+            .init_resource::<EntityUuidIndex>();
         app.add_plugins((
             azalea::connection::ConnectionPlugin,
             UnreadPlugin {
@@ -88,7 +102,7 @@ impl Scene {
         ));
         let mut worlds = Worlds::new();
         let overworld = WorldName::new("minecraft:overworld");
-        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &Registries::default());
+        let world = worlds.get_or_insert(overworld.clone(), 384, -64, &VANILLA_REGISTRIES);
         app.insert_resource(worlds);
         let bot = app
             .world_mut()
@@ -105,8 +119,16 @@ impl Scene {
                 InGameState,
                 Points(1.0),
                 Hunger::default(),
+                (
+                    GameProfileComponent(any_profile()),
+                    ClientInformation::default(),
+                    EntityIdIndex::default(),
+                ),
             ))
             .id();
+        app.world_mut()
+            .entity_mut(bot)
+            .insert(WorldHolder::new(bot, Arc::clone(&world)));
         app.update();
         Self {
             app,
@@ -152,15 +174,21 @@ impl Scene {
         self.app.update();
     }
 
-    /// The server sends bytes azalea's reader can't read.
-    fn cant_read(&mut self, bytes: Vec<u8>) {
+    /// A frame in which the server's `packets` come as bytes: azalea's own
+    /// reader reads them, or can't, and its own handlers take what it read.
+    fn frame(&mut self, packets: impl IntoIterator<Item = Vec<u8>>) {
         self.app
             .world_mut()
             .get_mut::<RawConnection>(self.bot)
             .unwrap()
             .injected_clientbound_packets
-            .push(bytes.into_boxed_slice());
+            .extend(packets.into_iter().map(Vec::into_boxed_slice));
         self.app.update();
+    }
+
+    /// The server sends bytes azalea's reader can't read.
+    fn cant_read(&mut self, bytes: Vec<u8>) {
+        self.frame([bytes]);
     }
 
     fn opens(&mut self, kind: MenuKind) {
@@ -238,6 +266,25 @@ fn content(window: i32, items: Vec<ItemStack>) -> ClientboundGamePacket {
         items,
         carried_item: ItemStack::Empty,
     })
+}
+
+fn held(slot: u32) -> ClientboundGamePacket {
+    ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot { slot })
+}
+
+/// The server configures the bot anew, as a proxy does that moves it to
+/// another server.
+fn start_configuration() -> Vec<u8> {
+    sent(&ClientboundGamePacket::StartConfiguration(
+        ClientboundStartConfiguration,
+    ))
+}
+
+/// The configuration's end, after which the new server's login comes.
+fn finish_configuration() -> Vec<u8> {
+    sent(&ClientboundConfigPacket::FinishConfiguration(
+        ClientboundFinishConfiguration,
+    ))
 }
 
 fn health(health: f32, food: u32) -> ClientboundGamePacket {
@@ -398,20 +445,58 @@ fn a_bot_between_worlds_knows_nothing_until_it_is_told_again(
     assert_eq!(scene.facts(), LiveFacts::new());
 }
 
-/// While the server configures the bot anew, it's in no world, and azalea
-/// has taken its inventory away.
-#[test]
-fn a_bot_the_server_configures_anew_knows_nothing() {
+/// A proxy moves the bot to another server, through azalea's own reader and
+/// handlers. While it's configured it's in no world. **At the
+/// configuration's end azalea puts it back into the game with its defaults,
+/// an inventory of empty slots among them, before the new server has said
+/// anything:** nothing of the bot is known until that server says it.
+#[rstest]
+#[case::frame_by_frame(vec![vec![start_configuration()], vec![finish_configuration()]])]
+#[case::in_one_frame(vec![vec![start_configuration(), finish_configuration()]])]
+#[case::after_a_last_word_of_the_old_server(vec![
+    vec![sent(&content(0, own())), sent(&health(3.0, 2)), start_configuration()],
+    vec![finish_configuration()],
+])]
+#[case::with_a_chest_open(vec![
+    vec![sent(&opening(MenuKind::Generic9x3)), sent(&content(WINDOW, chest(27, &own()[9..45])))],
+    vec![start_configuration()],
+    vec![finish_configuration()],
+])]
+fn a_bot_the_server_configures_anew_knows_nothing(#[case] frames: Vec<Vec<Vec<u8>>>) {
     let mut scene = Scene::told();
-    let bot = scene.bot;
 
-    scene
-        .app
-        .world_mut()
-        .entity_mut(bot)
-        .remove::<(InGameState, Inventory)>();
+    for frame in frames {
+        scene.frame(frame);
+        if scene.app.world().get::<InGameState>(scene.bot).is_none() {
+            assert_eq!(scene.facts(), LiveFacts::new(), "while it's configured");
+        }
+    }
 
+    // What makes it a trap: the bot is in the game, with azalea's defaults.
+    let bot = scene.app.world().entity(scene.bot);
+    assert!(bot.contains::<InGameState>());
+    let inventory = bot.get::<Inventory>().unwrap();
+    assert!(
+        inventory
+            .inventory_menu
+            .slots()
+            .iter()
+            .all(ItemStack::is_empty)
+    );
     assert_eq!(scene.facts(), LiveFacts::new());
+
+    // The new server's own word, as it comes: its login says none of it.
+    scene.frame([sent(&login(BOT))]);
+    assert_eq!(scene.facts(), LiveFacts::new());
+    scene.frame([
+        sent(&held(2)),
+        sent(&content(0, vec![ItemStack::Empty; 46])),
+    ]);
+    assert_eq!(scene.facts().vitals(), None);
+    assert_eq!(known(&scene.facts()), every_slot());
+    assert_eq!(scene.facts().held(), Some(HotbarSlot::try_from(2).unwrap()));
+    scene.frame([sent(&health(20.0, 20))]);
+    assert_eq!(scene.facts().vitals(), Some(vitals(20.0, None, 20)));
 }
 
 #[test]
