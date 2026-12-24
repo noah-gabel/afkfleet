@@ -19,9 +19,13 @@
 //!   a proxy that moves the bot has its connection configured anew, and
 //!   azalea puts it back into the game, with its defaults, before that
 //!   server has said anything. So what the last one said ends at the start.
+//! - **What a packet azalea couldn't read may have changed** isn't known
+//!   either (ADR-0062), and such a packet says only its name ([`Told::lost`]).
 //!
 //! Every value a server chose that no bot can have (a health that is no
 //! number, 21 food, a maximum of 0) is left out by itself.
+
+use core::iter::Peekable;
 
 use azalea::InGameState;
 use azalea::app::{App, Plugin, Update};
@@ -36,7 +40,7 @@ use azalea::ecs::lifecycle::Add;
 use azalea::ecs::message::MessageReader;
 use azalea::ecs::observer::On;
 use azalea::ecs::query::With;
-use azalea::ecs::system::{Commands, Query};
+use azalea::ecs::system::{Commands, Query, Res};
 use azalea::ecs::world::World;
 use azalea::entity::{LocalEntity, LookDirection, Position};
 use azalea::packet::game::ReceiveGamePacketEvent;
@@ -47,6 +51,7 @@ use azalea::world::WorldName;
 use fleet_core::live::{Food, Health, LiveFacts, LivePart, LiveParts, MaxHealth, Place, Vitals};
 
 use crate::script::{Arriving, Placement, feet, identifier};
+use crate::unread::Unread;
 
 /// A player's maximum health where nothing changed it.
 const PLAYERS_MAX_HEALTH: f64 = 20.0;
@@ -62,15 +67,19 @@ pub(crate) struct Told {
     health: Option<Health>,
     food: Option<Food>,
     /// The maximum's base and what its modifiers make of it, as the server
-    /// last said them, or a player's.
-    base: f64,
-    most: f64,
+    /// last said them, or a player's; `None` if nobody knows what it said.
+    base: Option<f64>,
+    most: Option<f64>,
     /// Whether the server spoke of the bot's attributes since it entered its
     /// world. **It names an attribute only if it isn't at its default,** so
     /// from then on a maximum it left out is a player's 20, or the base a
     /// respawn kept. Measured on vanilla and Paper 26.4.1: a bot of ten
     /// hearts never hears of its maximum.
     attributes: bool,
+    /// Whether a packet that may have moved the bot couldn't be read since it
+    /// entered its world: azalea has it where it was before. A later teleport
+    /// may count from where it is, so only another world ends this.
+    moved_unread: bool,
 }
 
 impl Default for Told {
@@ -78,9 +87,10 @@ impl Default for Told {
         Self {
             health: None,
             food: None,
-            base: PLAYERS_MAX_HEALTH,
-            most: PLAYERS_MAX_HEALTH,
+            base: Some(PLAYERS_MAX_HEALTH),
+            most: Some(PLAYERS_MAX_HEALTH),
             attributes: false,
+            moved_unread: false,
         }
     }
 }
@@ -93,9 +103,52 @@ impl Told {
     fn respawned(&mut self, data_to_keep: u8) {
         self.health = None;
         self.food = None;
+        self.moved_unread = false;
         if data_to_keep & KEEPS_ATTRIBUTES == 0 {
             self.most = self.base;
             self.attributes = false;
+        }
+    }
+
+    /// The server sent the packet `name`, and azalea couldn't read it: what
+    /// it may have said isn't known, nor what was known before it.
+    fn lost(&mut self, name: Option<&str>) {
+        match name {
+            Some("set_health") => {
+                self.health = None;
+                self.food = None;
+            }
+            // Of any entity, so of the bot too.
+            Some("update_attributes") => {
+                self.base = None;
+                self.most = None;
+            }
+            Some("login") => {
+                *self = Self {
+                    moved_unread: true,
+                    ..Self::default()
+                };
+            }
+            // Whether it kept the maximum's modifiers, nobody knows. A
+            // maximum without any is the same either way.
+            Some("respawn") => {
+                self.respawned(KEEPS_ATTRIBUTES);
+                self.attributes = false;
+                self.moved_unread = true;
+                self.most = (self.most.zip(self.base))
+                    .and_then(|(most, base)| most.total_cmp(&base).is_eq().then_some(most));
+            }
+            Some("player_position") => self.moved_unread = true,
+            // Any of them.
+            None => {
+                *self = Self {
+                    base: None,
+                    most: None,
+                    moved_unread: true,
+                    ..Self::default()
+                };
+            }
+            Some(_) => {}
         }
     }
 
@@ -110,8 +163,8 @@ impl Told {
         self.attributes = true;
         for value in values {
             if value.attribute == Attribute::MaxHealth {
-                self.base = value.base;
-                self.most = with_modifiers(value);
+                self.base = Some(value.base);
+                self.most = Some(with_modifiers(value));
             }
         }
     }
@@ -120,10 +173,8 @@ impl Told {
     fn vitals(&self) -> Option<Vitals> {
         let vitals = Vitals {
             health: self.health,
-            max_health: self
-                .attributes
-                .then(|| MaxHealth::try_new(rounded(self.most)).ok())
-                .flatten(),
+            max_health: (self.most.filter(|_| self.attributes))
+                .and_then(|most| MaxHealth::try_new(rounded(most)).ok()),
             food: self.food,
         };
         (vitals != Vitals::default()).then_some(vitals)
@@ -164,6 +215,7 @@ impl Plugin for LivePlugin {
         // azalea registers the message too; registering it again is a
         // no-op, and it lets the plugin work on its own.
         app.add_message::<ReceiveGamePacketEvent>()
+            .init_resource::<Unread>()
             .add_observer(|spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                 commands.entity(spawned.entity).insert(Told::default());
             })
@@ -171,18 +223,36 @@ impl Plugin for LivePlugin {
     }
 }
 
+/// The packets that say what [`Told`] keeps, by azalea's names. A
+/// configuration's start has nothing in it that couldn't be read.
+const TELLS: [&str; 5] = [
+    "login",
+    "respawn",
+    "set_health",
+    "update_attributes",
+    "player_position",
+];
+
 /// Whether the place of an unread packet with this name matters among the
-/// packets that were read.
-pub(crate) fn placed(_name: Option<&str>) -> bool {
-    false
+/// packets that were read; one without a name may have been any of them.
+pub(crate) fn placed(name: Option<&str>) -> bool {
+    name.is_none_or(|name| TELLS.contains(&name))
 }
 
-/// Reads the frame's packets for the bot's vitals, in the order they came.
+/// What [`read_packets`] reads and writes of a bot.
+type Bots = (&'static mut Told, Option<&'static MinecraftEntityId>);
+
+/// Reads the frame's packets for the bot's vitals, in the order they came,
+/// and in their places among them the ones azalea couldn't read
+/// ([`Unread`]), which are its one bot's.
 fn read_packets(
     mut packets: MessageReader<ReceiveGamePacketEvent>,
-    mut bots: Query<(&mut Told, Option<&MinecraftEntityId>), With<LocalEntity>>,
+    unread: Res<Unread>,
+    mut bots: Query<Bots, With<LocalEntity>>,
 ) {
-    for received in packets.read() {
+    let mut lost = unread.into_inner().places().peekable();
+    for (before, received) in packets.read().enumerate() {
+        read_lost(&mut lost, before, &mut bots);
         let Ok((mut told, id)) = bots.get_mut(received.entity) else {
             continue;
         };
@@ -198,6 +268,21 @@ fn read_packets(
                 told.told_attributes(&attributes.values);
             }
             _ => {}
+        }
+    }
+    read_lost(&mut lost, usize::MAX, &mut bots);
+}
+
+/// The packets azalea couldn't read that came before the frame's game packet
+/// `until`.
+fn read_lost<'a>(
+    lost: &mut Peekable<impl Iterator<Item = (usize, Option<&'a str>)>>,
+    until: usize,
+    bots: &mut Query<Bots, With<LocalEntity>>,
+) {
+    while let Some((_, name)) = lost.next_if(|(before, _)| *before <= until) {
+        for (mut told, _) in &mut *bots {
+            told.lost(name);
         }
     }
 }
@@ -231,7 +316,9 @@ pub(crate) fn read(world: &World, bot: Entity, parts: LiveParts) -> LiveFacts {
 
 /// Where the bot is and where it looks, once the server has placed it.
 fn place(world: &World, bot: Entity) -> Option<Place> {
-    if world.get::<Placement>(bot)?.arriving != Arriving::Placed {
+    if world.get::<Placement>(bot)?.arriving != Arriving::Placed
+        || world.get::<Told>(bot)?.moved_unread
+    {
         return None;
     }
     let position = feet(world.get::<Position>(bot)?)?;
