@@ -40,7 +40,7 @@ use super::{Arriving, Placement};
 use crate::riding::{Passengers, Riding};
 
 /// What stands for a kind or a world that has no identifier here.
-const UNKNOWN: &str = "minecraft:unknown";
+pub(crate) const UNKNOWN: &str = "minecraft:unknown";
 
 /// `name` as an identifier, or [`UNKNOWN`] if it isn't one.
 pub(crate) fn identifier(name: &str) -> Identifier {

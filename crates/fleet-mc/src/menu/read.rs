@@ -35,6 +35,7 @@ use azalea::registry::data::Enchantment;
 use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData, components};
 use fleet_core::live::LiveItem;
 use fleet_core::mc::MenuView;
+use fleet_core::script::Identifier;
 use fleet_core::script::menu::{
     BotInventory, Item, ItemData, Lore, Screen, ScreenKind, TradeOffer,
 };
@@ -42,7 +43,7 @@ use fleet_core::script::menu::{
 use super::Menus;
 use super::canon::{self, Budget};
 use crate::events::render_within;
-use crate::script::{floor, identifier, uses_left, uses_when_new};
+use crate::script::{UNKNOWN, floor, identifier, uses_left, uses_when_new};
 
 /// How many characters of an item's name are rendered before it's
 /// cleaned: twice what's kept, so formatting the cleaning drops leaves
@@ -293,10 +294,20 @@ fn stored_refs(named: &[(String, i32)]) -> impl Iterator<Item = (&str, i32)> {
 /// registries, so the value carries its identifier; a number
 /// the registry doesn't know drops the whole packet and never reaches
 /// fleet-mc.
+///
+/// A server names its own as long as a packet carries, and a look reads
+/// each name anew. So the length is looked at first: one too long for an
+/// identifier is unknown, as [`identifier`] has it, and its text is never
+/// made.
 fn enchantment_name(enchantment: &Enchantment) -> String {
-    identifier(&enchantment.into_ident().to_string())
-        .as_str()
-        .to_owned()
+    let name = enchantment.into_ident();
+    let length = name.namespace().len() + 1 + name.path().len();
+    let read = if length > Identifier::MAX_LEN {
+        identifier(UNKNOWN)
+    } else {
+        identifier(&name.to_string())
+    };
+    read.as_str().to_owned()
 }
 
 #[cfg(test)]

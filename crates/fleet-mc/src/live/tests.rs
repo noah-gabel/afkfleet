@@ -2215,7 +2215,7 @@ fn a_stack_without_a_count_is_not_known() {
 /// Measures one look at every part of a bot whose 41 slots are all filled:
 /// with plain tools, with the most text a server can have in each, with ten
 /// thousand enchantments that a server registered, and with as many as are
-/// read one by one under the longest names a packet carries. The
+/// read one by one, under short names and the longest a packet carries. The
 /// `load` profile runs it and prints the lines; it asserts only that the
 /// look is the full one.
 #[test]
@@ -2247,13 +2247,15 @@ fn load_a_live_looks_cost_on_the_host_thread() {
             })
     };
     let many = enchanted(10_000, 1);
+    let short = enchanted(64, 1);
     let long = enchanted(64, 32_767 - "example:e".len());
 
     for (what, stack, rounds) in [
         ("plain tools", plain.clone(), 2_000_u32),
         ("the most text", hostile, 2_000),
         ("ten thousand enchantments", many, 20),
-        ("64 enchantments with the longest names", long, 20),
+        ("64 enchantments with short names", short, 200),
+        ("64 enchantments with the longest names", long, 200),
     ] {
         let mut scene = Scene::told();
         scene.content(0, vec![stack; 46]);
