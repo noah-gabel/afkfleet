@@ -6,7 +6,6 @@ import { CopyIcon, LockIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { whenOf } from "../d3/a/Fault";
 import { Field, INPUT } from "../d3/shared/fields";
-import { useAppWindow } from "../frame/window";
 import { plural } from "../shared/format";
 import { arrive } from "../shared/motion/acts";
 import { Moves } from "../shared/motion/Moves";
@@ -24,7 +23,6 @@ import {
   withCorrections,
   wrongIn,
 } from "../shared/world/presets";
-import { asTitle } from "../shared/world/servers";
 import type { ServerId } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Confirm } from "./Confirm";
@@ -113,9 +111,7 @@ function Extra({
   focused: boolean;
 }) {
   const { world, act } = useWorld();
-  const { note } = useAppWindow();
   const admin = world.persona === "admin";
-  const { name } = serverOf(server);
   const correction = shipped.corrections[of];
   const now = correction?.text ?? shipped.details[of];
   const { picks } = presetsOf(world);
@@ -176,7 +172,6 @@ function Extra({
           onYes={() => {
             close();
             act({ type: "take-back-correction", server, key: of });
-            note(`${asTitle(of)} is as it ships again.`);
           }}
         >
           Every bot on this preset reads <Value of={of} value={shipped.details[of]} /> again, from
@@ -206,7 +201,6 @@ function Extra({
           onSave={(text) => {
             close();
             act({ type: "correct", server, key: of, text });
-            note(`${asTitle(of)} is corrected for every bot on the ${name} preset.`);
           }}
         />
       ) : null}

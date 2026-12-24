@@ -96,7 +96,6 @@ export function PresetLine({ bot }: { bot: Bot }) {
 function PickSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const { world, act } = useWorld();
   const { openServer } = useShell();
-  const { note } = useAppWindow();
   const { shipped } = presetsOf(world);
   const { name } = serverOf(bot.server);
   const now = pickedFor(world, bot)?.id ?? null;
@@ -106,7 +105,6 @@ function PickSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const preset = offered.find((one) => one.id === chosen) ?? null;
   // One that's kept in an older version can be taken as it is now.
   const catchesUp = chosen === now && isOlder(world, bot);
-  const label = preset?.name ?? (ships === undefined ? "no preset" : `${name} (shipped)`);
   return (
     <Sheet
       name="pick-preset"
@@ -125,7 +123,6 @@ function PickSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {
                   className="self-start"
                   onClick={() => {
                     act({ type: "pick-preset", bot: bot.name, id: chosen });
-                    note(`${bot.name} goes by ${label} now.`);
                     onClose();
                   }}
                 >

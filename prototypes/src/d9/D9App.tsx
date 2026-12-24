@@ -27,7 +27,7 @@ function ServersScreen({ screen }: { screen: string | null }) {
     case "shipped":
       return <ShippedScreen key={at.server} server={at.server} focus={at.focus} />;
     case "new":
-      return <Maker key="new" from={{ what: "new", server: at.server }} />;
+      return <Maker key={`new ${at.server}`} from={{ what: "new", server: at.server }} />;
     case "copy":
       return <Maker key={`copy ${at.server}`} from={{ what: "copy", server: at.server }} />;
     case "edit":
