@@ -1343,6 +1343,44 @@ fn slots_azalea_never_copied_back_are_not_known() {
     assert_eq!(known(&scene.facts()), every_slot());
 }
 
+/// The server's close empties window 0 after it was told, and a screen that
+/// shows none of the bot's slots, or lays them out otherwise, opens behind
+/// it: window 0 is as it was told all the same, while that screen is open and
+/// once it's closed.
+#[rstest]
+#[case::a_lectern(MenuKind::Lectern)]
+#[case::a_jukebox(MenuKind::Jukebox)]
+fn window_0_is_as_it_was_told_behind_the_next_screen(#[case] next: MenuKind) {
+    let of_a_script = |scene: &Scene, index| {
+        let inventory = scene.view().inventory;
+        let item = inventory.slot(index).and_then(|slot| slot.item());
+        item.map(|item| u16::try_from(item.count().get()).unwrap())
+    };
+    let mut scene = Scene::told();
+
+    scene.frame([
+        sent(&opening(MenuKind::Generic9x3)),
+        sent(&respawn_keeping(3)),
+        sent(&content(0, other())),
+        sent(&closing()),
+        sent(&opening_in(OTHER, next)),
+    ]);
+    let open: Vec<_> = (9..45).map(|index| of_a_script(&scene, index)).collect();
+    scene.slot(0, 36, diamonds(36));
+    scene.closes();
+
+    let as_told: Vec<_> = (9..45).map(Some).collect();
+    assert_eq!(open, as_told, "for a script, while the screen is open");
+    let closed: Vec<_> = (9..45).map(|index| of_a_script(&scene, index)).collect();
+    assert_eq!(closed, as_told, "for a script, once it's closed");
+    let facts = scene.facts();
+    assert_eq!(at(&facts, 36).as_deref(), Some("36 minecraft:diamond"));
+    // A jukebox's window has the bot's slots, and told this one alone: the
+    // others may have changed behind it.
+    let known = (next == MenuKind::Lectern).then(|| "9 minecraft:stone".to_owned());
+    assert_eq!(at(&facts, 9), known);
+}
+
 /// A screen that opens and closes in one frame with no content: azalea has
 /// copied its empty slots over window 0 before fleet-mc reads of either.
 #[rstest]
