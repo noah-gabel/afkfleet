@@ -351,13 +351,14 @@ pub struct BotPlace {
     pub dimension: BoundedText<SCREEN_ID_MAX_CHARS>,
 }
 
-/// One of a bot's own slots, as it is now.
+/// One of a bot's own slots, as it is now: not known if `unknown` is true,
+/// else its `item`, else empty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, ToSchema)]
 pub struct BotFactsSlot {
     /// Its number, 5 to 45, as the bot's inventory screen numbers it.
     #[schema(schema_with = integer_schema::<5, 45>)]
     pub slot: u16,
-    /// What it holds; nothing when it's empty.
+    /// What it holds; left out when it's empty, and when it isn't known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     #[schema(nullable = false)]
@@ -369,6 +370,12 @@ pub struct BotFactsSlot {
     #[ts(optional)]
     #[schema(schema_with = integer_schema::<1, { u32::MAX }>, nullable = false)]
     pub max_durability: Option<u32>,
+    /// Whether what it holds isn't known now; left out unless true. It's
+    /// never the same as empty: a server says nothing of a bot's armor and
+    /// its offhand while a container is open.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub unknown: bool,
 }
 
 impl From<&LiveUpdate> for BotFacts {
@@ -415,6 +422,7 @@ impl BotFactsSlot {
             slot: slot.get(),
             item: item.map(|item| screen::item(item.item())),
             max_durability: item.and_then(LiveItem::max_durability),
+            unknown: false,
         }
     }
 }
@@ -691,7 +699,8 @@ mod tests {
                 LiveSlot::LAST,
                 SlotValue::Item(LiveItem::new(sword(), Some(1561))),
             )
-            .with_slot(LiveSlot::FIRST, SlotValue::Empty);
+            .with_slot(LiveSlot::FIRST, SlotValue::Empty)
+            .with_slot(LiveSlot::try_new(8).unwrap(), SlotValue::NotKnown);
 
         let facts = BotFacts::from(&update);
 
@@ -703,6 +712,7 @@ mod tests {
                 "held": 8,
                 "slots": [
                     { "slot": 5 },
+                    { "slot": 8, "unknown": true },
                     {
                         "slot": 45,
                         "item": {
@@ -746,27 +756,62 @@ mod tests {
         );
     }
 
+    /// The bot's own slots as they're known beside an open container: the
+    /// armor and the offhand aren't.
     #[test]
-    fn whole_facts_name_every_known_slot_and_no_forgotten_part() {
-        let known = LiveFacts::new().with_inventory(
-            HotbarSlot::FIRST,
-            [(LiveSlot::LAST, LiveItem::new(sword(), None))],
-        );
+    fn whole_facts_name_every_slot_and_which_of_them_are_not_known() {
+        let hotbar = LiveSlot::try_new(36).unwrap();
+        let read = LiveSlot::all()
+            .filter(|slot| (9..=44).contains(&slot.get()))
+            .map(|slot| (slot, SlotValue::Empty))
+            .chain([(hotbar, SlotValue::Item(LiveItem::new(sword(), None)))]);
+        let known = LiveFacts::new().with_known_slots(HotbarSlot::FIRST, read);
+
+        let facts = BotFacts::from(&known.whole(LiveParts::of([LivePart::Inventory])));
+
+        assert_eq!(facts.forgotten, []);
+        assert_eq!(facts.held, Some(0));
+        assert_eq!(facts.slots.len(), LiveSlot::COUNT);
+        let named = |which: fn(&BotFactsSlot) -> bool| -> Vec<u16> {
+            let slots = facts.slots.iter().filter(|slot| which(slot));
+            slots.map(|slot| slot.slot).collect()
+        };
+        assert_eq!(named(|slot| slot.item.is_some()), [36]);
+        assert_eq!(named(|slot| slot.unknown), [5, 6, 7, 8, 45]);
+    }
+
+    /// A part nothing is known of is absent, and named besides.
+    #[test]
+    fn whole_facts_forget_the_parts_nothing_is_known_of() {
+        let known = LiveFacts::new().with_place(place());
 
         let facts = BotFacts::from(&known.whole(LiveParts::ALL));
 
-        assert_eq!(facts.forgotten, []);
+        assert_eq!(
+            facts.forgotten,
+            [FactsPart::Vitals.into(), FactsPart::Inventory.into()]
+        );
         assert_eq!(facts.vitals, None);
-        assert_eq!(facts.place, None);
-        assert_eq!(facts.held, Some(0));
-        assert_eq!(facts.slots.len(), LiveSlot::COUNT);
-        let filled: Vec<u16> = facts
-            .slots
-            .iter()
-            .filter(|slot| slot.item.is_some())
-            .map(|slot| slot.slot)
-            .collect();
-        assert_eq!(filled, [45]);
+        assert!(facts.place.is_some());
+        assert_eq!(facts.held, None);
+        assert_eq!(facts.slots, []);
+    }
+
+    /// A client reads a slot by `unknown` first; a server that leaves it out
+    /// says that the slot is known.
+    #[test]
+    fn a_slot_round_trips_with_each_of_its_three_values() {
+        let unknown = BotFactsSlot::new(LiveSlot::LAST, &SlotValue::NotKnown);
+        let empty = BotFactsSlot::new(LiveSlot::LAST, &SlotValue::Empty);
+        let item = SlotValue::Item(LiveItem::new(sword(), Some(1561)));
+        let filled = BotFactsSlot::new(LiveSlot::LAST, &item);
+
+        for (slot, says) in [(&unknown, true), (&empty, false), (&filled, false)] {
+            let json = serde_json::to_value(slot).unwrap();
+            assert_eq!(json.get("unknown"), says.then_some(&json!(true)), "{json}");
+            assert_eq!(json.get("item").is_some(), slot == &filled, "{json}");
+            assert_eq!(&serde_json::from_value::<BotFactsSlot>(json).unwrap(), slot);
+        }
     }
 
     #[test]
