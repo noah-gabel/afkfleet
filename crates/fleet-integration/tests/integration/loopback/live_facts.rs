@@ -11,7 +11,7 @@ use core::num::NonZeroU32;
 
 use fleet_api_types::accounts::GrantLevel;
 use fleet_api_types::error::ErrorCode;
-use fleet_api_types::facts::{BotFacts, FactsPart, WatchStatus};
+use fleet_api_types::facts::{BotFacts, FactsPart, WatchResponse, WatchStatus};
 use fleet_client::ClientError;
 use fleet_core::live::{Food, Health, LiveFacts, LiveItem, LiveSlot, MaxHealth, Place, Vitals};
 use fleet_core::mode::HotbarSlot;
@@ -74,6 +74,48 @@ fn forgets(facts: &BotFacts, part: FactsPart) -> bool {
         .forgotten
         .iter()
         .any(|forgotten| forgotten.known() == Some(part))
+}
+
+/// Asserts that `facts` are everything [`known`] says of a bot with 13.5
+/// health: the vitals, the place, the held slot and all 41 slots, none of
+/// them unknown, and nothing forgotten.
+fn is_whole(facts: &BotFacts) {
+    let vitals = facts.vitals.as_ref().expect("the vitals, whole");
+    assert_eq!(
+        (vitals.health, vitals.max_health, vitals.food),
+        (Some(13.5), Some(20.0), Some(17))
+    );
+    let place = facts.place.as_ref().expect("the place, for its owner");
+    assert_eq!((place.x, place.y, place.z), (12.5, 64.0, -300.25));
+    assert_eq!(place.dimension.as_str(), "minecraft:overworld");
+    assert_eq!(facts.held, Some(0));
+    assert_eq!(facts.slots.len(), 41, "every slot is named: {facts:?}");
+    for slot in &facts.slots {
+        assert!(!slot.unknown, "{slot:?}");
+        assert_eq!(slot.item.is_some(), slot.slot == HOTBAR, "{slot:?}");
+    }
+    let sword = facts
+        .slots
+        .iter()
+        .find(|slot| slot.slot == HOTBAR)
+        .expect("the hotbar's first slot");
+    assert_eq!(sword.max_durability, Some(1561));
+    assert!(facts.forgotten.is_empty(), "{facts:?}");
+}
+
+/// Asserts that a watch with `place` was refused as forbidden.
+fn is_refused_the_place(answer: Result<WatchResponse, ClientError>) {
+    match answer {
+        Err(ClientError::Api(failure)) => {
+            assert_eq!(failure.status, 403, "{failure:?}");
+            assert_eq!(
+                failure.code.known(),
+                Some(ErrorCode::Forbidden),
+                "{failure:?}"
+            );
+        }
+        other => panic!("a viewer was answered where the bot stands: {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -165,46 +207,14 @@ async fn a_watched_bots_facts_come_whole_then_as_they_change_and_go_when_it_stop
         "{granted:?}"
     );
 
-    let facts = &whole.bots[0].facts;
-    let vitals = facts.vitals.as_ref().expect("the vitals, whole");
-    assert_eq!(
-        (vitals.health, vitals.max_health, vitals.food),
-        (Some(13.5), Some(20.0), Some(17))
-    );
-    let place = facts.place.as_ref().expect("the place, for its owner");
-    assert_eq!((place.x, place.y, place.z), (12.5, 64.0, -300.25));
-    assert_eq!(place.dimension.as_str(), "minecraft:overworld");
-    assert_eq!(facts.held, Some(0));
-    assert_eq!(facts.slots.len(), 41, "every slot is named: {facts:?}");
-    for slot in &facts.slots {
-        assert!(!slot.unknown, "{slot:?}");
-        assert_eq!(slot.item.is_some(), slot.slot == HOTBAR, "{slot:?}");
-    }
-    let sword = facts
-        .slots
-        .iter()
-        .find(|slot| slot.slot == HOTBAR)
-        .expect("the hotbar's first slot");
-    assert_eq!(sword.max_durability, Some(1561));
-    assert!(facts.forgotten.is_empty(), "{facts:?}");
-
+    is_whole(&whole.bots[0].facts);
     assert!(
         change.slots.is_empty() && change.place.is_none() && change.held.is_none(),
         "a change names only what changed: {change:?}"
     );
     assert!(change.forgotten.is_empty(), "{change:?}");
 
-    match refused {
-        Err(ClientError::Api(failure)) => {
-            assert_eq!(failure.status, 403, "{failure:?}");
-            assert_eq!(
-                failure.code.known(),
-                Some(ErrorCode::Forbidden),
-                "{failure:?}"
-            );
-        }
-        other => panic!("a viewer was answered where the bot stands: {other:?}"),
-    }
+    is_refused_the_place(refused);
     let seen = &viewed.bots[0].facts;
     assert_eq!(health(seen), Some(9.0), "a second viewer gets it whole");
     assert!(seen.place.is_none(), "{seen:?}");
