@@ -1699,6 +1699,29 @@ fn a_chests_slot_is_not_known_once_a_window_nobody_heard_of_is_told_in() {
     assert_eq!(known(&scene.facts()), [0_u16; 0]);
 }
 
+/// Only the live view forgets them. azalea's close puts the chest's old slots
+/// into window 0, and what the frame told of them goes there after it: a
+/// script reads that, whatever nobody knows.
+#[rstest]
+#[case::by_itself(slot_by_itself(9, diamonds(5)))]
+#[case::in_the_whole_inventory(content(0, vec![diamonds(5); 46]))]
+fn a_script_reads_what_a_frame_told_whatever_an_unseen_window_told_in_it(
+    #[case] told: ClientboundGamePacket,
+) {
+    let mut scene = Scene::told();
+    scene.chest();
+
+    scene.frame([
+        sent(&mounts_opening(OTHER)),
+        sent(&told),
+        sent(&slot_of(OTHER, CHEST_PLAYER, diamonds(3))),
+        sent(&closing()),
+    ]);
+
+    assert_eq!(of_a_script(&scene, 9), "5 minecraft:diamond");
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
+}
+
 /// Or in one the bot has open and takes for one it doesn't have: in a frame
 /// with another server in it, an opening nobody could read has no exact
 /// place, so it counts as after the chest's.
