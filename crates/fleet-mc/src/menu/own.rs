@@ -36,11 +36,16 @@
 //!
 //! **A click's prediction is the one value here that isn't the server's:**
 //! it's shown at once, as a vanilla client shows it, and the server says
-//! nothing of a click it did as predicted. It corrects any other before it
-//! answers the click, so an answered one's slots are the server's. One whose
-//! screen was gone it drops without a word: so a click that ends without
-//! having been confirmed (`replaced`, `unanswered`) takes the slots it
-//! changed with it, until the server tells them ([`OwnSlots::ended`]).
+//! nothing of a click it did as predicted. It corrects one it did otherwise
+//! before it answers it, so an answered one's slots are the server's. One
+//! that isn't on the screen it has open it drops without a word. So a click
+//! takes the slots it changed with it, until the server tells them, if it
+//! ends without having been confirmed (`replaced`, `unanswered`:
+//! [`OwnSlots::ended`]), or if the server may have a container open that the
+//! bot doesn't show. **One gap is left:** a click on a container that ended
+//! in the same server tick (its chest broke) is dropped too, and answered
+//! before the close comes, so it reads `ok` (measured on vanilla and Paper
+//! 26.4.1).
 
 use core::ops::Range;
 use std::collections::BTreeMap;
