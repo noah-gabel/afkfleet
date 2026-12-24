@@ -8,9 +8,14 @@
 //!   One bot they may not see, or that doesn't exist, makes the whole request
 //!   404, and the answer never says which. Only when they may see them all is
 //!   the `place` of one they don't manage a 403, for the whole request too.
-//! - **"Now" is behind the body,** which may take as long as a request may:
-//!   whoever was disabled, or got another role, since the headers were judged
-//!   is refused as their next request will be, 401 ([`Rights::stands`]).
+//! - **"Now" is behind the body,** which may take as long as a request may.
+//!   Before any bot is judged, the session is read once more, as a live
+//!   events socket checks its own ([`TokenService::check_socket`]): one that
+//!   was revoked or ran out since the headers were judged, or whose user was
+//!   disabled or got another role, is refused as its next request will be,
+//!   401. The rights are read behind that, so the bots are judged on the
+//!   newest there are, and only for a user who still is who asked
+//!   ([`Rights::stands`]). That's one read of one row more for a request.
 //! - **It spends two limits** ([`RateClass::Watch`]), both in `AuthUser`: the
 //!   one every authed request spends, and then the caller's `[rate_limits]
 //!   facts_watches_per_user_per_min`.
@@ -19,6 +24,7 @@
 //!
 //! [`Rights::may_watch`]: crate::app::events::Rights::may_watch
 //! [`Rights::stands`]: crate::app::events::Rights::stands
+//! [`TokenService::check_socket`]: crate::app::auth::TokenService::check_socket
 //! [`RateClass::Watch`]: crate::http::routes::RateClass::Watch
 
 use axum::Json;
@@ -30,7 +36,7 @@ use fleet_api_types::facts::{
 use fleet_core::live::LiveParts;
 use tracing::debug;
 
-use crate::app::auth::SocketSession;
+use crate::app::auth::{SocketCheckError, SocketSession};
 use crate::app::live_facts::{WatchError, WatchedFacts};
 use crate::http::error::ApiError;
 use crate::http::extractors::{AuthUser, ValidJson};
@@ -62,20 +68,30 @@ pub(crate) async fn watch(
     ValidJson(request): ValidJson<WatchRequest>,
 ) -> Result<Json<WatchResponse>, ApiError> {
     let actor = user.actor();
+    let session = SocketSession {
+        actor,
+        session_id: user.session_id(),
+        times: user.session_times(),
+    };
     let watches = request.watches();
-    // One snapshot judges every bot, as new as the last commit: taken here,
-    // behind the body, which may have come long after the headers.
+    // Both reads are made here, behind the body, which may have come long
+    // after the headers. The session first: the rights know users alone, so
+    // nothing in them says that it was revoked.
+    state
+        .tokens
+        .check_socket(&session)
+        .await
+        .map_err(|error| match error {
+            SocketCheckError::Refused(reason) => refuse(&session, reason),
+            SocketCheckError::Store(error) => ApiError::from(error),
+        })?;
+    // One snapshot judges every bot, as new as the last commit.
     let rights = state.events.rights();
     let rights = rights.at_least(rights.count()).await?;
     if !rights.stands(&actor) {
-        // Disabled, gone or in another role since the headers were judged:
-        // their next request is refused just so (R31).
-        debug!(
-            user_id = %actor.id,
-            session_id = %user.session_id(),
-            "a watch of live facts was refused: its user changed while it came"
-        );
-        return Err(ApiError::Unauthorized);
+        // Changed by a commit since the check: judged as who they were, an
+        // Admin made a Member would still be one.
+        return Err(refuse(&session, "its user changed"));
     }
     // Every bot first, and only then what's asked of it: a 403 for one says
     // nothing about another that the caller may not see.
@@ -85,11 +101,6 @@ pub(crate) async fn watch(
     for (bot, parts) in &watches {
         rights.may_watch(&actor, *bot, *parts)?;
     }
-    let session = SocketSession {
-        actor,
-        session_id: user.session_id(),
-        times: user.session_times(),
-    };
     let answers = state
         .events
         .facts()
@@ -109,6 +120,18 @@ pub(crate) async fn watch(
         },
         bots: answers.iter().map(answer).collect(),
     }))
+}
+
+/// The 401 of a watch whose `session` ended while its body came, with its
+/// one `debug` line: why, and whose request.
+fn refuse(session: &SocketSession, reason: &str) -> ApiError {
+    debug!(
+        reason,
+        user_id = %session.actor.id,
+        session_id = %session.session_id,
+        "a watch of live facts was refused: its session ended while it came"
+    );
+    ApiError::Unauthorized
 }
 
 /// `watched` as the API answers it.

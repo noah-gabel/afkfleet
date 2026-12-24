@@ -3,6 +3,7 @@
 //! limits it spends.
 
 use core::num::NonZeroU32;
+use core::time::Duration;
 
 use fleet_core::authz::{GrantLevel, Role};
 use fleet_core::id::BotId;
@@ -492,6 +493,30 @@ async fn every_session_revoked_while_the_body_is_on_its_way_refuses_the_watch(
 ) {
     a_watch_of_an_admin_changed_meanwhile(options, |admin| Meanwhile::RevokeSessions(admin.id))
         .await;
+}
+
+/// A token that runs out on the way is one the next request can't use either.
+#[sqlx::test(migrations = false)]
+async fn a_token_that_runs_out_while_the_body_is_on_its_way_refuses_the_watch(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    let clock = setup.clock.clone();
+
+    let refused = setup
+        .watch_late(&owner, body(&[(bot, VITALS)]), async move {
+            clock.advance(Duration::from_hours(1));
+        })
+        .await;
+    let next = setup.get("/api/v1/me", Some(&owner.token)).await;
+
+    assert_eq!(refused.status, 401, "{}", refused.text);
+    assert_eq!(next.status, 401, "{}", next.text);
+    assert_eq!(asked(&mut stream), [], "the refused watch was set");
 }
 
 /// Whoever holds the token of an ended session learns nothing more, not even

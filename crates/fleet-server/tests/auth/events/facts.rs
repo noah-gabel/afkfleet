@@ -597,10 +597,10 @@ async fn a_lowered_role_mutes_the_facts_until_the_4001(
     let served = Served::start(&setup).await;
     let mut socket = ready(&setup, &served, &watched.admin.token).await;
     setup.watch(&watched.admin, &[(watched.bot, VITALS)]).await;
-    // The connect's check, then the socket's own after a commit: the next
-    // one waits for the gap.
+    // The connect's check and the watch's, then the socket's own after a
+    // commit: the next one waits for the gap.
     super::commit_anything(&setup).await;
-    setup.hooked.until_socket_checks(2, super::PATIENCE).await;
+    setup.hooked.until_socket_checks(3, super::PATIENCE).await;
 
     let mut tx = setup.db.write().await.unwrap();
     assert!(
