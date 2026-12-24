@@ -344,7 +344,7 @@ fn live_facts() -> Option<AgentMessage> {
     use core::num::NonZeroU32;
 
     use fleet_core::live::{
-        Food, Health, LiveItem, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
+        Food, Health, LiveItem, LiveSlot, LiveUpdate, MaxHealth, Place, SlotValue, Vitals,
     };
     use fleet_core::mode::HotbarSlot;
     use fleet_core::script::Position;
@@ -372,9 +372,9 @@ fn live_facts() -> Option<AgentMessage> {
         .with_held(HotbarSlot::FIRST)
         .with_slot(
             LiveSlot::try_new(36).ok()?,
-            Some(LiveItem::new(pickaxe, Some(1561))),
+            SlotValue::Item(LiveItem::new(pickaxe, Some(1561))),
         )
-        .with_slot(LiveSlot::LAST, None);
+        .with_slot(LiveSlot::LAST, SlotValue::Empty);
     Some(AgentMessage::Facts(BotFacts {
         bot_id: BotId::try_from(ID).ok()?,
         update,
@@ -435,6 +435,8 @@ fn server_messages() -> Vec<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use fleet_core::live::SlotValue;
+
     use super::*;
     use crate::TARGETS;
 
@@ -554,7 +556,7 @@ mod tests {
         let filled: Vec<bool> = facts
             .update
             .slots()
-            .map(|(_, item)| item.is_some())
+            .map(|(_, value)| matches!(value, SlotValue::Item(_)))
             .collect();
         assert_eq!(filled, [true, false]);
         // A welcome, an unassignment, a scripted bot's assignment and a

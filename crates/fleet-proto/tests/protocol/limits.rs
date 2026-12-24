@@ -357,7 +357,8 @@ mod facts {
     use core::num::NonZeroU32;
 
     use fleet_core::live::{
-        Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Vitals,
+        Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, SlotValue,
+        Vitals,
     };
     use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
     use fleet_proto::generated as wire;
@@ -377,7 +378,7 @@ mod facts {
             })
             .with_held(fleet_core::mode::HotbarSlot::LAST);
         for slot in LiveSlot::all() {
-            update = update.with_slot(slot, Some(LiveItem::new(item.clone(), max)));
+            update = update.with_slot(slot, SlotValue::Item(LiveItem::new(item.clone(), max)));
         }
         update
     }

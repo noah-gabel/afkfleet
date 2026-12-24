@@ -40,7 +40,8 @@ use std::collections::BTreeSet;
 
 use fleet_core::id::BotId;
 use fleet_core::live::{
-    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
+    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, SlotValue,
+    Vitals,
 };
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::{Identifier, Position};
@@ -117,11 +118,7 @@ impl From<BotFacts> for wire::BotFacts {
             held: update.held().map(|held| u32::from(held.get())),
             slots: update
                 .slots()
-                .map(|(slot, item)| wire::FactsSlot {
-                    index: u32::from(slot.get()),
-                    item: item.map(|item| item_to_wire(item.item())),
-                    max_durability: item.and_then(LiveItem::max_durability),
-                })
+                .map(|(slot, value)| slot_to_wire(slot, value))
                 .collect(),
         }
     }
@@ -135,6 +132,19 @@ impl TryFrom<wire::BotFacts> for BotFacts {
             bot_id: id_from_wire("BotFacts.bot_id", &facts.bot_id)?,
             update: update_from_wire(&facts)?,
         })
+    }
+}
+
+/// Writes what one slot holds now.
+fn slot_to_wire(slot: LiveSlot, value: &SlotValue) -> wire::FactsSlot {
+    let item = match value {
+        SlotValue::Item(item) => Some(item),
+        SlotValue::Empty | SlotValue::NotKnown => None,
+    };
+    wire::FactsSlot {
+        index: u32::from(slot.get()),
+        item: item.map(|item| item_to_wire(item.item())),
+        max_durability: item.and_then(LiveItem::max_durability),
     }
 }
 
@@ -239,13 +249,14 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
         {
             return Err(out_of_range("FactsSlot.max_durability").at(index));
         }
-        let item = slot
-            .item
-            .as_ref()
-            .map(|item| item_from_wire(item).map_err(|e| e.at(index)))
-            .transpose()?
-            .map(|item| LiveItem::new(item, slot.max_durability));
-        update = update.with_slot(number, item);
+        let value = match &slot.item {
+            Some(item) => {
+                let item = item_from_wire(item).map_err(|e| e.at(index))?;
+                SlotValue::Item(LiveItem::new(item, slot.max_durability))
+            }
+            None => SlotValue::Empty,
+        };
+        update = update.with_slot(number, value);
     }
     Ok(update)
 }
@@ -307,8 +318,8 @@ mod tests {
             })
             .with_place(place)
             .with_held(HotbarSlot::try_from(3).unwrap())
-            .with_slot(slot(9), Some(item()))
-            .with_slot(slot(45), None)
+            .with_slot(slot(9), SlotValue::Item(item()))
+            .with_slot(slot(45), SlotValue::Empty)
     }
 
     fn wire_facts() -> wire::BotFacts {
@@ -506,7 +517,9 @@ mod tests {
         "Pi\u{202e}ck§c"
             .clone_into(&mut facts.slots.first_mut().unwrap().item.as_mut().unwrap().name);
         let read = BotFacts::try_from(facts).unwrap();
-        let (_, item) = read.update.slots().next().unwrap();
-        assert_eq!(item.unwrap().item().name().as_str(), "Pick");
+        let Some((_, SlotValue::Item(item))) = read.update.slots().next() else {
+            panic!("an item");
+        };
+        assert_eq!(item.item().name().as_str(), "Pick");
     }
 }

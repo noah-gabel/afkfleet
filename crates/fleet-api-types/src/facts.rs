@@ -63,7 +63,9 @@
 
 use std::collections::BTreeSet;
 
-use fleet_core::live::{Food, Health, LiveItem, LivePart, LiveParts, LiveUpdate, MaxHealth};
+use fleet_core::live::{
+    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, SlotValue,
+};
 use fleet_core::mode::HotbarSlot;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
@@ -396,12 +398,23 @@ impl From<&LiveUpdate> for BotFacts {
             held: update.held().map(HotbarSlot::get),
             slots: update
                 .slots()
-                .map(|(slot, item)| BotFactsSlot {
-                    slot: slot.get(),
-                    item: item.map(|item| screen::item(item.item())),
-                    max_durability: item.and_then(LiveItem::max_durability),
-                })
+                .map(|(slot, value)| BotFactsSlot::new(slot, value))
                 .collect(),
+        }
+    }
+}
+
+impl BotFactsSlot {
+    /// What `slot` holds now.
+    fn new(slot: LiveSlot, value: &SlotValue) -> Self {
+        let item = match value {
+            SlotValue::Item(item) => Some(item),
+            SlotValue::Empty | SlotValue::NotKnown => None,
+        };
+        Self {
+            slot: slot.get(),
+            item: item.map(|item| screen::item(item.item())),
+            max_durability: item.and_then(LiveItem::max_durability),
         }
     }
 }
@@ -431,7 +444,7 @@ fn max_health_schema() -> RefOr<Schema> {
 mod tests {
     use core::num::NonZeroU32;
 
-    use fleet_core::live::{LiveFacts, LiveSlot, Place, Vitals};
+    use fleet_core::live::{LiveFacts, Place, Vitals};
     use fleet_core::script::Position;
     use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
     use rstest::rstest;
@@ -674,8 +687,11 @@ mod tests {
                 food: None,
             })
             .with_held(HotbarSlot::LAST)
-            .with_slot(LiveSlot::LAST, Some(LiveItem::new(sword(), Some(1561))))
-            .with_slot(LiveSlot::FIRST, None);
+            .with_slot(
+                LiveSlot::LAST,
+                SlotValue::Item(LiveItem::new(sword(), Some(1561))),
+            )
+            .with_slot(LiveSlot::FIRST, SlotValue::Empty);
 
         let facts = BotFacts::from(&update);
 
