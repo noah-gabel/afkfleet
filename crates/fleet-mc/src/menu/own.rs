@@ -338,7 +338,8 @@ impl OwnSlots {
     }
 
     /// An action on the open screen of `kind` went out, and azalea's copy
-    /// has the slots `changed` of it as the action predicts them.
+    /// has the slots `changed` of it as the action predicts them. Behind a
+    /// window the bot doesn't have, the server drops it.
     pub(super) fn predicted(&mut self, kind: ScreenKind, changed: &[usize]) {
         for slot in changed {
             let index = match kind {
@@ -347,6 +348,9 @@ impl OwnSlots {
             };
             let one = index.map(Slots::one).unwrap_or_default();
             self.predicted = self.predicted.and(one);
+        }
+        if self.is_behind_an_unseen() {
+            self.forget(self.predicted);
         }
     }
 
@@ -393,8 +397,18 @@ impl OwnSlots {
         }
     }
 
+    /// Whether the container that's open is one the bot doesn't have.
+    fn is_behind_an_unseen(&self) -> bool {
+        (self.open).is_some_and(|open| open.told_in == ToldIn::Unseen)
+    }
+
     /// The open container's content came in `packet`, with so many `items`.
+    /// If nobody knows which one is open, that says nothing for sure of any
+    /// of the 36.
     pub(super) fn told_container(&mut self, packet: &Arc<ClientboundGamePacket>, items: usize) {
+        if self.is_behind_an_unseen() {
+            self.forget_main();
+        }
         let Some(open) = &mut self.open else {
             return;
         };
@@ -432,8 +446,12 @@ impl OwnSlots {
     }
 
     /// The open container's slot `item` came in `packet` by itself, as the
-    /// server numbers it.
+    /// server numbers it, or the one's that is taken for it
+    /// ([`told_container`](Self::told_container)).
     pub(super) fn told_in_container(&mut self, packet: &Arc<ClientboundGamePacket>, item: usize) {
+        if self.is_behind_an_unseen() {
+            self.forget_main();
+        }
         let Some(open) = &mut self.open else {
             return;
         };
@@ -454,8 +472,7 @@ impl OwnSlots {
         window: WindowId,
         items: Range<usize>,
     ) {
-        let unseen = (self.open).is_some_and(|open| open.told_in == ToldIn::Unseen);
-        let had_last = (self.past.filter(|_| !unseen))
+        let had_last = (self.past.filter(|_| !self.is_behind_an_unseen()))
             .and_then(|past| Some((past.container?, past.closes_too)))
             .filter(|(container, _)| container.window == window);
         let Some((container, closes_too)) = had_last else {
