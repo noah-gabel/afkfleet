@@ -142,6 +142,7 @@ mod tests {
     use fleet_core::script::Position;
     use fleet_core::script::menu::{Item, ItemData, Lore};
     use proptest::prelude::*;
+    use rstest::rstest;
 
     use super::*;
 
@@ -221,8 +222,9 @@ mod tests {
         })]
 
         /// Whatever is seen and however slowly the holder takes it: every
-        /// message fits, the first forgets the parts, and once nothing waits
-        /// the holder knows what was last seen, of the watched parts alone.
+        /// message fits, none forgets a part of which anything is known, and
+        /// once nothing waits the holder knows what was last seen, of the
+        /// watched parts alone.
         #[test]
         fn whoever_takes_every_piece_knows_what_was_last_seen(
             parts in any_parts(),
@@ -234,19 +236,20 @@ mod tests {
             let mut told = Told::new(parts);
             let mut holder = LiveFacts::new();
             let mut last = LiveFacts::new();
-            let mut taken = 0;
             told.tell(LiveFacts::new());
-            let mut take = |told: &mut Told| -> Result<bool, TestCaseError> {
+            let mut take = |told: &mut Told, last: &LiveFacts| -> Result<bool, TestCaseError> {
                 if !told.waits(Waker::noop()) {
                     return Ok(false);
                 }
                 let piece = told.piece();
                 prop_assert!(!piece.is_empty());
                 prop_assert!(piece.weight() <= LiveUpdate::MAX_WEIGHT);
-                if taken == 0 {
-                    prop_assert_eq!(piece.forgotten(), parts);
-                }
-                taken += 1;
+                let not_known = last.whole(parts).forgotten();
+                prop_assert!(
+                    piece.forgotten().iter().all(|part| not_known.contains(part)),
+                    "{:?} forgotten, {not_known:?} not known",
+                    piece.forgotten()
+                );
                 holder.apply(&piece);
                 Ok(true)
             };
@@ -258,18 +261,79 @@ mod tests {
                         told.tell(facts);
                     }
                     Step::Take => {
-                        take(&mut told)?;
+                        take(&mut told, &last)?;
                     }
                 }
             }
             let mut pieces = 0;
-            while take(&mut told)? {
+            while take(&mut told, &last)? {
                 pieces += 1;
                 prop_assert!(pieces <= LiveSlot::COUNT, "what waits runs out");
             }
 
             prop_assert_eq!(holder, last);
         }
+    }
+
+    /// A chest is open: the armor and the offhand aren't known, and slot 36
+    /// holds `letter`'s item.
+    fn beside_a_chest(letter: char) -> LiveFacts {
+        let known = LiveSlot::all().map(|slot| match slot.get() {
+            5..=8 | 45 => (slot, SlotValue::NotKnown),
+            36 => (slot, SlotValue::Item(item(letter, 0))),
+            _ => (slot, SlotValue::Empty),
+        });
+        LiveFacts::new()
+            .with_vitals(food(7))
+            .with_known_slots(HotbarSlot::FIRST, known)
+    }
+
+    /// What a watch is answered with first (F8): all 41 slots, and nothing
+    /// forgotten that it then tells, whatever was seen before it went.
+    #[rstest]
+    #[case::the_first_look(&[])]
+    #[case::a_look_that_failed_before_it(&[LiveFacts::new()])]
+    #[case::a_look_that_failed_after_one_that_didnt(&[beside_a_chest('a'), LiveFacts::new()])]
+    #[case::other_facts_before_it(&[beside_a_chest('b')])]
+    fn the_first_answer_is_whole_and_forgets_nothing_it_tells(#[case] before: &[LiveFacts]) {
+        let mut told = Told::new(LiveParts::ALL);
+
+        for seen in before {
+            told.tell(seen.clone());
+        }
+        told.tell(beside_a_chest('a'));
+        let first = told.piece();
+
+        assert_eq!(first, beside_a_chest('a').whole(LiveParts::ALL));
+        assert_eq!(first.slots().count(), LiveSlot::COUNT);
+        assert_eq!(first.forgotten(), LiveParts::of([LivePart::Place]));
+        assert!(!told.waits(Waker::noop()));
+    }
+
+    /// The holder has a part of the inventory, and it was lost and found
+    /// again before the next message: it's told whole, over what the holder
+    /// has, and never forgotten.
+    #[test]
+    fn a_part_known_again_before_its_loss_was_told_is_told_whole() {
+        let heavy = LiveFacts::new().with_inventory(
+            HotbarSlot::FIRST,
+            LiveSlot::all().map(|slot| (slot, item('b', Lore::MAX_LINES))),
+        );
+        let mut told = Told::new(LiveParts::of([LivePart::Inventory]));
+        let mut holder = LiveFacts::new();
+        told.tell(heavy);
+        let piece = told.piece();
+        assert!(piece.slots().count() < LiveSlot::COUNT, "one piece of many");
+        holder.apply(&piece);
+
+        told.tell(LiveFacts::new());
+        told.tell(beside_a_chest('a'));
+        let next = told.piece();
+        holder.apply(&next);
+
+        assert_eq!(next.forgotten(), LiveParts::NONE);
+        let inventory = LiveParts::of([LivePart::Inventory]);
+        assert_eq!(holder, beside_a_chest('a').only(inventory));
     }
 
     /// Between two pieces the server rewrites everything again: the slots

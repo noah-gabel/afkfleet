@@ -1,6 +1,6 @@
 //! A watch of a bot's live facts (Plan.md P18.7; ADR-0063, F2, F3, F8),
 //! against fleet-testkit's fake sessions on paused time: what the first
-//! update holds, when a change is told, how a heavy one is cut, what a slow
+//! answer holds, when a change is told, how a heavy one is cut, what a slow
 //! or failing session makes of it, and when nothing is read at all.
 
 use core::num::NonZeroU32;
@@ -82,12 +82,25 @@ fn heavy_facts(letter: char) -> LiveFacts {
     )
 }
 
-/// The first update of a watch of `parts` of a bot of which `known` is
-/// known.
-fn first(parts: LiveParts, known: &LiveFacts) -> LiveUpdate {
-    let mut first = LiveUpdate::forgetting(parts);
-    first.merge(known.whole(parts));
-    first
+/// An inventory while a chest is open: the armor and the offhand aren't
+/// known, and the first hotbar slot holds `count` cobblestone.
+fn beside_a_chest(count: u32) -> LiveFacts {
+    LiveFacts::new().with_known_slots(
+        HotbarSlot::FIRST,
+        LiveSlot::all().map(|slot| match slot.get() {
+            5..=8 | 45 => (slot, SlotValue::NotKnown),
+            36 => (slot, SlotValue::Item(item(count))),
+            _ => (slot, SlotValue::Empty),
+        }),
+    )
+}
+
+/// The same inventory with no chest open: a helmet worn, nothing else.
+fn beside_no_chest(count: u32) -> LiveFacts {
+    LiveFacts::new().with_inventory(
+        HotbarSlot::FIRST,
+        [(slot(5), item(1)), (slot(36), item(count))],
+    )
 }
 
 async fn watch(fleet: &Fleet, bot: &str, parts: LiveParts) -> FactsWatch {
@@ -136,7 +149,7 @@ async fn online(harness: &Harness, known: LiveFacts) -> fleet_testkit::mc::Sessi
 // --- The first update of a watch (F8) ---
 
 #[tokio::test(start_paused = true)]
-async fn a_watchs_first_update_forgets_its_parts_and_holds_them_whole() {
+async fn a_watchs_first_answer_holds_its_parts_whole() {
     let harness = Setup::new().start().await;
     let _controller = online(&harness, facts(18, 1.5, 3)).await;
     let parts = LiveParts::of([LivePart::Vitals, LivePart::Inventory]);
@@ -145,7 +158,52 @@ async fn a_watchs_first_update_forgets_its_parts_and_holds_them_whole() {
     let told = within(&mut watch, A_LOOK).await;
 
     assert_eq!(watch.parts(), parts);
-    assert_eq!(told, Some(first(parts, &facts(18, 1.5, 3))));
+    let told = told.unwrap();
+    assert_eq!(told, facts(18, 1.5, 3).whole(parts));
+    assert_eq!(told.forgotten(), LiveParts::NONE);
+    assert_eq!(told.slots().count(), LiveSlot::COUNT);
+}
+
+/// A slot that isn't known is in the answer as that, and so is a part.
+#[tokio::test(start_paused = true)]
+async fn a_watchs_first_answer_names_what_isnt_known() {
+    let harness = Setup::new().start().await;
+    let _controller = online(&harness, beside_a_chest(3)).await;
+
+    let mut watch = watch(&harness.fleet, BOT, LiveParts::ALL).await;
+    let told = within(&mut watch, A_LOOK).await.unwrap();
+
+    assert_eq!(told, beside_a_chest(3).whole(LiveParts::ALL));
+    let not_known: Vec<u16> = told
+        .slots()
+        .filter(|(_, value)| **value == SlotValue::NotKnown)
+        .map(|(slot, _)| slot.get())
+        .collect();
+    assert_eq!(not_known, [5, 6, 7, 8, 45]);
+    assert_eq!(
+        told.forgotten(),
+        LiveParts::of([LivePart::Vitals, LivePart::Place])
+    );
+}
+
+/// The server's stream is slow, and the bot's session begins before the
+/// watch's answer went: the answer is what's known by then, and forgets
+/// nothing of it.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_still_waits_is_replaced_by_what_is_known_since() {
+    let harness = Setup::new().start().await;
+    harness.apply(running(BOT, "AfkBot1")).await;
+    let controller = harness.session(0).await;
+    let mut watch = watch(&harness.fleet, BOT, LiveParts::ALL).await;
+    advance(SECOND).await;
+
+    emit(&controller, SessionEvent::Joined);
+    controller.show_facts(facts(18, 1.5, 3));
+    advance(SECOND).await;
+    let told = all_within(&mut watch, SECOND).await;
+
+    let updates: Vec<&LiveUpdate> = told.iter().map(|(_, update)| update).collect();
+    assert_eq!(updates, [&facts(18, 1.5, 3).whole(LiveParts::ALL)]);
 }
 
 /// The server sends a watch again after it lost its own copy.
@@ -161,7 +219,7 @@ async fn the_same_watch_again_is_told_everything_again_and_the_one_before_it_end
 
     assert!(told_before.is_some());
     assert!(has_ended(&mut before).await);
-    assert_eq!(told, Some(first(LiveParts::ALL, &facts(18, 1.5, 3))));
+    assert_eq!(told, Some(facts(18, 1.5, 3).whole(LiveParts::ALL)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -208,6 +266,39 @@ async fn a_change_is_told_alone_and_within_a_second() {
 
     assert_eq!(told, Some(LiveUpdate::default().with_vitals(vitals(17))));
     assert!(changed.elapsed() < SECOND, "{:?}", changed.elapsed());
+}
+
+/// A bot opens a chest and closes it: the five slots a chest doesn't show
+/// are told alone, each time, and the rest of the inventory not at all.
+#[tokio::test(start_paused = true)]
+async fn slots_that_stop_being_known_are_told_one_by_one_and_forget_nothing() {
+    let harness = Setup::new().start().await;
+    let controller = online(&harness, beside_no_chest(3)).await;
+    let mut watch = watch(&harness.fleet, BOT, LiveParts::ALL).await;
+    assert!(within(&mut watch, SECOND).await.is_some());
+
+    controller.show_facts(beside_a_chest(3));
+    let opened = within(&mut watch, SECOND).await;
+    controller.show_facts(beside_no_chest(3));
+    let closed = within(&mut watch, SECOND).await;
+
+    let each = |value: fn(u16) -> SlotValue| {
+        Some(
+            [5, 6, 7, 8, 45]
+                .into_iter()
+                .fold(LiveUpdate::default(), |update, index| {
+                    update.with_slot(slot(index), value(index))
+                }),
+        )
+    };
+    assert_eq!(opened, each(|_| SlotValue::NotKnown));
+    assert_eq!(
+        closed,
+        each(|index| match index {
+            5 => SlotValue::Item(item(1)),
+            _ => SlotValue::Empty,
+        })
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -320,7 +411,7 @@ async fn dropping_a_watch_that_was_replaced_leaves_its_successor() {
 
     assert_eq!(
         within(&mut after, SECOND).await,
-        Some(first(LiveParts::ALL, &facts(18, 1.5, 3)))
+        Some(facts(18, 1.5, 3).whole(LiveParts::ALL))
     );
 }
 
@@ -457,11 +548,10 @@ async fn a_heavy_update_comes_in_pieces_that_each_fit_at_most_one_in_a_quarter_s
     for pair in told.windows(2) {
         assert!(pair[1].0 - pair[0].0 >= FASTEST, "too close");
     }
-    let forgetting = told
-        .iter()
-        .filter(|(_, piece)| !piece.forgotten().is_empty())
-        .count();
-    assert_eq!(forgetting, 1, "only the first piece forgets");
+    let forgotten: Vec<LiveParts> = told.iter().map(|(_, piece)| piece.forgotten()).collect();
+    let (first, rest) = forgotten.split_first().unwrap();
+    assert_eq!(*first, LiveParts::of([LivePart::Vitals, LivePart::Place]));
+    assert!(rest.iter().all(|parts| parts.is_empty()), "{rest:?}");
     let slots: usize = told.iter().map(|(_, piece)| piece.slots().count()).sum();
     assert_eq!(slots, LiveSlot::COUNT, "each slot once");
     assert_eq!(
@@ -626,7 +716,7 @@ async fn a_look_made_for_the_watch_before_isnt_told_to_the_next() {
     let mut after = watch(&harness.fleet, BOT, place).await;
     let told = within(&mut after, SECOND).await;
 
-    assert_eq!(told, Some(first(place, &facts(18, 1.5, 3))));
+    assert_eq!(told, Some(facts(18, 1.5, 3).whole(place)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -661,11 +751,11 @@ async fn each_bot_has_a_watch_of_its_own() {
 
     assert_eq!(
         within(&mut first_watch, A_LOOK).await,
-        Some(first(LiveParts::ALL, &facts(18, 1.5, 3)))
+        Some(facts(18, 1.5, 3).whole(LiveParts::ALL))
     );
     assert_eq!(
         within(&mut second_watch, A_LOOK).await,
-        Some(first(LiveParts::ALL, &facts(5, 9.5, 1)))
+        Some(facts(5, 9.5, 1).whole(LiveParts::ALL))
     );
 }
 
