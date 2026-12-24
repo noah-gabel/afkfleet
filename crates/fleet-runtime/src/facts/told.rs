@@ -11,11 +11,13 @@ use fleet_core::live::{LiveFacts, LiveParts, LiveSlot, LiveUpdate};
 /// again, however often the bot's server changes them.
 pub(super) struct Told {
     parts: LiveParts,
-    /// Whether the first update is made, the one that forgets `parts` (F8).
+    /// Whether the watch's first answer is made (F8): until then nothing is
+    /// handed out.
     begun: bool,
     /// What the watch's holder knows once it took what waits.
     known: LiveFacts,
-    /// What the holder hasn't taken yet.
+    /// What the holder hasn't taken yet. It never forgets a part of which
+    /// something is known by now.
     waiting: LiveUpdate,
     /// The last slot of the last piece: the next one starts after it.
     after: Option<LiveSlot>,
@@ -36,7 +38,8 @@ impl Told {
             parts,
             begun: false,
             known: LiveFacts::new(),
-            waiting: LiveUpdate::default(),
+            // As good as nothing known: the first look replaces it.
+            waiting: LiveUpdate::forgetting(parts),
             after: None,
             waker: None,
         }
@@ -53,18 +56,27 @@ impl Told {
         }
     }
 
-    /// Takes in what is known of the bot now: what differs from what the
-    /// holder was told is merged into what waits for it. The first time it
-    /// forgets every part and holds them whole, even when nothing is known.
+    /// Takes in what is known of the bot now. The first time, that is the
+    /// watch's answer: its parts whole, even when nothing is known. After it,
+    /// what differs from what the holder was told is merged into what waits
+    /// for it.
+    ///
+    /// **A part whose loss still waits to be told, and which is known again,
+    /// is told whole instead:** merged, the update would forget what it then
+    /// tells, which a watch's answer never does (F8). Whole, it's right
+    /// whatever the holder has of the part.
     pub(super) fn tell(&mut self, facts: LiveFacts) {
         let changed = self.known.diff(&facts, self.parts);
-        if !self.begun {
-            self.begun = true;
-            self.waiting = LiveUpdate::forgetting(self.parts);
-        } else if changed.is_empty() {
+        if self.begun && changed.is_empty() {
             return;
         }
+        self.begun = true;
+        let lost = self.waiting.forgotten();
+        if !lost.is_empty() {
+            self.waiting = without_losses(&self.waiting);
+        }
         self.waiting.merge(changed);
+        self.waiting.merge(facts.whole(lost));
         self.known = facts;
         self.wake();
     }
@@ -73,7 +85,7 @@ impl Told {
     pub(super) fn waits(&mut self, waker: &Waker) -> bool {
         // Registered either way: a watch that ends wakes its holder too.
         self.waker = Some(waker.clone());
-        !self.waiting.is_empty()
+        self.begun && !self.waiting.is_empty()
     }
 
     /// The next message's worth of what waits, at most
@@ -82,24 +94,15 @@ impl Told {
     ///
     /// **The slots take turns:** a piece starts after the last slot of the one
     /// before, so a server that keeps rewriting the first slots never holds
-    /// up the last. Every piece after the one that forgets only adds, so
-    /// their order is free.
+    /// up the last. What one piece forgets, no later one of the same update
+    /// tells, so their order is free.
     pub(super) fn piece(&mut self) -> LiveUpdate {
         let whole = core::mem::take(&mut self.waiting);
         if whole.weight() <= LiveUpdate::MAX_WEIGHT {
             self.after = None;
             return whole;
         }
-        let mut piece = LiveUpdate::forgetting(whole.forgotten());
-        if let Some(vitals) = whole.vitals() {
-            piece = piece.with_vitals(vitals);
-        }
-        if let Some(place) = whole.place() {
-            piece = piece.with_place(place.clone());
-        }
-        if let Some(held) = whole.held() {
-            piece = piece.with_held(held);
-        }
+        let mut piece = but_the_slots(&whole, whole.forgotten());
         let start = self.after;
         let has_had_its_turn = |slot: LiveSlot| start.is_some_and(|after| slot <= after);
         let empty = LiveUpdate::default().weight();
@@ -127,6 +130,29 @@ impl Told {
         }
         piece
     }
+}
+
+/// `update` with `forgotten` as what it forgets, and without its slots.
+fn but_the_slots(update: &LiveUpdate, forgotten: LiveParts) -> LiveUpdate {
+    let mut rest = LiveUpdate::forgetting(forgotten);
+    if let Some(vitals) = update.vitals() {
+        rest = rest.with_vitals(vitals);
+    }
+    if let Some(place) = update.place() {
+        rest = rest.with_place(place.clone());
+    }
+    if let Some(held) = update.held() {
+        rest = rest.with_held(held);
+    }
+    rest
+}
+
+/// `update`'s values alone: nothing of it is forgotten.
+fn without_losses(update: &LiveUpdate) -> LiveUpdate {
+    update.slots().fold(
+        but_the_slots(update, LiveParts::NONE),
+        |values, (slot, value)| values.with_slot(slot, value.clone()),
+    )
 }
 
 #[cfg(test)]

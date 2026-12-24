@@ -15,8 +15,9 @@ use super::{Shared, named};
 /// A watch of one bot's live facts (Plan.md P18.7; ADR-0063). Dropping it
 /// ends the watch.
 ///
-/// - **The first update** names the watched parts as forgotten and holds
-///   them whole, as far as the bot knows them (F8).
+/// - **The first update is the watch's answer:** the watched parts whole,
+///   each slot as an item, as empty or as not known, and a part nothing is
+///   known of as forgotten (`LiveFacts::whole`; F8).
 /// - **Each update weighs at most `LiveUpdate::MAX_WEIGHT`,** and a bot's come
 ///   at least `live::FASTEST` apart, over all its watches (F3). A heavier one
 ///   comes in pieces, and what changes meanwhile is merged into what still

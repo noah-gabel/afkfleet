@@ -15,9 +15,12 @@
 //! - **Nothing waits for a viewer, and nothing is dropped:** an update that
 //!   isn't taken yet takes the next one in (`LiveUpdate::merge`), so what
 //!   waits is never more than one bot's facts, whatever its server does.
+//! - **A part is forgotten only while nothing of it is known:** a slot that
+//!   stops being known is told alone, and a part that's known again before
+//!   its loss was told is told whole instead (`Told::tell`).
 //! - **A bot that can't be read has no facts,** never old ones: without a
 //!   session, after a look that failed, and [`FACTS_PATIENCE`] into one that
-//!   doesn't answer, what was told is forgotten, until a look answers.
+//!   doesn't answer, every part that was known is forgotten, until a look answers.
 //!
 //! No line of the log and no `Debug` output here holds a fact: only parts and
 //! errors.
@@ -114,8 +117,9 @@ impl FactsSlot {
     /// it, which ends. No part watches nothing: the watch it returns has
     /// ended.
     ///
-    /// Its first update names `parts` as forgotten and holds them whole, as
-    /// far as the bot knows them; without a session it comes at once.
+    /// Its first update is the watch's answer: `parts` whole
+    /// (`LiveFacts::whole`), as forgotten where nothing is known. Without a
+    /// session it comes at once.
     #[must_use]
     pub fn watch(&self, parts: LiveParts) -> FactsWatch {
         let (number, before) = {
