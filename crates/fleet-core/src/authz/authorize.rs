@@ -105,10 +105,7 @@ fn account(
     let required = match permission {
         // Reviewing a link needs only to see the account; the rank rule
         // below decides.
-        Permission::ViewBot
-        | Permission::ViewBotPlace
-        | Permission::ReviewLink
-        | Permission::LeaveAccount => GrantLevel::View,
+        Permission::ViewBot | Permission::ReviewLink | Permission::LeaveAccount => GrantLevel::View,
         Permission::ControlBot => GrantLevel::Control,
         Permission::SendChat(check) | Permission::SetBotMode(check) => {
             if check.needs_manage() {
@@ -117,7 +114,9 @@ fn account(
                 GrantLevel::Control
             }
         }
-        Permission::ConfigureBot
+        // Coordinates tell where a base is (ADR-0063, F6).
+        Permission::ViewBotPlace
+        | Permission::ConfigureBot
         | Permission::ManageGrants
         | Permission::RelinkAccount
         | Permission::DeleteAccount => GrantLevel::Manage,

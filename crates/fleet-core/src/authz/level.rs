@@ -75,8 +75,8 @@ pub enum GrantLevel {
     /// Start and stop the bot, change its mode, send chat and allowlisted
     /// commands.
     Control,
-    /// Send any command, change the server, share, re-link and delete the
-    /// account.
+    /// See where the bot is, send any command, change the server, share,
+    /// re-link and delete the account.
     Manage,
 }
 
