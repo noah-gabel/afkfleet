@@ -45,6 +45,16 @@
 //!   answer goes only to the stream that asked, by its generation, through
 //!   [`LiveAgents::answer_session`]: a grant only while that stream still
 //!   holds the bot assigned, checked and queued in one critical section.
+//! - **Live facts** (P18.7; ADR-0063, F5, F8): a watch of a bot goes only
+//!   to the stream that holds it assigned, checked and queued in one critical
+//!   section, and only to one whose hello named a facts level: an older
+//!   agent would end its stream at it. What an agent says of a bot passes
+//!   with its [`FactsSource`] while the stream holds the bot assigned, and
+//!   goes nowhere otherwise. Each assignment is a placement with a number of
+//!   its own, so a watch from before an `Unassign` is told from one after
+//!   it. Whoever keeps the facts ([`AgentRegistry::keep_facts_in`]) is told
+//!   of every bot placed, let go or lost with its stream, once the lock is
+//!   released.
 //! - **Hints** (S37): a welcome, a `Settled` verdict and a live stream's end
 //!   tell the reconciler to look again, once the lock is released.
 //! - **Conflicts** (S26): a message on the live stream after a refused claim
@@ -66,7 +76,7 @@ use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{BotSnapshot, BotSpec, LastReport, LastState, Lifecycle, StickyState};
@@ -79,9 +89,9 @@ use fleet_core::script::ScriptApiLevel;
 use fleet_core::system::Clock;
 use fleet_core::value::{AgentCapacity, AgentName};
 use fleet_proto::control::{
-    AgentMessage, BotEventKind, LifecycleCommand, MAX_SERVER_MESSAGE_BYTES, ScreenOutcome,
-    ScreenRequest, ScreenRequestId, SendChat, ServerMessage, SessionDenied, SessionGrant,
-    SessionRequest, SessionRequestId, server_message_len,
+    AgentMessage, BotEventKind, BotFacts, FACTS_LEVEL, LifecycleCommand, MAX_SERVER_MESSAGE_BYTES,
+    ScreenOutcome, ScreenRequest, ScreenRequestId, SendChat, ServerMessage, SessionDenied,
+    SessionGrant, SessionRequest, SessionRequestId, WatchFacts, server_message_len,
 };
 use fleet_proto::generated as wire;
 use tokio::sync::{mpsc, oneshot};
@@ -97,9 +107,10 @@ use crate::ports::agent_connections::{
 use crate::ports::ingest::{NotTaken, StickyMarks, StickyWrite};
 pub use crate::ports::live_agents::LatestReport;
 use crate::ports::live_agents::{
-    AnswerRefused, CommandRefused, HeldBot, LiveAgents, LiveStream, PermissionEnd, ScreenRefused,
-    ScreenWait, SessionAnswer, SessionOutcome, WatchRefused,
+    AnswerRefused, CommandRefused, FactsSource, HeldBot, LiveAgents, LiveStream, PermissionEnd,
+    ScreenRefused, ScreenWait, SessionAnswer, SessionOutcome, WatchRefused,
 };
+use crate::ports::live_facts::FactsKeeper;
 use crate::ports::reconcile::{Change, NoReconcile, Reconcile};
 
 /// How often the sweep checks the live streams' certificates (S27).
@@ -132,7 +143,22 @@ struct Shared {
     screen_requests: AtomicU64,
     /// Hinted after the lock is released.
     reconcile: Arc<dyn Reconcile>,
+    /// Whoever keeps the bots' live facts, told after the lock is released
+    /// (Plan.md P18.7). Weak: the keeper holds this registry.
+    facts: OnceLock<Weak<dyn FactsKeeper>>,
     state: Mutex<State>,
+}
+
+impl Shared {
+    /// Tells whoever keeps the facts that `bots` may have another source of
+    /// them now. Never while the lock is held.
+    fn moved(&self, bots: &[BotId]) {
+        if !bots.is_empty()
+            && let Some(keeper) = self.facts.get().and_then(Weak::upgrade)
+        {
+            keeper.moved(bots);
+        }
+    }
 }
 
 /// What the mutex guards.
@@ -140,6 +166,8 @@ struct Shared {
 struct State {
     /// The last generation handed out; the first is 1.
     generations: u64,
+    /// The last placement's number; the first is 1 (Plan.md P18.7).
+    placements: u64,
     slots: HashMap<AgentId, Slot>,
     /// The reports dropped and the session requests denied since the last
     /// report, per agent.
@@ -176,8 +204,8 @@ struct RefusedClaim {
 enum Phase {
     /// The hello is being accepted; `ended` once its permission ended.
     Claimed { ended: Option<StreamEnd> },
-    /// Welcomed.
-    Live(Live),
+    /// Welcomed. Boxed: it's much larger than a claim.
+    Live(Box<Live>),
 }
 
 /// A welcomed stream.
@@ -193,12 +221,58 @@ struct Live {
     capacity: AgentCapacity,
     /// The script API level its hello reported (ADR-0036, D13).
     script_api: u32,
+    /// The facts level its hello named (ADR-0063, F5).
+    facts: u32,
     /// Whether its welcome was reconciled yet.
     welcome: Welcome,
     holds: HashMap<BotId, HoldEntry>,
+    /// The bots it holds assigned, each with the number of the placement:
+    /// another one once the bot was let go and given back, since a watch
+    /// doesn't outlive that (ADR-0063, F8).
+    placed: HashMap<BotId, u64>,
     /// The screen requests sent on it that wait for their answer, by
     /// number: at most [`MAX_SCREEN_READS`] (Plan.md P16.20).
     screens: HashMap<ScreenRequestId, PendingScreen>,
+}
+
+impl Live {
+    /// Holds `bot` as `entry`. An assigned bot keeps its placement unless
+    /// it's assigned `anew`, and takes the next of `placements` otherwise.
+    /// Whether its facts have another source now.
+    fn hold(&mut self, bot: BotId, entry: HoldEntry, anew: bool, placements: &mut u64) -> bool {
+        let assigned = entry.hold == Hold::Assigned;
+        self.holds.insert(bot, entry);
+        if !assigned {
+            return self.placed.remove(&bot).is_some();
+        }
+        if !anew && self.placed.contains_key(&bot) {
+            return false;
+        }
+        *placements = placements.saturating_add(1);
+        self.placed.insert(bot, *placements);
+        true
+    }
+
+    /// Where `bot`'s live facts come from, when this is the stream of
+    /// `agent` at `generation` that holds it assigned and isn't ended.
+    fn facts_source(&self, agent: AgentId, generation: u64, bot: BotId) -> Option<FactsSource> {
+        if self.halt.is_halted() {
+            return None;
+        }
+        self.placed.get(&bot).map(|placement| FactsSource {
+            agent,
+            generation,
+            placement: *placement,
+            level: self.facts,
+        })
+    }
+
+    /// The bots it holds assigned, in order.
+    fn placed(&self) -> Vec<BotId> {
+        let mut placed: Vec<BotId> = self.placed.keys().copied().collect();
+        placed.sort_unstable();
+        placed
+    }
 }
 
 /// A screen request that waits for its answer.
@@ -323,6 +397,9 @@ pub struct Activation {
     pub capacity: AgentCapacity,
     /// The script API level its hello reported.
     pub script_api: u32,
+    /// The facts level its hello named: 0 for an agent from before live
+    /// facts (ADR-0063, F5).
+    pub facts: u32,
     /// The bots its hello listed.
     pub running: Vec<BotSnapshot>,
     /// Its `Welcome`, queued first.
@@ -335,6 +412,7 @@ impl fmt::Debug for Activation {
             .field("connected_at", &self.connected_at)
             .field("capacity", &self.capacity)
             .field("script_api", &self.script_api)
+            .field("facts", &self.facts)
             .field("running", &self.running.len())
             .finish_non_exhaustive()
     }
@@ -425,6 +503,7 @@ impl Lease {
         held.sort_by_key(|(bot, _)| *bot);
         drop(guard);
         self.shared.reconcile.changed(Change::Ended(self.agent));
+        self.shared.moved(&live.placed());
         held
         // Dropping `self` then finds the slot gone: nothing more to free.
     }
@@ -438,14 +517,15 @@ impl Drop for Lease {
             .slots
             .get(&self.agent)
             .is_some_and(|slot| slot.generation == self.generation);
-        let live = ours
-            && state
-                .slots
-                .remove(&self.agent)
-                .is_some_and(|slot| matches!(slot.phase, Phase::Live(_)));
+        let slot = ours.then(|| state.slots.remove(&self.agent)).flatten();
         drop(state);
-        if live {
+        if let Some(Slot {
+            phase: Phase::Live(live),
+            ..
+        }) = slot
+        {
             self.shared.reconcile.changed(Change::Ended(self.agent));
+            self.shared.moved(&live.placed());
         }
     }
 }
@@ -503,6 +583,10 @@ pub enum Verdict {
     /// Any other session request: denied at once, retryable, and counted
     /// (S57).
     DenySession(SessionRequest),
+    /// A bot's live facts from the stream that holds it assigned, with what
+    /// names that placement: they go to whoever keeps them
+    /// ([`AgentRegistry::tell_facts`]), who drops what wasn't asked for.
+    Facts(FactsSource),
 }
 
 /// What one agent sent that was refused since the last report: reports
@@ -556,6 +640,7 @@ impl AgentRegistry {
                 limit,
                 screen_requests: AtomicU64::new(0),
                 reconcile,
+                facts: OnceLock::new(),
                 state: Mutex::new(State::default()),
             }),
             metrics: ServerMetrics::off(),
@@ -570,6 +655,23 @@ impl AgentRegistry {
     #[must_use]
     pub fn with_metrics(self, metrics: ServerMetrics) -> Self {
         Self { metrics, ..self }
+    }
+
+    /// Tells `keeper` from now on where the bots' live facts come from and
+    /// what they say (Plan.md P18.7; ADR-0063, F8). Held weakly: the keeper
+    /// holds this registry. Only the first one counts.
+    pub fn keep_facts_in(&self, keeper: &Arc<dyn FactsKeeper>) {
+        // Set once, where the app is wired; a second keeper would be a
+        // second set of watches for the same bots.
+        let _ = self.shared.facts.set(Arc::downgrade(keeper));
+    }
+
+    /// Hands `facts`, which [`admit`](Self::admit) judged to come from
+    /// `source`, to whoever keeps the facts.
+    pub fn tell_facts(&self, source: FactsSource, facts: BotFacts) {
+        if let Some(keeper) = self.shared.facts.get().and_then(Weak::upgrade) {
+            keeper.told(source, facts.bot_id, facts.update);
+        }
     }
 
     /// Claims `admitted`'s agent's slot.
@@ -667,7 +769,7 @@ impl AgentRegistry {
                     })
                     .collect();
                 let (ender, notice) = oneshot::channel();
-                slot.phase = Phase::Live(Live {
+                slot.phase = Phase::Live(Box::new(Live {
                     queue: activation.queue,
                     halt: activation.halt,
                     ender: Some(ender),
@@ -675,10 +777,12 @@ impl AgentRegistry {
                     last_seen: activation.connected_at,
                     capacity: activation.capacity,
                     script_api: activation.script_api,
+                    facts: activation.facts,
                     welcome: Welcome::Listed(listed),
                     holds: HashMap::new(),
+                    placed: HashMap::new(),
                     screens: HashMap::new(),
-                });
+                }));
                 Ok(notice)
             }
         }
@@ -756,7 +860,10 @@ impl AgentRegistry {
         let Phase::Live(live) = &mut slot.phase else {
             return Err(SendError::NotConnected);
         };
-        live.holds = holds.into_iter().collect();
+        for (bot, entry) in holds {
+            live.hold(bot, entry, true, &mut state.placements);
+        }
+        let placed = live.placed();
         if let Welcome::Listed(listed) = core::mem::replace(&mut live.welcome, Welcome::Reconciled)
         {
             // Only a bot the server gives it: a stray's report says nothing
@@ -775,6 +882,8 @@ impl AgentRegistry {
                 state.latest.insert(bot, listed.report);
             }
         }
+        drop(guard);
+        self.shared.moved(&placed);
         Ok(())
     }
 
@@ -793,8 +902,12 @@ impl AgentRegistry {
         message: Option<ServerMessage>,
     ) -> Result<(), SendError> {
         let needs = message.as_ref().and_then(needs);
+        // An agent's watch of a bot ends with the bot's assignment, and a
+        // new one, even of a bot it holds already, starts without any.
+        let anew = matches!(message, Some(ServerMessage::Assign(_)));
         let message = message.map(|message| self.wire(message)).transpose()?;
-        let mut state = self.state();
+        let mut guard = self.state();
+        let state = &mut *guard;
         let Some(slot) = state
             .slots
             .get_mut(&agent)
@@ -816,7 +929,11 @@ impl AgentRegistry {
         let Phase::Live(live) = &mut slot.phase else {
             return Err(SendError::NotConnected);
         };
-        live.holds.insert(bot, entry);
+        let moved = live.hold(bot, entry, anew, &mut state.placements);
+        drop(guard);
+        if moved {
+            self.shared.moved(&[bot]);
+        }
         Ok(())
     }
 
@@ -1446,16 +1563,74 @@ impl LiveAgents for AgentRegistry {
         Ok(wait)
     }
 
-    /// No stream is sent a watch yet: an agent names a facts level from
-    /// P18.7's group B on, and the registry keeps it from group C on.
+    fn facts_sources(&self, bots: &[BotId]) -> HashMap<BotId, FactsSource> {
+        let state = self.state();
+        let mut sources = HashMap::new();
+        for (agent, slot) in &state.slots {
+            let Phase::Live(live) = &slot.phase else {
+                continue;
+            };
+            // At most one stream holds a bot assigned (S28).
+            sources.extend(bots.iter().filter_map(|bot| {
+                let source = live.facts_source(*agent, slot.generation, *bot)?;
+                Some((*bot, source))
+            }));
+        }
+        sources
+    }
+
     fn watch_facts(
         &self,
-        _agent: AgentId,
-        _generation: u64,
-        _bot: BotId,
-        _parts: LiveParts,
+        agent: AgentId,
+        generation: u64,
+        bot: BotId,
+        parts: LiveParts,
     ) -> Result<(), WatchRefused> {
-        Err(WatchRefused::AgentTooOld)
+        let unsendable = |error| match error {
+            SendError::NotConnected => WatchRefused::NotConnected,
+            SendError::QueueFull => WatchRefused::Busy,
+            SendError::TooLarge | SendError::Unwritable | SendError::AgentTooOld => {
+                WatchRefused::Unsendable
+            }
+        };
+        let message = self
+            .wire(ServerMessage::WatchFacts(WatchFacts { bot_id: bot, parts }))
+            .map_err(unsendable)?;
+        // One critical section, as a screen request's: the stream found
+        // holding the bot, still live, not ended and holding it, gets it.
+        let mut state = self.state();
+        let Some(slot) = state
+            .slots
+            .get_mut(&agent)
+            .filter(|slot| slot.generation == generation)
+        else {
+            return Err(WatchRefused::NotConnected);
+        };
+        let Phase::Live(live) = &slot.phase else {
+            return Err(WatchRefused::NotConnected);
+        };
+        if live.halt.is_halted() {
+            return Err(WatchRefused::NotConnected);
+        }
+        if !live
+            .holds
+            .get(&bot)
+            .is_some_and(|entry| entry.hold == Hold::Assigned)
+        {
+            return Err(WatchRefused::NotHeld);
+        }
+        // An older agent would read it as a message it doesn't know and end
+        // its stream (ADR-0063, F5).
+        if live.facts < FACTS_LEVEL {
+            return Err(WatchRefused::AgentTooOld);
+        }
+        // Whoever may see a bot may watch it, and one watch names up to 256:
+        // half the queue is left for everything else, so no viewer can fill
+        // it, which would end the stream.
+        if live.queue.capacity() <= live.queue.max_capacity() / 2 {
+            return Err(WatchRefused::Busy);
+        }
+        queue(slot, message).map_err(unsendable)
     }
 
     fn answer_session(
@@ -1630,9 +1805,14 @@ fn judge(
         now,
     } = stream;
     match message {
-        // No stream is asked for a bot's live facts yet (P18.7's group C):
-        // what one sends unasked goes nowhere.
-        AgentMessage::Hello(_) | AgentMessage::Heartbeat | AgentMessage::Facts(_) => Verdict::Pass,
+        AgentMessage::Hello(_) | AgentMessage::Heartbeat => Verdict::Pass,
+        // Only of a bot it holds assigned; whoever keeps the facts drops
+        // what it wasn't asked for. One can be on its way when a watch or
+        // an assignment ends, so it's never counted against the agent
+        // (ADR-0063, F8).
+        AgentMessage::Facts(facts) => live
+            .facts_source(agent, generation, facts.bot_id)
+            .map_or(Verdict::Pass, Verdict::Facts),
         // Its waiter gets it, if it's the answer to a request this stream
         // was sent about this bot; nothing else goes anywhere.
         AgentMessage::Screen(answer) => {
@@ -1736,6 +1916,8 @@ fn judge(
 
 #[cfg(test)]
 mod tests {
+    mod facts;
+
     use std::sync::Mutex as StdMutex;
 
     use async_trait::async_trait;
@@ -1800,6 +1982,7 @@ mod tests {
             connected_at: at(T0),
             capacity: AgentCapacity::try_from(10_u32).unwrap(),
             script_api: 1,
+            facts: 1,
             running,
             welcome: welcome(),
         }

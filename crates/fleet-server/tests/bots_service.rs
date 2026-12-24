@@ -292,6 +292,14 @@ impl LiveAgents for Live {
         }
     }
 
+    /// The bots' service never asks where live facts come from.
+    fn facts_sources(
+        &self,
+        _bots: &[BotId],
+    ) -> std::collections::HashMap<BotId, fleet_server::ports::live_agents::FactsSource> {
+        std::collections::HashMap::new()
+    }
+
     fn watch_facts(
         &self,
         _agent: AgentId,

@@ -18,7 +18,9 @@
 //!   404 are each logged with who asked (ASVS 16.3.2; ADR-0035).
 //! - **A database failure isn't a refusal:** busy is 503, anything else 500.
 //! - **Every authed request spends its user's rate limit** (§7.4), right after
-//!   authentication: past it, 429 with `Retry-After`.
+//!   authentication: past it, 429 with `Retry-After`. On a route of the class
+//!   [`Watch`](RateClass::Watch) it then spends the user's limit of watches
+//!   too (Plan.md P18.7).
 //! - **Authorizing:** [`AuthUser::require`] asks `fleet_core::authz::authorize`
 //!   for the actor, so every authed handler decides through the one
 //!   function. Step-up is checked by the step-up actions themselves, with
@@ -37,6 +39,7 @@ use crate::app::auth::{AuthenticateError, RejectedAccess};
 use crate::http::error::ApiError;
 use crate::http::middleware::USER_ID;
 use crate::http::router::AppState;
+use crate::http::routes::RateClass;
 
 /// The authenticated user of a request: the actor (their ID and current
 /// role), their session and its times, and when they last entered their
@@ -105,9 +108,11 @@ impl FromRequestParts<AppState> for AuthUser {
             Ok(authenticated) => {
                 // The request's own span: extractors run right inside the trace layer's.
                 Span::current().record(USER_ID, field::display(authenticated.actor.id));
+                // Left by the route's class layer; a standard route has none.
+                let class = parts.extensions.get::<RateClass>().copied();
                 state
                     .limits
-                    .check_user(authenticated.actor.id)
+                    .check_authed(class.unwrap_or(RateClass::Standard), authenticated.actor.id)
                     .map_err(ApiError::from)?;
                 Ok(Self {
                     actor: authenticated.actor,

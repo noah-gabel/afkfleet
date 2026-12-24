@@ -37,6 +37,7 @@ const SHORT: SocketTimings = SocketTimings {
     close_timeout: Duration::from_millis(200),
     resync_gap: Duration::from_millis(300),
     check_gap: CHECK_GAP,
+    facts_gap: Duration::from_millis(250),
 };
 
 async fn short(options: SqliteConnectOptions) -> Setup {

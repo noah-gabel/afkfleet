@@ -99,11 +99,12 @@ pub(super) struct Session {
 }
 
 /// What an accepted hello hands its welcome: when it was accepted, and its
-/// capacity, script API level and bots.
+/// capacity, script API level, facts level and bots.
 struct Accepted {
     connected_at: DateTime<Utc>,
     capacity: AgentCapacity,
     script_api: u32,
+    facts: u32,
     running: Vec<BotSnapshot>,
 }
 
@@ -237,6 +238,7 @@ impl Session {
             version = %hello.agent_version,
             capacity = hello.capacity.get(),
             script_api = hello.script_api,
+            facts = hello.facts,
             "an agent connected"
         );
         Ok((
@@ -245,6 +247,7 @@ impl Session {
                 connected_at,
                 capacity: hello.capacity,
                 script_api: hello.script_api,
+                facts: hello.facts,
                 running: hello.running,
             },
         ))
@@ -274,6 +277,7 @@ impl Session {
                     connected_at,
                     capacity: accepted.capacity,
                     script_api: accepted.script_api,
+                    facts: accepted.facts,
                     running: accepted.running,
                     welcome,
                 },
@@ -455,6 +459,12 @@ impl Session {
                     "a session request for a bot the stream doesn't hold was denied"
                 );
                 self.deny(lease, request);
+            }
+            // What the bot said of itself, for whoever watches it.
+            Verdict::Facts(source) => {
+                if let AgentMessage::Facts(facts) = message {
+                    self.registry.tell_facts(source, facts);
+                }
             }
         }
     }

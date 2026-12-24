@@ -34,6 +34,7 @@
 //!   /api/v1/me/sessions` and `DELETE /api/v1/me/sessions/{id}` (P7.6).
 //! - [`mfa`]: `POST /api/v1/me/mfa/enroll`, `/confirm` and `/reset` (P7.7).
 //! - [`users`]: `GET /api/v1/users` and `PATCH /api/v1/users/{id}` (P7.9).
+//! - [`watch`]: `PUT /api/v1/events/watch` (P18.7).
 //!
 //! The helpers here turn what the services hand back into response fields.
 
@@ -54,6 +55,7 @@ pub(super) mod modes;
 pub(super) mod screen;
 pub(super) mod server_settings;
 pub(super) mod users;
+pub(super) mod watch;
 
 use std::net::IpAddr;
 

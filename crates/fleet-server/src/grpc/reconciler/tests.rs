@@ -366,6 +366,7 @@ fn connect_at(
                 connected_at: at(T0),
                 capacity: AgentCapacity::try_from(capacity).unwrap(),
                 script_api,
+                facts: 0,
                 running,
                 welcome,
             },

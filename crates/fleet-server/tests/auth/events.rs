@@ -12,6 +12,8 @@
 mod bots;
 mod chat;
 mod cost;
+mod facts;
+mod facts_sweep;
 mod hidden;
 mod hints;
 mod limits;
@@ -19,6 +21,7 @@ mod liveness;
 mod modes;
 mod rights;
 mod tickets;
+mod watch;
 
 use core::pin::Pin;
 use core::task::{Context, Poll};
@@ -375,7 +378,10 @@ pub(super) async fn closed(socket: &mut Socket) -> (u16, String) {
 
 /// The next event, past the pings that come meanwhile, within [`PATIENCE`]
 /// in all.
-pub(super) async fn next_event_after_pings(socket: &mut Socket) -> Value {
+pub(super) async fn next_event_after_pings<S>(socket: &mut WebSocketStream<S>) -> Value
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     let reading = async {
         loop {
             match next(socket).await {

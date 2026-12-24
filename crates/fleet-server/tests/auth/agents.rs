@@ -94,6 +94,21 @@ impl Setup {
         mpsc::Receiver<fleet_proto::generated::ServerMessage>,
         oneshot::Receiver<StreamEnd>,
     ) {
+        self.stream_of(n, (script_api, 0), 4)
+    }
+
+    /// Agent `n`'s live stream, welcomed now, its hello at the levels
+    /// `script_api` and `facts`, its queue `depth` messages deep.
+    pub(super) fn stream_of(
+        &self,
+        n: u8,
+        (script_api, facts): (u32, u32),
+        depth: usize,
+    ) -> (
+        Lease,
+        mpsc::Receiver<fleet_proto::generated::ServerMessage>,
+        oneshot::Receiver<StreamEnd>,
+    ) {
         let lease = self
             .registry
             .claim(&Admitted {
@@ -105,7 +120,7 @@ impl Setup {
                 peer: None,
             })
             .unwrap();
-        let (queue, queued) = mpsc::channel(4);
+        let (queue, queued) = mpsc::channel(depth);
         let ended = self
             .registry
             .activate(
@@ -116,6 +131,7 @@ impl Setup {
                     connected_at: self.clock.now(),
                     capacity: fleet_core::value::AgentCapacity::try_from(10_u32).unwrap(),
                     script_api,
+                    facts,
                     running: Vec::new(),
                     welcome: fleet_proto::generated::ServerMessage::default(),
                 },

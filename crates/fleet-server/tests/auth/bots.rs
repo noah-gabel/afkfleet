@@ -79,7 +79,7 @@ pub(crate) struct Stream {
 
 impl Stream {
     /// The next message queued for the agent, read back, if any.
-    fn next(&mut self) -> Option<ServerMessage> {
+    pub(crate) fn next(&mut self) -> Option<ServerMessage> {
         let message = self.queued.try_recv().ok()?;
         Some(ServerMessage::try_from(message).unwrap())
     }
@@ -208,7 +208,25 @@ impl Setup {
     /// The same, its hello at script API level `script_api`: 0 for an
     /// agent from before scripts.
     pub(crate) fn holding_at(&self, n: u8, script_api: u32, bots: &[BotId]) -> Stream {
-        let (lease, queued, ended) = self.stream_at(n, script_api);
+        self.held_by(self.stream_at(n, script_api), bots)
+    }
+
+    /// The same, its hello at the facts level `facts`: 0 for an agent from
+    /// before live facts (P18.7).
+    pub(crate) fn holding_facts(&self, n: u8, facts: u32, bots: &[BotId]) -> Stream {
+        self.held_by(self.stream_of(n, (1, facts), 256), bots)
+    }
+
+    /// The welcomed stream, reconciled, holding `bots` assigned.
+    fn held_by(
+        &self,
+        (lease, queued, ended): (
+            Lease,
+            mpsc::Receiver<fleet_proto::generated::ServerMessage>,
+            oneshot::Receiver<StreamEnd>,
+        ),
+        bots: &[BotId],
+    ) -> Stream {
         self.registry
             .settle(
                 lease.agent(),
