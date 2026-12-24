@@ -704,16 +704,18 @@ fn read_packets(
                     close_too(&mut commands, bot, window);
                     continue;
                 }
-                if !kind.shows_slots() && menus.kept.is_none() {
-                    // A close of the frame, before this opening, may have
-                    // taken from window 0 what was told of it.
-                    let mut slots = bots_slots(&inventory);
+                if !kind.shows_slots() {
+                    let mut slots =
+                        (menus.kept.take()).unwrap_or_else(|| Box::new(bots_slots(&inventory)));
+                    // What the frame told before this opening is newer: a
+                    // close may have taken it from window 0 since, and
+                    // another screen in between told it in its own window.
                     for (index, stack) in menus.own.told_so_far() {
                         if let Some(slot) = slots.get_mut(index) {
                             slot.clone_from(stack);
                         }
                     }
-                    menus.kept = Some(Box::new(slots));
+                    menus.kept = Some(slots);
                 }
                 let_go(&mut commands, bot);
             }
