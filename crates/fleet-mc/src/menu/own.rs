@@ -605,10 +605,16 @@ impl OwnSlots {
             }
             // The held one as well. The bot goes on with the screen it has
             // open, and with azalea's copy of it. The one it had last may
-            // have given its window's number to one nobody saw open.
-            Some("respawn") | None => {
+            // have been another player's, whose windows' numbers are given
+            // again.
+            Some("respawn") => {
                 self.held = None;
                 self.past = None;
+                self.forget_all_slots();
+            }
+            // The held one as well.
+            None => {
+                self.held = None;
                 self.forget_all_slots();
             }
             // Of the cursor, a furnace's progress, a merchant's trades or a
