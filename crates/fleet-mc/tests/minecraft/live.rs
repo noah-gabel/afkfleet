@@ -16,6 +16,7 @@ use fleet_core::live::{
 };
 use fleet_core::mc::SessionHandle as _;
 use fleet_core::mode::{GameAction, HotbarSlot};
+use fleet_core::script::{Input, Key};
 
 use crate::checks::ticks_pass;
 use crate::harness::{Mode, Server, WITHIN, within};
@@ -37,6 +38,7 @@ async fn slow_live_facts_on_vanilla() {
     let mut bench = Bench::new(Server::start(Mode::Offline).await, "vanilla").await;
 
     the_slots_while_a_container_is_open(&mut bench).await;
+    the_drop_key(&bench).await;
     the_vitals_and_the_place(&bench).await;
     the_held_slot_through_a_death(&bench, AfterADeath::SaysNothingOfIt).await;
     a_maximum_that_isnt_20_after_a_join(&mut bench).await;
@@ -52,6 +54,7 @@ async fn slow_live_facts_on_paper() {
     bench.rcon("harness reset").await;
 
     the_slots_while_a_container_is_open(&mut bench).await;
+    the_drop_key(&bench).await;
     the_vitals_and_the_place(&bench).await;
     the_held_slot_through_a_death(&bench, AfterADeath::NamesTheHeldSlot).await;
     a_maximum_that_isnt_20_after_a_join(&mut bench).await;
@@ -350,6 +353,67 @@ async fn a_lectern(bench: &Bench) {
         })
         .await;
     let _told = watched.told();
+}
+
+/// How many items the server has in the bot's hand, by its own word.
+async fn the_servers_count(bench: &Bench) -> u32 {
+    let told = bench
+        .rcon(&format!("data get entity {NAME} SelectedItem.count"))
+        .await;
+    (told.trim().rsplit(' ').next())
+        .and_then(|count| count.parse().ok())
+        .unwrap_or_else(|| panic!("no count in {told:?}"))
+}
+
+/// The bot drops one item of the stack in its hand. The `MEASURE` lines say
+/// what the live facts and a script read of the stack after it, beside what
+/// the server holds; a whole content puts it right.
+async fn the_drop_key(bench: &Bench) {
+    const HAND: u16 = 36;
+    selects(bench, 0).await;
+    replace(bench, "hotbar.0", "minecraft:cobblestone 64").await;
+    until(bench, "the stack in the hand", |known| {
+        known.inventory_is_whole() && holds(known, HAND, "64 minecraft:cobblestone")
+    })
+    .await;
+    let from = heard_so_far(bench);
+
+    let drop = GameAction::Tap(Input::Key(Key::Drop));
+    bench.perform(drop).await;
+
+    let mut passed = 0;
+    // A game tick, a look (400 ms), a second after that, and ten more.
+    for ticks in [1, 8, 28, 228] {
+        ticks_pass(&bench.session, ticks - passed).await;
+        passed = ticks;
+        let known = facts(bench, LiveParts::ALL).await;
+        let seen = bench.observe().await.menu.inventory;
+        let script = seen.slot(HAND).and_then(|slot| slot.item());
+        eprintln!(
+            "MEASURE {} live facts: {ticks} ticks after the drop key the bot knows {:?} in its \
+             hand, a script reads {:?}, the server has {}; the server said {:?}",
+            bench.name,
+            at(&known, HAND),
+            script.map(|item| item.count().get()),
+            the_servers_count(bench).await,
+            heard_since(bench, from)
+        );
+        // Never picked up again.
+        bench.rcon("kill @e[type=minecraft:item]").await;
+    }
+    assert_eq!(the_servers_count(bench).await, 63);
+
+    let (x, y, _) = CHEST;
+    bench
+        .use_at(f64::from(x) + 0.5, f64::from(y) + 0.5, 0.5)
+        .await;
+    bench.screen("Chest").await;
+    until(bench, "the stack as the server has it", |known| {
+        holds(known, HAND, "63 minecraft:cobblestone")
+    })
+    .await;
+    bench.close().await;
+    until(bench, "every slot again", LiveFacts::inventory_is_whole).await;
 }
 
 /// Health, its maximum and food as the server says them, through a death.

@@ -226,7 +226,7 @@ impl Bench {
         .await;
     }
 
-    async fn observe(&self) -> fleet_core::mc::Observation {
+    pub(crate) async fn observe(&self) -> fleet_core::mc::Observation {
         within("a snapshot", self.session.observe())
             .await
             .expect("the bot is placed")
@@ -275,7 +275,7 @@ impl Bench {
         within("a menu command", self.session.menu(command)).await
     }
 
-    async fn perform(&self, action: GameAction) {
+    pub(crate) async fn perform(&self, action: GameAction) {
         assert_eq!(
             within("an action", self.session.perform(action)).await,
             Ok(()),
