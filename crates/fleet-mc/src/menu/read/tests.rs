@@ -27,6 +27,7 @@ use azalea::registry::item::{ItemStack, ItemStackData};
 use fleet_core::script::menu::{Enchantments, Item, ItemData, ServerText};
 use rstest::rstest;
 
+use super::MOST_LISTED;
 use crate::menu::canon::ITEM_BYTES;
 
 /// A world's registries on a vanilla server.
@@ -303,6 +304,7 @@ fn read_enchantments(stack: &ItemStack) -> Vec<(String, u8)> {
 /// Every one vanilla has, and a few of a server's own among them: the first
 /// sixteen by ID, as fleet-core keeps them, whatever the order they came in.
 #[rstest]
+#[case::as_many_as_are_read_one_by_one(MOST_LISTED - Enchantment::ALL.len(), Enchantment::ALL.len())]
 #[case::as_many_as_are_kept(0, 16)]
 #[case::one_more_than_are_kept(1, 16)]
 #[case::all_of_vanillas_and_more(20, Enchantment::ALL.len())]
@@ -329,9 +331,11 @@ fn the_first_enchantments_by_id_are_kept(#[case] own: usize, #[case] of_vanilla:
 /// reads vanilla's among them alone, each by its own key, so its cost
 /// doesn't grow with the list, and what's kept is the same at every look
 /// and in every copy of the item.
-#[test]
-fn far_more_enchantments_than_an_item_has_are_vanillas_alone() {
-    let listed: Vec<_> = a_servers_own(100_000)
+#[rstest]
+#[case::one_more_than_are_read_one_by_one(MOST_LISTED - 1)]
+#[case::a_hundred_thousand(100_000)]
+fn far_more_enchantments_than_an_item_has_are_vanillas_alone(#[case] own: usize) {
+    let listed: Vec<_> = a_servers_own(own)
         .chain([(Enchantment::Unbreaking, 3), (Enchantment::Sharpness, 5)])
         .collect();
 

@@ -24,6 +24,7 @@
 //! P17.20).
 
 use core::num::NonZeroU32;
+use std::collections::HashMap;
 
 use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
@@ -51,6 +52,9 @@ const NAME_CHARS: usize = 2 * Item::MAX_NAME;
 const LINE_CHARS: usize = 2 * Lore::MAX_LINE;
 /// The same for a screen's title.
 pub(super) const TITLE_CHARS: usize = 2 * Screen::MAX_TITLE;
+/// How many enchantments of an item are read one by one, more than vanilla
+/// has: fleet-core then keeps the first by ID.
+const MOST_LISTED: usize = 64;
 
 /// The kind of screen azalea's `menu` registry names. The jukebox's, new in
 /// 26.4, and the lectern's show no slot and take no click: azalea lays the
@@ -242,10 +246,10 @@ pub(super) fn item_with(
         .and_then(|contents| contents.potion.map(|potion| potion.to_string()));
     let enchantments = stack
         .get_component::<components::Enchantments>()
-        .map_or_default(|enchantments| named(enchantments.levels.iter()));
+        .map_or_default(|enchantments| named(&enchantments.levels));
     let stored = stack
         .get_component::<components::StoredEnchantments>()
-        .map_or_default(|stored| named(stored.enchantments.iter()));
+        .map_or_default(|stored| named(&stored.enchantments));
     Some(
         Item::new(id, count, data(stack))
             .with_durability(uses_left(stack))
@@ -258,10 +262,26 @@ pub(super) fn item_with(
 }
 
 /// Enchantments with their identifiers, as the server named them.
-fn named<'a>(levels: impl Iterator<Item = (&'a Enchantment, &'a i32)>) -> Vec<(String, i32)> {
-    levels
-        .map(|(enchantment, level)| (enchantment_name(enchantment), *level))
-        .collect()
+///
+/// **At most [`MOST_LISTED`] of them:** a server registers and lists as many
+/// as it likes, and a page's look reads every slot again each time. Of an
+/// item that lists more, which no honest one does, vanilla's are read, each
+/// by its key, and a server's own are left out. So a read's cost has a
+/// bound, and the same item always reads the same: azalea keeps them in a
+/// map whose order is another in each copy.
+fn named(levels: &HashMap<Enchantment, i32>) -> Vec<(String, i32)> {
+    if levels.len() <= MOST_LISTED {
+        (levels.iter())
+            .map(|(enchantment, level)| (enchantment_name(enchantment), *level))
+            .collect()
+    } else {
+        (Enchantment::ALL.iter())
+            .filter_map(|known| {
+                let level = levels.get(known)?;
+                Some((enchantment_name(known), *level))
+            })
+            .collect()
+    }
 }
 
 fn stored_refs(named: &[(String, i32)]) -> impl Iterator<Item = (&str, i32)> {
