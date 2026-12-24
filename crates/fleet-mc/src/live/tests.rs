@@ -2,6 +2,8 @@
 //! fleet-mc's menus behind them (Plan.md P18.7; ADR-0063).
 
 use core::num::NonZeroUsize;
+use core::time::Duration;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -23,10 +25,11 @@ use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
 use azalea::protocol::packets::game::c_update_attributes::AttributeSnapshot;
 use azalea::protocol::packets::game::{
-    ClientboundContainerClose, ClientboundContainerSetContent, ClientboundContainerSetSlot,
-    ClientboundGamePacket, ClientboundMountScreenOpen, ClientboundOpenScreen,
-    ClientboundOpenSignEditor, ClientboundRespawn, ClientboundSetHealth, ClientboundSetHeldSlot,
-    ClientboundSetPlayerInventory, ClientboundStartConfiguration, ClientboundUpdateAttributes,
+    ClientboundAwardStats, ClientboundContainerClose, ClientboundContainerSetContent,
+    ClientboundContainerSetSlot, ClientboundGamePacket, ClientboundMountScreenOpen,
+    ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundRespawn, ClientboundSetHealth,
+    ClientboundSetHeldSlot, ClientboundSetPlayerInventory, ClientboundStartConfiguration,
+    ClientboundUpdateAttributes,
 };
 use azalea::registry::builtin::{Attribute, ItemKind, MenuKind};
 use azalea::registry::data::Enchantment;
@@ -41,7 +44,8 @@ use fleet_core::live::{
 };
 use fleet_core::mc::{MenuCommand, MenuView};
 use fleet_core::mode::HotbarSlot;
-use fleet_core::script::menu::{Click, ClickKind, MenuAction};
+use fleet_core::script::menu::{Click, ClickGate, ClickKind, MenuAction, PerTick, ShiftBatch};
+use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
 
 mod orders;
@@ -76,8 +80,10 @@ fn any_profile<T: Default>() -> T {
 struct Scene {
     app: App,
     bot: Entity,
+    /// What an action's wait is measured by: it moves only as a test says.
+    clock: ManualStopwatch,
     _sink: EventSink,
-    _events: McEvents,
+    events: McEvents,
     /// Keeps the bot's world alive: azalea's `Worlds` holds it only weakly.
     _world: Box<dyn core::any::Any>,
 }
@@ -137,11 +143,14 @@ impl Scene {
             .entity_mut(bot)
             .insert(WorldHolder::new(bot, Arc::clone(&world)));
         app.update();
+        let clock = ManualStopwatch::standing();
+        crate::menu::set_clock(app.world_mut(), bot, clock.clone());
         Self {
             app,
             bot,
+            clock,
             _sink: sink,
-            _events: events,
+            events,
             _world: Box::new(world),
         }
     }
@@ -233,6 +242,19 @@ impl Scene {
 
     fn command(&mut self, command: MenuCommand) {
         crate::menu::perform(self.app.world_mut(), self.bot, command).unwrap();
+    }
+
+    /// A click of `kind` on slot `slot` of the open screen.
+    fn clicks(&mut self, kind: ClickKind, slot: u16) {
+        let screen = self.view().screen.expect("a screen is open");
+        let click = Click::on(&screen, kind, slot).unwrap();
+        self.command(MenuCommand::Act(MenuAction::Click(click)));
+    }
+
+    /// A game tick, `after` the last thing that happened.
+    fn ticks(&mut self, after: Duration) {
+        self.clock.advance(after);
+        self.app.world_mut().run_schedule(GameTick);
     }
 
     /// A chest whose content shows the bot's 36 slots as they are.
@@ -329,6 +351,13 @@ fn slot_by_itself(slot: u32, item: ItemStack) -> ClientboundGamePacket {
 fn closing() -> ClientboundGamePacket {
     ClientboundGamePacket::ContainerClose(ClientboundContainerClose {
         container_id: WINDOW,
+    })
+}
+
+/// The reply to the statistics request behind a click or a close.
+fn reply() -> ClientboundGamePacket {
+    ClientboundGamePacket::AwardStats(ClientboundAwardStats {
+        stats: HashMap::new(),
     })
 }
 
@@ -1168,9 +1197,7 @@ fn a_slot_told_by_itself_is_known(#[case] tells: fn(&mut Scene), #[case] index: 
 #[case::behind_a_chest_the_bot_clicked_in(
     |scene: &mut Scene| {
         scene.chest();
-        let screen = scene.view().screen.unwrap();
-        let click = Click::on(&screen, ClickKind::Left, CHEST_PLAYER).unwrap();
-        scene.command(MenuCommand::Act(MenuAction::Click(click)));
+        scene.clicks(ClickKind::Left, CHEST_PLAYER);
     },
     vec![respawn(), content(0, other())],
     &[(9, "9 minecraft:stone"), (36, "36 minecraft:stone")]
@@ -1507,13 +1534,8 @@ fn a_slot_told_in_a_window_the_bot_closed_is_not_known(
     scene.content(window, content_too);
 
     assert!(before.inventory_is_whole());
-    let but = |left_out: &[u16]| -> Vec<u16> {
-        (every_slot().into_iter())
-            .filter(|slot| !left_out.contains(slot))
-            .collect()
-    };
-    assert_eq!(known(&after), but(&[9]));
-    assert_eq!(known(&scene.facts()), but(&[9, 10]));
+    assert_eq!(known(&after), all_but(&[9]));
+    assert_eq!(known(&scene.facts()), all_but(&[9, 10]));
     scene.slot(0, 9, diamonds(3));
     assert_eq!(
         at(&scene.facts(), 9).as_deref(),
@@ -1727,6 +1749,178 @@ fn a_mounts_screen_leaves_the_bots_slots_unknown() {
 
     assert_eq!(known(&open), Vec::<u16>::new());
     assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
+}
+
+// --- What the bot's own clicks predict ---
+
+/// The bot's last hotbar slot, where a shift-click in the chest puts the
+/// stack it moves.
+const MOVED_TO: u16 = 44;
+
+/// Every slot but `left_out`.
+fn all_but(left_out: &[u16]) -> Vec<u16> {
+    (every_slot().into_iter())
+        .filter(|slot| !left_out.contains(slot))
+        .collect()
+}
+
+/// What a script reads in slot `index` of the bot's inventory: as [`at`],
+/// and it's never told that a slot isn't known.
+fn of_a_script(scene: &Scene, index: u16) -> String {
+    let inventory = scene.view().inventory;
+    let item = inventory.slot(index).and_then(|slot| slot.item());
+    item.map_or_else(String::new, |item| {
+        format!("{} {}", item.count(), item.id().as_str())
+    })
+}
+
+/// The server says nothing of a click it did as the bot predicted it, and
+/// nothing of one it dropped because its screen was gone. So once the click
+/// ends without having been confirmed, nobody knows the slots it changed,
+/// until the server tells them. A script reads them as before.
+#[rstest]
+#[case::the_server_closed_its_screen(|scene: &mut Scene| scene.closes())]
+#[case::a_sign_editor_took_its_place(|scene: &mut Scene| scene.receives(sign_editor()))]
+#[case::the_bot_closed_it(Scene::bot_closes)]
+fn a_replaced_clicks_prediction_is_not_known(#[case] ends: fn(&mut Scene)) {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.clicks(ClickKind::Shift, 0);
+    let clicked = scene.facts();
+
+    ends(&mut scene);
+    scene.receives(reply());
+
+    assert_eq!(
+        at(&clicked, MOVED_TO).as_deref(),
+        Some("1 minecraft:stone"),
+        "until it's answered it's shown as the bot predicts it"
+    );
+    assert_eq!(known(&scene.facts()), all_but(&[MOVED_TO]));
+    assert_eq!(of_a_script(&scene, MOVED_TO), "1 minecraft:stone");
+    scene.slot(0, MOVED_TO, ItemStack::Empty);
+    assert_eq!(at(&scene.facts(), MOVED_TO).as_deref(), Some(""));
+}
+
+/// The screen is still open, and nobody knows whether the server ever read
+/// the click.
+#[test]
+fn an_unanswered_clicks_prediction_is_not_known() {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.clicks(ClickKind::Shift, 0);
+
+    scene.ticks(ClickGate::UNANSWERED_AFTER);
+    let open = scene.facts();
+    scene.closes();
+    scene.receives(reply());
+
+    let but_worn: Vec<u16> = (9..MOVED_TO).collect();
+    assert_eq!(known(&open), but_worn);
+    assert_eq!(known(&scene.facts()), all_but(&[MOVED_TO]));
+}
+
+/// A server that did otherwise says so before it answers, so an answer with
+/// nothing before it says that the slots are as the bot predicted them.
+#[test]
+fn an_answered_clicks_prediction_is_known() {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.clicks(ClickKind::Shift, 0);
+
+    scene.receives(reply());
+    let open = scene.facts();
+    scene.closes();
+
+    assert_eq!(known(&open), main_slots());
+    assert_eq!(known(&scene.facts()), every_slot());
+    let moved = at(&scene.facts(), MOVED_TO);
+    assert_eq!(moved.as_deref(), Some("1 minecraft:stone"));
+}
+
+/// What the server tells of such a slot after the click counts, whenever
+/// among the packets of the click's end it comes.
+#[rstest]
+#[case::before_the_close(
+    vec![slot_of(WINDOW, CHEST_PLAYER + 35, diamonds(3)), closing(), reply()],
+    "3 minecraft:diamond"
+)]
+#[case::between_the_close_and_the_answer(
+    vec![closing(), slot_of(0, MOVED_TO, diamonds(3)), reply()],
+    "3 minecraft:diamond"
+)]
+#[case::after_the_answer(
+    vec![closing(), reply(), slot_of(0, MOVED_TO, diamonds(3))],
+    "3 minecraft:diamond"
+)]
+// What azalea leaves out is compared with the prediction it has.
+#[case::in_a_window_the_bot_has_closed(
+    vec![
+        sign_editor(),
+        slot_of(WINDOW, CHEST_PLAYER + 35, ItemStack::new(ItemKind::Stone, 1)),
+        reply(),
+    ],
+    "1 minecraft:stone"
+)]
+fn a_slot_told_since_a_click_is_known_whatever_becomes_of_the_click(
+    #[case] packets: Vec<ClientboundGamePacket>,
+    #[case] told: &str,
+) {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.clicks(ClickKind::Shift, 0);
+
+    scene.frame(packets.iter().map(sent));
+
+    let facts = scene.facts();
+    assert_eq!(at(&facts, MOVED_TO).as_deref(), Some(told));
+    assert_eq!(known(&facts), every_slot());
+}
+
+/// A batch of shift-clicks is one action with one answer, over several game
+/// ticks: none of its moves was confirmed.
+#[test]
+fn no_move_of_a_replaced_batch_is_known() {
+    let mut scene = Scene::told();
+    scene.opens(MenuKind::Generic9x3);
+    let mut items = vec![ItemStack::new(ItemKind::Stone, 64); 27];
+    items.extend_from_slice(&own()[9..45]);
+    scene.content(WINDOW, items);
+    let screen = scene.view().screen.unwrap();
+    let batch = ShiftBatch::on(&screen, 0, Some(PerTick::try_from(1).unwrap())).unwrap();
+    scene.command(MenuCommand::Act(MenuAction::ShiftBatch(Box::new(batch))));
+    scene.ticks(Duration::from_millis(50));
+    let moved = scene.facts();
+
+    scene.closes();
+    scene.receives(reply());
+
+    for slot in [43, 44] {
+        assert_eq!(at(&moved, slot).as_deref(), Some("64 minecraft:stone"));
+    }
+    assert_eq!(known(&scene.facts()), all_but(&[43, 44]));
+}
+
+/// A click in the bot's own inventory may take the armor off. A screen that
+/// the server opened before it read the click ends it, one the bot doesn't
+/// have as well: nothing says of that one that the click's screen is gone.
+#[rstest]
+#[case::a_chest(vec![sent(&opening_in(OTHER, MenuKind::Generic9x3))])]
+#[case::one_nobody_read(vec![cut(&opening_in(OTHER, MenuKind::Generic9x3))])]
+#[case::a_mounts(vec![sent(&mounts_opening(OTHER))])]
+fn armor_a_click_took_off_behind_a_servers_screen_is_not_known(#[case] opens: Vec<Vec<u8>>) {
+    let mut scene = Scene::told();
+    scene.command(MenuCommand::OpenInventory);
+    scene.clicks(ClickKind::Shift, 5);
+    let clicked = scene.facts();
+
+    scene.frame(opens);
+    scene.receives(reply());
+    scene.closes();
+
+    assert_eq!(at(&clicked, 5).as_deref(), Some(""));
+    assert_eq!(known(&scene.facts()), [6, 7, 8, 45]);
+    assert_eq!(of_a_script(&scene, 5), "");
 }
 
 /// What azalea couldn't read, and which slots nobody knows then (ADR-0062).

@@ -2,13 +2,18 @@
 //! into whatever frames, **a slot that's known is what the server told of it
 //! last, and a held slot that's known is the one the server has** (ADR-0063,
 //! F2): the orders [`super`]'s cases don't name, through azalea's own reader
-//! and handlers.
+//! and handlers. **The one value that isn't the server's is a click's
+//! prediction, until the click is answered:** the server reads what the bot
+//! sends in its own time, and does a click, puts it back or drops it.
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use azalea::ecs::observer::On;
 use azalea::packet::game::{DeathEvent, SendGamePacketEvent};
-use azalea::protocol::packets::game::{ClientboundAwardStats, ServerboundGamePacket};
+use azalea::protocol::packets::game::ServerboundGamePacket;
+use fleet_core::mc::SessionEvent;
+use fleet_core::script::menu::ScreenKind;
 use fleet_core::system::SecureRandom as _;
 use fleet_testkit::system::SeededRandom;
 
@@ -22,14 +27,47 @@ enum Last {
     Told(ItemStack),
 }
 
+/// What the bot sent and the server reads later, in its order.
+enum FromTheBot {
+    Click {
+        window: i32,
+        /// What the bot says each of its own slots holds after it.
+        claims: Vec<(usize, ItemStack)>,
+        /// Whether the server told anything of the bot's slots since: then
+        /// the click carries an old state, and is answered with a content.
+        is_old: bool,
+    },
+    Close,
+    /// The statistics request behind a click or a close.
+    Barrier,
+}
+
+/// What a quiet server does, by its number in [`Server::says`]: a slot told
+/// by itself, a screen opened, its content, a close, a mount's screen, and the
+/// next that the bot sent read.
+const QUIET: [usize; 14] = [2, 3, 4, 7, 8, 10, 12, 14, 17, 21, 22, 23, 24, 25];
+
 /// A server that may say anything, and what it said.
 struct Server {
     random: SeededRandom,
+    /// Whether it mostly reads what the bot sends, and seldom tells every
+    /// slot: what a click predicts is seen past the click's end only until
+    /// the slot is told again.
+    is_quiet: bool,
     slots: Vec<Last>,
     /// The hotbar slot it has the bot hold, whether it said so or not.
     held: u8,
-    /// The window it opened last, whether the bot saw it open or not.
+    /// The window it opened last, whether the bot saw it open or not. It may
+    /// go on telling the bot's slots there once it's closed.
     window: Option<(i32, MenuKind)>,
+    /// The one it has open, where alone it does a click; otherwise that's the
+    /// bot's own inventory.
+    open: Option<(i32, MenuKind)>,
+    /// What the bot sent and it hasn't read.
+    unread: VecDeque<FromTheBot>,
+    /// What the bot's click predicts of its own slots, until it's answered or
+    /// the server tells them.
+    predicted: Vec<(usize, ItemStack)>,
     next_window: i32,
     next_item: i32,
 }
@@ -57,9 +95,13 @@ impl Server {
     fn new(seed: u64) -> Self {
         Self {
             random: SeededRandom::new(seed),
+            is_quiet: seed % 2 == 1,
             slots: vec![Last::Nothing; 46],
             held: 0,
             window: None,
+            open: None,
+            unread: VecDeque::new(),
+            predicted: Vec::new(),
             next_window: 1,
             next_item: 1,
         }
@@ -85,11 +127,23 @@ impl Server {
     fn tells(&mut self, slot: usize) -> ItemStack {
         let item = self.item();
         self.slots[slot] = Last::Told(item.clone());
+        self.predicted.retain(|(of, _)| *of != slot);
+        self.no_click_is_new();
         item
     }
 
     fn forgets_all(&mut self) {
         self.slots.fill(Last::Nothing);
+        self.predicted.clear();
+        self.no_click_is_new();
+    }
+
+    fn no_click_is_new(&mut self) {
+        for unread in &mut self.unread {
+            if let FromTheBot::Click { is_old, .. } = unread {
+                *is_old = true;
+            }
+        }
     }
 
     /// Another world: nothing the server told counts, and its windows are
@@ -97,6 +151,7 @@ impl Server {
     fn moves_the_bot(&mut self) {
         self.forgets_all();
         self.window = None;
+        self.open = None;
         self.next_window = 1;
     }
 
@@ -136,7 +191,53 @@ impl Server {
         let number = self.next_window;
         self.next_window += 1;
         self.window = Some((number, kind));
+        self.open = self.window;
         number
+    }
+
+    /// The whole content of window `number`, or one that ends after so many
+    /// of the bot's slots.
+    fn content_of(&mut self, number: i32, kind: MenuKind, bots: usize) -> Vec<u8> {
+        let own = bots_first(kind).unwrap_or(1);
+        let mut items: Vec<_> = (0..own).map(|_| self.item()).collect();
+        if bots_first(kind).is_some() {
+            items.extend((0..bots).map(|of_36| self.tells(9 + of_36)));
+        }
+        sent(&content(number, items))
+    }
+
+    /// The server reads what the bot sent next.
+    fn reads(&mut self) -> (&'static str, Vec<Vec<u8>>) {
+        let Some(read) = self.unread.pop_front() else {
+            return ("nothing", vec![]);
+        };
+        match read {
+            FromTheBot::Barrier => ("a reply", vec![sent(&reply())]),
+            FromTheBot::Close => {
+                self.open = None;
+                self.window = None;
+                ("the bot's close read", vec![])
+            }
+            // It has another one open by now, and says nothing.
+            FromTheBot::Click { window, .. }
+                if window != self.open.map_or(0, |(number, _)| number) =>
+            {
+                ("a click dropped", vec![])
+            }
+            FromTheBot::Click { claims, is_old, .. } if !is_old && self.below(4) != 0 => {
+                for (slot, item) in claims {
+                    self.slots[slot] = Last::Told(item);
+                }
+                ("a click done as predicted", vec![])
+            }
+            FromTheBot::Click { .. } => {
+                let content = match self.open {
+                    Some((number, kind)) => self.content_of(number, kind, 36),
+                    None => self.inventory(),
+                };
+                ("a click done otherwise", vec![content])
+            }
+        }
     }
 
     /// Window 0's whole content.
@@ -149,7 +250,12 @@ impl Server {
     fn says(&mut self) -> (&'static str, Vec<Vec<u8>>) {
         let window = self.window;
         let one = |packet: &ClientboundGamePacket| vec![sent(packet)];
-        match self.below(22) {
+        let step = if self.is_quiet && self.below(8) != 0 {
+            QUIET[self.below(QUIET.len())]
+        } else {
+            self.below(27)
+        };
+        match step {
             0 | 1 => ("the inventory", vec![self.inventory()]),
             2 => {
                 let slot = 36 + self.below(9);
@@ -185,17 +291,14 @@ impl Server {
                 let Some((number, kind)) = window else {
                     return ("nothing", vec![]);
                 };
-                let mut items = vec![ItemStack::Empty; bots_first(kind).unwrap_or(1)];
                 // Now and then a content that ends among the bot's slots.
                 let bots = if self.below(6) == 0 {
                     self.below(36)
                 } else {
                     36
                 };
-                if bots_first(kind).is_some() {
-                    items.extend((0..bots).map(|of_36| self.tells(9 + of_36)));
-                }
-                ("a screen's content", one(&content(number, items)))
+                let content = self.content_of(number, kind, bots);
+                ("a screen's content", vec![content])
             }
             12 | 13 => {
                 let Some((number, first)) =
@@ -208,7 +311,10 @@ impl Server {
                 let slot = u16::try_from(first + of_36).unwrap();
                 ("a slot of the screen", one(&slot_of(number, slot, item)))
             }
-            14 => ("a close", one(&closing())),
+            14 => {
+                self.open = None;
+                ("a close", one(&closing()))
+            }
             15 => ("a sign editor", one(&sign_editor())),
             16 => ("another world", self.respawns()),
             17 => {
@@ -220,17 +326,12 @@ impl Server {
                 });
                 ("a mount's screen", one(&opens))
             }
-            18 => {
-                let replies = ClientboundGamePacket::AwardStats(ClientboundAwardStats {
-                    stats: std::collections::HashMap::new(),
-                });
-                ("the reply to a close", one(&replies))
-            }
-            19 | 20 => {
+            18 | 19 => {
                 self.holds_any();
                 ("the held slot", vec![self.names()])
             }
-            _ => self.says_something_rare(),
+            20 => self.says_something_rare(),
+            _ => self.reads(),
         }
     }
 
@@ -289,8 +390,8 @@ impl Server {
     }
 }
 
-/// Each slot that's known is what `server` told last, and the held one the
-/// one it has.
+/// Each slot that's known is what `server` told last, or what the click it
+/// hasn't answered predicts, and the held one the one it has.
 fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
     let facts = scene.facts();
     let held = facts.held().map(HotbarSlot::get);
@@ -300,20 +401,181 @@ fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
         server.held
     );
     for index in LiveSlot::all() {
-        let last = &server.slots[usize::from(index.get())];
-        let right = match facts.slot(index) {
-            SlotValue::NotKnown => true,
-            SlotValue::Empty => *last == Last::Told(ItemStack::Empty),
+        let slot = usize::from(index.get());
+        let last = &server.slots[slot];
+        let known = match facts.slot(index) {
+            SlotValue::NotKnown => continue,
+            SlotValue::Empty => ItemStack::Empty,
             SlotValue::Item(item) => {
                 let count = i32::try_from(item.item().count().get()).unwrap();
-                *last == Last::Told(ItemStack::new(ItemKind::Stone, count))
+                ItemStack::new(ItemKind::Stone, count)
             }
         };
+        let predicted = (server.predicted.iter()).any(|of| *of == (slot, known.clone()));
         assert!(
-            right,
+            predicted || *last == Last::Told(known),
             "slot {index:?} is known as {:?}, and the server told {last:?} last: {said:#?}",
             facts.slot(index)
         );
+    }
+}
+
+/// A session: its bot, its server and what was said.
+struct Session {
+    scene: Scene,
+    server: Server,
+    said: Vec<String>,
+    /// What the bot sent and nobody handed to the server yet.
+    sending: Arc<Mutex<Vec<ServerboundGamePacket>>>,
+}
+
+impl Session {
+    fn new(seed: u64) -> Self {
+        let mut scene = Scene::new();
+        let sending = Arc::new(Mutex::new(Vec::new()));
+        let sends = Arc::clone(&sending);
+        scene
+            .app
+            .add_observer(move |packet: On<SendGamePacketEvent>| {
+                sends.lock().unwrap().push(packet.packet.clone());
+            });
+        scene.ticks(Duration::ZERO);
+        Self {
+            scene,
+            server: Server::new(seed),
+            said: vec![format!("seed {seed}")],
+            sending,
+        }
+    }
+
+    /// Something happened: what the bot sent is on its way to the server,
+    /// and what it knows is right.
+    fn after(&mut self, what: &str) {
+        self.said.push(what.to_owned());
+        let sent = core::mem::take(&mut *self.sending.lock().unwrap());
+        for packet in sent {
+            match packet {
+                ServerboundGamePacket::ContainerClick(click) => {
+                    let claims = self.claims(click.changed_slots.keys().copied());
+                    for (slot, item) in &claims {
+                        self.server.predicted.retain(|(of, _)| of != slot);
+                        self.server.predicted.push((*slot, item.clone()));
+                    }
+                    self.server.unread.push_back(FromTheBot::Click {
+                        window: click.container_id,
+                        claims,
+                        is_old: false,
+                    });
+                }
+                ServerboundGamePacket::ContainerClose(_) => {
+                    self.server.unread.push_back(FromTheBot::Close);
+                }
+                ServerboundGamePacket::ClientCommand(_) => {
+                    self.server.unread.push_back(FromTheBot::Barrier);
+                }
+                // This one reaches it at once here.
+                ServerboundGamePacket::SetCarriedItem(held) => {
+                    self.server.held = u8::try_from(held.slot).unwrap();
+                }
+                _ => {}
+            }
+        }
+        // Each click has one end, after which its prediction is nobody's word.
+        let events = self.scene.events.queued();
+        if (events.iter()).any(|event| matches!(event, SessionEvent::Clicked(_))) {
+            self.server.predicted.clear();
+        }
+        assert_known_is_the_latest(&self.scene, &self.server, &self.said);
+    }
+
+    /// What azalea's copy of the open screen has in those of its `slots`
+    /// that are the bot's own.
+    fn claims(&self, slots: impl Iterator<Item = u16>) -> Vec<(usize, ItemStack)> {
+        let kind = self.scene.view().screen.expect("it clicked in one").kind();
+        let first = usize::from(kind.own_slots());
+        let world = self.scene.app.world();
+        let menu = world.get::<Inventory>(self.scene.bot).unwrap().menu();
+        slots
+            .map(usize::from)
+            .filter_map(|slot| {
+                let own = if kind == ScreenKind::Inventory {
+                    slot
+                } else {
+                    9 + slot.checked_sub(first)?
+                };
+                Some((own, menu.slot(slot)?.clone()))
+            })
+            .collect()
+    }
+
+    /// The bot clicks anywhere in the open screen, or a batch of it.
+    fn clicks(&mut self) {
+        let Some(screen) = self.scene.view().screen else {
+            return;
+        };
+        if !screen.kind().shows_slots() {
+            return;
+        }
+        // Mostly on an item: a click on an empty slot changes little.
+        let filled: Vec<_> = (0..screen.kind().slots())
+            .filter(|slot| (screen.slot(*slot)).is_some_and(|slot| slot.item().is_some()))
+            .collect();
+        let server = &self.server;
+        let slot = if filled.is_empty() || server.below(5) == 0 {
+            u16::try_from(server.below(screen.kind().slots().into())).unwrap()
+        } else {
+            filled[server.below(filled.len())]
+        };
+        let hotbar = HotbarSlot::try_from(u8::try_from(server.below(9)).unwrap()).unwrap();
+        let kind = [
+            ClickKind::Left,
+            ClickKind::Right,
+            ClickKind::Shift,
+            ClickKind::NumberKey(hotbar),
+            ClickKind::Drop,
+            ClickKind::DropStack,
+        ][server.below(6)];
+        let batch = ShiftBatch::on(&screen, slot, Some(PerTick::try_from(2).unwrap()));
+        let action = match batch {
+            Ok(batch) if server.below(4) == 0 => MenuAction::ShiftBatch(Box::new(batch)),
+            _ => MenuAction::Click(Click::on(&screen, kind, slot).unwrap()),
+        };
+        // One before it may be unanswered, or the screen unsure.
+        let bot = self.scene.bot;
+        let world = self.scene.app.world_mut();
+        if crate::menu::perform(world, bot, MenuCommand::Act(action)).is_ok() {
+            self.after(&format!("the bot clicks slot {slot}: {kind:?}"));
+        }
+    }
+
+    /// What the bot does by itself between two frames.
+    fn the_bot_acts(&mut self) {
+        let screen = self.scene.view().screen.map(|screen| screen.id());
+        self.clicks();
+        if self.server.below(3) == 0 {
+            self.scene.ticks(Duration::from_millis(50));
+            self.after("a game tick");
+        }
+        if self.server.below(20) == 0 {
+            self.scene.ticks(ClickGate::UNANSWERED_AFTER);
+            self.after("five seconds pass");
+        }
+        match screen {
+            Some(open) if self.server.below(4) == 0 => {
+                self.scene.command(MenuCommand::Close(open));
+                self.after("the bot closes the screen");
+            }
+            None if self.server.below(4) == 0 => {
+                self.scene.command(MenuCommand::OpenInventory);
+                self.after("the bot opens its inventory");
+            }
+            _ => {}
+        }
+        if self.server.below(6) == 0 {
+            let slot = u8::try_from(self.server.below(9)).unwrap();
+            self.scene.selects(slot);
+            self.after(&format!("the bot selects slot {slot}"));
+        }
     }
 }
 
@@ -321,68 +583,46 @@ fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
 /// about `in_a_frame` of them in each frame. Returns how many slots were
 /// known, over all its frames.
 fn a_session(seed: u64, steps: usize, in_a_frame: usize) -> usize {
-    let mut server = Server::new(seed);
-    let mut scene = Scene::new();
-    // What the bot names itself, which reaches the server at once here.
-    let named = Arc::new(Mutex::new(None));
-    let as_sent = Arc::clone(&named);
-    scene
-        .app
-        .add_observer(move |packet: On<SendGamePacketEvent>| {
-            if let ServerboundGamePacket::SetCarriedItem(held) = &packet.packet {
-                *as_sent.lock().unwrap() = Some(u8::try_from(held.slot).unwrap());
-            }
-        });
-    scene.app.world_mut().run_schedule(GameTick);
-    let mut said = vec![format!("seed {seed}")];
-    let mut frame = vec![sent(&login(BOT)), server.names(), server.inventory()];
+    let mut session = Session::new(seed);
+    let mut frame = {
+        let server = &mut session.server;
+        vec![sent(&login(BOT)), server.names(), server.inventory()]
+    };
     let mut known_slots = 0;
     for _ in 0..steps {
-        let (what, packets) = server.says();
-        said.push(what.to_owned());
+        let (what, packets) = session.server.says();
+        session.said.push(what.to_owned());
         frame.extend(packets);
         // Some frames hold one packet, some many.
-        if server.below(in_a_frame) != 0 {
+        if session.server.below(in_a_frame) != 0 {
             continue;
         }
-        if server.below(12) == 0 {
-            said.push("the bot dies".to_owned());
-            let bot = scene.bot;
-            scene.app.world_mut().write_message(DeathEvent {
-                entity: bot,
+        if session.server.below(12) == 0 {
+            session.said.push("the bot dies".to_owned());
+            let entity = session.scene.bot;
+            session.scene.app.world_mut().write_message(DeathEvent {
+                entity,
                 packet: None,
             });
         }
-        said.push("- the frame's end".to_owned());
-        scene.frame(core::mem::take(&mut frame));
-        assert_known_is_the_latest(&scene, &server, &said);
-        known_slots += known(&scene.facts()).len();
-        if server.below(4) == 0
-            && let Some(screen) = scene.view().screen
-        {
-            said.push("the bot closes the screen".to_owned());
-            scene.command(MenuCommand::Close(screen.id()));
-            assert_known_is_the_latest(&scene, &server, &said);
-        }
-        if server.below(6) == 0 {
-            let slot = u8::try_from(server.below(9)).unwrap();
-            said.push(format!("the bot selects slot {slot}"));
-            scene.selects(slot);
-            server.held = named.lock().unwrap().take().unwrap_or(server.held);
-            assert_known_is_the_latest(&scene, &server, &said);
-        }
+        session.scene.frame(core::mem::take(&mut frame));
+        session.after("- the frame's end");
+        known_slots += known(&session.scene.facts()).len();
+        session.the_bot_acts();
     }
 
     // However it went, a close, the held slot's name and a whole inventory
     // make it all known. In a frame of their own: a packet nobody read has no
     // exact place in one that a configuration is in, and counts at its end
     // too (`crate::unread`).
-    scene.frame(frame);
-    said.push("- the frame's end, a close, the held slot and the inventory".to_owned());
-    assert_known_is_the_latest(&scene, &server, &said);
-    scene.frame([sent(&closing()), server.names(), server.inventory()]);
-    assert_known_is_the_latest(&scene, &server, &said);
-    assert!(scene.facts().inventory_is_whole(), "{said:#?}");
+    session.scene.frame(frame);
+    session.after("- the frame's end, a close, the held slot and the inventory");
+    let server = &mut session.server;
+    let last = [sent(&closing()), server.names(), server.inventory()];
+    session.scene.frame(last);
+    session.after("- the last frame's end");
+    let facts = session.scene.facts();
+    assert!(facts.inventory_is_whole(), "{:#?}", session.said);
     known_slots
 }
 
@@ -395,7 +635,7 @@ fn a_known_slot_is_the_servers_latest_in_whatever_order_it_told(
     #[case] in_a_frame: usize,
     #[case] at_least: usize,
 ) {
-    let known_slots: usize = (0..4).map(|seed| a_session(seed, 500, in_a_frame)).sum();
+    let known_slots: usize = (0..8).map(|seed| a_session(seed, 500, in_a_frame)).sum();
 
     // It isn't true only because nothing is ever known.
     assert!(known_slots > at_least, "{known_slots} known slots in all");
