@@ -23,9 +23,9 @@ use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFini
 use azalea::protocol::packets::game::c_update_attributes::AttributeSnapshot;
 use azalea::protocol::packets::game::{
     ClientboundContainerClose, ClientboundContainerSetContent, ClientboundContainerSetSlot,
-    ClientboundGamePacket, ClientboundMountScreenOpen, ClientboundOpenScreen, ClientboundRespawn,
-    ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundSetPlayerInventory,
-    ClientboundStartConfiguration, ClientboundUpdateAttributes,
+    ClientboundGamePacket, ClientboundMountScreenOpen, ClientboundOpenScreen,
+    ClientboundOpenSignEditor, ClientboundRespawn, ClientboundSetHealth, ClientboundSetHeldSlot,
+    ClientboundSetPlayerInventory, ClientboundStartConfiguration, ClientboundUpdateAttributes,
 };
 use azalea::registry::builtin::{Attribute, ItemKind, MenuKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
@@ -39,6 +39,7 @@ use fleet_core::live::{
 };
 use fleet_core::mc::{MenuCommand, MenuView};
 use fleet_core::mode::HotbarSlot;
+use fleet_core::script::menu::{Click, ClickKind, MenuAction};
 use rstest::rstest;
 
 use super::{LivePlugin, read};
@@ -52,6 +53,8 @@ const BOT: MinecraftEntityId = MinecraftEntityId(7);
 const FEET: Vec3 = Vec3::new(2.5, 64.0, -1.5);
 /// A container's window, as a server numbers it.
 const WINDOW: i32 = 3;
+/// Another one's.
+const OTHER: i32 = 4;
 /// Where the bot's 36 slots start in a chest of three rows.
 const CHEST_PLAYER: u16 = 27;
 
@@ -200,22 +203,22 @@ impl Scene {
     }
 
     fn slot(&mut self, window: i32, slot: u16, item: ItemStack) {
-        self.receives(ClientboundGamePacket::ContainerSetSlot(
-            ClientboundContainerSetSlot {
-                container_id: window,
-                state_id: 9,
-                slot,
-                item_stack: item,
-            },
-        ));
+        self.receives(slot_of(window, slot, item));
     }
 
     fn closes(&mut self) {
-        self.receives(ClientboundGamePacket::ContainerClose(
-            ClientboundContainerClose {
-                container_id: WINDOW,
-            },
-        ));
+        self.receives(closing());
+    }
+
+    /// The bot closes the open screen itself, and the server hasn't
+    /// answered yet.
+    fn bot_closes(&mut self) {
+        let open = self.view().screen.expect("a screen is open").id();
+        self.command(MenuCommand::Close(open));
+    }
+
+    fn command(&mut self, command: MenuCommand) {
+        crate::menu::perform(self.app.world_mut(), self.bot, command).unwrap();
     }
 
     /// A chest whose content shows the bot's 36 slots as they are.
@@ -251,9 +254,24 @@ fn chest(of_its_own: usize, bots: &[ItemStack]) -> Vec<ItemStack> {
     items
 }
 
+/// Another inventory than [`own`]: as many stone in each slot as its number.
+fn other() -> Vec<ItemStack> {
+    (0..46)
+        .map(|index| ItemStack::new(ItemKind::Stone, index))
+        .collect()
+}
+
+fn diamonds(count: i32) -> ItemStack {
+    ItemStack::new(ItemKind::Diamond, count)
+}
+
 fn opening(kind: MenuKind) -> ClientboundGamePacket {
+    opening_in(WINDOW, kind)
+}
+
+fn opening_in(window: i32, kind: MenuKind) -> ClientboundGamePacket {
     ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
-        container_id: WINDOW,
+        container_id: window,
         menu_type: kind,
         title: FormattedText::from("Chest"),
     })
@@ -265,6 +283,36 @@ fn content(window: i32, items: Vec<ItemStack>) -> ClientboundGamePacket {
         state_id: 1,
         items,
         carried_item: ItemStack::Empty,
+    })
+}
+
+fn slot_of(window: i32, slot: u16, item: ItemStack) -> ClientboundGamePacket {
+    ClientboundGamePacket::ContainerSetSlot(ClientboundContainerSetSlot {
+        container_id: window,
+        state_id: 9,
+        slot,
+        item_stack: item,
+    })
+}
+
+/// A slot of the bot's inventory as a packet of its own numbers it.
+fn slot_by_itself(slot: u32, item: ItemStack) -> ClientboundGamePacket {
+    ClientboundGamePacket::SetPlayerInventory(ClientboundSetPlayerInventory {
+        slot,
+        contents: item,
+    })
+}
+
+fn closing() -> ClientboundGamePacket {
+    ClientboundGamePacket::ContainerClose(ClientboundContainerClose {
+        container_id: WINDOW,
+    })
+}
+
+fn sign_editor() -> ClientboundGamePacket {
+    ClientboundGamePacket::OpenSignEditor(ClientboundOpenSignEditor {
+        pos: azalea::BlockPos::new(3, 64, -2),
+        slot: azalea::protocol::common::sign_text_slot::SignTextSlot::Front,
     })
 }
 
@@ -838,6 +886,277 @@ fn a_slot_told_by_itself_is_known(#[case] tells: fn(&mut Scene), #[case] index: 
         at(&scene.facts(), index).as_deref(),
         Some("1 minecraft:diamond")
     );
+}
+
+// --- The packets of one frame ---
+
+/// azalea takes all of a frame's packets before fleet-mc reads the first,
+/// and what fleet-mc then does about a screen, its close above all, comes
+/// after both. However they lie, a slot that's known is what the server told
+/// last, and a script reads the same.
+#[rstest]
+// Another world's content behind a screen that ends with the old one.
+#[case::a_new_worlds_content_behind_a_chest(
+    Scene::chest,
+    vec![respawn(), content(0, other())],
+    &[(5, "5 minecraft:stone"), (9, "9 minecraft:stone"), (36, "36 minecraft:stone"), (45, "45 minecraft:stone")]
+)]
+#[case::behind_a_chest_whose_content_never_came(
+    |scene: &mut Scene| scene.opens(MenuKind::Generic9x3),
+    vec![respawn(), content(0, other())],
+    &[(9, "9 minecraft:stone"), (36, "36 minecraft:stone")]
+)]
+#[case::behind_a_chest_the_bot_clicked_in(
+    |scene: &mut Scene| {
+        scene.chest();
+        let screen = scene.view().screen.unwrap();
+        let click = Click::on(&screen, ClickKind::Left, CHEST_PLAYER).unwrap();
+        scene.command(MenuCommand::Act(MenuAction::Click(click)));
+    },
+    vec![respawn(), content(0, other())],
+    &[(9, "9 minecraft:stone"), (36, "36 minecraft:stone")]
+)]
+// A slot of window 0 that azalea leaves out: to it a screen is open still.
+#[case::a_slot_after_a_sign_editor_took_a_chests_place(
+    Scene::chest,
+    vec![sign_editor(), slot_of(0, 9, diamonds(3))],
+    &[(5, "1 minecraft:iron_helmet"), (9, "3 minecraft:diamond"), (36, "36 minecraft:dirt")]
+)]
+#[case::the_armor_after_a_sign_editor(
+    Scene::chest,
+    vec![sign_editor(), slot_of(0, 5, diamonds(3))],
+    &[(5, "3 minecraft:diamond"), (9, "9 minecraft:gravel")]
+)]
+#[case::a_slot_after_a_screen_that_is_closed_too(
+    |scene: &mut Scene| { scene.chest(); scene.bot_closes(); },
+    vec![
+        opening_in(OTHER, MenuKind::Generic9x3),
+        content(OTHER, chest(27, &own()[9..45])),
+        slot_of(0, 9, diamonds(3)),
+    ],
+    &[(9, "3 minecraft:diamond"), (36, "36 minecraft:dirt")]
+)]
+// What a screen that's closed too says of the bot's slots.
+#[case::a_slot_of_a_screen_that_is_closed_too(
+    |scene: &mut Scene| { scene.chest(); scene.bot_closes(); },
+    vec![
+        opening_in(OTHER, MenuKind::Generic9x3),
+        slot_of(OTHER, CHEST_PLAYER, diamonds(3)),
+    ],
+    &[(9, "3 minecraft:diamond"), (36, "36 minecraft:dirt")]
+)]
+#[case::a_content_without_the_bots_slots_of_one_that_is_closed_too(
+    |scene: &mut Scene| { scene.chest(); scene.bot_closes(); },
+    vec![opening_in(OTHER, MenuKind::Generic9x3), content(OTHER, chest(27, &[]))],
+    &[(9, "9 minecraft:gravel"), (36, "36 minecraft:dirt")]
+)]
+// Window 0 and the open container, one after the other.
+#[case::the_inventorys_content_and_then_the_chests_close(
+    Scene::chest,
+    vec![content(0, other()), closing()],
+    &[(5, "5 minecraft:stone"), (9, "9 minecraft:stone"), (36, "36 minecraft:stone")]
+)]
+#[case::the_armor_and_then_the_whole_inventory(
+    Scene::chest,
+    vec![slot_of(0, 5, diamonds(3)), content(0, other()), closing()],
+    &[(5, "5 minecraft:stone")]
+)]
+#[case::a_hotbar_slot_and_then_the_chests(
+    Scene::chest,
+    vec![slot_of(0, 36, diamonds(3)), slot_of(WINDOW, CHEST_PLAYER + 27, diamonds(4)), closing()],
+    &[(36, "4 minecraft:diamond")]
+)]
+#[case::the_inventorys_own_packet_and_then_the_chests(
+    Scene::chest,
+    vec![slot_by_itself(9, diamonds(3)), slot_of(WINDOW, CHEST_PLAYER, diamonds(4)), closing()],
+    &[(9, "4 minecraft:diamond")]
+)]
+#[case::the_chests_and_then_the_inventorys_own_packet(
+    Scene::chest,
+    vec![slot_of(WINDOW, CHEST_PLAYER, diamonds(4)), slot_by_itself(9, diamonds(3)), closing()],
+    &[(9, "3 minecraft:diamond")]
+)]
+fn a_known_slot_is_what_the_frames_packets_told_last(
+    #[case] before: fn(&mut Scene),
+    #[case] packets: Vec<ClientboundGamePacket>,
+    #[case] slots: &[(u16, &str)],
+) {
+    let mut scene = Scene::told();
+    before(&mut scene);
+
+    scene.frame(packets.iter().map(sent));
+
+    let facts = scene.facts();
+    let inventory = scene.view().inventory;
+    let read = |index: u16| {
+        let item = inventory.slot(index).unwrap().item().unwrap();
+        format!("{} {}", item.count(), item.id().as_str())
+    };
+    for (index, told) in slots {
+        assert_eq!(at(&facts, *index).as_deref(), Some(*told), "slot {index}");
+        assert_eq!(read(*index), *told, "a script's slot {index}");
+    }
+    assert_eq!(known(&facts), every_slot());
+}
+
+/// The same with the chest still open: its copy of the bot's slots is the
+/// one that's read.
+#[rstest]
+#[case::a_hotbar_slot_and_then_the_chests(
+    vec![slot_of(0, 36, diamonds(3)), slot_of(WINDOW, CHEST_PLAYER + 27, diamonds(4))],
+    36, "4 minecraft:diamond"
+)]
+#[case::the_chests_and_then_a_hotbar_slot(
+    vec![slot_of(WINDOW, CHEST_PLAYER + 27, diamonds(4)), slot_of(0, 36, diamonds(3))],
+    36, "3 minecraft:diamond"
+)]
+#[case::the_inventorys_own_packet_and_then_the_chests(
+    vec![slot_by_itself(9, diamonds(3)), slot_of(WINDOW, CHEST_PLAYER, diamonds(4))],
+    9, "4 minecraft:diamond"
+)]
+#[case::the_whole_inventory(vec![content(0, other())], 9, "9 minecraft:stone")]
+fn a_known_slot_beside_a_chest_is_what_the_frames_packets_told_last(
+    #[case] packets: Vec<ClientboundGamePacket>,
+    #[case] index: u16,
+    #[case] told: &str,
+) {
+    let mut scene = Scene::told();
+    scene.chest();
+
+    scene.frame(packets.iter().map(sent));
+
+    let facts = scene.facts();
+    assert_eq!(at(&facts, index).as_deref(), Some(told));
+    assert_eq!(known(&facts), main_slots());
+}
+
+/// A world change and the new world's first screen in one frame: the end of
+/// the old one's screen isn't the end of the new one's, which goes on being
+/// read, and closes with what it told last.
+#[test]
+fn a_screen_that_opens_in_the_frame_the_one_before_ended_stays_open() {
+    let mut scene = Scene::told();
+    scene.chest();
+
+    scene.frame([
+        sent(&respawn()),
+        sent(&content(0, own())),
+        sent(&opening_in(OTHER, MenuKind::Generic9x3)),
+        sent(&content(OTHER, chest(27, &other()[9..45]))),
+    ]);
+    let open = scene.facts();
+    let shown = scene.view().screen.unwrap();
+    scene.slot(OTHER, CHEST_PLAYER, diamonds(3));
+    let later = scene.facts();
+    scene.receives(ClientboundGamePacket::ContainerClose(
+        ClientboundContainerClose {
+            container_id: OTHER,
+        },
+    ));
+
+    assert_eq!(known(&open), main_slots());
+    assert_eq!(at(&open, 9).as_deref(), Some("9 minecraft:stone"));
+    assert_eq!(shown.player().count(), 36);
+    assert_eq!(at(&later, 9).as_deref(), Some("3 minecraft:diamond"));
+    let facts = scene.facts();
+    assert_eq!(known(&facts), every_slot());
+    assert_eq!(at(&facts, 9).as_deref(), Some("3 minecraft:diamond"));
+    assert_eq!(at(&facts, 10).as_deref(), Some("10 minecraft:stone"));
+    assert_eq!(at(&facts, 5).as_deref(), Some("1 minecraft:iron_helmet"));
+}
+
+/// A chest whose place a sign editor and then a lectern took in one frame:
+/// azalea never copied the chest's slots back, and the lectern's window
+/// tells none, so window 0 is as it was before the chest.
+#[test]
+fn slots_azalea_never_copied_back_are_not_known() {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.slot(WINDOW, CHEST_PLAYER, diamonds(3));
+
+    scene.frame([
+        sent(&sign_editor()),
+        sent(&opening_in(OTHER, MenuKind::Lectern)),
+        sent(&content(
+            OTHER,
+            vec![ItemStack::new(ItemKind::WrittenBook, 1)],
+        )),
+    ]);
+    scene.receives(ClientboundGamePacket::ContainerClose(
+        ClientboundContainerClose {
+            container_id: OTHER,
+        },
+    ));
+
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
+    scene.content(0, own());
+    assert_eq!(known(&scene.facts()), every_slot());
+}
+
+/// What the server tells in a window the bot has closed, before it read the
+/// close: a vanilla client and azalea leave it out, and the server never
+/// tells it again. A slot it told as it already is stays known.
+#[rstest]
+#[case::after_the_bots_own_close(|scene: &mut Scene| { scene.chest(); scene.bot_closes(); }, WINDOW)]
+#[case::after_a_sign_editor_took_its_place(
+    |scene: &mut Scene| { scene.chest(); scene.receives(sign_editor()); },
+    WINDOW
+)]
+#[case::after_a_screen_that_was_closed_too(
+    |scene: &mut Scene| {
+        scene.chest();
+        scene.bot_closes();
+        scene.receives(opening_in(OTHER, MenuKind::Generic9x3));
+    },
+    OTHER
+)]
+fn a_slot_told_in_a_window_the_bot_closed_is_not_known(
+    #[case] closes: fn(&mut Scene),
+    #[case] window: i32,
+) {
+    let mut scene = Scene::told();
+    closes(&mut scene);
+    let before = scene.facts();
+
+    scene.slot(window, CHEST_PLAYER, diamonds(3));
+    scene.slot(window, CHEST_PLAYER + 27, own()[36].clone());
+    scene.slot(window, 0, diamonds(5));
+    let after = scene.facts();
+    let mut content_too = chest(27, &own()[9..45]);
+    content_too[usize::from(CHEST_PLAYER) + 1] = diamonds(1);
+    scene.content(window, content_too);
+
+    assert!(before.inventory_is_whole());
+    let but = |left_out: &[u16]| -> Vec<u16> {
+        (every_slot().into_iter())
+            .filter(|slot| !left_out.contains(slot))
+            .collect()
+    };
+    assert_eq!(known(&after), but(&[9]));
+    assert_eq!(known(&scene.facts()), but(&[9, 10]));
+    scene.slot(0, 9, diamonds(3));
+    assert_eq!(
+        at(&scene.facts(), 9).as_deref(),
+        Some("3 minecraft:diamond")
+    );
+}
+
+/// A slot of window 0 outside the hotbar, told while a chest is open:
+/// azalea leaves it out, as a vanilla client does.
+#[test]
+fn a_slot_of_window_0_that_is_left_out_beside_a_chest_is_not_known() {
+    let mut scene = Scene::told();
+    scene.chest();
+
+    scene.slot(0, 9, diamonds(3));
+    let open = scene.facts();
+    scene.closes();
+    let closed = scene.facts();
+    scene.chest();
+
+    assert_eq!(known(&open), (10..=44).collect::<Vec<u16>>());
+    assert_eq!(at(&closed, 9), None);
+    assert_eq!(at(&scene.facts(), 9).as_deref(), Some("9 minecraft:gravel"));
 }
 
 /// A Paper server tells the armor in window 0 while a container is open,
