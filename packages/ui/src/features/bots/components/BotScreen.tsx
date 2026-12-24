@@ -4,7 +4,8 @@
 // first (U105). That's measured on the content column, not the window, since the sidebar takes a part
 // of it (U113). While it's open, its notices are acknowledged (R109). A bot on a scripted mode has
 // a Script card under its own (P15.26), and one no agent online can run says an agent must be
-// updated (ADR-0036, D13), naming the mode's script API level above level 1 (P16.15, P17.25).
+// updated (ADR-0036, D13), naming the mode's script API level above level 1 (P16.15, P17.25). Its live
+// facts are watched while it's open (P18.7).
 // A read that answers 404 says the bot doesn't exist or can't be seen, also when it goes
 // while its screen is open (a `bot_removed` resets its query, which reads it again, R98).
 import { Link } from "@tanstack/react-router";
@@ -24,6 +25,7 @@ import { botActions } from "../permissions";
 import { AGENTS_LINK, agentLastSeen, agentTooOld, BOT_NOT_FOUND, LOADING_BOT } from "../texts";
 import { BotChat } from "./BotChat";
 import { BotControls } from "./BotControls";
+import { BotLive } from "./BotLive";
 import { BotState } from "./BotParts";
 import { BotScript } from "./BotScript";
 import { BotSettings } from "./BotSettings";
@@ -104,6 +106,7 @@ export function BotScreen({ id }: { id: string }) {
           <BotScript bot={data} mode={mode} />
           <BotSight bot={data} />
           <BotSettings bot={data} />
+          <BotLive bot={data} />
           <BotTimeline id={data.id} />
         </div>
         <BotChat bot={data}>{actions.chat ? <ChatSend bot={data} /> : null}</BotChat>

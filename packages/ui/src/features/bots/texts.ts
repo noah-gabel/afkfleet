@@ -3,6 +3,7 @@
 // so each switch has a default branch that shows a value this version doesn't know as it
 // came. A kick's message is a Minecraft server's text: shown as plain text, as it came.
 
+import { HOTBAR } from "../../api/liveFacts";
 import type { Entry, Notice } from "../../api/liveRecord";
 import type { Tone } from "../../components/StatusLine";
 import type { AccountRestriction } from "../../generated/AccountRestriction";
@@ -654,7 +655,71 @@ export function enchantmentsLine(
   const list = enchantments.map(({ id, level }) => `${id} ${level}`).join(", ");
   return `${stored ? "Stored enchantments" : "Enchantments"}: ${list}`;
 }
-/** The uses an item that wears has left. */
-export function usesLeft(uses: number): string {
+/** The uses an item that wears has left, of the `max` it has when new where that's known and more. */
+export function usesLeft(uses: number, max?: number): string {
+  if (max !== undefined && max >= uses) {
+    return `${uses} of ${max} uses left`;
+  }
   return uses === 1 ? "1 use left" : `${uses} uses left`;
+}
+
+// --- A bot's live facts (Plan.md P18.7; ADR-0063) ----------------------------------------------
+
+/** The card that shows a bot's health, hunger, place and inventory as they change. */
+export const LIVE_HEADING = "Live";
+/** Its agent can't send them. */
+export const LIVE_AGENT_TOO_OLD = "The bot's agent needs the next release to send live values.";
+/** A status this version doesn't know: nothing comes. */
+export const LIVE_NOTHING_COMES = "No live values come for this bot.";
+/** Its values' labels. */
+export const LIVE_HEALTH = "Health";
+export const LIVE_HUNGER = "Hunger";
+export const LIVE_HELD = "In its hand";
+export const LIVE_POSITION = "Position";
+export const LIVE_DIMENSION = "Dimension";
+export const LIVE_INVENTORY = "Inventory";
+/** What a placeholder says to a screen reader. */
+export const LIVE_NOT_KNOWN = "Not known";
+/** A slot with nothing in it. */
+export const LIVE_EMPTY = "Empty";
+/**
+ * `value` to one decimal, rounded up, so a bot that's barely alive never reads as 0; past the third
+ * decimal it's the wire's rounding.
+ */
+function upToTenth(value: number): string {
+  return String(Math.ceil(Math.round(value * 1000) / 100) / 10);
+}
+/** A value against the most it can be, where that's known. */
+export function outOf(value: number, max: number | undefined): string {
+  return max === undefined ? upToTenth(value) : `${upToTenth(value)} of ${upToTenth(max)}`;
+}
+/** The hotbar slot in its hand, 0 to 8, and the slot it is. */
+export function heldLine(held: number): string {
+  return `Hotbar ${held + 1} (slot ${HOTBAR + held})`;
+}
+/** Where it stands, to a tenth of a block. */
+export function positionLine(x: number, y: number, z: number): string {
+  return [x, y, z].map((block) => String(Math.round(block * 10) / 10)).join(", ");
+}
+/** What the slots with a place of their own are for, by number. */
+const SLOT_IS: ReadonlyMap<number, string> = new Map([
+  [5, "head"],
+  [6, "chest"],
+  [7, "legs"],
+  [8, "feet"],
+  [45, "offhand"],
+]);
+/** The slots `first` to `last`, with what one of them is; `held` when it's the one in its hand. */
+export function slotsLabel(first: number, last: number, held: boolean): string {
+  if (first !== last) {
+    return `Slots ${first}–${last}`;
+  }
+  const hotbar = first >= HOTBAR && first < HOTBAR + 9 ? `hotbar ${first - HOTBAR + 1}` : undefined;
+  const is = SLOT_IS.get(first) ?? hotbar;
+  const marks = [is, held ? "in its hand" : undefined].filter((mark) => mark !== undefined);
+  return [`Slot ${first}`, marks.join(", ")].filter((part) => part !== "").join(" · ");
+}
+/** What a slot holds isn't known since `at` (ms since the epoch). */
+export function notKnownSince(at: number): string {
+  return `Not known since ${formatClockSeconds(new Date(at).toISOString())}`;
 }

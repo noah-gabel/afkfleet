@@ -28,6 +28,8 @@ import type { WatchStatus } from "../generated/WatchStatus";
 /** The bot's own slots: 5 to 8 the armor, 9 to 35 the main rows, 36 to 44 the hotbar, 45 the offhand. */
 export const FIRST_SLOT = 5;
 export const LAST_SLOT = 45;
+/** The hotbar's first slot: the item in its hand is in slot `HOTBAR + held`. */
+export const HOTBAR = 36;
 
 /** How long a slot isn't known before it's shown faded, in milliseconds. */
 export const FADE_AFTER_MS = 10_000;
