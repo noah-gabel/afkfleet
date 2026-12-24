@@ -29,22 +29,16 @@ export function useRefusal(): [boolean, () => void] {
   return [refused > 0, () => setRefused((now) => now + 1)];
 }
 
-/** How long a button shows what came of a press, in real seconds: the user's version, and the alternative. */
-const RESULT_S = 4;
-const RESULT_LONG_S = 8;
+/** How long a button shows what came of a press, in real seconds (D2-9). */
+const RESULT_S = 8;
 
-/**
- * Whether a button still shows a result from `at` on the world's clock. With the alternative it stays for
- * longer, but not on a screen that was opened after it.
- */
+/** Whether a button still shows a result from `at` on the world's clock, on a screen that was open then. */
 export function useShows({
   clock,
   speed,
 }: Pick<World, "clock" | "speed">): (at: number) => boolean {
-  // Decided (D2-9): a result stays for the longer time, for everyone. It was an alternative before.
-  const long = true;
   const [opened] = useState(clock);
-  return (at) => clock - at < (long ? RESULT_LONG_S : RESULT_S) * speed && !(long && at < opened);
+  return (at) => clock - at < RESULT_S * speed && at >= opened;
 }
 
 export function QuickAction({

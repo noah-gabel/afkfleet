@@ -152,7 +152,7 @@ const BERRY_BOT: Bot = {
   nextSale: NOW + 40,
   done: 18_432,
   earned: 11_980_000,
-  balance: 270_300_000,
+  balance: 120_500_000,
   stars: 1_284,
   health: 18,
   hunger: 15,

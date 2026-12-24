@@ -287,7 +287,7 @@ async function rolling() {
       found.push(`${Math.round(at)} ms: from ${before} to ${value} in one frame`);
     }
   }
-  // It reads "270,30M": two changes are 2 469 of its last digit.
+  // It reads "120,50M": two changes are 2 469 of its last digit.
   return last - first < 2_400 ? ["the balance didn't change twice", ...found] : found;
 }
 
@@ -830,7 +830,8 @@ async function settings() {
     [{ tune: "blur:50" }, false],
     [{ topic: "d3", o: "e" }, false],
     [{ room: "compact" }, false],
-    [{ alt: "tight,result" }, true],
+    [{ alt: "tight,fix" }, true],
+    [{ alt: "tight,result" }, false],
     [{ alt: "tight,loud" }, false],
   ]) {
     const taken = await load(page, FILE, choices).then(
@@ -932,11 +933,11 @@ async function alternatives() {
   const panel = page.locator('[data-slot="tuning-panel"]');
   const text = () => panel.locator("output").first().innerText();
   const plain = await text();
-  for (const id of ["result", "fix"]) {
+  for (const id of ["labels", "fix"]) {
     await entry(page, id).getByRole("button", { name: "Show the alternative" }).click();
   }
   const both = await text();
-  if (!plain.endsWith('"alternatives":[]}') || !both.endsWith('"alternatives":["fix","result"]}')) {
+  if (!plain.endsWith('"alternatives":[]}') || !both.endsWith('"alternatives":["fix","labels"]}')) {
     found.push(`the settings say ${plain.slice(-24)}, then ${both.slice(-34)}`);
   }
   await panel.getByRole("button", { name: "Reset" }).click();
@@ -945,21 +946,19 @@ async function alternatives() {
   }
   await panel.getByLabel("Paste settings").fill(both);
   await panel.getByRole("button", { name: "Apply" }).click();
-  if ((await text()) !== both || !page.url().includes("&alt=fix,result")) {
+  if ((await text()) !== both || !page.url().includes("&alt=fix,labels")) {
     found.push("pasting the settings doesn't bring them back");
   }
   await page.close();
   return found;
 }
 
-/** What a payout brought is said for 4 seconds, with the alternative for 8 or until another screen opens. */
+/** What a payout brought is said for 8 seconds, or until another screen opens (D2-9). */
 async function aResultStays() {
   const found = [];
-  for (const [choices, name, seconds] of [
-    [{ who: "user" }, "D3", 4],
-    [{ who: "user", alt: "result" }, "D3", 8],
-    [{ topic: "d1", o: "e", who: "user" }, "D1", 4],
-    [{ topic: "d1", o: "e", who: "user", alt: "result" }, "D1", 8],
+  for (const [choices, name] of [
+    [{ who: "user" }, "D3"],
+    [{ topic: "d1", o: "e", who: "user" }, "D1"],
   ]) {
     const page = await open(choices);
     const card = app(page).locator('li[data-key="BerryBot"]');
@@ -976,19 +975,17 @@ async function aResultStays() {
     await pay.click();
     const from = await until(true);
     const stayed = ((await until(false)) - from) / 1_000;
-    if (Math.abs(stayed - seconds) > 0.8) {
-      found.push(`${name}: it stays ${stayed.toFixed(1)} s instead of ${seconds}`);
+    if (Math.abs(stayed - 8) > 0.8) {
+      found.push(`${name}: it stays ${stayed.toFixed(1)} s instead of 8`);
     }
-    if (seconds === 8) {
-      await pay.click();
-      await until(true);
-      await button(page, /^AfkBot1$/).click();
-      await page.waitForTimeout(400);
-      await named(page, "back").click();
-      await page.waitForTimeout(400);
-      if (await paid()) {
-        found.push(`${name}: it's still there after another screen`);
-      }
+    await pay.click();
+    await until(true);
+    await button(page, /^AfkBot1$/).click();
+    await page.waitForTimeout(400);
+    await named(page, "back").click();
+    await page.waitForTimeout(400);
+    if (await paid()) {
+      found.push(`${name}: it's still there after another screen`);
     }
     await page.close();
   }

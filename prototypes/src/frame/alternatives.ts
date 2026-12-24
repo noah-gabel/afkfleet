@@ -7,7 +7,7 @@ import { createContext, useContext } from "react";
 import type { Persona } from "../shared/world/types";
 import type { WindowSize } from "./choices";
 
-export type AlternativeId = "tight" | "inventory" | "fix" | "labels" | "result";
+export type AlternativeId = "tight" | "inventory" | "fix" | "labels";
 
 /** The screen an entry shows on. */
 export interface Visit {

@@ -7,7 +7,7 @@ import { Button, StatusLine } from "../shared/ui";
 import type { StageProps } from "./stage";
 
 const LINES = [
-  { id: "payout", name: "Pay out", says: "has 270,30M of 300M" },
+  { id: "payout", name: "Pay out", says: "has 120,50M of 300M" },
   { id: "eat", name: "Eat", says: "hunger 15, eats below 14" },
   { id: "stars", name: "Stars to spawners", says: "from 64 stars" },
 ];

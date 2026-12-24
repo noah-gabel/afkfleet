@@ -120,7 +120,7 @@ export const EVENING = 15_260_000;
 
 /** When each selling bot came online today, and what it sells. */
 const SELLERS: Readonly<Record<string, { from: number; item: string }>> = {
-  BerryBot: { from: 8 * HOUR + 2 * 60, item: "Sweet berries" },
+  BerryBot: { from: 9 * HOUR + 43 * 60, item: "Sweet berries" },
   Miner_2: { from: 10 * HOUR + 5 * 60, item: "Stone" },
 };
 
@@ -192,6 +192,10 @@ function retold(event: FleetEvent): readonly FleetEvent[] {
   }
   if (bot === "AfkBot1" && day === 2) {
     return [];
+  }
+  if (bot === "BerryBot" && phrase === "started BerryBot") {
+    // What it has now is what it sold since, and the little it had before.
+    return [{ ...event, time: "09:42" }];
   }
   if (bot !== "Miner_2") {
     return [event];

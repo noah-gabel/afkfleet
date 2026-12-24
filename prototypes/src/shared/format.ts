@@ -1,7 +1,7 @@
 // Numbers and times as the prototype writes them. Money and stars follow the server's own way
-// ("270,30M", "1.284"), so a value reads the same here and in the game.
+// ("120,50M", "1.284"), so a value reads the same here and in the game.
 
-/** `value` as the server writes money: `1,28B`, `270,30M`, `41,6K`, `900`. */
+/** `value` as the server writes money: `1,28B`, `120,50M`, `41,6K`, `900`. */
 export function money(value: number, digits = 2): string {
   if (value >= 1_000_000_000) {
     return `${(value / 1_000_000_000).toFixed(2).replace(".", ",")}B`;

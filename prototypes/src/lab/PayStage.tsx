@@ -42,7 +42,7 @@ export function PayStage({ there, slow, onPress, onThere }: StageProps) {
           name="Pay out now"
           busy="Paying out…"
           progress={step === null || isDone ? null : step / STEPS}
-          result={isDone ? "Paid 270,30M" : null}
+          result={isDone ? "Paid 120,50M" : null}
           ofWhat="BerryBot"
           says="Press again to take it back"
           onPress={onPress}

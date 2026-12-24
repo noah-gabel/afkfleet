@@ -157,20 +157,12 @@ async function screens() {
 
 // ---- the problems and their alternatives
 
-/** Pays out on BerryBot's card, and waits for five seconds once it says what was paid. */
-async function payOut(page) {
-  const card = app(page).locator('li[data-key="BerryBot"]');
-  await card.getByRole("button", { name: /^Pay out now/ }).click();
-  await card.getByRole("button").filter({ hasText: /^Paid/ }).waitFor({ timeout: 15_000 });
-  await page.waitForTimeout(5_000);
-}
 /** Each entry of the tuning panel, on the screen its button leads to. */
 const PROBLEMS = {
   tight: { says: "two whole bots at 800×600", who: "admin", w: 800 },
   inventory: { says: "no inventory at 800×600", w: 800, steps: [/^BerryBot/] },
   fix: { says: "“Start” is the loudest", who: "admin", w: 1100 },
   labels: { says: "labels look like buttons", w: 1100, steps: [/^SpareAlt/] },
-  result: { says: "a result, five seconds after it came", w: 1100, steps: [payOut] },
 };
 
 async function problems() {

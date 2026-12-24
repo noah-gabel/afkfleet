@@ -655,7 +655,7 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
       who: "user",
       time: "real",
       ...choices,
-      ...(file === "changed" ? { alt: "tight,inventory,fix,labels,result" } : {}),
+      ...(file === "changed" ? { alt: "tight,inventory,fix,labels" } : {}),
       m: 3,
       look,
       t: theme,

@@ -69,7 +69,7 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | `right` | `control`, `manage` | D3 only: what the admin may do with `Miner_2`, which `sam` shares with them. Without it, Control |
 | `time` | `fast`, `real` | D3 only: how fast the fake world's clock goes (below) |
 | `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
-| `alt` | such as `tight,fix` | Which alternatives of the tuning panel are on: `tight`, `inventory`, `fix`, `labels`, `result` |
+| `alt` | such as `tight,fix` | Which alternatives of the tuning panel are on: `tight`, `inventory`, `fix`, `labels` |
 | `panel` | `open` | The tuning panel is open |
 | `names` | `on` | The names are on (below) |
 | `only` | as `o` | One option, with the choices of topic and option hidden: for a friend who shouldn't see the others |
@@ -188,7 +188,6 @@ Each entry says what goes wrong with the user's values. **Go there** opens the s
 | No inventory at 800×600 (`inventory`) | A bot's page shows nothing of the inventory without scrolling | In a small window it stands first at the right, over the live view |
 | “Start” is the loudest (`fix`) | The only button in the accent on the overview is "Start" on a bot that was stopped on purpose | The accent is on "Sign in again" and "See the agents"; "Start" on a card is quiet |
 | Labels look like buttons (`labels`) | "Java", "Stopped" and "HugoSMP preset" have the buttons' grey ground | What can't be pressed has no ground |
-| A result is gone in 4 seconds (`result`) | Whoever looks away misses what "Pay out now" did | It stays for 8 seconds, or until another screen opens |
 
 The list is `src/frame/alternatives.ts`. An entry stands there only if it was measured or seen: contrast, blur and the spring's bounce were measured too, and gave none.
 
