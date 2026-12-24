@@ -1628,6 +1628,13 @@ fn a_slot_told_in_a_window_nobody_saw_leaves_the_36_unknown(#[case] opens: Vec<u
 #[rstest]
 #[case::with_no_screen_open(|_: &mut Scene| {})]
 #[case::with_a_chest_closed_before(|scene: &mut Scene| { scene.chest(); scene.closes(); })]
+// A server numbers its windows anew for a player it makes anew, and a
+// lectern's window has none of the bot's slots.
+#[case::with_the_number_of_a_lectern_before(|scene: &mut Scene| {
+    scene.receives(opening_in(OTHER, MenuKind::Lectern));
+    scene.closes();
+    scene.receives(respawn_keeping(0));
+})]
 fn a_slot_told_in_a_window_nobody_heard_of_leaves_the_36_unknown(#[case] before: fn(&mut Scene)) {
     let mut scene = Scene::told();
     before(&mut scene);
