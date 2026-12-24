@@ -420,6 +420,14 @@ impl OwnSlots {
         }
     }
 
+    /// What the frame's packets told so far of the bot's 36 slots, each by its
+    /// place among them.
+    pub(super) fn told_so_far(&self) -> impl Iterator<Item = (usize, &ItemStack)> {
+        (self.frame.iter())
+            .filter(|(index, tell)| Slots::MAIN.holds(**index) && !tell.left_out)
+            .filter_map(|(index, tell)| Some((index.checked_sub(WINDOW_0_FIRST)?, tell.stack()?)))
+    }
+
     /// Whether the frame's end has something to put right.
     pub(super) fn is_unsettled(&self) -> bool {
         !self.frame.is_empty() || self.opened_in_the_frame
@@ -435,9 +443,10 @@ impl OwnSlots {
         }
         for (index, tell) in core::mem::take(&mut self.frame) {
             let one = Slots::one(index);
-            // The armor and the offhand are window 0's, whatever is open.
+            // The armor and the offhand are window 0's, whatever is open,
+            // and so are all of them beside a container that has none.
             let (known, copy) = match self.open {
-                Some(open) if Slots::MAIN.holds(index) => {
+                Some(open) if Slots::MAIN.holds(index) && open.told_in != ToldIn::Nowhere => {
                     (open.told.holds(index), open.told_in.copy())
                 }
                 _ => {

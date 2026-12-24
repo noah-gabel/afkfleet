@@ -705,7 +705,15 @@ fn read_packets(
                     continue;
                 }
                 if !kind.shows_slots() && menus.kept.is_none() {
-                    menus.kept = Some(Box::new(bots_slots(&inventory)));
+                    // A close of the frame, before this opening, may have
+                    // taken from window 0 what was told of it.
+                    let mut slots = bots_slots(&inventory);
+                    for (index, stack) in menus.own.told_so_far() {
+                        if let Some(slot) = slots.get_mut(index) {
+                            slot.clone_from(stack);
+                        }
+                    }
+                    menus.kept = Some(Box::new(slots));
                 }
                 let_go(&mut commands, bot);
             }
