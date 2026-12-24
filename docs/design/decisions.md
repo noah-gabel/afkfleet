@@ -284,3 +284,9 @@ Asked because D9-1's rule 3 (a preset applies only where someone with Manage pic
 - **Not chosen:** every preset picked, the shipped one included; the shipped one applying by itself with a "No preset" choice per bot.
 - **Reason:** a new friend's bot just works, and the rule's reason holds: nobody can change the commands another person's bot types.
 - **What it binds:** D1-4 stands. A bot's setup holds "the shipped preset of its server" or a picked preset with its version.
+
+### D9-3. No switch: a preset shows for everyone who may see the bot (2026-12-24)
+Asked because both reviewers found the per-person switch misleading: with it off a bot still sells and pays out, and what a preset types stood at a switch that changes nothing on the account.
+- **Chosen:** no switch at all. A bot on a preset's server shows what the preset brings to everyone who may see that bot.
+- **Not chosen:** a view switch said plainly (the design track's recommendation); a switch that also stops the person's bots.
+- **What it binds:** **it replaces D1-3** (a preset is switched on by each app user for themselves) and the switch in D1-6: under "Servers" a person sees the presets and their own bots' servers, with nothing to switch. Nothing is stored per person for presets. What a job types on an account, and the note on the server's rules, are shown where a job is set on a bot. The first run's "Where do your bots play?" only says where the first bot will play.

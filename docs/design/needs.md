@@ -23,7 +23,7 @@ Approved in the broad overview on 2026-12-23 (D1-2 to D1-10).
 | A bot's job in one or two words, and its status line | From D3 | No | The word: on change. The line: every 5 s is enough | The mode's name, as today |
 | "Online 2 of 3" | Counted in the app from the list | Yes | Live | Not shown until the list is there |
 | "1 bot needs you" | Counted in the app from the marks above | Yes | Live | Not shown |
-| A bot's balance and other preset values, and "Together" | **New (D1-4):** each bot on a server with a preset reads its values by itself, whoever has the preset on. Per bot: each value, and when it was read. Shown only to a person who switched that preset on (D1-3) | No | After each sale or payout, and otherwise once a minute | A dash. A value older than 5 minutes shows its age. "Together" adds only values it has, and says so when a bot is left out |
+| A bot's balance and other preset values, and "Together" | **New (D1-4):** each bot on a server with a preset reads its values by itself, whoever has the preset on. Per bot: each value, and when it was read. Shown to everyone who may see the bot (D9-3) | No | After each sale or payout, and otherwise once a minute | A dash. A value older than 5 minutes shows its age. "Together" adds only values it has, and says so when a bot is left out |
 | Health and hunger on a card (if D4 keeps them there) | The live facts' `vitals` part for every bot on the overview at once | **Contract** (ui-contract, "A bot's live facts": `vitals` for up to 256 bots at once, a change within a second; the agent's, the server's and the app's sides still to come) | Every 5 to 10 s is enough on a card | The card without them |
 | Start and Stop on a card | The start and stop actions | Yes | - | Disabled, with why (no Control) |
 | "Sign in again" on a card | The link-again flow | Yes | - | - |
@@ -36,7 +36,7 @@ Approved in the broad overview on 2026-12-23 (D1-2 to D1-10).
 
 | What the screen shows | Needs | Exists | How fresh | While it's missing |
 |---|---|---|---|---|
-| The presets, each with its switch | The presets ship with the app (D9 decides their form). **New (D1-3):** which presets a person has on. Where that's kept (the fleet's server, so it follows the person to another PC, or the PC) is a question for D9 | No | On change | All presets off |
+| The presets | Which presets exist and what each brings comes from the fleet's server, never from the app. There is **no switch** (D9-3, which replaces D1-3): nothing is kept per person | No | On opening | The servers of the person's own bots alone |
 | The servers the person's own bots play on | From the person's bots. A bot shared with View only doesn't tell its server (S54) and isn't listed | Yes | With the bots list | - |
 | A server's icon, MOTD, ping and version | **New (D1-7):** an agent asks the server, as a client's server list does. The answer is a stranger's content: the MOTD is cleaned like chat and bounded, the icon bounded in size and format | No | Asked when the screen opens, and at most once a minute for one server | The name and address alone, with "not asked yet"; with no agent online, "no agent is online to ask" |
 | The version check | The version the bots run, against the server's answer | The bots' version: to check | With the status | No check shown |
