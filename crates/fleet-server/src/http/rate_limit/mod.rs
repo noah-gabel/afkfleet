@@ -15,7 +15,9 @@
 //!   class `Watch`, the user's own limit of watches of the bots' live facts
 //!   ([`RateLimits::check_facts_watch`]): a page renews its watch every ten
 //!   seconds, and neither takes from the other
-//!   ([`RateLimits::check_authed`]; Plan.md P18.7; ADR-0063, F6).
+//!   ([`RateLimits::check_authed`]; Plan.md P18.7; ADR-0063, F6). How many of
+//!   a user's sessions watch at once is `app::live_facts`'s to bound; what it
+//!   refuses counts here ([`RateLimits::facts_session_refused`]).
 //! - **Creating a grant by a username spends its own per-user limit** too,
 //!   in its handler, since each one tries a name
 //!   ([`RateLimits::check_grant_by_name`]; ADR-0018, group E).

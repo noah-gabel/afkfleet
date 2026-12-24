@@ -7,7 +7,9 @@
 //!
 //! - **A lease a session** ([`LiveFactsService::watch`]): the bots it
 //!   watches, each with its parts, for [`LEASE`]. Each request replaces it.
-//!   It ends with an empty request, by its time, or with its session.
+//!   It ends with an empty request, by its time, or soon after its session:
+//!   [`LiveFactsSweep`] asks after every commit, and for every new lease,
+//!   whether the session still counts.
 //! - **What an agent is asked for** is the union of every live lease's parts
 //!   for a bot. A watch goes out when that union changes, when the bot is
 //!   placed anew or its agent comes back, and with no part once no lease
@@ -38,7 +40,8 @@
 //! - An agent's facts of one bot are taken at most one every
 //!   [`TOLD_EVERY`], [`TOLD_BURST`] at once, by the server's own count. What
 //!   comes faster is lost, and said so: its parts are forgotten and asked
-//!   for again, at most once in [`ASK_AGAIN`].
+//!   for again, at most once in [`ASK_AGAIN`]. After the first one lost, the
+//!   rest of a flood does nothing, and copies nothing under the lock.
 //! - **Memory:** the heaviest inventory weighs 0.55 MB (41 slots of at most
 //!   13.3 kB; fleet-core bounds every text of an item), and vitals and a
 //!   place 0.3 kB. A lease names one bot at most with its inventory, so the
