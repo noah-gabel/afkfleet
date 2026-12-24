@@ -9,13 +9,14 @@
 //   change: a component that remounts sends nothing.
 // - **One request at a time.** What changes during one goes out after its answer.
 // - **404:** a bot it named is gone, and the answer doesn't say which. It reads every bot and sends the
-//   watch without the missing ones. Where none is missing the server is one older than live facts,
-//   which answers any path it doesn't know so: the page says that nothing comes of those bots, and
-//   the renewals go on, for the day it's updated, without reading every bot again until the watch
-//   names another one, or a screen's read or a refetch may have said something new. **403:** the person doesn't manage the bot whose place it asked:
+//   watch without the missing ones. **403:** the person doesn't manage the bot whose place it asked:
 //   it sends the watch without that place. Either is named again only once the server says the bot
 //   is there, or managed (`stores.facts.seen`), and at the next renewal then: so a server that
 //   contradicts itself is never asked in a loop.
+// - **A 404 with every bot there** is a server's that is older than live facts: it answers so on any
+//   path it doesn't know. The page says that nothing comes of those bots, and the renewals go on, for
+//   the day it's updated. Every bot is read again only when the watch names another one, or after a
+//   screen's read of the bots or a refetch, which may have said something new.
 // - **429:** what's shown stays, and nothing is sent before the next renewal, or before the wait the
 //   server asked for where that's longer, whatever changes meanwhile. After any other failure the
 //   next renewal tries again. While they go on being refused the watch the server has runs out, and

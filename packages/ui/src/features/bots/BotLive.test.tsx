@@ -390,6 +390,29 @@ describe("a watch that ran out", () => {
     },
   );
 
+  it("is said when it runs out, though nothing is asked and nothing comes just then", async () => {
+    let asked = 0;
+    const { card, time, sent } = await live(WHOLE, {
+      handlers: {
+        watchFacts: async ({ bots }) => {
+          asked += 1;
+          if (asked > 1) {
+            // Sent after 10 seconds: the next one goes out after 35.
+            throw refusal(429, "rate_limited", { retry_after_secs: 25 });
+          }
+          return answerOf(...bots.map(({ bot_id }) => [bot_id, WHOLE] as const));
+        },
+      },
+    });
+
+    await time.advance(29_000);
+    expect(within(card()).queryByText(LAST_KNOWN)).toBeNull();
+    await time.advance(1_500);
+
+    expect(within(card()).getByText(LAST_KNOWN)).toBeTruthy();
+    expect(sent()).toHaveLength(2);
+  });
+
   it("isn't said while renewals are granted", async () => {
     const { time, mark } = await granted(WHOLE);
 
