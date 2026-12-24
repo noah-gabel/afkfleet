@@ -277,3 +277,10 @@ Asked among: the order both reviews proposed; the fleet's own copy as the protot
 - **The order:** "first the shipped presets, then the admin's corrections, then own presets and copies. Keep the first two steps simple, but choose the file format so that step three doesn't need a new one."
 - **Not chosen:** presets that bring their own jobs (B); a fleet copy an admin edits for everyone, commands included (C as drafted).
 - **What it binds:** a preset is one form of file for all three kinds (shipped, a person's own, a copy), and a bot's setup names which preset it uses and at which version. Rule 7 means the audit log holds a corrected value's old and new text, which it doesn't for a server's settings today. Rule 8 makes "sent, and the answer wasn't understood" an end of its own for a payout.
+
+### D9-2. A shipped preset applies by itself; a person's own is picked (2026-12-24)
+Asked because D9-1's rule 3 (a preset applies only where someone with Manage picked it) met D1-4 (every bot on a preset's server reads its values by itself).
+- **Chosen:** a bot on a server with a shipped preset uses it by itself, by the server's address, with the admin's corrections to what it reads. Picking is for a person's own preset, a copy or a shared one: only someone with Manage on a bot can put one of those on it, in place of the shipped one.
+- **Not chosen:** every preset picked, the shipped one included; the shipped one applying by itself with a "No preset" choice per bot.
+- **Reason:** a new friend's bot just works, and the rule's reason holds: nobody can change the commands another person's bot types.
+- **What it binds:** D1-4 stands. A bot's setup holds "the shipped preset of its server" or a picked preset with its version.
