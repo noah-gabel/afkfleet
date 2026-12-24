@@ -24,17 +24,33 @@
 //! one told ends at the configuration's start. One the server told in a
 //! packet azalea couldn't read (ADR-0062) isn't known either, and since such
 //! a packet says only its name, no slot it may have been is.
+//!
+//! **The packets of one frame:** azalea takes all of them before fleet-mc
+//! reads the first, and a close fleet-mc asks for comes after both. So what
+//! each told of a slot is noted in the order they came ([`Tell`]), and once
+//! the frame's closes ran, the last of them is put into azalea's copy where
+//! it isn't there already ([`OwnSlots::settle`]). A slot azalea and a
+//! vanilla client leave out is only compared: of a window the bot has
+//! closed, before the server read the close, and of window 0 beside an open
+//! container. If it isn't what azalea's copy has, it isn't known.
 
+use core::ops::Range;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use azalea::ecs::change_detection::Mut;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
 use azalea::entity::inventory::Inventory;
+use azalea::inventory::Player;
+use azalea::protocol::packets::game::ClientboundGamePacket;
 use azalea::registry::item::ItemStack;
 use fleet_core::live::{LiveSlot, SlotValue};
 use fleet_core::mode::HotbarSlot;
-use fleet_core::script::menu::ScreenKind;
+use fleet_core::script::menu::{ScreenKind, WindowId};
 
 use super::read::live_item;
-use super::{BOTS_SLOTS, Menus, WINDOW_0_FIRST, servers_bots_slots};
+use super::{BOTS_SLOTS, Menus, WINDOW_0_FIRST, Within, held_in, put_right, servers_bots_slots};
 
 /// A set of the bot's own slots, by window 0's numbers: a bit each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -62,8 +78,27 @@ impl Slots {
         Self(self.0 & !other.0)
     }
 
-    fn holds(self, slot: LiveSlot) -> bool {
-        self.0 & Self::one(usize::from(slot.get())).0 != 0
+    fn holds(self, index: usize) -> bool {
+        self.0 & Self::one(index).0 != 0
+    }
+}
+
+/// Which slot of window 0 the slot `index` of a container of `kind` is, as
+/// the server numbers it; `None` for one of the container's own.
+fn of_container(kind: ScreenKind, index: usize) -> Option<usize> {
+    index
+        .checked_sub(first_of(kind)?)
+        .filter(|of_36| *of_36 < BOTS_SLOTS)
+        .map(|of_36| WINDOW_0_FIRST + of_36)
+}
+
+/// Where the bot's 36 slots start in the window of a container of `kind`,
+/// as the server numbers it; `None` if it has none of them.
+fn first_of(kind: ScreenKind) -> Option<usize> {
+    if kind.shows_slots() {
+        Some(usize::from(kind.own_slots()))
+    } else {
+        servers_bots_slots(kind)
     }
 }
 
@@ -82,24 +117,66 @@ enum ToldIn {
     Unseen,
 }
 
+impl ToldIn {
+    /// The one of azalea's copies that has them.
+    const fn copy(self) -> Within {
+        match self {
+            Self::Container => Within::Screen,
+            Self::Kept | Self::Nowhere | Self::Unseen => Within::Window0,
+        }
+    }
+}
+
+/// A container as the server opened it.
+#[derive(Debug, Clone, Copy)]
+struct Container {
+    window: WindowId,
+    kind: ScreenKind,
+}
+
 /// The container that's open, and which of the bot's 36 slots it told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 struct OpenContainer {
+    /// `None` for one the bot doesn't have.
+    container: Option<Container>,
     told_in: ToldIn,
     told: Slots,
 }
 
-/// Which of azalea's copies has a slot as the server last told it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Copy {
-    /// Window 0, the bot's own inventory.
-    Window0,
-    /// The open container's.
-    Container,
+/// The container the bot had last. The server may go on telling slots in its
+/// window until it has read the bot's close.
+#[derive(Debug, Clone, Copy)]
+struct Past {
+    container: Container,
+    /// Whether the frame that opened it closes it too (`super::close_too`):
+    /// what it tells until then counts.
+    closes_too: bool,
+}
+
+/// What a packet of the frame told of one slot. The packet is shared, never
+/// a stack copied: a server chooses how large one is.
+#[derive(Debug, Clone)]
+struct Tell {
+    packet: Arc<ClientboundGamePacket>,
+    /// Which of a whole content's items it is.
+    item: usize,
+    /// Whether azalea leaves it out, as a vanilla client does.
+    left_out: bool,
+}
+
+impl Tell {
+    fn stack(&self) -> Option<&ItemStack> {
+        match &*self.packet {
+            ClientboundGamePacket::ContainerSetContent(content) => content.items.get(self.item),
+            ClientboundGamePacket::ContainerSetSlot(slot) => Some(&slot.item_stack),
+            ClientboundGamePacket::SetPlayerInventory(slot) => Some(&slot.contents),
+            _ => None,
+        }
+    }
 }
 
 /// Which of the bot's own slots the server told, and where.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct OwnSlots {
     /// Whether a whole content came since the bot entered its world: the
     /// server says which hotbar slot is selected right before the first.
@@ -108,6 +185,10 @@ pub(super) struct OwnSlots {
     /// is open.
     window_0: Slots,
     open: Option<OpenContainer>,
+    past: Option<Past>,
+    /// The last packet of the frame that told each slot, by window 0's
+    /// numbers, until the frame's end.
+    frame: BTreeMap<usize, Tell>,
 }
 
 impl OwnSlots {
@@ -117,25 +198,36 @@ impl OwnSlots {
         *self = Self::default();
     }
 
-    /// The server opened a screen of `kind`.
-    pub(super) fn opened(&mut self, kind: ScreenKind) {
-        self.open_in(if kind.shows_slots() {
+    /// The server opened a screen of `kind` in `window`.
+    pub(super) fn opened(&mut self, window: WindowId, kind: ScreenKind) {
+        let told_in = if kind.shows_slots() {
             ToldIn::Container
         } else if servers_bots_slots(kind).is_some() {
             ToldIn::Kept
         } else {
             ToldIn::Nowhere
-        });
+        };
+        self.open_in(Some(Container { window, kind }), told_in);
     }
 
     /// The server opened a window the bot doesn't have.
     pub(super) fn opened_unseen(&mut self) {
-        self.open_in(ToldIn::Unseen);
+        self.open_in(None, ToldIn::Unseen);
+    }
+
+    /// The server opened a screen of `kind` in `window`, which the frame
+    /// closes too: it was never open here.
+    pub(super) fn opened_and_closes_too(&mut self, window: WindowId, kind: ScreenKind) {
+        self.closed();
+        self.past = Some(Past {
+            container: Container { window, kind },
+            closes_too: true,
+        });
     }
 
     /// A container that opens in place of another: azalea copies nothing of
     /// the one before into window 0, which is as it was at its opening.
-    fn open_in(&mut self, told_in: ToldIn) {
+    fn open_in(&mut self, container: Option<Container>, told_in: ToldIn) {
         if self
             .open
             .is_some_and(|before| before.told_in == ToldIn::Container)
@@ -144,6 +236,7 @@ impl OwnSlots {
         }
         self.closed();
         self.open = Some(OpenContainer {
+            container,
             told_in,
             told: Slots::default(),
         });
@@ -156,6 +249,10 @@ impl OwnSlots {
         let Some(open) = self.open.take() else {
             return;
         };
+        self.past = open.container.map(|container| Past {
+            container,
+            closes_too: false,
+        });
         self.window_0 = match open.told_in {
             // Window 0 is as it was before, and the server tells what
             // changed.
@@ -166,38 +263,159 @@ impl OwnSlots {
         };
     }
 
-    /// Window 0's whole content came, `whole` if it has every slot.
-    pub(super) fn told_window_0(&mut self, whole: bool) {
-        if whole {
+    /// The container that ended in the frame made place for another one
+    /// before azalea closed its copy of it: nothing of it was copied back.
+    pub(super) fn never_copied_back(&mut self) {
+        self.window_0 = self.window_0.without(Slots::MAIN);
+    }
+
+    /// Notes what `packet` told of slot `index` of window 0.
+    fn tell(
+        &mut self,
+        packet: &Arc<ClientboundGamePacket>,
+        item: usize,
+        index: usize,
+        left_out: bool,
+    ) {
+        if Slots::ALL.holds(index) {
+            let packet = Arc::clone(packet);
+            self.frame.insert(
+                index,
+                Tell {
+                    packet,
+                    item,
+                    left_out,
+                },
+            );
+        }
+    }
+
+    /// Window 0's content came in `packet`, with so many `items`.
+    pub(super) fn told_window_0(&mut self, packet: &Arc<ClientboundGamePacket>, items: usize) {
+        if items > Player::OFFHAND_SLOT {
             self.entered = true;
             self.window_0 = Slots::ALL;
         }
-    }
-
-    /// The open container's whole content came, `whole` if it has the bot's
-    /// 36 slots.
-    pub(super) fn told_container(&mut self, whole: bool) {
-        if let Some(open) = &mut self.open {
-            open.told = match open.told_in {
-                ToldIn::Container | ToldIn::Kept if whole => Slots::MAIN,
-                _ => Slots::default(),
-            };
+        for index in (0..items).take(Player::OFFHAND_SLOT + 1) {
+            self.tell(packet, index, index, false);
         }
     }
 
-    /// Slot `index` of window 0 came, by itself, and is in every copy of it.
-    pub(super) fn told_slot(&mut self, index: usize) {
-        self.window_0 = self.window_0.and(Slots::one(index));
-        self.told_in_container(index);
+    /// The open container's content came in `packet`, with so many `items`.
+    pub(super) fn told_container(&mut self, packet: &Arc<ClientboundGamePacket>, items: usize) {
+        let Some(open) = &mut self.open else {
+            return;
+        };
+        let first = open.container.and_then(|of| first_of(of.kind));
+        open.told = match (open.told_in, first) {
+            (ToldIn::Container | ToldIn::Kept, Some(first)) if items >= first + BOTS_SLOTS => {
+                Slots::MAIN
+            }
+            _ => Slots::default(),
+        };
+        let Some(first) = first else {
+            return;
+        };
+        for (item, index) in (first..items).zip(WINDOW_0_FIRST..WINDOW_0_FIRST + BOTS_SLOTS) {
+            self.tell(packet, item, index, false);
+        }
     }
 
-    /// The open container's slot that is the bot's slot `index` of window 0
-    /// came by itself.
-    pub(super) fn told_in_container(&mut self, index: usize) {
+    /// Slot `index` of window 0 came in `packet`, by itself, and is in every
+    /// copy of it.
+    pub(super) fn told_slot(&mut self, packet: &Arc<ClientboundGamePacket>, index: usize) {
+        self.window_0 = self.window_0.and(Slots::one(index));
         if let Some(open) = &mut self.open
             && matches!(open.told_in, ToldIn::Container | ToldIn::Kept)
         {
             open.told = open.told.and(Slots(Slots::one(index).0 & Slots::MAIN.0));
+        }
+        self.tell(packet, 0, index, false);
+    }
+
+    /// Slot `index` of window 0 came in `packet` while a container is open,
+    /// where azalea leaves it out.
+    pub(super) fn left_out(&mut self, packet: &Arc<ClientboundGamePacket>, index: usize) {
+        self.tell(packet, 0, index, true);
+    }
+
+    /// The open container's slot `item` came in `packet` by itself, as the
+    /// server numbers it.
+    pub(super) fn told_in_container(&mut self, packet: &Arc<ClientboundGamePacket>, item: usize) {
+        let Some(open) = &mut self.open else {
+            return;
+        };
+        let Some(index) = open.container.and_then(|of| of_container(of.kind, item)) else {
+            return;
+        };
+        open.told = open.told.and(Slots::one(index));
+        self.tell(packet, item, index, false);
+    }
+
+    /// `items` of the container in `window` came in `packet`, which the bot
+    /// hasn't open.
+    pub(super) fn told_elsewhere(
+        &mut self,
+        packet: &Arc<ClientboundGamePacket>,
+        window: WindowId,
+        items: Range<usize>,
+    ) {
+        let Some(past) = self.past.filter(|past| past.container.window == window) else {
+            return;
+        };
+        for item in items {
+            if let Some(index) = of_container(past.container.kind, item) {
+                if past.closes_too {
+                    self.window_0 = self.window_0.and(Slots::one(index));
+                }
+                self.tell(packet, item, index, !past.closes_too);
+            }
+        }
+    }
+
+    /// Whether the frame's end has something to put right.
+    pub(super) fn is_unsettled(&self) -> bool {
+        !self.frame.is_empty() || self.past.is_some_and(|past| past.closes_too)
+    }
+
+    /// The frame's end, once every close it asked for ran: each slot its
+    /// packets told is in azalea's copy as the last of them told it, or it
+    /// isn't known.
+    pub(super) fn settle(&mut self, inventory: &mut Mut<'_, Inventory>) {
+        if let Some(past) = &mut self.past {
+            past.closes_too = false;
+        }
+        for (index, tell) in core::mem::take(&mut self.frame) {
+            let home = self
+                .home_of(index)
+                .and_then(|copy| Some((copy, slot_in(inventory, copy, index)?)));
+            match (home, tell.stack()) {
+                (Some((copy, at)), Some(stack)) if !tell.left_out => {
+                    put_right(inventory, copy, at, stack);
+                }
+                (Some((copy, at)), told) if held_in(inventory, copy, at) == told => {}
+                // Nothing of the slot is known already.
+                (None, _) if !tell.left_out => {}
+                _ => self.forget(Slots::one(index)),
+            }
+        }
+    }
+
+    /// Where slot `index` is told now, if it is known there. The armor and
+    /// the offhand are window 0's, whatever is open.
+    fn home_of(&self, index: usize) -> Option<Within> {
+        match self.open {
+            Some(open) if Slots::MAIN.holds(index) => {
+                open.told.holds(index).then_some(open.told_in.copy())
+            }
+            _ => self.window_0.holds(index).then_some(Within::Window0),
+        }
+    }
+
+    fn forget(&mut self, slots: Slots) {
+        self.window_0 = self.window_0.without(slots);
+        if let Some(open) = &mut self.open {
+            open.told = open.told.without(slots);
         }
     }
 
@@ -233,18 +451,12 @@ impl OwnSlots {
     }
 
     /// Where `slot` is as the server last told it; `None` if it isn't known.
-    fn copy_of(&self, slot: LiveSlot) -> Option<Copy> {
+    fn copy_of(&self, slot: LiveSlot) -> Option<Within> {
         let (told, copy) = match self.open {
-            None => (self.window_0, Copy::Window0),
-            Some(open) => (
-                open.told,
-                match open.told_in {
-                    ToldIn::Container => Copy::Container,
-                    ToldIn::Kept | ToldIn::Nowhere | ToldIn::Unseen => Copy::Window0,
-                },
-            ),
+            None => (self.window_0, Within::Window0),
+            Some(open) => (open.told, open.told_in.copy()),
         };
-        told.holds(slot).then_some(copy)
+        told.holds(usize::from(slot.get())).then_some(copy)
     }
 }
 
@@ -268,7 +480,9 @@ pub(crate) fn own_slots(world: &World, bot: Entity) -> Option<Known> {
     let held = HotbarSlot::try_from(inventory.selected_hotbar_slot).ok()?;
     let slots = LiveSlot::all()
         .filter_map(|slot| {
-            let stack = stack(inventory, own.copy_of(slot)?, slot)?;
+            let copy = own.copy_of(slot)?;
+            let at = slot_in(inventory, copy, usize::from(slot.get()))?;
+            let stack = held_in(inventory, copy, at)?;
             // A stack that can't be read as an item isn't an empty slot.
             let value = match stack {
                 ItemStack::Empty => SlotValue::Empty,
@@ -280,14 +494,13 @@ pub(crate) fn own_slots(world: &World, bot: Entity) -> Option<Known> {
     Some(Known { held, slots })
 }
 
-/// `slot` in azalea's `copy`.
-fn stack(inventory: &Inventory, copy: Copy, slot: LiveSlot) -> Option<&ItemStack> {
-    let index = usize::from(slot.get());
+/// Which slot of azalea's `copy` slot `index` of window 0 is.
+fn slot_in(inventory: &Inventory, copy: Within, index: usize) -> Option<usize> {
     match copy {
-        Copy::Window0 => inventory.inventory_menu.slot(index),
-        Copy::Container => {
+        Within::Window0 => Some(index),
+        Within::Screen => {
             let menu = inventory.container_menu.as_deref()?;
-            menu.slot(menu.player_slots_range().start() + index.checked_sub(WINDOW_0_FIRST)?)
+            Some(menu.player_slots_range().start() + index.checked_sub(WINDOW_0_FIRST)?)
         }
     }
 }
