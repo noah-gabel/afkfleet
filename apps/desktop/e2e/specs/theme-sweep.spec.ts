@@ -734,9 +734,12 @@ test("Home, its bots in every status, and a bot's screen", async ({ page, contex
   });
   await expect(main.getByRole("region", { name: "Timeline" }).getByText("Died")).toBeVisible();
   const toast = page.getByText("AfkBot1 died.");
+  // Tall enough for the timeline below the Live card, before the pointer rests on the toast at its foot.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await toast.hover();
   await bothThemes(page, "a bot, its timeline and a toast", { toasts: 1, keepPointer: true });
   await expect(toast).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole("link", { name: "Home", exact: true }).first().click();
   await expect(page.getByRole("link", { name: "Open AfkBot1" })).toBeVisible();
@@ -810,7 +813,7 @@ test("a bot's console in every look, and its screen stacked and loading", async 
 
   await page.setViewportSize({ width: 800, height: 600 });
   await expect(chat.getByText("The server said something")).toBeAttached();
-  await bothThemes(page, "a bot's screen, stacked", { end: "all" });
+  await bothThemes(page, "a bot's screen, stacked", { height: 900, end: "all" });
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // A bot this sign-in hasn't read yet, its read held.
@@ -849,17 +852,17 @@ test("a bot's live facts: known, faded, not known, and an agent too old", async 
   });
   await expect(page.getByText(/^Live updates paused/).first()).toBeAttached();
   await expect(live.getByText("13.5 of 20")).toBeVisible();
-  await bothThemes(page, "a bot, its live facts while live updates are down", { height: 1700 });
+  await bothThemes(page, "a bot, its live facts while live updates are down", { height: 1800 });
 
   await push(page, backend.tellFacts("AfkBot1", CONTAINER_OPENS));
   await ahead(page, 11_000);
   await push(page, backend.tellFacts("AfkBot1", { held: 1 }));
   await expect(live.getByText(/^Not known since/)).toHaveCount(5);
-  await bothThemes(page, "a bot, its armor not known for a while", { height: 1700 });
+  await bothThemes(page, "a bot, its armor not known for a while", { height: 1800 });
 
   await push(page, backend.tellFacts("AfkBot1", { forgotten: ["vitals", "place", "inventory"] }));
   await expect(live.getByText("Not known", { exact: true })).toHaveCount(11);
-  await bothThemes(page, "a bot, nothing known of its live facts", { height: 1100 });
+  await bothThemes(page, "a bot, nothing known of its live facts", { height: 1200 });
 
   backend.setBot("AfkBot1", { live: { status: "agent_too_old", facts: {} } });
   await push(page, { update: "refetch", reason: "resync" });
