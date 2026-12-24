@@ -1598,6 +1598,7 @@ fn a_slot_told_in_the_old_chest_after_a_respawn_is_the_last_word(
 fn the_old_chests_window_says_nothing_after_a_login(#[case] mut frame: Vec<Vec<u8>>) {
     let mut scene = Scene::told();
     scene.chest();
+    scene.bot_closes();
     frame.extend([sent(&held(0)), sent(&content(0, own()))]);
     scene.frame(frame);
     let before = scene.facts();
@@ -1765,7 +1766,10 @@ fn a_click_the_server_may_drop_for_a_screen_it_has_open_is_not_believed(
 /// it could drop the click for.
 #[rstest]
 #[case::by_the_server(Scene::closes)]
-#[case::by_the_bot(Scene::bot_closes)]
+#[case::by_the_bot(|scene: &mut Scene| {
+    scene.bot_closes();
+    scene.receives(reply());
+})]
 #[case::by_the_server_after_a_sign_editor(|scene: &mut Scene| {
     scene.receives(sign_editor());
     scene.closes();
