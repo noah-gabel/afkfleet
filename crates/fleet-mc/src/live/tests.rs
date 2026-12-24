@@ -1554,6 +1554,27 @@ fn a_slot_told_in_the_old_chest_after_a_respawn_is_the_last_word(
     assert_eq!(held_and_known(&facts), (Some(0), 40 + known_too));
 }
 
+/// Nobody read the respawn, so the bot still shows the chest: its copy of the
+/// bot's slots is the old one, and its close puts that into window 0.
+#[test]
+fn a_chests_slots_from_before_a_respawn_nobody_read_are_not_known() {
+    let mut scene = Scene::told();
+    scene.chest();
+
+    scene.frame([
+        cut(&respawn_keeping(3)),
+        sent(&held(0)),
+        sent(&content(0, other())),
+    ]);
+    scene.slot(WINDOW, CHEST_PLAYER, diamonds(3));
+    scene.closes();
+
+    let facts = scene.facts();
+    assert_eq!(known(&facts), [5, 6, 7, 8, 9, 45]);
+    assert_eq!(at(&facts, 5).as_deref(), Some("5 minecraft:stone"));
+    assert_eq!(at(&facts, 9).as_deref(), Some("3 minecraft:diamond"));
+}
+
 /// The same in a window nobody saw open: azalea couldn't read which kind it
 /// is, or leaves a mount's out. What comes in it may be any of the bot's 36
 /// slots, and what the server tells after it counts.
@@ -1579,6 +1600,22 @@ fn a_slot_told_in_a_window_nobody_saw_leaves_the_36_unknown(#[case] opens: Vec<u
     assert_eq!(at(&facts, 37).as_deref(), Some("2 minecraft:diamond"));
     scene.content(0, own());
     assert!(scene.facts().inventory_is_whole());
+}
+
+/// And where nobody could read even the name of the packet that opened it.
+#[rstest]
+#[case::with_no_screen_open(|_: &mut Scene| {})]
+#[case::with_a_chest_closed_before(|scene: &mut Scene| { scene.chest(); scene.closes(); })]
+fn a_slot_told_in_a_window_nobody_heard_of_leaves_the_36_unknown(#[case] before: fn(&mut Scene)) {
+    let mut scene = Scene::told();
+    before(&mut scene);
+    scene.frame([vec![0xff, 0x7f], sent(&held(0)), sent(&content(0, own()))]);
+    let told = scene.facts();
+
+    scene.slot(OTHER, CHEST_PLAYER, diamonds(3));
+
+    assert!(told.inventory_is_whole());
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
 }
 
 /// And in one that ends in the frame that told in it, whatever ends it: what

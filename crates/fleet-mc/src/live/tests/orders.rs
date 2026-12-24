@@ -235,7 +235,7 @@ impl Server {
     }
 
     fn says_something_rare(&mut self) -> (&'static str, Vec<Vec<u8>>) {
-        match self.below(5) {
+        match self.below(7) {
             0 => {
                 self.moves_the_bot();
                 self.holds_any();
@@ -266,6 +266,19 @@ impl Server {
                     title: mark(),
                 });
                 ("a screen nobody can read", vec![unread(&packet)])
+            }
+            4 => {
+                // It says nothing more of the held slot, and the same player
+                // may go on with its screen.
+                self.forgets_all();
+                let packet = cut(&respawn_keeping(3));
+                ("a respawn nobody can read", vec![packet])
+            }
+            5 => {
+                self.forgets_all();
+                self.opens(KINDS[self.below(KINDS.len())]);
+                let name = "a packet without a name, a screen's opening";
+                (name, vec![vec![0xff, 0x7f]])
             }
             _ => {
                 self.forgets_all();
