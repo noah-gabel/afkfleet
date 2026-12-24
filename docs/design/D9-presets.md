@@ -126,6 +126,30 @@ A preset in the repository is the starting point. A fleet takes it in as **that 
 | What can go wrong | everyone waits | a preset's code misbehaves | a fleet's own value is wrong |
 | To build | least | middle | most |
 
+## What building the prototypes showed
+Found while the three were built (2026-12-24), before any review.
+
+**What an admin has to do,** counted in the prototype from the Servers screen:
+
+| | Selling again after the server renamed its menu | Sell on a server without a preset |
+|---|---|---|
+| **A** | Wait for a new afkfleet, install it, then 1 click (restart the bots) | Not possible until a preset ships |
+| **B** | The same, or write a job | Not possible but by writing a job |
+| **C** | 4 clicks: Fix it, Use that, Save, confirm for the bots | 17 steps: 11 for the form (4 of them typing), 6 to give a bot its job |
+
+**Against option C as first written:**
+- **"Try it" can't check everything Sell needs.** Opening the menu shows the command, the title, the button and the sidebar. The server's answer to a sale, a payment or an auction can't be seen without really selling or paying. So "tried and fits" never covers all of Sell.
+- **A wrong answer pattern is found only after a real sale:** the items are sold, the job stops, and each new try sells again. Ways out: take the answer from the bot's first real sale, or let an admin sell one item on purpose.
+- **C has two clocks:** what an admin saves reaches running bots at once; a preset's new version, as drafted, at their next start. Side by side they need explaining, and should be decided together.
+- **C's save acts on other people's bots.** An admin's change decides what a friend's bot types, and starts its stopped job again. The confirmation names the bots; nobody asks their owners. That's how the server's settings work today, but here it's a command.
+
+**In every option:**
+- **After a new version, a bot that stopped over the rename stays stopped** until somebody restarts it, if a version is taken "at the next start". A bot that has stopped should take the new version by itself.
+- **"A Member sees no value of a server" and "what it types, by name" pull against each other.** As built: the list shows no value; a preset's own screen shows the commands' names and nothing else; a Member never sees a title, a button or a server's line.
+- **An update in C is quieter than feared:** a value the fleet never changed comes by itself; only changed ones ask; a value the fleet had already fixed to what the new version says asks nothing.
+
+**Option B can't show its reason here:** its advantage is a server that works differently, and the one preset's Sell does what ours does. It looks almost like A. "Write a job in the Workshop" is a dead end for most admins.
+
 ## Recommendation
 **Option C, with A's file as what it starts from,** and the Workshop for what no values can describe.
 
