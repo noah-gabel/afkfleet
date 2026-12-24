@@ -218,6 +218,10 @@ pub(super) struct OwnSlots {
     /// The slots the pending action's prediction changed and the server
     /// hasn't told since.
     predicted: Slots,
+    /// The slots nobody knows, whatever was told of them, until the server
+    /// tells them again. Only the live view asks: azalea's copies, which a
+    /// script reads too, are put right by what was told all the same.
+    doubted: Slots,
     /// The last packet of the frame that told each slot, by window 0's
     /// numbers, until the frame's end.
     frame: BTreeMap<usize, Tell>,
@@ -279,7 +283,7 @@ impl OwnSlots {
     pub(super) fn opened_unseen(&mut self) {
         self.open_in(None, ToldIn::Unseen);
         self.hidden = true;
-        self.forget(self.predicted);
+        self.doubt(self.predicted);
     }
 
     /// The server opened a screen of `kind` in `window`, which the frame
@@ -378,7 +382,7 @@ impl OwnSlots {
             }
         }
         if self.hidden {
-            self.forget(self.predicted);
+            self.doubt(self.predicted);
         }
     }
 
@@ -387,7 +391,7 @@ impl OwnSlots {
     pub(super) fn ended(&mut self, fate: ClickFate) {
         let predicted = core::mem::take(&mut self.predicted);
         match fate {
-            ClickFate::Replaced | ClickFate::Unanswered => self.forget(predicted),
+            ClickFate::Replaced | ClickFate::Unanswered => self.doubt(predicted),
             ClickFate::Ok | ClickFate::Rejected | ClickFate::Unclear => {}
         }
     }
@@ -402,6 +406,7 @@ impl OwnSlots {
     ) {
         if Slots::ALL.holds(index) {
             self.predicted = self.predicted.without(Slots::one(index));
+            self.doubted = self.doubted.without(Slots::one(index));
             let packet = Arc::clone(packet);
             self.frame.insert(
                 index,
@@ -435,7 +440,7 @@ impl OwnSlots {
     /// of the 36.
     pub(super) fn told_container(&mut self, packet: &Arc<ClientboundGamePacket>, items: usize) {
         if self.is_behind_an_unseen() {
-            self.forget_main();
+            self.doubt(Slots::MAIN);
         }
         let Some(open) = &mut self.open else {
             return;
@@ -478,7 +483,7 @@ impl OwnSlots {
     /// ([`told_container`](Self::told_container)).
     pub(super) fn told_in_container(&mut self, packet: &Arc<ClientboundGamePacket>, item: usize) {
         if self.is_behind_an_unseen() {
-            self.forget_main();
+            self.doubt(Slots::MAIN);
         }
         let Some(open) = &mut self.open else {
             return;
@@ -504,7 +509,7 @@ impl OwnSlots {
             .and_then(|past| Some((past.container?, past.closes_too)))
             .filter(|(container, _)| container.window == window);
         let Some((container, closes_too)) = had_last else {
-            self.forget_main();
+            self.doubt(Slots::MAIN);
             return;
         };
         for item in items {
@@ -566,6 +571,10 @@ impl OwnSlots {
         }
     }
 
+    fn doubt(&mut self, slots: Slots) {
+        self.doubted = self.doubted.and(slots);
+    }
+
     fn forget(&mut self, slots: Slots) {
         self.window_0 = self.window_0.without(slots);
         if let Some(open) = &mut self.open {
@@ -614,11 +623,6 @@ impl OwnSlots {
         self.forget_told(Slots::ALL);
     }
 
-    fn forget_main(&mut self) {
-        self.forget(Slots::MAIN);
-        self.forget_told(Slots::MAIN);
-    }
-
     /// Leaves out what the frame's packets told so far of `slots`.
     fn forget_told(&mut self, slots: Slots) {
         self.frame.retain(|index, _| !slots.holds(*index));
@@ -636,7 +640,9 @@ impl OwnSlots {
             None => (self.window_0, Within::Window0),
             Some(open) => (open.told, open.told_in.copy()),
         };
-        told.holds(usize::from(slot.get())).then_some(copy)
+        (told.without(self.doubted))
+            .holds(usize::from(slot.get()))
+            .then_some(copy)
     }
 }
 
