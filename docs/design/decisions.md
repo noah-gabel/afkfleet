@@ -183,3 +183,79 @@ Asked because "a normal user never sees a script" met the user's guard 5 of ADR-
   3. **An error is one plain sentence** for a normal user: what stopped and what they can do, for example "Selling stopped because of a fault in the job. Tell an admin." The link next to it copies the time and an error ID, nothing from the script. The admin finds the full log with that ID.
 - **Not chosen:** no view at all for normal users; the full log as today.
 - **What it binds:** a receiver and an amount are shown only to Manage, on the payout's settings as in this view (the design track's reading of addition 2: everyone else sees that a payout exists and when it's next due, not to whom or how much). Every error of a job gets an ID that the script's full log carries too.
+
+## D2: the look and the motion
+
+All of 2026-12-23, after the user had tuned the prototype in their own file, with both reviews in.
+
+### D2-1. Look 2 and motion 2, with the user's values as the defaults
+- **Chosen:** "Look 2 and motion 2 as they are in the prototype, with these values as the new defaults":
+  `{"look":2,"motion":2,"density":"auto","theme":"dark","speed":1,"bounce":0.35,"stiffness":0.5,"spacing":1,"radius":8,"hue":262,"tint":"cool","type":1.07,"shadow":1,"blur":5,"state":1,"reduceMotion":false}`
+- **In words:** look 2, "Soft depth" (cards on a ground with a short soft shadow, layers for what floats); motion 2, "Settle" (things are set down where they belong, with a little depth); accent hue 262 on a cool ground; 8 px corners as the base; a spring with 35 % bounce at stiffness 0.5; type at 1.07; shadow 1; state colours at 1.
+- **One change to Settle:** "Leave out scaling the whole page while a sheet is open, as the review advises."
+- **Not chosen:** look 1 (Graphite), look 3 (Quiet); motion 1 (Travel), motion 3 (Dissolve).
+- **What it binds, and what it replaces:** this look replaces the direction chosen in Phase 11 (ADR-0020): U91 ("Bridge": small corners, hairlines), U92 (cool graphite and blue), U100 (4 px corners); and U101's corner scale changes (cards and sheets are rounder than controls, and small labels are pills). The typefaces, the wordmark and the logo stay (U93 to U95). The ADR's amendment is written when the look is built.
+
+### D2-2. Blur behind sheets, at 5, with a way to turn it off
+- **Chosen:** "Blur: I do want it, at 5. […] Measure it in a visible window, with Minecraft running next to it. It needs a setting to turn it off, and everything must stay readable without it."
+- **What it binds:** the measurement is owed before the build: in a window on the screen, beside a running Minecraft, blur on against blur off (the first measurement compared nothing: both runs had blur on, in a window nobody saw). The switch is one more thing the app keeps on the PC (S92, already amended by D1-9). Without blur, what's behind a sheet is dimmed enough that the sheet reads as on top.
+
+### D2-3. Dark is the preferred theme; light is as finished
+- **Chosen:** "Dark is my preference. Light stays available and has to look just as finished."
+- **What it binds:** dark is the theme the design is judged in first, and the prototype's default. Both themes pass every check; neither is derived carelessly from the other. Which theme the app starts in on a new PC (dark, or Windows' own setting as today) isn't said here.
+
+### D2-4. Density adapts to the window by itself
+- **Chosen:** "Density 'auto' adapts to the window size by itself. No separate setting for it in the first version."
+- **What it binds:** a small window gets the compact form without anyone choosing; nothing is stored for it.
+
+### D2-5. Contrast is checked with these values, also where it wasn't
+- **Chosen:** "Check the contrast in both themes with these values, also for placeholders, disabled text, text over textures and focused controls, since those weren't measured."
+- **What it binds:** "none below AA" may only be said of what was measured, and this is the list. Disabled text is measured and reported even though the standard exempts it.
+
+### D2-6. A value that causes a real problem is shown with its alternative
+- **Chosen:** "If one of these values causes a real problem, tell me which one and show me the alternative in the prototype."
+
+### D2-7. Sheets for choosing, inline for confirming
+Asked because the prototype opens sheets, the app has none, and ADR-0017 records "inline confirmations, no dialog" as the user's choice.
+- **Chosen:** a sheet opens where something is picked or set up (items, a job, a schedule, adding a bot). A confirmation (stop, remove, pay out) stays in place on the page, as today. A sheet that shows a secret, such as a Microsoft link's code, closes at once with no fade.
+- **Not chosen:** sheets for everything; no sheets.
+- **What it binds:** ADR-0017's decision stands in what it was about, confirmations. The sheet is a component of the app's own (the usual library's adds styles the app's policy blocks): focus kept inside, the page behind inert, Escape, focus back to what opened it.
+
+### D2-8. Nothing moves by itself under the pointer
+Asked because a bot that starts to need its person moved to the front by itself, and could put another bot's button under a press.
+- **Chosen:** the order of cards and rows changes by itself only while the pointer and the keyboard focus are elsewhere. While the person is on the list it stays still, and a small line offers the new order ("1 bot needs you: show it first"). A number that changes by itself changes in place without rolling; it rolls only after the person's own action. Chat and timeline get one "Pause updates" control.
+- **Not chosen:** an order that never changes; everything moving as in the prototype.
+- **What it binds:** no motion may change what is under a press. It also answers the standard's rule that content updating by itself can be paused (WCAG 2.2.2).
+
+### D3-13. On a shared bot, Control sees the balance
+Asked because building D3-12 showed that the balance gives a payout's amount away: it drops by exactly that much.
+- **Chosen:** accept it. Someone with Control sees the balance as before. Hidden from them stay the receiver, the amount as a number in the settings and views, and a command's arguments.
+- **Not chosen:** hiding the balance, the earnings and the totals from Control; showing Control the amount too.
+- **Reason:** the balance is what a friend running a bot most needs to see; the receiver is the sensitive part.
+
+### D3-14. Control may switch a payout on and off
+Asked because D3-11's four things Control can't change don't include the switch, while switching it on sends money.
+- **Chosen:** Control switches the Pay out task both ways. It can only ever pay the receiver, and by the amount or the schedule, that someone with Manage set.
+- **Not chosen:** Control only switching it off (the design track's recommendation); only Manage touching it.
+- **What it binds:** with D3-8, "Pay out now" still needs Manage: Control can let a payout that Manage set up run, and can't cause one at a moment of its own choosing.
+
+### D3-15. "The schedule" means the schedule of what moves money or items away
+Asked because D3-8 gives "the schedule" to Manage, and a job can have other times.
+- **Chosen:** Manage is needed for the schedule of anything that gives something away: a payout's, and the auction's listing time, since a listing hands items to whoever buys. A time that gives nothing away (when a bot eats) is Control's. The server judges by what the task does, not by the kind of control.
+- **Not chosen:** only the payout's; every time and schedule.
+- **What it binds:** it refines D3-11: the four things (receiver, prices, amounts, schedule) are judged by what they belong to. A task or job declares, and the server decides from the declaration, whether it gives something away.
+
+### As built, by the design track: the auction has a spot
+D3-10 says the auction rests while the bot is off its spot, and the first list of the auction's settings had none. It has one now, or it could never rest.
+
+### D2-9. Of the five problems, only the result's time changes (2026-12-23)
+Shown as "Problems and alternatives" in the prototype, each with its measured case (D2-6).
+- **Chosen:** "For everything except the last problem I take my own values. Only the 4 s result can change to 8 seconds."
+  - **A result stays 8 seconds,** or until another screen opens, in place of 4.
+  - **Kept as the user has it:** the overview at 800×600 (a third card cut off; two whole bots of an admin's five); a bot's page at 800×600 with the inventory below the fold; "Start" in the accent on a stopped bot's card while "Sign in again" is quiet; labels and states on a grey ground like buttons.
+- **Not chosen:** the tighter overview for small windows; the inventory first in a small window; the accent on the button that fixes a bot; labels without a ground.
+- **What it binds:** these four are decided, not open faults: a later review that finds them again is answered with this entry. The bot's page is D4's topic, which may place the inventory anew for its own reasons.
+
+### D2-10. The blur isn't measured beside Minecraft (2026-12-24)
+- **Chosen:** "The blur I won't test. I mean people can disable or enable it in settings and it seems fine at the moment."
+- **What it binds:** it lifts D2-2's condition that the blur be measured in a visible window with Minecraft running. Blur at 5 stays the default, with its switch, and everything stays readable without it. What was measured stands as it is: once, in a visible window without the game, one late frame in about 1,080 with the blur on.
