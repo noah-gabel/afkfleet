@@ -1473,6 +1473,39 @@ fn a_slot_told_in_a_window_the_bot_closed_is_not_known(
     );
 }
 
+/// The same in a window nobody saw open: azalea couldn't read which kind it
+/// is, or leaves a mount's out. What comes in it may be any of the bot's 36
+/// slots, and what the server tells after it counts.
+#[rstest]
+#[case::an_opening_nobody_read(|scene: &mut Scene| scene.cant_read(cut(&opening_in(OTHER, MenuKind::Generic9x3))))]
+#[case::a_mounts(|scene: &mut Scene| scene.receives(ClientboundGamePacket::MountScreenOpen(
+    ClientboundMountScreenOpen {
+        container_id: OTHER,
+        inventory_columns: 5,
+        entity_id: MinecraftEntityId(11),
+    },
+)))]
+fn a_slot_told_in_a_window_nobody_saw_leaves_the_36_unknown(#[case] opens: fn(&mut Scene)) {
+    let mut scene = Scene::told();
+    opens(&mut scene);
+    scene.closes();
+    scene.content(0, own());
+    let before = scene.facts();
+
+    scene.frame([
+        sent(&slot_of(0, 36, diamonds(1))),
+        sent(&slot_of(OTHER, CHEST_PLAYER, diamonds(3))),
+        sent(&slot_of(0, 37, diamonds(2))),
+    ]);
+
+    assert!(before.inventory_is_whole());
+    let facts = scene.facts();
+    assert_eq!(known(&facts), [5, 6, 7, 8, 37, 45]);
+    assert_eq!(at(&facts, 37).as_deref(), Some("2 minecraft:diamond"));
+    scene.content(0, own());
+    assert!(scene.facts().inventory_is_whole());
+}
+
 /// A slot of window 0 outside the hotbar, told while a chest is open:
 /// azalea leaves it out, as a vanilla client does.
 #[test]
