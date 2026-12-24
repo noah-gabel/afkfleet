@@ -1025,24 +1025,26 @@ impl LiveFactsSweep {
 
     /// Checks each of `sessions` in turn, noting the ones that count at
     /// `commits` and ending the watches of the ones that don't any more. None
-    /// is noted while the rights can't be read, so each is due again.
+    /// is noted once the rights couldn't be read, so each is due again.
     async fn check(&self, sessions: &[SocketSession], commits: u64) {
-        // One read, shared with every socket: none when one of them made it.
-        let rights = match self.rights.at_least(commits).await {
-            Ok(rights) => Some(rights),
-            Err(error) => {
-                debug!(%error, "the rights of who watches live facts couldn't be read");
-                None
-            }
-        };
+        let mut readable = true;
         for session in sessions {
             match self.tokens.check_socket(session).await {
-                Ok(()) => {
-                    if let Some(rights) = &rights {
+                // Read behind the check, which can take a while: what they
+                // watch by now may be judged on newer rights than those from
+                // before it. One read a commit serves every session here and
+                // every socket.
+                Ok(()) if readable => match self.rights.at_least(self.rights.count()).await {
+                    Ok(rights) => {
                         let may = |bot| rights.facts(&session.actor, bot);
                         self.facts.note_checked(session, commits, may);
                     }
-                }
+                    Err(error) => {
+                        debug!(%error, "the rights of who watches live facts couldn't be read");
+                        readable = false;
+                    }
+                },
+                Ok(()) => {}
                 Err(SocketCheckError::Refused(reason)) => {
                     debug!(
                         session_id = %session.session_id,
