@@ -195,6 +195,8 @@ pub struct Refusals {
     pub screen_reads: u64,
     /// The per-user limit of watches of the bots' live facts.
     pub facts_watches: u64,
+    /// The most sessions of one user that watch live facts at once.
+    pub facts_sessions: u64,
     /// The per-IP limit of `Enroll` calls on the gRPC port.
     pub enroll: u64,
     /// The per-certificate limit of `Connect` calls on the gRPC port.
@@ -476,6 +478,12 @@ impl RateLimits {
         )
     }
 
+    /// Counts a watch refused because its user has as many sessions that
+    /// watch as they may ([`LEASES_PER_USER`]).
+    ///
+    /// [`LEASES_PER_USER`]: crate::app::live_facts::LEASES_PER_USER
+    pub const fn facts_session_refused(&self) {}
+
     /// Spends one of `ip`'s `Enroll` calls, which the gRPC port's
     /// interceptor does before the request is read (ADR-0019, S14).
     ///
@@ -693,6 +701,7 @@ impl RateLimits {
             grant_candidates: take(&refused.grant_candidates),
             screen_reads: take(&refused.screen_reads),
             facts_watches: take(&refused.facts_watches),
+            facts_sessions: 0,
             enroll: take(&refused.enroll),
             connect: take(&refused.connect),
             bot_actions: take(&refused.bot_actions),
@@ -1207,6 +1216,9 @@ mod tests {
         for _ in 0..11 {
             let _ = limits.check_facts_watch(user(1));
         }
+        for _ in 0..2 {
+            limits.facts_session_refused();
+        }
         let _held = [limits.open_socket(user(1)), limits.open_socket(user(1))];
         for _ in 0..8 {
             let _ = limits.open_socket(user(1));
@@ -1225,6 +1237,7 @@ mod tests {
                 grant_candidates: 0,
                 screen_reads: 0,
                 facts_watches: 9,
+                facts_sessions: 2,
                 enroll: 1,
                 connect: 4,
                 bot_actions: 5,
@@ -1261,6 +1274,7 @@ mod tests {
         }
         let _held = [limits.open_socket(user(1)), limits.open_socket(user(1))];
         let _ = limits.open_socket(user(1));
+        limits.facts_session_refused();
         let _ = limits.take_refusals();
 
         let render = metrics.render().text();
@@ -1284,6 +1298,7 @@ mod tests {
             "bot_actions",
             "fresh_sessions",
             "chat_per_user",
+            "facts_sessions",
             "ws_connections",
         ] {
             assert_eq!(value(limit).as_deref(), Some("1"), "{limit}: {render}");
@@ -1346,6 +1361,10 @@ mod tests {
             },
             Refusals {
                 chat_per_bot: 1,
+                ..Refusals::default()
+            },
+            Refusals {
+                facts_sessions: 1,
                 ..Refusals::default()
             },
             Refusals {

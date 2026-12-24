@@ -225,6 +225,7 @@ async fn a_run_sums_up_the_refusals_since_the_last_one_in_one_line(
         let _ = setup.limits.check_chat_user(grantor);
         let _ = setup.limits.check_chat_bot(bot);
     }
+    setup.limits.facts_session_refused();
     for _ in 0..5 {
         setup.fail("alice").await;
     }
@@ -247,6 +248,7 @@ async fn a_run_sums_up_the_refusals_since_the_last_one_in_one_line(
     assert_eq!(line["grants_by_name"], 1);
     assert_eq!(line["grant_candidates"], 0);
     assert_eq!(line["facts_watches"], 1);
+    assert_eq!(line["facts_sessions"], 1);
     assert_eq!(line["enroll"], 1);
     assert_eq!(line["connect"], 1);
     assert_eq!(line["bot_actions"], 1);

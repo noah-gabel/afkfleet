@@ -23,6 +23,7 @@ use fleet_server::http::ws::SocketTimings;
 use fleet_server::ports::live_hints::LiveHints as _;
 use fleet_server::ports::store::Store as _;
 use fleet_testkit::log_capture;
+use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tokio_tungstenite::tungstenite::Message;
@@ -62,6 +63,31 @@ impl Setup {
     pub(super) async fn watch_as(&self, by: &Person, body: Value) -> Seen {
         self.request(axum::http::Method::PUT, WATCH, Some(&by.token), Some(body))
             .await
+    }
+
+    /// `by`'s session sends the watch `body` behind `meanwhile`, which runs
+    /// once the headers were judged: the body is read after them.
+    pub(super) async fn watch_late(
+        &self,
+        by: &Person,
+        body: Value,
+        meanwhile: impl Future<Output = ()> + Send + 'static,
+    ) -> Seen {
+        let late = futures_util::stream::once(async move {
+            meanwhile.await;
+            Ok::<_, core::convert::Infallible>(body.to_string())
+        });
+        let request = axum::http::Request::builder()
+            .method(axum::http::Method::PUT)
+            .uri(WATCH)
+            .header(
+                "authorization",
+                format!("Bearer {}", by.token.expose_secret()),
+            )
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from_stream(late))
+            .unwrap();
+        self.send(request).await
     }
 
     /// `by`'s session watches `bots`, which must work.

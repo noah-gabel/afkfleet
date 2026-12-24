@@ -601,8 +601,6 @@ fn a_sweep_makes_up_for_a_hint_that_never_came() {
     assert_eq!(stream.watches(), [(bot(1), parts(VITALS))]);
 }
 
-/// Whatever an agent says unasked, F8: a bot nobody watches, and a part
-/// nobody does.
 /// More bots than a stream of the rig has room to be asked about at once.
 fn crowd() -> Vec<u8> {
     (1..=40).collect()
@@ -703,6 +701,8 @@ fn a_bot_watched_again_before_its_agent_heard_of_the_end_is_asked_anew() {
     );
 }
 
+/// Whatever an agent says unasked (F8): a bot nobody watches, and a part
+/// nobody does.
 #[test]
 fn facts_nobody_asked_for_go_nowhere() {
     let rig = Rig::new();
@@ -892,6 +892,53 @@ fn facts_told_too_fast_are_forgotten_and_asked_for_again_at_most_once_in_5_s() {
     );
     assert_eq!(asked_at_once, 0);
     assert_eq!(stream.watches(), [(bot(1), watched)]);
+}
+
+/// Only what somebody watches can be lost: an agent that's too fast with
+/// anything else is no reason to ask it for anything.
+#[test]
+fn what_nobody_watches_is_no_loss_however_fast_it_is_told() {
+    let rig = Rig::new();
+    let mut stream = rig.stream(1, &[1]);
+    rig.watch(session(1, 1), &[(1, parts(VITALS))]);
+    rig.tell(&stream, 1, LiveUpdate::default().with_vitals(vitals(7.0)));
+    let _first = stream.watches();
+
+    for n in 0..200 {
+        let place = place(f64::from(n));
+        rig.tell(&stream, 1, LiveUpdate::default().with_place(place));
+    }
+    rig.clock.advance(ASK_AGAIN);
+    rig.facts.sweep();
+
+    assert_eq!(stream.watches(), [], "nothing was lost");
+    assert_eq!(
+        rig.known(session(1, 1), 1, parts(VITALS)).vitals(),
+        Some(vitals(7.0))
+    );
+}
+
+/// The gap before facts are asked for again is counted from a time kept
+/// from before: a clock set back since must not stretch it.
+#[test]
+fn lost_facts_are_asked_for_again_though_the_clock_was_set_back() {
+    let rig = Rig::new();
+    let mut stream = rig.stream(1, &[1]);
+    rig.watch(session(1, 1), &[(1, parts(VITALS))]);
+    for _ in 0..=TOLD_BURST {
+        rig.tell(&stream, 1, LiveUpdate::default().with_vitals(vitals(7.0)));
+    }
+    rig.facts.sweep();
+    let _first = stream.watches();
+
+    // Less than the lease is long, so the watch itself goes on.
+    rig.clock.set(at("2027-01-15T07:59:40Z"));
+    rig.facts.sweep();
+    let set_back = stream.watches();
+    rig.facts.sweep();
+
+    assert_eq!(set_back, [(bot(1), parts(VITALS))]);
+    assert_eq!(stream.watches(), [], "once");
 }
 
 // --- What a socket is owed ------------------------------------------------------------------

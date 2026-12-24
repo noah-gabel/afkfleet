@@ -432,6 +432,11 @@ impl HookedStore {
             .unwrap();
     }
 
+    /// How many `find`s hung since the start.
+    pub(crate) fn hung_socket_checks(&self) -> u32 {
+        *self.sessions.hanging.borrow()
+    }
+
     /// Waits, within `bound`, until a `find` hangs.
     pub(crate) async fn until_a_socket_check_hangs(&self, bound: Duration) {
         let mut hanging = self.sessions.hanging.subscribe();
@@ -472,7 +477,8 @@ impl HookedStore {
         *self.after_commit.lock().unwrap() = Some(change);
     }
 
-    async fn apply(&self, change: Meanwhile) {
+    /// Lands `change` now.
+    pub(crate) async fn apply(&self, change: Meanwhile) {
         let now = self.clock.now();
         let id = self.alice.to_string();
         match change {
@@ -1191,6 +1197,8 @@ pub(crate) struct Setup {
     /// The live events: their tickets, and the sockets' owner a test shuts
     /// down (P11.5).
     pub(crate) live_events: LiveEvents,
+    /// The limits the app spends, for a test of what a refusal counts as.
+    pub(crate) limits: RateLimits,
 }
 
 /// A reconciler that records the hints it gets, to check which writes send
@@ -1368,7 +1376,7 @@ pub(crate) async fn setup_with(options: SqliteConnectOptions, settings: Options)
     let state = AppState::new(Services {
         health: HealthService::new(Arc::new(db.clone())),
         tokens: tokens.clone(),
-        limits,
+        limits: limits.clone(),
         mfa: mfa.clone(),
         login: login.clone(),
         users,
@@ -1408,6 +1416,7 @@ pub(crate) async fn setup_with(options: SqliteConnectOptions, settings: Options)
         heard,
         events,
         live_events,
+        limits,
     }
 }
 

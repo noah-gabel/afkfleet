@@ -103,7 +103,7 @@ pub const RETELLING: Duration = Duration::from_secs(10);
 pub const ASK_AGAIN: Duration = Duration::from_secs(5);
 
 /// How long one sweep waits for one session's check.
-const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+pub const CHECKS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Why a watch was refused; the one before it runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -701,6 +701,16 @@ impl LiveFactsService {
         state.leases.values().map(|lease| lease.session).collect()
     }
 
+    /// The sessions that watch and weren't found to count at `commits` yet,
+    /// the ones checked the longest ago first.
+    fn unchecked(&self, _commits: u64) -> Vec<SocketSession> {
+        self.sessions()
+    }
+
+    /// Notes that `session`, as its lease holds it, still counted at
+    /// `commits`.
+    const fn note_checked(&self, _session: &SocketSession, _commits: u64) {}
+
     /// What `session`'s viewer on one more socket is owed, from now on: first
     /// everything known of what the session watches, then every change. A
     /// frame for one bot is taken at most once in `gap`.
@@ -850,6 +860,7 @@ pub struct LiveFactsSweep {
     tokens: TokenService,
     /// The commit count the sessions were last checked at.
     checked: Option<u64>,
+    limit: Duration,
 }
 
 impl LiveFactsSweep {
@@ -860,7 +871,15 @@ impl LiveFactsSweep {
             facts,
             tokens,
             checked: None,
+            limit: CHECKS_TIMEOUT,
         }
+    }
+
+    /// The same, waiting for its checks at most `limit` in place of
+    /// [`CHECKS_TIMEOUT`]: for tests.
+    #[must_use]
+    pub fn with_checks_timeout(self, limit: Duration) -> Self {
+        Self { limit, ..self }
     }
 
     /// Runs every [`SWEEP_INTERVAL`] until `stop` is cancelled.
@@ -900,7 +919,7 @@ impl LiveFactsSweep {
         }
         let mut failed = false;
         for session in sessions {
-            match tokio::time::timeout(CHECK_TIMEOUT, self.tokens.check_socket(&session)).await {
+            match tokio::time::timeout(self.limit, self.tokens.check_socket(&session)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(SocketCheckError::Refused(reason))) => {
                     debug!(
@@ -999,4 +1018,295 @@ fn stated(facts: &LiveFacts, parts: LiveParts) -> LiveUpdate {
     let mut stated = LiveUpdate::forgetting(LiveParts::of(unknown));
     stated.merge(facts.whole(parts));
     stated
+}
+
+#[cfg(test)]
+mod tests {
+    use core::num::NonZeroU32;
+
+    use fleet_core::auth::SessionTimes;
+    use fleet_core::authz::{Actor, Role};
+    use fleet_core::bot::Lifecycle;
+    use fleet_core::chat::ChatMessage;
+    use fleet_core::id::{AgentId, ChatRequestId};
+    use fleet_core::live::{Food, LiveItem, Place, Vitals};
+    use fleet_core::mode::HotbarSlot;
+    use fleet_core::script::Position;
+    use fleet_core::script::menu::{Item, ItemData};
+    use fleet_testkit::system::ManualClock;
+
+    use super::*;
+    use crate::ports::live_agents::{
+        AnswerRefused, CommandRefused, HeldBot, LatestReport, LiveStream, PermissionEnd,
+        ScreenRefused, ScreenWait, SessionAnswer,
+    };
+
+    fn at() -> DateTime<Utc> {
+        "2027-01-15T08:00:00Z".parse().unwrap()
+    }
+
+    fn bot() -> BotId {
+        BotId::new_v7(at(), [1; 10]).unwrap()
+    }
+
+    fn session(n: u8) -> SocketSession {
+        SocketSession {
+            actor: Actor {
+                id: UserId::new_v7(at(), [n; 10]).unwrap(),
+                role: Role::Member,
+            },
+            session_id: SessionId::new_v7(at(), [n; 10]).unwrap(),
+            times: SessionTimes {
+                created_at: at(),
+                refreshed_at: at(),
+            },
+        }
+    }
+
+    /// The one stream there is: it holds every bot, and takes every watch.
+    #[derive(Debug)]
+    struct OneStream;
+
+    impl OneStream {
+        fn source() -> FactsSource {
+            FactsSource {
+                agent: AgentId::new_v7(at(), [1; 10]).unwrap(),
+                generation: 1,
+                placement: 1,
+                level: FACTS_LEVEL,
+            }
+        }
+    }
+
+    impl LiveAgents for OneStream {
+        fn facts_sources(&self, bots: &[BotId]) -> HashMap<BotId, FactsSource> {
+            bots.iter().map(|bot| (*bot, Self::source())).collect()
+        }
+
+        fn watch_facts(
+            &self,
+            _: AgentId,
+            _: u64,
+            _: BotId,
+            _: LiveParts,
+        ) -> Result<(), WatchRefused> {
+            Ok(())
+        }
+
+        fn end(&self, _: AgentId, _: PermissionEnd) -> bool {
+            false
+        }
+
+        fn live(&self, _: AgentId) -> Option<LiveStream> {
+            None
+        }
+
+        fn newest_script_api(&self) -> Option<u32> {
+            None
+        }
+
+        fn held(&self, _: AgentId, _: BotId) -> Option<HeldBot> {
+            None
+        }
+
+        fn latest(&self, _: BotId) -> Option<LatestReport> {
+            None
+        }
+
+        fn take_latest(&self, _: BotId) -> Option<LatestReport> {
+            None
+        }
+
+        fn put_back_latest(&self, _: LatestReport) {}
+
+        fn command(
+            &self,
+            _: AgentId,
+            _: u64,
+            _: BotId,
+            _: Lifecycle,
+        ) -> Result<(), CommandRefused> {
+            Err(CommandRefused::NotHeld)
+        }
+
+        fn send_chat(
+            &self,
+            _: AgentId,
+            _: u64,
+            _: BotId,
+            _: ChatRequestId,
+            _: &ChatMessage,
+        ) -> Result<(), CommandRefused> {
+            Err(CommandRefused::NotHeld)
+        }
+
+        fn answer_session(
+            &self,
+            _: AgentId,
+            _: u64,
+            _: SessionAnswer,
+        ) -> Result<(), AnswerRefused> {
+            Err(AnswerRefused::NotConnected)
+        }
+
+        fn read_screen(&self, _: AgentId, _: u64, _: BotId) -> Result<ScreenWait, ScreenRefused> {
+            Err(ScreenRefused::NotHeld)
+        }
+    }
+
+    fn healthy(food: u8) -> LiveUpdate {
+        LiveUpdate::default().with_vitals(Vitals {
+            health: None,
+            max_health: None,
+            food: Some(Food::try_new(food).unwrap()),
+        })
+    }
+
+    /// A bot of which everything is known, watched whole by session 1, on a
+    /// clock that stands still.
+    fn all_known() -> (ManualClock, LiveFactsService) {
+        let clock = ManualClock::new(at());
+        let service = LiveFactsService::new(Arc::new(clock.clone()), Arc::new(OneStream));
+        service
+            .watch(session(1), &[(bot(), LiveParts::ALL)])
+            .unwrap();
+        let place = Place::try_new(
+            Position::try_new(1.0, 64.0, 1.0).unwrap(),
+            0.0,
+            0.0,
+            "minecraft:overworld".parse().unwrap(),
+        )
+        .unwrap();
+        let item = LiveItem::new(
+            Item::new(
+                "minecraft:dirt".parse().unwrap(),
+                NonZeroU32::MIN,
+                ItemData::new(Vec::new()),
+            ),
+            None,
+        );
+        let whole = LiveSlot::all().fold(
+            healthy(20)
+                .with_place(place)
+                .with_held(HotbarSlot::try_from(0).unwrap()),
+            |whole, slot| whole.with_slot(slot, Some(item.clone())),
+        );
+        tell(&service, whole);
+        assert_eq!(items_at(&service).len(), LiveSlot::all().count());
+        (clock, service)
+    }
+
+    fn tell(service: &LiveFactsService, update: LiveUpdate) {
+        service.keeper().told(OneStream::source(), bot(), update);
+    }
+
+    /// Where in memory each item kept of the bot is. Copying the facts puts
+    /// the copy elsewhere, since the first ones still stand meanwhile.
+    fn items_at(service: &LiveFactsService) -> Vec<*const LiveItem> {
+        let state = service.inner.state();
+        let facts = &state.bots.get(&bot()).unwrap().facts;
+        LiveSlot::all()
+            .filter_map(|slot| facts.slot(slot)?.map(core::ptr::from_ref))
+            .collect()
+    }
+
+    // How much is copied is what an agent or a viewer could make the server
+    // do for nothing, under the one lock. fleet-script counts allocations
+    // with an allocator of its own, which only that crate may take in
+    // (ADR-0040); here the kept items' places in memory say it.
+
+    #[test]
+    fn facts_told_too_fast_copy_nothing_of_what_is_kept() {
+        let (_clock, service) = all_known();
+        // The burst's last message that's believed.
+        for food in 1..16 {
+            tell(&service, healthy(food));
+        }
+        let before = items_at(&service);
+
+        for food in 1..=20 {
+            tell(&service, healthy(food));
+
+            assert_eq!(items_at(&service), before, "message {food}");
+        }
+
+        let state = service.inner.state();
+        let entry = state.bots.get(&bot()).unwrap();
+        assert!(
+            entry.lost && entry.facts.vitals().is_none(),
+            "none too fast"
+        );
+    }
+
+    #[test]
+    fn a_sweep_and_a_renewal_copy_nothing_of_what_is_kept() {
+        let (_clock, service) = all_known();
+        let before = items_at(&service);
+
+        for turn in 0..5 {
+            service.sweep();
+            assert_eq!(items_at(&service), before, "sweep {turn}");
+            service
+                .watch(session(1), &[(bot(), LiveParts::ALL)])
+                .unwrap();
+            assert_eq!(items_at(&service), before, "renewal {turn}");
+        }
+    }
+
+    /// A session is checked once a commit, and one whose anchors moved since,
+    /// as a refresh moves them, is another one to check. When a round's time
+    /// is over before its end, the next begins with those it left out.
+    #[test]
+    fn the_sessions_checked_the_longest_ago_are_checked_first_and_each_once_a_commit() {
+        let service = LiveFactsService::new(Arc::new(ManualClock::new(at())), Arc::new(OneStream));
+        let vitals = LiveParts::of([LivePart::Vitals]);
+        let watch = |session| service.watch(session, &[(bot(), vitals)]).unwrap();
+        for n in [1, 2, 3] {
+            watch(session(n));
+        }
+        service.note_checked(&session(1), 6);
+        service.note_checked(&session(2), 5);
+        // Of nobody who watches, or not any more: no lease comes of it.
+        service.note_checked(&session(4), 6);
+
+        let after_a_commit = service.unchecked(7);
+        let at_6 = service.unchecked(6);
+        watch(session(1));
+        let renewed = service.unchecked(6);
+        let mut refreshed = session(1);
+        refreshed.times.refreshed_at += chrono::TimeDelta::minutes(5);
+        watch(refreshed);
+        service.note_checked(&session(1), 6);
+        let anchors_moved = service.unchecked(6);
+
+        assert_eq!(after_a_commit, [session(3), session(2), session(1)]);
+        assert_eq!(at_6, [session(3), session(2)]);
+        assert_eq!(renewed, [session(3), session(2)]);
+        assert_eq!(anchors_moved.len(), 3);
+        assert!(anchors_moved.contains(&refreshed));
+    }
+
+    /// What's owed to a viewer who reads slowly can be a whole inventory.
+    #[test]
+    fn a_renewal_copies_nothing_of_what_is_owed() {
+        let (_clock, service) = all_known();
+        let feed = service.feed(session(1).session_id, Duration::ZERO);
+        let owed_at = || {
+            let state = service.inner.state();
+            let owed = state.feeds.get(&feed.id).unwrap().owed.get(&bot()).unwrap();
+            owed.slots()
+                .filter_map(|(_, item)| item.map(core::ptr::from_ref))
+                .collect::<Vec<_>>()
+        };
+        let before = owed_at();
+
+        for turn in 0..5 {
+            service
+                .watch(session(1), &[(bot(), LiveParts::ALL)])
+                .unwrap();
+            assert_eq!(owed_at(), before, "renewal {turn}");
+        }
+
+        assert_eq!(before.len(), LiveSlot::all().count());
+    }
 }

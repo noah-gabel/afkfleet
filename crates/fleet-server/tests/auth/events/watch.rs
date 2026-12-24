@@ -5,7 +5,7 @@
 use core::num::NonZeroU32;
 
 use fleet_core::authz::{GrantLevel, Role};
-use fleet_core::id::BotId;
+use fleet_core::id::{BotId, UserId};
 use fleet_core::live::{LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place};
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::Position;
@@ -15,7 +15,7 @@ use fleet_server::config::{Rate, RateLimitConfig};
 use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-use super::super::support::{Options, Person, T0, at, redacted, setup, setup_with};
+use super::super::support::{Meanwhile, Options, Person, T0, at, redacted, setup, setup_with};
 use super::facts::{WATCH, asked, body, vitals};
 
 const VITALS: &[&str] = &["vitals"];
@@ -259,6 +259,52 @@ async fn a_renewal_after_a_revoke_is_404(_pool: SqlitePoolOptions, options: Sqli
     assert_eq!(asked(&mut stream), []);
 }
 
+/// An Admin's session sends a watch of a Member's bot, and `change` lands
+/// while its body is on its way, which may take the request's whole timeout:
+/// the watch is judged as they are then, so it's refused like any request of
+/// a session that no longer counts, and nothing the server knows is told.
+async fn a_watch_of_an_admin_changed_meanwhile(
+    options: SqliteConnectOptions,
+    change: impl FnOnce(UserId) -> Meanwhile,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let admin = setup.person(3, "admin", Role::Admin).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    setup.watch(&owner, &[(bot, VITALS)]).await;
+    setup.tell(&stream, bot, vitals(9.0));
+    asked(&mut stream);
+    let (hooked, change) = (setup.hooked.clone(), change(admin.id));
+
+    let refused = setup
+        .watch_late(&admin, body(&[(bot, &["vitals", "place"])]), async move {
+            hooked.apply(change).await;
+        })
+        .await;
+
+    assert_eq!(refused.status, 401, "{}", refused.text);
+    assert_eq!(refused.code(), "unauthorized");
+    assert_eq!(asked(&mut stream), [], "the refused watch was set");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_role_lowered_while_the_body_is_on_its_way_refuses_the_watch(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    a_watch_of_an_admin_changed_meanwhile(options, |admin| Meanwhile::SetRole(admin, Role::Member))
+        .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_user_disabled_while_the_body_is_on_its_way_is_refused_the_watch(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    a_watch_of_an_admin_changed_meanwhile(options, Meanwhile::DisableUser).await;
+}
+
 /// A body the DTO's rules refuse, and one that isn't its shape.
 fn refused_bodies(bot: BotId, other: BotId) -> Vec<(&'static str, Value, u16)> {
     let one = |parts: Value| json!({ "bots": [{ "bot_id": bot.to_string(), "parts": parts }] });
@@ -386,6 +432,8 @@ async fn one_session_too_many_that_watches_is_429(
     assert_eq!(refused.status, 429, "{}", refused.text);
     assert_eq!(refused.code(), "rate_limited");
     assert_eq!(refused.headers["retry-after"], "30");
+    let counted = setup.limits.take_refusals();
+    assert_eq!((counted.facts_sessions, counted.facts_watches), (1, 0));
     assert_eq!(asked(&mut stream), []);
     setup.watch(&sessions[0], &[]).await;
     setup.watch(&last, &[(bot, &["place"])]).await;

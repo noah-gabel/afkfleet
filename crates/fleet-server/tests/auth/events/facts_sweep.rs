@@ -2,18 +2,21 @@
 //! ADR-0063, F6): the sweep asks after a commit whether each session that
 //! watches still counts, and asks again when it couldn't.
 
+use core::time::Duration;
+use std::sync::Arc;
+
 use fleet_core::id::BotId;
 use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::system::Clock as _;
-use fleet_server::app::live_facts::LiveFactsSweep;
+use fleet_server::app::live_facts::{LEASE, LiveFactsSweep};
 use fleet_server::ports::store::Store as _;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::super::bots::Stream;
-use super::super::support::{Person, Setup, setup, setup_entry};
+use super::super::support::{Meanwhile, Person, Setup, setup, setup_entry};
 use super::bots::{Watched, watched};
 use super::commit_anything;
-use super::facts::asked;
+use super::facts::{asked, body};
 
 /// The Viewer and the Controller watch their bot's vitals, over the stream
 /// that was asked for them.
@@ -109,4 +112,87 @@ async fn sessions_are_checked_once_after_a_commit_and_again_when_a_check_failed(
         "a session that can't be checked keeps its lease"
     );
     assert_eq!(again, ended(watched.bot));
+}
+
+/// A session that ends while its watch's body is on its way: the sweep had
+/// already looked at that commit when the lease was made, for another
+/// session's sake, and must not wait for the next one.
+#[sqlx::test(migrations = false)]
+async fn a_lease_made_right_after_its_session_ended_ends_at_the_next_sweep(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    let mut stream = setup.holding_facts(1, 1, &[watched.bot]);
+    setup
+        .watch(&watched.controller, &[(watched.bot, &["vitals"])])
+        .await;
+    let sweep = Arc::new(tokio::sync::Mutex::new(sweep(&setup)));
+    let (hooked, session) = (setup.hooked.clone(), watched.viewer.session);
+    let sweeping = Arc::clone(&sweep);
+    let place = body(&[(watched.bot, &["place"])]);
+
+    let late = setup
+        .watch_late(&watched.viewer, place, async move {
+            hooked.apply(Meanwhile::RevokeSession(session)).await;
+            sweeping.lock().await.run_once().await;
+        })
+        .await;
+    let both = asked(&mut stream).pop();
+    sweep.lock().await.run_once().await;
+    let after = asked(&mut stream);
+
+    assert_eq!(late.status, 200, "{}", late.text);
+    let vitals = LiveParts::of([LivePart::Vitals]);
+    assert_eq!(
+        both,
+        Some((watched.bot, vitals.union(LiveParts::of([LivePart::Place]))))
+    );
+    assert_eq!(
+        after,
+        [(watched.bot, vitals)],
+        "the ended session watches on"
+    );
+}
+
+/// A page renews every ten seconds: that alone reads nothing.
+#[sqlx::test(migrations = false)]
+async fn a_renewal_alone_isnt_checked_again(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let (watched, _stream) = both_watch(&setup).await;
+    let mut sweep = sweep(&setup);
+    sweep.run_once().await;
+    let before = setup.hooked.socket_checks();
+
+    for person in [&watched.viewer, &watched.controller] {
+        setup.watch(person, &[(watched.bot, &["vitals"])]).await;
+    }
+    sweep.run_once().await;
+
+    assert_eq!(setup.hooked.socket_checks(), before);
+}
+
+/// One limit for all of a sweep's checks: while the database doesn't answer,
+/// leases still end by their time, however many sessions watch.
+#[sqlx::test(migrations = false)]
+async fn checks_that_hang_hold_a_sweep_for_one_limit_and_leases_still_end(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let (watched, mut stream) = both_watch(&setup).await;
+    let mut sweep = sweep(&setup).with_checks_timeout(Duration::from_millis(50));
+    setup.hooked.hang_socket_checks();
+
+    sweep.run_once().await;
+    let hung = setup.hooked.hung_socket_checks();
+    setup.clock.advance(LEASE);
+    sweep.run_once().await;
+
+    assert_eq!(hung, 1, "each session waited for on its own");
+    assert_eq!(asked(&mut stream), ended(watched.bot));
 }
