@@ -38,6 +38,16 @@ export const app = (page) => page.locator('[data-slot="app-window"]');
 export const named = (page, name) =>
   app(page).locator(`[data-name="${name}"]`).filter({ visible: true });
 
+/** The first button called `name` in what's in front: the sheet that's open, or the whole app. */
+export async function buttonOf(page, name) {
+  const sheets = app(page).locator('[role="dialog"]:not([data-ghost] *)');
+  const many = await sheets.count();
+  return (many > 0 ? sheets.nth(many - 1) : app(page))
+    .getByRole("button", { name })
+    .filter({ visible: true })
+    .first();
+}
+
 /** Presses the buttons `steps` name, one after the other, each in the sheet that's on top. A step can also do it itself. */
 export async function walkTo(page, steps, pause = 450) {
   for (const step of steps) {
@@ -46,13 +56,7 @@ export async function walkTo(page, steps, pause = 450) {
       await page.waitForTimeout(pause);
       continue;
     }
-    const sheets = app(page).locator('[role="dialog"]:not([data-ghost] *)');
-    const many = await sheets.count();
-    await (many > 0 ? sheets.nth(many - 1) : app(page))
-      .getByRole("button", { name: step })
-      .filter({ visible: true })
-      .first()
-      .click({ timeout: 8_000 });
+    await (await buttonOf(page, step)).click({ timeout: 8_000 });
     await page.waitForTimeout(pause);
   }
 }

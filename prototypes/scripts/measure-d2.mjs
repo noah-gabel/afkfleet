@@ -14,6 +14,7 @@ import process from "node:process";
 import {
   app,
   askedOf,
+  buttonOf,
   chromium,
   FILE,
   LOOKS,
@@ -636,15 +637,11 @@ async function controls() {
       await page.goto(url);
       for (const step of steps) {
         if (typeof step === "function") {
-          await step(page);
+          await step(page, (time) => page.clock.runFor(time));
           await page.clock.runFor(500);
           continue;
         }
-        await app(page)
-          .getByRole("button", { name: step })
-          .filter({ visible: true })
-          .first()
-          .click({ timeout: 30_000 });
+        await (await buttonOf(page, step)).click({ timeout: 30_000 });
         await page.clock.runFor(500);
       }
     };

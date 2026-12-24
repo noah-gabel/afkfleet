@@ -8,8 +8,17 @@ const make = (what) => async (page) => {
   await menu.getByRole("button", { name: "Make it happen" }).click();
   await menu.getByRole("button", { name: what }).click();
 };
-/** Until the part called `name` is there. */
-const until = (name) => (page) => named(page, name).first().waitFor({ timeout: 40_000 });
+/**
+ * Until the part called `name` is there. Where the page's clock is stopped, `pass` lets some of its time
+ * pass, since a bot only finds out at its next turn.
+ */
+const until = (name) => async (page, pass) => {
+  const part = named(page, name).first();
+  for (let i = 0; pass !== undefined && i < 80 && !(await part.isVisible()); i += 1) {
+    await pass(500);
+  }
+  await part.waitFor({ timeout: pass === undefined ? 40_000 : 1000 });
+};
 const RENAME = "HugoSMP renames its sell menu";
 /** D9 for a user, and for an admin. */
 const d9 = { topic: "d9" };
