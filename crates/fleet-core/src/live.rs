@@ -4,7 +4,9 @@
 //! - A watch names [`LiveParts`]: the cheap [`Vitals`] for many bots at
 //!   once, the [`Place`] and the inventory for one open page.
 //! - [`LiveFacts`] is what is known of a bot right now. A value that isn't
-//!   known is absent: never a 0 or a 20 that looks like a real one.
+//!   known is absent: never a 0 or a 20 that looks like a real one. A slot of
+//!   its inventory that isn't known says so itself ([`SlotValue::NotKnown`]),
+//!   and is never taken for an empty one.
 //! - A [`LiveUpdate`] carries **values, never steps**: the value each
 //!   changed thing has now. So whoever holds a [`LiveFacts`] can hand a
 //!   later viewer the full state without asking the bot.
@@ -14,9 +16,13 @@
 //!   value again. A hop that can't keep an update forgets the parts it named
 //!   (an update with them in [`forgotten`](LiveUpdate::forgotten)), so that
 //!   whoever reads knows they're not known, until whole values come again.
+//! - **A whole update** ([`LiveFacts::whole`]) tells every part that is known
+//!   with all its values, and names the others as forgotten. So whoever takes
+//!   it in has exactly these facts, whatever they knew before.
 //! - An update is bounded: [`split`](LiveUpdate::split) cuts one that is
 //!   heavier than [`LiveUpdate::MAX_WEIGHT`] into several that each fit.
-//!   They are applied in order: the first holds what is forgotten.
+//!   They are applied in order: the first holds what is forgotten. Only the
+//!   pieces of a whole update give the same in any order.
 //!
 //! Every text in an item is a Minecraft server's, cleaned and bounded by
 //! [`Item`] already (security rule 7).
@@ -401,9 +407,11 @@ pub enum SlotValue {
 pub struct LiveFacts {
     vitals: Option<Vitals>,
     place: Option<Place>,
+    /// Known exactly while anything of the inventory is.
     held: Option<HotbarSlot>,
     /// The slots that are known. One that isn't has no entry, never one that
-    /// holds [`SlotValue::NotKnown`].
+    /// holds [`SlotValue::NotKnown`]. Without `held` they count as not known:
+    /// they came in a piece of an update before the one that holds it.
     slots: BTreeMap<LiveSlot, SlotValue>,
 }
 
@@ -426,16 +434,21 @@ impl LiveFacts {
         self.place.as_ref()
     }
 
-    /// The selected hotbar slot, if known.
+    /// The selected hotbar slot, if anything of the inventory is known: a bot
+    /// in a world always knows which slot it holds, so facts without it know
+    /// no slot.
     #[must_use]
     pub const fn held(&self) -> Option<HotbarSlot> {
         self.held
     }
 
-    /// What `slot` holds.
+    /// What `slot` holds: [`SlotValue::NotKnown`] for every slot while
+    /// [`held`](Self::held) isn't known.
     #[must_use]
     pub fn slot(&self, slot: LiveSlot) -> &SlotValue {
-        self.slots.get(&slot).unwrap_or(&SlotValue::NotKnown)
+        self.held
+            .and_then(|_| self.slots.get(&slot))
+            .unwrap_or(&SlotValue::NotKnown)
     }
 
     /// Whether every slot's content is known.
@@ -509,9 +522,13 @@ impl LiveFacts {
         only
     }
 
-    /// Whether anything of the inventory is known.
-    fn knows_inventory(&self) -> bool {
-        self.held.is_some() || !self.slots.is_empty()
+    /// Whether anything of `part` is known.
+    const fn knows(&self, part: LivePart) -> bool {
+        match part {
+            LivePart::Vitals => self.vitals.is_some(),
+            LivePart::Place => self.place.is_some(),
+            LivePart::Inventory => self.held.is_some(),
+        }
     }
 
     /// Forgets `part`.
@@ -528,7 +545,9 @@ impl LiveFacts {
 
     /// The update that turns these facts into `newer`, for `parts` alone:
     /// the value of everything that differs, and which parts are no longer
-    /// known. Applying it to these facts gives `newer`'s `parts`.
+    /// known. Applying it to these facts gives `newer`'s `parts`. A slot that
+    /// isn't known any more is told alone, as [`SlotValue::NotKnown`]; the
+    /// inventory is forgotten only when `newer` knows nothing of it.
     #[must_use]
     pub fn diff(&self, newer: &Self, parts: LiveParts) -> LiveUpdate {
         let mut update = LiveUpdate::default();
@@ -554,42 +573,53 @@ impl LiveFacts {
         update
     }
 
-    /// [`diff`](Self::diff)'s part for the inventory. A slot that was known
-    /// and isn't any more can't be said alone, so the whole inventory is
-    /// forgotten then, and what `newer` knows of it is told anew.
+    /// [`diff`](Self::diff)'s part for the inventory.
     fn diff_inventory(&self, newer: &Self, update: &mut LiveUpdate) {
-        if !newer.knows_inventory() {
-            if self.knows_inventory() {
+        if !newer.knows(LivePart::Inventory) {
+            if self.knows(LivePart::Inventory) || !self.slots.is_empty() {
                 update.forget(LivePart::Inventory);
             }
-            return;
-        }
-        let lost = (self.held.is_some() && newer.held.is_none())
-            || self
-                .slots
-                .keys()
-                .any(|slot| !newer.slots.contains_key(slot));
-        if lost {
-            update.forget(LivePart::Inventory);
-            update.held = newer.held;
-            update.slots.clone_from(&newer.slots);
             return;
         }
         if newer.held != self.held {
             update.held = newer.held;
         }
-        for (slot, value) in &newer.slots {
-            if self.slots.get(slot) != Some(value) {
-                update.slots.insert(*slot, value.clone());
+        for slot in LiveSlot::all() {
+            // What was told of a slot counts here even before the held slot
+            // came: whoever took the same updates in has it too.
+            let before = self.slots.get(&slot).unwrap_or(&SlotValue::NotKnown);
+            let now = newer.slot(slot);
+            if before != now {
+                update.slots.insert(slot, now.clone());
             }
         }
     }
 
-    /// Everything known, as one update: what a viewer who joins later is
-    /// given first.
+    /// `parts` whole, as one update: what a viewer who joins later is given
+    /// first, and what an agent answers a watch with. A part that is known is
+    /// told with all its values: of the inventory, the held slot and all 41
+    /// slots, each with its item, as empty or as not known. A part nothing is
+    /// known of is named in [`forgotten`](LiveUpdate::forgotten).
+    ///
+    /// Applying it gives exactly these facts' `parts`, whatever was known
+    /// before, and so do its [`split`](LiveUpdate::split) pieces in any order.
     #[must_use]
     pub fn whole(&self, parts: LiveParts) -> LiveUpdate {
-        Self::new().diff(self, parts)
+        let unknown = parts.iter().filter(|part| !self.knows(*part));
+        let mut update = LiveUpdate::forgetting(LiveParts::of(unknown));
+        if parts.contains(LivePart::Vitals) {
+            update.vitals = self.vitals;
+        }
+        if parts.contains(LivePart::Place) {
+            update.place.clone_from(&self.place);
+        }
+        if parts.contains(LivePart::Inventory) && self.knows(LivePart::Inventory) {
+            update.held = self.held;
+            update.slots = LiveSlot::all()
+                .map(|slot| (slot, self.slot(slot).clone()))
+                .collect();
+        }
+        update
     }
 
     /// Takes `update` in: first what it forgets, then its values.
@@ -607,9 +637,10 @@ impl LiveFacts {
             self.held = Some(held);
         }
         for (slot, value) in &update.slots {
-            if *value != SlotValue::NotKnown {
-                self.slots.insert(*slot, value.clone());
-            }
+            match value {
+                SlotValue::NotKnown => self.slots.remove(slot),
+                SlotValue::Item(_) | SlotValue::Empty => self.slots.insert(*slot, value.clone()),
+            };
         }
     }
 }
@@ -783,7 +814,9 @@ impl LiveUpdate {
     /// The update as messages that each weigh at most
     /// [`MAX_WEIGHT`](Self::MAX_WEIGHT): none for an empty update, one for
     /// most. What it forgets is in the first; the slots follow in order.
-    /// Applying them in turn gives what applying the update gives.
+    /// Applying them in turn gives what applying the update gives. The order
+    /// matters where the first forgets a part that a later one tells of; in a
+    /// [`whole`](LiveFacts::whole) update none does.
     #[must_use]
     pub fn split(self) -> Vec<Self> {
         self.split_at(Self::MAX_WEIGHT)
@@ -1226,6 +1259,10 @@ mod tests {
         assert_eq!(
             facts.whole(LiveParts::ALL),
             LiveUpdate::forgetting(LiveParts::ALL)
+        );
+        assert_eq!(
+            full().diff(&facts, LiveParts::of([LivePart::Inventory])),
+            LiveUpdate::forgetting(LiveParts::of([LivePart::Inventory]))
         );
 
         facts.apply(&LiveUpdate::default().with_held(held(3)));
