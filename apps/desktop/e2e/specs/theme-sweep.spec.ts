@@ -868,7 +868,7 @@ test("a bot's live facts: known, faded, not known, and an agent too old", async 
   await push(page, { update: "refetch", reason: "resync" });
   await expect(live.getByText(/is too old to send live values/)).toBeVisible();
   await idle(page);
-  await bothThemes(page, "a bot, its agent too old for live facts");
+  await bothThemes(page, "a bot, its agent too old for live facts", { height: 800 });
 
   backend.setBot("AfkBot1", { live: { status: "resting" as WatchStatus, facts: {} } });
   await push(page, { update: "refetch", reason: "resync" });
@@ -885,6 +885,31 @@ test("a bot's live facts: known, faded, not known, and an agent too old", async 
   await expect(live.getByText("13.5 of 20")).toBeVisible();
   await expect(live.getByText("Position")).toHaveCount(0);
   await bothThemes(page, "a bot, its live facts, below Manage", { height: 1500 });
+});
+
+test("a bot's live facts once their watch ran out: the last known state", async ({
+  page,
+  context,
+}) => {
+  const backend = await fakeBackend(context);
+  backend.addAccount(OWNER);
+  backend.setBot("AfkBot1", {
+    desiredState: "running",
+    status: { kind: "reported", state: "online" },
+    live: IN_A_WORLD,
+  });
+  await signIn(page, backend, OWNER);
+  await page.getByRole("link", { name: "Open AfkBot1" }).click();
+  const live = page.getByRole("main").getByRole("region", { name: "Live" });
+  await expect(live.getByText("13.5 of 20")).toBeVisible();
+
+  // Every renewal is refused from here on, and the watch's 30 seconds pass.
+  backend.refuse("watch_facts", { status: 500, code: "internal" });
+  await ahead(page, 31_000);
+  await push(page, backend.tellFacts("AfkBot1", { held: 0 }));
+  await expect(live.getByText(/This is the last known state/)).toBeVisible();
+  await expect(live.getByText("13.5 of 20")).toBeVisible();
+  await bothThemes(page, "a bot, its live facts as last known", { height: 1800 });
 });
 
 test("a bot waiting for its agent, as the Owner and as a Member", async ({ page, context }) => {
