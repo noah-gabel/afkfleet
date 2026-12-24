@@ -50,6 +50,7 @@ use crate::bots::{BotModeRequest, BotPage, BotPatchRequest, BotResponse};
 use crate::chat::{ChatCommandRequest, ChatPage, ChatSendRequest, ChatSendResponse};
 use crate::error::ErrorResponse;
 use crate::events::{EventMessage, EventTicketResponse};
+use crate::facts::{WatchRequest, WatchResponse};
 use crate::invites::{CreateInviteRequest, CreatedInviteResponse, InvitePage};
 use crate::me::{MeResponse, PasswordChangeRequest};
 use crate::mfa::{MfaConfirmRequest, MfaConfirmResponse, MfaEnrollResponse, MfaResetResponse};
@@ -244,6 +245,8 @@ fn write_api(config: &Config) -> Result<(), TypeScriptError> {
     UpdateModeRequest::export_all(config).map_err(TypeScriptError::Export)?;
     EventTicketResponse::export_all(config).map_err(TypeScriptError::Export)?;
     EventMessage::export_all(config).map_err(TypeScriptError::Export)?;
+    WatchRequest::export_all(config).map_err(TypeScriptError::Export)?;
+    WatchResponse::export_all(config).map_err(TypeScriptError::Export)?;
     AuditPage::export_all(config).map_err(TypeScriptError::Export)?;
     HeldGrantPage::export_all(config).map_err(TypeScriptError::Export)?;
     ServerSettingsPage::export_all(config).map_err(TypeScriptError::Export)?;

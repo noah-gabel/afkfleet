@@ -381,6 +381,13 @@ impl SessionHandle for PanickySession {
         self.session.observe()
     }
 
+    fn facts(
+        &self,
+        parts: fleet_core::live::LiveParts,
+    ) -> impl Future<Output = Result<fleet_core::live::LiveFacts, SessionError>> + Send {
+        self.session.facts(parts)
+    }
+
     fn set_guards(
         &self,
         guards: fleet_core::mc::Guards,

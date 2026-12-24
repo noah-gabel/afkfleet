@@ -15,6 +15,7 @@
 //! its answer. What is stored, shown or used by a policy is fleet-core's.
 
 mod agent;
+mod facts;
 mod hello;
 mod renew;
 mod screen;
@@ -31,6 +32,7 @@ use crate::{ConvertError, Problem};
 pub use agent::{
     AgentMessage, BotEvent, BotEventKind, ChatFailedReason, Hello, SessionRequest, SessionRequestId,
 };
+pub use facts::{BotFacts, FACTS_LEVEL, WatchFacts};
 pub use hello::{HelloRefusal, read_hello};
 pub use renew::{RENEW_CLIENT_DEADLINE, RENEW_SERVER_DEADLINE, RenewResponse};
 pub use screen::{

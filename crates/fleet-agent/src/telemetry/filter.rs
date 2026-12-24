@@ -20,6 +20,12 @@
 //!   it, to the most verbose level such directives set; a plain `azalea`
 //!   directive, a global level and a span directive don't. A line the cap
 //!   holds back is never formatted.
+//! - **Within it too, the lines of azalea's packet reader are held back
+//!   whole** ([`PACKET_READER_TARGET`]): it writes an `error` for every packet
+//!   it couldn't read, which a healthy server can send several times a second.
+//!   fleet-mc counts them and says so at most once a minute (ADR-0062). Only a
+//!   directive that names that target, without a span, lifts it, as for
+//!   azalea-registry.
 //! - **The fixed caps** keep `azalea_auth` at `info` whatever the filter
 //!   says (its `trace` lines hold the chat-signing private key), and
 //!   tungstenite's targets with it (ADR-0020, S56). fleet-startup applies
@@ -32,6 +38,7 @@
 
 use std::collections::BTreeMap;
 
+use fleet_mc::PACKET_READER_TARGET;
 use fleet_startup::telemetry::FilterRules;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 
@@ -84,15 +91,19 @@ fn azalea_default(filter: &LogFilter) -> Option<String> {
     Some(format!("{AZALEA}={default}"))
 }
 
-/// `warn` for every azalea target and `error` for azalea-registry's, except
-/// the ones a directive names: they get the most verbose level the
-/// directives naming them set. A span directive that names one of
-/// azalea-registry's lifts nothing: the cap can't be held to its span.
+/// `warn` for every azalea target, `error` for azalea-registry's and none for
+/// its packet reader's, except the ones a directive names: they get the most
+/// verbose level the directives naming them set. A span directive that names
+/// one of azalea-registry's or the reader's lifts nothing: the cap can't be
+/// held to its span.
 fn azalea_cap(filter: &LogFilter) -> Targets {
+    let held_lower = |target: &str| {
+        target.starts_with(AZALEA_REGISTRY) || target.starts_with(PACKET_READER_TARGET)
+    };
     let mut levels: BTreeMap<&str, LevelFilter> = BTreeMap::new();
     for directive in filter.directives() {
         if let Some(target) = directive.target.as_deref().filter(|target| {
-            target.starts_with(AZALEA) && !(directive.scoped && target.starts_with(AZALEA_REGISTRY))
+            target.starts_with(AZALEA) && !(directive.scoped && held_lower(target))
         }) {
             let level = levels.entry(target).or_insert(LevelFilter::OFF);
             *level = (*level).max(directive.level);
@@ -100,6 +111,9 @@ fn azalea_cap(filter: &LogFilter) -> Targets {
     }
     levels.entry(AZALEA).or_insert(LevelFilter::WARN);
     levels.entry(AZALEA_REGISTRY).or_insert(LevelFilter::ERROR);
+    levels
+        .entry(PACKET_READER_TARGET)
+        .or_insert(LevelFilter::OFF);
     Targets::new()
         .with_default(LevelFilter::TRACE)
         .with_targets(levels)
@@ -155,14 +169,16 @@ mod tests {
     }
 
     /// The targets every case is checked for, in this order: azalea-registry's
-    /// is the one its tag warnings log under.
-    const TARGETS: [&str; 6] = [
+    /// is the one its tag warnings log under, and the last is its packet
+    /// reader's.
+    const TARGETS: [&str; 7] = [
         "fleet_agent",
         "azalea_client::disconnect",
         "azalea_protocol",
         "azalea_auth",
         "azalea_auth::certs",
         "azalea_registry::holder::tags",
+        "azalea_client::plugins::connection",
     ];
 
     fn probe_all() {
@@ -172,6 +188,7 @@ mod tests {
         probe!("azalea_auth");
         probe!("azalea_auth::certs");
         probe!("azalea_registry::holder::tags");
+        probe!("azalea_client::plugins::connection");
     }
 
     fn config(filter: &str) -> LogConfig {
@@ -184,7 +201,7 @@ mod tests {
     /// Runs `emit` under the agent's layer with `filter`, and returns the
     /// most verbose level that got through for each probe target (`OFF` for
     /// none).
-    fn most_verbose(filter: &str, emit: impl FnOnce()) -> [LevelFilter; 6] {
+    fn most_verbose(filter: &str, emit: impl FnOnce()) -> [LevelFilter; 7] {
         let capture = LogBuffer::default();
         let subscriber =
             tracing_subscriber::registry().with(layer(&config(filter), false, capture.clone()));
@@ -211,65 +228,91 @@ mod tests {
     const TRACE: LevelFilter = LevelFilter::TRACE;
 
     #[rstest]
-    #[case::default("info", [INFO, WARN, WARN, WARN, WARN, ERROR], false)]
-    #[case::broad_debug("debug", [DEBUG, WARN, WARN, WARN, WARN, ERROR], false)]
-    #[case::named_azalea("debug,azalea=info", [DEBUG, INFO, INFO, INFO, INFO, ERROR], true)]
-    #[case::below_warn("error", [ERROR, ERROR, ERROR, ERROR, ERROR, ERROR], false)]
-    #[case::one_azalea_crate("azalea_client=debug", [OFF, DEBUG, OFF, OFF, OFF, OFF], true)]
-    #[case::auth_trace("azalea_auth=trace", [OFF, OFF, OFF, INFO, INFO, OFF], true)]
+    #[case::default("info", [INFO, WARN, WARN, WARN, WARN, ERROR, OFF], false)]
+    #[case::broad_debug("debug", [DEBUG, WARN, WARN, WARN, WARN, ERROR, OFF], false)]
+    #[case::named_azalea("debug,azalea=info", [DEBUG, INFO, INFO, INFO, INFO, ERROR, OFF], true)]
+    #[case::below_warn("error", [ERROR, ERROR, ERROR, ERROR, ERROR, ERROR, OFF], false)]
+    #[case::one_azalea_crate("azalea_client=debug", [OFF, DEBUG, OFF, OFF, OFF, OFF, OFF], true)]
+    #[case::auth_trace("azalea_auth=trace", [OFF, OFF, OFF, INFO, INFO, OFF, OFF], true)]
     #[case::certs_trace(
         "info,azalea_auth::certs=trace",
-        [INFO, WARN, WARN, WARN, INFO, ERROR],
+        [INFO, WARN, WARN, WARN, INFO, ERROR, OFF],
         true
     )]
-    #[case::azalea_off("azalea=off", [OFF, OFF, OFF, OFF, OFF, OFF], false)]
-    #[case::everything_off("off", [OFF, OFF, OFF, OFF, OFF, OFF], false)]
-    #[case::span_only_outside("[mc_session]=debug", [OFF, OFF, OFF, OFF, OFF, OFF], false)]
+    #[case::azalea_off("azalea=off", [OFF, OFF, OFF, OFF, OFF, OFF, OFF], false)]
+    #[case::everything_off("off", [OFF, OFF, OFF, OFF, OFF, OFF, OFF], false)]
+    #[case::span_only_outside("[mc_session]=debug", [OFF, OFF, OFF, OFF, OFF, OFF, OFF], false)]
     #[case::azalea_span_outside(
         "info,azalea[x]=debug",
-        [INFO, WARN, WARN, WARN, WARN, ERROR],
+        [INFO, WARN, WARN, WARN, WARN, ERROR, OFF],
         true
     )]
-    #[case::registry_global_trace("trace", [TRACE, WARN, WARN, WARN, WARN, ERROR], false)]
+    #[case::registry_global_trace("trace", [TRACE, WARN, WARN, WARN, WARN, ERROR, OFF], false)]
     #[case::registry_plain_azalea(
         "trace,azalea=trace",
-        [TRACE, TRACE, TRACE, INFO, INFO, ERROR],
+        [TRACE, TRACE, TRACE, INFO, INFO, ERROR, OFF],
         true
     )]
     #[case::registry_other_crate(
         "info,azalea_client=debug",
-        [INFO, DEBUG, WARN, WARN, WARN, ERROR],
+        [INFO, DEBUG, WARN, WARN, WARN, ERROR, OFF],
         true
     )]
     #[case::registry_span_outside(
         "info,azalea_registry[x]=debug",
-        [INFO, WARN, WARN, WARN, WARN, ERROR],
+        [INFO, WARN, WARN, WARN, WARN, ERROR, OFF],
         true
     )]
     #[case::registry_named(
         "info,azalea_registry=debug",
-        [INFO, WARN, WARN, WARN, WARN, DEBUG],
+        [INFO, WARN, WARN, WARN, WARN, DEBUG, OFF],
         true
     )]
     #[case::registry_module_named(
         "info,azalea_registry::holder=info",
-        [INFO, WARN, WARN, WARN, WARN, INFO],
+        [INFO, WARN, WARN, WARN, WARN, INFO, OFF],
         true
     )]
     #[case::registry_target_named(
         "info,azalea_registry::holder::tags=debug",
-        [INFO, WARN, WARN, WARN, WARN, DEBUG],
+        [INFO, WARN, WARN, WARN, WARN, DEBUG, OFF],
         true
     )]
     #[case::registry_to_warn(
         "info,azalea_registry=warn",
-        [INFO, WARN, WARN, WARN, WARN, WARN],
+        [INFO, WARN, WARN, WARN, WARN, WARN, OFF],
         false
     )]
-    #[case::registry_off("info,azalea_registry=off", [INFO, WARN, WARN, WARN, WARN, OFF], false)]
+    #[case::registry_off("info,azalea_registry=off", [INFO, WARN, WARN, WARN, WARN, OFF, OFF], false)]
+    // Its packet reader's lines, which fleet-mc counts instead (ADR-0062).
+    #[case::reader_plain_azalea_error(
+        "info,azalea=error",
+        [INFO, ERROR, ERROR, ERROR, ERROR, ERROR, OFF],
+        false
+    )]
+    #[case::reader_other_module(
+        "info,azalea_client::plugins=error",
+        [INFO, WARN, WARN, WARN, WARN, ERROR, OFF],
+        false
+    )]
+    #[case::reader_span_outside(
+        "info,azalea_client::plugins::connection[x]=error",
+        [INFO, WARN, WARN, WARN, WARN, ERROR, OFF],
+        false
+    )]
+    #[case::reader_named(
+        "info,azalea_client::plugins::connection=error",
+        [INFO, WARN, WARN, WARN, WARN, ERROR, ERROR],
+        false
+    )]
+    #[case::reader_named_for_its_traces(
+        "info,azalea_client::plugins::connection=trace",
+        [INFO, WARN, WARN, WARN, WARN, ERROR, TRACE],
+        true
+    )]
     fn azaleas_rules_hold_for_every_filter(
         #[case] filter: &str,
-        #[case] expected: [LevelFilter; 6],
+        #[case] expected: [LevelFilter; 7],
         #[case] lifts: bool,
     ) {
         assert_eq!(most_verbose(filter, probe_all), expected, "{filter}");
@@ -288,7 +331,7 @@ mod tests {
             probe_all();
         });
 
-        assert_eq!(inside, [DEBUG, WARN, WARN, WARN, WARN, ERROR]);
+        assert_eq!(inside, [DEBUG, WARN, WARN, WARN, WARN, ERROR, OFF]);
     }
 
     #[test]
@@ -302,7 +345,7 @@ mod tests {
             probe_all();
         });
 
-        assert_eq!(inside, [DEBUG, DEBUG, DEBUG, INFO, INFO, ERROR]);
+        assert_eq!(inside, [DEBUG, DEBUG, DEBUG, INFO, INFO, ERROR, OFF]);
     }
 
     #[test]
@@ -318,7 +361,7 @@ mod tests {
             probe_all();
         });
 
-        assert_eq!(inside, [DEBUG, WARN, WARN, WARN, WARN, ERROR]);
+        assert_eq!(inside, [DEBUG, WARN, WARN, WARN, WARN, ERROR, OFF]);
     }
 
     /// A field whose `Debug` counts how often it's formatted.

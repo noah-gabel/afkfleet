@@ -1413,6 +1413,7 @@ pub(crate) fn hello_with(name: &str, protocol_version: u32, capacity: u32) -> wi
             capacity,
             running: Vec::new(),
             script_api: 1,
+            facts: 0,
         })),
     }
 }
@@ -1433,6 +1434,7 @@ pub(crate) fn hello_at(
         capacity: AgentCapacity::try_from(capacity).unwrap(),
         running,
         script_api,
+        facts: 0,
     }))
     .unwrap()
 }
@@ -1450,6 +1452,7 @@ pub(crate) fn hello_running(
         capacity: AgentCapacity::try_from(capacity).unwrap(),
         running,
         script_api: 1,
+        facts: 0,
     }))
     .unwrap()
 }

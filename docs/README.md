@@ -18,8 +18,17 @@ Every document in this folder. Start with the repository's [README](../README.md
 ## The design track
 The new UI is designed before it's built: each topic gets a document with its options, a clickable prototype, two reviews and the user's decisions.
 - [The design track's decisions](design/decisions.md): every decision of the user's, with its date, its reason and what it binds.
+- [What the interface can use](ui-contract.md), the build track's: the data and the actions the interface can build on, with their types and limits, kept current with every group. It begins with a bot's live facts.
 - [What the approved screens need](design/needs.md), for the build track: the data and actions each approved screen needs, how fresh, and what shows while it's missing.
 - [D1: structure and navigation](design/D1-structure.md): what the app is for, five options, what building and reviewing them showed, the decision (a rail of bots that opens into a list) and how it will be tested.
+
+## Spikes
+Each spike answers one question with throwaway code in `spikes/`, before anything is built on a guess ([ADR-0060](adr/0060-the-build-track-and-the-design-track.md), T2): yes, no or partly; the numbers; the risks; what building it takes.
+- [S1: the takeover](spikes/S1.md): whether your own Minecraft client can join a running bot's session, play as the bot and hand it back, and the check you run with your own client.
+- [S2: Bedrock accounts by route A](spikes/S2.md): what a bot can do through ViaProxy with ViaBedrock into a server's Geyser and Floodgate, measured against the same server without them.
+- [S3: the live view](spikes/S3.md): what the blocks around a bot cost to send, whether three.js draws them inside the app as it is, and what a Minecraft client's jar gives for textures.
+- [S4: the launchers](spikes/S4.md): which Minecraft launchers can be detected and started straight into a server, and the script that shows which a PC has.
+- [S5: how a server sends its HUD values](spikes/S5.md): what Minecraft 26.4.1 puts on the wire for the sidebar, the action bar and the boss bars, and the tool you run once with your own account.
 
 ## Decisions
 Each architecture decision record (ADR) holds one decision with its context, its consequences and the alternatives it rejected; [ADR-0001](adr/0001-use-adrs.md) says why. A new one starts from [the template](adr/0000-template.md), and an accepted one is never rewritten: a later ADR supersedes it.
@@ -83,3 +92,6 @@ Each architecture decision record (ADR) holds one decision with its context, its
 - [0058. A batch of shift-clicks is one action: `menu.shift_click_all`](adr/0058-a-batch-of-shift-clicks-is-one-action.md)
 - [0059. A push the registry fails is tried again; v0.4.0 is never released](adr/0059-a-push-the-registry-fails-is-tried-again.md)
 - [0060. After Phase 17: a build track and a design track, spikes before anything is built, and presets that may name public servers](adr/0060-the-build-track-and-the-design-track.md) (Phases 18 and 19; amends ADR-0056's model)
+- [0061. A server's screen and a script without a hook for it: however late it's heard, the screen is closed and the button is down](adr/0061-a-servers-screen-and-a-script-without-a-hook-for-it.md) (amends ADR-0052's G5 and G6)
+- [0062. A packet azalea can't read: the screen is unsure, a kick waits, and the log counts](adr/0062-a-packet-azalea-cant-read.md)
+- [0063. A bot's live facts: a watch, values that merge and split, and a lease](adr/0063-a-bots-live-facts.md) (P18.7's contract: three parts, values and never steps, an update bounded by its weight, the hello's facts level, `PUT /events/watch` as a lease whose answer holds the facts whole)

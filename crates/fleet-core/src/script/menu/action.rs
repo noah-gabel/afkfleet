@@ -66,6 +66,10 @@ pub enum MenuRefusal {
     /// The screen's last click stayed unanswered: it takes no click until
     /// it's opened again (R1).
     Unanswered,
+    /// The server sent something about the screen, the cursor or the
+    /// inventory that the bot couldn't read, so what it shows may be gone:
+    /// it takes no click until the bot knows it again (ADR-0062).
+    ScreenUnsure,
     /// A screen is open, and this needs none: a key, a mouse button, or
     /// opening the inventory (M8).
     ScreenOpen,
@@ -76,13 +80,14 @@ pub enum MenuRefusal {
 
 impl MenuRefusal {
     /// Every reason, in a fixed order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::NoMenu,
         Self::ScreenChanged,
         Self::ContentChanged,
         Self::SlotChanged,
         Self::ClickPending,
         Self::Unanswered,
+        Self::ScreenUnsure,
         Self::ScreenOpen,
         Self::BadValue,
     ];
@@ -97,6 +102,7 @@ impl MenuRefusal {
             Self::SlotChanged => "slot_changed",
             Self::ClickPending => "click_pending",
             Self::Unanswered => "unanswered",
+            Self::ScreenUnsure => "screen_unsure",
             Self::ScreenOpen => "screen_open",
             Self::BadValue => "bad_value",
         }
@@ -927,6 +933,7 @@ pub(crate) mod tests {
     #[case::slot_changed(MenuRefusal::SlotChanged, "slot_changed")]
     #[case::click_pending(MenuRefusal::ClickPending, "click_pending")]
     #[case::unanswered(MenuRefusal::Unanswered, "unanswered")]
+    #[case::screen_unsure(MenuRefusal::ScreenUnsure, "screen_unsure")]
     #[case::screen_open(MenuRefusal::ScreenOpen, "screen_open")]
     #[case::bad_value(MenuRefusal::BadValue, "bad_value")]
     fn each_reason_reads_as_the_reference_names_it(

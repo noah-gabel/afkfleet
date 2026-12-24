@@ -4,7 +4,8 @@
 //! lives and of a bot it holds, a bot's latest report kept in memory, a
 //! user's lifecycle command or chat line for the stream that holds a bot,
 //! the answer to a session request for the stream that asked, and a
-//! request for what a bot sees, answered from that stream only.
+//! request for what a bot sees, answered from that stream only, and which
+//! parts of a bot's live facts the stream that holds it should send.
 //!
 //! The gRPC port's `AgentRegistry` implements it, so the app reaches the
 //! streams without knowing the port; a service calls [`LiveAgents::end`]
@@ -18,6 +19,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::bot::{BotSnapshot, LastReport, LastState, Lifecycle};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::{AgentId, BotId, ChatRequestId};
+use fleet_core::live::LiveParts;
 use fleet_core::mc::SessionCredentials;
 use fleet_proto::control::ScreenOutcome;
 use tokio::sync::oneshot;
@@ -211,6 +213,28 @@ pub enum ScreenRefused {
     Unsendable,
 }
 
+/// Why a watch of a bot's live facts didn't go to a stream (Plan.md P18.7;
+/// ADR-0063, F5, F7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum WatchRefused {
+    /// No live stream of the agent holds the bot assigned.
+    #[error("no live stream holds the bot")]
+    NotHeld,
+    /// The stream ended meanwhile.
+    #[error("the stream ended")]
+    NotConnected,
+    /// The stream's hello named no facts level, and its agent would end
+    /// its stream on a message it can't read: it's never sent one.
+    #[error("the stream's agent doesn't send live facts")]
+    AgentTooOld,
+    /// The stream's queue was full, which ends the stream.
+    #[error("the stream's queue is full")]
+    QueueFull,
+    /// The watch couldn't be written, which a valid one never is.
+    #[error("the watch can't be written")]
+    Unsendable,
+}
+
 /// Where a screen request's answer comes, from the stream it went to only:
 /// closed unanswered when that stream ends.
 pub type ScreenWait = oneshot::Receiver<ScreenOutcome>;
@@ -313,6 +337,41 @@ pub trait LiveAgents: Send + Sync + fmt::Debug {
         generation: u64,
         bot: BotId,
     ) -> Result<ScreenWait, ScreenRefused>;
+
+    /// Tells generation `generation` of `agent`'s live stream, the one found
+    /// holding `bot`, which `parts` of the bot's live facts to send from now
+    /// on (Plan.md P18.7; ADR-0063, F1, F7, F8). It replaces the stream's
+    /// watch of that bot, and no part ends it. Checked and queued at once,
+    /// only while that stream lives, isn't ended, holds the bot assigned and
+    /// named a facts level in its hello; never queued for later.
+    ///
+    /// - **The first `BotFacts` after every watch, the same watch again
+    ///   included, names the watched parts in `forgotten` and holds them
+    ///   whole,** as far as the bot knows them. It is sent even when nothing
+    ///   is known. One that is too heavy is split as any other: `forgotten`
+    ///   is in the first piece. A watch of no part is answered with nothing.
+    /// - **A watch ends** with its stream, with the bot's `Unassign`, and
+    ///   with a watch of no part. It doesn't survive an `Unassign` followed
+    ///   by an `Assign`: whoever keeps the watch sends it again.
+    /// - **A watch for a bot the agent doesn't hold is ignored** there, and
+    ///   never ends the stream: an `Unassign` can cross it.
+    /// - **The server drops a `BotFacts` for a bot or a part it doesn't
+    ///   watch, or from a stream that doesn't hold the bot assigned,** and
+    ///   never ends the stream for it: one can be on its way when a watch
+    ///   ends.
+    /// - **The server itself forgets a bot's facts** when the stream that
+    ///   sent them ends, when the bot is unassigned or placed elsewhere, and
+    ///   when nobody watches the part any more.
+    ///
+    /// # Errors
+    /// [`WatchRefused`].
+    fn watch_facts(
+        &self,
+        agent: AgentId,
+        generation: u64,
+        bot: BotId,
+        parts: LiveParts,
+    ) -> Result<(), WatchRefused>;
 }
 
 #[cfg(test)]

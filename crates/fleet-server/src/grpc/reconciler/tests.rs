@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::account::{AccountKind, AccountStatus};
 use fleet_core::bot::{
     BotAccount, BotSnapshot, BotState, DesiredRunState, LastReport, LastState, PauseReason,
-    StickyState,
+    StickyState, UnreadKicks,
 };
 use fleet_core::disconnect::{ConflictKind, ConflictTexts};
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId, ServerSettingsId};
@@ -394,6 +394,7 @@ fn online(n: u8) -> BotSnapshot {
         BotState::Online {
             since: at(T0),
             attempt: core::num::NonZeroU32::MIN,
+            unread_kicks: UnreadKicks::NONE,
         },
     )
 }

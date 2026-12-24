@@ -1,0 +1,5 @@
+name: s2-login
+author: afkfleet
+version: 0.0.0
+main: s2.LoginPlugin
+min-version: 3.5.1

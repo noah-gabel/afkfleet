@@ -60,6 +60,7 @@ impl BotSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bot::UnreadKicks;
     use crate::bot::{FailReason, PauseReason};
     use crate::disconnect::ConflictKind;
     use rstest::rstest;
@@ -82,11 +83,11 @@ mod tests {
     }
 
     #[rstest]
-    #[case::awaiting_session(BotState::AwaitingSession { attempt: n(2), fresh: false }, Some(n(2)))]
-    #[case::connecting(BotState::Connecting { attempt: n(3), auth_retried: true }, Some(n(3)))]
-    #[case::online(BotState::Online { since: at(1_000), attempt: n(4) }, Some(n(4)))]
-    #[case::backoff(BotState::Backoff { attempt: n(5), fresh: false }, Some(n(5)))]
-    #[case::fresh_backoff(BotState::Backoff { attempt: n(5), fresh: true }, Some(n(5)))]
+    #[case::awaiting_session(BotState::AwaitingSession { attempt: n(2), fresh: false, unread_kicks: UnreadKicks::NONE }, Some(n(2)))]
+    #[case::connecting(BotState::Connecting { attempt: n(3), auth_retried: true, unread_kicks: UnreadKicks::NONE }, Some(n(3)))]
+    #[case::online(BotState::Online { since: at(1_000), attempt: n(4), unread_kicks: UnreadKicks::NONE }, Some(n(4)))]
+    #[case::backoff(BotState::Backoff { attempt: n(5), fresh: false, unread_kicks: UnreadKicks::NONE }, Some(n(5)))]
+    #[case::fresh_backoff(BotState::Backoff { attempt: n(5), fresh: true, unread_kicks: UnreadKicks::NONE }, Some(n(5)))]
     #[case::stopped(BotState::Stopped, None)]
     #[case::stopping(BotState::Stopping { restart: true }, None)]
     #[case::paused(
@@ -103,6 +104,7 @@ mod tests {
         let online = snapshot(BotState::Online {
             since: at(1_000),
             attempt: n(1),
+            unread_kicks: UnreadKicks::NONE,
         });
 
         assert_eq!(online.uptime(at(1_090)), Some(Duration::from_secs(90)));
@@ -113,6 +115,7 @@ mod tests {
         let online = snapshot(BotState::Online {
             since: at(1_000),
             attempt: n(1),
+            unread_kicks: UnreadKicks::NONE,
         });
 
         assert_eq!(online.uptime(at(900)), Some(Duration::ZERO));
@@ -120,8 +123,8 @@ mod tests {
 
     #[rstest]
     #[case::stopped(BotState::Stopped)]
-    #[case::connecting(BotState::Connecting { attempt: n(1), auth_retried: false })]
-    #[case::backoff(BotState::Backoff { attempt: n(1), fresh: false })]
+    #[case::connecting(BotState::Connecting { attempt: n(1), auth_retried: false, unread_kicks: UnreadKicks::NONE })]
+    #[case::backoff(BotState::Backoff { attempt: n(1), fresh: false, unread_kicks: UnreadKicks::NONE })]
     #[case::failed(BotState::Failed { reason: FailReason::CrashLoop })]
     fn uptime_is_none_unless_online(#[case] state: BotState) {
         assert_eq!(snapshot(state).uptime(at(2_000)), None);

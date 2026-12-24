@@ -1,0 +1,88 @@
+# Spike S2 (Plan.md P18.2): the Bedrock chain on this PC alone. Test-only.
+#   docker compose -f spikes/s2-bedrock/compose.yaml up --build --wait
+#   docker compose -f spikes/s2-bedrock/compose.yaml down --volumes
+# afkfleet-paper:test comes first, from `just paper-image`.
+name: afkfleet-s2
+
+services:
+  paper:
+    build: server
+    image: afkfleet-s2-paper:test
+    ports:
+      - "127.0.0.1:25570:25565"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    volumes: [floodgate:/paper/plugins/floodgate]
+    stop_grace_period: 30s
+  # The two public documents Geyser reads before its first login (geyser/Discovery.java).
+  discovery:
+    build: geyser
+    image: afkfleet-s2-geyser:test
+    command: ["-Xmx64M", "-cp", "/discovery", "Discovery", "/discovery/own.p12", "s2-rig"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 443
+    dns: ["127.0.0.1"]
+    networks:
+      rig:
+        aliases: [client.discovery.minecraft-services.net]
+  geyser:
+    build: geyser
+    image: afkfleet-s2-geyser:test
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    volumes: [floodgate:/floodgate:ro]
+    depends_on:
+      discovery:
+        condition: service_started
+      paper:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/19132"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
+  translator:
+    build: translator
+    image: afkfleet-s2-translator:test
+    ports:
+      - "127.0.0.1:25571:25568"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    depends_on:
+      geyser:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/25568"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
+  # The same with the click prototype on (translator/plugin/src/s2/Clicks.java):
+  # `--profile clicks` starts it, and has to be there to take it down again.
+  translator-clicks:
+    profiles: [clicks]
+    image: afkfleet-s2-translator:test
+    environment:
+      S2_CLICKS: "1"
+    ports:
+      - "127.0.0.1:25572:25568"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    depends_on:
+      geyser:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/25568"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
+
+volumes:
+  # The key Floodgate made for itself at its first start: it never leaves the rig.
+  floodgate:
+
+networks:
+  # Nothing in the rig calls out: no address translation to the outside, and (`dns` above) no
+  # names but the services' own. `internal: true` would also take the published ports away.
+  rig:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

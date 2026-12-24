@@ -716,7 +716,9 @@ mod tests {
     use std::sync::Mutex;
 
     use chrono::DateTime;
-    use fleet_core::bot::{BotAccount, BotNotification, BotState, DesiredRunState, FailReason};
+    use fleet_core::bot::{
+        BotAccount, BotNotification, BotState, DesiredRunState, FailReason, UnreadKicks,
+    };
     use fleet_core::disconnect::{ConflictTexts, DisconnectReason};
     use fleet_core::mc::{CredentialError, SessionEvent};
     use fleet_core::mode::ModeDraft;
@@ -947,6 +949,7 @@ mod tests {
         let backoff = BotState::Backoff {
             attempt: core::num::NonZeroU32::MIN,
             fresh: false,
+            unread_kicks: UnreadKicks::NONE,
         };
         assert_eq!(entry.snapshot.borrow().state, backoff, "from restore()");
         let kinds = kinds(&mut events);
@@ -975,6 +978,7 @@ mod tests {
         let fresh_backoff = BotState::Backoff {
             attempt: core::num::NonZeroU32::MIN,
             fresh: true,
+            unread_kicks: UnreadKicks::NONE,
         };
         assert_eq!(entry(&supervisor).snapshot.borrow().state, fresh_backoff);
         end_actor_behind_its_back(&mut supervisor).await;

@@ -54,8 +54,10 @@ mod script;
 mod signing;
 #[cfg(test)]
 mod testing;
+mod unread;
 
 pub use config::McConfig;
 pub use connector::{AzaleaConnector, McSession};
 pub use events::McEvents;
 pub use host::{HostThread, JobError, McHostPool, ShutdownOutcome, SpawnError};
+pub use unread::PACKET_READER_TARGET;

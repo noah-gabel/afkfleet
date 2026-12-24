@@ -37,7 +37,7 @@ fn exported() -> (TempDir, BTreeMap<String, String>) {
 }
 
 /// Every file the export writes, sorted: one per type.
-const EXPORTED_FILES: [&str; 177] = [
+const EXPORTED_FILES: [&str; 187] = [
     "AccountKind.ts",
     "AccountLabel.ts",
     "AccountPage.ts",
@@ -59,9 +59,12 @@ const EXPORTED_FILES: [&str; 177] = [
     "BotAgent.ts",
     "BotCommandEffect.ts",
     "BotCommandResponse.ts",
+    "BotFacts.ts",
+    "BotFactsSlot.ts",
     "BotModeRequest.ts",
     "BotPage.ts",
     "BotPatchRequest.ts",
+    "BotPlace.ts",
     "BotResponse.ts",
     "BotScreenEnchantment.ts",
     "BotScreenItem.ts",
@@ -74,6 +77,7 @@ const EXPORTED_FILES: [&str; 177] = [
     "BotStateReason.ts",
     "BotStatus.ts",
     "BotStatusKind.ts",
+    "BotVitals.ts",
     "ChangeGrantRequest.ts",
     "ChatCommandRequest.ts",
     "ChatDirection.ts",
@@ -107,6 +111,7 @@ const EXPORTED_FILES: [&str; 177] = [
     "EventMessage.ts",
     "EventMessageKind.ts",
     "EventTicketResponse.ts",
+    "FactsPart.ts",
     "FailedCodeAttempts.ts",
     "FieldError.ts",
     "GrantCandidates.ts",
@@ -213,6 +218,11 @@ const EXPORTED_FILES: [&str; 177] = [
     "UserPatchRequest.ts",
     "UserResponse.ts",
     "UserRole.ts",
+    "WatchBotRequest.ts",
+    "WatchRequest.ts",
+    "WatchResponse.ts",
+    "WatchStatus.ts",
+    "WatchedBot.ts",
     "WindowTheme.ts",
     "script-api.ts",
 ];

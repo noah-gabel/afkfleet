@@ -13,12 +13,16 @@ impl From<DisconnectReason> for wire::DisconnectReason {
     fn from(reason: DisconnectReason) -> Self {
         use wire::disconnect_reason::Reason;
         let unit = wire::Unit {};
+        // Beside what an older peer reads it as (ADR-0062).
+        let kick_unread = reason == DisconnectReason::KickUnread;
         let reason = match reason {
             DisconnectReason::Kicked(kick) => Reason::Kicked(wire::Kick {
                 key: kick.key().map(|key| key.as_str().to_owned()),
                 message: kick.message().to_owned(),
             }),
-            DisconnectReason::ConnectionClosed => Reason::ConnectionClosed(unit),
+            DisconnectReason::ConnectionClosed | DisconnectReason::KickUnread => {
+                Reason::ConnectionClosed(unit)
+            }
             DisconnectReason::ConnectFailed { failure } => {
                 Reason::ConnectFailed(connect_failure_to_wire(failure).into())
             }
@@ -36,6 +40,7 @@ impl From<DisconnectReason> for wire::DisconnectReason {
         };
         Self {
             reason: Some(reason),
+            kick_unread,
         }
     }
 }
@@ -45,7 +50,8 @@ impl TryFrom<wire::DisconnectReason> for DisconnectReason {
 
     fn try_from(reason: wire::DisconnectReason) -> Result<Self, ConvertError> {
         use wire::disconnect_reason::Reason;
-        Ok(match required("DisconnectReason.reason", reason.reason)? {
+        let kick_unread = reason.kick_unread;
+        let reason = match required("DisconnectReason.reason", reason.reason)? {
             // Text from a Minecraft server: an invalid key counts as none, and
             // the message is cleaned and capped again, as when the agent read it.
             Reason::Kicked(kick) => Self::kicked(kick.key.as_deref(), &kick.message),
@@ -64,7 +70,15 @@ impl TryFrom<wire::DisconnectReason> for DisconnectReason {
             Reason::WatchdogTimeout(wire::Unit {}) => Self::WatchdogTimeout,
             Reason::LivenessTimeout(wire::Unit {}) => Self::LivenessTimeout,
             Reason::RespawnFailed(wire::Unit {}) => Self::RespawnFailed,
-        })
+        };
+        match reason {
+            reason if !kick_unread => Ok(reason),
+            Self::ConnectionClosed => Ok(Self::KickUnread),
+            _ => Err(ConvertError::new(
+                "DisconnectReason.kick_unread",
+                Problem::Unknown,
+            )),
+        }
     }
 }
 

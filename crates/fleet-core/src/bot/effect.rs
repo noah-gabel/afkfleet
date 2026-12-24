@@ -1,6 +1,7 @@
 //! [`Effect`]: what the actor does after a transition.
 
 use core::num::NonZeroU32;
+use core::time::Duration;
 
 use super::{FailReason, PauseReason};
 
@@ -29,9 +30,16 @@ pub enum Effect {
         /// The attempt that failed.
         attempt: NonZeroU32,
     },
+    /// Wait `wait`, or longer while the circuit breaker is open, then send
+    /// `RetryDue`: after a kick that couldn't be read
+    /// ([`UnreadKicks`](super::UnreadKicks)).
+    ScheduleRetryIn {
+        /// How long.
+        wait: Duration,
+    },
     /// Report a failed session to the circuit breaker: connecting failed, or
     /// the session ended before the stable period. Always followed by
-    /// [`Effect::ScheduleRetry`].
+    /// [`Effect::ScheduleRetry`] or [`Effect::ScheduleRetryIn`].
     RecordFailure,
     /// Report a successful session to the circuit breaker: the bot leaves
     /// `Online` after the stable period.

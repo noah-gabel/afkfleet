@@ -1,0 +1,19 @@
+# The dev server with an overworld as vanilla generates it, for the live view's numbers in normal
+# terrain (Plan.md P18.4). A project of its own beside the dev stack's, on 127.0.0.1 only:
+#
+#   docker compose --file deploy/compose.dev.yaml \
+#     --file spikes/s3-live-view/compose.normal.yaml up --detach --wait --wait-timeout 300 minecraft
+#   docker compose --file … --file … down --volumes
+#
+# The last file's name counts (Docker's documentation), so `down --volumes` with both files never
+# takes the dev stack's world.
+name: afkfleet-s3
+
+services:
+  minecraft:
+    environment:
+      LEVEL_TYPE: minecraft:normal
+      # The same world every time.
+      SEED: "26041"
+    ports: !override
+      - "127.0.0.1:25569:25565"

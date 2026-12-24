@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use azalea::Client;
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
+use fleet_core::live::{LiveFacts, LiveParts};
 use fleet_core::mc::{
     Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionHandle,
 };
@@ -267,6 +268,14 @@ impl SessionHandle for McSession {
 
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
         self.call(script::observe)
+    }
+
+    /// Nothing is known yet: the reader is P18.7's group B.
+    fn facts(
+        &self,
+        _parts: LiveParts,
+    ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
+        core::future::ready(Ok(LiveFacts::new()))
     }
 
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {

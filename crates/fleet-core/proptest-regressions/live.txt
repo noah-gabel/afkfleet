@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a4690bc75700985cf983e55520d2d8266c63e081ee7c00d3685f28d82a561770 # shrinks to before = LiveFacts { vitals: None, place: None, held: None, slots: {} }, after = LiveFacts { vitals: None, place: Some(Place { position: Position { x: 0.0, y: 64.0, z: -3.5 }, yaw: 90.0, pitch: -12.5, dimension: Identifier("minecraft:overworld") }), held: None, slots: {} }, parts = LiveParts(0)

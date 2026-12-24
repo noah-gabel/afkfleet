@@ -1,0 +1,26 @@
+[package]
+name = "s2-bedrock"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Spike S2 (Plan.md P18.2): a bot of fleet-mc's own session code, driven once on a direct connection and once through ViaProxy, ViaBedrock and Geyser. Throwaway (ADR-0060, T2)."
+
+# A workspace of its own, as spikes/toolchain-check and fuzz/ are: the repository's root
+# excludes `spikes`, and cargo would otherwise look further up and take the main checkout's
+# root for this crate's workspace.
+[workspace]
+
+[dependencies]
+# By path, as fuzz/ takes fleet-fuzz: the menu code under test is the code that ships.
+fleet-core = { path = "../../crates/fleet-core" }
+fleet-mc = { path = "../../crates/fleet-mc" }
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "process", "rt-multi-thread", "time"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt"] }
+
+# As the root's: azalea from git takes simdnbt 0.11.0 from crates.io (ADR-0055).
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"
+
+[profile.dev]
+debug = "line-tables-only"

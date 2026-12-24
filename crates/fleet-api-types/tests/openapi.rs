@@ -52,6 +52,10 @@ use fleet_api_types::error::{
 use fleet_api_types::events::{
     EVENT_TICKET_MAX_SECS, EventMessage, EventMessageKind, EventTicketResponse,
 };
+use fleet_api_types::facts::{
+    BotFacts, BotFactsSlot, BotPlace, BotVitals, FactsPart, WatchBotRequest, WatchRequest,
+    WatchResponse, WatchStatus, WatchedBot,
+};
 use fleet_api_types::ids::ID_CHARS;
 use fleet_api_types::invites::{
     CreateInviteRequest, CreatedInviteResponse, InvitePage, InviteResponse, InviteState,
@@ -202,8 +206,25 @@ fn declarations() -> BTreeMap<String, String> {
     .chain(admin_declarations(&config))
     .chain(server_settings_declarations(&config))
     .chain(screen_declarations(&config))
+    .chain(facts_declarations(&config))
     .map(|(name, declaration)| (name.to_owned(), declaration))
     .collect()
+}
+
+/// ts-rs's declaration of every type of a bot's live facts (Plan.md P18.7).
+fn facts_declarations(config: &Config) -> [(&'static str, String); 10] {
+    [
+        ("BotFacts", BotFacts::decl(config)),
+        ("BotFactsSlot", BotFactsSlot::decl(config)),
+        ("BotPlace", BotPlace::decl(config)),
+        ("BotVitals", BotVitals::decl(config)),
+        ("FactsPart", FactsPart::decl(config)),
+        ("WatchBotRequest", WatchBotRequest::decl(config)),
+        ("WatchRequest", WatchRequest::decl(config)),
+        ("WatchResponse", WatchResponse::decl(config)),
+        ("WatchStatus", WatchStatus::decl(config)),
+        ("WatchedBot", WatchedBot::decl(config)),
+    ]
 }
 
 /// ts-rs's declaration of every type of what a bot sees (Plan.md P16.20).
@@ -459,9 +480,10 @@ fn render(schema: &RefOr<Schema>) -> Result<String, String> {
             Ok("string".to_owned())
         }
         // An integer, or an `f32` such as an angle (ADR-0020, S12), with its
-        // range: never a `format`, which utoipa's own schemas would add.
+        // range, which TypeScript doesn't express: never a `format`, which
+        // utoipa's own schemas would add.
         (Some("integer" | "number"), _) => {
-            only(node, &["type", "minimum", "maximum"])?;
+            only(node, &["type", "minimum", "exclusiveMinimum", "maximum"])?;
             Ok("number".to_owned())
         }
         (Some("boolean"), _) => {
@@ -685,6 +707,9 @@ fn safe_int_is_a_component_spanning_exactly_the_safe_range() {
 #[case::item_name("BotScreenItem", "name", ITEM_NAME_MAX_CHARS)]
 #[case::item_potion("BotScreenItem", "potion", SCREEN_ID_MAX_CHARS)]
 #[case::enchantment_id("BotScreenEnchantment", "id", SCREEN_ID_MAX_CHARS)]
+#[case::place_dimension("BotPlace", "dimension", SCREEN_ID_MAX_CHARS)]
+#[case::watch_bot_id("WatchBotRequest", "bot_id", ID_CHARS)]
+#[case::watched_bot_id("WatchedBot", "bot_id", ID_CHARS)]
 fn a_text_field_is_capped_at_its_constant(
     #[case] component: &str,
     #[case] field: &str,
@@ -699,7 +724,7 @@ fn a_text_field_is_capped_at_its_constant(
 }
 
 /// Every text field whose cap the cases above check.
-const CHECKED_TEXTS: [(&str, &str); 152] = [
+const CHECKED_TEXTS: [(&str, &str); 155] = [
     ("ModeScriptRequest", "source"),
     ("ModeMessageRequest", "key"),
     ("ModeMessageRequest", "text"),
@@ -724,6 +749,9 @@ const CHECKED_TEXTS: [(&str, &str); 152] = [
     ("BotScreenItem", "name"),
     ("BotScreenItem", "potion"),
     ("BotScreenEnchantment", "id"),
+    ("BotPlace", "dimension"),
+    ("WatchBotRequest", "bot_id"),
+    ("WatchedBot", "bot_id"),
     ("ErrorBody", "message"),
     ("ErrorBody", "request_id"),
     ("FieldError", "path"),
@@ -911,6 +939,8 @@ fn a_request_schema_refuses_unknown_fields_and_responses_dont() {
         "UpdateModeRequest",
         "UpdateServerSettingsRequest",
         "UserPatchRequest",
+        "WatchBotRequest",
+        "WatchRequest",
     ]);
     let components = components_json();
 
@@ -1124,6 +1154,17 @@ fn an_open_field_lists_exactly_its_enums_known_values() {
 #[case::script_problem_column("ScriptProblem", "column")]
 #[case::event_message_script("EventMessage", "script")]
 #[case::event_message_log("EventMessage", "log")]
+#[case::event_message_facts("EventMessage", "facts")]
+#[case::facts_forgotten("BotFacts", "forgotten")]
+#[case::facts_vitals("BotFacts", "vitals")]
+#[case::facts_place("BotFacts", "place")]
+#[case::facts_held("BotFacts", "held")]
+#[case::facts_slots("BotFacts", "slots")]
+#[case::vitals_health("BotVitals", "health")]
+#[case::vitals_max_health("BotVitals", "max_health")]
+#[case::vitals_food("BotVitals", "food")]
+#[case::facts_slot_item("BotFactsSlot", "item")]
+#[case::facts_slot_max_durability("BotFactsSlot", "max_durability")]
 #[case::field_error_line("FieldError", "line")]
 #[case::field_error_column("FieldError", "column")]
 fn every_new_optional_field_is_left_out_never_null(#[case] component: &str, #[case] field: &str) {
@@ -1145,6 +1186,33 @@ fn every_new_optional_field_is_left_out_never_null(#[case] component: &str, #[ca
         json!(["string", "null"]),
         "{component}.{field}"
     );
+}
+
+/// A server can give a player more health than 20, so a maximum here would
+/// refuse a true value.
+#[rstest]
+#[case::now("health", "minimum")]
+#[case::at_most("max_health", "exclusiveMinimum")]
+fn health_is_a_number_from_0_and_its_maximum_one_above_0(#[case] field: &str, #[case] bound: &str) {
+    let components = components_json();
+    let schema = property(&components, "BotVitals", field);
+    let bounds: Vec<&str> = ["minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum"]
+        .into_iter()
+        .filter(|bound| schema.get(*bound).is_some())
+        .collect();
+
+    assert_eq!(schema["type"], "number", "{schema}");
+    assert_eq!(bounds, [bound], "{schema}");
+    assert_eq!(schema[bound].as_f64(), Some(0.0), "{schema}");
+}
+
+#[test]
+fn a_maximum_durability_is_at_least_1() {
+    let components = components_json();
+    let schema = property(&components, "BotFactsSlot", "max_durability");
+
+    assert_eq!(schema["type"], "integer", "{schema}");
+    assert_eq!(schema["minimum"].as_u64(), Some(1), "{schema}");
 }
 
 #[rstest]
@@ -1193,6 +1261,7 @@ fn every_new_optional_field_is_left_out_never_null(#[case] component: &str, #[ca
 #[case::script_problem_hook("ScriptProblem", "hook", "ScriptHookName")]
 #[case::script_log_kind("ScriptLogLine", "kind", "ScriptLogKind")]
 #[case::screen_kind("BotScreenResponse", "kind", "BotScreenKind")]
+#[case::watch_status("WatchedBot", "status", "WatchStatus")]
 fn the_new_open_fields_list_exactly_their_known_values(
     #[case] component: &str,
     #[case] field: &str,
@@ -1243,6 +1312,7 @@ fn the_new_open_fields_list_exactly_their_known_values(
         "ScriptHookName" => names(ScriptHookName::ALL),
         "ScriptLogKind" => names(ScriptLogKind::ALL),
         "BotScreenKind" => names(BotScreenKind::ALL),
+        "WatchStatus" => names(WatchStatus::ALL),
         _ => InviteState::ALL
             .iter()
             .map(|state| state.as_str())
@@ -1254,6 +1324,26 @@ fn the_new_open_fields_list_exactly_their_known_values(
         format!("#/components/schemas/{enumeration}")
     );
     assert_eq!(components[enumeration]["enum"], json!(known));
+}
+
+/// A part of a bot's live facts is only ever listed in an array.
+#[rstest]
+#[case::watched("WatchBotRequest", "parts")]
+#[case::forgotten("BotFacts", "forgotten")]
+fn a_list_of_a_bots_parts_names_exactly_the_parts_there_are(
+    #[case] component: &str,
+    #[case] field: &str,
+) {
+    let components = components_json();
+
+    assert_eq!(
+        property(&components, component, field)["items"]["$ref"],
+        "#/components/schemas/FactsPart"
+    );
+    assert_eq!(
+        components["FactsPart"]["enum"],
+        json!(names(FactsPart::ALL))
+    );
 }
 
 /// The names of an open enum's known values.

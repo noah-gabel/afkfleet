@@ -333,7 +333,7 @@ sh setup.sh update
   docker compose ps
   ```
   Apps keep their version, since an app never installs an older one: beside 0.2.1 they show an error where they ask for what it lacks, such as a bot's "What it sees". To update again, remove the lines and run `update` as above, on the server's host first.
-- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back.
+- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
 - **When `fetch` stops halfway** it leaves `.afkfleet-fetch` for a look and says why; `RELEASE` still names the old release. Fix what it named, then remove the folder and fetch again. Success: as above.
   ```sh
   rm -r .afkfleet-fetch
@@ -644,6 +644,7 @@ The key metrics (all counters end in `_total`; times are Unix seconds, 0 until t
 | `afkfleet_script_refused_actions_total` | `reason`: what a script reads as a result's reason (`too_soon`, `leashed`, `block_guard`, …) | What scripts asked for and weren't given |
 | `afkfleet_scripts_stopped_total` | `reason`: `limit`, `error`, `misuse`, `state`, `refused`, `crashed` | Scripts that stopped running: by their own doing, refused by this agent's engine, or `crashed` for a fault of the agent's own, which is worth a report |
 | `afkfleet_script_chat_dropped_total` (`reason`: `queue`, `gap`), `afkfleet_script_log_dropped_total` | | Chat lines a script never got (more than its queue holds, or an any-time pattern's second match within a second), and log lines about refusals beyond 20 a minute |
+| `afkfleet_mc_unread_packets_total` | | Packets a server sent that the Minecraft library couldn't read and dropped. Many servers send some all the time; a screen such a packet belonged to takes no click until it's opened anew or, where only its content was lost, its whole content came again |
 | `afkfleet_mc_abandoned_threads_total`, `afkfleet_mc_host_threads`, `afkfleet_mc_worlds`, `afkfleet_mc_dropped_chat_total`, `afkfleet_mc_ignored_action_bar_total` | | The Minecraft adapter's numbers, sampled every 5 s |
 | `afkfleet_outbox_chat_dropped_total`, `afkfleet_outbox_refused_total`, `afkfleet_outbox_session_requests_dropped_total` | | A managed agent's outbox: chat dropped for newer chat, items refused full (each ends the stream), session requests replaced or dropped unsent; sampled every 5 s |
 | `afkfleet_identity_not_after_timestamp_seconds`, `afkfleet_identity_renewals_total` (`outcome`: `renewed`, `failed`) | | When the agent's certificate ends, and its attempts to renew it |

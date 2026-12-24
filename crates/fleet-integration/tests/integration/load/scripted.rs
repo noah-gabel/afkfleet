@@ -349,6 +349,13 @@ impl SessionHandle for TimedSession {
         self.session.observe()
     }
 
+    fn facts(
+        &self,
+        parts: fleet_core::live::LiveParts,
+    ) -> impl Future<Output = Result<fleet_core::live::LiveFacts, SessionError>> + Send {
+        self.session.facts(parts)
+    }
+
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {
         self.session.set_guards(guards)
     }

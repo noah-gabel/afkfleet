@@ -84,6 +84,7 @@ fn wire_kick() -> impl Strategy<Value = wire::DisconnectReason> {
                 key,
                 message,
             })),
+            kick_unread: false,
         }
     })
 }

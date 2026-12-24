@@ -90,6 +90,7 @@ async fn the_mc_metrics_start_at_zero_and_follow_each_sample() {
         "afkfleet_mc_abandoned_threads_total",
         "afkfleet_mc_dropped_chat_total",
         "afkfleet_mc_ignored_action_bar_total",
+        "afkfleet_mc_unread_packets_total",
         "afkfleet_mc_host_threads",
         "afkfleet_mc_worlds",
     ] {
@@ -108,6 +109,7 @@ async fn the_mc_metrics_start_at_zero_and_follow_each_sample() {
         worlds: 1,
         dropped_chat: 5,
         ignored_action_bar: 7,
+        unread_packets: 9,
     });
     advance(secs(5)).await;
 
@@ -128,5 +130,9 @@ async fn the_mc_metrics_start_at_zero_and_follow_each_sample() {
     assert_eq!(
         value(&render, "afkfleet_mc_ignored_action_bar_total").as_deref(),
         Some("7")
+    );
+    assert_eq!(
+        value(&render, "afkfleet_mc_unread_packets_total").as_deref(),
+        Some("9")
     );
 }

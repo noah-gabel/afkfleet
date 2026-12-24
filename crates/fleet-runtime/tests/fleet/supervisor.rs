@@ -6,7 +6,9 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 use core::time::Duration;
 
-use fleet_core::bot::{BotNotification, BotState, FailReason, PauseReason, StickyState};
+use fleet_core::bot::{
+    BotNotification, BotState, FailReason, PauseReason, StickyState, UnreadKicks,
+};
 use fleet_core::chat::ChatRate;
 use fleet_core::disconnect::ConflictKind;
 use fleet_core::id::BotId;
@@ -35,6 +37,7 @@ const fn awaiting(attempt: NonZeroU32) -> BotState {
     BotState::AwaitingSession {
         attempt,
         fresh: false,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 

@@ -11,7 +11,9 @@ use fleet_core::audit::{
     AuditAction, AuditMetadata, AuditOutcome, AuditTarget, RecordedMetadata, RecordedTarget,
 };
 use fleet_core::authz::{CommandAllowlist, GrantLevel, Role};
-use fleet_core::bot::{BotSnapshot, BotState, LastReport, LastState, Lifecycle, PauseReason};
+use fleet_core::bot::{
+    BotSnapshot, BotState, LastReport, LastState, Lifecycle, PauseReason, UnreadKicks,
+};
 use fleet_core::disconnect::{ConflictKind, DisconnectReason};
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::mode::ModePreset;
@@ -463,6 +465,7 @@ async fn a_bots_status_reads_as_each_shown_state(
         BotState::Online {
             since: at(T0 + 4000),
             attempt: core::num::NonZeroU32::new(2).unwrap(),
+            unread_kicks: UnreadKicks::NONE,
         },
         Some(DisconnectReason::kicked(
             Some("multiplayer.disconnect.server_shutdown"),
@@ -1304,6 +1307,7 @@ async fn a_command_goes_to_the_stream_that_holds_the_bot_recorded_first_and_answ
         BotState::Online {
             since: at(T0),
             attempt: core::num::NonZeroU32::MIN,
+            unread_kicks: UnreadKicks::NONE,
         },
         None,
     );

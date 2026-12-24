@@ -38,6 +38,7 @@ use crate::auth::{
 use crate::bots::{BotModeRequest, BotPage, BotPatchRequest, BotResponse};
 use crate::chat::{ChatCommandRequest, ChatFailure, ChatPage, ChatSendRequest, ChatSendResponse};
 use crate::events::{EventMessage, EventTicketResponse};
+use crate::facts::{WatchRequest, WatchResponse};
 use crate::invites::{CreateInviteRequest, CreatedInviteResponse, InvitePage};
 use crate::me::{MeResponse, PasswordChangeRequest};
 use crate::mfa::{MfaConfirmRequest, MfaConfirmResponse, MfaEnrollResponse, MfaResetResponse};
@@ -109,6 +110,8 @@ pub fn components() -> BTreeMap<String, RefOr<Schema>> {
     add::<UpdateModeRequest>(&mut schemas);
     add::<EventTicketResponse>(&mut schemas);
     add::<EventMessage>(&mut schemas);
+    add::<WatchRequest>(&mut schemas);
+    add::<WatchResponse>(&mut schemas);
     add::<AuditPage>(&mut schemas);
     add::<HeldGrantPage>(&mut schemas);
     add::<ServerSettingsPage>(&mut schemas);

@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use azalea::FormattedText;
+use azalea::InGameState;
 use azalea::app::App;
+use azalea::connection::RawConnection;
 use azalea::core::tick::GameTick;
 use azalea::ecs::change_detection::{DetectChanges as _, Tick};
 use azalea::ecs::entity::Entity;
@@ -20,6 +22,7 @@ use azalea::inventory::Menu;
 use azalea::inventory::operations::ClickType;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent, process_packet};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
+use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::game::c_merchant_offers::{
     DataComponentExactPredicate, ItemCost, MerchantOffer,
 };
@@ -29,7 +32,8 @@ use azalea::protocol::packets::game::{
     ClientboundAwardStats, ClientboundContainerClose, ClientboundContainerSetContent,
     ClientboundContainerSetSlot, ClientboundGamePacket, ClientboundMerchantOffers,
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetCursorItem,
-    ClientboundSetPlayerInventory, ServerboundContainerClick, ServerboundGamePacket,
+    ClientboundSetPlayerInventory, ClientboundSetPlayerTeam, ServerboundContainerClick,
+    ServerboundGamePacket, c_set_player_team,
 };
 use azalea::protocol::simdnbt::Mutf8String;
 use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
@@ -52,6 +56,8 @@ use super::MenuPlugin;
 use super::send::perform;
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::script::{Held, ScriptPlugin};
+use crate::testing::{Written, mark, sent, sent_with};
+use crate::unread::{Unread, UnreadPlugin};
 
 /// A chest's window, as a server numbers it.
 const CHEST: i32 = 1;
@@ -87,8 +93,15 @@ impl Scene {
         );
         sink.forward(&Event::Spawn);
         let mut app = App::new();
-        app.add_message::<azalea::packet::game::DeathEvent>();
+        app.add_message::<azalea::packet::game::DeathEvent>()
+            .add_message::<azalea::packet::config::ReceiveConfigPacketEvent>()
+            .add_message::<azalea::packet::login::ReceiveLoginPacketEvent>();
         app.add_plugins((
+            // azalea's own reader, for what comes as bytes (`Scene::frame`).
+            azalea::connection::ConnectionPlugin,
+            UnreadPlugin {
+                placed: super::placed,
+            },
             azalea::client_inventory::InventoryPlugin,
             ScriptPlugin(sink.control()),
             MenuPlugin(sink.control()),
@@ -104,6 +117,8 @@ impl Scene {
                 Inventory::default(),
                 PlayerAbilities::default(),
                 overworld,
+                RawConnection::new_networkless(ConnectionProtocol::Game),
+                InGameState,
             ))
             .id();
         let sent = Arc::new(Mutex::new(Vec::new()));
@@ -135,6 +150,18 @@ impl Scene {
             entity: self.bot,
             packet: Arc::new(packet),
         });
+        self.app.update();
+    }
+
+    /// A frame in which the server's `packets` come as bytes: azalea's own
+    /// reader reads them, or can't.
+    fn frame(&mut self, packets: impl IntoIterator<Item = Vec<u8>>) {
+        self.app
+            .world_mut()
+            .get_mut::<RawConnection>(self.bot)
+            .unwrap()
+            .injected_clientbound_packets
+            .extend(packets.into_iter().map(Vec::into_boxed_slice));
         self.app.update();
     }
 
@@ -1167,6 +1194,384 @@ fn a_click_onto_a_screen_that_changed_since_its_hook_saw_it_is_never_sent(
 
     assert_eq!(clicked, Err(MenuError::Refused(refusal)));
     assert_eq!(scene.sent(), []);
+}
+
+// --- What azalea couldn't read (ADR-0062) ---
+
+/// An auction's next page in the chest's window, at state 2: `item` in slot
+/// 0, whose lore has [`mark`]'s place for a text.
+fn next_page(item: ItemKind) -> ClientboundGamePacket {
+    let mut items = vec![ItemStack::Empty; 63];
+    items[0] = ItemStack::new(item, 1).with_component(components::Lore {
+        lines: vec![mark()],
+    });
+    ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+        container_id: CHEST,
+        state_id: 2,
+        items,
+        carried_item: ItemStack::Empty,
+    })
+}
+
+/// A screen's opening in `window`, whose title is [`mark`]'s place.
+fn titled(window: i32) -> ClientboundGamePacket {
+    ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
+        container_id: window,
+        menu_type: MenuKind::Generic9x3,
+        title: mark(),
+    })
+}
+
+/// A slot of the chest, whose item's lore has [`mark`]'s place for a text.
+fn a_slot() -> ClientboundGamePacket {
+    ClientboundGamePacket::ContainerSetSlot(ClientboundContainerSetSlot {
+        container_id: CHEST,
+        state_id: 2,
+        slot: 0,
+        item_stack: ItemStack::new(ItemKind::Dirt, 1).with_component(components::Lore {
+            lines: vec![mark()],
+        }),
+    })
+}
+
+/// A line of a server's sidebar, whose team's prefix is [`mark`]'s place.
+fn sidebar_line() -> ClientboundGamePacket {
+    ClientboundGamePacket::SetPlayerTeam(ClientboundSetPlayerTeam {
+        name: "line1".to_owned(),
+        method: c_set_player_team::Method::Change(c_set_player_team::Parameters {
+            display_name: "line1".into(),
+            player_prefix: mark(),
+            player_suffix: "".into(),
+            nametag_visibility: c_set_player_team::NameTagVisibility::Always,
+            collision_rule: c_set_player_team::CollisionRule::Always,
+            color: None,
+            options: 0,
+        }),
+    })
+}
+
+/// `packet` with a text azalea can't read.
+fn unread(packet: &ClientboundGamePacket) -> Vec<u8> {
+    sent_with(packet, &Written::DarkShadow.nbt())
+}
+
+/// `packet` with the text it can.
+fn read(packet: &ClientboundGamePacket) -> Vec<u8> {
+    sent_with(packet, &Written::Plain.nbt())
+}
+
+/// The barrier's reply.
+fn reply() -> Vec<u8> {
+    sent(&ClientboundGamePacket::AwardStats(ClientboundAwardStats {
+        stats: HashMap::new(),
+    }))
+}
+
+const UNSURE: Result<(), MenuError> = Err(MenuError::Refused(MenuRefusal::ScreenUnsure));
+
+/// **The worst of the texts azalea can't read** (`events::pins`; Plan.md
+/// P18.3): a page of a menu it dropped whole. The bot is still shown the
+/// page before, and what a script clicks there isn't what the server has
+/// there now, so nothing goes out. The same page with a text azalea reads is
+/// refused as ever, by what changed.
+#[rstest]
+#[case::read(Written::Plain, Err(MenuError::Refused(MenuRefusal::ContentChanged)))]
+#[case::a_dark_shadow(Written::DarkShadow, UNSURE)]
+#[case::an_icon(Written::Sprite, UNSURE)]
+#[case::a_players_head(Written::Head, UNSURE)]
+fn a_click_on_the_page_before_one_azalea_couldnt_read_is_refused(
+    #[case] text: Written,
+    #[case] click: Result<(), MenuError>,
+) {
+    let mut scene = Scene::new();
+    let seen = scene.chest();
+    scene.sent();
+
+    scene.frame([sent_with(&next_page(ItemKind::Dirt), &text.nbt())]);
+    let clicked = scene.click(&seen, ClickKind::Left, 0);
+
+    assert_eq!(clicked, click);
+    assert_eq!(scene.sent(), []);
+}
+
+/// The pin the guard above stands on: azalea still drops such a page, and
+/// the bot is still shown the one before.
+///
+/// Red at the azalea commit `events::pins` names: the pin's bump to it then
+/// takes the text out here and above, and keeps the guard.
+#[rstest]
+fn azalea_still_shows_the_page_before_when_it_cant_read_the_next(
+    #[values(Written::DarkShadow, Written::Sprite, Written::Head)] text: Written,
+) {
+    let mut scene = Scene::new();
+    scene.chest();
+
+    scene.frame([sent_with(&next_page(ItemKind::Dirt), &text.nbt())]);
+
+    assert_eq!(
+        item_id(&scene.screen(), 0).as_deref(),
+        Some("minecraft:diamond")
+    );
+}
+
+/// The user's case, measured on a server with a sidebar: 896 teams azalea
+/// couldn't read in 180 seconds, with a screen open. Not one of them is
+/// about the screen, so a click goes out all the while.
+#[test]
+fn a_sidebar_azalea_cant_read_never_keeps_a_click_from_going_out() {
+    const TEAMS: u32 = 896;
+    let mut scene = Scene::new();
+    let screen = scene.chest();
+    scene.sent();
+    let mut heard = 0;
+
+    for _ in 0..TEAMS {
+        scene.frame([unread(&sidebar_line())]);
+        scene.wait(Duration::from_secs(180) / TEAMS);
+        scene.tick();
+        let unread = scene.app.world().resource::<Unread>();
+        heard += unread.counts().map(|(_, count)| count).sum::<u32>();
+    }
+    let clicked = scene.click(&screen, ClickKind::Left, 0);
+
+    assert_eq!(heard, TEAMS, "azalea can read them now");
+    assert_eq!(clicked, Ok(()));
+    click_and_barrier(&scene.sent());
+}
+
+/// A packet azalea can't even name could have been the screen's.
+#[test]
+fn a_packet_azalea_cant_name_makes_the_screen_unsure() {
+    let mut scene = Scene::new();
+    let screen = scene.chest();
+
+    scene.frame([vec![0xff, 0x7f]]);
+
+    assert_eq!(scene.click(&screen, ClickKind::Left, 0), UNSURE);
+}
+
+/// No screen is open before the game, or while the server configures the bot
+/// anew: a packet of those phases that azalea has no name for (a proxy's own,
+/// say) is none of a screen's, and the game that follows starts sure.
+#[test]
+fn a_packet_without_a_name_before_the_game_makes_nothing_unsure() {
+    let mut scene = Scene::new();
+    let bot = scene.bot;
+    let phase = |scene: &mut Scene, phase| {
+        let mut bot = scene.app.world_mut().entity_mut(bot);
+        bot.get_mut::<RawConnection>().unwrap().state = phase;
+        if phase == ConnectionProtocol::Game {
+            bot.insert(InGameState);
+        } else {
+            bot.remove::<InGameState>();
+        }
+    };
+
+    phase(&mut scene, ConnectionProtocol::Configuration);
+    scene.frame([vec![0xff, 0x7f]]);
+    let heard = scene.app.world().resource::<Unread>().counts().count();
+    phase(&mut scene, ConnectionProtocol::Game);
+    let own = own_inventory(&mut scene);
+
+    assert_eq!(heard, 1);
+    assert_eq!(scene.click(&own, ClickKind::Left, 45), Ok(()));
+}
+
+/// Sure again after the whole content came, whichever frame it came in, and
+/// only if nothing was lost after it.
+#[rstest]
+#[case::in_the_same_frame(vec![vec![unread(&next_page(ItemKind::Dirt)), read(&next_page(ItemKind::Dirt))]], Ok(()))]
+#[case::a_frame_later(vec![vec![unread(&next_page(ItemKind::Dirt))], vec![read(&next_page(ItemKind::Dirt))]], Ok(()))]
+#[case::lost_after_it(vec![vec![read(&next_page(ItemKind::Dirt)), unread(&next_page(ItemKind::Dirt))]], UNSURE)]
+#[case::only_a_slot(vec![vec![unread(&next_page(ItemKind::Dirt)), read(&a_slot())]], UNSURE)]
+fn a_whole_content_makes_the_screen_sure_again(
+    #[case] frames: Vec<Vec<Vec<u8>>>,
+    #[case] click: Result<(), MenuError>,
+) {
+    let mut scene = Scene::new();
+    scene.chest();
+
+    for frame in frames {
+        scene.frame(frame);
+    }
+    let shown = scene.screen();
+
+    assert_eq!(scene.click(&shown, ClickKind::Left, 0), click);
+}
+
+/// The opening itself lost: the server has another screen open than the
+/// bot, or one the bot has none of. Its content doesn't help, since the bot
+/// doesn't know the screen; the next opening does.
+#[rstest]
+#[case::while_a_screen_was_open(true)]
+#[case::while_none_was(false)]
+fn after_a_lost_opening_only_the_next_opening_makes_it_sure_again(#[case] open: bool) {
+    let mut scene = Scene::new();
+    if open {
+        scene.chest();
+    }
+    scene.events();
+
+    // In the window the chest had: a server may number them so.
+    scene.frame([unread(&titled(CHEST)), read(&next_page(ItemKind::Dirt))]);
+
+    let events = scene.events();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, SessionEvent::MenuOpened(_))),
+        "no script hears of it: {events:?}"
+    );
+    if !open {
+        assert_eq!(scene.view().screen, None, "the bot has none open");
+        scene.command(MenuCommand::OpenInventory).unwrap();
+    }
+    let shown = scene.screen();
+    let click = Click::on(&shown, ClickKind::Left, 0).unwrap();
+    let click = MenuCommand::Act(MenuAction::Click(click));
+    assert_eq!(scene.command(click), UNSURE);
+
+    scene.frame([read(&titled(CHEST)), read(&next_page(ItemKind::Dirt))]);
+    let shown = scene.screen();
+    assert_eq!(scene.click(&shown, ClickKind::Left, 0), Ok(()));
+}
+
+/// A script can always leave: the close goes out, with its barrier.
+#[test]
+fn an_unsure_screen_can_be_closed() {
+    let mut scene = Scene::new();
+    let screen = scene.chest();
+    scene.frame([unread(&next_page(ItemKind::Dirt))]);
+    scene.sent();
+
+    assert_eq!(scene.command(MenuCommand::Close(screen.id())), Ok(()));
+
+    let sent = scene.sent();
+    let ServerboundGamePacket::ContainerClose(close) = click_and_barrier(&sent) else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(close.container_id, CHEST);
+}
+
+/// Before the answer, what was lost may have been the server's correction;
+/// after it, it's no part of the click.
+#[rstest]
+#[case::before_the_answer(vec![unread(&a_slot()), reply()], ClickFate::Unclear)]
+#[case::after_the_answer(vec![reply(), unread(&a_slot())], ClickFate::Ok)]
+#[case::a_team_before_the_answer(vec![unread(&sidebar_line()), reply()], ClickFate::Ok)]
+fn a_clicks_fate_says_when_its_answer_may_be_what_was_lost(
+    #[case] frame: Vec<Vec<u8>>,
+    #[case] fate: ClickFate,
+) {
+    let mut scene = Scene::new();
+    let screen = scene.chest();
+    scene.click(&screen, ClickKind::Left, 0).unwrap();
+    scene.events();
+
+    scene.frame(frame);
+
+    let fates: Vec<ClickFate> = fates(&mut scene)
+        .into_iter()
+        .map(|result| result.fate)
+        .collect();
+    assert_eq!(fates, [fate]);
+}
+
+/// A batch spread over ticks ends as at any other end of what its hook saw:
+/// its barrier goes out, and nothing more of it.
+#[test]
+fn a_batch_ends_with_its_barrier_when_something_of_the_screen_is_lost() {
+    let mut scene = Scene::new();
+    let screen = full_inventory(&mut scene);
+    batch(&mut scene, &screen, 54, Some(10)).unwrap();
+    scene.sent();
+    scene.events();
+
+    scene.frame([unread(&a_slot())]);
+    let at_the_end = scene.sent();
+    for _ in 0..4 {
+        scene.wait(TICK);
+        scene.tick();
+    }
+    let after = scene.sent();
+    scene.stats();
+
+    assert_eq!(moves(&at_the_end), (vec![], true), "the barrier alone");
+    assert_eq!(after, []);
+    assert_eq!(
+        fates(&mut scene),
+        [ClickResult {
+            screen: screen.id(),
+            slot: Some(54),
+            fate: ClickFate::Unclear
+        }]
+    );
+}
+
+/// Trades aren't part of a screen's content, so one that came again says
+/// nothing of the trades that were lost: the ones before are gone.
+#[test]
+fn a_merchants_lost_trades_leave_none_to_take() {
+    let offers = |result: ItemStack| {
+        ClientboundGamePacket::MerchantOffers(ClientboundMerchantOffers {
+            container_id: CHEST,
+            offers: vec![MerchantOffer {
+                base_cost_a: ItemCost {
+                    item: ItemKind::Emerald,
+                    count: 1,
+                    components: DataComponentExactPredicate {
+                        expected: Vec::new(),
+                    },
+                },
+                result,
+                cost_b: None,
+                out_of_stock: false,
+                uses: 0,
+                max_uses: 12,
+                xp: 1,
+                special_price_diff: 0,
+                price_multiplier: 0.05,
+                demand: 0,
+            }],
+            villager_level: 1,
+            villager_xp: 0,
+            show_progress: true,
+            can_restock: true,
+        })
+    };
+    let content = || {
+        ClientboundGamePacket::ContainerSetContent(ClientboundContainerSetContent {
+            container_id: CHEST,
+            state_id: 1,
+            items: vec![ItemStack::Empty; 39],
+            carried_item: ItemStack::Empty,
+        })
+    };
+    let mut scene = Scene::new();
+    scene.opens(CHEST, MenuKind::Merchant, "Trader");
+    scene.receives(content());
+    scene.receives(offers(ItemStack::new(ItemKind::Bread, 6)));
+    let seen = scene.screen();
+    assert_eq!(seen.offers().len(), 1);
+    let trade =
+        |seen: &Screen| MenuCommand::Act(MenuAction::Trade(TradeChoice::on(seen, 0).unwrap()));
+    let named =
+        ItemStack::new(ItemKind::Bread, 1).with_component(components::CustomName { name: mark() });
+
+    scene.frame([unread(&offers(named))]);
+    let unsure = scene.command(trade(&seen));
+    scene.frame([sent(&content())]);
+    let sure_again = scene.command(trade(&seen));
+
+    assert_eq!(unsure, UNSURE);
+    assert_eq!(scene.screen().offers().len(), 0);
+    assert!(
+        matches!(
+            sure_again,
+            Err(MenuError::Refused(refusal)) if refusal != MenuRefusal::ScreenUnsure
+        ),
+        "{sure_again:?}"
+    );
 }
 
 /// A chest of six rows in window 1 at state 1, with 3 dirt in slot 80: one

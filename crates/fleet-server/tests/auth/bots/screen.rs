@@ -9,7 +9,7 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 
 use fleet_core::authz::{GrantLevel, Role};
-use fleet_core::bot::BotState;
+use fleet_core::bot::{BotState, UnreadKicks};
 use fleet_core::id::BotId;
 use fleet_core::mc::MenuView;
 use fleet_core::script::Identifier;
@@ -181,6 +181,7 @@ fn online() -> BotState {
     BotState::Online {
         since: at(T0),
         attempt: NonZeroU32::MIN,
+        unread_kicks: UnreadKicks::NONE,
     }
 }
 

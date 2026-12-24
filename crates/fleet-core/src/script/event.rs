@@ -368,6 +368,10 @@ pub enum Refusal {
     /// No answer came for the screen's last click: the screen takes no
     /// click until it's opened again (R1).
     Unanswered,
+    /// The server sent something about the screen, the cursor or the
+    /// inventory that the bot couldn't read: the screen takes no click until
+    /// the bot knows it again (ADR-0062).
+    ScreenUnsure,
     /// No sign editor is open.
     NoSign,
     /// Another sign editor is open than the one the hook saw.
@@ -389,7 +393,7 @@ pub enum Refusal {
 
 impl Refusal {
     /// Every reason, in a fixed order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::TooSoon,
         Self::Dead,
         Self::NotInWorld,
@@ -407,6 +411,7 @@ impl Refusal {
         Self::SlotChanged,
         Self::ClickPending,
         Self::Unanswered,
+        Self::ScreenUnsure,
         Self::NoSign,
         Self::SignChanged,
         Self::SignAnswered,
@@ -438,6 +443,7 @@ impl Refusal {
             MenuRefusal::SlotChanged => Self::SlotChanged,
             MenuRefusal::ClickPending => Self::ClickPending,
             MenuRefusal::Unanswered => Self::Unanswered,
+            MenuRefusal::ScreenUnsure => Self::ScreenUnsure,
             MenuRefusal::ScreenOpen => Self::ScreenOpen,
             MenuRefusal::BadValue => Self::BadValue,
         }
@@ -464,6 +470,7 @@ impl Refusal {
             Self::SlotChanged => "slot_changed",
             Self::ClickPending => "click_pending",
             Self::Unanswered => "unanswered",
+            Self::ScreenUnsure => "screen_unsure",
             Self::NoSign => "no_sign",
             Self::SignChanged => "sign_changed",
             Self::SignAnswered => "sign_answered",
@@ -624,6 +631,7 @@ mod tests {
     #[case::slot_changed(Refusal::SlotChanged, "slot_changed")]
     #[case::click_pending(Refusal::ClickPending, "click_pending")]
     #[case::unanswered(Refusal::Unanswered, "unanswered")]
+    #[case::screen_unsure(Refusal::ScreenUnsure, "screen_unsure")]
     #[case::no_sign(Refusal::NoSign, "no_sign")]
     #[case::sign_changed(Refusal::SignChanged, "sign_changed")]
     #[case::sign_answered(Refusal::SignAnswered, "sign_answered")]
@@ -636,12 +644,12 @@ mod tests {
     }
 
     #[test]
-    fn the_reasons_are_a_closed_list_of_twenty_three() {
+    fn the_reasons_are_a_closed_list_of_twenty_four() {
         let mut texts: Vec<&str> = Refusal::ALL.iter().map(|reason| reason.as_str()).collect();
         texts.sort_unstable();
         texts.dedup();
 
-        assert_eq!(texts.len(), 23);
+        assert_eq!(texts.len(), 24);
         assert!(
             texts
                 .iter()

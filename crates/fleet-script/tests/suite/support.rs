@@ -7,6 +7,7 @@ use std::sync::Arc;
 use chrono::{DateTime, TimeZone, Utc};
 use fleet_core::mc::MenuView;
 use fleet_core::mode::HotbarSlot;
+use fleet_core::script::menu::ScreenId;
 use fleet_core::script::{
     ActionLimiter, BlockPosition, Blocks, BotFacts, CaptureDraft, CaptureKind, DecimalMark,
     EntityFact, HeldItem, HookEvent, Identifier, Input, Leash, MessageDraft, MouseButton,
@@ -266,6 +267,23 @@ impl World {
             name: &self.name,
         };
         let ran = instance.handle(event, &moment, &mut self.limiter);
+        self.perform(&ran.actions);
+        ran
+    }
+
+    /// Tells `instance` that `screen` opened, by its name, and performs what
+    /// it asked for. What's open now is `menu`'s to say.
+    pub(crate) fn opened(&mut self, instance: &mut Instance, screen: ScreenId) -> Ran {
+        let facts = self.snapshot();
+        let moment = Moment {
+            facts: &facts,
+            now: self.now,
+            presence: self.presence,
+            leash: self.leash,
+            menu: &self.menu,
+            name: &self.name,
+        };
+        let ran = instance.screen_opened(screen, &moment, &mut self.limiter);
         self.perform(&ran.actions);
         ran
     }

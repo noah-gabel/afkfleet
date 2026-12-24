@@ -1,0 +1,9 @@
+{
+  "name": "s3-live-view-page",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}

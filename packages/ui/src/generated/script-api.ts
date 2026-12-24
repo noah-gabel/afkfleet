@@ -371,7 +371,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "health",
           "kind": "property",
           "signature": "health",
-          "summary": "Health, 0 to 20.",
+          "summary": "Health. 20 is a full bar on most servers, and a server that gives extra hearts sends more.",
           "level": 1
         },
         {
@@ -1090,6 +1090,7 @@ export const SCRIPT_API: ScriptApi = {
     "slot_changed",
     "click_pending",
     "unanswered",
+    "screen_unsure",
     "no_sign",
     "sign_changed",
     "sign_answered",

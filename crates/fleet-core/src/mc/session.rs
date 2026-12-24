@@ -4,6 +4,7 @@ use core::future::Future;
 
 use super::{Guards, Liveness, MenuCommand, MenuError, Observation};
 use crate::chat::ChatMessage;
+use crate::live::{LiveFacts, LiveParts};
 use crate::mode::GameAction;
 
 /// Why a [`SessionHandle`] call didn't run.
@@ -68,6 +69,21 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// As for [`perform`](Self::perform); [`SessionError::NotInWorld`] also
     /// while the bot is between worlds, where it has no position yet.
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send;
+
+    /// Reads `parts` of what the bot knows of itself right now: its live
+    /// facts (Plan.md P18.7; ADR-0063, F7). It's cheap enough to ask several
+    /// times a second: none of [`observe`](Self::observe)'s blocks and
+    /// entities. A part the bot doesn't know, and every part that wasn't
+    /// asked for, is absent from the answer; a bot that isn't in a world
+    /// knows none, which is an answer and not an error.
+    ///
+    /// # Errors
+    /// [`SessionError::Closed`], [`SessionError::QueueFull`] or
+    /// [`SessionError::TimedOut`].
+    fn facts(
+        &self,
+        parts: LiveParts,
+    ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send;
 
     /// Sets the leash's radius and the tool guard for this session. A new
     /// session starts with [`Guards::default`]; the leash's anchor stays

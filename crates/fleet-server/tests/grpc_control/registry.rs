@@ -151,6 +151,7 @@ async fn reports_about_bots_the_agent_doesnt_hold_are_dropped_and_the_stream_sta
             bot_id: bot(1).as_uuid().as_bytes().to_vec(),
             state: Some(wire::BotState {
                 state: Some(wire::bot_state::State::Stopped(wire::Unit {})),
+                kick_unread: false,
             }),
             since_unix_ms: Some(1_790_000_000_000),
             last_disconnect: None,

@@ -9,7 +9,7 @@ use fleet_core::id::{BotId, ChatRequestId};
 use fleet_core::script::{ScriptLogLine, ScriptState};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 
-use super::{ScreenAnswer, bots_from_wire, bots_to_wire, request_number};
+use super::{BotFacts, ScreenAnswer, bots_from_wire, bots_to_wire, request_number};
 use crate::convert::{
     chat_message_from_wire, enum_from_wire, id_from_wire, id_to_wire, log_from_wire, log_to_wire,
     required, status_from_wire, status_to_wire, time_from_wire, time_to_wire,
@@ -18,7 +18,7 @@ use crate::generated as wire;
 use crate::{ConvertError, Problem};
 
 /// A message from an agent to the server.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AgentMessage {
     /// The first message on every stream.
     Hello(Hello),
@@ -32,6 +32,9 @@ pub enum AgentMessage {
     SessionRequest(SessionRequest),
     /// What a bot sees, as the server asked (Plan.md P16.20).
     Screen(ScreenAnswer),
+    /// What changed in a bot's facts, for a bot the server watches (Plan.md
+    /// P18.7).
+    Facts(BotFacts),
 }
 
 /// The first message on every stream: who the agent is, and what it runs.
@@ -52,6 +55,11 @@ pub struct Hello {
     /// scripts, whose hello has none. A level this version doesn't know is
     /// kept as it is: the agent runs every lower one too (ADR-0036, D13).
     pub script_api: u32,
+    /// The level of live facts the agent can send: 0 for an agent from
+    /// before them, whose hello has none. The server sends a
+    /// [`WatchFacts`](super::WatchFacts) only to an agent that names at
+    /// least [`FACTS_LEVEL`](super::FACTS_LEVEL) (ADR-0063).
+    pub facts: u32,
 }
 
 /// Something that happened to one bot.
@@ -173,6 +181,7 @@ impl TryFrom<AgentMessage> for wire::AgentMessage {
                 capacity: hello.capacity.into(),
                 running: bots_to_wire(hello.running)?,
                 script_api: hello.script_api,
+                facts: hello.facts,
             }),
             AgentMessage::Heartbeat => Msg::Heartbeat(wire::Heartbeat {}),
             AgentMessage::Status(snapshot) => Msg::Status(snapshot.try_into()?),
@@ -183,6 +192,7 @@ impl TryFrom<AgentMessage> for wire::AgentMessage {
                 fresh: request.fresh,
             }),
             AgentMessage::Screen(answer) => Msg::Screen(answer.into()),
+            AgentMessage::Facts(facts) => Msg::Facts(facts.into()),
         };
         Ok(Self { msg: Some(msg) })
     }
@@ -204,6 +214,7 @@ impl TryFrom<wire::AgentMessage> for AgentMessage {
                 fresh: request.fresh,
             }),
             Msg::Screen(answer) => Self::Screen(answer.try_into()?),
+            Msg::Facts(facts) => Self::Facts(facts.try_into()?),
         })
     }
 }
@@ -222,6 +233,7 @@ pub(super) fn hello_from_wire(hello: wire::Hello) -> Result<Hello, ConvertError>
             snapshot.bot_id
         })?,
         script_api: hello.script_api,
+        facts: hello.facts,
     })
 }
 

@@ -267,6 +267,7 @@ impl Rig {
             capacity: AgentCapacity::try_from(4).unwrap(),
             running,
             script_api: 1,
+            facts: 0,
         });
         let first = outbound.next().await.expect("the hello");
         assert!(matches!(

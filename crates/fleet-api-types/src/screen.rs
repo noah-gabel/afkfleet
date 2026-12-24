@@ -291,7 +291,8 @@ fn enchantments(enchantments: &Enchantments) -> Vec<BotScreenEnchantment> {
         .collect()
 }
 
-fn item(item: &Item) -> BotScreenItem {
+/// `item` as a client reads it.
+pub(crate) fn item(item: &Item) -> BotScreenItem {
     BotScreenItem {
         id: BoundedText::new(item.id().as_str()),
         count: item.count().get(),

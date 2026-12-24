@@ -1,6 +1,6 @@
 //! [`ScriptRunner`]: runs a bot's script in one session (Plan.md P15.16 to
 //! P15.18, P15.33, P16.13; ADR-0036, D1, D5, D6, D9, M4, M8, R1; ADR-0037,
-//! C4, C5, C7; ADR-0052).
+//! C4, C5, C7; ADR-0052, ADR-0061).
 
 use core::ops::ControlFlow;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +12,7 @@ use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat};
 use fleet_core::id::BotId;
 use fleet_core::mc::{Guards, MenuCommand, MenuError, MenuView, SessionError, SessionHandle};
 use fleet_core::mode::{GameAction, ModeDefinition};
-use fleet_core::script::menu::MenuAction;
+use fleet_core::script::menu::{MenuAction, MenuRefusal, ScreenId};
 use fleet_core::script::{
     ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Leash, Observed, Position, Refusal,
     Script, SendId, Snapshot, Stopwatch, candidate_line,
@@ -40,7 +40,8 @@ use crate::metrics;
 const RETRY: Duration = Duration::from_millis(100);
 
 /// How long a timer waits for a session that was too busy to say what the
-/// bot sees.
+/// bot sees, and a screen's opening for one that was, or that didn't take
+/// the screen's close.
 const BUSY: Duration = Duration::from_millis(250);
 
 /// How many outcomes of a script's sends wait for the runner at most: more
@@ -161,8 +162,21 @@ enum Unseen {
 /// Which call on the instance a turn makes.
 enum Call<'a> {
     Event(&'a HookEvent),
+    /// This screen opened.
+    Opened(ScreenId),
     /// A wake the script asked for at this time.
     Wake(DateTime<Utc>),
+}
+
+impl Call<'_> {
+    /// The hook it's counted as.
+    const fn hook(&self) -> Hook {
+        match self {
+            Self::Event(event) => event.hook(),
+            Self::Opened(_) => Hook::MenuOpen,
+            Self::Wake(_) => Hook::Timer,
+        }
+    }
 }
 
 /// Runs a bot's script in one session, from the mode runner's task.
@@ -175,6 +189,9 @@ enum Call<'a> {
 ///   moves them. A hook's own time is read from the stopwatch.
 /// - **The mode's guards are set before anything is pressed,** at every
 ///   join and every world change.
+/// - **For a script without `on_menu_open` no screen's opening is skipped:**
+///   one the session was too busy to show, or to close the screen of, is kept
+///   and told again (ADR-0061).
 /// - **Every way out releases everything:** an orderly stop and a mode
 ///   change after `on_stop`; an error and a limit by the instance's own
 ///   last action; a death and a world change before their hooks. A session
@@ -210,6 +227,17 @@ pub(crate) struct ScriptRunner<'a, S> {
     updated: Option<DateTime<Utc>>,
     /// Whether an update waits for its game tick to be over.
     update_waits: bool,
+    /// The opening a script without `on_menu_open` hears again: the session
+    /// was too busy to show its screen, or didn't take its close (ADR-0061).
+    kept: Option<Kept>,
+}
+
+/// An opening that's told again.
+#[derive(Debug, Clone, Copy)]
+struct Kept {
+    screen: ScreenId,
+    /// Not before this.
+    again: DateTime<Utc>,
 }
 
 /// An action that went out and waits for its fate.
@@ -274,6 +302,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             queued: None,
             updated: None,
             update_waits: false,
+            kept: None,
         }
     }
 
@@ -382,7 +411,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     }
 
     /// When the runner must wake by itself next: the script's own next
-    /// wake, an update's tick, or the end of a fate's patience.
+    /// wake, an update's tick, a kept opening's next try, or the end of a
+    /// fate's patience.
     fn deadline(&self) -> Option<Instant> {
         let script = self
             .parts
@@ -396,7 +426,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         let fate = self
             .awaiting
             .map(|awaiting| time::add(awaiting.since, FATE_PATIENCE));
-        let wake = [script, update, fate].into_iter().flatten().min()?;
+        let kept = self.kept.map(|kept| kept.again);
+        let wake = [script, update, kept, fate].into_iter().flatten().min()?;
         self.clock.deadline(wake)
     }
 
@@ -557,9 +588,13 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             }
             Life::Respawned => {
                 self.alive = true;
+                // What the hook holds from here on went down after it.
+                self.kept = None;
                 self.placed_hook(HookEvent::Respawn).await
             }
             Life::WorldChanged => {
+                // As at a respawn.
+                self.kept = None;
                 // The session's guards may be a new bot's own again.
                 self.guard().await?;
                 self.placed_hook(HookEvent::WorldChange).await
@@ -570,9 +605,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                     .turn(|instance, _| instance.let_go(reason.inputs()));
                 ControlFlow::Continue(())
             }
-            Life::MenuOpened(_) => {
+            Life::MenuOpened(screen) => {
                 self.update_waits = false;
-                self.menu_hook(HookEvent::MenuOpen).await
+                self.opened(screen).await
+            }
+            // For a script that handles its screens there was none. For one
+            // whose screens the engine gets over, it's an opening whose
+            // screen is gone.
+            Life::MenuMissed(screen) => {
+                if !self.closes_screens() {
+                    return ControlFlow::Continue(());
+                }
+                self.opened(screen).await
             }
             Life::MenuUpdated(_) => {
                 let now = self.clock.now();
@@ -616,10 +660,53 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         }
     }
 
+    /// `screen` opened: the script hears of it, now or, where the engine
+    /// closes a server's screen for it, once the session can say what the
+    /// bot sees.
+    async fn opened(&mut self, screen: ScreenId) -> ControlFlow<Ended> {
+        // This opening, or a later one, takes the place of the one kept.
+        self.kept = None;
+        self.menu_call(&Call::Opened(screen)).await
+    }
+
+    /// Whether the engine closes a server's screen for the script, which has
+    /// no `on_menu_open`.
+    fn closes_screens(&self) -> bool {
+        self.parts
+            .slot
+            .turn(|instance, _| instance.closes_screens())
+            .unwrap_or(false)
+    }
+
+    /// Whether the close of `screen` was the engine's, for a script that has no
+    /// `on_menu_open`.
+    fn closed_for_it(&self, screen: ScreenId) -> bool {
+        self.parts
+            .slot
+            .turn(|instance, _| instance.closed_for_it(screen))
+            .unwrap_or(false)
+    }
+
+    /// Keeps `screen`'s opening, to be told again after [`BUSY`].
+    fn keep(&mut self, screen: ScreenId) {
+        self.kept = Some(Kept {
+            screen,
+            again: time::add(self.clock.now(), BUSY),
+        });
+    }
+
     /// Runs the hook of a screen's or a sign editor's event. A session too
     /// busy to say what the bot sees skips it, as a match's hook is; the
     /// next event, or the script's own timer, sees the screen as it is.
     async fn menu_hook(&mut self, event: HookEvent) -> ControlFlow<Ended> {
+        self.menu_call(&Call::Event(&event)).await
+    }
+
+    /// [`menu_hook`](Self::menu_hook), for the call that tells the instance.
+    /// An opening the engine gets over for the script isn't skipped but kept:
+    /// no hook of the script's would ever hear that everything was let go
+    /// (ADR-0061).
+    async fn menu_call(&mut self, call: &Call<'_>) -> ControlFlow<Ended> {
         if !self.runs() {
             return ControlFlow::Continue(());
         }
@@ -628,15 +715,25 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             Err(Unseen::Closed) => return ControlFlow::Break(Ended::Session),
             Err(Unseen::NotInWorld) => self.unplaced(),
             Err(Unseen::Busy) => {
+                if let Call::Opened(screen) = call
+                    && self.closes_screens()
+                {
+                    debug!(
+                        ?screen,
+                        "the session was too busy to say what the bot sees; the screen's opening is told again"
+                    );
+                    self.keep(*screen);
+                    return ControlFlow::Continue(());
+                }
                 debug!(
-                    hook = event.hook().name(),
+                    hook = call.hook().name(),
                     "the session was too busy to say what the bot sees; the hook is skipped"
                 );
                 return ControlFlow::Continue(());
             }
         };
         let presence = self.presence(seen.placed);
-        let ran = self.turn(&Call::Event(&event), &seen, presence).await;
+        let ran = self.turn(call, &seen, presence).await;
         self.after(ran, false).await
     }
 
@@ -745,6 +842,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         {
             return self.update().await;
         }
+        if let Some(kept) = self.kept.filter(|kept| kept.again <= now) {
+            return self.opened(kept.screen).await;
+        }
         let due = self
             .parts
             .slot
@@ -839,13 +939,15 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             name: &self.parts.name,
         };
         // How long after the time it asked for a wake's hook begins.
-        let (hook, late) = match call {
-            Call::Event(event) => (event.hook(), Duration::ZERO),
-            Call::Wake(due) => (Hook::Timer, time::elapsed(*due, moment.now)),
+        let hook = call.hook();
+        let late = match call {
+            Call::Event(_) | Call::Opened(_) => Duration::ZERO,
+            Call::Wake(due) => time::elapsed(*due, moment.now),
         };
         let before = self.parts.stopwatch.elapsed();
         let ran = self.parts.slot.turn(|instance, limiter| match call {
             Call::Event(event) => instance.handle(event, &moment, limiter),
+            Call::Opened(screen) => instance.screen_opened(*screen, &moment, limiter),
             Call::Wake(_) => instance.wake(&moment, limiter),
         })?;
         let took = self.parts.stopwatch.elapsed().saturating_sub(before);
@@ -998,14 +1100,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         };
         let batch = matches!(&command, MenuCommand::Act(MenuAction::ShiftBatch(_)));
         let action = asked == Asked::Click;
-        // The command holds a sign's text, which is the script's own: only
-        // at `debug`, like chat.
-        debug!(
-            ?command,
-            "the script does something in a screen or a sign editor"
-        );
-        // Bounded by the session's own timeout.
-        let error = match self.session.menu(command).await {
+        // A server's screen the engine closes for the script. With that the
+        // script has got over it and those before it: a kept opening of
+        // theirs is no news any more.
+        let engines = match &command {
+            MenuCommand::Close(screen) if self.closed_for_it(*screen) => Some(*screen),
+            _ => None,
+        };
+        if let Some(screen) = engines {
+            self.kept
+                .take_if(|kept| kept.screen.opening() <= screen.opening());
+        }
+        let error = match self.ask_in_a_screen(command).await {
             Ok(()) => {
                 if action {
                     self.awaiting = Some(Awaiting {
@@ -1021,6 +1127,10 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             }
             Err(error) => error,
         };
+        if let Some(screen) = engines {
+            self.not_closed(screen, error);
+            return ControlFlow::Continue(());
+        }
         let reason = match error {
             MenuError::Refused(refusal) => Refusal::from(refusal),
             MenuError::Sign(refusal) => Refusal::from(refusal),
@@ -1074,14 +1184,98 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         ControlFlow::Continue(())
     }
 
+    /// Hands `command` to the session, and keeps what its answer says of the
+    /// screens before any event does: which one is gone, and that the bot's
+    /// own inventory opened.
+    async fn ask_in_a_screen(&mut self, command: MenuCommand) -> Result<(), MenuError> {
+        // The command holds a sign's text, which is the script's own: only
+        // at `debug`, like chat.
+        debug!(
+            ?command,
+            "the script does something in a screen or a sign editor"
+        );
+        let closes = match &command {
+            MenuCommand::Close(screen) => Some(*screen),
+            _ => None,
+        };
+        let opens = command == MenuCommand::OpenInventory;
+        // Bounded by the session's own timeout.
+        let answer = self.session.menu(command).await;
+        let gone = matches!(
+            answer,
+            Ok(())
+                | Err(MenuError::Refused(
+                    MenuRefusal::NoMenu | MenuRefusal::ScreenChanged
+                ))
+        );
+        if let Some(screen) = closes.filter(|_| gone) {
+            // Closed now, or not open any more: what's pressed next goes down
+            // after it.
+            self.parts.inbox.screen_is_gone(screen);
+        }
+        if opens && answer.is_ok() {
+            // A server's screen right behind it may take its opening's place,
+            // so the let-go is told where it's known.
+            self.parts
+                .slot
+                .turn(|instance, _| instance.inventory_opened());
+        }
+        answer
+    }
+
+    /// The session answered the engine's close of `screen` with `error`. If
+    /// it was only too busy, the screen may still be open: its opening is told
+    /// again, which closes it.
+    ///
+    /// A close is refused otherwise only when that screen isn't open any
+    /// more, or the bot isn't in a world: then nothing is left to close.
+    ///
+    /// **None of it is a line in the script's log:** the script never asked
+    /// for this close, and a server that opens and closes screens in a loop
+    /// decides how often one comes too late (ADR-0061).
+    fn not_closed(&mut self, screen: ScreenId, error: MenuError) {
+        let MenuError::Session(
+            error @ (SessionError::TimedOut
+            | SessionError::QueueFull
+            | SessionError::ChatUnavailable),
+        ) = error
+        else {
+            debug!(
+                ?screen,
+                ?error,
+                "a server's screen was gone before the engine's close of it"
+            );
+            return;
+        };
+        let level = self.failures.level(FailureKind::Session(error));
+        warn_or_debug!(
+            level,
+            %error,
+            "the session didn't close a server's screen for the bot's script yet; it's tried again"
+        );
+        self.parts
+            .slot
+            .turn(|instance, _| instance.not_closed(screen));
+        self.keep(screen);
+    }
+
     /// Performs one of a script's inputs in the session.
     async fn act(&mut self, action: &Action) -> ControlFlow<Ended> {
         let Some((game, held)) = game_action(action) else {
             return ControlFlow::Continue(());
         };
+        // Read before the press goes out: it goes down after every screen
+        // that's gone by now, and an opening of theirs heard later is no
+        // let-go of it (ADR-0061).
+        let gone = self.parts.inbox.gone();
         match self.session.perform(game).await {
             Ok(()) => {
                 self.released = game == GameAction::ReleaseAll;
+                if let Some(input) = held {
+                    self.parts
+                        .slot
+                        .turn(|instance, _| instance.went_down(input, gone));
+                }
                 ControlFlow::Continue(())
             }
             Err(SessionError::Closed) => {
@@ -1091,7 +1285,12 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             Err(error) => {
                 let level = self.failures.level(FailureKind::Session(error));
                 warn_or_debug!(level, action = ?game, %error, "an action of the bot's script failed; skipped");
-                if let Some(input) = held {
+                // While an opening is kept, the script hears of its let-go
+                // yet, and what it holds by then is pressed again: this
+                // press isn't lost.
+                if let Some(input) = held
+                    && self.kept.is_none()
+                {
                     // The session doesn't hold it, so the script doesn't.
                     self.parts.slot.turn(|instance, _| instance.let_go([input]));
                 }

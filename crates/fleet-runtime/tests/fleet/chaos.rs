@@ -40,6 +40,7 @@ use std::sync::{Arc, Mutex};
 
 use fleet_core::bot::{
     BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, StickyState,
+    UnreadKicks,
 };
 use fleet_core::disconnect::{ConflictTexts, ConnectFailure, DisconnectReason};
 use fleet_core::id::BotId;
@@ -558,6 +559,16 @@ const fn is_final(state: BotState) -> bool {
     )
 }
 
+/// The attempt of a state whose end backs off.
+const fn attempt_of(state: BotState) -> Option<NonZeroU32> {
+    match state {
+        BotState::AwaitingSession { attempt, .. }
+        | BotState::Connecting { attempt, .. }
+        | BotState::Online { attempt, .. } => Some(attempt),
+        _ => None,
+    }
+}
+
 impl<'r> Chaos<'r> {
     async fn start(case: &Case, recorder: &'r Recorder) -> Self {
         let config = RuntimeConfig {
@@ -695,14 +706,17 @@ impl<'r> Chaos<'r> {
             BotState::AwaitingSession {
                 attempt,
                 fresh: true,
+                unread_kicks: UnreadKicks::NONE,
             } if previous
                 == (BotState::Connecting {
                     attempt,
                     auth_retried: false,
+                    unread_kicks: UnreadKicks::NONE,
                 }) => {}
             BotState::AwaitingSession {
                 attempt,
                 fresh: false,
+                unread_kicks: UnreadKicks::NONE,
             } if attempt.get() == 1 => {
                 assert!(
                     bot.deliberate,
@@ -711,7 +725,7 @@ impl<'r> Chaos<'r> {
             }
             // A retry after its backoff, asking as the backoff says: fresh
             // until a session arrives after an auth rejection (ADR-0020, S1).
-            BotState::AwaitingSession { attempt, fresh } => {
+            BotState::AwaitingSession { attempt, fresh, .. } => {
                 assert!(
                     attempt.get() > 1,
                     "{id}: a fresh-token request must follow an auth rejection while Connecting, after {previous:?}"
@@ -721,7 +735,8 @@ impl<'r> Chaos<'r> {
                     previous,
                     BotState::Backoff {
                         attempt: before,
-                        fresh
+                        fresh,
+                        unread_kicks: UnreadKicks::NONE,
                     },
                     "{id}: attempt {attempt} must follow Backoff{{{before}}}, as fresh as it"
                 );
@@ -740,12 +755,14 @@ impl<'r> Chaos<'r> {
             BotState::Connecting {
                 attempt,
                 auth_retried,
+                ..
             } => {
                 assert_eq!(
                     previous,
                     BotState::AwaitingSession {
                         attempt,
-                        fresh: auth_retried
+                        fresh: auth_retried,
+                        unread_kicks: UnreadKicks::NONE,
                     },
                     "{id}: Connecting must follow its own session request"
                 );
@@ -757,23 +774,17 @@ impl<'r> Chaos<'r> {
                     self.reached.insert(Target::FreshTokenRetry);
                 }
             }
-            BotState::Backoff { attempt, fresh } => {
+            BotState::Backoff { attempt, fresh, .. } => {
                 let after_a_fresh_request =
                     matches!(previous, BotState::AwaitingSession { fresh: true, .. });
                 assert_eq!(
                     fresh, after_a_fresh_request,
                     "{id}: Backoff{{{attempt}}}'s fresh after {previous:?}"
                 );
-                let kept = match previous {
-                    BotState::AwaitingSession { attempt: from, .. }
-                    | BotState::Connecting { attempt: from, .. }
-                    | BotState::Online { attempt: from, .. } => from == attempt,
-                    _ => false,
-                };
                 let stable = matches!(previous, BotState::Online { since, .. }
                     if attempt.get() == 1 && self.retry.is_stable(since, at));
                 assert!(
-                    kept || stable,
+                    attempt_of(previous) == Some(attempt) || stable,
                     "{id}: Backoff{{{attempt}}} after {previous:?}"
                 );
                 bot.backoff = Some((attempt, at));

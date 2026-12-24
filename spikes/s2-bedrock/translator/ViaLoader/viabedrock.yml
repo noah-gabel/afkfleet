@@ -1,0 +1,4 @@
+# Spike S2: no resource packs and nothing cached on disk; the rest are ViaBedrock's defaults.
+blob-cache: "disabled"
+translate-resource-packs: false
+pack-cache: "disabled"
