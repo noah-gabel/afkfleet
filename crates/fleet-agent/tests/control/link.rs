@@ -11,7 +11,7 @@ use fleet_core::chat::ChatMessage;
 use fleet_core::disconnect::{ConflictTexts, DisconnectReason};
 use fleet_core::id::BotId;
 use fleet_core::id::ChatRequestId;
-use fleet_core::live::{Food, LiveFacts, LiveParts, LiveUpdate, Place, Vitals};
+use fleet_core::live::{Food, LiveFacts, LiveParts, Place, Vitals};
 use fleet_core::mc::SessionEvent;
 use fleet_core::mode::ModePreset;
 use fleet_proto::PROTOCOL_VERSION;
@@ -173,11 +173,9 @@ async fn a_watch_is_answered_with_the_bots_facts_and_an_unknown_bots_is_ignored(
     let text = running.logs.text();
     let outcome = running.stop().await;
 
-    let mut expected = LiveUpdate::forgetting(LiveParts::ALL);
-    expected.merge(known.whole(LiveParts::ALL));
     let expected = BotFacts {
         bot_id: bot(1),
-        update: expected,
+        update: known.whole(LiveParts::ALL),
     };
     assert_eq!(facts, expected);
     assert_eq!(ignored.len(), 1, "{text}");

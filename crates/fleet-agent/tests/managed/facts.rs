@@ -14,7 +14,8 @@ use fleet_core::bot::{BotSnapshot, BotState};
 use fleet_core::chat::{IncomingChat, PlayerChatKind};
 use fleet_core::id::BotId;
 use fleet_core::live::{
-    FASTEST, Food, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Vitals,
+    FASTEST, Food, LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, SlotValue,
+    Vitals,
 };
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::menu::{Item, ItemData, Lore};
@@ -40,12 +41,30 @@ fn live(food: u8) -> LiveFacts {
         .with_inventory(HotbarSlot::FIRST, [])
 }
 
-/// The first update of a watch of `parts` of a bot of which `known` is
-/// known.
-fn first(parts: LiveParts, known: &LiveFacts) -> LiveUpdate {
-    let mut first = LiveUpdate::forgetting(parts);
-    first.merge(known.whole(parts));
-    first
+/// [`live`] while a chest is open: the armor and the offhand aren't known.
+fn beside_a_chest(food: u8) -> LiveFacts {
+    let empty = LiveSlot::all().filter(|slot| (9..45).contains(&slot.get()));
+    live(food).with_known_slots(
+        HotbarSlot::FIRST,
+        empty.map(|slot| (slot, SlotValue::Empty)),
+    )
+}
+
+/// An inventory whose every slot holds an item with as much text as one
+/// keeps: many messages.
+fn heavy() -> LiveFacts {
+    let text = |letters: usize| "a".repeat(letters);
+    let item = Item::new(
+        "minecraft:paper".parse().unwrap(),
+        NonZeroU32::MIN,
+        ItemData::new(Vec::new()),
+    )
+    .named(&text(Item::MAX_NAME))
+    .with_lore(vec![text(Lore::MAX_LINE); Lore::MAX_LINES]);
+    LiveFacts::new().with_inventory(
+        HotbarSlot::FIRST,
+        LiveSlot::all().map(|slot| (slot, LiveItem::new(item.clone(), None))),
+    )
 }
 
 fn watch(n: u8, parts: LiveParts) -> Instruction {
@@ -101,7 +120,8 @@ async fn a_watched_bots_facts_go_out_whole_and_then_what_changes() {
     let changed = facts_of(&mut rig, 1);
     pass(&mut rig, secs(5)).await;
 
-    assert_eq!(begun, [first(LiveParts::ALL, &live(18))]);
+    assert_eq!(begun, [live(18).whole(LiveParts::ALL)]);
+    assert_eq!(begun[0].forgotten(), LiveParts::of([LivePart::Place]));
     assert_eq!(
         changed,
         [LiveUpdate::default().with_vitals(live(17).vitals().unwrap())]
@@ -120,7 +140,61 @@ async fn the_same_watch_again_is_answered_whole_again() {
     rig.instruct(watch(1, LiveParts::ALL)).await;
     pass(&mut rig, FASTEST).await;
 
-    assert_eq!(facts_of(&mut rig, 1), [first(LiveParts::ALL, &live(18))]);
+    assert_eq!(facts_of(&mut rig, 1), [live(18).whole(LiveParts::ALL)]);
+    rig.stop().await;
+}
+
+/// While pieces of the first answer still wait: the second is whole by
+/// itself, and nothing of either is forgotten.
+#[tokio::test(start_paused = true)]
+async fn the_same_watch_again_before_its_answer_went_is_answered_whole_again() {
+    let heavy = heavy();
+    let (mut rig, _session) = online(heavy.clone()).await;
+    let inventory = LiveParts::of([LivePart::Inventory]);
+    rig.instruct(watch(1, inventory)).await;
+    let begun = facts_of(&mut rig, 1);
+
+    rig.instruct(watch(1, inventory)).await;
+    pass(&mut rig, secs(5)).await;
+    let answer = facts_of(&mut rig, 1);
+
+    assert_eq!(begun.len(), 1, "the rest of the answer waits");
+    assert!(begun[0].slots().count() < LiveSlot::COUNT);
+    let slots: usize = answer.iter().map(|piece| piece.slots().count()).sum();
+    assert_eq!(slots, LiveSlot::COUNT, "each slot once");
+    let mut known = LiveFacts::new();
+    for piece in &answer {
+        assert_eq!(piece.forgotten(), LiveParts::NONE);
+        known.apply(piece);
+    }
+    assert_eq!(known, heavy);
+    rig.stop().await;
+}
+
+/// The bot opens a chest and closes it (F4): the wire says of the armor and
+/// the offhand alone that they aren't known, and then what they hold.
+#[tokio::test(start_paused = true)]
+async fn slots_that_stop_being_known_go_out_alone_and_nothing_is_forgotten() {
+    let (mut rig, session) = online(live(18)).await;
+    rig.instruct(watch(1, LiveParts::ALL)).await;
+    assert_eq!(facts_of(&mut rig, 1).len(), 1);
+
+    session.show_facts(beside_a_chest(18));
+    pass(&mut rig, secs(1)).await;
+    let opened = facts_of(&mut rig, 1);
+    session.show_facts(live(18));
+    pass(&mut rig, secs(1)).await;
+    let closed = facts_of(&mut rig, 1);
+
+    let all_five = |value: SlotValue| {
+        [5, 6, 7, 8, 45]
+            .into_iter()
+            .fold(LiveUpdate::default(), |update, index| {
+                update.with_slot(LiveSlot::try_new(index).unwrap(), value.clone())
+            })
+    };
+    assert_eq!(opened, [all_five(SlotValue::NotKnown)]);
+    assert_eq!(closed, [all_five(SlotValue::Empty)]);
     rig.stop().await;
 }
 
@@ -143,7 +217,7 @@ async fn only_the_bot_and_the_parts_the_server_named_are_read_and_sent() {
     rig.instruct(watch(1, vitals)).await;
     pass(&mut rig, secs(5)).await;
 
-    assert_eq!(facts_of(&mut rig, 1), [first(vitals, &live(18))]);
+    assert_eq!(facts_of(&mut rig, 1), [live(18).whole(vitals)]);
     assert_eq!(facts_of(&mut rig, 2), []);
     assert_eq!(unwatched.looks(), []);
     assert!(watched.looks().iter().all(|parts| *parts == vitals));
@@ -256,7 +330,7 @@ async fn a_streams_end_ends_its_watches_and_the_next_stream_starts_with_none() {
 
     assert_eq!(during_the_outage, looks);
     assert_eq!(unasked, []);
-    assert_eq!(facts_of(&mut rig, 1), [first(LiveParts::ALL, &live(3))]);
+    assert_eq!(facts_of(&mut rig, 1), [live(3).whole(LiveParts::ALL)]);
     rig.stop().await;
 }
 
@@ -373,18 +447,7 @@ async fn a_watch_the_fleet_was_too_slow_for_is_tried_again() {
 /// the wire (F3).
 #[tokio::test(start_paused = true)]
 async fn a_heavy_inventory_goes_out_in_messages_that_fit_a_quarter_second_apart() {
-    let text = |letters: usize| "a".repeat(letters);
-    let item = Item::new(
-        "minecraft:paper".parse().unwrap(),
-        NonZeroU32::MIN,
-        ItemData::new(Vec::new()),
-    )
-    .named(&text(Item::MAX_NAME))
-    .with_lore(vec![text(Lore::MAX_LINE); Lore::MAX_LINES]);
-    let heavy = LiveFacts::new().with_inventory(
-        HotbarSlot::FIRST,
-        LiveSlot::all().map(|slot| (slot, LiveItem::new(item.clone(), None))),
-    );
+    let heavy = heavy();
     let (mut rig, _session) = online(heavy.clone()).await;
     let begun = Instant::now();
 
