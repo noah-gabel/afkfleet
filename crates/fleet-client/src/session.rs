@@ -841,10 +841,8 @@ impl<S: SessionStore, T: Transport> Core<S, T> {
         self: &Arc<Self>,
         request: &WatchRequest,
     ) -> Result<WatchResponse, ClientError> {
-        // A stub: it asks the wrong route, so the tests fail on what was sent.
-        let url = self.server.api(&["events"]);
-        let answer = self.authed(Method::GET, url, None).await?;
-        let _ = request;
+        let url = self.server.api(&["events", "watch"]);
+        let answer = self.authed(Method::PUT, url, Some(json(request))).await?;
         expect_json(answer, 200)
     }
 
