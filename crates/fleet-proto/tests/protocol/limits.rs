@@ -364,12 +364,19 @@ mod facts {
     use fleet_proto::generated as wire;
     use proptest::prelude::*;
     use prost::Message as _;
+    use rstest::rstest;
 
     use crate::strategies::bot_facts;
 
-    /// Every slot of a bot filled with `item`, the hotbar slot and the
-    /// vitals set, as the first update after a watch holds them.
+    /// Every slot of a bot filled with `item`: see [`every_slot`].
     fn full_of(item: &Item, max: Option<u32>) -> LiveUpdate {
+        every_slot(&SlotValue::Item(LiveItem::new(item.clone(), max)))
+    }
+
+    /// Every slot of a bot with `value`, the hotbar slot and the vitals set,
+    /// as the first update after a watch tells them, and every part forgotten
+    /// before.
+    fn every_slot(value: &SlotValue) -> LiveUpdate {
         let mut update = LiveUpdate::forgetting(LiveParts::of(LivePart::ALL))
             .with_vitals(Vitals {
                 health: Some(Health::try_new(f32::MAX).unwrap()),
@@ -378,7 +385,7 @@ mod facts {
             })
             .with_held(fleet_core::mode::HotbarSlot::LAST);
         for slot in LiveSlot::all() {
-            update = update.with_slot(slot, SlotValue::Item(LiveItem::new(item.clone(), max)));
+            update = update.with_slot(slot, value.clone());
         }
         update
     }
@@ -438,6 +445,17 @@ mod facts {
         )
         .with_durability(Some(u32::MAX));
         let update = full_of(&light, Some(u32::MAX));
+        let weight = update.weight();
+        let bytes = encoded(update);
+        assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");
+    }
+
+    /// What a slot without an item takes has no text to hide it either.
+    #[rstest]
+    #[case::empty(SlotValue::Empty)]
+    #[case::not_known(SlotValue::NotKnown)]
+    fn an_inventory_without_an_item_weighs_at_least_its_bytes(#[case] value: SlotValue) {
+        let update = every_slot(&value);
         let weight = update.weight();
         let bytes = encoded(update);
         assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");

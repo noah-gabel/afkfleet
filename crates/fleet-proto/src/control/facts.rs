@@ -145,6 +145,7 @@ fn slot_to_wire(slot: LiveSlot, value: &SlotValue) -> wire::FactsSlot {
         index: u32::from(slot.get()),
         item: item.map(|item| item_to_wire(item.item())),
         max_durability: item.and_then(LiveItem::max_durability),
+        unknown: false,
     }
 }
 
@@ -319,7 +320,8 @@ mod tests {
             .with_place(place)
             .with_held(HotbarSlot::try_from(3).unwrap())
             .with_slot(slot(9), SlotValue::Item(item()))
-            .with_slot(slot(45), SlotValue::Empty)
+            .with_slot(slot(44), SlotValue::Empty)
+            .with_slot(slot(45), SlotValue::NotKnown)
     }
 
     fn wire_facts() -> wire::BotFacts {
@@ -335,6 +337,28 @@ mod tests {
         let read = BotFacts::try_from(wire_facts()).unwrap();
         assert_eq!(read.bot_id, bot());
         assert_eq!(read.update, update());
+    }
+
+    /// Each of a slot's three values, as the wire says it.
+    #[test]
+    fn a_slot_is_an_item_empty_or_not_known() {
+        let slots: Vec<(u32, bool, Option<u32>, bool)> = wire_facts()
+            .slots
+            .iter()
+            .map(|slot| {
+                let item = slot.item.is_some();
+                (slot.index, item, slot.max_durability, slot.unknown)
+            })
+            .collect();
+
+        assert_eq!(
+            slots,
+            [
+                (9, true, Some(1561), false),
+                (44, false, None, false),
+                (45, false, None, true),
+            ]
+        );
     }
 
     #[test]
@@ -468,7 +492,7 @@ mod tests {
         });
         assert_eq!(
             error,
-            ConvertError::new("BotFacts.slots", Problem::DuplicateSlot).at(2)
+            ConvertError::new("BotFacts.slots", Problem::DuplicateSlot).at(3)
         );
     }
 
@@ -493,12 +517,35 @@ mod tests {
     #[test]
     fn an_empty_slot_has_no_durability() {
         let error = refused(|facts| {
-            let empty = facts.slots.last_mut().unwrap();
+            let empty = facts.slots.get_mut(1).unwrap();
             empty.max_durability = Some(5);
         });
         assert_eq!(
             error,
             ConvertError::new("FactsSlot.max_durability", Problem::OutOfRange).at(1)
+        );
+    }
+
+    /// A slot says one of three things, so one that isn't known and holds
+    /// something is a contradiction.
+    #[rstest]
+    #[case::an_item(|slot: &mut wire::FactsSlot| slot.unknown = true, 0)]
+    #[case::an_item_without_a_maximum(
+        |slot: &mut wire::FactsSlot| {
+            slot.unknown = true;
+            slot.max_durability = None;
+        },
+        0
+    )]
+    #[case::a_maximum_alone(|slot: &mut wire::FactsSlot| slot.max_durability = Some(5), 2)]
+    fn a_slot_that_is_not_known_holds_nothing(
+        #[case] change: fn(&mut wire::FactsSlot),
+        #[case] index: usize,
+    ) {
+        let error = refused(|facts| change(facts.slots.get_mut(index).unwrap()));
+        assert_eq!(
+            error,
+            ConvertError::new("FactsSlot.unknown", Problem::OutOfRange).at(index)
         );
     }
 
