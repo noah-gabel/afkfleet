@@ -33,8 +33,8 @@ export function broughtBy(details: Details): readonly string[] {
     allows(details, "sell") ? "selling" : null,
     allows(details, "payout") ? "payouts" : null,
     allows(details, "auction") ? "the auction" : null,
-    details.money === "" ? null : "the balance",
-    details.starsLine === "" ? null : "the stars",
+    details.money === "" || details.moneyKind === "" ? null : "the balance",
+    details.starsLine === "" || details.starsKind === "" ? null : "the stars",
   ].filter((one) => one !== null);
 }
 

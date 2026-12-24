@@ -535,8 +535,11 @@ function Remark({
     );
   }
   if (of === "money" || of === "starsLine") {
-    return (
-      <LineNow label={value} kind={details[of === "money" ? "moneyKind" : "starsKind"]} bot={bot} />
+    const kind = details[of === "money" ? "moneyKind" : "starsKind"];
+    return value !== "" && kind === "" ? (
+      "No bot reads it until you say how, right below."
+    ) : (
+      <LineNow label={value} kind={kind} bot={bot} />
     );
   }
   return hint ?? null;
