@@ -447,6 +447,7 @@ async fn slow_screens_on_vanilla() {
     an_anvils_name(&mut bench).await;
     an_enchanting_tables_button(&mut bench).await;
     a_shift_click_onto_a_partial_stack(&mut bench).await;
+    what_the_bot_wears_changes_behind_a_chest(&mut bench).await;
 
     within("disconnect", bench.session.disconnect()).await;
 }
@@ -1093,6 +1094,56 @@ async fn a_lecterns_screen(bench: &mut Bench) {
     );
 }
 
+/// What the bot wears and has in its offhand, given to it while a chest is
+/// open: a script sees it once the chest is closed. A vanilla server tells
+/// both again after the close; a Paper server tells them while the chest is
+/// open and never again.
+async fn what_the_bot_wears_changes_behind_a_chest(bench: &mut Bench) {
+    let (x, y, z) = CHEST;
+    bench
+        .rcon(&format!("setblock {x} {y} {z} minecraft:chest"))
+        .await;
+    let give = |place: &'static str, item: &'static str| {
+        format!("item replace entity {NAME} {place} with minecraft:{item}")
+    };
+    bench.rcon(&give("armor.head", "iron_helmet")).await;
+    bench.rcon(&give("weapon.offhand", "torch 5")).await;
+    let worn = |menu: &MenuView, slot: u16| {
+        let item = menu.inventory.slot(slot)?.item()?.clone();
+        Some(item.id().as_str().to_owned())
+    };
+    let both = |menu: &MenuView, head: &str, offhand: &str| {
+        worn(menu, 5).as_deref() == Some(head) && worn(menu, 45).as_deref() == Some(offhand)
+    };
+    bench
+        .until_menu("the iron helmet and the torches", |menu| {
+            both(menu, "minecraft:iron_helmet", "minecraft:torch")
+        })
+        .await;
+
+    open_chest(bench).await;
+    bench.rcon(&give("armor.head", "diamond_helmet")).await;
+    bench.rcon(&give("weapon.offhand", "emerald 2")).await;
+    ticks_pass(&bench.session, 20).await;
+    let open = bench.observe().await.menu;
+    bench.close().await;
+    ticks_pass(&bench.session, 20).await;
+    let closed = bench.observe().await.menu;
+    eprintln!(
+        "MEASURE {}: worn behind a chest: a script sees {:?} and {:?} while it's open, {:?} and {:?} after the close",
+        bench.name,
+        worn(&open, 5),
+        worn(&open, 45),
+        worn(&closed, 5),
+        worn(&closed, 45),
+    );
+    assert!(
+        both(&closed, "minecraft:diamond_helmet", "minecraft:emerald"),
+        "{}: what the bot wears now",
+        bench.name
+    );
+}
+
 // --- The Paper harness: the four fates, a new screen, the user's server's
 // auction flow, a sign answered and a sign nobody answers (P16.9 to P16.11,
 // P17.16) ---
@@ -1107,6 +1158,7 @@ async fn slow_screens_on_paper() {
     the_users_auction_flow(&mut bench).await;
     a_price_on_a_sign(&mut bench).await;
     a_sign_nobody_answers(&mut bench).await;
+    what_the_bot_wears_changes_behind_a_chest(&mut bench).await;
 
     let log = bench.server.log().await;
     let kicks: Vec<_> = log

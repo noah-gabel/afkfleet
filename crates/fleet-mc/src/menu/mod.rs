@@ -505,7 +505,6 @@ impl Menus {
             0 => {
                 let hotbar = Player::is_hotbar_slot(index);
                 if self.container().is_some() && !hotbar {
-                    self.worn_behind_a_screen(inventory, index, &packet.item_stack);
                     return;
                 }
                 self.own.told_slot(index);
@@ -551,21 +550,6 @@ impl Menus {
         let bots = inventory.container_menu.as_deref()?.player_slots_range();
         let of_36 = index.checked_sub(*bots.start())?;
         (index <= *bots.end()).then_some(WINDOW_0_FIRST + of_36)
-    }
-
-    /// A slot of window 0 that isn't the hotbar's while a server's screen is
-    /// open: the armor's and the offhand's, which a Paper server tells there
-    /// when they change. azalea leaves them out. Window 0 takes them, for
-    /// the bot's live facts and for what a script sees after the close;
-    /// nothing of the open screen or of its clicks hears of it.
-    fn worn_behind_a_screen(&mut self, inventory: &mut Inventory, index: usize, stack: &ItemStack) {
-        if !Player::ARMOR_SLOTS.contains(&index) && index != Player::OFFHAND_SLOT {
-            return;
-        }
-        if let Some(slot) = inventory.inventory_menu.slot_mut(index) {
-            *slot = stack.clone();
-        }
-        self.own.told_slot(index);
     }
 
     /// A slot of the bot's own inventory, which azalea leaves out: it's
