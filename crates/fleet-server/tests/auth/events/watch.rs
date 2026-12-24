@@ -5,7 +5,7 @@
 use core::num::NonZeroU32;
 
 use fleet_core::authz::{GrantLevel, Role};
-use fleet_core::id::{BotId, UserId};
+use fleet_core::id::BotId;
 use fleet_core::live::{
     LiveFacts, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, Place, SlotValue,
 };
@@ -20,6 +20,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use super::super::support::{Meanwhile, Options, Person, T0, at, redacted, setup, setup_with};
 use super::bots::watched;
 use super::facts::{WATCH, asked, body, vitals, vitals_at};
+use super::{PATIENCE, commit_anything};
 
 const VITALS: &[&str] = &["vitals"];
 const PLACE: &[&str] = &["place"];
@@ -430,20 +431,21 @@ async fn a_renewal_after_a_revoke_is_404(_pool: SqlitePoolOptions, options: Sqli
 /// a session that no longer counts, and nothing the server knows is told.
 async fn a_watch_of_an_admin_changed_meanwhile(
     options: SqliteConnectOptions,
-    change: impl FnOnce(UserId) -> Meanwhile,
+    change: impl FnOnce(&Person) -> Meanwhile,
 ) {
     let setup = setup(options).await;
     let owner = setup.person(2, "owner", Role::Member).await;
     let admin = setup.person(3, "admin", Role::Admin).await;
     let (_, bot) = setup.bot_of(owner.id, 10).await;
     let mut stream = setup.holding_facts(1, 1, &[bot]);
-    setup.watch(&owner, &[(bot, VITALS)]).await;
-    setup.tell(&stream, bot, vitals(9.0));
+    let wide = ["vitals", "place"].as_slice();
+    setup.watch(&owner, &[(bot, wide)]).await;
+    setup.tell(&stream, bot, vitals_at(9.0, 1.0));
     asked(&mut stream);
-    let (hooked, change) = (setup.hooked.clone(), change(admin.id));
+    let (hooked, change) = (setup.hooked.clone(), change(&admin));
 
     let refused = setup
-        .watch_late(&admin, body(&[(bot, &["vitals", "place"])]), async move {
+        .watch_late(&admin, body(&[(bot, wide)]), async move {
             hooked.apply(change).await;
         })
         .await;
@@ -458,8 +460,10 @@ async fn a_role_lowered_while_the_body_is_on_its_way_refuses_the_watch(
     _pool: SqlitePoolOptions,
     options: SqliteConnectOptions,
 ) {
-    a_watch_of_an_admin_changed_meanwhile(options, |admin| Meanwhile::SetRole(admin, Role::Member))
-        .await;
+    a_watch_of_an_admin_changed_meanwhile(options, |admin| {
+        Meanwhile::SetRole(admin.id, Role::Member)
+    })
+    .await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -467,7 +471,80 @@ async fn a_user_disabled_while_the_body_is_on_its_way_is_refused_the_watch(
     _pool: SqlitePoolOptions,
     options: SqliteConnectOptions,
 ) {
-    a_watch_of_an_admin_changed_meanwhile(options, Meanwhile::DisableUser).await;
+    a_watch_of_an_admin_changed_meanwhile(options, |admin| Meanwhile::DisableUser(admin.id)).await;
+}
+
+/// A logout, the session's end from another one, or a reused refresh token:
+/// each revokes the session, and the rights know nothing of it.
+#[sqlx::test(migrations = false)]
+async fn a_session_revoked_while_the_body_is_on_its_way_is_refused_the_watch(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    a_watch_of_an_admin_changed_meanwhile(options, |admin| Meanwhile::RevokeSession(admin.session))
+        .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_session_revoked_while_the_body_is_on_its_way_refuses_the_watch(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    a_watch_of_an_admin_changed_meanwhile(options, |admin| Meanwhile::RevokeSessions(admin.id))
+        .await;
+}
+
+/// Whoever holds the token of an ended session learns nothing more, not even
+/// that a bot is none they may see.
+#[sqlx::test(migrations = false)]
+async fn an_ended_session_is_401_before_any_bot_is_judged(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (hooked, session) = (setup.hooked.clone(), owner.session);
+
+    let refused = setup
+        .watch_late(&owner, body(&[(unknown(), VITALS)]), async move {
+            hooked.apply(Meanwhile::RevokeSession(session)).await;
+        })
+        .await;
+
+    assert_eq!(refused.status, 401, "{}", refused.text);
+    assert_eq!(refused.code(), "unauthorized");
+}
+
+/// The rights the bots are judged on can be newer than the session's check:
+/// an Admin made a Member in between is no Admin to them.
+#[sqlx::test(migrations = false)]
+async fn a_role_lowered_behind_the_sessions_check_refuses_the_watch(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let admin = setup.person(3, "admin", Role::Admin).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    let wide = ["vitals", "place"].as_slice();
+    setup.watch(&owner, &[(bot, wide)]).await;
+    setup.tell(&stream, bot, vitals_at(9.0, 1.0));
+    asked(&mut stream);
+    // So the watch reads the rights again.
+    commit_anything(&setup).await;
+    let mut held = setup.hooked.hold_before_next_rights_read();
+
+    let lowered = async {
+        held.read(PATIENCE).await;
+        let change = Meanwhile::SetRole(admin.id, Role::Member);
+        setup.hooked.apply(change).await;
+        held.release();
+    };
+    let (refused, ()) = tokio::join!(setup.watch_as(&admin, body(&[(bot, wide)])), lowered);
+
+    assert_eq!(refused.status, 401, "{}", refused.text);
+    assert_eq!(asked(&mut stream), [], "the refused watch was set");
 }
 
 /// A body the DTO's rules refuse, and one that isn't its shape.
@@ -618,6 +695,25 @@ async fn a_watch_is_503_while_the_rights_cant_be_read(
     let (_, bot) = setup.bot_of(owner.id, 10).await;
     let mut stream = setup.holding_facts(1, 1, &[bot]);
     setup.hooked.fail_rights_reads();
+
+    let seen = setup.watch_as(&owner, body(&[(bot, VITALS)])).await;
+
+    assert_eq!(seen.status, 503, "{}", seen.text);
+    assert_eq!(seen.code(), "busy");
+    assert_eq!(asked(&mut stream), []);
+}
+
+/// Nor does a watch whose session can't be read again pass.
+#[sqlx::test(migrations = false)]
+async fn a_watch_is_503_while_its_session_cant_be_checked(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let owner = setup.person(2, "owner", Role::Member).await;
+    let (_, bot) = setup.bot_of(owner.id, 10).await;
+    let mut stream = setup.holding_facts(1, 1, &[bot]);
+    setup.hooked.fail_socket_checks();
 
     let seen = setup.watch_as(&owner, body(&[(bot, VITALS)])).await;
 

@@ -222,6 +222,8 @@ impl Default for Options {
 pub(crate) enum Meanwhile {
     /// The session is revoked.
     RevokeSession(SessionId),
+    /// Every session of a user is revoked.
+    RevokeSessions(UserId),
     /// Alice's password changes (only its time; the hash stays).
     ChangePassword,
     /// Alice is disabled.
@@ -274,6 +276,7 @@ impl HookedStore {
                 fail_find: Arc::default(),
                 hang_find: Arc::new(tokio::sync::watch::Sender::new(false)),
                 hanging: Arc::new(tokio::sync::watch::Sender::new(0)),
+                hold_find: Arc::default(),
                 find_behind_writes: Arc::default(),
                 found: Arc::new(tokio::sync::watch::Sender::new(0)),
             },
@@ -295,6 +298,7 @@ impl HookedStore {
                 fail_listed_in: Arc::default(),
                 hold_listed_in: Arc::default(),
                 hold_access: Arc::default(),
+                hold_before_access: Arc::default(),
                 commit_during_access: Arc::default(),
             },
             inner,
@@ -330,10 +334,14 @@ impl HookedStore {
         self.sessions.hang_find.send_replace(true);
     }
 
-    /// Every `SessionReads::find` that hangs answers now, as every later one
-    /// does.
-    pub(crate) fn release_socket_checks(&self) {
-        self.sessions.hang_find.send_replace(false);
+    /// Holds the next `SessionReads::find` once it has read the database,
+    /// until the returned hold is released; every later one answers
+    /// meanwhile (P18.7).
+    pub(crate) fn hold_next_session_check(&self) -> HeldRead {
+        let (read, read_done) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel();
+        *self.sessions.hold_find.lock().unwrap() = Some((read, released));
+        HeldRead { read_done, release }
     }
 
     /// From now on, `SessionReads::find` first waits for the write
@@ -433,6 +441,16 @@ impl HookedStore {
         HeldRead { read_done, release }
     }
 
+    /// Holds the next read of the live events' rights before it reads the
+    /// database, until the returned hold is released: what is committed
+    /// meanwhile, it reads (P18.7).
+    pub(crate) fn hold_before_next_rights_read(&self) -> HeldRead {
+        let (begun, read_done) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel();
+        *self.bots.hold_before_access.lock().unwrap() = Some((begun, released));
+        HeldRead { read_done, release }
+    }
+
     /// Waits, within `bound`, until `SessionReads::find`, a socket's check of
     /// its session, answered `count` times since the start (P11.5).
     pub(crate) async fn until_socket_checks(&self, count: u32, bound: Duration) {
@@ -515,6 +533,12 @@ impl HookedStore {
             Meanwhile::RevokeSession(session) => {
                 let mut tx = self.inner.write().await.unwrap();
                 assert!(tx.sessions().revoke(session, now).await.unwrap());
+                tx.commit(setup_entry()).await.unwrap();
+            }
+            Meanwhile::RevokeSessions(user) => {
+                let mut tx = self.inner.write().await.unwrap();
+                let revoked = tx.sessions().revoke_all_for_user(user, None, now).await;
+                assert!(revoked.unwrap() > 0);
                 tx.commit(setup_entry()).await.unwrap();
             }
             Meanwhile::ChangePassword => {
@@ -898,7 +922,7 @@ pub(crate) struct HeldRead {
 }
 
 impl HeldRead {
-    /// Waits, within `bound`, until the held read has read the database.
+    /// Waits, within `bound`, until the read got to where it's held.
     pub(crate) async fn read(&mut self, bound: Duration) {
         tokio::time::timeout(bound, &mut self.read_done)
             .await
@@ -927,11 +951,14 @@ struct HookedBots {
     /// The next `access` tells the first once it read, then waits for the
     /// second.
     hold_access: Arc<Mutex<Option<Hold>>>,
+    /// The next `access` tells the first and waits for the second, and only
+    /// then reads.
+    hold_before_access: Arc<Mutex<Option<Hold>>>,
     /// How many of the next `access`es commit once after they read.
     commit_during_access: Arc<std::sync::atomic::AtomicU32>,
 }
 
-/// A held read's two ends: told once it read, then released.
+/// A held read's two ends: told once it got there, then released.
 type Hold = (
     tokio::sync::oneshot::Sender<()>,
     tokio::sync::oneshot::Receiver<()>,
@@ -992,6 +1019,11 @@ impl BotReads for HookedBots {
         if *self.fail_access.lock().unwrap() {
             return Err(StoreError::Busy);
         }
+        let hold = self.hold_before_access.lock().unwrap().take();
+        if let Some((begun, released)) = hold {
+            let _ = begun.send(());
+            let _ = released.await;
+        }
         let read = self.inner.bots().access().await;
         let commits = self.commit_during_access.try_update(
             std::sync::atomic::Ordering::SeqCst,
@@ -1026,6 +1058,9 @@ struct HookedSessions {
     hang_find: Arc<tokio::sync::watch::Sender<bool>>,
     /// How many `find`s hang, or did.
     hanging: Arc<tokio::sync::watch::Sender<u32>>,
+    /// The next `find` tells the first once it read, then waits for the
+    /// second.
+    hold_find: Arc<Mutex<Option<Hold>>>,
     /// Each `find` waits for the write connection first.
     find_behind_writes: Arc<Mutex<bool>>,
     /// How many `find`s answered.
@@ -1061,6 +1096,11 @@ impl SessionReads for HookedSessions {
             drop(self.inner.write().await?);
         }
         let found = self.inner.sessions().find(id).await;
+        let hold = self.hold_find.lock().unwrap().take();
+        if let Some((read_done, released)) = hold {
+            let _ = read_done.send(());
+            let _ = released.await;
+        }
         self.found.send_modify(|found| *found += 1);
         found
     }

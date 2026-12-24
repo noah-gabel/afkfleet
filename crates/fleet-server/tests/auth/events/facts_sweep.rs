@@ -4,21 +4,21 @@
 //! when it couldn't.
 
 use core::time::Duration;
-use std::sync::Arc;
 
 use fleet_core::authz::GrantLevel;
 use fleet_core::id::BotId;
 use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::system::Clock as _;
+use fleet_server::app::auth::SocketSession;
 use fleet_server::app::live_facts::{LEASE, LiveFactsSweep};
 use fleet_server::ports::store::Store as _;
 use serde_json::json;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::super::bots::Stream;
-use super::super::support::{Meanwhile, Person, Setup, setup, setup_entry};
+use super::super::support::{Person, Setup, setup, setup_entry};
 use super::bots::{Watched, watched};
-use super::facts::{asked, body, vitals};
+use super::facts::{asked, vitals};
 use super::{PATIENCE, Served, commit_anything, next_event_after_pings, ready};
 
 /// The Viewer and the Controller watch their bot's vitals, over the stream
@@ -121,9 +121,9 @@ async fn sessions_are_checked_once_after_a_commit_and_again_when_a_check_failed(
     assert_eq!(again, ended(watched.bot));
 }
 
-/// A session that ends while its watch's body is on its way: the sweep had
-/// already looked at that commit when the lease was made, for another
-/// session's sake, and must not wait for the next one.
+/// A session that ends right behind the check its watch's request makes: the
+/// sweep had already looked at that commit when the lease was made, for
+/// another session's sake, and must not wait for the next one.
 #[sqlx::test(migrations = false)]
 async fn a_lease_made_right_after_its_session_ended_ends_at_the_next_sweep(
     _pool: SqlitePoolOptions,
@@ -135,30 +135,27 @@ async fn a_lease_made_right_after_its_session_ended_ends_at_the_next_sweep(
     setup
         .watch(&watched.controller, &[(watched.bot, &["vitals"])])
         .await;
-    let sweep = Arc::new(sweep(&setup));
-    let (hooked, session) = (setup.hooked.clone(), watched.viewer.session);
-    let sweeping = Arc::clone(&sweep);
-    let more = body(&[(watched.bot, &["inventory"])]);
+    let sweep = sweep(&setup);
+    // The viewer's request, judged while their session still counted.
+    let found = setup.tokens.authenticate(&watched.viewer.token).await;
+    let found = found.unwrap();
+    let judged = SocketSession {
+        actor: found.actor,
+        session_id: found.session_id,
+        times: found.times,
+    };
+    let inventory = LiveParts::of([LivePart::Inventory]);
 
-    let late = setup
-        .watch_late(&watched.viewer, more, async move {
-            hooked.apply(Meanwhile::RevokeSession(session)).await;
-            sweeping.run_once().await;
-        })
-        .await;
+    revoke_session(&setup, &watched.viewer).await;
+    sweep.run_once().await;
+    let facts = setup.live_events.facts();
+    facts.watch(judged, &[(watched.bot, inventory)]).unwrap();
     let both = asked(&mut stream).pop();
     sweep.run_once().await;
     let after = asked(&mut stream);
 
-    assert_eq!(late.status, 200, "{}", late.text);
     let vitals = LiveParts::of([LivePart::Vitals]);
-    assert_eq!(
-        both,
-        Some((
-            watched.bot,
-            vitals.union(LiveParts::of([LivePart::Inventory]))
-        ))
-    );
+    assert_eq!(both, Some((watched.bot, vitals.union(inventory))));
     assert_eq!(
         after,
         [(watched.bot, vitals)],
@@ -166,7 +163,8 @@ async fn a_lease_made_right_after_its_session_ended_ends_at_the_next_sweep(
     );
 }
 
-/// A page renews every ten seconds: that alone reads nothing.
+/// A page renews every ten seconds: each request reads its session once
+/// more, and that alone gives the sweep nothing to read.
 #[sqlx::test(migrations = false)]
 async fn a_renewal_alone_isnt_checked_again(
     _pool: SqlitePoolOptions,
@@ -181,9 +179,12 @@ async fn a_renewal_alone_isnt_checked_again(
     for person in [&watched.viewer, &watched.controller] {
         setup.watch(person, &[(watched.bot, &["vitals"])]).await;
     }
+    let renewed = setup.hooked.socket_checks() - before;
     sweep.run_once().await;
+    let swept = setup.hooked.socket_checks() - before;
 
-    assert_eq!(setup.hooked.socket_checks(), before);
+    assert_eq!(renewed, 2, "one read a request");
+    assert_eq!(swept, renewed, "the sweep read a session again");
 }
 
 /// No socket of the Manager's is open that would judge their rights: the
@@ -270,16 +271,17 @@ async fn a_right_given_while_the_sweep_checks_isnt_taken_back(
     setup.watch(viewer, &[(watched.bot, &["vitals"])]).await;
     asked(&mut stream);
     let sweep = sweep(&setup).with_checks_timeout(PATIENCE);
-    setup.hooked.hang_socket_checks();
+    // The sweep's check alone: the watch's own goes on meanwhile.
+    let mut held = setup.hooked.hold_next_session_check();
 
     let meanwhile = async {
-        setup.hooked.until_a_socket_check_hangs(PATIENCE).await;
+        held.read(PATIENCE).await;
         let (level, by) = (GrantLevel::Manage, watched.member.id);
         setup.regrant(watched.account, viewer.id, level, by).await;
         setup
             .watch(viewer, &[(watched.bot, &["vitals", "place"])])
             .await;
-        setup.hooked.release_socket_checks();
+        held.release();
     };
     tokio::join!(sweep.run_once(), meanwhile);
 
