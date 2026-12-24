@@ -1722,6 +1722,29 @@ fn a_script_reads_what_a_frame_told_whatever_an_unseen_window_told_in_it(
     assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
 }
 
+/// The same of a screen that opens before the reply to the bot's own close,
+/// and is closed too, with a packet beside it nobody could read the name of.
+#[test]
+fn what_a_screen_told_that_is_closed_too_counts_whatever_nobody_read_before_it() {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.bot_closes();
+
+    scene.frame([
+        sent(&opening_in(OTHER, MenuKind::Generic9x3)),
+        vec![0xff, 0x7f],
+        sent(&held(0)),
+        sent(&slot_of(OTHER, CHEST_PLAYER, diamonds(5))),
+    ]);
+
+    assert_eq!(of_a_script(&scene, 9), "5 minecraft:diamond");
+    assert_eq!(
+        at(&scene.facts(), 9).as_deref(),
+        Some("5 minecraft:diamond")
+    );
+    assert_eq!(known(&scene.facts()), [9]);
+}
+
 /// Or in one the bot has open and takes for one it doesn't have: in a frame
 /// with another server in it, an opening nobody could read has no exact
 /// place, so it counts as after the chest's.
