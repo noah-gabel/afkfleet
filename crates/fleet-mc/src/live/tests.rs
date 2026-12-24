@@ -1586,6 +1586,28 @@ fn a_slot_told_in_the_old_chest_after_a_respawn_is_the_last_word(
     assert_eq!(held_and_known(&facts), (Some(0), 40 + known_too));
 }
 
+/// Another server's player, or a new one's, never had the chest: what comes
+/// in a window of its number isn't the chest's.
+#[rstest]
+#[case::after_a_login(vec![sent(&login(BOT))])]
+#[case::after_a_configuration(vec![
+    start_configuration(),
+    finish_configuration(),
+    sent(&login(BOT)),
+])]
+fn the_old_chests_window_says_nothing_after_a_login(#[case] mut frame: Vec<Vec<u8>>) {
+    let mut scene = Scene::told();
+    scene.chest();
+    frame.extend([sent(&held(0)), sent(&content(0, own()))]);
+    scene.frame(frame);
+    let before = scene.facts();
+
+    scene.slot(WINDOW, CHEST_PLAYER, own()[9].clone());
+
+    assert!(before.inventory_is_whole());
+    assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
+}
+
 /// Nobody read the respawn, so the bot still shows the chest: its copy of the
 /// bot's slots is the old one, and its close puts that into window 0.
 #[test]
