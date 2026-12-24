@@ -319,7 +319,8 @@ impl Loses {
         }
     }
 
-    /// Commits it, and tells the bus what the service that does it tells.
+    /// Commits it, and tells the bus what the service that does it tells, and
+    /// no more: the bot for a grant, but for a role only that it changed.
     async fn happen(self, setup: &Setup, watched: &Watched) {
         let by = watched.member.id;
         match self {
@@ -327,6 +328,7 @@ impl Loses {
                 setup
                     .regrant(watched.account, watched.manager.id, level, by)
                     .await;
+                setup.events.bots(&[watched.bot]);
             }
             Self::OwnerRaised => {
                 let mut tx = setup.db.write().await.unwrap();
@@ -340,7 +342,6 @@ impl Loses {
                 setup.events.role_changed(watched.member.id);
             }
         }
-        setup.events.bots(&[watched.bot]);
     }
 }
 
