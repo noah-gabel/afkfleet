@@ -27,13 +27,15 @@ use fleet_testkit::log_capture;
 use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::super::bots::Stream;
 use super::super::support::{Options, Person, Seen, Setup, T0, at, setup, setup_entry, setup_with};
 use super::bots::{Watched, agent_event, watched};
 use super::{
-    Piped, Served, Socket, closed, next, next_event, next_event_after_pings, ready, said, ticket,
+    Peeking, Piped, Served, Socket, closed, next, next_event, next_event_after_pings, ready, said,
+    ticket,
 };
 
 /// The watch's route.
@@ -457,6 +459,42 @@ async fn an_owner_who_becomes_an_admin_ends_another_admins_place_alone(
     the_place_alone_ends(options, Loses::OwnerRaised).await;
 }
 
+/// The app whose sockets never give a send up for as long as a test runs, and
+/// wait for no gap: what holds a frame back is the client alone.
+async fn setup_held_by_the_client(options: SqliteConnectOptions) -> Setup {
+    setup_with(
+        options,
+        Options {
+            sockets: SocketTimings {
+                facts_gap: Duration::ZERO,
+                send_timeout: Duration::from_mins(10),
+                ..SocketTimings::default()
+            },
+            ..Options::default()
+        },
+    )
+    .await
+}
+
+/// `by`'s socket once it watches `parts` of `bot` and `first`, told by
+/// `stream`, is in its send. That doesn't fit the pipe, so whatever is told
+/// from now on waits until the test reads, and not for a time.
+async fn held_in_its_first_frame(
+    setup: &Setup,
+    piped: &Piped,
+    by: &Person,
+    (bot, parts): (BotId, &[&str]),
+    (stream, first): (&Stream, LiveUpdate),
+) -> WebSocketStream<Peeking> {
+    let ticket = ticket(setup, &by.token).await;
+    let mut socket = piped.open(&by.token, &ticket).await;
+    assert_eq!(next_event(&mut socket).await, json!({ "type": "ready" }));
+    setup.watch(by, &[(bot, parts)]).await;
+    setup.tell(stream, bot, first);
+    socket.get_mut().written().await;
+    socket
+}
+
 /// What waits for a bot's next frame holds a place when the grant is
 /// lowered: the frame that goes out says that it's forgotten, and holds none.
 #[sqlx::test(migrations = false)]
@@ -464,16 +502,18 @@ async fn a_place_that_waits_when_the_grant_is_lowered_never_reaches_its_viewer(
     _pool: SqlitePoolOptions,
     options: SqliteConnectOptions,
 ) {
-    let setup = setup_with_gap(options, Duration::from_millis(500)).await;
+    let setup = setup_held_by_the_client(options).await;
     let watched = watched(&setup).await;
     let stream = setup.holding_facts(1, 1, &[watched.bot]);
-    let served = Served::start(&setup).await;
-    let mut socket = ready(&setup, &served, &watched.manager.token).await;
-    setup
-        .watch(&watched.manager, &[(watched.bot, &["vitals", "place"])])
-        .await;
-    setup.tell(&stream, watched.bot, vitals_at(9.0, 1.0));
-    let first = next_event_after_pings(&mut socket).await;
+    let piped = Piped::start(&setup);
+    let mut socket = held_in_its_first_frame(
+        &setup,
+        &piped,
+        &watched.manager,
+        (watched.bot, &["vitals", "place"]),
+        (&stream, vitals_at(9.0, 1.0)),
+    )
+    .await;
 
     setup.tell(&stream, watched.bot, vitals_at(8.0, 2.0));
     setup
@@ -484,6 +524,7 @@ async fn a_place_that_waits_when_the_grant_is_lowered_never_reaches_its_viewer(
             watched.member.id,
         )
         .await;
+    let first = next_event_after_pings(&mut socket).await;
     let next = next_event_after_pings(&mut socket).await;
 
     assert_eq!(first["facts"]["place"]["x"], 1.0);
@@ -546,25 +587,26 @@ async fn facts_that_wait_when_a_revoke_lands_never_reach_its_viewer(
     _pool: SqlitePoolOptions,
     options: SqliteConnectOptions,
 ) {
-    let setup = setup_with_gap(options, Duration::from_millis(500)).await;
+    let setup = setup_held_by_the_client(options).await;
     let watched = watched(&setup).await;
     let stream = setup.holding_facts(1, 1, &[watched.bot]);
-    let served = Served::start(&setup).await;
-    let mut socket = ready(&setup, &served, &watched.viewer.token).await;
-    setup.watch(&watched.viewer, &[(watched.bot, VITALS)]).await;
-    setup.tell(&stream, watched.bot, vitals(9.0));
-    assert_eq!(
-        next_event_after_pings(&mut socket).await,
-        vitals_frame(watched.bot, 9.0)
-    );
+    let piped = Piped::start(&setup);
+    let mut socket = held_in_its_first_frame(
+        &setup,
+        &piped,
+        &watched.viewer,
+        (watched.bot, VITALS),
+        (&stream, vitals(9.0)),
+    )
+    .await;
 
     setup.tell(&stream, watched.bot, vitals(8.0));
     setup.revoke(watched.account, watched.viewer.id).await;
+    let first = next_event_after_pings(&mut socket).await;
+    let next = next_event_after_pings(&mut socket).await;
 
-    assert_eq!(
-        next_event_after_pings(&mut socket).await,
-        removed(watched.bot)
-    );
+    assert_eq!(first, vitals_frame(watched.bot, 9.0));
+    assert_eq!(next, removed(watched.bot));
 }
 
 /// Between the change of a viewer's role and their session's check nothing

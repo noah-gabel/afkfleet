@@ -378,7 +378,10 @@ pub(super) async fn closed(socket: &mut Socket) -> (u16, String) {
 
 /// The next event, past the pings that come meanwhile, within [`PATIENCE`]
 /// in all.
-pub(super) async fn next_event_after_pings(socket: &mut Socket) -> Value {
+pub(super) async fn next_event_after_pings<S>(socket: &mut WebSocketStream<S>) -> Value
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     let reading = async {
         loop {
             match next(socket).await {
