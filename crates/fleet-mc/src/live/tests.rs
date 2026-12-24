@@ -98,7 +98,7 @@ impl Scene {
         app.add_plugins((
             azalea::connection::ConnectionPlugin,
             UnreadPlugin {
-                placed: crate::menu::placed,
+                placed: crate::connector::placed,
             },
             azalea::client_inventory::InventoryPlugin,
             ScriptPlugin(sink.control()),
@@ -381,6 +381,15 @@ fn marked(item: ItemKind) -> ItemStack {
     ItemStack::new(item, 1).with_component(components::Lore {
         lines: vec![mark()],
     })
+}
+
+/// `packet` cut off after its ID: azalea reads which one it is, and nothing
+/// of what it says.
+fn cut(packet: &ClientboundGamePacket) -> Vec<u8> {
+    let mut bytes = sent(packet);
+    let of_the_id = if bytes[0] & 0x80 == 0 { 1 } else { 2 };
+    bytes.truncate(of_the_id);
+    bytes
 }
 
 /// `packet` with an icon in its text, which azalea can't read.
@@ -705,6 +714,121 @@ fn a_maximum_through_a_respawn(
 
     assert_eq!(after_the_health, Some(vitals(20.0, at_once, 20)));
     assert_eq!(scene.facts().vitals(), Some(vitals(20.0, once_told, 20)));
+}
+
+/// What a packet azalea couldn't read may have changed isn't known
+/// (ADR-0062), and all the rest is as it was.
+#[rstest]
+#[case::the_health(
+    cut(&health(1.0, 1)),
+    Some(Vitals { max_health: vitals(20.0, Some(20.0), 20).max_health, ..Vitals::default() }),
+    true
+)]
+#[case::the_attributes(
+    cut(&attributes(BOT, &[])),
+    Some(vitals(13.5, None, 17)),
+    true
+)]
+#[case::a_respawn(cut(&respawn()), None, false)]
+#[case::a_login(cut(&login(BOT)), None, false)]
+#[case::one_without_a_name(vec![0xff, 0x7f], None, false)]
+#[case::a_place(cut(&teleport(FEET)), Some(vitals(13.5, Some(20.0), 17)), false)]
+fn what_a_packet_nobody_read_may_have_changed_is_not_known(
+    #[case] bytes: Vec<u8>,
+    #[case] left: Option<Vitals>,
+    #[case] place_is_left: bool,
+) {
+    let mut scene = Scene::told();
+
+    scene.cant_read(bytes);
+
+    let facts = scene.facts();
+    assert_eq!(facts.vitals(), left);
+    assert_eq!(facts.place().is_some(), place_is_left);
+}
+
+/// The packets of one frame count in the order they came.
+#[rstest]
+#[case::before_the_next_word(vec![cut(&health(1.0, 1)), sent(&health(3.0, 2))], Some(3.0))]
+#[case::after_the_last_word(vec![sent(&health(3.0, 2)), cut(&health(1.0, 1))], None)]
+fn a_health_nobody_read_has_its_place_in_the_frame(
+    #[case] packets: Vec<Vec<u8>>,
+    #[case] known_health: Option<f32>,
+) {
+    let mut scene = Scene::told();
+
+    scene.frame(packets);
+
+    let vitals = scene.facts().vitals().unwrap();
+    assert_eq!(vitals.health.map(Health::get), known_health);
+}
+
+/// A server names an attribute only when it changed. So one that says
+/// nothing of the maximum doesn't bring back one that was lost: only its
+/// own name does, or another login.
+#[test]
+fn a_maximum_nobody_read_is_known_once_it_is_named() {
+    let speed = || attributes(BOT, &[(Attribute::MovementSpeed, 0.1, vec![])]);
+    let mut scene = Scene::told();
+    scene.cant_read(cut(&attributes(BOT, &[])));
+
+    scene.reads_only(speed());
+    let after_another = scene.facts().vitals();
+    scene.reads_only(most_health(24.0, vec![]));
+    let after_its_name = scene.facts().vitals();
+    scene.cant_read(cut(&attributes(BOT, &[])));
+    scene.reads_only(login(BOT));
+    scene.reads_only(health(20.0, 20));
+    scene.reads_only(speed());
+
+    assert_eq!(after_another, Some(vitals(13.5, None, 17)));
+    assert_eq!(after_its_name, Some(vitals(13.5, Some(24.0), 17)));
+    assert_eq!(scene.facts().vitals(), Some(vitals(20.0, Some(20.0), 20)));
+}
+
+/// Nobody read whether the respawn kept the maximum's modifiers. Without
+/// any it's the same either way.
+#[rstest]
+#[case::with_modifiers(10.0, None)]
+#[case::without_any(0.0, Some(30.0))]
+fn a_maximum_through_a_respawn_nobody_read(#[case] more: f64, #[case] once_told: Option<f32>) {
+    let more = modifier("example:value", more, AttributeModifierOperation::AddValue);
+    let speed = || attributes(BOT, &[(Attribute::MovementSpeed, 0.1, vec![])]);
+    let mut scene = Scene::told();
+    scene.reads_only(most_health(30.0, vec![more]));
+
+    scene.cant_read(cut(&respawn()));
+    scene.reads_only(health(20.0, 20));
+    let after_the_health = scene.facts().vitals();
+    scene.reads_only(speed());
+    let once_told_anew = scene.facts().vitals();
+    // One that keeps the bases alone: they were never in doubt.
+    scene.reads_only(respawn());
+    scene.reads_only(health(20.0, 20));
+    scene.reads_only(speed());
+
+    assert_eq!(after_the_health, Some(vitals(20.0, None, 20)));
+    assert_eq!(once_told_anew, Some(vitals(20.0, once_told, 20)));
+    assert_eq!(scene.facts().vitals(), Some(vitals(20.0, Some(30.0), 20)));
+}
+
+/// Nobody read which world the bot went to, or where in its world it was
+/// put. A later teleport may count from there, so only the next world the
+/// server puts it into brings its place back.
+#[rstest]
+#[case::another_world(cut(&respawn()))]
+#[case::a_place(cut(&teleport(FEET)))]
+fn a_place_nobody_read_is_known_again_in_the_next_world(#[case] bytes: Vec<u8>) {
+    let mut scene = Scene::told();
+    scene.cant_read(bytes);
+
+    scene.placed();
+    let after_a_teleport = scene.facts().place().cloned();
+    scene.reads_only(respawn());
+    scene.placed();
+
+    assert_eq!(after_a_teleport, None);
+    assert!(scene.facts().place().is_some());
 }
 
 // --- The inventory ---
@@ -1276,25 +1400,32 @@ fn a_mounts_screen_leaves_the_bots_slots_unknown() {
         slot: 9,
         item_stack: marked(ItemKind::Dirt),
     },
-)))]
+)), true)]
 #[case::a_slot_of_the_inventorys_own_packet(unread(&ClientboundGamePacket::SetPlayerInventory(
     ClientboundSetPlayerInventory { slot: 3, contents: marked(ItemKind::Dirt) },
-)))]
-#[case::the_whole_content(unread(&content(0, vec![marked(ItemKind::Dirt); 46])))]
+)), true)]
+#[case::the_whole_content(unread(&content(0, vec![marked(ItemKind::Dirt); 46])), true)]
 #[case::a_screens_opening(unread(&ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
     container_id: WINDOW,
     menu_type: MenuKind::Generic9x3,
     title: mark(),
-})))]
-#[case::a_packet_without_a_name(vec![0xff, 0x7f])]
-fn slots_a_packet_nobody_read_may_have_changed_are_not_known(#[case] bytes: Vec<u8>) {
+})), true)]
+// It may have been of the vitals too.
+#[case::a_packet_without_a_name(vec![0xff, 0x7f], false)]
+fn slots_a_packet_nobody_read_may_have_changed_are_not_known(
+    #[case] bytes: Vec<u8>,
+    #[case] vitals_are_left: bool,
+) {
     let mut scene = Scene::told();
 
     scene.cant_read(bytes);
 
     let facts = scene.facts();
     assert_eq!(known(&facts), Vec::<u16>::new());
-    assert_eq!(facts.vitals(), Some(vitals(13.5, Some(20.0), 17)));
+    assert_eq!(
+        facts.vitals(),
+        vitals_are_left.then(|| vitals(13.5, Some(20.0), 17))
+    );
     scene.content(0, own());
     scene.closes();
     scene.content(0, own());

@@ -171,6 +171,12 @@ impl Plugin for LivePlugin {
     }
 }
 
+/// Whether the place of an unread packet with this name matters among the
+/// packets that were read.
+pub(crate) fn placed(_name: Option<&str>) -> bool {
+    false
+}
+
 /// Reads the frame's packets for the bot's vitals, in the order they came.
 fn read_packets(
     mut packets: MessageReader<ReceiveGamePacketEvent>,

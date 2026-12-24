@@ -24,7 +24,7 @@ use tokio::sync::mpsc;
 use tracing::{Span, warn};
 
 use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
-use crate::live::LivePlugin;
+use crate::live::{self, LivePlugin};
 use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
 use crate::script::ScriptPlugin;
@@ -92,9 +92,7 @@ fn build_app_on<E: SystemExecutor + 'static>(
         signing,
         respawns,
         // Which packets azalea couldn't read (ADR-0062).
-        UnreadPlugin {
-            placed: menu::placed,
-        },
+        UnreadPlugin { placed },
         kicks,
         unread_log,
         // What azalea lacks for a bot in a minecart (ADR-0026).
@@ -108,6 +106,12 @@ fn build_app_on<E: SystemExecutor + 'static>(
     extra(&mut app);
     single_threaded(&mut app, executor);
     app
+}
+
+/// Whether the place among the frame's packets matters of one with this name
+/// that azalea couldn't read: to the bot's screens, or to its live facts.
+pub(crate) fn placed(name: Option<&str>) -> bool {
+    menu::placed(name) || live::placed(name)
 }
 
 /// Makes `events` the bot's `LocalPlayerEvents` the moment azalea spawns the
