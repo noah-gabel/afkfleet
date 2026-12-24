@@ -520,6 +520,7 @@
   --game-lit: rgb(255 255 255 / 0.22);
   --game-menu-fg: #404040;
   --game-menu-lit: rgb(255 255 255 / 0.5);
+  --game-menu-ring: #000000;
   --chart-1: #415e93;
   --chart-2: #0b6b5c;
   --chart-3: #8a5200;
@@ -634,6 +635,7 @@
   --game-lit: rgb(255 255 255 / 0.22);
   --game-menu-fg: #404040;
   --game-menu-lit: rgb(255 255 255 / 0.5);
+  --game-menu-ring: #000000;
   --chart-1: #9eb8e7;
   --chart-2: #4fd6bf;
   --chart-3: #eeb158;

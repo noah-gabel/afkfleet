@@ -29,7 +29,7 @@ export function GameSidebar({
   return (
     <div
       data-name="game-sidebar"
-      className="flex min-h-64 items-center justify-end overflow-hidden rounded-lg bg-game-scene text-game-fg"
+      className="flex min-h-64 items-center justify-end overflow-hidden rounded-lg bg-game-scene text-game-fg [--ring:var(--game-fg)]"
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
       <div
@@ -58,7 +58,7 @@ export function GameSidebar({
                   onClick={() => onPick(line)}
                   className={cx(
                     LINE,
-                    "motion-fade hover:bg-game-lit focus-visible:bg-game-lit focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-game-fg aria-pressed:bg-game-lit",
+                    "-outline-offset-2 motion-fade hover:bg-game-lit focus-visible:bg-game-lit aria-pressed:bg-game-lit",
                   )}
                 >
                   <Words text={line.label} />

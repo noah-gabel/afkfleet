@@ -435,7 +435,7 @@ export function looking(world: World): World {
       return world;
     }
     const opensAt = world.clock + OPENS * world.speed;
-    const next = noted(world, bot.name, { sent: true, kind: look.command, text: look.command });
+    const next = noted(world, bot.name, { sent: true, kind: "look-sent", text: look.command });
     return withPresets(
       withBot(next, bot.name, (one) =>
         one.turns === null ? one : { ...one, turns: { ...one.turns, lookedUntil: opensAt } },

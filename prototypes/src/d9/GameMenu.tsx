@@ -89,7 +89,7 @@ function Chest({ title, slots, now, onPick }: MenuParts) {
   return (
     <div
       data-name="game-menu"
-      className="flex justify-center overflow-hidden rounded-lg bg-game-scene py-6"
+      className="flex justify-center overflow-hidden rounded-lg bg-game-scene py-6 [--ring:var(--game-menu-ring)]"
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
       <div onKeyDown={moveByArrows} className="relative shrink-0">
@@ -120,7 +120,7 @@ function Chest({ title, slots, now, onPick }: MenuParts) {
               tabIndex={at === first ? 0 : -1}
               onClick={() => onPick(button.name)}
               {...tip(button.name, "top")}
-              className="absolute flex items-center justify-center hover:bg-game-menu-lit focus-visible:bg-game-menu-lit aria-pressed:bg-game-menu-lit"
+              className="absolute flex items-center justify-center -outline-offset-2 hover:bg-game-menu-lit focus-visible:bg-game-menu-lit aria-pressed:bg-game-menu-lit"
               style={{
                 left: px(CHEST.left + (at % 9) * CHEST.row),
                 top: px(CHEST.head + Math.floor(at / 9) * CHEST.row),

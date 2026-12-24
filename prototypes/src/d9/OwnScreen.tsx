@@ -2,7 +2,6 @@
 // when the original of a copy changed. Everybody else who may see it reads it.
 import { PencilIcon } from "lucide-react";
 import { useState } from "react";
-import { useAppWindow } from "../frame/window";
 import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Badge, Button, Panel, ScreenHead } from "../shared/ui";
@@ -116,7 +115,6 @@ function Original({ preset }: { preset: OwnPreset }) {
 
 function Sharing({ preset }: { preset: OwnPreset }) {
   const { world, act } = useWorld();
-  const { note } = useAppWindow();
   const [asks, setAsks] = useState(false);
   const { shared } = preset;
   return (
@@ -149,7 +147,6 @@ function Sharing({ preset }: { preset: OwnPreset }) {
             onYes={() => {
               setAsks(false);
               act({ type: "share-preset", id: preset.id, on: !shared });
-              note(shared ? "Nobody new can pick it." : "Everyone in the fleet can pick it now.");
             }}
           >
             {shared
