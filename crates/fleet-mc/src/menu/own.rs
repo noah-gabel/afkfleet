@@ -141,6 +141,8 @@ struct OpenContainer {
     container: Option<Container>,
     told_in: ToldIn,
     told: Slots,
+    /// Whether it opened in this frame.
+    just_opened: bool,
 }
 
 /// The container the bot had last. The server may go on telling slots in its
@@ -239,6 +241,7 @@ impl OwnSlots {
             container,
             told_in,
             told: Slots::default(),
+            just_opened: true,
         });
     }
 
@@ -267,6 +270,19 @@ impl OwnSlots {
     /// before azalea closed its copy of it: nothing of it was copied back.
     pub(super) fn never_copied_back(&mut self) {
         self.window_0 = self.window_0.without(Slots::MAIN);
+    }
+
+    /// The server closes what's open, and azalea did so before a packet of
+    /// the frame was read. If it opened in the same frame, its copy's slots
+    /// are in window 0 by now, the empty ones nobody told among them, and
+    /// nobody saw what was there before.
+    pub(super) fn closed_by_the_server(&mut self) {
+        let closed_too = (self.past.as_mut())
+            .is_some_and(|past| core::mem::replace(&mut past.closes_too, false));
+        if closed_too || self.open.is_some_and(|open| open.just_opened) {
+            self.never_copied_back();
+        }
+        self.closed();
     }
 
     /// Notes what `packet` told of slot `index` of window 0.
@@ -375,7 +391,9 @@ impl OwnSlots {
 
     /// Whether the frame's end has something to put right.
     pub(super) fn is_unsettled(&self) -> bool {
-        !self.frame.is_empty() || self.past.is_some_and(|past| past.closes_too)
+        !self.frame.is_empty()
+            || self.past.is_some_and(|past| past.closes_too)
+            || self.open.is_some_and(|open| open.just_opened)
     }
 
     /// The frame's end, once every close it asked for ran: each slot its
@@ -385,30 +403,33 @@ impl OwnSlots {
         if let Some(past) = &mut self.past {
             past.closes_too = false;
         }
-        for (index, tell) in core::mem::take(&mut self.frame) {
-            let home = self
-                .home_of(index)
-                .and_then(|copy| Some((copy, slot_in(inventory, copy, index)?)));
-            match (home, tell.stack()) {
-                (Some((copy, at)), Some(stack)) if !tell.left_out => {
-                    put_right(inventory, copy, at, stack);
-                }
-                (Some((copy, at)), told) if held_in(inventory, copy, at) == told => {}
-                // Nothing of the slot is known already.
-                (None, _) if !tell.left_out => {}
-                _ => self.forget(Slots::one(index)),
-            }
+        if let Some(open) = &mut self.open {
+            open.just_opened = false;
         }
-    }
-
-    /// Where slot `index` is told now, if it is known there. The armor and
-    /// the offhand are window 0's, whatever is open.
-    fn home_of(&self, index: usize) -> Option<Within> {
-        match self.open {
-            Some(open) if Slots::MAIN.holds(index) => {
-                open.told.holds(index).then_some(open.told_in.copy())
+        for (index, tell) in core::mem::take(&mut self.frame) {
+            let one = Slots::one(index);
+            // The armor and the offhand are window 0's, whatever is open.
+            let (known, copy) = match self.open {
+                Some(open) if Slots::MAIN.holds(index) => {
+                    (open.told.holds(index), open.told_in.copy())
+                }
+                _ => {
+                    // Whatever closed since, it's put there now.
+                    if !tell.left_out {
+                        self.window_0 = self.window_0.and(one);
+                    }
+                    (self.window_0.holds(index), Within::Window0)
+                }
+            };
+            let at = known.then(|| slot_in(inventory, copy, index)).flatten();
+            if tell.left_out {
+                let held = at.and_then(|at| held_in(inventory, copy, at));
+                if held.is_none() || held != tell.stack() {
+                    self.forget(one);
+                }
+            } else if let (Some(at), Some(stack)) = (at, tell.stack()) {
+                put_right(inventory, copy, at, stack);
             }
-            _ => self.window_0.holds(index).then_some(Within::Window0),
         }
     }
 
@@ -427,7 +448,10 @@ impl OwnSlots {
             Some("open_screen" | "mount_screen_open") => self.opened_unseen(),
             // While a container is open, a whole content is the
             // container's.
-            Some("container_set_content") if self.open.is_some() => self.forget_container(),
+            Some("container_set_content") if self.open.is_some() => {
+                self.forget_container();
+                self.frame.retain(|index, _| !Slots::MAIN.holds(*index));
+            }
             // The open one is closed on the server: what its window told is
             // the past.
             Some("container_close") => self.forget_container(),
@@ -437,6 +461,7 @@ impl OwnSlots {
             | None => {
                 self.window_0 = Slots::default();
                 self.forget_container();
+                self.frame.clear();
             }
             // Of the cursor, a furnace's progress, a merchant's trades or a
             // sign.

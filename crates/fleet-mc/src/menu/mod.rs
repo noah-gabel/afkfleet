@@ -738,6 +738,7 @@ fn read_packets(
             }
             // azalea closes its own copy, whatever the window.
             ClientboundGamePacket::ContainerClose(_) => {
+                menus.own.closed_by_the_server();
                 menus.gone(&mut commands, bot);
                 menus.closing = false;
             }
