@@ -305,7 +305,7 @@ fn read_enchantments(stack: &ItemStack) -> Vec<(String, u8)> {
 /// sixteen by ID, as fleet-core keeps them, whatever the order they came in.
 #[rstest]
 #[case::as_many_as_are_read_one_by_one(MOST_LISTED - Enchantment::ALL.len(), Enchantment::ALL.len())]
-#[case::as_many_as_are_kept(0, 16)]
+#[case::as_many_as_are_kept(4, 12)]
 #[case::one_more_than_are_kept(1, 16)]
 #[case::all_of_vanillas_and_more(20, Enchantment::ALL.len())]
 fn the_first_enchantments_by_id_are_kept(#[case] own: usize, #[case] of_vanilla: usize) {
