@@ -21,6 +21,8 @@ The new UI is designed before it's built: each topic gets a document with its op
 - [What the interface can use](ui-contract.md), the build track's: the data and the actions the interface can build on, with their types and limits, kept current with every group. It begins with a bot's live facts.
 - [What the approved screens need](design/needs.md), for the build track: the data and actions each approved screen needs, how fresh, and what shows while it's missing.
 - [D1: structure and navigation](design/D1-structure.md): what the app is for, five options, what building and reviewing them showed, the decision (a rail of bots that opens into a list) and how it will be tested.
+- [D3: what a bot does](design/D3-modes.md): the modes rethought as jobs, background tasks and quick actions; three options, what building and reviewing them showed, the user's decisions, and how it will be tested.
+- [S6: one main job, background tasks and quick actions on one bot](design/S6-jobs-and-tasks.md): the design track's spike: each as a script of its own, with the runtime giving the bot to one at a time.
 
 ## Spikes
 Each spike answers one question with throwaway code in `spikes/`, before anything is built on a guess ([ADR-0060](adr/0060-the-build-track-and-the-design-track.md), T2): yes, no or partly; the numbers; the risks; what building it takes.

@@ -2,7 +2,7 @@
 
 For the build track: the data and the actions each approved screen needs, how fresh the data must be, and what the screen shows while it's missing. Only approved topics are here. The decisions behind each line are in [decisions.md](decisions.md).
 
-**"Exists" is as read from the code on 2026-12-23,** before `docs/ui-contract.md` was on `main`. Where the two disagree, the contract is right, and this file gets corrected.
+**"Exists" was first read from the code on 2026-12-23,** and checked against [`docs/ui-contract.md`](../ui-contract.md) on 2026-12-24, when it was on `main`. Where the two disagree, the contract is right, and this file gets corrected.
 
 **Rules for every screen:**
 - A value that isn't there yet shows as a quiet placeholder of the value's own size, never as 0 and never as an error.
@@ -24,12 +24,12 @@ Approved in the broad overview on 2026-12-23 (D1-2 to D1-10).
 | "Online 2 of 3" | Counted in the app from the list | Yes | Live | Not shown until the list is there |
 | "1 bot needs you" | Counted in the app from the marks above | Yes | Live | Not shown |
 | A bot's balance and other preset values, and "Together" | **New (D1-4):** each bot on a server with a preset reads its values by itself, whoever has the preset on. Per bot: each value, and when it was read. Shown only to a person who switched that preset on (D1-3) | No | After each sale or payout, and otherwise once a minute | A dash. A value older than 5 minutes shows its age. "Together" adds only values it has, and says so when a bot is left out |
-| Health and hunger on a card (if D4 keeps them there) | The build track's live facts for **every bot on the overview at once,** not only for one open page | No (planned for one open page) | Every 5 to 10 s is enough on a card | The card without them |
+| Health and hunger on a card (if D4 keeps them there) | The live facts' `vitals` part for every bot on the overview at once | **Contract** (ui-contract, "A bot's live facts": `vitals` for up to 256 bots at once, a change within a second; the agent's, the server's and the app's sides still to come) | Every 5 to 10 s is enough on a card | The card without them |
 | Start and Stop on a card | The start and stop actions | Yes | - | Disabled, with why (no Control) |
 | "Sign in again" on a card | The link-again flow | Yes | - | - |
 | Quick actions on a card | From D3 and D9 | No | - | Not shown |
 | Counts at the column's foot: accounts to sign in again, links waiting for approval | The person's accounts with their status; for admins, the waiting links | Yes | Live, or on opening the app and every minute | No count |
-| "Add a bot" | The link flow, for Java and for Bedrock (D8) | Java: yes | - | - |
+| "Add a bot" | The link flow | Yes | - | - |
 | The fold, remembered | Nothing from the server. One flag on the PC (D1-9, which amends S92) | No | - | The window's width decides |
 
 ### Servers
@@ -60,3 +60,92 @@ Nothing new from D1. What lives in the Workshop is D3's. Connection must stay re
 - A feed of events across bots for normal users: later (D1-8).
 - A servers list for everyone, or servers an admin publishes (D1-6).
 - Anything fetched by the app itself from outside (D1-5, D1-7).
+
+## D3: jobs, background tasks and quick actions
+Decided on 2026-12-23 (D3-1 to D3-9): option A, on top of what spike S6 showed ([S6](S6-jobs-and-tasks.md)) and what the two reviews found ([D3](D3-modes.md), "What the reviews found"). Almost all of it is new; "exists" is said where something does.
+
+### What a script declares (fleet-core's `script` module, fleet-script)
+A job, a background task and a quick action are scripts, and each declares what the app may show for it, beside the commands and reply patterns it declares today. The app shows exactly that and nothing else (D3-4).
+
+| Declared | What it is | Rules |
+|---|---|---|
+| Its name and one line | Plain text | Cleaned and bounded like any text; never markup |
+| Its picture | One item ID, or "the item of setting X" (Sell shows what it sells) | An item of the bots' version |
+| Its settings | A list of controls from the fixed set below, each with a key, a label, its limits and its default | No other kind exists. No layout, no code, no markup |
+| The background tasks it can run beside | Keys of tasks (Pay out, Eat, Stars to spawners, …) | A task not named isn't shown for this job, not even greyed out |
+| Its quick actions | Keys of actions (Sell now, Pay out now, …) | The same |
+| What it gives away | Per task, action and setting: whether it moves money or items off the bot | Decided by the server from the declaration (a receiver, a price, a drop); a preset or a script can't lower it |
+| Its status sentences | A closed list of sentences with typed blanks ("Farming {item} · {rate} per hour · last sale {ago}") | A script picks one and fills the blanks; it never writes a sentence. A reason for a failed turn comes from such a list too |
+| Its counters | Keys with a kind (a count, an amount) | Kept by the server, see below |
+
+**The fixed set of controls** (D3-4), each a strict type in fleet-core that the server checks at every change and the agent again before a run:
+
+| Control | Value | Notes |
+|---|---|---|
+| Switch | on or off | |
+| Number | a whole number within declared limits, with a unit as text | |
+| Amount | money, within declared limits | A cap per payout stays even where "everything" is sent |
+| Item | one item, or several, of the bots' version | Checked against the version's item table, again after a version bump. An ID alone can't tell a plain item from a named or enchanted one: the declaration says which it means |
+| Time of day | hour and minute, with a time zone's name | The shared picker (D3-3) |
+| Duration | within declared limits | A smallest value per use ("at least a minute") |
+| Choice | one of a closed list of plain-text options | |
+| Player name | 3 to 16 letters, digits and `_` | A type of its own: not today's `Word`, which allows `*`, `@a` and commas |
+| Item with a price | an item and an amount | For the auction (D3-10). Giving something away: Manage on a shared bot |
+| Spot | a world and coordinates with room around them (1 block by default), **or** a block ("the block it's looking at") | D3-10. Filled with the bot's position when the job is set up, from the build track's live facts. Coordinates are decimals and compared with the room, never exactly. Sent only to people with Manage; everyone else gets "on its spot" or "not on its spot" |
+
+- **How a value reaches the game:** the runtime puts it into the declared message below the script (`/pay {receiver} {amount}`); the script says "pay" and never builds the text. So one compiled program still serves every bot with that job.
+- **This amends guard 4 of ADR-0037** (D3-8): a receiver is a setting set by someone with Manage, never a value read from chat.
+
+### When something runs: the runtime's business, not the script's
+| Trigger | Needs |
+|---|---|
+| "When the inventory is full" (D3-2, Sell's default) | The runtime watches the inventory and starts the task's turn; the script doesn't poll. A smallest gap between two sales, so "many times a minute" never uses up the bot's chat rate (one message every 3 s, burst 3, shared with people's chat and the other tasks) |
+| "Every X minutes" | As S6: the job's own time, standing still in a pause |
+| "From an amount" | The balance, read by the bot itself (D1-4) |
+| A schedule: every day, every X days, chosen weekdays, at a time, in a zone (D3-3) | **Kept by the server,** see below. Summer time: a time that doesn't exist that day runs at the next possible moment; a time that comes twice runs once. "Every X days" counts from the day it was set |
+| **"Off its spot"** (D3-10) | The runtime, not the script, compares the bot's world and position with the job's spot at every join, world change and respawn, and while it runs. Off it, the job and its tasks that act in the world pause; back on it, the job waits the declared time (10 s by default) and goes on by itself. A new state of a job, reported to the app. The bot never walks back |
+| A person's click (a quick action) | A message to the agent, sent only to an agent that knows it; its answer is "runs next", "waits for …" or "already waiting" |
+
+### The engine and the runtime
+- **S6's list:** a new API level; a turn's start, pause and resume as hooks; a task's "finished" and "failed"; timers that stand still in a pause; the arbiter in the script runner, with one instance per job, task and action.
+- **One lease or two** (the body; the chat line): S6 said to build two at once if a balance refreshes by itself or a job mines. Spike S5 has since answered yes ([S5](../spikes/S5.md)): the values on a server's sidebar are plain text and can be read without a command, so the balance that's *shown* needs no lease. An exact amount (a payout) still asks by command, inside its own turn. What's left of the case for two leases is a job that mines; that's the build's to weigh.
+- **A change restarts only what changed** (D3-7): a bot's setup is compared part by part; an untouched job or task keeps its instance, its state and its place in time; a turn that's running finishes first.
+- **A share of time for the job,** kept by the arbiter, in place of a count of tasks: tasks and clicks together never take more than it.
+- **A cut turn** (a kick, a death) runs again a bounded number of times, then pauses with a reason. A person's click is never run again by itself.
+- **A command that wasn't sent** (queue full, rate limited) ends the turn at once with a reason, not at its time limit.
+- **A job put back after a pause** without inventing a screen: today's scripts with `on_menu_open` must not see one that isn't there.
+- **A bound per bot** on the size of its setup on the wire: several scripts per bot break today's 48 KiB per bot; each program is sent once.
+- **An agent below the needed level:** a job or task that needs it isn't offered for a bot there, and says why; it must not take the whole bot offline.
+
+### The fleet's server
+| What | Needs |
+|---|---|
+| A bot's setup | Stored per bot: its job, which tasks are on, and **the settings of every job and task it ever had** (D3-4: kept when switching away). A version, so two people editing get a conflict and not a lost change. A size bound |
+| Each task's record | **Stored per task of a bot** (D3-6): when it last ran, how that ended (finished, failed with which reason, cut), when it's next due. A payout due while the bot was offline pays once when it's back, then goes on by its schedule. This narrows D1-8: one record per task, not a history |
+| Counters | "Sold today", "earned today", the rate per hour, the last sale: kept by the server, so a stop, a job change or an agent's restart doesn't reset them. "Today" is the day in the time zone of the person looking |
+| The timeline's hours | One sum per bot, job and hour (sold, earned), the current hour's updating. Stored, or kept only since sign-in as the timeline is today: the first is new storage, the second loses the day at a restart of the app |
+| Rights (D3-8, D3-11) | On a shared bot: **Manage** to change a receiver, a price, an amount or a schedule, and for "Pay out now"; **Control** for everything else: to start and stop, to pause and resume, to change the job and its other settings (the items, when it sells, its spot), and for "Sell now". The server judges a setting by what it belongs to (D3-15): a schedule or an amount of something that gives money or items away (a payout, an auction's listing) is Manage's; the same kind of control on something that gives nothing away is Control's. Control may switch a payout on and off (D3-14) and sees the bot's balance (D3-13). Checked by the server at every change and every press, from what the declaration gives away. On a person's own bot nothing changes: they hold Manage |
+| Routes | Read a bot's setup with what its job declares; change the job; change one part's settings; switch a task on or off; press a quick action. Each with its limit class (quick actions get their own), its audit entry that names what changed, its rows in the authorization matrix and its tests |
+| Presets | The parts that run (commands, menu titles, patterns, scripts) belong to the server's build, not to the app. A version stored with each bot's setup, and an audit entry when it moves. (D9) |
+| "What it sent and read" (D3-12) | Per bot: each command a job, task or action sent, and each server line it reacted to, with its time. **Grouped by the server or the app into "/sell sent 214 times this hour",** openable to the single times. A command is its name only ("/pay") for anyone without the right to edit; someone with Manage also gets a payout's receiver and amount. Never a script's text or its own log lines |
+| A job's error (D3-12) | An **error ID** on every fault of a job, carried by the script's full log too. A normal user gets a sentence from a fixed list ("Selling stopped because of a fault in the job. Tell an admin.") and can copy the time and the ID; an admin finds the log by the ID |
+| Who sees what of a payout | The receiver and the amount: Manage only, in the settings and in every view. Everyone who may view the bot: that a payout exists, and when it's next due |
+| Not asked yet | "Set up like another bot": one server action with a right on each side, or left out of the first build |
+
+### Events to the app
+| What the screen shows | Needs | How fresh | While it's missing |
+|---|---|---|---|
+| "Farming sweet berries · 1,2M per hour · last sale 6 s ago" | The job's status sentence with its values | The sentence on change; the rate once a minute; "last sale" counted in the app from one time | The job's name alone |
+| "Paying out… farming is paused" | Who has the bot, since when, whether the job is paused, what waits (S6's activity event) | On every change, and at every join | The status line as it was |
+| A turn's end: finished, failed with a reason, cut | S6's turn-ended event, with a reason from the declared list | At once | Nothing; the task's record says it at the next read |
+| "Next payout: Friday 25 Dec, 18:00 (Berlin), in 2 days" | The task's next due time from the server; worded in the app | On change of the schedule and after each payout | "Next payout: not known yet" |
+| A job that should be selling and isn't ("no sale for 5 minutes") | A rule in the declaration (how long without a sale is wrong), judged by the server or the agent, shown as a problem on the bot | Within a minute | No warning |
+| A quick action's button turning into progress and result | The press's answer, then the turn's end | At once | The button, disabled, with "no answer yet" |
+
+### In the app alone
+- **The time picker:** two wheels, hour and minute, 24 hours; scroll, drag, arrow keys and typing. Used wherever a time of day is set.
+- **The time zone:** a searchable list of zone names, the same list the server and the agent know (jiff's bundled zones). The default is the PC's own zone as the app's window reports it, or Europe/Berlin; nothing is looked up from a location or an address.
+- **The item window:** the version's items by ID with a readable name; pictures from the person's own Minecraft (the build track's spike S3), our drawn ones as the fallback.
+- **A job's picture:** the declared item in an inventory slot.
+- **Chat lines of one kind in a row** (a line per sale) are grouped into one that counts. Which lines are of one kind comes with D5's chat classes.
+- **States to draw:** a setup that's incomplete ("Say who gets the money, then it begins"); a thing the server's preset lacks; an agent too old for a job.
