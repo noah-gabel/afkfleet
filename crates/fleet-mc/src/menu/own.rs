@@ -407,36 +407,29 @@ impl OwnSlots {
     }
 
     /// `items` of the container in `window` came in `packet`, which the bot
-    /// hasn't open. If one it doesn't have is open, or was the last one, this
-    /// may be that one's: any of the 36 slots, whatever was known of them.
+    /// hasn't open. Unless it's the one it had last, nobody saw it open: a
+    /// mount's, or one whose opening couldn't be read, its name included. Then
+    /// this is of any of the 36 slots, whatever was known of them.
     pub(super) fn told_elsewhere(
         &mut self,
         packet: &Arc<ClientboundGamePacket>,
         window: WindowId,
         items: Range<usize>,
     ) {
-        if (self.open).is_some_and(|open| open.told_in == ToldIn::Unseen) {
+        let unseen = (self.open).is_some_and(|open| open.told_in == ToldIn::Unseen);
+        let had_last = (self.past.filter(|_| !unseen))
+            .and_then(|past| Some((past.container?, past.closes_too)))
+            .filter(|(container, _)| container.window == window);
+        let Some((container, closes_too)) = had_last else {
             self.forget_main();
             return;
-        }
-        let Some(past) = self.past else {
-            return;
         };
-        let Some(container) = past.container else {
-            if self.open.is_none() {
-                self.forget_main();
-            }
-            return;
-        };
-        if container.window != window {
-            return;
-        }
         for item in items {
             if let Some(index) = of_container(container.kind, item) {
-                if past.closes_too {
+                if closes_too {
                     self.window_0 = self.window_0.and(Slots::one(index));
                 }
-                self.tell(packet, item, index, !past.closes_too);
+                self.tell(packet, item, index, !closes_too);
             }
         }
     }
@@ -501,7 +494,7 @@ impl OwnSlots {
     /// it may have told isn't known.
     pub(super) fn lost(&mut self, name: Option<&str>) {
         match name {
-            Some("login" | "respawn" | "start_configuration") => self.entered_a_world(),
+            Some("login" | "start_configuration") => self.entered_a_world(),
             Some("set_held_slot") => self.held = None,
             Some("open_screen" | "mount_screen_open") => self.opened_unseen(),
             // While a container is open, a whole content is the
@@ -518,8 +511,9 @@ impl OwnSlots {
             Some("container_set_content" | "container_set_slot" | "set_player_inventory") => {
                 self.forget_all_slots();
             }
-            // The held one as well.
-            None => {
+            // The held one as well. The bot goes on with the screen it has
+            // open, and with azalea's copy of it.
+            Some("respawn") | None => {
                 self.held = None;
                 self.forget_all_slots();
             }
