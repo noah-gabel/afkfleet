@@ -16,7 +16,9 @@ Moved from `CLAUDE.md` word for word; it points here.
 **The gRPC port:**
 - Its listener bounds each connection's age itself: 80 s, lifted only while an agent's welcomed stream lives. fleet-server's `clippy.toml` bans tonic's server-wide `max_connection_age`, its grace and `Server::timeout`, which would cut agents' streams (ADR-0019, U7).
 - An agent's identity comes only from its client certificate's fingerprint and SAN, never from what it sends (ADR-0019).
-- **An agent ends its stream at a message it can't read,** so a message an older release doesn't know goes only to a stream whose hello names a script API level that knows it: a scripted mode through `registry::needs`, a question what a bot sees only at level 2 (`read_screen`). Its bot answers the older agent's reason at once, never by waiting (ADR-0036, D13; ADR-0053, E5).
+- **An agent ends its stream at a message it can't read,** so a message an older release doesn't know goes only to a stream whose hello names a script API level that knows it: a scripted mode through `registry::needs`, a question what a bot sees only at level 2 (`read_screen`), a watch of a bot's live facts only at facts level 1 (`watch_facts`; ADR-0063, F5). Its bot answers the older agent's reason at once, never by waiting (ADR-0036, D13; ADR-0053, E5).
+- **A bot's live facts live in `app/live_facts.rs` alone** (ADR-0063, C1 to C8): in memory, while somebody watches. They never go over the event bus, and no line logs one. What a viewer may have of them is `Rights::may_watch`'s to say and nobody else's: a new part names its permission there. Whatever a person can send to an agent many times at once leaves room in its queue, as `watch_facts` does: a full queue ends the stream.
+- **A route that takes a body and writes nothing judges on the rights as they are behind the body** (`Rights::stands`, as the watch does): `AuthUser` reads the role before the body, which can come as late as the request's timeout allows. A write re-reads its acting user in its transaction anyway.
 - **A question to an agent** (what a bot sees) waits on the stream that holds the bot, bounded in number per stream, and only that stream's answer settles it; the stream's end drops it, and the caller's wait has its own bound (ADR-0053, E5).
 
 Server module layout:
@@ -24,7 +26,7 @@ Server module layout:
 fleet-server/src/
   main.rs  lib.rs  config.rs  metrics.rs   # metrics.rs: ServerMetrics, every series and its fixed labels (P12.4)
   cli/        # serve, migrate, healthcheck, user create-owner, vault status, vault rotate-key, vault create-key, pki init, pki server-cert, agent create-enrollment-token, agent list, agent disable, agent release, backup, database check
-  app/        # services: auth, users, accounts, backup, bots, modes, server_settings, agents (connections, renewal), certificates, enrollment, audit, events, event_tickets, retention, vault
+  app/        # services: auth, users, accounts, backup, bots, modes, server_settings, agents (connections, renewal), certificates, enrollment, audit, events, event_tickets, live_facts, retention, vault
   ports/      # repository and provider traits
   infra/      # sqlite/ (sqlx repos), crypto/ (vault, tokens, passwords), msauth/ (Microsoft's account flows over HTTP), pki/ (the CA, certificates, CSRs)
   http/       # router.rs (the API's router and the metrics port's), middleware/, extractors/, handlers/<resource>.rs, error.rs, openapi.rs, ws.rs

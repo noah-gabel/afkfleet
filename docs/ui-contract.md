@@ -10,7 +10,7 @@ The data and the actions the app's interface can build on, with their types and 
 - **"Built"** says how far a thing is: *contract* (its types and limits are fixed and tested, nothing sends it yet), *server* (the API answers), *app* (the interface can call it).
 
 ## A bot's live facts
-Health and hunger, where a bot stands, and what it carries, while a page shows them ([ADR-0063](adr/0063-a-bots-live-facts.md); Plan.md P18.7). **Built: contract.** The agent's side, the server's side and the app's command come in P18.7's groups B to D.
+Health and hunger, where a bot stands, and what it carries, while a page shows them ([ADR-0063](adr/0063-a-bots-live-facts.md); Plan.md P18.7). **Built: server.** The agent's side and the app's command come in P18.7's groups B and D.
 
 ### The watch
 | | |
@@ -18,6 +18,8 @@ Health and hunger, where a bot stands, and what it carries, while a page shows t
 | **Action** | `PUT /api/v1/events/watch` with a `WatchRequest`; the answer is a `WatchResponse` |
 | **Needs** | View on every bot named, and **Manage** on the one named with `place`. A bot the person can't see at all is 404 for the whole request. After that, `place` for a bot they see but don't manage is 403 for the whole request |
 | **What it does** | Sets the session's whole watch: the bots named, each with its parts. A bot left out is no longer watched; `{"bots": []}` ends the watch |
+| **How often** | 60 watches a minute for one person, over all their sessions. Each also counts as one of the person's requests, like any other. Past either limit it's 429 with `Retry-After`; the watch before it runs on until its lease ends |
+| **How many sessions** | At most 10 of a person's sessions may watch at once. One more is 429 |
 | **How long it lasts** | `expires_in` seconds, at most 30. The page sends the same request again while it shows the facts (every 10 seconds is the intended pace). A watch nobody renews ends by itself |
 | **Limits** | At most 256 bots. Each bot once, with one to three parts, each once. `place` or `inventory` for **at most one bot**: the one a page is open on. Breaking one is 422 at `bots`. A person may see more than 256 bots: a page watches the ones on screen |
 | **A refused request** | It changes nothing: the watch before it runs on until its lease ends. **On 404** a bot it named is gone for the person, and the answer doesn't say which: read the bots list again and send the watch without the missing ones. **On 403** they don't manage the bot named with `place`: send the watch without that part |
@@ -71,6 +73,9 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **The server never sends `forgotten` because a watch ended or changed.** Drop what you stopped watching yourself, and ignore a frame for a bot, or a part, that your latest request doesn't name.
 - **No frame names a bot the person may no longer see.** `bot_removed` ends that bot's facts.
 - **How fresh:** a change is on its way within a second. A bot sends at most one message in 250 ms, a piece of a large update included, and what changes meanwhile is merged into what still waits. So a full inventory of items with long names and lore can take a few seconds to arrive.
+- **After the socket reconnects,** the first `bot_facts` frames of each bot the session still watches hold everything known of the parts asked for, and the first of them names in `forgotten` the parts nothing is known of. Send the watch again after every `ready` all the same: a server that restarted knows no lease.
+- **At most one frame a bot every 250 ms on a socket.** What changes meanwhile is merged into the next one, so a slow connection gets fewer frames with the newest values, never a backlog. An inventory too heavy for one frame comes in several: a plain one in one frame, the heaviest in 41, over about 10 seconds.
+- **After `bot_removed` no `bot_facts` frame of the bot comes,** even when the person is granted it again, until the page sends a watch that names it. The same holds for a `place` after its `forgotten`: once the person manages the bot again, the page gets it with a new watch.
 - **How large:** a frame is at most 64 KiB, so such an inventory arrives as several frames. Apply them in order: the first holds what is forgotten.
 
 ### What it isn't for
