@@ -19,7 +19,7 @@ use azalea::entity::inventory::Inventory;
 use azalea::entity::metadata::Health as Points;
 use azalea::entity::{HasClientLoaded, LocalEntity, LookDirection, PlayerAbilities, Position};
 use azalea::local_player::{Hunger, WorldHolder};
-use azalea::packet::game::{ReceiveGamePacketEvent, WorldLoadedEvent, process_packet};
+use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, WorldLoadedEvent, process_packet};
 use azalea::player::GameProfileComponent;
 use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
@@ -98,7 +98,7 @@ impl Scene {
         );
         sink.forward(&Event::Spawn);
         let mut app = App::new();
-        app.add_message::<azalea::packet::game::DeathEvent>()
+        app.add_message::<DeathEvent>()
             .add_message::<azalea::packet::config::ReceiveConfigPacketEvent>()
             .add_message::<azalea::packet::login::ReceiveLoginPacketEvent>()
             .add_message::<WorldLoadedEvent>()
@@ -242,6 +242,16 @@ impl Scene {
 
     fn command(&mut self, command: MenuCommand) {
         crate::menu::perform(self.app.world_mut(), self.bot, command).unwrap();
+    }
+
+    /// The bot dies: azalea closes what it has open and sends nothing.
+    fn dies(&mut self) {
+        let entity = self.bot;
+        self.app.world_mut().write_message(DeathEvent {
+            entity,
+            packet: None,
+        });
+        self.app.update();
     }
 
     /// A click of `kind` on slot `slot` of the open screen.
@@ -1647,6 +1657,25 @@ fn a_slot_told_in_a_window_nobody_heard_of_leaves_the_36_unknown(#[case] before:
     assert_eq!(known(&scene.facts()), [5, 6, 7, 8, 45]);
 }
 
+/// The bot still shows the chest it had, which that window took the place of:
+/// what was told as the chest's isn't the last word either.
+#[test]
+fn a_chests_slot_is_not_known_once_a_window_nobody_heard_of_is_told_in() {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.frame([
+        vec![0xff, 0x7f],
+        sent(&held(0)),
+        sent(&slot_by_itself(10, diamonds(5))),
+    ]);
+    let told = scene.facts();
+
+    scene.slot(OTHER, CHEST_PLAYER + 1, diamonds(3));
+
+    assert_eq!(known(&told), [10]);
+    assert_eq!(known(&scene.facts()), [0_u16; 0]);
+}
+
 /// Or in one the bot has open and takes for one it doesn't have: in a frame
 /// with another server in it, an opening nobody could read has no exact
 /// place, so it counts as after the chest's.
@@ -1684,6 +1713,58 @@ fn armor_a_click_takes_off_while_a_mounts_screen_is_open_is_not_known() {
     scene.closes();
 
     assert_eq!(known(&scene.facts()), [6, 7, 8, 45]);
+}
+
+/// The same behind a chest that the bot no longer shows and the server never
+/// heard was closed. (After a packet nobody could read even the name of, the
+/// gate lets no click out.)
+#[rstest]
+#[case::a_sign_editor_took_its_place(|scene: &mut Scene| scene.receives(sign_editor()))]
+#[case::the_bot_died(Scene::dies)]
+fn a_click_the_server_may_drop_for_a_screen_it_has_open_is_not_believed(
+    #[case] ends: fn(&mut Scene),
+) {
+    let mut scene = Scene::told();
+    scene.chest();
+    ends(&mut scene);
+    scene.command(MenuCommand::OpenInventory);
+    scene.content(0, own());
+    let before = scene.facts();
+
+    scene.clicks(ClickKind::Shift, 5);
+    scene.receives(reply());
+
+    assert!(before.inventory_is_whole());
+    assert_eq!(known(&scene.facts()), all_but(&[5, 10]));
+}
+
+/// Once the server closed it, or was told that the bot did, there's nothing
+/// it could drop the click for.
+#[rstest]
+#[case::by_the_server(Scene::closes)]
+#[case::by_the_bot(Scene::bot_closes)]
+#[case::by_the_server_after_a_sign_editor(|scene: &mut Scene| {
+    scene.receives(sign_editor());
+    scene.closes();
+})]
+#[case::by_a_respawn(|scene: &mut Scene| {
+    scene.dies();
+    scene.frame([sent(&respawn_keeping(0)), sent(&held(0)), sent(&content(0, own()))]);
+})]
+fn an_answered_click_in_the_bots_inventory_is_believed_once_the_chest_is_closed(
+    #[case] closes: fn(&mut Scene),
+) {
+    let mut scene = Scene::told();
+    scene.chest();
+    closes(&mut scene);
+    scene.command(MenuCommand::OpenInventory);
+
+    scene.clicks(ClickKind::Shift, 5);
+    scene.receives(reply());
+
+    let facts = scene.facts();
+    assert_eq!(at(&facts, 5).as_deref(), Some(""));
+    assert_eq!(known(&facts), every_slot());
 }
 
 /// And in one that ends in the frame that told in it, whatever ends it: what
