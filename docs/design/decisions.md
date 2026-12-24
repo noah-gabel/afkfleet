@@ -296,3 +296,15 @@ Asked because S54 (ADR-0019) keeps a bot's server from someone who may only view
 - **Chosen:** a viewer sees the preset's name, its values and its timeline lines, as everyone else who may see the bot.
 - **Not chosen:** the values without the preset's name (the design track's recommendation); none of it below Control.
 - **What it binds:** **it lifts S54 for a bot whose server has a preset:** which preset a bot uses, and so where it plays, is told to everyone who may view it. The server's address itself, and a bot on a server without a preset, stay as S54 has them. The ADR's amendment is written when it's built.
+
+### D9-5. Making a preset by pointing, not by a "Look now" button (2026-12-24; counts once it's shown in the prototype)
+Asked because making one's own preset needs the sidebar's lines and a menu's texts, and spike S5's rule is that a sidebar line nobody asked about never leaves the agent.
+- **The user's answer:** yes, on a bot the person holds Manage on, on demand, "but without a 'Look now' button. It doesn't fit the design. Picking works as everywhere else in the app":
+  1. **The person first chooses which of their bots to use,** one they Manage on that server. If there's only one, it's already chosen.
+  2. **The sidebar:** a field such as "Money" opens a sheet that shows the bot's sidebar right away, drawn as in the game. Click the line, and the app fills in its label and shows the value it reads ("Money: 120,50M"). No extra button, and the bot's job goes on, since only the sidebar is read.
+  3. **A menu:** the person enters the command, for example `/sell`, and presses "Open menu". The sheet shows the menu as a Minecraft grid with the real textures. Click the button in it, and the title and the button's name are filled in. The app says beforehand that the bot types the command and pauses its job for a moment. It only looks, it never clicks anything, and it waits until a running payout is finished.
+  4. **Every field can also be typed by hand,** for example when no bot is online.
+  5. Only with Manage, nothing stored, limited and audited.
+- **"Use look 2 and motion 2, and show it in the prototype before it counts as decided."**
+- **What it would bind:** it amends spike S5's rule for this one case: while a person fills in a preset's sidebar field, the chosen bot's whole sidebar is shown to them, and to nobody else.
+- **A figure in the user's example** came from a real account and is replaced here by a made-up one (ADR-0060, T6).
