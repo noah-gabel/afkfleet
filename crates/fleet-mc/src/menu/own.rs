@@ -214,10 +214,16 @@ impl OwnSlots {
     /// two nor which slot** (measured on vanilla 26.4.1; Paper names the
     /// slot), so only the first slot is sure. One that keeps anything keeps
     /// the slot.
+    ///
+    /// Into another dimension it's the same player on the server, whose
+    /// container may be open there still: what's told in its window counts
+    /// after the respawn too.
     pub(super) fn respawned(&mut self, data_to_keep: u8) {
         let held = (self.held).filter(|held| data_to_keep != 0 || *held == HotbarSlot::FIRST);
+        let past = self.past;
         self.entered_a_world();
         self.held = held;
+        self.past = past;
     }
 
     /// The server named the hotbar slot `held` as selected, or the bot named
