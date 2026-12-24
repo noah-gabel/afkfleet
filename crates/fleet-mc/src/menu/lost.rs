@@ -46,10 +46,19 @@ pub(super) fn lost(name: Option<&str>) -> Option<Lost> {
         .find_map(|(changes, lost)| (*changes == name).then_some(*lost))
 }
 
+/// The packets that say something of the bot's own slots, for its live facts,
+/// and nothing of a screen, which stays sure without one.
+const OF_THE_SLOTS: [&str; 2] = ["set_held_slot", "start_configuration"];
+
+/// Whether a packet with this name is about the bot's own slots alone.
+pub(super) fn of_the_slots(name: Option<&str>) -> bool {
+    name.is_some_and(|name| OF_THE_SLOTS.contains(&name))
+}
+
 /// Whether the place of an unread packet with this name matters among the
 /// packets that were read.
 pub(crate) fn placed(name: Option<&str>) -> bool {
-    lost(name).is_some()
+    lost(name).is_some() || of_the_slots(name)
 }
 
 #[cfg(test)]
@@ -80,6 +89,17 @@ mod tests {
         assert_eq!(lost(Some(name)), Some(what));
         assert!(placed(Some(name)));
         assert_eq!(CHANGES.len(), 12, "each has its case here");
+    }
+
+    /// Nobody has to close a screen because of one: the live facts alone
+    /// hear of it.
+    #[rstest]
+    fn a_packet_of_the_slots_alone_leaves_the_screen_sure(
+        #[values("set_held_slot", "start_configuration")] name: &str,
+    ) {
+        assert_eq!(lost(Some(name)), None);
+        assert!(placed(Some(name)));
+        assert_eq!(OF_THE_SLOTS.len(), 2, "each has its case here");
     }
 
     /// It could have been any packet, an opening too.
@@ -148,7 +168,7 @@ mod tests {
     }
 
     /// The packets `read_packets` reads that make no screen unsure, and why.
-    const LEFT_OUT: [(&str, &str); 2] = [
+    const LEFT_OUT: [(&str, &str); 3] = [
         (
             "award_stats",
             "the barrier's reply: without it the action's fate is unanswered, and \
@@ -157,8 +177,11 @@ mod tests {
         ),
         (
             "start_configuration",
-            "it holds nothing, and changes no screen: the next server's login ends \
-             the one that's open",
+            "it changes no screen: the next server's login ends the one that's open",
+        ),
+        (
+            "set_held_slot",
+            "it changes no screen: a screen shows the hotbar, not which slot is held",
         ),
     ];
 
@@ -191,7 +214,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(read.len(), 13, "{read:?}");
+        assert_eq!(read.len(), 14, "{read:?}");
         for name in read {
             assert!(
                 lost(Some(&name)).is_some() != LEFT_OUT.iter().any(|(left, _)| *left == name),

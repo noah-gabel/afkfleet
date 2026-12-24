@@ -123,7 +123,7 @@ impl Told {
                 self.base = None;
                 self.most = None;
             }
-            Some("login") => {
+            Some("login" | "start_configuration") => {
                 *self = Self {
                     moved_unread: true,
                     ..Self::default()
@@ -223,11 +223,11 @@ impl Plugin for LivePlugin {
     }
 }
 
-/// The packets that say what [`Told`] keeps, by azalea's names. A
-/// configuration's start has nothing in it that couldn't be read.
-const TELLS: [&str; 5] = [
+/// The packets that say what [`Told`] keeps, or end it, by azalea's names.
+const TELLS: [&str; 6] = [
     "login",
     "respawn",
+    "start_configuration",
     "set_health",
     "update_attributes",
     "player_position",

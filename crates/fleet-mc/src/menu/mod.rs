@@ -114,7 +114,7 @@ use azalea::physics::PhysicsSystems;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
-    ClientboundSetPlayerInventory, ServerboundContainerClose,
+    ClientboundSetPlayerInventory, ServerboundContainerClose, ServerboundGamePacket,
 };
 use azalea::registry::item::ItemStack;
 use chrono::{DateTime, Utc};
@@ -627,6 +627,7 @@ impl Plugin for MenuPlugin {
                         .insert(Menus::new(reports.clone()));
                 },
             )
+            .add_observer(names_the_held_slot)
             // A death of the frame first, then its packets in order: both
             // end a screen, and a screen the server opens after a death
             // stays open. Then azalea's copies of the bot's slots put right,
@@ -759,10 +760,15 @@ fn read_packets(
                     menus.reports.menu(MenuReport::Clicked(result));
                 }
             }
-            ClientboundGamePacket::Login(_) | ClientboundGamePacket::Respawn(_) => {
+            ClientboundGamePacket::Login(_) => {
                 ended(&mut menus, &mut commands, bot);
                 menus.own.entered_a_world();
             }
+            ClientboundGamePacket::Respawn(respawn) => {
+                ended(&mut menus, &mut commands, bot);
+                menus.own.respawned(respawn.data_to_keep);
+            }
+            ClientboundGamePacket::SetHeldSlot(held) => menus.own.held_named(held.slot),
             // A mount's, which azalea leaves out: the bot has no such window.
             ClientboundGamePacket::MountScreenOpen(_) => menus.own.opened_unseen(),
             _ => {}
@@ -783,6 +789,20 @@ fn read_packets(
     }
 }
 
+/// The bot names its selected hotbar slot to the server, whoever selected
+/// it: azalea sends it in the next tick, unless it named the same one last.
+/// azalea sends a packet only in the game.
+fn names_the_held_slot(
+    sent: On<SendGamePacketEvent>,
+    mut bots: Query<&mut Menus, With<InGameState>>,
+) {
+    if let ServerboundGamePacket::SetCarriedItem(held) = &sent.packet
+        && let Ok(mut menus) = bots.get_mut(sent.sent_by)
+    {
+        menus.own.held_named(held.slot);
+    }
+}
+
 /// What [`read_packets`] reads and writes of a bot. It has no inventory
 /// while the server configures it.
 type Screens = (
@@ -793,10 +813,10 @@ type Screens = (
 );
 
 /// The packets azalea couldn't read that came before the frame's game
-/// packet `until`, and that are about the bot's screens. An App's reader
-/// reads its one bot's connection, so they're that bot's. One without a name
-/// counts only in the game: no screen is open before it, or while the server
-/// configures the bot anew.
+/// packet `until`, and that are about the bot's screens or its own slots. An
+/// App's reader reads its one bot's connection, so they're that bot's. One
+/// without a name counts only in the game: no screen is open before it, or
+/// while the server configures the bot anew.
 fn read_lost<'a>(
     lost: &mut Peekable<impl Iterator<Item = (usize, Option<&'a str>)>>,
     until: usize,
@@ -804,13 +824,18 @@ fn read_lost<'a>(
     bots: &mut Query<Screens, With<LocalEntity>>,
 ) {
     while let Some((_, name)) = lost.next_if(|(before, _)| *before <= until) {
-        let Some(what) = lost::lost(name) else {
+        let what = lost::lost(name);
+        if what.is_none() && !lost::of_the_slots(name) {
             continue;
-        };
+        }
         for (bot, mut menus, inventory, in_game) in &mut *bots {
             if inventory.is_none() || (name.is_none() && !in_game) {
                 continue;
             }
+            let Some(what) = what else {
+                menus.own.lost(name);
+                continue;
+            };
             debug!(
                 packet = name,
                 "the screen is unsure: a packet of it couldn't be read"

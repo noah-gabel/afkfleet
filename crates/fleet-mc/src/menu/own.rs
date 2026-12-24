@@ -180,9 +180,15 @@ impl Tell {
 /// Which of the bot's own slots the server told, and where.
 #[derive(Debug, Clone, Default)]
 pub(super) struct OwnSlots {
-    /// Whether a whole content came since the bot entered its world: the
-    /// server says which hotbar slot is selected right before the first.
+    /// Whether a whole content came since the bot entered its world: until
+    /// then it has no inventory to show.
     entered: bool,
+    /// The hotbar slot the server has selected: the last one it or the bot
+    /// named to the other since the bot entered its world, or one that came
+    /// along ([`respawned`](Self::respawned)). Never azalea's own: azalea
+    /// has the bot's before it told the server, and it tells it nothing at
+    /// all if that's the slot it named last, whatever the server named since.
+    held: Option<HotbarSlot>,
     /// The slots of window 0 that are the server's latest while no container
     /// is open.
     window_0: Slots,
@@ -198,6 +204,29 @@ impl OwnSlots {
     /// the last one's inventory counts.
     pub(super) fn entered_a_world(&mut self) {
         *self = Self::default();
+    }
+
+    /// A respawn, or another world of the same server. One that keeps
+    /// nothing comes after a death: the server then makes the player anew,
+    /// with the first hotbar slot selected, or, if a death keeps the
+    /// inventory, with the one from before. **It says neither which of the
+    /// two nor which slot** (measured on vanilla 26.4.1; Paper names the
+    /// slot), so only the first slot is sure. One that keeps anything keeps
+    /// the slot.
+    pub(super) fn respawned(&mut self, data_to_keep: u8) {
+        let held = (self.held).filter(|held| data_to_keep != 0 || *held == HotbarSlot::FIRST);
+        self.entered_a_world();
+        self.held = held;
+    }
+
+    /// The server named the hotbar slot `held` as selected, or the bot named
+    /// it to the server. One no hotbar has changes nothing: a vanilla client
+    /// and azalea leave it out.
+    pub(super) fn held_named(&mut self, held: impl TryInto<u8>) {
+        let slot = held.try_into().ok();
+        if let Some(held) = slot.and_then(|slot| HotbarSlot::try_from(slot).ok()) {
+            self.held = Some(held);
+        }
     }
 
     /// The server opened a screen of `kind` in `window`.
@@ -444,7 +473,8 @@ impl OwnSlots {
     /// it may have told isn't known.
     pub(super) fn lost(&mut self, name: Option<&str>) {
         match name {
-            Some("login" | "respawn") => self.entered_a_world(),
+            Some("login" | "respawn" | "start_configuration") => self.entered_a_world(),
+            Some("set_held_slot") => self.held = None,
             Some("open_screen" | "mount_screen_open") => self.opened_unseen(),
             // While a container is open, a whole content is the
             // container's.
@@ -457,16 +487,24 @@ impl OwnSlots {
             Some("container_close") => self.forget_container(),
             // Any of the bot's own: a Paper server tells a slot of window 0
             // while a container is open too.
-            Some("container_set_content" | "container_set_slot" | "set_player_inventory")
-            | None => {
-                self.window_0 = Slots::default();
-                self.forget_container();
-                self.frame.clear();
+            Some("container_set_content" | "container_set_slot" | "set_player_inventory") => {
+                self.forget_all_slots();
+            }
+            // The held one as well.
+            None => {
+                self.held = None;
+                self.forget_all_slots();
             }
             // Of the cursor, a furnace's progress, a merchant's trades or a
             // sign.
             Some(_) => {}
         }
+    }
+
+    fn forget_all_slots(&mut self) {
+        self.window_0 = Slots::default();
+        self.forget_container();
+        self.frame.clear();
     }
 
     fn forget_container(&mut self) {
@@ -494,15 +532,12 @@ pub(crate) struct Known {
 }
 
 /// Reads `bot`'s own slots, each where it is the server's latest. Only a
-/// slot that holds something is looked into. `None` while the server hasn't
-/// said which hotbar slot is selected: then no slot is known.
+/// slot that holds something is looked into. `None` while nobody knows which
+/// hotbar slot the server has selected: then no slot is known.
 pub(crate) fn own_slots(world: &World, bot: Entity) -> Option<Known> {
     let (menus, inventory) = (world.get::<Menus>(bot)?, world.get::<Inventory>(bot)?);
     let own = &menus.own;
-    if !own.entered {
-        return None;
-    }
-    let held = HotbarSlot::try_from(inventory.selected_hotbar_slot).ok()?;
+    let held = own.held.filter(|_| own.entered)?;
     let slots = LiveSlot::all()
         .filter_map(|slot| {
             let copy = own.copy_of(slot)?;
