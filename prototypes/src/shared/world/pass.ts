@@ -15,6 +15,7 @@ import {
 import { countOf, withMore, without } from "./items";
 import { live, liveSkipping } from "./life";
 import { putBack } from "./post";
+import { joined, serverFor, stoppedBy } from "./servers";
 import { stepTurns } from "./turns";
 import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";
@@ -259,6 +260,10 @@ function onward(world: World, seconds: number, keep: ((sale: Sale) => void) | nu
   }
   for (const bot of world.bots) {
     next = settle(next, bot, keep !== null);
+    const isOnline = next.bots.some((one) => one.name === bot.name && one.state === "online");
+    if (isOnline && bot.state !== "online") {
+      next = joined(next, bot.name);
+    }
   }
   for (const bot of next.bots) {
     next = bot.turns === null ? work(next, bot, seconds) : takeTurns(next, bot, seconds, keep);
@@ -348,6 +353,7 @@ function takeTurns(
     step: seconds,
     speed: world.speed,
     skips: keep !== null,
+    server: serverFor(world, bot),
   });
   let next = withBot(world, bot.name, () => step.bot);
   for (const { text, sums } of step.said) {
@@ -364,7 +370,7 @@ function takeTurns(
       next = happened(next, { ...one, bot: bot.name, byItself: true });
     }
   }
-  return next;
+  return step.misfit === null ? next : stoppedBy(next, bot.name, step.misfit);
 }
 
 /** What D1's jobs do in a second: collected, mined, placed or clicked. */

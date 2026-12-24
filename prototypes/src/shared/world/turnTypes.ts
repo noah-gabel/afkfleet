@@ -2,6 +2,7 @@
 // turns with it, one owner of the bot at a time (spike S6). D3's three options are three ways to fill
 // the same plan; what each option itself remembers is its `own` setup.
 import type { Own } from "../../d3/own";
+import type { Misfit } from "./presets";
 import type { Schedule } from "./schedule";
 
 /** A place in the world. */
@@ -105,6 +106,8 @@ export interface Turn {
   quiet?: boolean;
   /** The person asked for it, with "Do it now". */
   clicked: boolean;
+  /** D9: what it finds on the server isn't what the bot's preset says. */
+  misfit?: Misfit | undefined;
   /** What it did so far. */
   count: number;
   money: number;
@@ -209,8 +212,11 @@ export interface BotTurns {
   noSales: boolean;
   /** What only its person can put right, in plain words. */
   needs: { key: string; text: string; at: number } | null;
-  /** The job broke: when, and the number an admin finds the reason under. */
-  fault: { at: number; id: string } | null;
+  /**
+   * The job broke: when, and the number an admin finds the reason under. `misfit`: nothing in the job is
+   * wrong, the server isn't as the bot's preset says (D9).
+   */
+  fault: { at: number; id: string; misfit?: Misfit } | null;
   /** What the job sent and read, the newest first. */
   exchanges: readonly Exchange[];
   /** Since when each task could have had its turn: the bot was on, and its job had it. */

@@ -5,6 +5,14 @@
 import { amount, count, money, plural, UNITS, unitOf } from "../format";
 import { countOf, FOOD, made, priceOf, SPAWNER, SPAWNER_STARS, withMore, without } from "./items";
 import { FARM_WORLD, isOnSpot, putBack } from "./post";
+import {
+  type DetailKey,
+  type Details,
+  type Misfit,
+  misfitOf,
+  misfitWords,
+  repliedTo,
+} from "./presets";
 import { cityOf, clockAt, momentAt, nextRun, PC_ZONE, scheduleWords } from "./schedule";
 import type {
   BotTurns,
@@ -84,9 +92,13 @@ interface Hand {
   speed: number;
   /** A day is skipped: whole turns fit into a step. */
   skips: boolean;
+  /** D9: what the bot knows of its server, and how that really is; null in the other topics. */
+  server: { known: Details; real: Details } | null;
   happened: Happened[];
   /** What the server says in the chat about it. */
   said: Said[];
+  /** D9: its job stopped at something its preset doesn't know. */
+  misfit: Misfit | null;
 }
 
 /** A line of the server's; `sums` where all of its kind are one line. */
@@ -100,23 +112,25 @@ export interface Stepped {
   bot: Bot;
   happened: readonly Happened[];
   said: readonly Said[];
+  misfit: Misfit | null;
 }
 
 /** `bot` one step of `step` seconds later. */
 export function stepTurns(
   bot: Bot,
-  { clock, step, speed, skips }: Pick<Hand, "clock" | "step" | "speed" | "skips">,
+  at: Pick<Hand, "clock" | "step" | "speed" | "skips" | "server">,
 ): Stepped {
   if (bot.turns === null) {
-    return { bot, happened: [], said: [] };
+    return { bot, happened: [], said: [], misfit: null };
   }
-  const hand: Hand = { bot, run: bot.turns, clock, step, speed, skips, happened: [], said: [] };
+  const { clock, skips } = at;
+  const hand: Hand = { ...at, bot, run: bot.turns, happened: [], said: [], misfit: null };
   if (bot.state !== "online") {
     // A turn is cut when the bot goes, and what it was for is due again once it's back.
     if (hand.run.turn !== null || hand.run.waiting.length > 0 || hand.run.goesOnAt !== null) {
       hand.run = { ...hand.run, turn: null, waiting: [], goesOnAt: null };
     }
-    return { bot: { ...bot, turns: hand.run }, happened: [], said: [] };
+    return { bot: { ...bot, turns: hand.run }, happened: [], said: [], misfit: null };
   }
   if (bot.since === clock) {
     // It has just joined: everything comes soon, and nothing at once. A broken job begins again.
@@ -152,8 +166,13 @@ export function stepTurns(
     bot: { ...hand.bot, turns: hand.run },
     happened: hand.happened,
     said: hand.said,
+    misfit: hand.misfit,
   };
 }
+
+/** The name of a command as the bot knows it, or as every server but D9's has it. */
+const commandOf = ({ server }: Hand, key: DetailKey, usual: string): string =>
+  server === null || server.known[key] === "" ? usual : server.known[key];
 
 /** Off its spot the job rests, with what acts in the world; in another world nothing can be sent. */
 function keepToSpot(hand: Hand) {
@@ -533,12 +552,16 @@ function beginNext(hand: Hand) {
       hangs,
       quiet,
       clicked: next.clicked,
+      misfit:
+        hand.server === null
+          ? undefined
+          : (misfitOf(task.kind, hand.server.known, hand.server.real) ?? undefined),
       count: 0,
       money: 0,
     },
   };
   if (task.kind === "payout") {
-    sent(hand, "/balance");
+    sent(hand, commandOf(hand, "balance", "/balance"));
   }
 }
 
@@ -561,6 +584,10 @@ function pay(hand: Hand, amount: number) {
 function goOn(hand: Hand, turn: Turn) {
   const task = hand.run.plan.tasks.find((one) => one.key === turn.key);
   if (turn.kind !== "sell" || task === undefined || hand.clock <= turn.startedAt + hand.step) {
+    return;
+  }
+  // Nothing is pressed in a menu it doesn't know. Its answer it only knows afterwards.
+  if (turn.misfit !== undefined && turn.misfit.key !== "reply") {
     return;
   }
   const full = hand.bot.slots.filter((slot) => slot !== null && task.items.includes(slot.name));
@@ -652,6 +679,10 @@ function endTurn(hand: Hand, turn: Turn) {
     read(hand, "silence", "No answer in time");
     return;
   }
+  if (turn.misfit !== undefined) {
+    didNotFit(hand, turn, task, turn.misfit);
+    return;
+  }
   const { text, good } = effect(hand, turn, task);
   const { [task.key]: _solved, ...problem } = hand.run.problem;
   const { [task.key]: _busy, ...nothing } = hand.run.nothing;
@@ -673,6 +704,40 @@ function endTurn(hand: Hand, turn: Turn) {
   };
 }
 
+/**
+ * A turn that found something else than the bot's preset says. What the job itself does stops it; what
+ * runs beside is tried again later, as when the server doesn't answer.
+ */
+function didNotFit(hand: Hand, turn: Turn, task: Task, misfit: Misfit) {
+  const stops = ACTS.includes(task.kind);
+  if (misfit.key === "reply") {
+    // It has sold, and doesn't recognize the answer.
+    effect(hand, turn, task);
+  } else {
+    const opens = misfit.key === "title" || misfit.key === "button";
+    sent(hand, opens ? commandOf(hand, "sell", "/sell") : misfit.knows);
+    read(hand, "misfit", "Something its preset doesn't know");
+  }
+  const words = misfitWords(misfit.key);
+  hand.run = {
+    ...hand.run,
+    turn: null,
+    outcome: {
+      ...hand.run.outcome,
+      [task.key]: { text: "Didn't fit", at: hand.clock, good: false, clicked: turn.clicked },
+    },
+    due: { ...hand.run.due, [task.key]: hand.clock + RETRY },
+    ...(stops
+      ? { waiting: [], fault: { at: hand.clock, id: "", misfit } }
+      : {
+          problem: { ...hand.run.problem, [task.key]: `${words} Tried again in 5 minutes.` },
+        }),
+  };
+  if (stops) {
+    hand.misfit = misfit;
+  }
+}
+
 /** What `task` does to the bot at its turn's end, and what it says then. */
 function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boolean } {
   const nothing = turn.count === 0 ? idleReason(hand.bot, task) : null;
@@ -685,7 +750,11 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       const done = hand.run.turn ?? turn;
       const what = task.items.length === 1 ? (task.items[0]?.toLowerCase() ?? "") : "items";
       const sums = hand.run.plan.sums === true;
-      const text = `You sold ${count(done.count)} ${what} for ${money(done.money)}`;
+      const text = repliedTo(hand.server?.real.reply || "You sold {count} {item} for {amount}", {
+        count: done.count,
+        what,
+        money: done.money,
+      });
       tallied(hand, task.key, { ...NONE, times: 1 });
       hand.happened.push({
         kind: "sale",
@@ -693,7 +762,7 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
         sale: { what, count: done.count, money: done.money, sums },
       });
       hand.said.push({ text, sums });
-      sent(hand, "/sell");
+      sent(hand, commandOf(hand, "sell", "/sell"));
       read(hand, "sold", text);
       return { text: `Sold ${count(done.count)} for ${money(done.money)}`, good: true };
     }
@@ -712,7 +781,11 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       });
       hand.said.push({ text: `You paid ${task.to} ${money(all)}`, sums: false });
       read(hand, "balance", "It read its balance", `Balance: ${money(all)}`);
-      sent(hand, "/pay", `/pay ${task.to} ${all}`);
+      sent(
+        hand,
+        commandOf(hand, "pay", "/pay"),
+        `${commandOf(hand, "pay", "/pay")} ${task.to} ${all}`,
+      );
       read(hand, "paid", "The server confirmed the payout", `You paid ${task.to} ${money(all)}`);
       return { text: `Paid out ${money(all)}`, good: true };
     }
@@ -740,7 +813,7 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       };
       tallied(hand, task.key, { count: many, money: 0, times: 1 });
       const what = `${count(many)} ${many === 1 ? "spawner" : "spawners"}`;
-      sent(hand, "/stars");
+      sent(hand, commandOf(hand, "stars", "/stars"));
       read(hand, "spawners", `You got ${what} for ${count(many * SPAWNER_STARS)} stars`);
       hand.happened.push({
         kind: "sale",
@@ -755,7 +828,7 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       });
       for (const one of listed) {
         list(hand, one.name, one.many, one.price);
-        sent(hand, "/ah");
+        sent(hand, commandOf(hand, "auction", "/ah"));
         read(hand, "listed", `${one.many} ${one.name.toLowerCase()} are up for auction`);
       }
       tallied(hand, task.key, { count: listed.length, money: 0, times: 1 });
@@ -778,7 +851,7 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       return { text: `Listed ${what}`, good: true };
     }
     case "balance":
-      sent(hand, "/balance");
+      sent(hand, commandOf(hand, "balance", "/balance"));
       read(hand, "balance", "It read its balance", `Balance: ${money(hand.bot.balance)}`);
       return { text: money(hand.bot.balance), good: true };
     case "drop": {

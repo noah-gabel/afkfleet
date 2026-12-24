@@ -17,7 +17,9 @@ import { chatted, happened, withBot } from "./change";
 import { jobOf, serverOf } from "./jobs";
 import { type Made, made } from "./make";
 import { beginQuick, SALE_EVERY, skipDay, skipToPayout, tick } from "./pass";
+import type { DetailKey, Details } from "./presets";
 import { newBot, nextName } from "./seed";
+import { decided, type MadeToServer, madeToServer, readNotice, saved, triedWith } from "./servers";
 import { type Shown, shown } from "./show";
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
@@ -39,6 +41,20 @@ export type Action =
   | { type: "again"; bot: string }
   | { type: "start"; bot: string }
   | { type: "stop"; bot: string }
+  /** D9: off and on again, so it takes what's new. */
+  | { type: "restart"; bot: string }
+  /** D9: the prototype's bar makes something happen to a server. */
+  | { type: "make-server"; what: MadeToServer }
+  /** D9: the person's own switch of a server's preset; HugoSMP's is the bar's choice. */
+  | { type: "preset"; server: ServerId; on: boolean }
+  /** D9, C: an admin keeps what's known of a server. */
+  | { type: "save-details"; server: ServerId; details: Details }
+  /** D9, C: the preset's value or the fleet's own, where a new version says it anew. */
+  | { type: "decide"; server: ServerId; key: DetailKey; takes: boolean }
+  /** D9, C: a bot opened the sell menu for an admin. */
+  | { type: "tried"; server: ServerId; bot: string }
+  /** D9: an admin has read what came. */
+  | { type: "read-notice"; id: number }
   | { type: "job"; bot: string; job: JobId }
   | { type: "say"; bot: string; text: string }
   | { type: "quick"; target: string; bots: readonly string[]; action: ActionId }
@@ -103,6 +119,35 @@ function reduce(world: World, action: Action): World {
         })),
         { kind: "bot", phrase: `stopped ${action.bot}`, bot: action.bot },
       );
+    case "restart":
+      return happened(
+        withBot(world, action.bot, (bot) => ({
+          ...bot,
+          state: "starting",
+          settlesAt: world.clock + SETTLES * world.speed,
+        })),
+        { kind: "bot", phrase: `restarted ${action.bot}`, bot: action.bot },
+      );
+    case "make-server":
+      return madeToServer(world, action.what);
+    case "preset":
+      return world.presets === null
+        ? world
+        : {
+            ...world,
+            presets: {
+              ...world.presets,
+              on: { ...world.presets.on, [action.server]: action.on },
+            },
+          };
+    case "save-details":
+      return saved(world, action.server, action.details);
+    case "decide":
+      return decided(world, action.server, action.key, action.takes);
+    case "tried":
+      return triedWith(world, action.server, action.bot);
+    case "read-notice":
+      return readNotice(world, action.id);
     case "job": {
       const before = world.bots.find((bot) => bot.name === action.bot);
       if (before === undefined || before.job === action.job) {
@@ -279,7 +324,10 @@ export function editionName(edition: Edition): string {
   return EDITIONS[edition];
 }
 
-/** Whether the preset of `bot`'s server reads its balance and stars and brings the quick actions. */
+/**
+ * Whether the preset of `bot`'s server reads its balance and stars and brings the quick actions, in the
+ * topics where that never changes.
+ */
 export function hasPreset(bot: Pick<Bot, "server">): boolean {
   return serverOf(bot.server).preset;
 }

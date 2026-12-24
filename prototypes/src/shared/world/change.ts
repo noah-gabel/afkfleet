@@ -28,6 +28,8 @@ export interface Event {
   bot: string | null;
   /** The bot's own doing, not the signed-in user's. */
   byItself?: boolean;
+  /** What did it, where that's neither a user nor a bot. */
+  subject?: string;
 }
 
 /** `world` with one more event, now: the signed-in user's doing, or the bot's own. */
@@ -42,14 +44,22 @@ export function happened(world: World, event: Event): World {
         day: 0,
         time: timeOfDay(world.clock),
         kind: event.kind,
-        subject: own && event.bot !== null ? event.bot : world.me,
+        subject: event.subject ?? (own && event.bot !== null ? event.bot : world.me),
         phrase: event.phrase,
-        who: own ? null : world.me,
+        who: own || event.subject !== undefined ? null : world.me,
         bot: event.bot,
       },
       ...world.events.slice(0, EVENTS_KEPT),
     ],
   };
+}
+
+/** A number an admin can look up what happened by: short enough to read out. */
+export function faultId(world: World): string {
+  const hash = (world.nextId * 48_271 + Math.floor(world.clock) * 16_807) % 0xff_ff_ff;
+  const [left, right] = [hash % 0xfff, Math.floor(hash / 0xfff) % 0xfff];
+  const part = (value: number) => value.toString(16).toUpperCase().padStart(3, "0");
+  return `F-${part(left)}-${part(right)}`;
 }
 
 /** The hour the clock is in, by its beginning. */

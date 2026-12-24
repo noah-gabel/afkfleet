@@ -1,6 +1,6 @@
 // What the bar's "Make it happen" does to the bot whose page is open: every state of a job somebody
 // should be able to see without waiting for chance. "Start over" undoes all of it.
-import { happened, withBot } from "./change";
+import { faultId, happened, withBot } from "./change";
 import { kicked } from "./life";
 import { skipped, stoppedOverPayout } from "./pass";
 import { inLobby, isOnSpot, movedOff, putBack } from "./post";
@@ -75,14 +75,6 @@ export function made(world: World, what: Made, name: string): World {
     case "stop-over":
       return stoppedOverPayout(world, name);
   }
-}
-
-/** A number an admin can look up: short enough to read out. */
-function faultId(world: World): string {
-  const hash = (world.nextId * 48_271 + Math.floor(world.clock) * 16_807) % 0xff_ff_ff;
-  const [left, right] = [hash % 0xfff, Math.floor(hash / 0xfff) % 0xfff];
-  const part = (value: number) => value.toString(16).toUpperCase().padStart(3, "0");
-  return `F-${part(left)}-${part(right)}`;
 }
 
 /** Why `what` can't happen to the bot `name` now, in plain words; null if it can. */

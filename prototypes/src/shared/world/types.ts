@@ -1,6 +1,7 @@
 // The fake fleet's types. They're the prototype's own and mirror nothing of the server's API.
 import type { ItemIconName } from "../itemDrawings";
 import type { Life } from "./life";
+import type { PresetWorld } from "./presets";
 import type { BotTurns } from "./turnTypes";
 
 /** Whose eyes the prototype is seen through. */
@@ -119,6 +120,8 @@ export type EventKind =
   | "access"
   | "people"
   | "server"
+  /** D9: what's known of a server changed, or what a bot runs with. */
+  | "preset"
   | "agent"
   | "script"
   | "sign-in";
@@ -194,8 +197,10 @@ export interface World {
   playsOn: ServerId;
   /** The bot whose page is open: the prototype's bar acts on it. */
   open: string | null;
-  /** The jobs that broke, the last one first: what an admin looks up by its number. */
-  faults: readonly { id: string; at: number; bot: string; job: string }[];
+  /** The jobs that broke, the last one first: what an admin looks up by its number, and what it says. */
+  faults: readonly { id: string; at: number; bot: string; job: string; log?: readonly string[] }[];
+  /** D9: what's known of each server, and by whom; null in the other topics. */
+  presets: PresetWorld | null;
   /** D3: what a newly linked bot has, carries and starts with. */
   fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

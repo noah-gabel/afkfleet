@@ -150,7 +150,10 @@ export function sentence(event: FleetEvent): string {
   return `${event.subject} ${event.phrase}`;
 }
 
-/** Whether the audit log holds `event`: what a person or an agent did, not a bot's own doings. */
+/**
+ * Whether the audit log holds `event`: what a person or an agent did, not a bot's own doings. What a bot
+ * is told to type is among them, whoever changed it.
+ */
 export function isAudited(event: FleetEvent): boolean {
-  return event.who !== null || event.kind === "agent";
+  return event.who !== null || event.kind === "agent" || event.kind === "preset";
 }

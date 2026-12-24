@@ -371,6 +371,7 @@ export function seed(persona: Persona): World {
     running: {},
     open: null,
     faults: [],
+    presets: null,
     ready: persona !== "new",
     playsOn: "hugo",
     fresh: null,
