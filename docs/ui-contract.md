@@ -10,7 +10,7 @@ The data and the actions the app's interface can build on, with their types and 
 - **"Built"** says how far a thing is: *contract* (its types and limits are fixed and tested, nothing sends it yet), *server* (the API answers), *app* (the interface can call it).
 
 ## A bot's live facts
-Health and hunger, where a bot stands, and what it carries, while a page shows them ([ADR-0063](adr/0063-a-bots-live-facts.md); Plan.md P18.7). **Built: server.** The agent's side and the app's command come in P18.7's groups B and D.
+Health and hunger, where a bot stands, and what it carries, while a page shows them ([ADR-0063](adr/0063-a-bots-live-facts.md); Plan.md P18.7). **Built: app.** `ApiClient.watchFacts`, through the desktop command `watch_facts`; a screen uses `useLiveFacts` (below, "In the interface"). The agent's side comes in P18.7's group B.
 
 ### The watch
 | | |
@@ -25,7 +25,7 @@ Health and hunger, where a bot stands, and what it carries, while a page shows t
 | **A refused request** | It changes nothing: the watch before it runs on until its lease ends. **On 404** a bot it named is gone for the person, and the answer doesn't say which: read the bots list again and send the watch without the missing ones. **On 403** they don't manage the bot named with `place`: send the watch without that part |
 | **One request at a time** | Wait for the answer before you send the next |
 | **The answer** | Each bot in the request's order as a `WatchedBot`: its `status` and its `facts` **as they're known now, whole.** What `facts` leaves out isn't known; of the inventory it names all 41 slots, or nothing when nothing of it is known |
-| **`status`** | `watching`: its facts come while it's in a world on a live agent, and from then on if it isn't yet. `agent_too_old`: its agent can't send facts and needs the next release; nothing comes. A newer server may send another value: treat it as "nothing comes" |
+| **`status`** | `watching`: its facts come while it's in a world on a live agent, and from then on if it isn't yet. `agent_too_old`: its agent can't send facts and needs an update; nothing comes. A newer server may send another value: treat it as "nothing comes" |
 
 The parts (`FactsPart`):
 
@@ -75,8 +75,18 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **How fresh:** a change is on its way within a second. A bot sends at most one message in 250 ms, a piece of a large update included, and what changes meanwhile is merged into what still waits. So a full inventory of items with long names and lore can take a few seconds to arrive.
 - **After the socket reconnects,** the first `bot_facts` frames of each bot the session still watches hold everything known of the parts asked for, and the first of them names in `forgotten` the parts nothing is known of. Send the watch again after every `ready` all the same: a server that restarted knows no lease.
 - **At most one frame a bot every 250 ms on a socket.** The one exception is the frame that says `place` is forgotten because the person lost Manage: it goes out at once, whenever the bot's last frame was. What changes meanwhile is merged into the next one, so a slow connection gets fewer frames with the newest values, never a backlog. An inventory too heavy for one frame comes in several: a plain one in one frame, the heaviest in 41, over about 10 seconds.
-- **After `bot_removed` no `bot_facts` frame of the bot comes,** even when the person is granted it again, until the page sends a watch that names it. The same holds for a `place` after its `forgotten`: once the person manages the bot again, the page gets it with a new watch.
+- **After `bot_removed` no `bot_facts` frame of the bot comes,** even when the person is granted it again, until the page sends a watch that names it. The same holds for a `place` after the `forgotten` that a lost right brings: once the person manages the bot again, the page gets it with a new watch. After any other `forgotten` (the bot left its world, say) the part's next values come as frames, with no new watch.
 - **How large:** a frame is at most 64 KiB, so such an inventory arrives as several frames. Apply them in order: the first holds what is forgotten.
+
+### In the interface
+- **A component never sends a watch.** It calls `useLiveFacts(botId, parts)` and gets the bot's `status`, `vitals`, `place`, `held` and `slots` as the page knows them; what isn't known is `null` or not in `slots`. One watcher an app (`app/factsWatcher.ts`) sends the union of what the components on screen want, renews it every 10 seconds, sends it again after every `ready` and `resync`, and ends it when nothing is wanted.
+- **`place` and `inventory` are for one bot at a time.** Where two components want them of different bots, the one that asked last gets them. Past 256 bots, the newest wants are watched.
+- **Ask for `place` only where `botActions(level).place` says so.**
+- **A slot** has `last` (what it last held: an item, or nothing) and `unknownSince`; `isFaded(slot, now)` says when it's shown faded. A slot the page never knew isn't in `slots`.
+- **A refused watch shows nothing by itself:** the last values stay, and it's tried again at the next renewal. Once the last granted watch has run out (`leaseEnds`: `expires_in` after its request was sent), `isLastKnown(known, now)` is true, and the screen says that what it shows is the last known state, until a watch is granted again.
+- **A `status` of `not_served` is the page's own:** the server answers the watch with 404 though it has the bot, so it's older than live facts. Treat it as "nothing comes".
+- **Where a bot stands is in memory only,** never in the query cache or in storage, and it's dropped at the session's end, at `bot_removed`, at its `forgotten` and when the screen is left.
+- **What costs the person's limit:** one open bot page sends 6 watches a minute of the 60 a person has by default, and each page opened and left sends 2.
 
 ### What it isn't for
 - **A server's exact numbers.** A balance on a server's sidebar is rounded by the server; anything that needs the exact amount asks the server by command (P18.11).

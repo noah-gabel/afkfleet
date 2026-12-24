@@ -12,6 +12,7 @@ afkfleet's desktop app lets you start, stop and watch the Minecraft bots your se
 - [Logging in](#logging-in)
 - [Your first bot](#your-first-bot)
 - [Chatting with a bot](#chatting-with-a-bot)
+- [Watching a bot live](#watching-a-bot-live)
 - [Scripted modes](#scripted-modes)
 - [Updates](#updates)
 - [Removing the app](#removing-the-app)
@@ -66,6 +67,14 @@ To let a friend use your bot too, open the account in **Accounts** and enter the
 On a bot's screen, type a chat line or a `/command` and choose **Send**.
 - **↑** fills in the last line you sent that bot, **↑** again the one before it, and **↓** goes forward again; past the newest, the box shows what you were typing.
 - The app keeps at most 50 lines per bot, and only while you're logged in: it forgets them when you log out, when the session ends and when the bot is removed, and never writes them to disk.
+
+## Watching a bot live
+On a bot's screen, **Live** shows its health, its hunger, what's in its hand and everything it carries, as it changes. If you manage the bot, it also shows where the bot stands and in which dimension; nobody else sees that.
+
+- **A grey bar stands for a value that isn't known,** for example while the bot isn't in a world.
+- **While the bot has a chest or another container open,** its server says nothing of its armor and its offhand: Live keeps showing what they last held, and after 10 seconds says since when it isn't known.
+- **"Live values paused"** means that the app can't get new values just now. What you see is the last known state, and it goes on by itself.
+- **If it says that the bot's agent is too old,** whoever hosts your server has to update that agent. "No live values come for this bot" can mean that the server itself is older than your app.
 
 ## Scripted modes
 A mode can be a script instead of steps. [The script reference](scripting.md) explains the language and every example.
