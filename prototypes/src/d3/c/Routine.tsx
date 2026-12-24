@@ -186,7 +186,7 @@ function Cards({ bot }: { bot: Bot }) {
             Add something it also does
           </Button>
         )}
-        {hidden ? <PresetOff why="to change and press what sells and pays out" /> : null}
+        {hidden ? <PresetOff bot={bot} why="to change and press what sells and pays out" /> : null}
         {preset === "none" ? <NoPreset bot={bot} what="Selling, payouts and the auction" /> : null}
       </div>
       {adding ? (

@@ -7,11 +7,13 @@ import { useAppWindow } from "../../frame/window";
 import { isHere } from "../../shared/bot/state";
 import { capital, listed } from "../../shared/format";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
-import { usePreset } from "../../shared/preset";
+import { useBrings, usePreset } from "../../shared/preset";
 import { Sheet } from "../../shared/Sheet";
 import { Button } from "../../shared/ui";
+import { serverOf } from "../../shared/world/jobs";
 import { postHere } from "../../shared/world/post";
 import type { Bot, JobId } from "../../shared/world/types";
+import { useWorld } from "../../shared/world/world";
 import type { JobSetup } from "../own";
 import { PriceList } from "../shared/Prices";
 import { useSetup } from "../shared/useSetup";
@@ -72,6 +74,8 @@ export function SetUpJob({
   const [setup, change] = useSetup(bot, "a");
   const { note } = useAppWindow();
   const preset = usePreset()(bot);
+  const brings = useBrings()(bot);
+  const { world } = useWorld();
   const manages = useManages()(bot);
   const [draft, setDraft] = useState<JobSetup>(() => withSpot(setup, setup.job, bot));
   const [at, setAt] = useState<At>(edit ? { view: "all", job: setup.job } : { view: "catalogue" });
@@ -98,7 +102,12 @@ export function SetUpJob({
   };
 
   if (at.view === "catalogue") {
-    const offered = JOBS.filter((job) => preset === "on" || !job.needsPreset);
+    const canDo = (job: JobId) => (job !== "sell" && job !== "auction") || brings(job);
+    const offered = JOBS.filter((job) => canDo(job.id));
+    const missed = preset === "on" ? JOBS.filter((job) => !canDo(job.id)) : [];
+    const { name: server } = serverOf(bot.server);
+    // D9, B: a preset's jobs are its own, beside those that are the same everywhere.
+    const hasOwnJobs = world.presets?.option === "b";
     const choose = (job: JobId) => {
       setDraft(withSpot(draft, job, bot));
       if (jobInfo(job).settings.length === 0) {
@@ -133,6 +142,11 @@ export function SetUpJob({
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="font-semibold">
                       {job.name}
+                      {hasOwnJobs && job.needsPreset ? (
+                        <span data-name="by-preset" className="font-normal text-muted-foreground">
+                          , by the {server} preset
+                        </span>
+                      ) : null}
                       {isNow ? (
                         <span className="font-normal text-muted-foreground"> · its job now</span>
                       ) : null}
@@ -153,8 +167,14 @@ export function SetUpJob({
             );
           })}
         </ul>
-        {preset === "off" ? <PresetOff why="to sell and to auction" /> : null}
+        {preset === "off" ? <PresetOff bot={bot} why="to sell and to auction" /> : null}
         {preset === "none" ? <NoPreset bot={bot} what="Sell and Auction" /> : null}
+        {missed.length === 0 ? null : (
+          <p data-name="not-known" className="text-muted-foreground">
+            {missed.map((job) => job.name).join(" and ")}: not on {server}, as far as its preset
+            knows.
+          </p>
+        )}
       </Sheet>
     );
   }

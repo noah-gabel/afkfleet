@@ -52,7 +52,7 @@ export function SetUpLike({
                 preset === "on" || !needsPreset(other)
                   ? null
                   : preset === "off"
-                    ? "Needs the HugoSMP preset, which is off for you."
+                    ? `Needs the ${serverOf(bot.server).name} preset, which is off for you.`
                     : `Needs a preset, and ${serverOf(bot.server).name} has none.`;
               return (
                 <li key={other.name}>

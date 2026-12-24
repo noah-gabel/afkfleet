@@ -132,7 +132,7 @@ function TemplateCard({ bot }: { bot: Bot }) {
         <TaskProblem bot={bot} task={template.id} />
         <TaskProblem bot={bot} task={`${template.id}:payout`} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
-        {locked ? <PresetOff why="to change its settings" /> : null}
+        {locked ? <PresetOff bot={bot} why="to change its settings" /> : null}
         <div className="-mx-1 flex flex-wrap gap-1 rule-t pt-2">
           {locked ? null : (
             <Button
@@ -203,7 +203,7 @@ function TemplateCard({ bot }: { bot: Bot }) {
 function Without({ bot, why, what }: { bot: Bot; why: string; what: string }) {
   const preset = usePreset()(bot);
   return preset === "off" ? (
-    <PresetOff why={why} />
+    <PresetOff bot={bot} why={why} />
   ) : preset === "none" ? (
     <NoPreset bot={bot} what={what} />
   ) : null;

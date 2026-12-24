@@ -33,6 +33,8 @@ export interface Shell {
    * shell without that leaves it to the Workshop, which has a link back then.
    */
   openScript?: (id: string) => void;
+  /** D9: opens one of the screens under Servers, by its name there (d9/screens.ts). */
+  openServer?: (screen: string) => void;
   /** Starts linking an account. */
   openLink: () => void;
 }

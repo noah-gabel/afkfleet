@@ -4,6 +4,7 @@
 import { CheckIcon, CopyIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { copyText } from "../../frame/copy";
+import { useActivity } from "../../shared/activity";
 import { faultWords } from "../../shared/bot/Problem";
 import { timeOfDay } from "../../shared/format";
 import { useShell } from "../../shared/shell";
@@ -12,15 +13,19 @@ import { dateOf } from "../../shared/world/events";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 
-const whenOf = (at: number) => `${dateOf(at, 0, true)}, ${timeOfDay(at)}`;
+export const whenOf = (at: number) => `${dateOf(at, 0, true)}, ${timeOfDay(at)}`;
 
 export function JobFault({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
   const { openPlace } = useShell();
+  const presets = useActivity()?.presets;
   const [copied, setCopied] = useState<boolean | null>(null);
   const fault = bot.turns?.fault;
   if (fault == null) {
     return null;
+  }
+  if (fault.misfit !== undefined && presets !== undefined) {
+    return <presets.Misfit bot={bot} />;
   }
   const text = `${whenOf(fault.at)}, ${fault.id}`;
   return (
@@ -117,7 +122,8 @@ export function FaultLookup() {
               <span className="font-mono">{found.bot}</span>, {whenOf(found.at)}
             </p>
             <pre className="rounded-md bg-console-bg p-3 font-mono text-xs leading-5 whitespace-pre-wrap text-console-fg">
-              {`${timeOfDay(found.at)}  menu "Shop" opened, 54 slots\n${timeOfDay(found.at)}  line 48: no button "Sell all" in the menu\n${timeOfDay(found.at)}  stopped, error ${found.id}`}
+              {found.log?.join("\n") ??
+                `${timeOfDay(found.at)}  menu "Shop" opened, 54 slots\n${timeOfDay(found.at)}  line 48: no button "Sell all" in the menu\n${timeOfDay(found.at)}  stopped, error ${found.id}`}
             </pre>
             <p className="text-note text-muted-foreground">
               Made up here. In the app this is the script's own log, for who may edit it.

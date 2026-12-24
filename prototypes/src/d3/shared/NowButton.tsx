@@ -31,7 +31,9 @@ export function useNow(bot: Bot, key: string) {
       ? null
       : turns.fault === null
         ? "It isn't on its spot. Nothing is sold or sent until it's back"
-        : "Its job has a fault";
+        : turns.fault.misfit === undefined
+          ? "Its job has a fault"
+          : "Its job has stopped: the server isn't as its preset says";
   const away = notOnline(bot) ?? off;
   return {
     away,

@@ -113,7 +113,7 @@ export function ChooseTemplate({
           </section>
         );
       })}
-      {preset === "off" ? <PresetOff why={why} /> : null}
+      {preset === "off" ? <PresetOff bot={bot} why={why} /> : null}
       {preset === "none" ? <NoPreset bot={bot} what={without} /> : null}
     </Sheet>
   );

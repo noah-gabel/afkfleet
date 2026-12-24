@@ -22,8 +22,27 @@ export function FirstRun() {
   const [server, setServer] = useState<ServerId>("hugo");
   const { title, line } = STEPS[step] ?? STEPS[0];
   // D1's words for it are "jobs" and "quick actions", which only one of D3's options has.
-  const inD1 = useActivity() === null;
+  const activity = useActivity();
+  const inD1 = activity === null;
+  const Introduce = activity?.presets?.Introduce;
+  const [introducing, setIntroducing] = useState(false);
   const last = step === STEPS.length - 1;
+  if (introducing && Introduce !== undefined) {
+    const done = () => {
+      setIntroducing(false);
+      setStep(step + 1);
+    };
+    return (
+      <main className="flex h-full flex-col items-center overflow-y-auto p-6">
+        <div
+          data-name="first-run"
+          className="m-auto flex min-h-96 w-full max-w-md flex-col gap-4 surface-card p-6"
+        >
+          <Introduce server={server} onDone={done} />
+        </div>
+      </main>
+    );
+  }
   return (
     <main className="flex h-full flex-col items-center overflow-y-auto p-6">
       <div
@@ -87,6 +106,8 @@ export function FirstRun() {
             onClick={() => {
               if (last) {
                 act({ type: "first-run", server });
+              } else if (step === 3 && server === "hugo" && Introduce !== undefined) {
+                setIntroducing(true);
               } else {
                 setStep(step + 1);
               }

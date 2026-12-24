@@ -7,7 +7,7 @@ import { isHere } from "../../shared/bot/state";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
-import { usePreset } from "../../shared/preset";
+import { useBrings, usePreset } from "../../shared/preset";
 import { Button, Panel } from "../../shared/ui";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
@@ -29,6 +29,7 @@ export function QuickActions({ bot }: { bot: Bot }) {
   const { act } = useWorld();
   const [setup, change] = useSetup(bot, "a");
   const preset = usePreset()(bot);
+  const brings = useBrings()(bot);
   const manages = useManages()(bot);
   const [asking, setAsking] = useState(false);
   const buttons = useRef<HTMLDivElement>(null);
@@ -38,7 +39,7 @@ export function QuickActions({ bot }: { bot: Bot }) {
         {preset === "none" ? (
           <NoPreset bot={bot} what="They" />
         ) : (
-          <PresetOff why="to sell and pay out" />
+          <PresetOff bot={bot} why="to sell and pay out" />
         )}
       </Panel>
     );
@@ -58,7 +59,9 @@ export function QuickActions({ bot }: { bot: Bot }) {
         ?.querySelector<HTMLElement>('button[data-key="payout"], [data-key="payout"] button')
         ?.focus({ preventScroll: true }),
     );
-  const actions = jobInfo(setup.job).actions.filter((one) => manages || one !== "payout");
+  const actions = jobInfo(setup.job).actions.filter(
+    (one) => brings(one) && (manages || one !== "payout"),
+  );
   const waits = turns?.waiting.find((one) => one.clicked);
   const waiting = turns?.plan.tasks.find((task) => task.key === waits?.key);
   return (

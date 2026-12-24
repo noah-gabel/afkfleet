@@ -3,8 +3,24 @@
 // Workshop show them without knowing which option is open.
 import { type ComponentType, createContext, useContext } from "react";
 import { jobLine, jobOf } from "./world/jobs";
-import type { Bot } from "./world/types";
+import type { Bot, ServerId } from "./world/types";
 import { useWorld } from "./world/world";
+
+/** D9: what a server's preset is to a person, in the places other screens have for it. */
+export interface PresetParts {
+  /** The Servers screen, or the one under it that `screen` names. */
+  Screen: ComponentType<{ screen: string | null }>;
+  /** On a bot's page: which preset its server has, and whether it's on. */
+  Line: ComponentType<{ bot: Bot }>;
+  /** On its job: the server isn't as the preset says. */
+  Misfit: ComponentType<{ bot: Bot }>;
+  /** The one thing to do about that, as a button; nothing where there's nothing to do. */
+  Fix: ComponentType<{ bot: Bot; variant: "default" | "outline" }>;
+  /** What can be done about a server without a preset. */
+  NoneYet: ComponentType<{ server: ServerId }>;
+  /** In the first run, once the person said where their bots play. */
+  Introduce: ComponentType<{ server: ServerId; onDone: () => void }>;
+}
 
 export interface Activity {
   /** What the bot does, in a word or three, for its card on the overview. */
@@ -30,6 +46,8 @@ export interface Activity {
     Example: ComponentType;
     Faults?: ComponentType;
   };
+  /** Only in D9: the other topics have one preset, and a switch for it. */
+  presets?: PresetParts;
 }
 
 /** The open option's; null in D1. */

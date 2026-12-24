@@ -2,9 +2,12 @@
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { useAlternative } from "../../frame/alternatives";
+import { useActivity } from "../activity";
 import { SignInAgain } from "../screens/LinkAccount";
 import { useShell } from "../shell";
 import { Button } from "../ui";
+import { misfitWords } from "../world/presets";
+import { isBehind } from "../world/servers";
 import { jobDoing } from "../world/turns";
 import type { Bot, World } from "../world/types";
 import { useWorld } from "../world/world";
@@ -22,8 +25,27 @@ function problemOf(bot: Bot, world: World): string | null {
   return bot.problem;
 }
 
+/** What a job that met something its preset doesn't know waits for, in a short sentence. */
+export function misfitWaits(bot: Bot, world: World): string {
+  if (isBehind(world, bot)) {
+    return "A restart takes the newer version.";
+  }
+  if (world.persona !== "admin") {
+    return "Tell an admin.";
+  }
+  return world.presets?.option === "c"
+    ? "Its server's details can be put right."
+    : "This waits for a new version of afkfleet.";
+}
+
 /** That the job of `bot` broke, in one sentence, and what to do about it. */
-export function faultWords({ turns }: Bot, { persona }: World): string {
+export function faultWords(bot: Bot, world: World): string {
+  const { turns } = bot;
+  const { persona } = world;
+  const misfit = turns?.fault?.misfit;
+  if (misfit !== undefined) {
+    return `${misfitWords(misfit.key)} ${misfitWaits(bot, world)}`;
+  }
   const what = turns === null ? "The job" : jobDoing(turns.plan);
   return `${what} stopped because of a fault in the job. ${
     persona === "admin" ? "Its error ID leads to the reason." : "Tell an admin."
@@ -59,6 +81,7 @@ export function Problem({
 }) {
   const { world } = useWorld();
   const { openPlace } = useShell();
+  const Fix = useActivity()?.presets?.Fix;
   const [signingIn, setSigningIn] = useState(false);
   // On its page a job's problem stands on the job itself.
   const open = boxed ? accountProblem(bot, world) : openProblem(bot, world);
@@ -92,6 +115,9 @@ export function Problem({
         >
           Sign in again
         </Button>
+      ) : null}
+      {urgent && !signIn && bot.turns?.fault?.misfit !== undefined && Fix !== undefined ? (
+        <Fix bot={bot} variant={fix} />
       ) : null}
       {bot.state === "waiting" && world.persona === "admin" ? (
         <Button variant={fix} size="sm" onClick={() => openPlace("admin", "agents")}>

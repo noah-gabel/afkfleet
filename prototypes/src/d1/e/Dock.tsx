@@ -60,8 +60,8 @@ import { useBack } from "./useBack";
 type View =
   | { at: "home" }
   | { at: "bot"; name: string }
-  /** `script`: the one that's open in the Workshop. */
-  | { at: "place"; place: Place; part: AdminPart; script: string | null };
+  /** `sub`: the script that's open in the Workshop, or the screen under Servers. */
+  | { at: "place"; place: Place; part: AdminPart; sub: string | null };
 
 const HOME: View = { at: "home" };
 
@@ -73,7 +73,7 @@ function keyOf(view: View): string {
     case "bot":
       return `bot ${view.name}`;
     case "place":
-      return view.place === "admin" ? `admin ${view.part}` : `${view.place} ${view.script ?? ""}`;
+      return view.place === "admin" ? `admin ${view.part}` : `${view.place} ${view.sub ?? ""}`;
   }
 }
 const isSame = (one: View, other: View) => keyOf(one) === keyOf(other);
@@ -122,8 +122,9 @@ export function Dock() {
   const shell = useMemo<Shell>(
     () => ({
       openBot: (name) => go({ at: "bot", name }),
-      openPlace: (place, part = "people") => go({ at: "place", place, part, script: null }),
-      openScript: (script) => go({ at: "place", place: "workshop", part: "people", script }),
+      openPlace: (place, part = "people") => go({ at: "place", place, part, sub: null }),
+      openScript: (sub) => go({ at: "place", place: "workshop", part: "people", sub }),
+      openServer: (sub) => go({ at: "place", place: "servers", part: "people", sub }),
       openLink: () => setLinking(true),
     }),
     [go],
@@ -156,7 +157,7 @@ export function Dock() {
               <KeptContext value={step?.kept ?? null}>
                 {view.at === "place" ? (
                   <div className="mx-auto max-w-3xl">
-                    <PlaceScreen place={view.place} part={view.part} script={view.script} />
+                    <PlaceScreen place={view.place} part={view.part} sub={view.sub} />
                   </div>
                 ) : bot !== undefined ? (
                   <BotPage bot={bot} />

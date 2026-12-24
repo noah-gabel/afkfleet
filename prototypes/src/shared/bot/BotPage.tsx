@@ -14,7 +14,7 @@ import { Rolling } from "../motion/Rolling";
 import { useComing } from "../motion/useComing";
 import { PresetOff } from "../PresetOff";
 import { PauseUpdates, useUpdates } from "../pause";
-import { usePreset } from "../preset";
+import { usePreset, useReads } from "../preset";
 import { EventIcon } from "../screens/EventTimeline";
 import { Badge, Button, cx, EditionMark, Panel, ScreenTitle, StatusLine } from "../ui";
 import { wasAsked } from "../world/change";
@@ -102,6 +102,7 @@ function Said({
 function Header({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const { note } = useAppWindow();
+  const PresetLine = useActivity()?.presets?.Line;
   const { word, tone } = STATE[bot.state];
   return (
     <header
@@ -122,6 +123,7 @@ function Header({ bot }: { bot: Bot }) {
             {stateSince(bot, world.clock)} · {serverOf(bot.server).name}
           </span>
         </div>
+        {PresetLine === undefined ? null : <PresetLine bot={bot} />}
       </div>
       <div className="flex gap-2">
         <Button
@@ -174,6 +176,7 @@ function QuickActions({ bot }: { bot: Bot }) {
 function Has({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const preset = usePreset()(bot);
+  const reads = useReads()(bot);
   const manages = useManages()(bot);
   const moved = bot.turns?.moved ?? null;
   // For four real seconds: a sale or a payout is seen where the money is.
@@ -194,24 +197,31 @@ function Has({ bot }: { bot: Bot }) {
         <Vitals bot={bot} />
         {preset === "off" ? (
           <div className="rule-t pt-2.5">
-            <PresetOff why="to see its balance and stars" />
+            <PresetOff bot={bot} why="to see its balance and stars" />
           </div>
         ) : preset === "on" ? (
           <div className="flex flex-col gap-2 rule-t pt-2.5">
             <dl className="flex flex-wrap items-end gap-x-6 gap-y-2">
-              <div data-name="balance">
-                <dt className="text-note text-muted-foreground">Balance</dt>
-                <dd className="flex items-baseline gap-2 type-figure">
-                  <Rolling value={bot.balance} own={wasAsked(world, [bot])} format={money} />
-                  {shown === null ? null : <Moved amount={shown} />}
-                </dd>
-              </div>
-              <div data-name="stars">
-                <dt className="text-note text-muted-foreground">Stars</dt>
-                <dd className="type-figure">
-                  <Rolling value={bot.stars} own={wasAsked(world, [bot])} format={count} />
-                </dd>
-              </div>
+              {reads.balance ? (
+                <div data-name="balance">
+                  <dt className="text-note text-muted-foreground">Balance</dt>
+                  <dd className="flex items-baseline gap-2 type-figure">
+                    <Rolling value={bot.balance} own={wasAsked(world, [bot])} format={money} />
+                    {shown === null ? null : <Moved amount={shown} />}
+                  </dd>
+                </div>
+              ) : null}
+              {reads.stars ? (
+                <div data-name="stars">
+                  <dt className="text-note text-muted-foreground">Stars</dt>
+                  <dd className="type-figure">
+                    <Rolling value={bot.stars} own={wasAsked(world, [bot])} format={count} />
+                  </dd>
+                </div>
+              ) : null}
+              {reads.balance || reads.stars ? null : (
+                <p className="text-muted-foreground">It can't read a balance here.</p>
+              )}
               <div className="ml-auto">
                 <Badge>{serverOf(bot.server).name} preset</Badge>
               </div>

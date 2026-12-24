@@ -117,7 +117,7 @@ export function Inventory({ bot }: { bot: Bot }) {
  * Nine slots beside each other. A texture has its size in whole pixels, so there a slot is never smaller
  * than one with its frame, and the gaps give way first.
  */
-const SLOTS = HAS_TEXTURES
+export const SLOTS = HAS_TEXTURES
   ? "grid grid-cols-9 gap-[clamp(0px,calc((100cqi-9*(var(--pixel)*16+2px))/8),4px)]"
   : "grid grid-cols-9 gap-1";
 

@@ -104,7 +104,7 @@ function JobCard({ bot }: { bot: Bot }) {
         <Counters all={jobCounters(bot, world)} />
         <TaskProblem bot={bot} task={job.id} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
-        {locked ? <PresetOff why="to change how it does this" /> : null}
+        {locked ? <PresetOff bot={bot} why="to change how it does this" /> : null}
         {(locked || job.settings.length === 0) && bot.sharedBy !== null ? null : (
           <div className="-mx-1 flex flex-wrap gap-1 rule-t pt-2 empty:hidden">
             {locked || job.settings.length === 0 ? null : (

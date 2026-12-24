@@ -18,7 +18,7 @@ import { Moves } from "../../shared/motion/Moves";
 import { Rolling } from "../../shared/motion/Rolling";
 import { NeedsYou, OrderOffer, useOffered, useOrder, useStillness } from "../../shared/order";
 import { HAS_TEXTURES } from "../../shared/pictures/Pixels";
-import { usePreset } from "../../shared/preset";
+import { usePreset, useReads } from "../../shared/preset";
 import { useShell } from "../../shared/shell";
 import { Badge, Button, cx, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
 import { wasAsked } from "../../shared/world/change";
@@ -29,7 +29,7 @@ import { useWorld } from "../../shared/world/world";
 export function Overview() {
   const { world } = useWorld();
   const { openLink } = useShell();
-  const presetOf = usePreset();
+  const readsOf = useReads();
   const addBot = useAddLabel();
   const { sorted, since } = useOrder(world.bots);
   const still = useStillness("overview");
@@ -46,7 +46,7 @@ export function Overview() {
   }
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null);
   const online = world.bots.filter((bot) => bot.state === "online").length;
-  const withMoney = world.bots.filter((bot) => presetOf(bot) === "on");
+  const withMoney = world.bots.filter((bot) => readsOf(bot).balance);
   const total = withMoney.reduce((sum, bot) => sum + bot.balance, 0);
   return (
     <div data-name="overview" {...still} className="@container/home flex flex-col gap-cards">
@@ -150,6 +150,7 @@ function BotCard({
   const activity = useActivity();
   const needsYou = openProblem(bot, world) !== null;
   const preset = usePreset()(bot) === "on";
+  const reads = useReads()(bot);
   const fixFirst = useAlternative("fix");
   const isCompact = useIsCompact();
   const tight = useAlternative("tight") && isCompact;
@@ -197,7 +198,7 @@ function BotCard({
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         {/* A row of the game's hearts is wide, and says by itself what it is. */}
         <Vitals bot={bot} short nameless={tight && HAS_TEXTURES} />
-        {preset ? (
+        {reads.balance ? (
           <span data-name="balance" className="ml-auto flex flex-col items-end">
             <span className="text-note text-muted-foreground">Balance</span>
             <span className="type-figure">

@@ -55,7 +55,7 @@ export function AddLine({
           );
         })}
       </ul>
-      {preset === "off" ? <PresetOff why="to sell and pay out" /> : null}
+      {preset === "off" ? <PresetOff bot={bot} why="to sell and pay out" /> : null}
       {preset === "none" ? <NoPreset bot={bot} what="Selling, payouts and the auction" /> : null}
     </Sheet>
   );

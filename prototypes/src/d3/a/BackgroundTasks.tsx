@@ -8,7 +8,7 @@ import { LastPayout } from "../../shared/bot/LastPayout";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
-import { usePreset } from "../../shared/preset";
+import { useBrings, usePreset } from "../../shared/preset";
 import { Button, cx, Panel, Switch } from "../../shared/ui";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
@@ -23,10 +23,11 @@ import { payoutWants, settingsLine } from "./jobs";
 export function BackgroundTasks({ bot }: { bot: Bot }) {
   const [setup] = useSetup(bot, "a");
   const preset = usePreset()(bot);
+  const brings = useBrings()(bot);
   const all = jobInfo(setup.job).tasks.map((id) => TASKS_BESIDE[id]);
   // One that already runs stays in sight, so it can be switched off.
   const offered = all.filter(
-    (one) => preset === "on" || !one.needsPreset || (preset === "off" && setup[one.id].on),
+    (one) => !one.needsPreset || brings(one.id) || (preset !== "none" && setup[one.id].on),
   );
   const some = all.some((one) => one.needsPreset);
   return (
@@ -43,7 +44,7 @@ export function BackgroundTasks({ bot }: { bot: Bot }) {
       </Moves>
       {some && preset === "off" ? (
         <div className="mt-2 rule-t pt-2.5">
-          <PresetOff why="to pay out and to buy spawners" />
+          <PresetOff bot={bot} why="to pay out and to buy spawners" />
         </div>
       ) : null}
       {some && preset === "none" ? (
