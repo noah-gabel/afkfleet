@@ -28,11 +28,14 @@ export interface ShownFact extends Omit<Fact, "value"> {
 /** Where the facts show: a card only what matters at a glance (U35, U37). */
 export type Place = "card" | "screen";
 
-/** `facts`, each with its label. */
+/**
+ * `facts`, each with its label. The values' column may be narrower than a word: a server's text of
+ * 128 characters without a break breaks there, and never widens what holds it.
+ */
 export function Facts({ facts, place }: { facts: readonly ShownFact[]; place: Place }) {
   const size = place === "card" ? "text-xs" : "text-sm";
   return (
-    <dl className={`grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 ${size}`}>
+    <dl className={`grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 ${size}`}>
       {facts.map((fact) => (
         <div key={fact.term} className="contents">
           <dt className="text-muted-foreground">{fact.term}</dt>
