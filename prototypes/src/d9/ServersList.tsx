@@ -9,13 +9,22 @@ import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Badge, Button, Panel, Rows, ScreenHead } from "../shared/ui";
 import { SERVERS, serverOf } from "../shared/world/jobs";
-import type { OwnPreset } from "../shared/world/presets";
+import { detailOf, type OwnPreset } from "../shared/world/presets";
 import { changedInOriginal, heldOn } from "../shared/world/servers";
+import { repliesAt } from "../shared/world/suggest";
 import type { Bot, Server } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { newScreen, ownScreen, shippedScreen } from "./screens";
 import { VersionCheck } from "./VersionCheck";
-import { broughtBy, goByOwn, goByShipped, presetsOf, together, versionWords } from "./words";
+import {
+  asksWords,
+  broughtBy,
+  goByOwn,
+  goByShipped,
+  presetsOf,
+  together,
+  versionWords,
+} from "./words";
 
 export function ServersList() {
   const { world } = useWorld();
@@ -149,6 +158,11 @@ function PresetRow({
   );
 }
 
+const suggestedWords = (many: number): string =>
+  many === 1
+    ? "An answer to a payout is suggested. You can add it."
+    : `${many} answers to a payout are suggested. You can add them.`;
+
 const usedBy = (bots: readonly Bot[]): string =>
   bots.length === 0
     ? "None of your bots uses it"
@@ -164,7 +178,9 @@ function ShippedRow({ server }: { server: Server }) {
   const admin = world.persona === "admin";
   const bots = goByShipped(world, server.id);
   const held = admin ? heldOn(world, (bot) => bots.includes(bot)) : [];
-  const { asks } = shipped;
+  // A command that's suggested already waits for the bots' own people, and not for an admin.
+  const [first] = held.filter(({ key }) => shipped.suggested[key] === undefined);
+  const replies = repliesAt(world, { server: server.id }).length;
   return (
     <PresetRow
       name="shipped-row"
@@ -179,13 +195,24 @@ function ShippedRow({ server }: { server: Server }) {
         </>
       }
       news={
-        held.length > 0
-          ? "Something isn't as it says any more. You can put it right."
-          : admin && asks.length > 0
-            ? `The new version says something else for ${plural(asks.length, "corrected value")}. You decide.`
-            : null
+        first !== undefined
+          ? detailOf(first.key).kind === "command"
+            ? "A command doesn't work any more. You can suggest another one."
+            : "Something isn't as it says any more. You can put it right."
+          : admin && shipped.asks.length > 0
+            ? `The new version has its own value for ${asksWords(shipped)}. You decide.`
+            : replies > 0
+              ? suggestedWords(replies)
+              : null
       }
-      onOpen={() => openServer?.(shippedScreen(server.id, held[0]?.key))}
+      onOpen={() =>
+        openServer?.(
+          shippedScreen(
+            server.id,
+            first?.key ?? (shipped.asks.length === 0 && replies > 0 ? "paid" : undefined),
+          ),
+        )
+      }
     />
   );
 }
@@ -196,6 +223,7 @@ function OwnRow({ preset }: { preset: OwnPreset }) {
   const server = serverOf(preset.server);
   const isMine = preset.owner === world.me;
   const brings = broughtBy(preset.details);
+  const replies = repliesAt(world, { own: preset.id }).length;
   return (
     <PresetRow
       name="own-row"
@@ -218,11 +246,13 @@ function OwnRow({ preset }: { preset: OwnPreset }) {
         </>
       }
       news={
-        isMine && changedInOriginal(world, preset) !== null
-          ? `The ${server.name} preset has changed. Your copy hasn't.`
-          : null
+        replies > 0
+          ? suggestedWords(replies)
+          : isMine && changedInOriginal(world, preset) !== null
+            ? `The ${server.name} preset has changed. Your copy hasn't.`
+            : null
       }
-      onOpen={() => openServer?.(ownScreen(preset.id))}
+      onOpen={() => openServer?.(ownScreen(preset.id, replies > 0 ? "paid" : undefined))}
     />
   );
 }

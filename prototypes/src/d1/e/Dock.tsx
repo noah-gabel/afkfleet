@@ -26,7 +26,7 @@ import {
 } from "react";
 import { VisitContext } from "../../frame/alternatives";
 import { useTip } from "../../frame/window";
-import { useDoing } from "../../shared/activity";
+import { useActivity, useDoing } from "../../shared/activity";
 import { Logo, Wordmark } from "../../shared/Brand";
 import { BotPage } from "../../shared/bot/BotPage";
 import { openProblem } from "../../shared/bot/Problem";
@@ -83,6 +83,7 @@ const WIDE = 960;
 
 export function Dock() {
   const { world } = useWorld();
+  const presets = useActivity()?.presets;
   const frame = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const visit = useContext(VisitContext);
@@ -97,7 +98,12 @@ export function Dock() {
     {
       page,
       same: isSame,
-      isGone: (one) => one.at === "bot" && !world.bots.some(({ name }) => name === one.name),
+      isGone: (one) =>
+        one.at === "bot"
+          ? !world.bots.some(({ name }) => name === one.name)
+          : one.at === "place" &&
+            one.place === "servers" &&
+            presets?.isGone(world, one.sub) === true,
     },
   );
   const view = step?.view ?? HOME;
@@ -286,7 +292,7 @@ function Column({
                       className={cx(CORNER, "absolute inset-x-2 border-t")}
                     />
                     <span className={cx(NAME, "text-mark text-muted-foreground")}>
-                      Shared with you
+                      {shared.some((one) => one.byRole) ? "Other people's" : "Shared with you"}
                     </span>
                   </span>
                 ) : null}

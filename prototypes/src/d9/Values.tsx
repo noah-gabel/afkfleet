@@ -1,6 +1,6 @@
 // A preset's values to read, part by part, as every preset's screen shows them. `extra` is what the screen
 // adds to one: who corrected it and the way back, or nothing.
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { cx, Panel } from "../shared/ui";
 import {
   DETAILS,
@@ -17,15 +17,24 @@ const RIGHT: readonly DetailGroup[] = ["paying", "commands", "elsewhere"];
 
 export function Values({
   details,
+  focus = null,
   extra = () => null,
   foot = () => null,
 }: {
   details: Details;
+  /** The value the person came for: it's brought into view. */
+  focus?: DetailKey | null;
   /** What stands beside a value and under it. */
   extra?: (key: DetailKey) => ReactNode;
   /** What stands at the end of a part. */
   foot?: (group: DetailGroup) => ReactNode;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus !== null) {
+      box.current?.querySelector(`[data-value="${focus}"]`)?.scrollIntoView({ block: "center" });
+    }
+  }, [focus]);
   const column = (groups: readonly DetailGroup[]) => (
     <div className="flex min-w-0 flex-col gap-cards">
       {groups.map((group) => (
@@ -54,7 +63,7 @@ export function Values({
     </div>
   );
   return (
-    <div className="@container">
+    <div ref={box} className="@container">
       <div className="grid items-start gap-cards @min-[40rem]:grid-cols-2">
         {column(LEFT)}
         {column(RIGHT)}

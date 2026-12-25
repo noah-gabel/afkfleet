@@ -7,30 +7,43 @@ import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Button, Panel } from "../shared/ui";
 import { serverOf } from "../shared/world/jobs";
-import { knownTo } from "../shared/world/known";
+import { goesBy, knownTo } from "../shared/world/known";
 import { differs, type OwnPreset } from "../shared/world/presets";
 import type { Bot, ServerId } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Confirm } from "./Confirm";
 import { goByOwn, goByShipped, otherCommands, presetsOf, together } from "./words";
 
-export function WhoUses({ server, preset }: { server: ServerId; preset: OwnPreset | null }) {
+export function WhoUses({
+  server,
+  preset,
+  isGone = false,
+}: {
+  server: ServerId;
+  preset: OwnPreset | null;
+  /** It's deleted, so it stands on no other bot any more. */
+  isGone?: boolean;
+}) {
   const { world } = useWorld();
   const { name } = serverOf(server);
   const there = world.bots.filter((bot) => bot.server === server);
   const using = preset === null ? goByShipped(world, server) : goByOwn(world, preset.id);
+  // Nobody but its owner can put one on a bot that isn't shared, or that's deleted.
+  const isOffered = preset !== null && !isGone && (preset.shared || preset.owner === world.me);
   return (
     <Panel name="who-uses-it" title="Who uses it">
       <p className="mb-1 text-muted-foreground">
         {preset === null
           ? `Every bot on ${name} for which nobody picked another preset. Of those you can see:`
-          : there.length === 0
-            ? `None of your bots plays on ${name}, so none can use it yet.`
-            : `Your bots on ${name}:`}
+          : !isOffered
+            ? `Of the bots you can see, these ${isGone ? "keep" : "use"} it:`
+            : there.length === 0
+              ? `None of your bots plays on ${name}, so none can use it yet.`
+              : `Your bots on ${name}:`}
       </p>
       {preset === null && using.length === 0 ? <p>None.</p> : null}
       <Moves as="ul" className="-mb-1 rule-y">
-        {(preset === null ? using : there).map((bot) => (
+        {(isOffered ? there : using).map((bot) => (
           <Row key={bot.name} bot={bot} preset={preset} uses={using.includes(bot)} />
         ))}
       </Moves>
@@ -43,7 +56,7 @@ function Row({ bot, preset, uses }: { bot: Bot; preset: OwnPreset | null; uses: 
   const { openBot } = useShell();
   const manages = useManages()(bot);
   const [asks, setAsks] = useState(false);
-  const has = presetsOf(world).own.find((one) => one.id === presetsOf(world).picks[bot.name]?.id);
+  const by = goesBy(world, bot);
   return (
     <li data-name="uses-it" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
       <BotTile name={bot.name} colour={bot.tile} size="sm" />
@@ -58,11 +71,11 @@ function Row({ bot, preset, uses }: { bot: Bot; preset: OwnPreset | null; uses: 
         <span className="min-w-0 flex-1 text-note text-muted-foreground">
           {uses
             ? "uses it"
-            : has === undefined
-              ? presetsOf(world).shipped[bot.server] === undefined
-                ? "has none"
-                : `uses ${serverOf(bot.server).name} (shipped)`
-              : `uses ${has.name}`}
+            : by.what === "none"
+              ? "has none"
+              : by.what === "shipped"
+                ? `uses ${serverOf(bot.server).name} (shipped)`
+                : `uses ${by.pick.name}`}
         </span>
       )}
       {preset === null || uses || !manages ? null : (
@@ -110,7 +123,9 @@ export function Changes({ bot, preset }: { bot: Bot; preset: OwnPreset | null })
           ? `${bot.name} types the same commands as now, and reads some things in another way. `
           : `Nothing changes for ${bot.name} now: the values are the same. `}
       {preset === null
-        ? "It then has every new version by itself."
+        ? presets.shipped[bot.server] === undefined
+          ? "It goes by no preset then."
+          : "It then has every new version by itself."
         : isOfAnother
           ? `${preset.owner} made it, not afkfleet. What ${preset.owner} changes later reaches ${bot.name} only when you accept it.`
           : "It's your own preset, and your own responsibility."}
