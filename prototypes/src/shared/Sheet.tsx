@@ -231,7 +231,8 @@ function OverTheApp({
               <XIcon aria-hidden />
             </Button>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+          {/* Longer than the sheet and with nothing to press in it, it's a stop of the Tab key itself. */}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 -outline-offset-2">
             <CoverContext value={cover}>{children}</CoverContext>
           </div>
           {footer === undefined ? null : (
