@@ -1,41 +1,30 @@
 // "Add a bot" (D6): one sheet that takes a bot from nothing to running, for the first one and every later
-// one. Where it is stands in the fake world and not in the sheet: closed at any step, it goes on from there,
-// also after a day's wait for an admin. The guide of option A is made of these same steps.
-import { CopyIcon, ExternalLinkIcon, ShieldAlertIcon } from "lucide-react";
+// one, in one sitting: an account that needs an admin's word is set up and started all the same, and its bot
+// begins by itself after that. Where it is stands in the fake world and not in the sheet, so closed at any
+// step it goes on from there. The guide of option A is made of these same steps.
 import { useCallback, useRef, useState } from "react";
 import { jobInfo } from "../d3/a/declared";
 import { SetUpJob } from "../d3/a/SetUpJob";
 import { Field, INPUT } from "../d3/shared/fields";
 import { setupOf } from "../d3/shared/useSetup";
-import { copyText } from "../frame/copy";
-import { useAppWindow } from "../frame/window";
-import { ServerMark } from "../shared/icons";
+import { Confirm } from "../d9/Confirm";
+import { BotTile, ServerMark } from "../shared/icons";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
+import { useShell } from "../shared/shell";
 import { Button, cx } from "../shared/ui";
 import { SERVERS, serverNameOf } from "../shared/world/jobs";
+import { isPending } from "../shared/world/setup";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
+import { approversLine, BeforeLinking, canTryAgain, LinkEnded, MicrosoftCode } from "./Linking";
+import { WasRefused } from "./NotYet";
+import { GOES_ON, startsLater } from "./words";
 
-const CODE = "DEMO-2468";
+export type AddStep = "before" | "code" | "server" | "job" | "start";
 
-/** What a person should know before they link an account, the last one only where it's so. */
-export const SENTENCES = [
-  "A bot plays on a Minecraft account. While it's online, nobody else can play on that account. If you log in yourself, the bot steps aside and waits until you tell it to go on.",
-  "You sign in on Microsoft's own page. afkfleet never sees your password.",
-  "This fleet's server keeps the sign-in, so the bot can come back by itself. You can take it away here at any time, and at Microsoft.",
-] as const;
-export const APPROVED_FIRST = "An admin approves the account before the bot can start.";
-
-export type AddStep = "before" | "code" | "approval" | "server" | "job" | "start";
-
-/** The steps for this person: only a Member's account waits for an admin. */
-export function useAddSteps(): readonly AddStep[] {
-  const { world } = useWorld();
-  return world.setup?.role === "Member"
-    ? ["before", "code", "approval", "server", "job", "start"]
-    : ["before", "code", "server", "job", "start"];
-}
+/** The same for everybody: an admin's approval is no step, since nothing waits for it. */
+const STEPS: readonly AddStep[] = ["before", "code", "server", "job", "start"];
 
 export function AddBot({
   bot: given,
@@ -51,12 +40,12 @@ export function AddBot({
   onStarted: (bot: string) => void;
 }) {
   const { world, act } = useWorld();
-  const steps = useAddSteps();
+  const { openPlace } = useShell();
   const [asked, setAsked] = useState(false);
-  /** The person saw it wait: then it says that it's approved, and doesn't jump on by itself (D2-8). */
-  const [waited, setWaited] = useState(false);
+  /** The one it began with was removed here: from then on it's about a new one. */
+  const [dropped, setDropped] = useState(false);
   const { setup } = world;
-  const name = given ?? (asked ? (setup?.linked ?? null) : null);
+  const name = (dropped ? null : given) ?? (asked ? (setup?.linked ?? null) : null);
   const bot = world.bots.find((one) => one.name === name);
   const wants = name === null ? undefined : setup?.wants[name];
   const code = useCallback(
@@ -66,45 +55,71 @@ export function AddBot({
     },
     [act],
   );
-  const step: AddStep =
-    name === null ? (asked ? "code" : "before") : waited ? "approval" : (wants ?? "start");
-  if (step === "approval" && !waited) {
-    setWaited(true);
-  }
-  const mark = `Step ${steps.indexOf(step) + 1} of ${steps.length}`;
-  const frame = { name: "add-bot-sheet", mark, onClose };
+  /** The account goes, and Microsoft's code for another one comes. */
+  const another = (gone: string, wrong: boolean) => {
+    act({ type: "setup", step: { do: "remove", bot: gone, wrong } });
+    setDropped(true);
+    code(true);
+  };
+  const step: AddStep = bot === undefined ? (asked ? "code" : "before") : (wants ?? "start");
+  const mark = `Step ${STEPS.indexOf(step) + 1} of ${STEPS.length}`;
+  const frame = { name: "add-bot-sheet", title: "Add a bot", mark, onClose };
 
-  if (step === "before" || (step !== "code" && bot === undefined)) {
+  if (step === "before") {
     return (
       <Sheet
         key="open"
         {...frame}
-        title="Add a bot"
         footer={
           <Button data-name="get-code" className="flex-1" onClick={() => code(true)}>
-            Get a code
+            Get Microsoft's code
           </Button>
         }
       >
-        <StepHead key="before" title="Before you link an account" />
-        <ul data-name="before-linking" className="flex flex-col gap-3">
-          {[...SENTENCES, ...(setup?.role === "Member" ? [APPROVED_FIRST] : [])].map((one) => (
-            <li key={one} className="flex gap-2.5">
-              <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
-              <span>{one}</span>
-            </li>
-          ))}
-        </ul>
+        <BeforeLinking />
       </Sheet>
     );
   }
   if (step === "code" || bot === undefined) {
+    const end = setup?.linkEnd ?? null;
+    if (end !== null) {
+      return (
+        <Sheet
+          key="open"
+          {...frame}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => code(false)}>
+                Back
+              </Button>
+              {canTryAgain(end) ? (
+                <Button data-name="get-code" className="flex-1" onClick={() => code(true)}>
+                  Get a new code
+                </Button>
+              ) : (
+                <Button
+                  data-name="open-accounts"
+                  className="flex-1"
+                  onClick={() => {
+                    onClose();
+                    openPlace("accounts");
+                  }}
+                >
+                  {inGuide ? "Leave the setup" : "Open Accounts"}
+                </Button>
+              )}
+            </>
+          }
+        >
+          <LinkEnded end={end} />
+        </Sheet>
+      );
+    }
     // It shows a secret, so it's a sheet of its own that's gone at once (D2-7).
     return (
       <Sheet
         key="code"
         {...frame}
-        title="Add a bot"
         secret
         onClose={() => {
           code(false);
@@ -116,36 +131,22 @@ export function AddBot({
           </Button>
         }
       >
-        <Code />
+        <MicrosoftCode />
       </Sheet>
     );
   }
-  if (step === "approval") {
-    const isApproved = wants !== "approval";
+  if (bot.state === "refused") {
     return (
-      <Sheet
-        key="open"
-        {...frame}
-        title="Add a bot"
-        footer={
-          isApproved ? (
-            <Button data-name="go-on" className="flex-1" onClick={() => setWaited(false)}>
-              Say where it plays
-            </Button>
-          ) : (
-            <Button data-name="close-waiting" className="flex-1" onClick={onClose}>
-              {inGuide ? "Look around meanwhile" : "Close, and go on later"}
-            </Button>
-          )
-        }
-      >
-        <Approval bot={bot} isApproved={isApproved} inGuide={inGuide} />
+      <Sheet key="open" name="add-bot-sheet" title="Add a bot" onClose={onClose}>
+        <StepHead key="refused" title={`${bot.name} was refused`} />
+        <WasRefused bot={bot} onAgain={() => another(bot.name, false)} />
       </Sheet>
     );
   }
   if (step === "server") {
     return (
-      <Sheet key="open" {...frame} title="Add a bot">
+      <Sheet key="open" {...frame}>
+        <SignedInAs bot={bot} onWrong={() => another(bot.name, true)} />
         <Server bot={bot} />
       </Sheet>
     );
@@ -165,11 +166,11 @@ export function AddBot({
       />
     );
   }
+  const waits = isPending(world, bot.name);
   return (
     <Sheet
       key="open"
       {...frame}
-      title="Add a bot"
       footer={
         <>
           <Button
@@ -196,6 +197,13 @@ export function AddBot({
         <Summary name="Plays on" value={serverNameOf(bot)} />
         <Summary name="Its job" value={jobInfo(setupOf(bot, "a").job).name} />
       </dl>
+      {waits ? (
+        <div data-name="starts-later" className="flex flex-col gap-1">
+          <p className="font-semibold">{startsLater(bot.name)}</p>
+          <p>Ask {approversLine(world)} to approve it. That can take minutes, or a day.</p>
+        </div>
+      ) : null}
+      <p data-name="goes-on">{GOES_ON}</p>
     </Sheet>
   );
 }
@@ -209,82 +217,37 @@ function Summary({ name, value }: { name: string; value: string }) {
   );
 }
 
-/** Microsoft's code. The page goes on by itself once the account is signed in there. */
-function Code() {
-  const { note } = useAppWindow();
-  const [copied, setCopied] = useState(false);
+/** Whom Microsoft signed in, large: a browser takes the account it knows, and that may be another one. */
+function SignedInAs({ bot, onWrong }: { bot: Bot; onWrong: () => void }) {
+  const [sure, setSure] = useState(false);
   return (
-    <>
-      <StepHead
-        key="code"
-        title="Sign in at Microsoft"
-        line="Enter this code on Microsoft's page and sign in with the account the bot plays on."
-      />
-      <div
-        data-name="microsoft-code"
-        className="flex items-center justify-between gap-2 surface-quiet p-3"
-      >
-        <span className="font-mono text-xl font-semibold tracking-widest">{CODE}</span>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void copyText(CODE).then((worked) => setCopied(worked))}
-        >
-          <CopyIcon aria-hidden />
-          {copied ? "Copied" : "Copy"}
-        </Button>
-      </div>
+    <div data-name="signed-in-as" className="flex flex-wrap items-center gap-3 surface-quiet p-3">
+      <BotTile name={bot.name} colour={bot.tile} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-note text-muted-foreground">Signed in as</span>
+        <span className="font-mono type-title break-all">{bot.name}</span>
+      </span>
       <Button
-        data-name="open-microsoft"
-        onClick={() =>
-          note("It would open Microsoft's page in your browser. The prototype doesn't.")
-        }
+        data-name="wrong-account"
+        variant="link"
+        size="sm"
+        className="px-0!"
+        aria-expanded={sure}
+        onClick={() => setSure(!sure)}
       >
-        <ExternalLinkIcon aria-hidden />
-        Open Microsoft's page
+        Not this one? Remove it
       </Button>
-      <p data-name="own-code-only" className="flex gap-2 surface-alert">
-        <ShieldAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-        <span>
-          <span className="font-semibold">Never enter a code someone sent you.</span> Only this one,
-          which you asked for here yourself.
-        </span>
-      </p>
-      <p role="status" className="text-muted-foreground">
-        Waiting for Microsoft… This goes on by itself once you've signed in.
-      </p>
-    </>
-  );
-}
-
-function Approval({
-  bot,
-  isApproved,
-  inGuide,
-}: {
-  bot: Bot;
-  isApproved: boolean;
-  inGuide: boolean;
-}) {
-  return isApproved ? (
-    <StepHead
-      key="approved"
-      title={`An admin approved ${bot.name}`}
-      line="Two steps are left: where it plays, and what it does."
-    />
-  ) : (
-    <>
-      <StepHead
-        key="waiting"
-        title={`${bot.name} waits for an admin`}
-        line="You're signed in. An admin approves the account before the bot can start. That can take minutes, or a day."
-      />
-      <p>
-        {inGuide
-          ? "The setup goes on here once that's done. You can close afkfleet until then."
-          : `${bot.name} is in the list of your bots from now on, marked “Waiting for an admin”. You can close this, and afkfleet too: it goes on from here.`}
-      </p>
-    </>
+      {sure ? (
+        <Confirm
+          name="wrong-account-confirm"
+          yes="Remove it"
+          onYes={onWrong}
+          onNo={() => setSure(false)}
+        >
+          {bot.name} is taken out of this fleet again, and you get a new code.
+        </Confirm>
+      ) : null}
+    </div>
   );
 }
 
@@ -378,6 +341,10 @@ function Server({ bot }: { bot: Bot }) {
             take();
           }}
         >
+          <p data-name="steps-aside-unsure">
+            If you join there as {bot.name} yourself, it isn't sure that the bot steps aside: it may
+            come back and throw you out. Stop it here first.
+          </p>
           <Field
             name="server-address"
             label="Its address"

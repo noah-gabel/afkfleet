@@ -2,7 +2,7 @@
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
-import { useAddLabel } from "../activity";
+import { useActivity, useAddLabel } from "../activity";
 import { BotTile } from "../icons";
 import { useShell } from "../shell";
 import { Button, EditionMark, Empty, Rows, ScreenHead, StatusLine, type Tone } from "../ui";
@@ -22,6 +22,11 @@ const STATE: Record<AccountState, { word: string; tone: Tone; about: string | nu
     tone: "info",
     about: "An admin has to approve it. Then it gets its bot.",
   },
+  refused: {
+    word: "Refused by an admin",
+    tone: "warning",
+    about: "Its bot can't start.",
+  },
 };
 
 /** Who may use the account's bot, in one line. */
@@ -39,6 +44,8 @@ export function Accounts() {
   const { openLink, openBot } = useShell();
   const { note } = useAppWindow();
   const addBot = useAddLabel();
+  const setup = useActivity()?.setup;
+  const [removing, setRemoving] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState<string | null>(null);
   return (
     <div data-name="accounts" className="flex flex-col gap-3">
@@ -73,16 +80,20 @@ export function Accounts() {
                     <StatusLine tone={tone}>{word}</StatusLine>
                   </div>
                   <span className="text-note text-muted-foreground">
-                    {about ?? sharing(account)}
+                    {setup !== undefined && account.state === "approval"
+                      ? "An admin has to approve it. You can set its bot up meanwhile."
+                      : (about ?? sharing(account))}
                   </span>
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {account.state === "sign-in" ? (
                     <Button size="sm" onClick={() => setSigningIn(account.name)}>
                       Sign in again
                     </Button>
                   ) : null}
-                  {account.state === "approval" || account.sharedBy !== null ? null : (
+                  {account.state === "approval" ||
+                  account.state === "refused" ||
+                  account.sharedBy !== null ? null : (
                     <Button
                       variant="outline"
                       size="sm"
@@ -92,7 +103,7 @@ export function Accounts() {
                       Share
                     </Button>
                   )}
-                  {account.state === "approval" ? null : (
+                  {account.state === "approval" && setup === undefined ? null : (
                     <Button
                       variant="outline"
                       size="sm"
@@ -102,12 +113,28 @@ export function Accounts() {
                       Its bot
                     </Button>
                   )}
+                  {setup === undefined || account.sharedBy !== null ? null : (
+                    <Button
+                      data-name="remove-account"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Remove ${account.name}`}
+                      aria-expanded={removing === account.name}
+                      onClick={() => setRemoving(removing === account.name ? null : account.name)}
+                    >
+                      Remove
+                    </Button>
+                  )}
                 </div>
+                {setup === undefined || removing !== account.name ? null : (
+                  <setup.RemoveAccount account={account.name} onNo={() => setRemoving(null)} />
+                )}
               </li>
             );
           })}
         </Rows>
       )}
+      {setup === undefined || world.accounts.length === 0 ? null : <setup.AtMicrosoft />}
       {signingIn === null ? null : (
         <SignInAgain account={signingIn} onClose={() => setSigningIn(null)} />
       )}
