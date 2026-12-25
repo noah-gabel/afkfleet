@@ -134,13 +134,7 @@ async fn a_watched_bots_facts_come_whole_then_as_they_change_and_go_when_it_stop
     // code's step, which is as long as a watch lasts.
     let member = Member::join(&world.server, &world.owner, "afkmember").await;
     world.owner.grant(bot, &member.name, GrantLevel::View).await;
-    let live = world.owner.live();
-    world
-        .logs
-        .until("the live events socket listening", async || {
-            live.refetches() >= 1
-        })
-        .await;
+    let live = world.live().await;
     world.owner.start(bot).await;
     world.online(&agent, bot, 0).await;
     let session = agent.fake().try_session(0).unwrap();
