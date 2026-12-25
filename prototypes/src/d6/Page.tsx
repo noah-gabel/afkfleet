@@ -2,7 +2,7 @@
 // The card stays where it is and as high as it is from page to page, and what's longer scrolls in it. In A a
 // rail beside it says which steps there are; in B and C the door's three steps are short bars over the page.
 import { CheckIcon } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { Logo, Wordmark } from "../shared/Brand";
 import { arrive } from "../shared/motion/acts";
 import { cx, ScreenTitle } from "../shared/ui";
@@ -38,7 +38,6 @@ export function PageFrame({
   at,
   later = [],
   hasRail,
-  wide = false,
   aside,
   leave,
   footer,
@@ -56,7 +55,6 @@ export function PageFrame({
   later?: readonly string[];
   /** Option A: the steps stand beside the page, all of them. */
   hasRail: boolean;
-  wide?: boolean;
   /** What stands at the title's right. */
   aside?: ReactNode;
   /** The way out of the guide, under its rail. */
@@ -74,6 +72,15 @@ export function PageFrame({
       arrive(body.current);
     }
   }, [page]);
+  const card = useRef<HTMLElement>(null);
+  const had = useRef(false);
+  // A button that turns into another one, or goes, takes the focus with it: then the page keeps it, so a
+  // keyboard goes on from here and not from the window's start.
+  useEffect(() => {
+    if (had.current && document.activeElement === document.body) {
+      card.current?.focus({ preventScroll: true });
+    }
+  });
   return (
     <div className="@container/page flex h-full">
       <div
@@ -121,11 +128,16 @@ export function PageFrame({
           </nav>
         ) : null}
         <main
+          ref={card}
           data-name={name}
-          className={cx(
-            "relative m-0! flex w-full min-w-0 flex-col gap-4 surface-sheet p-5",
-            wide ? "max-w-2xl" : "max-w-lg",
-          )}
+          tabIndex={-1}
+          onFocus={() => {
+            had.current = true;
+          }}
+          onBlur={() => {
+            had.current = false;
+          }}
+          className="relative m-0! flex w-full min-w-0 max-w-lg flex-col gap-4 surface-sheet p-5 outline-none"
         >
           {hasRail ? null : (
             <div className="flex items-center gap-3">

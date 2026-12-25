@@ -102,9 +102,12 @@ export function SixBoxes({
               onFocus={(event) => event.target.select()}
               onChange={(event) => {
                 const digits = event.target.value.replace(/\D/g, "");
-                // The box held one already: what's new is the last.
-                if (digits !== "") {
-                  put(Math.min(at, typed.length), digits.length > 1 ? digits.slice(-1) : digits);
+                if (digits.length > 2) {
+                  // All of them at once, as a password manager fills them in.
+                  put(0, digits.slice(-6));
+                } else if (digits !== "") {
+                  // The box held one already: what's new is the last.
+                  put(Math.min(at, typed.length), digits.slice(-1));
                 }
               }}
               className="h-11 w-10 rounded-lg border border-input bg-field text-center font-mono text-lg aria-invalid:border-destructive"

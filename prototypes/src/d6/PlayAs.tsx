@@ -39,9 +39,13 @@ export function PlayAs({ bot }: { bot: Bot }) {
     if (awaited !== null) {
       return;
     }
-    if (bot.state !== "online") {
+    const isJoining = bot.state === "starting" || bot.state === "reconnecting";
+    if (isJoining && known === null && game === null) {
+      // It needs no bot, and takes longer than joining does.
+      setAsking(true);
+    } else if (bot.state !== "online") {
       note(
-        bot.state === "starting" || bot.state === "reconnecting"
+        isJoining
           ? `${bot.name} is just joining. You can play as it in a moment.`
           : `${bot.name} isn't online. You can play as it once it is.`,
       );

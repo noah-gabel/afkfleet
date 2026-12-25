@@ -25,8 +25,8 @@ const GuideContext = createContext<{
   leave: ReactNode;
 }>({ stop: "first-bot", later: [], onLater: null, leave: null });
 
-/** A sheet of the app as a page of the guide. */
-function GuidePage({ name, title, wide, footer, children }: ComponentProps<typeof Sheet>) {
+/** A sheet of the app as a page of the guide. Each is as wide as a wide sheet, so none has to say so. */
+function GuidePage({ name, title, footer, children }: ComponentProps<typeof Sheet>) {
   const { stop, later, onLater, leave } = useContext(GuideContext);
   return (
     <PageFrame
@@ -37,7 +37,6 @@ function GuidePage({ name, title, wide, footer, children }: ComponentProps<typeo
       at={stop}
       later={later}
       hasRail
-      wide={wide ?? false}
       leave={leave}
       {...(onLater === null
         ? {}
