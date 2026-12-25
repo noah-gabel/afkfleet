@@ -20,7 +20,7 @@ import { Badge, Button, cx, EditionMark, Panel, ScreenTitle, StatusLine } from "
 import { wasAsked } from "../world/change";
 import { dayName, sentence } from "../world/events";
 import { ACTION_IDS, serverOf } from "../world/jobs";
-import { nameOfPreset } from "../world/servers";
+import { nameOfPreset } from "../world/known";
 import type { Bot, FleetEvent } from "../world/types";
 import { useWorld } from "../world/world";
 import { Chat } from "./Chat";

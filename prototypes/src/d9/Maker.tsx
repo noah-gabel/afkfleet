@@ -13,6 +13,7 @@ import { useComing } from "../shared/motion/useComing";
 import { useKept, useShell } from "../shared/shell";
 import { Button, cx, Panel, ScreenHead, Select } from "../shared/ui";
 import { SERVERS, serverOf } from "../shared/world/jobs";
+import { ownerOf } from "../shared/world/known";
 import {
   BLANKS,
   DETAILS,
@@ -30,7 +31,7 @@ import {
   withCorrections,
   wrongIn,
 } from "../shared/world/presets";
-import { type Draft, ownerOf } from "../shared/world/servers";
+import type { Draft } from "../shared/world/servers";
 import type { Bot, ServerId, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { AnswersSheet, MenuSheet, pickLabel, pointedAt, SidebarSheet } from "./Looks";

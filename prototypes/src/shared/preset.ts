@@ -2,8 +2,9 @@
 // with it off the bot goes on, and only this person's screen leaves things out. In D9 there's no switch
 // (D9-3): what the preset a bot goes by brings shows for everyone who may see the bot.
 import { usePresetSwitch } from "../frame/preset";
+import { serverFor } from "./world/known";
 import { allows, NO_DETAILS, readsOf } from "./world/presets";
-import { serverFor } from "./world/servers";
+
 import type { TaskKind } from "./world/turnTypes";
 import type { Bot } from "./world/types";
 import { hasPreset, useWorld } from "./world/world";

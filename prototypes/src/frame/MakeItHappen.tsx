@@ -5,7 +5,7 @@
 import { ChevronDownIcon, ZapIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cannotMake, type Made } from "../shared/world/make";
-import { cannotMakeToServer, type MadeToServer } from "../shared/world/servers";
+import { cannotMakeToServer, type MadeToServer } from "../shared/world/makeServer";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
 

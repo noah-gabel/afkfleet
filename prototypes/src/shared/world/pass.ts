@@ -13,9 +13,10 @@ import {
   withBot,
 } from "./change";
 import { countOf, withMore, without } from "./items";
+import { serverFor } from "./known";
 import { live, liveSkipping } from "./life";
 import { putBack } from "./post";
-import { looking, serverFor } from "./servers";
+import { looking } from "./servers";
 import { stepTurns } from "./turns";
 import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";

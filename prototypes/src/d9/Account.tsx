@@ -1,8 +1,8 @@
 // What a job types on the account because of the preset its bot goes by, and the note on the server's own
 // rules: they stand where a job is set on a bot (D9-3).
 import { ArrowDownLeftIcon, ArrowUpRightIcon, ScaleIcon } from "lucide-react";
+import { knownTo } from "../shared/world/known";
 import { RULES_NOTE } from "../shared/world/presets";
-import { knownTo } from "../shared/world/servers";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { readFor, type Typing, typedBy } from "./words";

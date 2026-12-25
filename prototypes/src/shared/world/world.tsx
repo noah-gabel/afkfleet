@@ -16,6 +16,7 @@ import type { Own } from "../../d3/own";
 import { chatted, happened, withBot } from "./change";
 import { jobOf, serverOf } from "./jobs";
 import { type Made, made } from "./make";
+import { type MadeToServer, madeToServer } from "./makeServer";
 import { beginQuick, SALE_EVERY, skipDay, skipToPayout, tick } from "./pass";
 import type { DetailKey } from "./presets";
 import { newBot, nextName } from "./seed";
@@ -26,8 +27,6 @@ import {
   decided,
   kept,
   lookOver,
-  type MadeToServer,
-  madeToServer,
   menuLooked,
   payoutAnswered,
   picked,
