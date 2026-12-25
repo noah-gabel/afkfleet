@@ -210,7 +210,7 @@ On 2026-12-24 and 25. The user took the order both reviews proposed and added pe
 | D9-6 | "Open menu" types any bare command name and says so first, with what that can mean |
 | D9-7 | "It arrived" also suggests the server's reply to whoever can add it, with one click. Only a line the server wrote counts, never a player's chat |
 | D9-8 | A renamed command: an admin suggests the new one; a bot uses it once someone with Manage on it accepts, with one click for all their bots |
-| D9-9 | Of a private preset, View and Control see the name alone; what it holds needs Manage on the bot. This narrows D9-4 |
+| D9-9 | Of a private preset, View and Control see the name alone; what it holds needs Manage on the bot. This narrows D9-4. One exception: D9-14 |
 | D9-10 | A person can delete their own preset: the bots that use it are shown first and go back to the shipped preset, or their job holds; other people's bots keep the version they accepted |
 | D9-11 | "Keep the old one" may stay for good, with a small hint that there's a newer one |
 | D9-12 | How a number is read, and the texts for someone else's login, change only with a release |
@@ -265,7 +265,7 @@ Presets are right when all of these hold.
 9. **Sharing:** a shared preset can be picked by others for bots they manage. When its owner changes it, their bots keep the version they accepted and show what changed; "Keep the old one" asks no second time and leaves a small hint. A copy is offered its original's changes value by value, and takes none by itself.
 10. **A payout's unknown reply** is never followed by a second payout. Someone with Manage says whether it arrived; "It arrived" suggests the server's line, with the receiver and the amount as blanks, to whoever can add it, who adds it with one click. A line in a player's chat form is never suggested and never counts as a reply.
 11. **A renamed command:** an admin's suggestion changes no bot by itself. A person accepts it for all bots they manage with one press; a bot whose holder hasn't accepted keeps the shipped command, and says so if its job holds over it.
-12. **Who sees what:** someone with View sees a shipped or shared preset's name and values, and of a private one its name alone. Without Manage nobody is sent a private preset's values, a receiver or an amount; the one exception is the names of the commands a job types, shown to Control where that job is set.
+12. **Who sees what:** someone with View sees a shipped or shared preset's name and values, and of a private one its name alone. Where a job is set on a bot that uses a private preset, someone with Control sees the names of the commands that job will type ("/sell"), and nothing else of the preset: no title, button name, label or reply. Someone with View alone doesn't see those names there. Without Manage nobody is sent a private preset's other values, a receiver or an amount, and the server refuses each, not only the screen.
 13. **Deleting:** the bots that use the preset are named before the delete; afterwards they use the shipped preset or their job holds with a reason, and other people's bots keep the version they accepted.
 14. **Nothing of a person is in a preset:** no receiver, amount, coordinate or account name can be saved into one, shipped or own, and the repository's presets pass a check for it.
 

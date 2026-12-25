@@ -343,6 +343,7 @@ Asked because rule 1 keeps commands out of an admin's corrections, so a renamed 
 Asked because D9-4 lets everyone who may see a bot see its preset's values, so a preset marked "Only you see it" could be read by anyone with View on a bot that uses it.
 - **Chosen:** "people with View or Control see only its name. The values need Manage on the bot."
 - **What it binds:** **it narrows D9-4** to shipped and shared presets. Of a preset its owner hasn't shared, someone with View or Control on a bot gets the name; what it holds (commands, titles, button names, labels, replies) is sent only to someone with Manage on a bot that uses it, and to its owner.
+- **Refined the same day by D9-14:** where a job is set, someone with Control sees the names of the commands that job will type, and nothing else of the private preset.
 - **The design track's reading, not asked:** what the bot *reads* with it (a balance) stays shown as before (D3-13, D9-3). And "What it sent and read" still names a command it typed ("/sell") to everyone who may see the bot (D3-12): what an account typed is the business of everyone it's shared with.
 
 ### D9-10. A person can delete their own preset (2026-12-25)
@@ -373,7 +374,7 @@ Asked because a shipped preset applies by itself (D9-2) and nobody has a switch 
 
 ### D9-14. Where a job is set, Control sees the names of the commands a private preset types (2026-12-25)
 Asked because building D9-9 showed that it meets D9-3: someone with Control can set Sell on a shared bot that uses a private preset, and wasn't told what it will type.
-- **Chosen:** where a job is set, Control sees the names of the commands that job will type ("/sell"), and nothing else of the private preset.
+- **Chosen:** "where a job is set, someone with Control sees the names of the commands it will type, and nothing else of the private preset."
 - **Not chosen:** nothing, with a line saying that the preset decides; Control not being able to set such a job.
 - **Reason:** whoever sets a job on an account should know what it types, and these names show anyway in "What it sent and read" once the bot has typed them.
 - **What it binds:** it refines D9-9: of a private preset, the names of the commands a job types are sent to everyone who may set that job on the bot. Its titles, button names, labels and replies stay with Manage.
