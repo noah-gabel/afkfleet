@@ -38,7 +38,7 @@ async fn slow_live_facts_on_vanilla() {
     let mut bench = Bench::new(Server::start(Mode::Offline).await, "vanilla").await;
 
     the_slots_while_a_container_is_open(&mut bench).await;
-    the_drop_key(&bench).await;
+    the_drop_key(&bench, Drops::Happen).await;
     the_vitals_and_the_place(&bench).await;
     the_held_slot_through_a_death(&bench, AfterADeath::SaysNothingOfIt).await;
     a_maximum_that_isnt_20_after_a_join(&mut bench).await;
@@ -54,7 +54,10 @@ async fn slow_live_facts_on_paper() {
     bench.rcon("harness reset").await;
 
     the_slots_while_a_container_is_open(&mut bench).await;
-    the_drop_key(&bench).await;
+    the_drop_key(&bench, Drops::Happen).await;
+    bench.rcon("harness drops cancel").await;
+    the_drop_key(&bench, Drops::AreCancelled).await;
+    bench.rcon("harness drops allow").await;
     the_vitals_and_the_place(&bench).await;
     the_held_slot_through_a_death(&bench, AfterADeath::NamesTheHeldSlot).await;
     a_maximum_that_isnt_20_after_a_join(&mut bench).await;
@@ -62,7 +65,7 @@ async fn slow_live_facts_on_paper() {
     within("disconnect", bench.session.disconnect()).await;
 }
 
-fn health(known: &LiveFacts) -> Option<f32> {
+pub(crate) fn health(known: &LiveFacts) -> Option<f32> {
     Some(known.vitals()?.health?.get())
 }
 
@@ -72,7 +75,7 @@ fn is_in(known: &LiveFacts, dimension: &str) -> bool {
         .is_some_and(|place| place.dimension().as_str() == dimension)
 }
 
-async fn facts(bench: &Bench, parts: LiveParts) -> LiveFacts {
+pub(crate) async fn facts(bench: &Bench, parts: LiveParts) -> LiveFacts {
     within("the facts", bench.session.facts(parts))
         .await
         .expect("the session answers")
@@ -138,7 +141,11 @@ fn not_known(known: &LiveFacts) -> Vec<u16> {
 }
 
 /// Waits until the facts satisfy `done`, a game tick at a time.
-async fn until(bench: &Bench, what: &str, mut done: impl FnMut(&LiveFacts) -> bool) -> LiveFacts {
+pub(crate) async fn until(
+    bench: &Bench,
+    what: &str,
+    mut done: impl FnMut(&LiveFacts) -> bool,
+) -> LiveFacts {
     let deadline = Instant::now() + WITHIN;
     loop {
         let known = facts(bench, LiveParts::ALL).await;
@@ -183,7 +190,7 @@ fn slot(index: u16) -> LiveSlot {
 
 /// What the facts say of slot `index`: `None` if it isn't known, an empty
 /// text for an empty slot.
-fn at(known: &LiveFacts, index: u16) -> Option<String> {
+pub(crate) fn at(known: &LiveFacts, index: u16) -> Option<String> {
     match known.slot(slot(index)) {
         SlotValue::NotKnown => None,
         SlotValue::Empty => Some(String::new()),
@@ -204,7 +211,7 @@ fn heard_so_far(bench: &Bench) -> usize {
     lock(&bench.wire).heard.len()
 }
 
-async fn replace(bench: &Bench, place: &str, with: &str) {
+pub(crate) async fn replace(bench: &Bench, place: &str, with: &str) {
     let done = bench
         .rcon(&format!("item replace entity {NAME} {place} with {with}"))
         .await;
@@ -357,6 +364,11 @@ async fn a_lectern(bench: &Bench) {
 
 /// How many items the server has in the bot's hand, by its own word.
 async fn the_servers_count(bench: &Bench) -> u32 {
+    // Asked first: a hand without an item has no count to tell.
+    let empty = format!("execute unless items entity {NAME} weapon.mainhand *");
+    if bench.rcon(&empty).await.starts_with("Test passed") {
+        return 0;
+    }
     let told = bench
         .rcon(&format!("data get entity {NAME} SelectedItem.count"))
         .await;
@@ -365,55 +377,100 @@ async fn the_servers_count(bench: &Bench) -> u32 {
         .unwrap_or_else(|| panic!("no count in {told:?}"))
 }
 
-/// The bot drops one item of the stack in its hand. The `MEASURE` lines say
-/// what the live facts and a script read of the stack after it, beside what
-/// the server holds; a whole content puts it right.
-async fn the_drop_key(bench: &Bench) {
+/// What becomes of a player's drops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drops {
+    Happen,
+    /// By a plugin, which only a Paper server has.
+    AreCancelled,
+}
+
+/// How many of the stack in the first hotbar slot the live facts know and a
+/// script reads; an empty slot is 0.
+async fn the_bots_count(bench: &Bench) -> (Option<u32>, u32) {
     const HAND: u16 = 36;
+    let known = facts(bench, LiveParts::ALL).await;
+    let known = at(&known, HAND).map(|stack| {
+        let count = stack.split(' ').next().unwrap_or_default();
+        if count.is_empty() {
+            0
+        } else {
+            count.parse().unwrap()
+        }
+    });
+    let inventory = bench.observe().await.menu.inventory;
+    let script = inventory.slot(HAND).and_then(|slot| slot.item());
+    (known, script.map_or(0, |item| item.count().get()))
+}
+
+/// The bot drops from the stack in its hand: one item, the whole stack, the
+/// last item and nothing at all. **A server says nothing of a drop it did**
+/// (measured on vanilla and Paper 26.4.1), so the bot's own copy, which the
+/// live facts and a script read, changes with the key as a vanilla client's
+/// does. Of a drop a plugin cancels Paper tells the slot again.
+async fn the_drop_key(bench: &Bench, drops: Drops) {
     selects(bench, 0).await;
-    replace(bench, "hotbar.0", "minecraft:cobblestone 64").await;
-    until(bench, "the stack in the hand", |known| {
-        known.inventory_is_whole() && holds(known, HAND, "64 minecraft:cobblestone")
-    })
-    .await;
-    let from = heard_so_far(bench);
+    // What it throws lands out of its reach.
+    let look = GameAction::Look {
+        yaw: 0.0,
+        pitch: -30.0,
+    };
+    bench.perform(look).await;
+    for (key, before, after) in [
+        (Key::Drop, 64, 63),
+        (Key::DropStack, 64, 0),
+        (Key::Drop, 1, 0),
+        (Key::DropStack, 1, 0),
+        (Key::Drop, 0, 0),
+        (Key::DropStack, 0, 0),
+    ] {
+        // One the slot never held: a server tells only what changed.
+        replace(bench, "hotbar.0", "minecraft:dirt 2").await;
+        until(bench, "2 dirt in the hand", |known| {
+            holds(known, 36, "2 minecraft:dirt")
+        })
+        .await;
+        let (stack, known_as) = match before {
+            0 => ("minecraft:air".to_owned(), String::new()),
+            count => (
+                format!("minecraft:cobblestone {count}"),
+                format!("{count} minecraft:cobblestone"),
+            ),
+        };
+        replace(bench, "hotbar.0", &stack).await;
+        until(bench, "the stack to drop from", |known| {
+            holds(known, 36, &known_as)
+        })
+        .await;
+        assert_eq!(the_bots_count(bench).await, (Some(before), before));
+        let from = heard_so_far(bench);
 
-    let drop = GameAction::Tap(Input::Key(Key::Drop));
-    bench.perform(drop).await;
+        bench.perform(GameAction::Tap(Input::Key(key))).await;
 
-    let mut passed = 0;
-    // A game tick, a look (400 ms), a second after that, and ten more.
-    for ticks in [1, 8, 28, 228] {
-        ticks_pass(&bench.session, ticks - passed).await;
-        passed = ticks;
-        let known = facts(bench, LiveParts::ALL).await;
-        let seen = bench.observe().await.menu.inventory;
-        let script = seen.slot(HAND).and_then(|slot| slot.item());
+        let at_once = the_bots_count(bench).await;
+        // A look (400 ms) and more than a second after it.
+        ticks_pass(&bench.session, 30).await;
+        let then = the_bots_count(bench).await;
+        let servers = the_servers_count(bench).await;
+        let said = heard_since(bench, from);
         eprintln!(
-            "MEASURE {} live facts: {ticks} ticks after the drop key the bot knows {:?} in its \
-             hand, a script reads {:?}, the server has {}; the server said {:?}",
-            bench.name,
-            at(&known, HAND),
-            script.map(|item| item.count().get()),
-            the_servers_count(bench).await,
-            heard_since(bench, from)
+            "MEASURE {} {key:?} of {before}, drops {drops:?}: at once {at_once:?}, then {then:?}, \
+             the server has {servers}; it said {said:?}",
+            bench.name
         );
         // Never picked up again.
         bench.rcon("kill @e[type=minecraft:item]").await;
+        let after = match drops {
+            Drops::Happen => {
+                assert_eq!(at_once, (Some(after), after), "{key:?} of {before}");
+                after
+            }
+            // How soon the server's word comes is its own.
+            Drops::AreCancelled => before,
+        };
+        assert_eq!(servers, after, "{key:?} of {before}");
+        assert_eq!(then, (Some(after), after), "{key:?} of {before}");
     }
-    assert_eq!(the_servers_count(bench).await, 63);
-
-    let (x, y, _) = CHEST;
-    bench
-        .use_at(f64::from(x) + 0.5, f64::from(y) + 0.5, 0.5)
-        .await;
-    bench.screen("Chest").await;
-    until(bench, "the stack as the server has it", |known| {
-        holds(known, HAND, "63 minecraft:cobblestone")
-    })
-    .await;
-    bench.close().await;
-    until(bench, "every slot again", LiveFacts::inventory_is_whole).await;
 }
 
 /// Health, its maximum and food as the server says them, through a death.
@@ -495,7 +552,7 @@ enum AfterADeath {
 }
 
 /// The hotbar slot the server has the bot hold, by its own word.
-async fn the_servers_held(bench: &Bench) -> u8 {
+pub(crate) async fn the_servers_held(bench: &Bench) -> u8 {
     let told = bench
         .rcon(&format!("data get entity {NAME} SelectedItemSlot"))
         .await;
@@ -504,8 +561,16 @@ async fn the_servers_held(bench: &Bench) -> u8 {
         .unwrap_or_else(|| panic!("no slot in {told:?}"))
 }
 
+/// The hotbar slots the bot named to the server since `before` lines of
+/// `Wire::talk`.
+pub(crate) fn slots_named_since(bench: &Bench, before: usize) -> Vec<u16> {
+    (lock(&bench.wire).talk.iter().skip(before))
+        .filter_map(|(_, line)| line.strip_prefix("bot: holds slot ")?.parse().ok())
+        .collect()
+}
+
 /// The bot selects a hotbar slot, and azalea's next tick tells the server.
-async fn selects(bench: &Bench, slot: u8) {
+pub(crate) async fn selects(bench: &Bench, slot: u8) {
     let slot = HotbarSlot::try_from(slot).unwrap();
     let action = GameAction::SelectHotbarSlot { slot };
     assert_eq!(
@@ -518,8 +583,9 @@ async fn selects(bench: &Bench, slot: u8) {
 /// A bot that selected another slot than the first dies and respawns, once
 /// with a server that drops the inventory and once with one that keeps it.
 /// Paper then says which slot is held. **Vanilla doesn't, and it's the first
-/// one or the bot's own:** nobody knows, and no slot with it, until the bot
-/// names one itself.
+/// one or the bot's own:** the bot names the one it holds, once. Then the
+/// bot, the server and the live facts have the same one, and every slot is
+/// known.
 async fn the_held_slot_through_a_death(bench: &Bench, after_it: AfterADeath) {
     for keeps in [false, true] {
         let rule = bench
@@ -537,6 +603,7 @@ async fn the_held_slot_through_a_death(bench: &Bench, after_it: AfterADeath) {
         })
         .await;
         let died = heard_so_far(bench);
+        let named = lock(&bench.wire).talk.len();
         assert_eq!(within("the respawn", bench.session.respawn()).await, Ok(()));
         until(bench, "a living bot's health", |known| {
             health(known).is_some_and(|health| health > 0.0)
@@ -546,29 +613,25 @@ async fn the_held_slot_through_a_death(bench: &Bench, after_it: AfterADeath) {
 
         let servers = the_servers_held(bench).await;
         let alive = facts(bench, LiveParts::ALL).await;
+        let named = slots_named_since(bench, named);
         eprintln!(
-            "MEASURE {} live facts: after a death that keeps the inventory: {keeps}, the server \
-             has slot {servers} held, the bot knows {:?} and {} slots; the server said {:?}",
+            "MEASURE {} live facts: after a death that keeps the inventory: {keeps}, the bot named \
+             {named:?}, the server has slot {servers} held, the bot knows {:?} and {} slots; the \
+             server said {:?}",
             bench.name,
             alive.held(),
             LiveSlot::COUNT - not_known(&alive).len(),
             heard_since(bench, died)
         );
-        match after_it {
-            AfterADeath::NamesTheHeldSlot => {
-                assert_eq!(alive.held().map(HotbarSlot::get), Some(servers));
-                assert!(alive.inventory_is_whole(), "{}", shown(&alive));
-            }
-            AfterADeath::SaysNothingOfIt => {
-                assert_eq!(servers, if keeps { 4 } else { 0 });
-                assert_eq!(alive.held(), None);
-                assert_eq!(not_known(&alive).len(), LiveSlot::COUNT);
-                // The bot believes it's selected, so nothing goes out.
-                selects(bench, 4).await;
-                assert_eq!(the_servers_held(bench).await, servers);
-                assert_eq!(facts(bench, LiveParts::ALL).await.held(), None);
-            }
-        }
+        let expected: &[u16] = match after_it {
+            AfterADeath::NamesTheHeldSlot => &[],
+            AfterADeath::SaysNothingOfIt => &[4],
+        };
+        assert_eq!(named, expected);
+        assert_eq!(servers, 4);
+        assert_eq!(bench.observe().await.facts.bot().selected.get(), 4);
+        assert_eq!(alive.held().map(HotbarSlot::get), Some(4));
+        assert!(alive.inventory_is_whole(), "{}", shown(&alive));
 
         selects(bench, 6).await;
         assert_eq!(the_servers_held(bench).await, 6);

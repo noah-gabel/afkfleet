@@ -26,6 +26,8 @@ mod chat_lines;
 mod checks;
 #[cfg(feature = "fault-injection")]
 mod containment;
+#[cfg(feature = "fault-injection")]
+mod hand;
 mod harness;
 #[cfg(feature = "fault-injection")]
 mod live;

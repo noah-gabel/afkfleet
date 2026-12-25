@@ -2,16 +2,14 @@
 //! into whatever frames, **a slot that's known is what the server told of it
 //! last, and a held slot that's known is the one the server has** (ADR-0063,
 //! F2): the orders [`super`]'s cases don't name, through azalea's own reader
-//! and handlers. **The one value that isn't the server's is a click's
-//! prediction, until the click is answered:** the server reads what the bot
-//! sends in its own time, and does a click, puts it back or drops it.
+//! and handlers. **Two values aren't the server's:** a click's prediction,
+//! until the click is answered, and what the drop key took from the slot
+//! since the server told it. The server reads what the bot sends in its own
+//! time, and does a click, puts it back or drops it; of a drop it says
+//! nothing.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
 
-use azalea::ecs::observer::On;
-use azalea::packet::game::{DeathEvent, SendGamePacketEvent};
-use azalea::protocol::packets::game::ServerboundGamePacket;
 use fleet_core::mc::SessionEvent;
 use fleet_core::script::menu::ScreenKind;
 use fleet_core::system::SecureRandom as _;
@@ -38,8 +36,28 @@ enum FromTheBot {
         is_old: bool,
     },
     Close,
+    /// The drop key, with one of the bot's slots in its hand.
+    Drop {
+        slot: usize,
+        whole: bool,
+        /// Whether the server told the slot since: then the bot has that, and
+        /// what the server takes from it goes unsaid. **The one gap,** as
+        /// of a vanilla client (`menu::hand`): what the bot knows is what
+        /// the server told last, not what it has.
+        is_crossed: bool,
+    },
     /// The statistics request behind a click or a close.
     Barrier,
+}
+
+/// What the drop key leaves of `stack`.
+fn left_of(stack: &ItemStack, whole: bool) -> ItemStack {
+    match stack {
+        ItemStack::Present(item) if !whole && item.count > 1 => {
+            ItemStack::new(item.kind, item.count - 1)
+        }
+        _ => ItemStack::Empty,
+    }
 }
 
 /// What a quiet server does, by its number in [`Server::says`]: a slot told
@@ -57,6 +75,11 @@ struct Server {
     slots: Vec<Last>,
     /// The hotbar slot it has the bot hold, whether it said so or not.
     held: u8,
+    /// Whether it told the bot's whole inventory in this world.
+    told_all: bool,
+    /// Whether it heard that the bot's client has loaded in this world. Until
+    /// then it may do what the bot's keys say or not.
+    loaded: bool,
     /// The window it opened last, whether the bot saw it open or not. It may
     /// go on telling the bot's slots there once it's closed.
     window: Option<(i32, MenuKind)>,
@@ -98,6 +121,8 @@ impl Server {
             is_quiet: seed % 2 == 1,
             slots: vec![Last::Nothing; 46],
             held: 0,
+            told_all: false,
+            loaded: false,
             window: None,
             open: None,
             unread: VecDeque::new(),
@@ -129,7 +154,52 @@ impl Server {
         self.slots[slot] = Last::Told(item.clone());
         self.predicted.retain(|(of, _)| *of != slot);
         self.no_click_is_new();
+        for unread in &mut self.unread {
+            if let FromTheBot::Drop {
+                slot: of,
+                is_crossed,
+                ..
+            } = unread
+            {
+                *is_crossed |= *of == slot;
+            }
+        }
         item
+    }
+
+    /// The bot's drop is on its way: what a click predicts of the slot is one
+    /// drop less too.
+    fn is_sent_a_drop(&mut self, slot: usize, whole: bool) {
+        for (of, item) in &mut self.predicted {
+            if *of == slot {
+                *item = left_of(item, whole);
+            }
+        }
+        self.unread.push_back(FromTheBot::Drop {
+            slot,
+            whole,
+            is_crossed: false,
+        });
+    }
+
+    /// What the bot has in `slot` of what the server told last: without what
+    /// it dropped since.
+    fn told_and_dropped(&self, slot: usize) -> Last {
+        let Last::Told(mut item) = self.slots[slot].clone() else {
+            return Last::Nothing;
+        };
+        for unread in &self.unread {
+            if let FromTheBot::Drop {
+                slot: of,
+                whole,
+                is_crossed: false,
+            } = unread
+                && *of == slot
+            {
+                item = left_of(&item, *whole);
+            }
+        }
+        Last::Told(item)
     }
 
     fn forgets_all(&mut self) {
@@ -170,6 +240,8 @@ impl Server {
     /// another dimension it's the same player, whose screen may be open still:
     /// the server goes on telling in its window until it closes it.
     fn respawns(&mut self) -> Vec<Vec<u8>> {
+        self.told_all = false;
+        self.loaded = false;
         let keeps = [0, 1, 3, 3][self.below(4)];
         if keeps == 3 {
             self.forgets_all();
@@ -218,6 +290,19 @@ impl Server {
                 self.window = None;
                 ("the bot's close read", vec![])
             }
+            // Whatever it has open, and without a word.
+            FromTheBot::Drop {
+                slot,
+                whole,
+                is_crossed,
+            } => {
+                if let Last::Told(item) = &self.slots[slot]
+                    && !is_crossed
+                {
+                    self.slots[slot] = Last::Told(left_of(item, whole));
+                }
+                ("a drop", vec![])
+            }
             // It has another one open by now, and says nothing.
             FromTheBot::Click { window, .. }
                 if window != self.open.map_or(0, |(number, _)| number) =>
@@ -242,6 +327,7 @@ impl Server {
 
     /// Window 0's whole content.
     fn inventory(&mut self) -> Vec<u8> {
+        self.told_all = true;
         let items = (0..46).map(|slot| self.tells(slot)).collect();
         sent(&content(0, items))
     }
@@ -339,6 +425,8 @@ impl Server {
         match self.below(7) {
             0 => {
                 self.moves_the_bot();
+                self.told_all = false;
+                self.loaded = false;
                 self.holds_any();
                 let packets = vec![
                     start_configuration(),
@@ -372,6 +460,7 @@ impl Server {
                 // It says nothing more of the held slot, and the same player
                 // may go on with its screen.
                 self.forgets_all();
+                self.loaded = false;
                 let packet = cut(&respawn_keeping(3));
                 ("a respawn nobody can read", vec![packet])
             }
@@ -390,8 +479,9 @@ impl Server {
     }
 }
 
-/// Each slot that's known is what `server` told last, or what the click it
-/// hasn't answered predicts, and the held one the one it has.
+/// Each slot that's known is what `server` told last without what the bot
+/// dropped since, or what the click it hasn't answered predicts, and the held
+/// one the one it has.
 fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
     let facts = scene.facts();
     let held = facts.held().map(HotbarSlot::get);
@@ -402,7 +492,7 @@ fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
     );
     for index in LiveSlot::all() {
         let slot = usize::from(index.get());
-        let last = &server.slots[slot];
+        let last = server.told_and_dropped(slot);
         let known = match facts.slot(index) {
             SlotValue::NotKnown => continue,
             SlotValue::Empty => ItemStack::Empty,
@@ -413,7 +503,7 @@ fn assert_known_is_the_latest(scene: &Scene, server: &Server, said: &[String]) {
         };
         let predicted = (server.predicted.iter()).any(|of| *of == (slot, known.clone()));
         assert!(
-            predicted || *last == Last::Told(known),
+            predicted || last == Last::Told(known),
             "slot {index:?} is known as {:?}, and the server told {last:?} last: {said:#?}",
             facts.slot(index)
         );
@@ -472,6 +562,16 @@ impl Session {
                 }
                 ServerboundGamePacket::ClientCommand(_) => {
                     self.server.unread.push_back(FromTheBot::Barrier);
+                }
+                ServerboundGamePacket::PlayerLoaded(_) => self.server.loaded = true,
+                ServerboundGamePacket::PlayerAction(did) => {
+                    if !self.server.loaded && self.server.below(2) == 0 {
+                        self.said.push("a drop the server doesn't do".to_owned());
+                        continue;
+                    }
+                    let slot = 36 + usize::from(self.server.held);
+                    let whole = did.action == PlayerAction::DropAllItems;
+                    self.server.is_sent_a_drop(slot, whole);
                 }
                 // This one reaches it at once here.
                 ServerboundGamePacket::SetCarriedItem(held) => {
@@ -548,13 +648,31 @@ impl Session {
         }
     }
 
+    /// After a game tick with the bot's client loaded, both have the same
+    /// hotbar slot selected, whatever the server said or didn't, and the facts
+    /// know it: a server takes a slot's name before it heard of the load too.
+    fn assert_the_hand_is_one(&self) {
+        if !self.server.told_all {
+            return;
+        }
+        let held = self.scene.facts().held().map(HotbarSlot::get);
+        assert_eq!(
+            (held, self.scene.selected()),
+            (Some(self.server.held), self.server.held),
+            "the slot the facts know and the bot's, beside the server's: {:#?}",
+            self.said
+        );
+    }
+
     /// What the bot does by itself between two frames.
     fn the_bot_acts(&mut self) {
         let screen = self.scene.view().screen.map(|screen| screen.id());
         self.clicks();
         if self.server.below(3) == 0 {
+            self.scene.loads();
             self.scene.ticks(Duration::from_millis(50));
-            self.after("a game tick");
+            self.after("a game tick, the bot's client loaded");
+            self.assert_the_hand_is_one();
         }
         if self.server.below(20) == 0 {
             self.scene.ticks(ClickGate::UNANSWERED_AFTER);
@@ -570,6 +688,12 @@ impl Session {
                 self.after("the bot opens its inventory");
             }
             _ => {}
+        }
+        // While a screen is open the keys do nothing.
+        if self.server.below(3) == 0 {
+            let key = [Key::Drop, Key::DropStack][self.server.below(2)];
+            self.scene.taps(key);
+            self.after(&format!("the bot taps {key:?}"));
         }
         if self.server.below(6) == 0 {
             let slot = u8::try_from(self.server.below(9)).unwrap();

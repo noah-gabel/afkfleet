@@ -707,6 +707,232 @@ mod tests {
         }
     }
 
+    // --- The slot in the hand ahead of what the tick does with it (P18.28) ---
+
+    use azalea::JoinedClientBundle;
+    use azalea::core::game_type::GameMode;
+    use azalea::entity::InLoadedChunk;
+    use azalea::interact::StartUseItemQueued;
+    use azalea::protocol::packets::game::ClientboundSetHeldSlot;
+    use azalea::protocol::packets::game::s_interact::InteractionHand;
+    use azalea::protocol::packets::game::s_player_action;
+
+    /// What a server hears of the bot's hand in a game tick.
+    #[derive(Debug, Clone, PartialEq)]
+    enum OfTheHand {
+        /// The bot's client has loaded.
+        Loaded,
+        /// The bot has this hotbar slot selected.
+        Names(u16),
+        /// It starts to mine a block.
+        Mines,
+        /// It uses the item it holds.
+        Uses,
+        /// It lets go of the use button.
+        LetsGo,
+    }
+
+    /// A session's real App and its bot, on the ground in a loaded chunk, in
+    /// survival, with what its server hears of its hand.
+    struct HandScene {
+        app: App,
+        bot: Entity,
+        heard: Kept<OfTheHand>,
+        _world: Box<dyn core::any::Any>,
+    }
+
+    impl HandScene {
+        fn new() -> Self {
+            let heard = Kept::default();
+            let (events, _) = event_channel();
+            let mut app = build_app(stamps(), events, signing(), respawns(), |app| {
+                let heard = Arc::clone(&heard);
+                app.add_observer(move |packet: On<SendGamePacketEvent>| {
+                    let of_the_hand = match &packet.event().packet {
+                        ServerboundGamePacket::PlayerLoaded(_) => OfTheHand::Loaded,
+                        ServerboundGamePacket::SetCarriedItem(named) => {
+                            OfTheHand::Names(named.slot)
+                        }
+                        ServerboundGamePacket::PlayerAction(did)
+                            if did.action == s_player_action::Action::StartDestroyBlock =>
+                        {
+                            OfTheHand::Mines
+                        }
+                        ServerboundGamePacket::PlayerAction(did)
+                            if did.action == s_player_action::Action::ReleaseUseItem =>
+                        {
+                            OfTheHand::LetsGo
+                        }
+                        ServerboundGamePacket::UseItem(_) => OfTheHand::Uses,
+                        _ => return,
+                    };
+                    heard.lock().unwrap().push(of_the_hand);
+                });
+            });
+            let (bot, world) = a_bot_with_an_elytra_on(&mut app, Around::Stone);
+            app.world_mut().entity_mut(bot).insert((
+                JoinedClientBundle::default(),
+                GameMode::Survival,
+                InLoadedChunk,
+            ));
+            Self {
+                app,
+                bot,
+                heard,
+                _world: world,
+            }
+        }
+
+        fn receives(&mut self, packet: ClientboundGamePacket) {
+            process_packet(self.app.world_mut(), self.bot, &packet);
+            crate::testing::receive(&mut self.app, self.bot, packet);
+            self.app.update();
+        }
+
+        /// The server tells the bot's inventory: bread in the first hotbar
+        /// slot.
+        fn told_the_inventory(&mut self) {
+            let mut items = vec![ItemStack::Empty; 46];
+            items[36] = ItemStack::new(ItemKind::Bread, 5);
+            self.receives(ClientboundGamePacket::ContainerSetContent(
+                ClientboundContainerSetContent {
+                    container_id: 0,
+                    state_id: 1,
+                    items,
+                    carried_item: ItemStack::Empty,
+                },
+            ));
+        }
+
+        /// The bot is about to mine a block above its feet, as azalea has it
+        /// between two game ticks.
+        fn about_to_mine(&mut self) {
+            self.app
+                .world_mut()
+                .entity_mut(self.bot)
+                .insert(MiningQueued {
+                    position: BlockPos::new(0, 71, 1),
+                    direction: Face::Up,
+                    force: true,
+                });
+        }
+
+        fn about_to_use(&mut self) {
+            self.app
+                .world_mut()
+                .entity_mut(self.bot)
+                .insert(StartUseItemQueued {
+                    hand: InteractionHand::MainHand,
+                    force_block: None,
+                });
+        }
+
+        fn selects(&mut self, slot: u8) {
+            let mut inventory = self.app.world_mut().get_mut::<Inventory>(self.bot).unwrap();
+            inventory.selected_hotbar_slot = slot;
+        }
+
+        /// What the server hears of the bot's hand in so many game ticks.
+        fn hears(&mut self, ticks: usize) -> Vec<OfTheHand> {
+            self.heard.lock().unwrap().clear();
+            for _ in 0..ticks {
+                self.app.world_mut().run_schedule(GameTick);
+            }
+            self.heard.lock().unwrap().clone()
+        }
+    }
+
+    /// A server that made the bot's player anew doesn't say which hotbar slot
+    /// it selected. The bot names its own in the tick in which its client has
+    /// loaded: right behind that word, and ahead of everything the tick does
+    /// with what's in the hand.
+    #[test]
+    fn a_slot_nobody_knows_is_named_behind_the_load_and_ahead_of_the_ticks_mining_and_use() {
+        let mut scene = HandScene::new();
+        let world = scene.app.world_mut();
+        world.entity_mut(scene.bot).remove::<HasClientLoaded>();
+        scene.told_the_inventory();
+        scene.selects(4);
+        // The left button is down, or the guards of mining would stop it.
+        let left = GameAction::Press(Input::Mouse(MouseButton::Left));
+        assert_eq!(script::act(scene.app.world_mut(), scene.bot, left), Ok(()));
+        scene.about_to_mine();
+        scene.about_to_use();
+
+        let heard = scene.hears(1);
+
+        assert_eq!(
+            heard,
+            [
+                OfTheHand::Loaded,
+                OfTheHand::Names(4),
+                OfTheHand::Mines,
+                OfTheHand::Uses
+            ]
+        );
+    }
+
+    /// The server judges the start of mining by the tool it has in the bot's
+    /// hand, and places or uses what it has there. So a slot the bot selected
+    /// since the last game tick is named ahead of both, and once, whether
+    /// azalea or fleet-mc does it.
+    #[rstest::rstest]
+    #[case::a_selection_alone(false, false)]
+    #[case::the_start_of_mining(true, false)]
+    #[case::a_use(false, true)]
+    #[case::both(true, true)]
+    fn a_selected_slot_is_named_once_and_ahead_of_what_its_tick_does_with_it(
+        #[case] mines: bool,
+        #[case] uses: bool,
+    ) {
+        let mut scene = HandScene::new();
+        scene.receives(ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot {
+            slot: 0,
+        }));
+        scene.told_the_inventory();
+        let left = GameAction::Press(Input::Mouse(MouseButton::Left));
+        assert_eq!(script::act(scene.app.world_mut(), scene.bot, left), Ok(()));
+        let before = scene.hears(2);
+        scene.selects(4);
+        if mines {
+            scene.about_to_mine();
+        }
+        if uses {
+            scene.about_to_use();
+        }
+
+        let heard = scene.hears(3);
+
+        assert_eq!(before, []);
+        let mut expected = vec![OfTheHand::Names(4)];
+        expected.extend(mines.then_some(OfTheHand::Mines));
+        expected.extend(uses.then_some(OfTheHand::Uses));
+        assert_eq!(heard, expected);
+    }
+
+    /// The bot holds the use button until its bread is eaten, and selects
+    /// another slot: there's nothing to eat there, so the hold ends in the
+    /// next game tick. The slot goes ahead of the release, as a vanilla client
+    /// sends them: a server does the release with what the bot was using, and
+    /// a bow would shoot.
+    #[test]
+    fn a_hold_that_ends_in_the_tick_lets_go_behind_the_selected_slot() {
+        let mut scene = HandScene::new();
+        scene.receives(ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot {
+            slot: 0,
+        }));
+        scene.told_the_inventory();
+        let eats = GameAction::HoldUntilUsed;
+        assert_eq!(script::act(scene.app.world_mut(), scene.bot, eats), Ok(()));
+        let before = scene.hears(3);
+        scene.selects(4);
+
+        let heard = scene.hears(3);
+
+        assert_eq!(before, [OfTheHand::Uses]);
+        assert_eq!(heard, [OfTheHand::Names(4), OfTheHand::LetsGo]);
+    }
+
     // --- What each direction key gives, the vanilla way round (P17.15) ---
 
     use azalea::entity::{LookDirection, input_vector};

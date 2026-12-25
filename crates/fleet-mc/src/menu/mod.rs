@@ -56,6 +56,10 @@
 //! - **Keys and buttons** (M8): a screen opening lets go of all of them,
 //!   and none goes down while it's open ([`screen_open`]). A sign editor
 //!   holds none back: the server never sees a client's sign screen.
+//! - **The hotbar slot in the bot's hand** ([`hand`]) is named to the server
+//!   where the two may differ and azalea says nothing: after a death on a
+//!   vanilla server above all. What the drop key takes from it leaves the
+//!   bot's own copy, since the server says nothing of it.
 //! - **A batch of shift-clicks of several groups** (ADR-0058): its first
 //!   group goes out in the job that lets it out, as a click does (`send`);
 //!   then each game tick ([`pace`]) its next group, at least a tick after
@@ -72,6 +76,7 @@
 //! ADR-0051 says.
 
 mod canon;
+mod hand;
 mod lost;
 mod own;
 #[cfg(test)]
@@ -108,6 +113,7 @@ use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
 use azalea::interact::handle_start_use_item_queued;
 use azalea::inventory::{Menu, Player};
+use azalea::loading::player_loaded_packet;
 use azalea::mining::MiningSystems;
 use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::physics::PhysicsSystems;
@@ -126,6 +132,7 @@ use fleet_core::script::menu::{
 use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
+pub(crate) use self::hand::{Dropped, drop_from_the_hand, name_before_an_action};
 pub(crate) use self::lost::placed;
 use self::own::OwnSlots;
 pub(crate) use self::own::own_slots;
@@ -645,13 +652,20 @@ impl Plugin for MenuPlugin {
             )
             // The bot names its selected hotbar slot to the server, whoever
             // selected it: azalea sends it in the next tick, unless it named
-            // the same one last. azalea sends a packet only in the game.
+            // the same one last, and then `hand` does where it must. And it
+            // says when its client has loaded. azalea sends a packet only in
+            // the game.
             .add_observer(
                 |sent: On<SendGamePacketEvent>, mut bots: Query<&mut Menus, With<InGameState>>| {
-                    if let ServerboundGamePacket::SetCarriedItem(held) = &sent.packet
-                        && let Ok(mut menus) = bots.get_mut(sent.sent_by)
-                    {
-                        menus.own.held_named(held.slot);
+                    let Ok(mut menus) = bots.get_mut(sent.sent_by) else {
+                        return;
+                    };
+                    match &sent.packet {
+                        ServerboundGamePacket::SetCarriedItem(held) => {
+                            menus.own.held_named(held.slot);
+                        }
+                        ServerboundGamePacket::PlayerLoaded(_) => menus.own.told_the_load(),
+                        _ => {}
                     }
                 },
             )
@@ -677,9 +691,19 @@ impl Plugin for MenuPlugin {
             // of what the tick sends. That's azalea's mining (the held
             // tool), its use of the held item, its physics (a worn elytra),
             // the held slot it sends and what the equipment changes.
+            //
+            // The bot's hotbar slot, where azalea doesn't name it, or names it
+            // only behind the start of mining, goes out ahead of all of it
+            // too, and right behind the word that the bot's client has
+            // loaded: so the server has it before the first thing the bot
+            // does with what it holds.
             .add_systems(
                 GameTick,
-                (pace, expire)
+                (
+                    hand::name_the_slot.after(player_loaded_packet),
+                    pace,
+                    expire,
+                )
                     .chain()
                     .before(MiningSystems)
                     .before(handle_start_use_item_queued)
