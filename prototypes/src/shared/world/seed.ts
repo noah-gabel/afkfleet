@@ -379,9 +379,10 @@ export function seed(persona: Persona): World {
   };
 }
 
-/** The names a newly linked account gets, the first free one. */
-export function nextName(world: World): string {
+/** The names a newly linked account gets, the first free one that's none of `not`. */
+export function nextName(world: World, not: readonly string[] = []): string {
   const taken = new Set([
+    ...not,
     ...world.accounts.map((account) => account.name),
     ...world.approvals.map((approval) => approval.name),
   ]);

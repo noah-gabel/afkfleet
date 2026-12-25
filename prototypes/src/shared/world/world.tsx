@@ -37,7 +37,7 @@ import {
   takenBack,
   tookOver,
 } from "./servers";
-import { type SetupAction, setUp } from "./setup";
+import { isPending, type SetupAction, setUp } from "./setup";
 import { type Shown, shown } from "./show";
 import {
   commandLeft,
@@ -152,15 +152,27 @@ function reduce(world: World, action: Action): World {
         ),
         { kind: "job", phrase: `started ${action.bot}'s job again`, bot: action.bot },
       );
-    case "start":
-      return happened(
-        withBot(setUp(world, { do: "started", bot: action.bot }), action.bot, (bot) => ({
-          ...bot,
-          state: "starting",
-          settlesAt: world.clock + SETTLES * world.speed,
-        })),
-        { kind: "bot", phrase: `started ${action.bot}`, bot: action.bot },
-      );
+    case "start": {
+      const next = setUp(world, { do: "started", bot: action.bot });
+      // D6: pressed while its account waits for an admin, it begins by itself after that.
+      return isPending(world, action.bot)
+        ? happened(
+            withBot(next, action.bot, (bot) => ({ ...bot, state: "approval", since: world.clock })),
+            {
+              kind: "bot",
+              phrase: `pressed Start for ${action.bot}, which waits for approval`,
+              bot: action.bot,
+            },
+          )
+        : happened(
+            withBot(next, action.bot, (bot) => ({
+              ...bot,
+              state: "starting",
+              settlesAt: world.clock + SETTLES * world.speed,
+            })),
+            { kind: "bot", phrase: `started ${action.bot}`, bot: action.bot },
+          );
+    }
     case "stop":
       return happened(
         withBot(world, action.bot, (bot) => ({

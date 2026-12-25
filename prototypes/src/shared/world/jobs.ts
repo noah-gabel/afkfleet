@@ -1,8 +1,9 @@
 // The jobs, the quick actions and the servers: what every person's fake fleet shares. The jobs'
 // list is a placeholder until D3 decides what a job is and how one is set up.
+import { whenHandedBack } from "../bot/state";
 import { count, money, span } from "../format";
 import { countOf } from "./items";
-import type { ActionId, Bot, JobId, Server, ServerId } from "./types";
+import type { ActionId, Bot, JobId, Server, ServerId, World } from "./types";
 
 export interface Counter {
   label: string;
@@ -111,10 +112,12 @@ export function jobLine(bot: Bot, clock: number): string {
       return "Begins when you start the bot";
     case "approval":
       return "An admin approves its account first";
+    case "refused":
+      return "An admin refused its account";
     case "unset":
       return "Nobody has said yet where it plays and what it does";
     case "taken":
-      return "Its job goes on when you hand it back";
+      return whenHandedBack(bot);
   }
 }
 
@@ -129,6 +132,13 @@ export const ACTION_IDS: readonly ActionId[] = ["sell", "payout", "balance"];
 
 /** The Minecraft version the bots speak. */
 export const BOTS_VERSION = "26.4.1";
+
+/** The same now: in D6 the bots can move to a newer one. */
+export const botsVersion = ({ setup }: World): string => setup?.version ?? BOTS_VERSION;
+
+/** What `server` runs now: one that ran the bots' version moved with them. */
+export const versionOf = (server: Pick<Server, "version">, world: World): string =>
+  server.version === BOTS_VERSION ? botsVersion(world) : server.version;
 
 export const SERVERS: readonly Server[] = [
   {

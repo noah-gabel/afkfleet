@@ -3,7 +3,7 @@
 // why instead of doing nothing. Each of them is undone by Start over, and the ones that last have their own
 // way back here.
 import { ChevronDownIcon, ZapIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { cannotMake, type Made } from "../shared/world/make";
 import { cannotMakeToServer, type MadeToServer } from "../shared/world/makeServer";
 import { cannotMakeSetup, type MadeSetup, makeSetup } from "../shared/world/makeSetup";
@@ -39,19 +39,42 @@ const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
   { what: "private", label: "sam puts a private preset on Miner_2" },
 ];
 
-/** D6: at the door, around a new bot, and what comes of waiting for the person's own Minecraft. */
+/** D6, the first run: at the door, at Microsoft's code, and while an admin's word is waited for. */
 const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "fill", label: "Fill in this page" },
   { what: "paste-address", label: "Paste only the address" },
   { what: "paste-refused", label: "Paste an invitation that's used or too old" },
   { what: "paste-silent", label: "Paste one whose server doesn't answer" },
+  { what: "paste-user", label: "Paste an address that hides another one" },
+  { what: "paste-path", label: "Paste an address with more behind it" },
+  { what: "paste-two-addresses", label: "Paste one with two addresses" },
+  { what: "paste-two-codes", label: "Paste one with two codes" },
+  { what: "paste-own-ca", label: "Paste one of a fleet with its own certificate" },
+  { what: "other-certificate", label: "Choose a certificate file that's another one" },
+  { what: "unfinished", label: "You closed afkfleet before your 2FA was set up" },
   { what: "signed-in", label: "You sign in at Microsoft now" },
+  { what: "declined", label: "It's declined at Microsoft" },
+  { what: "expired", label: "Microsoft's code runs out" },
+  { what: "taken", label: "The account is linked already, by somebody else" },
+  { what: "no-java", label: "The account has no Minecraft: Java Edition" },
+  { what: "too-many", label: "Too many bots for a Member" },
   { what: "approved", label: "An admin approves your bot" },
+  { what: "refused", label: "An admin refuses your bot" },
+  { what: "reopen", label: "Close afkfleet and open it again" },
+  { what: "new-pc", label: "Sit down at a new PC" },
+];
+
+/** D6: what comes of waiting for the person's own Minecraft, and what others do. */
+const AT_PLAY: readonly { what: MadeSetup; label: string }[] = [
   { what: "works", label: "Your Minecraft arrives" },
   { what: "version", label: "Your Minecraft is the wrong version" },
+  { what: "versions", label: "Its number means two versions" },
   { what: "nothing", label: "No Minecraft arrives" },
   { what: "port", label: "The port is taken" },
-  { what: "reopen", label: "Close afkfleet and open it again" },
+  { what: "new-version", label: "The bots move to a new Minecraft version" },
+  { what: "held", label: "sam plays as this bot" },
+  { what: "held-over", label: "sam hands it back" },
+  { what: "own-ca", label: "The fleet has a certificate of its own" },
 ];
 
 export function MakeItHappen({
@@ -101,20 +124,30 @@ export function MakeItHappen({
       </BarButton>
       {open ? (
         <span className="absolute top-full left-0 z-20 mt-1.5 flex max-h-[calc(100vh-8rem)] w-76 flex-col overflow-y-auto rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
-          {world.setup === null ? null : (
-            <>
-              <span className="px-2 py-1 text-frame-muted">In the first run and on this PC</span>
-              <Entries
-                all={AT_FIRST}
-                why={(what) => cannotMakeSetup(world, what)}
-                isNext={(what) => what === world.setup?.end && what !== "works"}
-                onMake={(what) => {
-                  act({ type: "setup", step: makeSetup(world, what) });
-                  setOpen(false);
-                }}
-              />
-            </>
-          )}
+          {world.setup === null
+            ? null
+            : (
+                [
+                  ["In the first run", AT_FIRST],
+                  ["To your own Minecraft, and by others", AT_PLAY],
+                ] as const
+              ).map(([title, all]) => (
+                <Fragment key={title}>
+                  <span className="px-2 py-1 text-frame-muted">{title}</span>
+                  <Entries
+                    all={all}
+                    why={(what) => cannotMakeSetup(world, what)}
+                    isNext={(what) =>
+                      (what === world.setup?.end && what !== "works") ||
+                      (what === "own-ca" && world.setup?.ownCa === true)
+                    }
+                    onMake={(what) => {
+                      act({ type: "setup", step: makeSetup(world, what) });
+                      setOpen(false);
+                    }}
+                  />
+                </Fragment>
+              ))}
           {servers ? (
             <>
               <span className="px-2 py-1 text-frame-muted">To the servers and the presets</span>
@@ -161,7 +194,7 @@ function Entries<T extends string>({
   all: readonly { what: T; label: string }[];
   /** Null if it can. */
   why: (what: T) => string | null;
-  /** It's chosen already, and comes the next time. */
+  /** It's chosen already, and counts from the next time on. */
   isNext?: (what: T) => boolean;
   onMake: (what: T) => void;
 }) {

@@ -108,7 +108,11 @@ function jobProblem(bot: Bot, world: World): string | null {
 
 /** What's wrong with `bot`'s account or its way online, and still open. */
 export function accountProblem(bot: Bot, world: World): string | null {
-  return needsSignIn(bot, world) || bot.state === "waiting" ? problemOf(bot, world) : null;
+  return bot.state === "refused"
+    ? "An admin refused its account."
+    : needsSignIn(bot, world) || bot.state === "waiting"
+      ? problemOf(bot, world)
+      : null;
 }
 
 /** What's wrong with `bot` and still open; a problem that's over is only on its page. */

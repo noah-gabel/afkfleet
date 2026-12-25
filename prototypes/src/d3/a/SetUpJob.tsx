@@ -114,7 +114,11 @@ export function SetUpJob({
     if (JSON.stringify(next) !== JSON.stringify(setup)) {
       change(next, { phrase });
       if (!on) {
-        note(`Saved. ${bot.name} begins when you start it.`);
+        note(
+          bot.state === "approval"
+            ? `Saved. ${bot.name} begins with it once it's approved.`
+            : `Saved. ${bot.name} begins when you start it.`,
+        );
       }
     }
     onClose();
@@ -183,7 +187,7 @@ export function SetUpJob({
                         <span className="font-normal text-muted-foreground"> · its job now</span>
                       ) : null}
                     </span>
-                    <span className="text-muted-foreground">{job.line}</span>
+                    <span className="text-muted-foreground">{job.about ?? job.line}</span>
                     {waits ? (
                       <span className="text-note text-muted-foreground">
                         Its owner sets the prices first.
