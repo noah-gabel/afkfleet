@@ -1,48 +1,57 @@
 // "Play as this bot" (D6): the button turns into how far the person's own game is, in its place, with
-// Cancel beside it. Under the head of the bot's page stands what to do meanwhile, what went wrong, or that
-// they're playing: that's a stub, since the takeover's own screens are another topic. The bot goes on with
-// its job until a game has really arrived.
+// Cancel beside it. Under the head of the bot's page stands what to do meanwhile, what went wrong, or who's
+// playing: that's a stub, since the takeover's own screens are another topic. The bot goes on with its job
+// until a game has really arrived. A bot's card has the same button, and says who has the bot.
 import { GamepadIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Confirm } from "../d9/Confirm";
+import { useControls } from "../frame/rights";
 import { useAppWindow } from "../frame/window";
 import { Become } from "../shared/motion/Become";
+import { useShell } from "../shared/shell";
 import { Button, Panel } from "../shared/ui";
-import { BOTS_VERSION } from "../shared/world/jobs";
-import { failureOf, isAwaited } from "../shared/world/setup";
+import { botsVersion } from "../shared/world/jobs";
+import {
+  failureOf,
+  type GameRun,
+  gameNameOf,
+  isAwaited,
+  isDirect,
+  isOutdated,
+} from "../shared/world/setup";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Meanwhile, phaseWords } from "./Waiting";
-import { endWords } from "./words";
-import { YourMinecraft } from "./YourMinecraft";
+import { endWords, isVersion, otherVersionWords } from "./words";
+import { type MinecraftStep, YourMinecraft } from "./YourMinecraft";
 
-export function PlayAs({ bot }: { bot: Bot }) {
+/** What a press on the button does, wherever it stands: it begins, asks first, or says why it can't. */
+function usePlay(bot: Bot, onArrived?: () => void) {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
-  const [asking, setAsking] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const game = world.setup?.game ?? null;
-  const known = world.setup?.minecraft ?? null;
+  const [asking, setAsking] = useState<MinecraftStep | null>(null);
+  const { setup } = world;
+  const game = setup?.game ?? null;
+  const known = setup?.minecraft ?? null;
   const isTaken = bot.state === "taken";
+  const arrived = useRef(onArrived);
+  arrived.current = onArrived;
   // The game that arrived closed the sheet for good: handing the bot back doesn't open it again.
   useEffect(() => {
-    if (isTaken) {
-      setAsking(false);
+    if (isTaken && asking !== null) {
+      setAsking(null);
+      arrived.current?.();
     }
-  }, [isTaken]);
-  if (isTaken) {
-    return null;
-  }
+  }, [isTaken, asking]);
   const mine = game?.bot === bot.name ? game : null;
-  // While it's set up in the sheet, the sheet says how far it is.
-  const awaited = !asking && mine !== null && isAwaited(mine) ? mine : null;
-  const press = () => {
-    if (awaited !== null) {
-      return;
-    }
+  /** Whether the game was started: then there's something to see on the bot's page. */
+  const press = (): boolean => {
     const isJoining = bot.state === "starting" || bot.state === "reconnecting";
-    if (isJoining && known === null && game === null) {
-      // It needs no bot, and takes longer than joining does.
-      setAsking(true);
+    // It needs no bot, and takes longer than joining does.
+    const first: MinecraftStep | null =
+      known === null ? "which" : setup !== null && isOutdated(setup) ? "needs" : null;
+    if (isJoining && first !== null && game === null) {
+      setAsking(first);
     } else if (bot.state !== "online") {
       note(
         isJoining
@@ -55,12 +64,34 @@ export function PlayAs({ bot }: { bot: Bot }) {
       note(
         `Your Minecraft is on its way${game.bot === null ? "" : ` to ${game.bot}`}. Cancel that first.`,
       );
-    } else if (known === null) {
-      setAsking(true);
+    } else if (first !== null || known === null) {
+      setAsking(first ?? "which");
     } else {
       act({ type: "setup", step: { do: "play", bot: bot.name, launcher: known.launcher } });
+      return true;
     }
+    return false;
   };
+  return {
+    /** The game on its way to this bot. While it's set up in the sheet, the sheet says how far it is. */
+    awaited: asking === null && mine !== null && isAwaited(mine) ? mine : null,
+    failed: asking === null && mine !== null && failureOf(mine) !== null,
+    press,
+    cancel: () => act({ type: "setup", step: { do: "play-over" } }),
+    sheet:
+      asking === null ? null : (
+        <YourMinecraft bot={bot.name} at={asking} onClose={() => setAsking(null)} />
+      ),
+  };
+}
+
+export function PlayAs({ bot }: { bot: Bot }) {
+  const { world } = useWorld();
+  const { awaited, press, cancel, sheet } = usePlay(bot);
+  const button = useRef<HTMLButtonElement>(null);
+  if (bot.state === "taken") {
+    return null;
+  }
   return (
     <>
       <Button
@@ -69,7 +100,11 @@ export function PlayAs({ bot }: { bot: Bot }) {
         variant="outline"
         aria-disabled={awaited !== null}
         className={awaited === null ? undefined : "text-muted-foreground"}
-        onClick={press}
+        onClick={() => {
+          if (awaited === null) {
+            press();
+          }
+        }}
       >
         <Become as={awaited === null ? "play" : awaited.state} back={awaited === null}>
           {awaited === null ? (
@@ -78,7 +113,7 @@ export function PlayAs({ bot }: { bot: Bot }) {
               Play as this bot
             </>
           ) : (
-            phaseWords(awaited)
+            phaseWords(awaited, botsVersion(world))
           )}
         </Become>
       </Button>
@@ -87,27 +122,125 @@ export function PlayAs({ bot }: { bot: Bot }) {
           data-name="cancel-waiting"
           variant="outline"
           onClick={() => {
-            act({ type: "setup", step: { do: "play-over" } });
+            cancel();
             button.current?.focus({ preventScroll: true });
           }}
         >
           Cancel
         </Button>
       )}
-      {asking ? <YourMinecraft bot={bot.name} onClose={() => setAsking(false)} /> : null}
+      {sheet}
     </>
+  );
+}
+
+/**
+ * The same on its card. Its row is there whatever the bot does, so no card changes its height by itself. A
+ * game that's on its way, and what came of it, is on the bot's page.
+ */
+export function CardPlay({ bot }: { bot: Bot }) {
+  const { act } = useWorld();
+  const { openBot } = useShell();
+  const controls = useControls()(bot);
+  // Who arrived, and what happens now, is on the bot's page.
+  const { awaited, failed, press, sheet } = usePlay(bot, () => openBot(bot.name));
+  const [sure, setSure] = useState(false);
+  const isMine = bot.state === "taken" && bot.playedBy === undefined;
+  const isTheirs = bot.state === "taken" && bot.playedBy !== undefined;
+  const button = (
+    name: string,
+    label: ReactNode,
+    onClick: () => void,
+    said?: string,
+  ): ReactNode => (
+    <Button
+      key={name}
+      data-name={name}
+      variant="outline"
+      size="sm"
+      className="relative"
+      aria-label={said}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  );
+  return (
+    <div data-name="card-play" className="flex min-h-7 flex-wrap items-center gap-2">
+      {isMine
+        ? button(
+            "hand-back",
+            "Hand it back",
+            () => act({ type: "setup", step: { do: "hand-back" } }),
+            `Hand ${bot.name} back`,
+          )
+        : isTheirs
+          ? bot.sharedBy === null
+            ? button("take-back", "Take it back", () => setSure(!sure), `Take ${bot.name} back`)
+            : null
+          : !controls
+            ? null
+            : awaited !== null || failed
+              ? button(
+                  "see-game",
+                  awaited !== null
+                    ? "Your Minecraft is on its way"
+                    : "Your Minecraft didn't arrive",
+                  () => openBot(bot.name),
+                )
+              : bot.state === "online"
+                ? button(
+                    "play-as",
+                    <>
+                      <GamepadIcon aria-hidden />
+                      Play as this bot
+                    </>,
+                    () => {
+                      if (press()) {
+                        openBot(bot.name);
+                      }
+                    },
+                    `Play as ${bot.name}`,
+                  )
+                : null}
+      {isTheirs && sure ? <TakeBack bot={bot} onDone={() => setSure(false)} /> : null}
+      {sheet}
+    </div>
+  );
+}
+
+/** Whoever plays is in the middle of something, so it's said before it's done. */
+function TakeBack({ bot, onDone }: { bot: Bot; onDone: () => void }) {
+  const { act } = useWorld();
+  return (
+    <Confirm
+      name="take-back-confirm"
+      yes="Take it back"
+      onYes={() => {
+        act({ type: "setup", step: { do: "take-back", bot: bot.name } });
+        onDone();
+      }}
+      onNo={onDone}
+    >
+      This ends {bot.playedBy ?? "their"}'s game at once, and {bot.name} goes on with its job.
+    </Confirm>
   );
 }
 
 export function Game({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
-  const [changing, setChanging] = useState(false);
+  const [changing, setChanging] = useState<MinecraftStep | null>(null);
   const game = world.setup?.game ?? null;
   const mine = game?.bot === bot.name ? game : null;
   const failure = mine === null ? null : failureOf(mine);
+  const change = (at: MinecraftStep) => {
+    act({ type: "setup", step: { do: "play-over" } });
+    setChanging(at);
+  };
   return (
     <>
       {mine?.state === "playing" ? <Playing bot={bot} /> : null}
+      {bot.playedBy === undefined ? null : <SomebodyPlays bot={bot} by={bot.playedBy} />}
       {mine !== null && isAwaited(mine) ? (
         <Panel name="on-its-way" title="Your Minecraft is on its way">
           <Meanwhile game={mine} />
@@ -117,32 +250,24 @@ export function Game({ bot }: { bot: Bot }) {
         </Panel>
       ) : null}
       {mine !== null && failure !== null ? (
-        <Failed
-          bot={bot}
-          {...endWords(mine.launcher, failure)}
-          onAgain={() =>
-            act({ type: "setup", step: { do: "play", bot: bot.name, launcher: mine.launcher } })
-          }
-          onChange={() => {
-            act({ type: "setup", step: { do: "play-over" } });
-            setChanging(true);
-          }}
-        />
+        <Failed bot={bot} game={mine} failure={failure} onChange={change} />
       ) : null}
-      {changing ? <YourMinecraft bot={bot.name} onClose={() => setChanging(false)} /> : null}
+      {changing === null ? null : (
+        <YourMinecraft bot={bot.name} at={changing} onClose={() => setChanging(null)} />
+      )}
     </>
   );
 }
 
 /** The person is in the game as `bot`. What the app shows meanwhile isn't this topic's. */
 function Playing({ bot }: { bot: Bot }) {
-  const { act } = useWorld();
+  const { world, act } = useWorld();
   return (
     <Panel name="playing" title={`You're playing as ${bot.name}`}>
       <div className="flex flex-col items-start gap-3">
         <p>
-          Minecraft {BOTS_VERSION} reached afkfleet. The bot's job waits until you hand {bot.name}{" "}
-          back; closing the game does that too.
+          Your Minecraft arrived as {gameNameOf(world)}. You're playing as {bot.name}. Its job waits
+          until you hand it back; closing the game does that too.
         </p>
         <p className="text-muted-foreground">
           What you see here while you play is another topic (D7), so this prototype ends here.
@@ -158,21 +283,50 @@ function Playing({ bot }: { bot: Bot }) {
   );
 }
 
+/** Somebody else has it: everybody who sees the bot sees who, and the account's owner can end it. */
+function SomebodyPlays({ bot, by }: { bot: Bot; by: string }) {
+  const [sure, setSure] = useState(false);
+  const isOwn = bot.sharedBy === null;
+  return (
+    <Panel name="somebody-plays" title={`${by} is playing as ${bot.name}`}>
+      <div className="flex flex-col items-start gap-3">
+        <p>
+          Its job waits until {by} hands it back.{" "}
+          {isOwn
+            ? "It's your account, so you can take it back at any time."
+            : `The account is ${bot.sharedBy}'s, who can take it back.`}
+        </p>
+        {isOwn ? (
+          <Button data-name="take-back" aria-expanded={sure} onClick={() => setSure(!sure)}>
+            Take it back
+          </Button>
+        ) : null}
+        {sure ? <TakeBack bot={bot} onDone={() => setSure(false)} /> : null}
+      </div>
+    </Panel>
+  );
+}
+
 /** No game arrived: why, what to try, and the ways on. */
 function Failed({
   bot,
-  what,
-  tries,
-  onAgain,
+  game,
+  failure,
   onChange,
 }: {
   bot: Bot;
-  what: string;
-  tries: string;
-  onAgain: () => void;
-  onChange: () => void;
+  game: GameRun;
+  failure: NonNullable<ReturnType<typeof failureOf>>;
+  onChange: (at: MinecraftStep) => void;
 }) {
-  const { act } = useWorld();
+  const { world, act } = useWorld();
+  const version = botsVersion(world);
+  const { what, tries } = endWords(game, failure, {
+    version,
+    instance: world.setup?.minecraft?.instance ?? null,
+  });
+  const wrongVersion = isVersion(failure);
+  const byHand = !isDirect(game.launcher);
   return (
     <div
       data-name="play-failed"
@@ -187,12 +341,43 @@ function Failed({
         <p className="text-muted-foreground">{bot.name} went on with its job all the time.</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button data-name="try-again" size="sm" onClick={onAgain}>
-          Try again
-        </Button>
-        <Button data-name="change-minecraft" variant="outline" size="sm" onClick={onChange}>
-          Change your Minecraft
-        </Button>
+        {wrongVersion ? (
+          <Button data-name="other-version" size="sm" onClick={() => onChange("needs")}>
+            {otherVersionWords(game.launcher, version)}
+          </Button>
+        ) : null}
+        {failure === "nothing" ? (
+          <Button
+            data-name="keep-waiting"
+            variant={byHand ? "default" : "outline"}
+            size="sm"
+            onClick={() => act({ type: "setup", step: { do: "keep-waiting" } })}
+          >
+            Keep waiting
+          </Button>
+        ) : null}
+        {failure === "nothing" && byHand ? null : (
+          <Button
+            data-name="try-again"
+            variant={wrongVersion ? "outline" : "default"}
+            size="sm"
+            onClick={() =>
+              act({ type: "setup", step: { do: "play", bot: bot.name, launcher: game.launcher } })
+            }
+          >
+            Try again
+          </Button>
+        )}
+        {wrongVersion ? null : (
+          <Button
+            data-name="change-minecraft"
+            variant="outline"
+            size="sm"
+            onClick={() => onChange("which")}
+          >
+            Change your Minecraft
+          </Button>
+        )}
         <Button
           data-name="leave-it"
           variant="outline"

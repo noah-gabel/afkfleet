@@ -1,10 +1,12 @@
 // What S4 found out about each launcher (docs/spikes/S4.md), in the app's words: what it will be like, what
 // the app has to know, and what to look at when nothing arrives. Best first: those that start straight into
-// a bot, then an instance that holds the address itself, then a server entry that's picked by hand.
-import { BOTS_VERSION } from "../shared/world/jobs";
+// a bot, then an instance that holds the address itself, then a server entry that's picked by hand. The
+// bots' version stands in most of them, and it can move.
 import {
   ENTRY_NAME,
   type End,
+  type GameRun,
+  type Instance,
   type LauncherId,
   LOCAL_ADDRESS,
   LOCAL_PORT,
@@ -22,6 +24,10 @@ export interface Launcher {
   /** What it will be like, in one line. */
   line: string;
   needs: Needs;
+  /** What an instance is there, for whoever never made one by that name. */
+  what?: string;
+  /** What to do without one of the right version. */
+  none?: string;
   /** How a typed name is asked for, and where it's found. Without it the launcher takes none. */
   named?: { label: string; hint: string; example: string };
   /** How a shortcut is made in it. Without it the launcher makes none. */
@@ -34,70 +40,93 @@ export interface Launcher {
   silent: string;
 }
 
-const ONE_CLICK = "One click";
-const BY_HAND = `You start the game and pick “${ENTRY_NAME}” in the server list`;
+/** What's true of every bot once it's started. */
+export const GOES_ON = "It goes on when you close afkfleet, or turn this PC off.";
+/** What an account that still needs an admin's word means for its bot. */
+export const startsLater = (bot: string): string =>
+  `${bot} starts by itself once an admin has approved it. You can close afkfleet.`;
 
-export const LAUNCHERS: Readonly<Record<LauncherId, Launcher>> = {
-  prism: {
-    name: "Prism Launcher",
-    short: "Prism",
-    line: ONE_CLICK,
-    needs: "instance",
-    named: {
-      label: "The name of the instance's folder",
-      hint: "In Prism, click the instance with the right button, then Folder. It isn't always the name Prism shows.",
-      example: `Survival ${BOTS_VERSION}`,
-    },
-    shortcut: `In Prism, click your ${BOTS_VERSION} instance with the right button, then Create Shortcut, Desktop.`,
-    version: `In Prism, give afkfleet an instance with ${BOTS_VERSION}, or change this one: Edit, then Version.`,
-    silent:
-      "Prism may be asking you to sign in again, or it doesn't know that instance. Look at its window.",
+/** What the game's own pictures are called wherever they're offered: by what they do. */
+export const SHOW_ITEMS = "Show items as they look in Minecraft";
+
+const ONCE = "One click after you've shown afkfleet your instance once";
+const BY_HAND = `You start the game and pick “${ENTRY_NAME}” in the server list`;
+const WORLDS = "Your worlds aren't touched.";
+const PICK_IT = `Did you pick “${ENTRY_NAME}” under Multiplayer? If the game shows a welcome first, press Continue.`;
+
+/** Prism, and MultiMC, which it comes from: they do the same. */
+const tiles = (name: string, short: string, version: string): Launcher => ({
+  name,
+  short,
+  line: ONCE,
+  needs: "instance",
+  what: `An instance is one of the tiles in ${short}'s window.`,
+  none: `None with ${version}? Add one in ${short} with version ${version}.`,
+  named: {
+    label: "The name of the instance's folder",
+    hint: `In ${short}, click the instance with the right button, then Folder. It isn't always the name ${short} shows.`,
+    example: `Survival ${version}`,
   },
+  shortcut: `In ${short}, click your ${version} instance with the right button, then Create Shortcut, Desktop.`,
+  version: `Choose an instance with ${version}, or add one in ${short}. ${WORLDS}`,
+  silent: `${short} may be asking you to sign in again, or it doesn't know that instance. Look at its window.`,
+});
+
+/** Every launcher, for bots that play on `version`. */
+export const launchersAt = (version: string): Readonly<Record<LauncherId, Launcher>> => ({
+  prism: tiles("Prism Launcher", "Prism", version),
+  multimc: tiles("MultiMC", "MultiMC", version),
   norisk: {
     name: "NoRisk Launcher",
     short: "the NoRisk Launcher",
-    line: ONE_CLICK,
+    line: "One click after you've told afkfleet your profile once",
     needs: "profile",
+    what: "A profile is what you choose there before you press Play.",
+    none: `None with ${version}? Make one there with version ${version}.`,
     named: {
       label: "The profile's name",
-      hint: `Exactly as the NoRisk Launcher shows it, capitals too. The profile has to be ${BOTS_VERSION}.`,
-      example: `Vanilla ${BOTS_VERSION}`,
+      hint: "Exactly as the NoRisk Launcher shows it, capitals too.",
+      example: `Vanilla ${version}`,
     },
-    version: `In the NoRisk Launcher, make a profile with ${BOTS_VERSION} and give afkfleet its name.`,
+    version: `Choose a profile with ${version}, or make one in the NoRisk Launcher. ${WORLDS}`,
     silent:
       "The NoRisk Launcher may be asking you to sign in again, or it doesn't know that profile. Look at its window.",
   },
   modrinth: {
     name: "Modrinth App",
     short: "the Modrinth App",
-    line: ONE_CLICK,
+    line: ONCE,
     needs: "instance",
-    shortcut: `In the Modrinth App, open your ${BOTS_VERSION} instance, then its menu, then Create shortcut.`,
-    version: `In the Modrinth App, make an instance with ${BOTS_VERSION} and give afkfleet its shortcut.`,
+    what: "An instance is one of the entries in the Modrinth App's library.",
+    none: `None with ${version}? Add one in the Modrinth App with version ${version}.`,
+    shortcut: `In the Modrinth App, open your ${version} instance, then its menu, then Create shortcut.`,
+    version: `Choose an instance with ${version}, or add one in the Modrinth App. ${WORLDS}`,
     silent:
       "The Modrinth App may be asking you to sign in again, or the instance is gone. Look at its window.",
   },
   lunar: {
     name: "Lunar Client",
     short: "Lunar",
-    line: ONE_CLICK,
+    line: "One click. It wasn't tried with this PC's own address yet, so test it",
     needs: "version",
-    also: `Choose ${BOTS_VERSION} in Lunar once. afkfleet can't choose it for you: Lunar starts the version you last picked.`,
-    version: `In Lunar, choose ${BOTS_VERSION}, then try again. It starts the version you last picked.`,
+    also: `Choose ${version} in Lunar once. afkfleet can't choose it for you: Lunar starts the version you last picked.`,
+    version: `Choose ${version} in Lunar. It starts the version you last picked. ${WORLDS}`,
     silent: "Lunar may be updating, or asking you to sign in again. Look at its window.",
   },
   atlauncher: {
     name: "ATLauncher",
     short: "ATLauncher",
-    line: "One click, once the instance knows where to go",
+    line: "One click after you've entered the address in your instance once",
     needs: "instance",
+    what: "An instance is one of the entries under Instances in ATLauncher.",
+    none: `None with ${version}? Add one in ATLauncher with version ${version}.`,
     named: {
       label: "The instance's name",
-      hint: `As ATLauncher shows it. The instance has to be ${BOTS_VERSION}.`,
-      example: `Survival ${BOTS_VERSION}`,
+      hint: "As ATLauncher shows it.",
+      example: `Survival ${version}`,
     },
-    also: `In ATLauncher, open the instance's settings and enter this as the server it joins:`,
-    version: `In ATLauncher, make an instance with ${BOTS_VERSION} and give afkfleet its name.`,
+    also: "In ATLauncher, open the instance's settings and enter this as the server it joins:",
+    version: `Choose an instance with ${version}, or add one in ATLauncher. ${WORLDS}`,
     silent:
       "ATLauncher may be asking you to sign in again, or the instance doesn't have the address yet. Look at its window.",
   },
@@ -106,18 +135,22 @@ export const LAUNCHERS: Readonly<Record<LauncherId, Launcher>> = {
     short: "the Minecraft Launcher",
     line: BY_HAND,
     needs: "entry",
-    version: `In the Minecraft Launcher, choose ${BOTS_VERSION} beside Play, then start it again.`,
-    silent: `Is the game open? Choose Multiplayer and pick “${ENTRY_NAME}”. If the game shows a welcome first, press Continue.`,
+    version: `Pick ${version} in the Minecraft Launcher, then start it again. ${WORLDS}`,
+    silent: `Is the game open? ${PICK_IT}`,
   },
   other: {
     name: "Another Minecraft",
     short: "your Minecraft",
     line: BY_HAND,
     needs: "entry",
-    version: `Start Minecraft ${BOTS_VERSION} instead.`,
-    silent: `Is the game open? Choose Multiplayer and pick “${ENTRY_NAME}”. If the game shows a welcome first, press Continue.`,
+    version: `Start Minecraft ${version} instead. ${WORLDS}`,
+    silent: `Is the game open? ${PICK_IT}`,
   },
-};
+});
+
+/** How the version is picked in the official launcher, which gives the newest one unless it's told. */
+export const pickOfficial = (version: string): string =>
+  `In the Minecraft Launcher, open Installations, then New installation, choose “release ${version}” and press Create. Then pick it in the list beside Play.`;
 
 /** What's found on each made-up PC, best first. */
 export const FOUND: Readonly<Record<PcId, readonly LauncherId[]>> = {
@@ -127,50 +160,90 @@ export const FOUND: Readonly<Record<PcId, readonly LauncherId[]>> = {
   lunar: ["lunar"],
   norisk: ["norisk"],
   atlauncher: ["atlauncher"],
+  // Without an installer there's nothing on the PC that says so.
+  multimc: [],
   nothing: [],
 };
 
-/** Whether the game's file lies where the app looks: in the official launcher's folder, or in Prism's. */
-export const HAS_JAR: Readonly<Record<PcId, string | null>> = {
-  prism: "Prism's folder",
-  official: "the Minecraft Launcher's folder",
-  modrinth: null,
-  lunar: null,
-  norisk: null,
-  atlauncher: null,
-  nothing: null,
+/** Whether the game's file lies at one of the two places where the app looks. */
+export const HAS_JAR: Readonly<Record<PcId, boolean>> = {
+  prism: true,
+  official: true,
+  modrinth: false,
+  lunar: false,
+  norisk: false,
+  atlauncher: false,
+  multimc: false,
+  nothing: false,
 };
 
-/** The version the prototype's wrong game has. */
-export const WRONG_VERSION = "1.21.4";
+/** The version the prototype's wrong game has, and a number that two versions share. */
+const WRONG_VERSION = "1.21.4";
+const EITHER_VERSION = "1.21.7 or 1.21.8";
 
-/** What the person is told to do where the app can't lead the game itself. */
-export const BY_HAND_LINE = `Start Minecraft ${BOTS_VERSION}, choose Multiplayer, and pick “${ENTRY_NAME}”.`;
+/** What the person does by hand where the app can't lead the game itself. */
+export const byHandLine = (version: string): string =>
+  `Start Minecraft ${version}, choose Multiplayer, and pick “${ENTRY_NAME}”.`;
+
+/** The one rule of the saved entry, which nobody may miss. */
+export const HERE_FIRST = `Press “Play as this bot” here first, every time. Only then pick ${ENTRY_NAME} in the game.`;
+/** What the game shows where that was forgotten. */
+export const NOT_FIRST = "afkfleet: press “Play as this bot” in the app first.";
+
+/** Whether `end` is about the game's version: then trying the same again is no way on. */
+export const isVersion = (end: End): boolean => end === "version" || end === "versions";
+
+/** What leads on from a wrong version, on the button. */
+export function otherVersionWords(launcher: LauncherId, version: string): string {
+  const { needs, short } = launchersAt(version)[launcher];
+  switch (needs) {
+    case "instance":
+      return "Choose another instance";
+    case "profile":
+      return "Choose another profile";
+    case "version":
+      return `Choose ${version} in ${short}`;
+    case "entry":
+      return `How to pick ${version}`;
+  }
+}
 
 /** What came of waiting for the game, where that isn't the game: what happened, and what to try. */
 export function endWords(
-  launcher: LauncherId,
+  { launcher }: Pick<GameRun, "launcher">,
   end: Exclude<End, "works">,
+  { version, instance }: { version: string; instance: Instance | null },
 ): { what: string; tries: string } {
-  const { version, silent } = LAUNCHERS[launcher];
+  const words = launchersAt(version)[launcher];
   switch (end) {
     case "version":
       return {
-        what: `Your Minecraft is ${WRONG_VERSION}. The bots play on ${BOTS_VERSION}.`,
-        tries: version,
+        what: `Your Minecraft is ${WRONG_VERSION}. The bots play on ${version}.`,
+        tries: words.version,
+      };
+    case "versions":
+      return {
+        what: `Your Minecraft is ${EITHER_VERSION}. The bots play on ${version}.`,
+        tries: `The game only tells a number that both of them have. ${words.version}`,
       };
     case "nothing":
-      return { what: "Nothing arrived in 3 minutes.", tries: silent };
+      return {
+        what: "Nothing arrived in 3 minutes.",
+        tries:
+          instance?.by === "name"
+            ? `Check the name first: “${instance.name}”. It has to be exactly the one in ${words.short}. If it's right: ${words.silent}`
+            : words.silent,
+      };
     case "port":
       return {
         what: `Another program uses this PC's port ${LOCAL_PORT}.`,
-        tries: `Your Minecraft joins the bot through it, at ${LOCAL_ADDRESS}, so only afkfleet may have it. Is afkfleet open twice? Close the other one, or restart the PC, then try again.`,
+        tries: `Your Minecraft joins the bot through it, at ${LOCAL_ADDRESS}, so only afkfleet may have it. Restart the PC, then try again.`,
       };
   }
 }
 
-/** How the person's Minecraft is set, in one line: `Prism, “Survival 26.4.1”`. */
-export function minecraftLine({ launcher, instance }: MyMinecraft): string {
-  const { name } = LAUNCHERS[launcher];
+/** How the person's Minecraft is set, in one line: `Prism Launcher, “Survival 26.4.1”`. */
+export function minecraftLine({ launcher, instance, version }: MyMinecraft): string {
+  const { name } = launchersAt(version)[launcher];
   return instance === null ? name : `${name}, “${instance.name}”`;
 }

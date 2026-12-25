@@ -14,7 +14,7 @@ import { made } from "../shared/world/items";
 import { BOTS_VERSION } from "../shared/world/jobs";
 import type { PictureSource, SetupWorld } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
-import { HAS_JAR } from "./words";
+import { HAS_JAR, SHOW_ITEMS } from "./words";
 
 /** How large the download is, and how long it takes on the world's clock. */
 const MEGABYTES = 43;
@@ -28,10 +28,10 @@ type Phase = "ask" | "looking" | "missing" | "loading" | "checking" | "on";
 export const areOn = (pictures: SetupWorld["pictures"] | undefined): boolean =>
   pictures != null && pictures !== "declined";
 
-export function sourceWords(from: PictureSource, jar: string | null): string {
+export function sourceWords(from: PictureSource): string {
   switch (from) {
     case "found":
-      return `From ${jar ?? "this PC"}`;
+      return "From Minecraft's own file on this PC";
     case "download":
       return "Downloaded from Mojang";
     case "file":
@@ -46,7 +46,7 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
   const [phase, setPhase] = useState<Phase>(areOn(pictures) ? "on" : "ask");
   /** Since when it loads, on the world's clock. */
   const [since, setSince] = useState(0);
-  const jar = HAS_JAR[has];
+  const hasJar = HAS_JAR[has];
   const set = (from: SetupWorld["pictures"]) =>
     act({ type: "setup", step: { do: "pictures", from } });
 
@@ -55,7 +55,7 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
       return;
     }
     const timer = window.setTimeout(() => {
-      if (phase === "looking" && jar === null) {
+      if (phase === "looking" && !hasJar) {
         setPhase("missing");
         return;
       }
@@ -66,7 +66,7 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
       setPhase("on");
     }, LOOKS);
     return () => window.clearTimeout(timer);
-  }, [phase, jar, act]);
+  }, [phase, hasJar, act]);
 
   const loaded = phase === "loading" ? Math.min(1, (world.clock - since) / LOADS) : 0;
   const isLoaded = loaded >= 1;
@@ -92,13 +92,13 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
     </Button>
   );
   return (
-    <Sheet name="game-pictures" title="The game's pictures" onClose={onClose}>
+    <Sheet name="game-pictures" title="Items as in Minecraft" onClose={onClose}>
       {phase === "ask" ? (
         <>
           <StepHead
             key="ask"
-            title="Show the game's own pictures?"
-            line="afkfleet draws items, hearts and food itself. It can show the game's own instead, from the Minecraft on this PC."
+            title={`${SHOW_ITEMS}?`}
+            line="afkfleet draws items, hearts and food itself. It can show the game's own pictures instead, from the Minecraft on this PC."
           />
           <Compare />
           <div className="flex flex-col gap-2">
@@ -108,8 +108,9 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
             {no}
           </div>
           <p className="text-note text-muted-foreground">
-            It looks for one file, Minecraft {BOTS_VERSION} itself, in two known places. It opens
-            nothing else, and the pictures never leave this PC.
+            It looks for one file, Minecraft {BOTS_VERSION} itself, at its usual place in the
+            Minecraft Launcher's folder and in Prism's. It opens nothing else there, and the
+            pictures never leave this PC.
           </p>
         </>
       ) : phase === "looking" || phase === "checking" ? (
@@ -177,10 +178,10 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
         <>
           <StepHead
             key="on"
-            title="The game's own pictures are on"
+            title="Items look as in Minecraft now"
             line={`${
-              pictures === null || pictures === "declined" ? "" : `${sourceWords(pictures, jar)}. `
-            }They stay on this PC.`}
+              pictures === null || pictures === "declined" ? "" : `${sourceWords(pictures)}. `
+            }The pictures stay on this PC.`}
           />
           <Compare />
           <div className="flex flex-col gap-2">

@@ -1,54 +1,66 @@
 // "Your Minecraft" (D6): which launcher, what that one needs, and the test. It's the same sheet wherever
 // it's asked: from the first run, from Profile, or from the first "Play as this bot", where the first game
-// that arrives takes the bot's place straight away.
+// that arrives takes the bot's place straight away. Once the bots move to another version, what was set up
+// for the old one is asked for again.
 import { CheckIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { usePc } from "../frame/pc";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
 import { Button, ChoiceCard } from "../shared/ui";
-import { BOTS_VERSION } from "../shared/world/jobs";
+import { botsVersion } from "../shared/world/jobs";
 import {
   failureOf,
   type GameRun,
+  gameNameOf,
   type Instance,
   isAwaited,
   isDirect,
+  isOutdated,
   type LauncherId,
   LOCAL_ADDRESS,
 } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
 import { InstanceChoice, waysOf } from "./Instance";
-import { CopyValue, ServerEntry } from "./ServerEntry";
+import { CopyValue, EntryValues, FailedToConnect, OpenLauncher, ServerEntry } from "./ServerEntry";
 import { Meanwhile, phaseWords } from "./Waiting";
-import { endWords, FOUND, LAUNCHERS } from "./words";
+import { endWords, FOUND, isVersion, launchersAt, minecraftLine, otherVersionWords } from "./words";
 
-type Step = "which" | "needs" | "test";
-const STEPS: readonly Step[] = ["which", "needs", "test"];
+export type MinecraftStep = "which" | "needs" | "test";
+const STEPS: readonly MinecraftStep[] = ["which", "needs", "test"];
+
+/** The two that may lie anywhere on a PC, with nothing that says so: the person shows the program. */
+const PROGRAMS: readonly LauncherId[] = ["prism", "multimc"];
 
 export function YourMinecraft({
   bot = null,
-  testing = false,
+  at = "which",
   onClose,
 }: {
   /** Whose place the first game takes; null where it's only set up. */
   bot?: string | null;
-  /** It's set up already, and the test has begun. */
-  testing?: boolean;
+  /** Where it begins: `needs` to choose another instance, `test` where it's set up already. */
+  at?: MinecraftStep;
   onClose: () => void;
 }) {
   const { world, act } = useWorld();
   const { has, way } = usePc();
+  const version = botsVersion(world);
+  const launchers = launchersAt(version);
   const found = FOUND[has];
-  const saved = world.setup?.minecraft ?? null;
-  const game = world.setup?.game ?? null;
+  const { setup } = world;
+  const saved = setup?.minecraft ?? null;
+  const isOld = setup !== null && isOutdated(setup);
+  const game = setup?.game ?? null;
   const mine = game?.bot === bot ? game : null;
   const [only, ...others] = found;
   const [launcher, setLauncher] = useState<LauncherId | null>(
     saved?.launcher ?? (others.length === 0 ? (only ?? null) : null),
   );
-  const [instance, setInstance] = useState<Instance | null>(saved?.instance ?? null);
-  const [step, setStep] = useState<Step>(testing ? "test" : "which");
+  const [instance, setInstance] = useState<Instance | null>(
+    isOld ? null : (saved?.instance ?? null),
+  );
+  const [step, setStep] = useState<MinecraftStep>(saved === null ? "which" : at);
 
   // It has arrived for the bot: the rest is on the bot's page.
   const isPlaying = bot !== null && mine?.state === "playing";
@@ -82,11 +94,13 @@ export function YourMinecraft({
       return;
     }
     const isSame =
-      saved?.launcher === launcher && JSON.stringify(saved.instance) === JSON.stringify(instance);
+      saved?.launcher === launcher &&
+      saved.version === version &&
+      JSON.stringify(saved.instance) === JSON.stringify(instance);
     if (!isSame) {
       act({
         type: "setup",
-        step: { do: "minecraft", is: { launcher, instance, workedAt: null } },
+        step: { do: "minecraft", is: { launcher, instance, version, workedAt: null } },
       });
     }
     setStep("test");
@@ -100,6 +114,11 @@ export function YourMinecraft({
   const frame = { name: "your-minecraft", title: "Your Minecraft", mark, onClose: close };
 
   if (step === "which" || launcher === null) {
+    /** A program the person showed: the prototype takes the one this made-up PC has. */
+    const shownProgram =
+      launcher !== null && PROGRAMS.includes(launcher) && !found.includes(launcher)
+        ? launcher
+        : null;
     return (
       <Sheet
         {...frame}
@@ -123,6 +142,10 @@ export function YourMinecraft({
               : `To play as ${bot}, your own Minecraft joins it through this PC. That's set up once.`
           }
         />
+        <p data-name="own-account-stays">
+          Stay signed in with your own account in the launcher. You'll play as {bot ?? "your bot"}{" "}
+          all the same.
+        </p>
         <p data-name="found-launchers" className="text-muted-foreground">
           {found.length === 0
             ? "afkfleet found no launcher on this PC. That doesn't mean there's none: some leave no trace."
@@ -134,15 +157,31 @@ export function YourMinecraft({
           {found.map((one) => (
             <ChoiceCard
               key={one}
-              title={LAUNCHERS[one].name}
-              about={LAUNCHERS[one].line}
+              title={launchers[one].name}
+              about={launchers[one].line}
               chosen={launcher === one}
               onChoose={() => take(one)}
             />
           ))}
+          {found.includes("prism") ? null : (
+            <ChoiceCard
+              title={
+                shownProgram === null
+                  ? "MultiMC, or Prism without an installer"
+                  : launchers[shownProgram].name
+              }
+              about={
+                shownProgram === null
+                  ? "Show afkfleet its program once. Prototype: a press stands for that"
+                  : `The program you showed afkfleet. ${launchers[shownProgram].line}`
+              }
+              chosen={shownProgram !== null}
+              onChoose={() => take(has === "multimc" ? "multimc" : "prism")}
+            />
+          )}
           <ChoiceCard
             title="Mine isn't listed"
-            about={`Any Minecraft ${BOTS_VERSION} works. ${LAUNCHERS.other.line}`}
+            about={`Any Minecraft ${version} works. ${launchers.other.line}`}
             chosen={launcher === "other"}
             onChoose={() => take("other")}
           />
@@ -151,7 +190,7 @@ export function YourMinecraft({
     );
   }
 
-  const { needs } = LAUNCHERS[launcher];
+  const { needs } = launchers[launcher];
   const wantsInstance = needs === "instance" || needs === "profile";
 
   if (step === "needs") {
@@ -180,19 +219,42 @@ export function YourMinecraft({
           </>
         }
       >
-        <Needs
-          launcher={launcher}
-          instance={instance}
-          onInstance={setInstance}
-          onProgram={() => take("prism")}
-        />
+        {isOld && saved !== null ? (
+          <p data-name="old-version" className="surface-alert">
+            <span className="font-semibold">The bots play on Minecraft {version} now.</span>{" "}
+            {minecraftLine(saved)} was set up for {saved.version}.
+          </p>
+        ) : null}
+        <Needs launcher={launcher} instance={instance} onInstance={setInstance} />
       </Sheet>
     );
   }
 
   const awaited = mine !== null && isAwaited(mine) ? mine : null;
   const worked = mine?.state === "works";
-  const failed = mine !== null && failureOf(mine) !== null;
+  const failure = mine === null ? null : failureOf(mine);
+  const again = (
+    <Button
+      key="test"
+      data-name="test-it"
+      className="flex-1"
+      variant={failure !== null && isVersion(failure) ? "outline" : "default"}
+      onClick={play}
+    >
+      {failure !== null ? "Try again" : bot === null ? "Test it" : `Play as ${bot}`}
+    </Button>
+  );
+  const keepWaiting = (isMain: boolean) => (
+    <Button
+      key="keep"
+      data-name="keep-waiting"
+      className="flex-1"
+      variant={isMain ? "default" : "outline"}
+      onClick={() => act({ type: "setup", step: { do: "keep-waiting" } })}
+    >
+      Keep waiting
+    </Button>
+  );
   return (
     <Sheet
       {...frame}
@@ -211,14 +273,37 @@ export function YourMinecraft({
           <Button key="done" data-name="done" className="flex-1" onClick={close}>
             Done
           </Button>
+        ) : failure !== null && isVersion(failure) ? (
+          <>
+            {again}
+            <Button
+              key="other"
+              data-name="other-version"
+              className="flex-1"
+              onClick={() => {
+                setInstance(null);
+                back();
+              }}
+            >
+              {otherVersionWords(launcher, version)}
+            </Button>
+          </>
         ) : (
           <>
             <Button variant="outline" onClick={back}>
               Back
             </Button>
-            <Button key="test" data-name="test-it" className="flex-1" onClick={play}>
-              {failed ? "Try again" : bot === null ? "Test it" : `Play as ${bot}`}
-            </Button>
+            {failure !== "nothing" ? (
+              again
+            ) : isDirect(launcher) ? (
+              <>
+                {keepWaiting(false)}
+                {again}
+              </>
+            ) : (
+              // The person starts the game themselves: there's nothing the app could do again.
+              keepWaiting(true)
+            )}
           </>
         )
       }
@@ -228,6 +313,7 @@ export function YourMinecraft({
       ) : (
         <Test
           game={mine}
+          instance={instance}
           onByHand={() => {
             forget();
             take("other");
@@ -244,41 +330,18 @@ function Needs({
   launcher,
   instance,
   onInstance,
-  onProgram,
 }: {
   launcher: LauncherId;
   instance: Instance | null;
   onInstance: (instance: Instance | null) => void;
-  /** The person showed the app Prism's program, which it hadn't found. */
-  onProgram: () => void;
 }) {
+  const { world } = useWorld();
   const { way } = usePc();
-  const { name, short, needs, also } = LAUNCHERS[launcher];
+  const version = botsVersion(world);
+  const { short, needs, also, what, none } = launchersAt(version)[launcher];
   if (needs === "entry") {
     return (
-      <>
-        <StepHead
-          key={`needs ${launcher}`}
-          title="Add a server in Minecraft"
-          line={
-            launcher === "official"
-              ? `The ${name} can't be told where to go, so the game remembers it. You do this once.`
-              : "The game remembers where to go. You do this once."
-          }
-        />
-        <ServerEntry />
-        {launcher === "other" ? (
-          <div className="flex flex-col items-start gap-2 rule-t pt-3">
-            <p className="text-muted-foreground">
-              Is it Prism without an installer? Show afkfleet its program, and it starts with one
-              click.
-            </p>
-            <Button data-name="choose-program" variant="outline" size="sm" onClick={onProgram}>
-              Choose its program
-            </Button>
-          </div>
-        ) : null}
-      </>
+      <ServerEntry key={`needs ${launcher}`} official={launcher === "official"} version={version} />
     );
   }
   const ways = waysOf(launcher, way);
@@ -288,17 +351,20 @@ function Needs({
         key={`needs ${launcher}`}
         title={
           needs === "version"
-            ? `Choose ${BOTS_VERSION} in ${short}`
+            ? `Choose ${version} in ${short}`
             : needs === "profile"
               ? "Which profile?"
               : "Which instance?"
         }
-        {...(needs === "version"
+        {...(what === undefined
           ? {}
-          : {
-              line: `One with ${BOTS_VERSION}, the version the bots play on. afkfleet never opens a launcher's folder, so it can't look by itself.`,
-            })}
+          : { line: `${what} It has to be one with ${version}, the version the bots play on.` })}
       />
+      {none === undefined ? null : (
+        <p data-name="no-instance" className="text-muted-foreground">
+          {none} afkfleet doesn't read {short}'s list, so you show it yours once.
+        </p>
+      )}
       {ways === null ? null : (
         <InstanceChoice launcher={launcher} way={ways} instance={instance} onChange={onInstance} />
       )}
@@ -320,37 +386,60 @@ function BeforeTest({
   bot: string | null;
   onSkip: () => void;
 }) {
-  const { short } = LAUNCHERS[launcher];
-  const how = isDirect(launcher)
+  const { world } = useWorld();
+  const { short } = launchersAt(botsVersion(world))[launcher];
+  const direct = isDirect(launcher);
+  const how = direct
     ? `afkfleet starts ${short}, and your Minecraft goes to ${LOCAL_ADDRESS} by itself.`
-    : "You start the game, and afkfleet waits until it arrives.";
-  return bot === null ? (
+    : "Press the button below first. Then you start the game, and afkfleet waits until it arrives.";
+  return (
     <>
-      <StepHead key="before" title="Test it" line={`${how} It needs no bot.`} />
-      <div className="flex flex-col items-start gap-2 surface-quiet p-3">
-        <p>
-          It's saved already. Without the test you only see it work, or not, when you want to play.
-        </p>
-        <Button data-name="skip-test" variant="outline" size="sm" onClick={onSkip}>
-          Skip the test
-        </Button>
-      </div>
+      <StepHead
+        key="before"
+        title={bot === null ? "Test it" : `Play as ${bot}`}
+        line={
+          bot === null
+            ? `${how} It needs no bot.`
+            : `${how} The first one that arrives is you as ${bot}. Until then ${bot} goes on with its job.`
+        }
+      />
+      {direct ? null : <EntryValues />}
+      {launcher === "official" ? (
+        <div>
+          <OpenLauncher />
+        </div>
+      ) : null}
+      {bot === null ? (
+        <div className="flex flex-col items-start gap-2 surface-quiet p-3">
+          <p>
+            It's saved already. Without the test you only see it work, or not, when you want to
+            play.
+          </p>
+          <Button data-name="skip-test" variant="outline" size="sm" onClick={onSkip}>
+            Skip the test
+          </Button>
+        </div>
+      ) : null}
     </>
-  ) : (
-    <StepHead
-      key="before"
-      title={`Play as ${bot}`}
-      line={`${how} The first one that arrives is you as ${bot}. Until then ${bot} goes on with its job.`}
-    />
   );
 }
 
 /** The third step while the game is on its way, and what came of it. */
-function Test({ game, onByHand }: { game: GameRun; onByHand: () => void }) {
+function Test({
+  game,
+  instance,
+  onByHand,
+}: {
+  game: GameRun;
+  instance: Instance | null;
+  onByHand: () => void;
+}) {
+  const { world } = useWorld();
+  const version = botsVersion(world);
   if (isAwaited(game)) {
     return (
       <>
-        <StepHead key="waiting" title={phaseWords(game)} />
+        <StepHead key="waiting" title={phaseWords(game, version)} />
         <Meanwhile game={game} />
       </>
     );
@@ -363,17 +452,15 @@ function Test({ game, onByHand }: { game: GameRun; onByHand: () => void }) {
           <CheckIcon aria-hidden className="mt-1 size-4 shrink-0 text-success" />
           <StepHead
             key="works"
-            title={`It works. Minecraft ${BOTS_VERSION} reached afkfleet.`}
-            line="The game shows this line and goes back to its menu:"
+            title={`It works. Your Minecraft arrived as ${gameNameOf(world)}.`}
+            line="The game now shows its own page “Failed to connect to the server”, with afkfleet's line on it. That's right: the test had no bot to go to."
           />
         </div>
-        <p data-name="game-line" className="surface-quiet p-3 font-mono text-note">
-          afkfleet: this works. You can close Minecraft or leave it open.
-        </p>
+        <FailedToConnect line="afkfleet: this works. You can close Minecraft or leave it open." />
       </>
     );
   }
-  const { what, tries } = endWords(game.launcher, failure);
+  const { what, tries } = endWords(game, failure, { version, instance });
   return (
     <>
       <div data-name="test-failed" className="flex flex-col gap-3">
