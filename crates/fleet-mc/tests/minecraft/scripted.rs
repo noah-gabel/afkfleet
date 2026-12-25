@@ -222,8 +222,14 @@ impl Scene {
         Vec3::new(at[0], at[1], at[2])
     }
 
-    /// Teleports the bot and waits until the bot itself is there and its
-    /// leash is anchored there: a teleport of more than 8 blocks.
+    /// Teleports the bot and waits until the bot itself is there, stands on
+    /// the ground there and its leash is anchored there: a teleport of more
+    /// than 8 blocks.
+    ///
+    /// Standing matters: a bot that lands before it knows the block under it
+    /// falls for a tick, and the server puts it back with the look the server
+    /// knows. That takes back whatever the bot looked at in between
+    /// (`slow_mouse_scenario` lost its look at a block that way).
     ///
     /// The place must have a block under it. Without one the bot falls
     /// as soon as it lands, and whether a snapshot still catches it there
@@ -237,6 +243,7 @@ impl Scene {
                 .contains("Test passed"),
             "nothing to stand on at {at:?}: build a platform there first"
         );
+        let mark = self.mark();
         self.server
             .rcon(&format!("tp {NAME} {} {} {} {yaw} 0", at.x, at.y, at.z))
             .await;
@@ -247,12 +254,13 @@ impl Scene {
                     .anchor
                     .is_some_and(|anchor| near(place(anchor), at, 0.01))
                 && near(place(seen.facts.bot().position), at, 0.01)
+                && stands_after_a_teleport(&self.sent_since(mark))
             {
                 return;
             }
             assert!(
                 Instant::now() < deadline,
-                "the bot wasn't put and anchored at {at:?}"
+                "the bot wasn't put, standing and anchored at {at:?}"
             );
             ticks_pass(&self.session, 1).await;
         }
@@ -818,6 +826,20 @@ fn middle((x, y, z): (i32, i32, i32)) -> fleet_core::script::Position {
         f64::from(z) + 0.5,
     )
     .unwrap()
+}
+
+/// Whether a bot that sent `packets` was teleported and has stood on the
+/// ground since.
+fn stands_after_a_teleport(packets: &[ServerboundGamePacket]) -> bool {
+    (packets.iter())
+        .skip_while(|packet| !matches!(packet, ServerboundGamePacket::AcceptTeleportation(_)))
+        .any(|packet| match packet {
+            ServerboundGamePacket::MovePlayerPos(sent) => sent.flags.on_ground,
+            ServerboundGamePacket::MovePlayerPosRot(sent) => sent.flags.on_ground,
+            ServerboundGamePacket::MovePlayerRot(sent) => sent.flags.on_ground,
+            ServerboundGamePacket::MovePlayerStatusOnly(sent) => sent.flags.on_ground,
+            _ => false,
+        })
 }
 
 impl Scene {
