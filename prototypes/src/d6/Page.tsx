@@ -85,7 +85,7 @@ export function PageFrame({
     <div className="@container/page flex h-full">
       <div
         className={cx(
-          "m-auto flex h-[37rem] max-h-full w-full items-stretch justify-center gap-6 p-4",
+          "m-auto flex h-[42rem] max-h-full w-full items-stretch justify-center gap-6 p-4",
           hasRail ? "max-w-4xl" : "max-w-xl",
         )}
       >

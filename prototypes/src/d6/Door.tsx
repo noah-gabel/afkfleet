@@ -153,7 +153,7 @@ function Connect({ frame, door, change }: { frame: Frame; door: DoorState; chang
         {({ id, describedBy, invalid }) => (
           <textarea
             id={id}
-            rows={4}
+            rows={5}
             spellCheck={false}
             autoComplete="off"
             aria-describedby={describedBy}
@@ -218,9 +218,7 @@ function Found({
             {host}
           </p>
           {isSilent ? (
-            <p>
-              If your internet works, the server is off, or the address is old. Ask who invited you.
-            </p>
+            <p>Check your internet. If that works, ask who invited you.</p>
           ) : code === null ? (
             <p className="flex flex-wrap items-center gap-x-3">
               The invite code is missing.
