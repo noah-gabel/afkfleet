@@ -2,10 +2,11 @@
 
 Clickable prototypes for the design track. They exist to choose between ways of building the app, by clicking through them. **Nothing here ships:** no part of the app imports this folder, all data is fake and in memory, and nothing is requested from any network.
 
-It holds three topics:
+It holds four topics:
 
 - **D1, structure and navigation:** five ways to structure the app, as [docs/design/D1-structure.md](../docs/design/D1-structure.md) describes them. Option E was chosen.
 - **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E. Option A was chosen; B and C stay as they were.
+- **D6, the first run:** three ways to lead a new friend from the installer to a running bot, and to set up their own Minecraft for “Play as this bot”, as [docs/design/D6-setup.md](../docs/design/D6-setup.md) describes them, inside D1's option E, D3's option A and D9. **It's the one to choose now.**
 - **D9, server presets:** what a bot knows about a server, as [docs/design/D9-presets.md](../docs/design/D9-presets.md) describes it, inside D1's option E and D3's option A. It's one version, built as the user decided it (D9-1 to D9-13). **A link without a topic opens it.**
 
 Over all of them lies **D2, how it looks and moves**, as [docs/design/D2-look-and-motion.md](../docs/design/D2-look-and-motion.md) describes it: three looks for every screen, and three styles of motion, each chosen by itself in the bar.
@@ -36,6 +37,8 @@ Then open `http://localhost:5190`.
 | `node scripts/measure-blur.mjs` | Measures what the blur costs on this PC, into `target/shots/d2/blur.md` (below) |
 | `node scripts/shots.mjs` | D1's screenshots, into `target/shots/d1/` |
 | `node scripts/shots-d3.mjs` | D3's screenshots, into `target/shots/d3/` |
+| `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
+| `node scripts/task-d6.mjs` | Does D6's task in each option, by mouse and by keyboard alone, counts its pages and clicks, and checks that every stop on the way shows its focus, into `target/shots/d6/task.md`; `mine` does it in the user's own file |
 | `node scripts/shots-d9.mjs` | D9's screenshots, into `target/shots/d9/`; words take only the ways with one of them in their title, such as `maker` |
 | `node scripts/check-schedule.mjs` | Checks the schedule's rules on the days the clocks change, on PCs in four time zones |
 
@@ -60,17 +63,20 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 
 | Parameter | Values | What it chooses |
 |---|---|---|
-| `topic` | `d1`, `d3`, `d9` | The topic: Structure, What a bot does, or Presets. Without it, D9 |
-| `o` | D1: `a` to `e`; D3: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. D9 has none |
+| `topic` | `d1`, `d3`, `d6`, `d9` | The topic: Structure, What a bot does, First run, or Presets. Without it, D9 |
+| `o` | D1: `a` to `e`; D3 and D6: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. In D6: One guide, A list, When needed. D9 has none |
 | `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
 | `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 2 |
 | `lab` | `open` | The motion lab is open instead of the app (below) |
-| `who` | `new`, `user`, `admin` | Who is looking: a new friend, a normal user, an admin who also writes scripts |
+| `who` | `new`, `user`, `admin` | Who is looking: a new friend, a normal user, an admin who also writes scripts. Without it, the user; in D6, the new friend |
+| `role` | `member`, `owner` | D6: what the new friend is. A Member's bot waits for an admin, the Owner's doesn't. Without it, Member |
+| `pc` | `prism`, `official`, `modrinth`, `lunar`, `norisk`, `atlauncher`, `nothing` | D6: what afkfleet “finds” on the PC (**This PC has**). Nothing is looked for on yours. Without it, Prism and the official launcher |
+| `inst` | `shortcut`, `name`, `both` | D6: how Prism's instance is told, in the tuning panel. Without it, both |
 | `w` | `800`, `1100`, `fill` | The app window: 800×600, 1100×720, or the rest of the page |
 | `t` | `light`, `dark` | The theme. Without it, dark |
 | `p` | `on`, `off` | D3: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch there. D9 has none: a preset applies by itself |
-| `right` | `control`, `manage`; D9 also `view` | D3 and D9: what the person may do with `Miner_2`, which `sam` shares with them: the admin, and in D9 the user too. Without it, Control |
-| `time` | `fast`, `real` | D3 and D9: how fast the fake world's clock goes (below) |
+| `right` | `control`, `manage`; D6 and D9 also `view` | D3, D6 and D9: what the person may do with `Miner_2`, which `sam` shares with them: the admin, and in D6 and D9 the user too. Without it, Control |
+| `time` | `fast`, `real` | D3, D6 and D9: how fast the fake world's clock goes (below) |
 | `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
 | `alt` | such as `tight,fix` | Which alternatives of the tuning panel are on: `tight`, `inventory`, `fix`, `labels` |
 | `panel` | `open` | The tuning panel is open |
@@ -84,7 +90,7 @@ For example `#topic=d9&who=admin&w=1100&t=dark`, or `#topic=d3&only=a&who=new&w=
 **Start over**, or another person, makes new data. Switching the option differs between the topics:
 
 - **D1 keeps it:** its options share one fake world, so the same bots can be compared in all five.
-- **D3 starts over,** as Start over does. So A, B and C are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
+- **D3 and D6 start over,** as Start over does. So A, B and C are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
 
 ## The looks and the motion
 **Look** in the bar changes every screen of all topics at once, without losing your place:
@@ -119,6 +125,40 @@ What may move, and when (D2-7, D2-8):
 **Back**, over every screen but the first, leads one screen back, as in the app today. **Alt+Left** and the mouse's side button do the same. Under an open sheet nothing goes back.
 
 **Motion lab** in the bar opens a page with the three styles side by side, at the look that's on: a sheet, an item that arrives, one that moves between slots (also by dragging it), hearts and hunger, “Pay out now” in its button, and a line in a list. Each row plays one or all three, there and back, in a loop, or five times slower. Below them stands the inventory's slot, in the grid and alone.
+
+## Trying the first run
+Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.
+
+**The task, the same in each option: “Your friend invited you. Get a bot online on HugoSMP, and then play as it yourself once.”** The invitation is in the clipboard: **Paste the invitation** in the bar puts it in. Do it in **A**, **B** and **C**; each begins from the same start. Then once **As: Owner**, whose bot waits for nobody.
+
+What isn't yours to do in it:
+
+- **Microsoft's page** signs you in by itself after a few seconds.
+- **The admin's word:** when the bot waits for an admin, press **Make it happen**, **An admin approves your bot**. Try closing the sheet before, too, or **Close afkfleet and open it again**: it goes on where it was.
+- **Your Minecraft** arrives by itself, five seconds after the click. Which launcher the PC has is **This PC has** in the bar.
+- **Fill in this page** types a name and a password, or the six digits.
+
+| Option | What to look at |
+|---|---|
+| **A · One guide** | One step a page, with the steps beside it. **Later** puts one off. **Leave the setup** leads into the app, where a card leads back |
+| **B · A list** | “Getting started” on the overview. **Put it away**, and bring it back under your name, **Profile**, “This PC” |
+| **C · When needed** | The empty overview, and nothing more until it's needed: “Your Minecraft” comes with the first **Play as this bot**, the pictures with one line under the first inventory |
+
+| To see | Do this |
+|---|---|
+| An address alone, a used invitation, a server that doesn't answer | At the door, **Make it happen**: **Paste only the address**, and the two below it |
+| The certificate way of today | At the door, **My admin sent a certificate file** |
+| Wrong digits | Type `000000`; every other six digits are right |
+| Another server | **Another server** at “Where does it play?”, such as `play.example.org` |
+| What the invitation is made of | As the **Admin**, **Admin**, **People**: **Invite someone**, and **Copy the invitation** beside an open invite |
+| What each launcher needs | As the **User**, under your name **Profile**, “This PC”, **Set it up**, for each **This PC has** |
+| Prism's instance, three ways | **Tuning**, “How Prism's instance is told”: a shortcut, a typed name, or both |
+| The test's four ends | **Make it happen**: **Your Minecraft arrives**, **… is the wrong version**, **No Minecraft arrives**, **The port is taken**, then **Test it**. A chosen end counts once |
+| Playing, when nothing arrives | The same, then **Play as this bot** on a bot's page |
+| Doing it by hand | **This PC has: Only the official launcher**: the saved entry, and what stands on the bot's page after the click |
+| The game's pictures | “This PC” in **Profile**, or in C under a bot's inventory. **Prism** and the official launcher have the file; with the others it isn't found: **Download from Mojang** and **Choose a file**. Only the user's own file really changes the pictures |
+
+What a program on a real PC would do is pretended: the shortcut is a button, no launcher is started, and nothing is downloaded or read.
 
 ## Trying the presets
 A preset is what a bot knows about one server: the commands it types there, and what the server's texts mean. **HugoSMP** has one that comes with afkfleet. **Example Survival** has none, but `kim` made one and shared it, and `AfkBot1` goes by it. The admin (`alex`) also has `KelpBot`, which is `kim`'s: he manages it by his role, as he doesn't `Miner_2`, which is `sam`'s, the Owner's. Every command, title and text of a server is made up. **Start over** undoes everything.
@@ -243,7 +283,7 @@ A payout always says what caused it: its schedule, "2 days were over", "it had m
 ## Time
 | In the bar | What it does |
 |---|---|
-| **Time: Fast** | The clock of D3 and D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
+| **Time: Fast** | The clock of D3, D6 and D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
 | **Time: Real** | A minute is a minute. D1 always goes at this pace |
 | **Skip a day** | A day passes at once, with every sale and payout that came due on the way. Its sales stand in the timeline by the hour |
 | **Skip to the next payout** | Time passes up to three seconds before the next payout of the bot whose page is open, so it's seen to happen; one from an amount has just been paid. If there's none, the button says why |
@@ -263,6 +303,7 @@ By itself, too, the world moves: chat comes in, a farm fills the inventory, hung
 | **Room and size** | Spacing, type size, and the corners: a control's, in pixels; cards and sheets follow in the look's proportion |
 | **Depth** | The shadows, and the blur behind sheets |
 | **Colours** | The state colours' strength, the accent's hue, the background's tint, light or dark |
+| **How Prism's instance is told** | Only in D6: by a shortcut, by a typed name, or both |
 
 If a motion has nothing to show on the screen that's open, it says what to open first.
 
@@ -308,6 +349,15 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D9: the preset maker | `preset-maker`, `own-responsibility`, `preset-head`, `preset-name`, `look-through`, `look-through-bot`, `not-through-it`, `pick-value`, `read-now`, `open-menu`, `open-menu-says`, `keep-bar` |
 | D9: what the bot sees | `sidebar-sheet`, `game-sidebar`, `game-sidebar-title`, `sidebar-line`, `menu-sheet`, `menu-opens`, `menu-waits`, `off-its-spot`, `game-menu`, `game-menu-title`, `menu-button`, `answers-sheet`, `server-answer`, `use-with-blanks`, `look-refused` |
 | D9: on a bot's screens | `bot-preset`, `only-the-name`, `newer-version`, `newer-version-sheet`, `preset-deleted`, `keep-deleted`, `pick-another`, `own-deleted`, `use-another`, `pick-preset`, `pick-means`, `use-this`, `preset-changed`, `accept-change`, `keep-old`, `held-job`, `put-it-right`, `tell-who-fixes`, `copied-text`, `unsure-payout`, `unsure-said`, `it-arrived`, `leave-stopped`, `add-the-answer`, `types-on-account`, `rules-note`, `use-a-preset`, `not-known`, `only-view` |
+| D6: the door | `door-connect`, `invitation-field`, `found-in-invitation`, `fleet-address`, `invite-code`, `has-sign-in`, `only-known-fleets`, `no-answer`, `certificate`, `has-certificate`, `choose-certificate`, `fingerprint`, `compared-fingerprint`, `connect`, `cancel-waiting`, `door-sign-in`, `sign-in-name`, `sign-in-password`, `invite-filled-in`, `invite-refused`, `another-invitation`, `make-sign-in`, `door-2fa`, `qr-code`, `key-as-text`, `copy-key`, `six-digits`, `door-codes`, `recovery-codes`, `copy-recovery`, `saved-them`, `codes-done` |
+| D6: adding a bot | `add-bot-sheet`, `before-linking`, `get-code`, `open-microsoft`, `own-code-only`, `close-waiting`, `go-on`, `plays-on-hugo`, `plays-elsewhere`, `server-address`, `take-address`, `ready-summary`, `start-it`, `not-yet` |
+| D6: a person's own Minecraft | `your-minecraft`, `found-launchers`, `next`, `shortcut-drop`, `instance-name`, `server-entry`, `entry-name`, `entry-address`, `add-server-drawing`, `choose-program`, `test-it`, `skip-test`, `meanwhile`, `open-launcher`, `it-works`, `game-line`, `test-failed`, `by-hand`, `try-again`, `done` |
+| D6: playing as a bot | `play-as`, `on-its-way`, `play-failed`, `change-minecraft`, `leave-it`, `playing`, `hand-back` |
+| D6: this PC and the pictures | `this-pc`, `set-up-minecraft`, `test-minecraft`, `change-pictures`, `show-list`, `pictures-offer`, `offer-pictures`, `decline-pictures`, `game-pictures`, `compare-pictures`, `no-pictures-here`, `look-here`, `keep-drawn`, `download`, `download-progress`, `choose-file` |
+| D6, option A | `guide-rail`, `guide-stop`, `later`, `leave-guide`, `guide-ready`, `open-app`, `back-into-guide`, `go-on-with-guide`, `drop-guide` |
+| D6, option B | `getting-started`, `add-line`, `where-line`, `job-line`, `minecraft-line`, `pictures-line`, `put-list-away`, `list-goes` |
+| D6, option C | `add-first-bot` |
+| D6: what an admin sends | `invites`, `invite-someone`, `invite-sheet`, `make-invitation`, `invitation-text`, `copy-invitation` |
 | Workshop | `workshop`, `script-row`, `script`, `script-text`, `script-example-row`, `script-example`, `script-declares`, `friend-sees` |
 | Admin | `admin`, `admin-people`, `admin-agents`, `admin-audit`, `approvals`, `approval-row`, `users`, `user-row`, `invites`, `invite-row`, `agent-row`, `filters` |
 | Profile and Connection | `profile`, `connection`, `setting-row` |
@@ -335,12 +385,15 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/shared/world/servers.ts` | D9: what people do about it: a correction, somebody's own preset, picking and deleting one, a look through a bot |
 | `src/shared/world/suggest.ts` | D9: what one person suggests and another one takes: a payout's answer, a command |
 | `src/shared/world/makeServer.ts` | D9: what “Make it happen” does to a server and to the presets |
+| `src/shared/world/setup.ts` | D6: how far a new friend is, what their PC is set to, and a game that's waited for |
+| `src/shared/world/makeSetup.ts` | D6: what “Make it happen” does in the first run |
 | `src/shared/time/` | The wheels for a time of day, and the time zone's search |
 | `src/d3/a/declared.ts` | What each job says about itself: its settings out of ten controls, its background tasks, its quick actions. Option A's screens are drawn from it |
 | `src/d1/` | D1's five shells: `a/` to `e/` |
 | `src/d3/` | D3's three ways to say what a bot does: `a/`, `b/` and `c/`. Each turns its own setup into the same kind of plan for the fake bot. `shared/` holds what they have in common, such as the item window |
 | `src/d9/` | D9's screens: the list of servers, the shipped preset, one's own, the preset maker (`Maker.tsx`) with its sheets (`Looks.tsx`), the sidebar and the menu as the game draws them, and what a bot's screens say |
-| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what D2's share, `screens.mjs` the screens they go through |
+| `src/d6/` | D6's screens: the door (`Door.tsx`, `TwoFactor.tsx`), adding a bot, “Your Minecraft”, the game's pictures, playing as a bot, “This PC”, and the three options: `Guide.tsx`, `GettingStarted.tsx`, and C, which is the app itself |
+| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D6 and D9 are made of |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
 
 ## How the motion works
@@ -365,8 +418,9 @@ A script that's given a setting the prototype doesn't know stops with an error; 
 ## Adding a later topic
 1. Give it a folder beside `d1/`, such as `d4/`, with a component for each option.
 2. Reuse `shared/`. A shell tells the shared screens how to get around through `ShellContext` (`shared/shell.ts`).
-3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App` and `D9App` now.
+3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App`, `D6App` and `D9App` now.
 4. If it changes what the shared screens say about a bot, give them its words through a context, as D3 does (`shared/activity.ts`).
+5. Add its screens to `scripts/screens.mjs`, so the contrast and every control are checked there too.
 
 ## Rules
 - Every colour is a token in `src/tokens.css`, for every look, light and dark. A look is values and a few surfaces by `data-look`: no screen is written twice.
