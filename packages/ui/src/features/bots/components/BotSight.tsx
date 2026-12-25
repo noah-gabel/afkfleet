@@ -13,16 +13,12 @@ import { useBotSight } from "../../../api/queries";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import type { BotResponse } from "../../../generated/BotResponse";
-import type { BotScreenItem } from "../../../generated/BotScreenItem";
 import type { BotScreenResponse } from "../../../generated/BotScreenResponse";
 import type { BotScreenSlot } from "../../../generated/BotScreenSlot";
 import { ranges, readsSlots } from "../sight";
 import {
   ALL_EMPTY,
   emptySlots,
-  enchantmentsLine,
-  itemLine,
-  potionLine,
   SIGHT_ASKING,
   SIGHT_CURSOR,
   SIGHT_HEADING,
@@ -38,39 +34,8 @@ import {
   sightSign,
   sightUnknown,
   slotPlace,
-  usesLeft,
 } from "../texts";
-
-/** An item's every field, one line each. */
-function ItemFields({ item }: { item: BotScreenItem }) {
-  return (
-    <>
-      <p className="font-mono text-sm break-words">{itemLine(item.id, item.count)}</p>
-      <p className="text-sm break-words">{item.name}</p>
-      {item.lore.length === 0 ? null : (
-        <p className="text-sm break-words whitespace-pre-line text-muted-foreground">
-          {item.lore.join("\n")}
-        </p>
-      )}
-      {item.potion === undefined ? null : (
-        <p className="font-mono text-xs break-words">{potionLine(item.potion)}</p>
-      )}
-      {item.enchantments.length === 0 ? null : (
-        <p className="font-mono text-xs break-words">
-          {enchantmentsLine(false, item.enchantments)}
-        </p>
-      )}
-      {item.stored_enchantments.length === 0 ? null : (
-        <p className="font-mono text-xs break-words">
-          {enchantmentsLine(true, item.stored_enchantments)}
-        </p>
-      )}
-      {item.durability === undefined ? null : (
-        <p className="text-xs text-muted-foreground">{usesLeft(item.durability)}</p>
-      )}
-    </>
-  );
-}
+import { ItemFields } from "./ItemFields";
 
 /**
  * A list of slots: each filled one with its item, the empty ones as ranges after it. One a script

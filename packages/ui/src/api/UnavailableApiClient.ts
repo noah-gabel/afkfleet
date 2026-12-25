@@ -88,4 +88,5 @@ export class UnavailableApiClient implements ApiClient {
   revokeGrant = unavailable;
   openVerificationLink = unavailable;
   watchEvents = unavailable;
+  watchFacts = unavailable;
 }

@@ -296,6 +296,10 @@ pub(crate) async fn preview(
     State(state): State<AppState>,
     ValidJson(request): ValidJson<PreviewChatFormatsRequest>,
 ) -> Result<Json<PreviewChatFormatsResponse>, ApiError> {
+    // It writes nothing, so no transaction reads its user again: behind the
+    // body, which can come as late as a request may take, who's asking is
+    // asked again, and the role below is the one they still have.
+    user.asks_again(&state, "a chat-format preview").await?;
     user.require(
         Permission::ConfigureServerSettings,
         &ResourceContext::Global,

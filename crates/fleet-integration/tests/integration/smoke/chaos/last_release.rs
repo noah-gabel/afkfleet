@@ -26,6 +26,9 @@
 //! - what a bot of the old agent sees is its inventory, which the old
 //!   agent answers itself once the bot is placed in its world, and the
 //!   waiting bot's is `offline`;
+//! - its live facts are a question the old agent can't read, so it's never
+//!   asked: a watch of its bot is answered `agent_too_old`, with nothing
+//!   known (Plan.md P18.7; ADR-0063, F5);
 //! - a level-2 mode and a level-1 mode can be set, and their bots run them
 //!   there.
 //!
@@ -42,6 +45,7 @@ use fleet_api_types::accounts::CreateOfflineAccountRequest;
 use fleet_api_types::agents::AgentStatus;
 use fleet_api_types::bots::{BotModeRequest, BotPatchRequest, BotStatusKind, UnplacedReason};
 use fleet_api_types::error::ErrorCode;
+use fleet_api_types::facts::{FactsPart, WatchBotRequest, WatchRequest, WatchStatus};
 use fleet_api_types::modes::{CreateModeRequest, ModeSteps, ModeVisibility};
 use fleet_api_types::screen::BotScreenKind;
 use fleet_api_types::{BoundedText, Open, PageQuery, SecretText};
@@ -118,6 +122,9 @@ async fn slow_smoke_an_agent_of_the_last_release_is_sent_no_level_3_and_refuses_
 
     // What it sees is a question the old agent reads, and answers.
     sees_its_inventory(&chaos, first).await;
+
+    // Its live facts are one it can't read, so the server never asks it.
+    is_too_old_to_watch(&chaos, first).await;
 
     // A new bot on the level-3 mode waits for a newer agent, and the old
     // one never gets it; what it sees is that it isn't in a world.
@@ -213,6 +220,38 @@ async fn sees_its_inventory(chaos: &Chaos, bot: BotId) {
         },
     )
     .await;
+}
+
+/// Watches every part of `bot`'s live facts, and asserts that the server
+/// answers that its agent is too old and knows nothing. The old agent was
+/// sent nothing for it: the test's end holds that it refused nothing.
+async fn is_too_old_to_watch(chaos: &Chaos, bot: BotId) {
+    let watch = WatchRequest {
+        bots: vec![WatchBotRequest {
+            bot_id: bot,
+            parts: vec![FactsPart::Vitals, FactsPart::Place, FactsPart::Inventory],
+        }],
+    };
+    let watched = chaos
+        .owner
+        .client
+        .watch_facts(&watch)
+        .await
+        .expect("the server answers a watch");
+    let [one] = watched.bots.as_slice() else {
+        panic!("one bot was watched: {watched:?}");
+    };
+    assert_eq!(
+        one.status.known(),
+        Some(WatchStatus::AgentTooOld),
+        "{one:?}"
+    );
+    let facts = &one.facts;
+    assert!(
+        facts.vitals.is_none() && facts.place.is_none() && facts.held.is_none(),
+        "{facts:?}"
+    );
+    assert!(facts.slots.is_empty(), "{facts:?}");
 }
 
 /// Stops this release's agent, as its host would be stopped for an update,

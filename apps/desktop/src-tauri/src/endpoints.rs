@@ -31,6 +31,7 @@ use fleet_api_types::bots::{BotModeRequest, BotPage, BotPatchRequest, BotRespons
 use fleet_api_types::chat::{
     ChatCommandRequest, ChatPage, ChatPageQuery, ChatSendRequest, ChatSendResponse,
 };
+use fleet_api_types::facts::{WatchRequest, WatchResponse};
 use fleet_api_types::ids::AgentId;
 use fleet_api_types::invites::{CreateInviteRequest, CreatedInviteResponse, InvitePage};
 use fleet_api_types::me::{MeResponse, PasswordChangeRequest};
@@ -885,6 +886,23 @@ impl<F: StoreFactory> AppState<F> {
         validate(&query)?;
         let conn = self.conn.read().await;
         conn.client()?.chat(id, &query).await.map_err(error::client)
+    }
+
+    /// The `watch_facts` command: the session's whole watch of its bots' live
+    /// facts, for the answer's `expires_in` seconds; an empty one ends it
+    /// (Plan.md P18.7; ADR-0063, F6).
+    ///
+    /// # Errors
+    /// `invalid_input` at `bots` for more bots or parts than a watch may
+    /// name, `no_server`, `no_session`, or `api` 403 (`place` for a bot the
+    /// user doesn't manage), 404 (a bot they can't see) or 429.
+    pub async fn watch_facts(&self, request: WatchRequest) -> Result<WatchResponse, CommandError> {
+        validate(&request)?;
+        let conn = self.conn.read().await;
+        conn.client()?
+            .watch_facts(&request)
+            .await
+            .map_err(error::client)
     }
 
     /// The `bot_screen` command: what the bot sees, asked of its agent
