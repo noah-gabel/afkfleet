@@ -1,20 +1,25 @@
-// Does D6's task in each option, as a Member and as the Owner: "Your friend invited you. Get a bot online on
-// HugoSMP, and then play as it yourself once." Once by mouse, counting the pages one has to do something on,
-// the clicks and the fields; and by keyboard alone at both sizes, where every stop of the Tab key on the way
-// has to show its focus whole. What isn't the person's own doing (the admin's word) is done for them and
-// counts nothing.
+// Does D6's task in each option, as a Member, as an Admin and as the Owner: "Your friend invited you. Get a
+// bot online on HugoSMP, and then play as it yourself once." By mouse at both sizes, counting the pages one
+// has to do something on, the clicks and the fields; and by keyboard alone at both sizes, where every stop of
+// the Tab key on the way has to show its focus whole. The friends' file is dark at 800×600 and light at
+// 1100×720, the user's own the other way round, so both together have each size in each theme. What isn't the person's own doing (the admin's word) is done
+// for them and counts nothing. Nobody invites the Owner: they type their server's address and sign in.
 //
 // Run `pnpm single` first, then from this folder: `node scripts/task-d6.mjs`; with `mine`, in the user's own
-// file; with `a`, `b` or `c`, only that option. It writes target/shots/d6/task.md, unless it's asked for some
-// options alone, and ends with 1 if the task couldn't be done somewhere. About five minutes.
+// file; with `a`, `b`, `c` or `d`, only that option. It writes target/shots/d6/task.md, unless it's asked for
+// some options alone, and ends with 1 if the task couldn't be done somewhere. About half an hour.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { app, askedOf, chromium, FILE, focused, load, MINE, OUT as OUT_D2 } from "./edge.mjs";
 
 const OUT = join(OUT_D2, "../d6");
-const INVITATION =
-  "You're invited to my afkfleet. Server: https://fleet.example.com · Code: afk_iv_DEMO-7Q2M (works once, until 31 Dec)";
+const INVITATION = `You're invited to afkfleet.
+
+1. Download afkfleet_0.4.1_x64-setup.exe from the releases page: https://example.com/afkfleet/releases/latest
+
+Server: https://fleet.example.com
+Invite code: afk_iv_DEMO-7Q2M`;
 const isMine = process.argv.includes("mine");
 const given = process.argv.slice(2).filter((one) => one !== "mine");
 const file = isMine ? MINE : FILE;
@@ -27,24 +32,40 @@ const press = (name, words = "") => ({ name, words });
 /** Type `text` into the field of the part called `into`. */
 const type = (into, text) => ({ name: into, words: "", text });
 const ADMIN = { admin: true };
+/** Until the bot is seen online, before anything else is asked. */
+const ONLINE = { online: true };
 
+const PASSWORD = "four words in a row";
 const DOOR = [
   type("invitation-field", INVITATION),
   press("connect"),
   type("sign-in-name", "robin"),
-  type("sign-in-password", "four words in a row"),
+  type("sign-in-password", PASSWORD),
+  type("sign-in-again", PASSWORD),
   press("make-sign-in"),
   type("six-digits", "246810"),
   press("saved-them"),
   press("codes-done"),
+  type("six-digits", "135790"),
 ];
-const bot = (isMember) => [
+/** Their sign-in was made on the server, with its 2FA. */
+const OWNERS_DOOR = [
+  type("invitation-field", "https://fleet.example.com"),
+  press("connect"),
+  type("sign-in-name", "robin"),
+  type("sign-in-password", PASSWORD),
+  press("log-in"),
+  type("six-digits", "246810"),
+];
+/** In one sitting. After it an admin approves it, and the bot begins by itself. */
+const bot = (waits) => [
   press("get-code"),
   press("open-microsoft"),
-  ...(isMember ? [ADMIN, press("go-on")] : []),
   press("plays-on-hugo"),
   press("job-choice", "AFK"),
   press("start-it"),
+  ...(waits ? [ADMIN] : []),
+  ONLINE,
 ];
 const PRISM = [
   press("choice-card", "Prism"),
@@ -55,26 +76,27 @@ const PRISM = [
 ];
 /** What a person does in each option, the way the option itself leads. */
 const TASKS = {
-  a: (isMember) => [
-    ...DOOR,
-    ...bot(isMember),
+  a: (door, waits) => [
+    ...door,
+    ...bot(waits),
+    press("next"),
     ...PRISM,
     press("done"),
     press("later"),
     press("open-app"),
     press("play-as"),
   ],
-  b: (isMember) => [
-    ...DOOR,
+  b: (door, waits) => [
+    ...door,
     { role: "button", name: /^Add a bot/, within: "getting-started" },
-    ...bot(isMember),
-    press("bot-row"),
+    ...bot(waits),
     press("play-as"),
     ...PRISM,
   ],
-  c: (isMember) => [...DOOR, press("add-first-bot"), ...bot(isMember), press("play-as"), ...PRISM],
+  c: (door, waits) => [...door, press("add-first-bot"), ...bot(waits), press("play-as"), ...PRISM],
+  d: (door, waits) => [...door, press("add-first-bot"), ...bot(waits), press("play-as"), ...PRISM],
 };
-const OPTIONS = { a: "A, one guide", b: "B, a list", c: "C, when needed" };
+const OPTIONS = { a: "A, one guide", b: "B, a list", c: "C, when needed", d: "D, one card" };
 const asked = askedOf(Object.keys(OPTIONS), given);
 
 mkdirSync(OUT, { recursive: true });
@@ -115,17 +137,25 @@ const pageNow = async (page) =>
     const isStep = scope.matches('[role="dialog"]') || scope.querySelector("main.surface-sheet");
     return heads.slice(0, isStep ? 2 : 1).join(": ");
   });
-/** The admin's word, given in the bar; the focus stays where the person has it. */
+/** The admin's word, given in the bar without a press there, so the focus stays where the person has it. */
 async function approve(page) {
-  await app(page).getByText("waits for an admin").first().waitFor({ timeout: 40_000 });
-  await page.evaluate(() => {
-    window.had = document.activeElement;
-  });
+  // In a small window the column holds the same words without showing them.
+  await app(page)
+    .getByText(/waits? for an admin|Waiting for an admin/)
+    .filter({ visible: true })
+    .first()
+    .waitFor({ timeout: 40_000 });
   const menu = page.locator('[data-slot="make-it-happen"]');
-  await menu.getByRole("button", { name: "Make it happen" }).click();
-  await menu.getByRole("button", { name: "An admin approves your bot", exact: true }).click();
-  await page.evaluate(() => window.had?.focus({ preventScroll: true }));
+  for (const name of ["Make it happen", "An admin approves your bot"]) {
+    await menu.getByRole("button", { name, exact: true }).evaluate((one) => one.click());
+  }
 }
+const online = (page) =>
+  app(page)
+    .getByText(/^Online$/)
+    .filter({ visible: true })
+    .first()
+    .waitFor({ timeout: 40_000 });
 const over = (page) =>
   app(page).getByText("You're playing as").first().waitFor({ timeout: 40_000 });
 
@@ -137,8 +167,8 @@ async function byMouse(page, steps) {
   const pages = [];
   const count = { clicks: 0, fields: 0 };
   for (const step of steps) {
-    if (step.admin) {
-      await approve(page);
+    if (step.admin || step.online) {
+      await (step.admin ? approve(page) : online(page));
       continue;
     }
     const one = await find(page, step);
@@ -172,8 +202,8 @@ async function byKeys(page, steps, where) {
     one.focus({ preventScroll: true });
   });
   for (const step of steps) {
-    if (step.admin) {
-      await approve(page);
+    if (step.admin || step.online) {
+      await (step.admin ? approve(page) : online(page));
       continue;
     }
     const one = await find(page, step);
@@ -235,29 +265,51 @@ async function run(where, choices, does) {
   }
 }
 
+const counted = ({ pages, clicks, fields }) =>
+  `${pages.length} pages, ${clicks} clicks, ${fields} fields`;
+
+/** The two windows, and the theme each has in this file. */
+const WINDOWS = isMine
+  ? [
+      [800, "light"],
+      [1100, "dark"],
+    ]
+  : [
+      [800, "dark"],
+      [1100, "light"],
+    ];
+
 const said = [`# D6's task${isMine ? ", in the user's own file" : ""}`, ""];
-said.push("| Option | As | Pages | Clicks | Fields | By keys at 800×600 | By keys at 1100×720 |");
-said.push("|---|---|---|---|---|---|---|");
+const named = WINDOWS.map(([w, t]) => `${w === 800 ? "800×600" : "1100×720"}, ${t}`);
+said.push(
+  `| Option | As | Pages | Clicks | Fields | ${["By mouse", "By keys"].flatMap((by) => named.map((one) => `${by} at ${one}`)).join(" | ")} |`,
+);
+said.push("|---|---|---|---|---|---|---|---|---|");
 const lists = [];
 for (const o of asked) {
   const option = OPTIONS[o];
-  for (const role of ["member", "owner"]) {
-    const steps = TASKS[o](role === "member");
+  for (const role of ["member", "admin", "owner"]) {
+    const isOwner = role === "owner";
+    const steps = TASKS[o](isOwner ? OWNERS_DOOR : DOOR, !isOwner);
     const where = `${option}, ${role}`;
-    const mouse = await run(`${where}, by mouse`, { o, role, w: 1100, t: "light" }, (page) =>
-      byMouse(page, steps),
-    );
-    const keys = [];
-    for (const [w, t] of [
-      [800, "dark"],
-      [1100, "light"],
-    ]) {
+    let mouse = null;
+    const done = [];
+    for (const [w, t] of WINDOWS) {
+      const at = `${where}, by mouse at ${w}`;
+      const found = await run(at, { o, role, w, t }, (page) => byMouse(page, steps));
+      done.push(found === null ? "not done" : "done");
+      if (mouse !== null && found !== null && counted(mouse) !== counted(found)) {
+        failed.push(`${at}: ${counted(found)}, but ${counted(mouse)} in the other window`);
+      }
+      mouse ??= found;
+    }
+    for (const [w, t] of WINDOWS) {
       const at = `${where}, by keys at ${w}`;
       const tabs = await run(at, { o, role, w, t }, (page) => byKeys(page, steps, at));
-      keys.push(tabs === null ? "not done" : `done, ${tabs} × Tab`);
+      done.push(tabs === null ? "not done" : `done, ${tabs} × Tab`);
     }
     said.push(
-      `| ${option} | ${role} | ${mouse?.pages.length ?? "not done"} | ${mouse?.clicks ?? ""} | ${mouse?.fields ?? ""} | ${keys.join(" | ")} |`,
+      `| ${option} | ${role} | ${mouse?.pages.length ?? "not done"} | ${mouse?.clicks ?? ""} | ${mouse?.fields ?? ""} | ${done.join(" | ")} |`,
     );
     lists.push("", `## ${where}`, "", ...(mouse?.pages ?? []).map((one, i) => `${i + 1}. ${one}`));
   }
