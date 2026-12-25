@@ -161,7 +161,6 @@ function Invitation({ frame, door, change }: Parts) {
   const found = foundIn(door.text);
   /** Typed by hand it's looked at once the person says so, not in the middle of a word. */
   const [isTyping, setTyping] = useState(false);
-  const isPasted = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const { address, code, fingerprints, unusable } = found;
   const isFound = address !== null && !isTyping;
@@ -189,14 +188,19 @@ function Invitation({ frame, door, change }: Parts) {
           <Connecting connecting={connecting} found={found} toLogIn={isAddress} onBack={toField} />
         }
       >
-        <p className="text-muted-foreground">
-          {isAddress
-            ? "That's right if you have a sign-in there. If you don't, go back and paste the whole message."
-            : "This is what's in the message. Nothing was sent yet."}
-        </p>
+        {/* A fleet with a certificate of its own asks for something: that has to be in sight. */}
+        {fingerprints.length > 0 ? null : (
+          <p className="text-muted-foreground">
+            {isAddress
+              ? "That's right if you have a sign-in there. If you don't, go back and paste the whole message."
+              : connecting.isSilent
+                ? "This is what's in the message."
+                : "This is what's in the message. Nothing was sent yet."}
+          </p>
+        )}
         <TheHost found={found} isSilent={connecting.isSilent} isKnown={isAddress}>
           {isAddress ? null : (
-            <ul className="flex flex-col gap-1.5">
+            <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
               <Fact name="for-role">
                 {world.setup?.role === "Admin" ? "For an Admin" : "For a Member"}
               </Fact>
@@ -272,12 +276,14 @@ function Invitation({ frame, door, change }: Parts) {
               aria-describedby={describedBy}
               aria-invalid={invalid || unusable !== null}
               value={door.text}
-              onPaste={() => {
-                isPasted.current = true;
+              // The whole message at once, in place of what stood there: a wrong one isn't mixed with it.
+              onPaste={(event) => {
+                event.preventDefault();
+                setTyping(false);
+                change({ text: event.clipboardData.getData("text") });
               }}
               onChange={(event) => {
-                setTyping(!isPasted.current);
-                isPasted.current = false;
+                setTyping(true);
                 change({ text: event.target.value });
               }}
               className={cx(INPUT, "h-auto w-full resize-none py-2 text-note")}
@@ -472,17 +478,28 @@ function OwnCertificate({
   whose: "theirs" | "either";
 }) {
   const { certificate } = connecting;
+  const box = useRef<HTMLDivElement>(null);
+  const before = useRef(certificate);
+  // What came of the file stands under it, and in a small window that's below the page's edge.
+  useEffect(() => {
+    if (before.current !== certificate) {
+      before.current = certificate;
+      box.current?.scrollIntoView({ block: "end" });
+    }
+  }, [certificate]);
   return (
     <>
-      <Certificate
-        is={certificate}
-        of={door.file === null ? null : fingerprintOf(door.file)}
-        inInvitation={inInvitation}
-        whose={whose}
-        compared={connecting.compared}
-        onCompared={connecting.setCompared}
-        onChoose={connecting.chooseFile}
-      />
+      <div ref={box} className="empty:hidden">
+        <Certificate
+          is={certificate}
+          of={door.file === null ? null : fingerprintOf(door.file)}
+          inInvitation={inInvitation}
+          whose={whose}
+          compared={connecting.compared}
+          onCompared={connecting.setCompared}
+          onChoose={connecting.chooseFile}
+        />
+      </div>
       {inInvitation.length > 0 ? null : (
         <Button
           data-name="has-certificate"

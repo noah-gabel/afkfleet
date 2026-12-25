@@ -62,6 +62,8 @@ const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "refused", label: "An admin refuses your bot" },
   { what: "reopen", label: "Close afkfleet and open it again" },
   { what: "new-pc", label: "Sit down at a new PC" },
+  { what: "half-way", label: "Leave the setup half-way" },
+  { what: "last-page", label: "Go to the setup's last page" },
 ];
 
 /** D6: what comes of waiting for the person's own Minecraft, and what others do. */

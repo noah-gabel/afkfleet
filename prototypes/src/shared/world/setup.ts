@@ -256,6 +256,8 @@ export type SetupAction =
   /** Option E: out of the guide and into the app; what isn't done by then is for later. */
   | { do: "finish-guide"; at: "left" | "over" }
   | { do: "welcome"; is: SetupWorld["welcome"] }
+  /** Option E, from the prototype's bar: out of it half-way, or on its last page, wherever one is. */
+  | { do: "skip-guide"; to: "app" | "ready" }
   /** Option E: the card has said that the first bot is online. */
   | { do: "told" }
   | { do: "list"; is: SetupWorld["list"] }
@@ -444,6 +446,24 @@ export function setUp(world: World, action: SetupAction): World {
       return withSetup(world, { welcome: action.is });
     case "told":
       return withSetup(world, { isTold: true });
+    case "skip-guide": {
+      const there = world.ready ? world : entered(world, setup.signIn.name ?? "robin");
+      const isApp = action.to === "app";
+      return withSetup(there, {
+        signIn: { is: "finished", name: setup.signIn.name ?? "robin" },
+        codeSince: null,
+        game: null,
+        guide: {
+          ...setup.guide,
+          page: isApp ? "minecraft" : "ready",
+          at: isApp ? "left" : "on",
+          later: NOTHING_SET.filter((what) => setup[what] === null),
+        },
+        welcome: isApp ? "plays" : "to-come",
+        hasRead: isApp ? setup.hasRead : true,
+        opened: setup.opened + 1,
+      });
+    }
     case "list":
       return withSetup(world, { list: action.is });
     case "invite":
