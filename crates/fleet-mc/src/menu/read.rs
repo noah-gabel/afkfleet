@@ -24,6 +24,7 @@
 //! P17.20).
 
 use core::num::NonZeroU32;
+use std::collections::HashMap;
 
 use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
@@ -32,7 +33,9 @@ use azalea::protocol::packets::game::c_merchant_offers::MerchantOffer;
 use azalea::registry::builtin::MenuKind;
 use azalea::registry::data::Enchantment;
 use azalea::registry::item::{ItemComponentsExt as _, ItemStack, ItemStackData, components};
+use fleet_core::live::LiveItem;
 use fleet_core::mc::MenuView;
+use fleet_core::script::Identifier;
 use fleet_core::script::menu::{
     BotInventory, Item, ItemData, Lore, Screen, ScreenKind, TradeOffer,
 };
@@ -40,7 +43,7 @@ use fleet_core::script::menu::{
 use super::Menus;
 use super::canon::{self, Budget};
 use crate::events::render_within;
-use crate::script::{floor, identifier, uses_left};
+use crate::script::{UNKNOWN, floor, identifier, uses_left, uses_when_new};
 
 /// How many characters of an item's name are rendered before it's
 /// cleaned: twice what's kept, so formatting the cleaning drops leaves
@@ -50,6 +53,9 @@ const NAME_CHARS: usize = 2 * Item::MAX_NAME;
 const LINE_CHARS: usize = 2 * Lore::MAX_LINE;
 /// The same for a screen's title.
 pub(super) const TITLE_CHARS: usize = 2 * Screen::MAX_TITLE;
+/// How many enchantments of an item are read one by one, more than vanilla
+/// has: fleet-core then keeps the first by ID.
+const MOST_LISTED: usize = 64;
 
 /// The kind of screen azalea's `menu` registry names. The jukebox's, new in
 /// 26.4, and the lectern's show no slot and take no click: azalea lays the
@@ -198,6 +204,15 @@ pub(super) fn item_within(stack: &ItemStack, budget: &mut Budget) -> Option<Item
     })
 }
 
+/// The item in a slot as a page shows it (ADR-0063); `None` for an empty
+/// slot. **Without its data:** a page shows nothing of it and compares by
+/// nothing of it, so an item whose hidden components a server rewrites is no
+/// change, and none of a server's bytes are encoded for a look.
+pub(crate) fn live_item(stack: &ItemStack) -> Option<LiveItem> {
+    let item = item_with(stack, |_| ItemData::new([]))?;
+    Some(LiveItem::new(item, uses_when_new(stack.as_present()?)))
+}
+
 /// [`item_within`] whose data `data` gives: made now, or made already.
 pub(super) fn item_with(
     stack: &ItemStack,
@@ -232,10 +247,10 @@ pub(super) fn item_with(
         .and_then(|contents| contents.potion.map(|potion| potion.to_string()));
     let enchantments = stack
         .get_component::<components::Enchantments>()
-        .map_or_default(|enchantments| named(enchantments.levels.iter()));
+        .map_or_default(|enchantments| named(&enchantments.levels));
     let stored = stack
         .get_component::<components::StoredEnchantments>()
-        .map_or_default(|stored| named(stored.enchantments.iter()));
+        .map_or_default(|stored| named(&stored.enchantments));
     Some(
         Item::new(id, count, data(stack))
             .with_durability(uses_left(stack))
@@ -248,10 +263,26 @@ pub(super) fn item_with(
 }
 
 /// Enchantments with their identifiers, as the server named them.
-fn named<'a>(levels: impl Iterator<Item = (&'a Enchantment, &'a i32)>) -> Vec<(String, i32)> {
-    levels
-        .map(|(enchantment, level)| (enchantment_name(enchantment), *level))
-        .collect()
+///
+/// **At most [`MOST_LISTED`] of them:** a server registers and lists as many
+/// as it likes, and a page's look reads every slot again each time. Of an
+/// item that lists more, which no honest one does, vanilla's are read, each
+/// by its key, and a server's own are left out. So a read's cost has a
+/// bound, and the same item always reads the same: azalea keeps them in a
+/// map whose order is another in each copy.
+fn named(levels: &HashMap<Enchantment, i32>) -> Vec<(String, i32)> {
+    if levels.len() <= MOST_LISTED {
+        (levels.iter())
+            .map(|(enchantment, level)| (enchantment_name(enchantment), *level))
+            .collect()
+    } else {
+        (Enchantment::ALL.iter())
+            .filter_map(|known| {
+                let level = levels.get(known)?;
+                Some((enchantment_name(known), *level))
+            })
+            .collect()
+    }
 }
 
 fn stored_refs(named: &[(String, i32)]) -> impl Iterator<Item = (&str, i32)> {
@@ -263,10 +294,20 @@ fn stored_refs(named: &[(String, i32)]) -> impl Iterator<Item = (&str, i32)> {
 /// registries, so the value carries its identifier; a number
 /// the registry doesn't know drops the whole packet and never reaches
 /// fleet-mc.
+///
+/// A server names its own as long as a packet carries, and a look reads
+/// each name anew. So the length is looked at first: one too long for an
+/// identifier is unknown, as [`identifier`] has it, and its text is never
+/// made.
 fn enchantment_name(enchantment: &Enchantment) -> String {
-    identifier(&enchantment.into_ident().to_string())
-        .as_str()
-        .to_owned()
+    let name = enchantment.into_ident();
+    let length = name.namespace().len() + 1 + name.path().len();
+    let read = if length > Identifier::MAX_LEN {
+        identifier(UNKNOWN)
+    } else {
+        identifier(&name.to_string())
+    };
+    read.as_str().to_owned()
 }
 
 #[cfg(test)]

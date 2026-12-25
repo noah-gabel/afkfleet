@@ -43,13 +43,13 @@ use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession};
 use crate::checks::ticks_pass;
 use crate::harness::{Mode, Server, WITHIN, bot, connect, offline, wait_for, within};
 
-const NAME: &str = "AfkBot1";
+pub(crate) const NAME: &str = "AfkBot1";
 /// Where the bot's feet are: on the flat world's grass.
-const FEET: i32 = -60;
+pub(crate) const FEET: i32 = -60;
 
 /// What the hook saw on the wire.
 #[derive(Debug, Default)]
-struct Wire {
+pub(crate) struct Wire {
     sent: Vec<ServerboundGamePacket>,
     /// The state the server last gave each window, from its content and
     /// slot packets.
@@ -62,9 +62,60 @@ struct Wire {
     bots_slots: Vec<(i32, u32)>,
     keep_alives: u64,
     stats_replies: u64,
+    /// What the server said of the bot's own slots, its health and its
+    /// attributes, in order, for the scenarios of its live facts.
+    pub(crate) heard: Vec<String>,
 }
 
-fn lock(wire: &Mutex<Wire>) -> MutexGuard<'_, Wire> {
+/// A line for `Wire::heard`, for a packet that belongs there.
+fn heard(packet: &ClientboundGamePacket) -> Option<String> {
+    Some(match packet {
+        ClientboundGamePacket::Login(login) => format!("login as entity {}", login.entity_id),
+        ClientboundGamePacket::Respawn(respawn) => {
+            format!(
+                "respawn in {}, keeping {}",
+                respawn.common.dimension, respawn.data_to_keep
+            )
+        }
+        ClientboundGamePacket::ContainerSetContent(content) => format!(
+            "content of window {}: {} slots",
+            content.container_id,
+            content.items.len()
+        ),
+        ClientboundGamePacket::ContainerSetSlot(slot) => {
+            format!("window {} slot {}", slot.container_id, slot.slot)
+        }
+        ClientboundGamePacket::SetPlayerInventory(slot) => {
+            format!("player inventory slot {}", slot.slot)
+        }
+        ClientboundGamePacket::SetEquipment(worn) => format!("equipment: {worn:?}"),
+        ClientboundGamePacket::SetHeldSlot(held) => format!("held slot {}", held.slot),
+        ClientboundGamePacket::SetHealth(health) => {
+            format!("health {}, food {}", health.health, health.food)
+        }
+        ClientboundGamePacket::UpdateAttributes(told) => format!(
+            "entity {}'s attributes: {}",
+            told.entity_id,
+            told.values
+                .iter()
+                .map(|value| format!(
+                    "{:?} {} with {} modifiers",
+                    value.attribute,
+                    value.base,
+                    value.modifiers.len()
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        ClientboundGamePacket::OpenScreen(open) => format!("window {} opens", open.container_id),
+        ClientboundGamePacket::ContainerClose(close) => {
+            format!("window {} closes", close.container_id)
+        }
+        _ => return None,
+    })
+}
+
+pub(crate) fn lock(wire: &Mutex<Wire>) -> MutexGuard<'_, Wire> {
     wire.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -88,6 +139,7 @@ fn record(
             move |mut packets: MessageReader<ReceiveGamePacketEvent>| {
                 let mut wire = lock(&hearing);
                 for received in packets.read() {
+                    wire.heard.extend(heard(&received.packet));
                     match &*received.packet {
                         ClientboundGamePacket::ContainerSetContent(content) => {
                             wire.states.insert(content.container_id, content.state_id);
@@ -114,25 +166,32 @@ fn record(
 }
 
 /// The bot on a server, and its wire.
-struct Bench {
+pub(crate) struct Bench {
     server: Server,
-    session: McSession,
+    pub(crate) session: McSession,
     events: McEvents,
-    wire: Arc<Mutex<Wire>>,
-    name: &'static str,
+    pub(crate) wire: Arc<Mutex<Wire>>,
+    pub(crate) name: &'static str,
+}
+
+/// A session of the bot's that has joined `server`, its wire recorded in
+/// `wire`.
+async fn join(server: &Server, wire: &Arc<Mutex<Wire>>) -> (McSession, McEvents) {
+    let connector = AzaleaConnector::new(&McConfig::default())
+        .with_targets(TargetPolicy::Unchecked)
+        .with_app_hook(record(bot(1), wire));
+    let (session, mut events) = connect(&connector, server, bot(1), offline(NAME)).await;
+    wait_for(&mut events, "the join", |event| {
+        *event == SessionEvent::Joined
+    })
+    .await;
+    (session, events)
 }
 
 impl Bench {
-    async fn new(server: Server, name: &'static str) -> Self {
+    pub(crate) async fn new(server: Server, name: &'static str) -> Self {
         let wire = Arc::new(Mutex::new(Wire::default()));
-        let connector = AzaleaConnector::new(&McConfig::default())
-            .with_targets(TargetPolicy::Unchecked)
-            .with_app_hook(record(bot(1), &wire));
-        let (session, mut events) = connect(&connector, &server, bot(1), offline(NAME)).await;
-        wait_for(&mut events, "the join", |event| {
-            *event == SessionEvent::Joined
-        })
-        .await;
+        let (session, events) = join(&server, &wire).await;
         let bench = Self {
             server,
             session,
@@ -145,12 +204,19 @@ impl Bench {
         bench
     }
 
-    async fn rcon(&self, command: &str) -> String {
+    /// The bot leaves and joins again: a session of its own, on the same
+    /// wire's record.
+    pub(crate) async fn rejoin(&mut self) {
+        within("disconnect", self.session.disconnect()).await;
+        (self.session, self.events) = join(&self.server, &self.wire).await;
+    }
+
+    pub(crate) async fn rcon(&self, command: &str) -> String {
         self.server.rcon(command).await
     }
 
     /// Teleports the bot and waits until a snapshot has it there.
-    async fn put(&self, x: f64, z: f64, yaw: f32) {
+    pub(crate) async fn put(&self, x: f64, z: f64, yaw: f32) {
         self.rcon(&format!("tp {NAME} {x} {FEET} {z} {yaw} 0"))
             .await;
         self.until("the bot in place", |seen| {
@@ -160,7 +226,7 @@ impl Bench {
         .await;
     }
 
-    async fn observe(&self) -> fleet_core::mc::Observation {
+    pub(crate) async fn observe(&self) -> fleet_core::mc::Observation {
         within("a snapshot", self.session.observe())
             .await
             .expect("the bot is placed")
@@ -194,7 +260,7 @@ impl Bench {
     }
 
     /// Waits for a screen titled `title` whose content has come.
-    async fn screen(&self, title: &str) -> Screen {
+    pub(crate) async fn screen(&self, title: &str) -> Screen {
         self.until_menu(&format!("the screen {title:?}"), |menu| {
             menu.screen
                 .as_ref()
@@ -209,7 +275,7 @@ impl Bench {
         within("a menu command", self.session.menu(command)).await
     }
 
-    async fn perform(&self, action: GameAction) {
+    pub(crate) async fn perform(&self, action: GameAction) {
         assert_eq!(
             within("an action", self.session.perform(action)).await,
             Ok(()),
@@ -264,7 +330,7 @@ impl Bench {
 
     /// Right-clicks the block at `at`, or the entity standing there, as a
     /// player does with an empty hand.
-    async fn use_at(&self, x: f64, y: f64, z: f64) {
+    pub(crate) async fn use_at(&self, x: f64, y: f64, z: f64) {
         let at = Position::try_new(x, y, z).unwrap();
         self.perform(GameAction::LookAtPosition(at)).await;
         ticks_pass(&self.session, 3).await;
@@ -343,7 +409,7 @@ impl Bench {
     }
 
     /// Closes the open screen.
-    async fn close(&self) {
+    pub(crate) async fn close(&self) {
         let open = self.observe().await.menu.screen.expect("a screen is open");
         assert_eq!(self.menu(MenuCommand::Close(open.id())).await, Ok(()));
     }
@@ -381,6 +447,7 @@ async fn slow_screens_on_vanilla() {
     an_anvils_name(&mut bench).await;
     an_enchanting_tables_button(&mut bench).await;
     a_shift_click_onto_a_partial_stack(&mut bench).await;
+    what_the_bot_wears_changes_behind_a_chest(&mut bench).await;
 
     within("disconnect", bench.session.disconnect()).await;
 }
@@ -1027,6 +1094,56 @@ async fn a_lecterns_screen(bench: &mut Bench) {
     );
 }
 
+/// What the bot wears and has in its offhand, given to it while a chest is
+/// open: a script sees it once the chest is closed. A vanilla server tells
+/// both again after the close; a Paper server tells them while the chest is
+/// open and never again.
+async fn what_the_bot_wears_changes_behind_a_chest(bench: &mut Bench) {
+    let (x, y, z) = CHEST;
+    bench
+        .rcon(&format!("setblock {x} {y} {z} minecraft:chest"))
+        .await;
+    let give = |place: &'static str, item: &'static str| {
+        format!("item replace entity {NAME} {place} with minecraft:{item}")
+    };
+    bench.rcon(&give("armor.head", "iron_helmet")).await;
+    bench.rcon(&give("weapon.offhand", "torch 5")).await;
+    let worn = |menu: &MenuView, slot: u16| {
+        let item = menu.inventory.slot(slot)?.item()?.clone();
+        Some(item.id().as_str().to_owned())
+    };
+    let both = |menu: &MenuView, head: &str, offhand: &str| {
+        worn(menu, 5).as_deref() == Some(head) && worn(menu, 45).as_deref() == Some(offhand)
+    };
+    bench
+        .until_menu("the iron helmet and the torches", |menu| {
+            both(menu, "minecraft:iron_helmet", "minecraft:torch")
+        })
+        .await;
+
+    open_chest(bench).await;
+    bench.rcon(&give("armor.head", "diamond_helmet")).await;
+    bench.rcon(&give("weapon.offhand", "emerald 2")).await;
+    ticks_pass(&bench.session, 20).await;
+    let open = bench.observe().await.menu;
+    bench.close().await;
+    ticks_pass(&bench.session, 20).await;
+    let closed = bench.observe().await.menu;
+    eprintln!(
+        "MEASURE {}: worn behind a chest: a script sees {:?} and {:?} while it's open, {:?} and {:?} after the close",
+        bench.name,
+        worn(&open, 5),
+        worn(&open, 45),
+        worn(&closed, 5),
+        worn(&closed, 45),
+    );
+    assert!(
+        both(&closed, "minecraft:diamond_helmet", "minecraft:emerald"),
+        "{}: what the bot wears now",
+        bench.name
+    );
+}
+
 // --- The Paper harness: the four fates, a new screen, the user's server's
 // auction flow, a sign answered and a sign nobody answers (P16.9 to P16.11,
 // P17.16) ---
@@ -1041,6 +1158,7 @@ async fn slow_screens_on_paper() {
     the_users_auction_flow(&mut bench).await;
     a_price_on_a_sign(&mut bench).await;
     a_sign_nobody_answers(&mut bench).await;
+    what_the_bot_wears_changes_behind_a_chest(&mut bench).await;
 
     let log = bench.server.log().await;
     let kicks: Vec<_> = log

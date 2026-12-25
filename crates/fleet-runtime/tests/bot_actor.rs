@@ -274,6 +274,7 @@ impl Setup {
             bucket,
             tickets: ChatTickets::new(),
             script: self.script.clone(),
+            facts: fleet_runtime::FactsSlot::new(),
             programs: fleet_runtime::ScriptPrograms::new(),
             turns: fleet_runtime::ScriptTurns::new(),
             stopwatch: std::sync::Arc::new(self.stopwatch.clone()),

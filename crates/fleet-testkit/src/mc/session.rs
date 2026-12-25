@@ -134,6 +134,13 @@ struct State {
     inventory: Option<Box<Screen>>,
     /// How often [`SessionHandle::observe`] was asked.
     asked: u64,
+    /// What is known of the bot, for [`SessionHandle::facts`].
+    facts: LiveFacts,
+    failing_facts: Option<SessionError>,
+    /// How long [`SessionHandle::facts`] takes before it answers.
+    facts_delay: Duration,
+    /// The parts each [`SessionHandle::facts`] was asked for.
+    looks: Vec<LiveParts>,
 }
 
 /// The server's screen as [`SessionController::open_screen`] keeps it: what
@@ -298,6 +305,18 @@ impl State {
             Phase::Starting => Err(SessionError::NotInWorld),
             Phase::InWorld => Ok(()),
             Phase::Ended | Phase::TornDown => Err(SessionError::Closed),
+        }
+    }
+}
+
+impl State {
+    /// `parts` of what's known of the bot. One that isn't in a world yet
+    /// knows nothing, which is an answer (the port's contract).
+    fn facts(&self, parts: LiveParts) -> Result<LiveFacts, SessionError> {
+        match (self.ready(), self.failing_facts) {
+            (Err(SessionError::NotInWorld), _) => Ok(LiveFacts::new()),
+            (Err(error), _) | (Ok(()), Some(error)) => Err(error),
+            (Ok(()), None) => Ok(self.facts.only(parts)),
         }
     }
 }
@@ -490,13 +509,22 @@ impl SessionHandle for FakeSession {
         async move { shared.run(Performed::Chat(message)) }
     }
 
-    /// Nothing is known yet: what a test shows of a bot's facts comes with
-    /// P18.7's group B.
     fn facts(
         &self,
-        _parts: LiveParts,
+        parts: LiveParts,
     ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
-        core::future::ready(Ok(LiveFacts::new()))
+        let shared = Arc::clone(&self.shared);
+        async move {
+            let delay = {
+                let mut state = shared.lock();
+                state.looks.push(parts);
+                state.facts_delay
+            };
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            shared.lock().facts(parts)
+        }
     }
 
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
@@ -660,6 +688,40 @@ impl SessionController {
     /// [`SessionError::NotInWorld`].
     pub fn show(&self, observation: Observation) {
         self.shared.lock().shown = Some(observation);
+    }
+
+    /// Shows the session a bot of which `facts` are known: what
+    /// [`SessionHandle::facts`] answers with from now on, the parts it's
+    /// asked for alone. Before the first, a bot in its world knows nothing.
+    /// The test changes them by showing others.
+    pub fn show_facts(&self, facts: LiveFacts) {
+        self.shared.lock().facts = facts;
+    }
+
+    /// Makes [`SessionHandle::facts`] fail with `error` until
+    /// [`succeed_facts`](Self::succeed_facts). Every other call still works.
+    pub fn fail_facts(&self, error: SessionError) {
+        self.shared.lock().failing_facts = Some(error);
+    }
+
+    /// Lets [`SessionHandle::facts`] succeed again.
+    pub fn succeed_facts(&self) {
+        self.shared.lock().failing_facts = None;
+    }
+
+    /// Makes every later [`SessionHandle::facts`] take `delay` on tokio's
+    /// clock before it answers, as a host thread busy with a long job does.
+    pub fn delay_facts(&self, delay: Duration) {
+        self.shared.lock().facts_delay = delay;
+    }
+
+    /// Returns the parts of every look at the bot's live facts
+    /// ([`SessionHandle::facts`]) so far, in order, whether the session
+    /// answered or not. A look isn't in the [`log`](Self::log): it changes
+    /// nothing, and a watched bot has some a second.
+    #[must_use]
+    pub fn looks(&self) -> Vec<LiveParts> {
+        self.shared.lock().looks.clone()
     }
 
     /// Opens `screen` as a server does, with everything that goes with it, as

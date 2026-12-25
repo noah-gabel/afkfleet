@@ -478,6 +478,39 @@ fn a_slot_of_the_bots_inventory_shows_in_window_0_and_in_the_open_screen(
     );
 }
 
+/// A Paper server tells the bot's armor and offhand in window 0 while a
+/// screen of its own is open, and says nothing of them after the close
+/// (`tests/minecraft/screens.rs`): what a script reads is what it said last.
+#[rstest]
+#[case::helmet(5)]
+#[case::chestplate(6)]
+#[case::leggings(7)]
+#[case::boots(8)]
+#[case::offhand(45)]
+fn what_the_bot_wears_reaches_a_script_when_it_changed_behind_a_screen(#[case] slot: u16) {
+    let mut scene = Scene::new();
+    let mut worn = window_0(&bots_slots());
+    worn[usize::from(slot)] = ItemStack::new(ItemKind::Elytra, 1);
+    scene.content(0, 1, worn, ItemStack::Empty);
+    let chest = scene.chest();
+    scene.events();
+
+    scene.slot(0, 2, slot, ItemStack::new(ItemKind::Torch, 3));
+    let open = scene.view();
+    let told = scene.events();
+    scene.closes();
+
+    let holds = |view: &MenuView| {
+        let item = view.inventory.slot(slot)?.item()?.clone();
+        Some((item.id().as_str().to_owned(), item.count().get()))
+    };
+    let torches = Some(("minecraft:torch".to_owned(), 3));
+    assert_eq!(holds(&open), torches, "while the chest is open");
+    assert_eq!(holds(&scene.view()), torches, "after its close");
+    assert_eq!(open.screen, Some(chest), "the chest shows neither");
+    assert_eq!(told, [], "and nothing of it is an update");
+}
+
 #[test]
 fn an_items_name_lore_and_components_are_read_as_the_client_shows_them() {
     let mut scene = Scene::new();
