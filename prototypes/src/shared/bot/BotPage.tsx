@@ -19,7 +19,7 @@ import { EventIcon } from "../screens/EventTimeline";
 import { Badge, Button, cx, EditionMark, Panel, ScreenTitle, StatusLine } from "../ui";
 import { wasAsked } from "../world/change";
 import { dayName, sentence } from "../world/events";
-import { ACTION_IDS, serverOf } from "../world/jobs";
+import { ACTION_IDS, serverNameOf, serverOf } from "../world/jobs";
 import { nameOfPreset } from "../world/known";
 import type { Bot, FleetEvent } from "../world/types";
 import { useWorld } from "../world/world";
@@ -30,7 +30,7 @@ import { LastPayout } from "./LastPayout";
 import { PowerButton } from "./PowerButton";
 import { accountProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
-import { isHere, STATE, stateSince } from "./state";
+import { isHere, isOnline, isUnfinished, STATE, stateSince } from "./state";
 import { Vitals } from "./Vitals";
 import { useEventWords } from "./wording";
 
@@ -39,6 +39,7 @@ export function BotPage({ bot }: { bot: Bot }) {
   const activity = useActivity();
   const isCompact = useIsCompact();
   const inventoryFirst = useAlternative("inventory") && isCompact;
+  const isNew = isUnfinished(bot);
   // The prototype's bar makes things happen to the bot that's open.
   useEffect(() => {
     act({ type: "open", bot: bot.name });
@@ -48,29 +49,33 @@ export function BotPage({ bot }: { bot: Bot }) {
     <div data-name="bot-page" className="@container/bot">
       <Moves className="flex flex-col gap-cards">
         <Header bot={bot} />
+        {activity?.setup === undefined ? null : <activity.setup.Game bot={bot} />}
         {/* In D3 a card shows its own problems only; the account's stands over them. */}
         {activity !== null && accountProblem(bot, world) !== null ? (
           <Problem bot={bot} boxed />
         ) : null}
-        {activity?.presets === undefined ? null : <activity.presets.News bot={bot} />}
+        {activity?.presets === undefined || isNew ? null : <activity.presets.News bot={bot} />}
+        {activity?.setup !== undefined && isNew ? <activity.setup.NotYet bot={bot} /> : null}
         {/* Two columns where there's room, and one below it: then the second goes under the first. */}
-        <Moves name="bot-parts" className="grid gap-cards @min-[42rem]/bot:grid-cols-2">
-          <Moves key="does" part="does" className="flex min-w-0 flex-col gap-cards">
-            {activity === null ? (
-              <>
-                <JobCard bot={bot} />
-                <QuickActions bot={bot} />
-              </>
-            ) : (
-              <activity.Cards bot={bot} />
-            )}
-            <Has bot={bot} />
-            {inventoryFirst ? null : <Inventory bot={bot} />}
+        {isNew ? null : (
+          <Moves name="bot-parts" className="grid gap-cards @min-[42rem]/bot:grid-cols-2">
+            <Moves key="does" part="does" className="flex min-w-0 flex-col gap-cards">
+              {activity === null ? (
+                <>
+                  <JobCard bot={bot} />
+                  <QuickActions bot={bot} />
+                </>
+              ) : (
+                <activity.Cards bot={bot} />
+              )}
+              <Has bot={bot} />
+              {inventoryFirst ? null : <Inventory bot={bot} />}
+            </Moves>
+            <Said key="said" bot={bot}>
+              {inventoryFirst ? <Inventory bot={bot} /> : null}
+            </Said>
           </Moves>
-          <Said key="said" bot={bot}>
-            {inventoryFirst ? <Inventory bot={bot} /> : null}
-          </Said>
-        </Moves>
+        )}
       </Moves>
     </div>
   );
@@ -105,7 +110,10 @@ function Header({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const { note } = useAppWindow();
   const controls = useControls()(bot);
-  const PresetLine = useActivity()?.presets?.Line;
+  const activity = useActivity();
+  const PresetLine = activity?.presets?.Line;
+  const PlayAs = activity?.setup?.PlayAs;
+  const isNew = isUnfinished(bot);
   const { word, tone } = STATE[bot.state];
   return (
     <header
@@ -129,22 +137,27 @@ function Header({ bot }: { bot: Bot }) {
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <StatusLine tone={tone}>{word}</StatusLine>
           <span className="text-muted-foreground">
-            {stateSince(bot, world.clock)} · {serverOf(bot.server).name}
+            {stateSince(bot, world.clock)}
+            {isNew ? null : ` · ${serverNameOf(bot)}`}
           </span>
         </div>
-        {PresetLine === undefined ? null : <PresetLine bot={bot} />}
+        {PresetLine === undefined || isNew ? null : <PresetLine bot={bot} />}
       </div>
-      {controls ? (
-        <div className="flex gap-2">
-          <Button
-            data-name="take-over"
-            variant="outline"
-            onClick={() => note("Opens your Minecraft as this bot. Designed later (D7).")}
-          >
-            <GamepadIcon aria-hidden />
-            Take over
-          </Button>
-          <PowerButton bot={bot} />
+      {isNew ? null : controls ? (
+        <div className="flex flex-wrap gap-2">
+          {PlayAs === undefined ? (
+            <Button
+              data-name="take-over"
+              variant="outline"
+              onClick={() => note("Opens your Minecraft as this bot. Designed later (D7).")}
+            >
+              <GamepadIcon aria-hidden />
+              Take over
+            </Button>
+          ) : (
+            <PlayAs bot={bot} />
+          )}
+          {bot.state === "taken" ? null : <PowerButton bot={bot} />}
         </div>
       ) : (
         <p data-name="only-view" className="text-note text-muted-foreground">
@@ -204,9 +217,7 @@ function Has({ bot }: { bot: Bot }) {
       name="status"
       title="Status"
       aside={
-        bot.state === "online" ? null : (
-          <span className="text-note text-muted-foreground">Last known</span>
-        )
+        isOnline(bot) ? null : <span className="text-note text-muted-foreground">Last known</span>
       }
     >
       <div className="flex flex-col gap-3">
@@ -249,7 +260,7 @@ function Has({ bot }: { bot: Bot }) {
           </div>
         ) : (
           <p className="rule-t pt-2.5 text-muted-foreground">
-            No balance or stars: {serverOf(bot.server).name} has no preset that reads them.
+            No balance or stars: {serverNameOf(bot)} has no preset that reads them.
           </p>
         )}
       </div>

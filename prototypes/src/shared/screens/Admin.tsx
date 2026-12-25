@@ -2,6 +2,7 @@
 import { UserPlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { useActivity } from "../activity";
 import { Dense } from "../Dense";
 import { plural, span } from "../format";
 import { type AdminPart, useShell } from "../shell";
@@ -89,6 +90,7 @@ function expires({ expiresAt }: Invite, clock: number): string {
 function People() {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
+  const Invites = useActivity()?.setup?.Invites;
   return (
     <>
       <Block name="approvals" title="Waiting for approval">
@@ -169,52 +171,60 @@ function People() {
           ))}
         </Rows>
       </Block>
-      <Block
-        name="invites"
-        title="Open invites"
-        aside={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => note(`A new invite: ${NOT_HERE.toLowerCase()}`)}
-          >
-            <UserPlusIcon aria-hidden />
-            Invite someone
-          </Button>
-        }
-      >
-        {world.invites.length === 0 ? (
-          <p className="text-muted-foreground">No open invite.</p>
-        ) : (
-          <Rows>
-            {world.invites.map((invite) => (
-              <li
-                data-name="invite-row"
-                key={invite.id}
-                data-key={invite.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3"
-              >
-                <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
-                  <span>
-                    For a new {invite.role}, by {invite.by}
-                  </span>
-                  <span className="text-note text-muted-foreground">
-                    {expires(invite, world.clock)}
-                  </span>
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => act({ type: "take-back", invite: invite.id })}
-                >
-                  Take back
-                </Button>
-              </li>
-            ))}
-          </Rows>
-        )}
-      </Block>
+      {Invites === undefined ? <OpenInvites /> : <Invites />}
     </>
+  );
+}
+
+function OpenInvites() {
+  const { world, act } = useWorld();
+  const { note } = useAppWindow();
+  return (
+    <Block
+      name="invites"
+      title="Open invites"
+      aside={
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => note(`A new invite: ${NOT_HERE.toLowerCase()}`)}
+        >
+          <UserPlusIcon aria-hidden />
+          Invite someone
+        </Button>
+      }
+    >
+      {world.invites.length === 0 ? (
+        <p className="text-muted-foreground">No open invite.</p>
+      ) : (
+        <Rows>
+          {world.invites.map((invite) => (
+            <li
+              data-name="invite-row"
+              key={invite.id}
+              data-key={invite.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3"
+            >
+              <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
+                <span>
+                  For a new {invite.role}, by {invite.by}
+                </span>
+                <span className="text-note text-muted-foreground">
+                  {expires(invite, world.clock)}
+                </span>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => act({ type: "take-back", invite: invite.id })}
+              >
+                Take back
+              </Button>
+            </li>
+          ))}
+        </Rows>
+      )}
+    </Block>
   );
 }
 
