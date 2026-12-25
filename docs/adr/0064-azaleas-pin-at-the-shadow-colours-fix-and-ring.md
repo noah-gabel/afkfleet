@@ -85,6 +85,7 @@ Both reach the rewritten `Identifier`, and they run under AddressSanitizer, whic
 - **From `9199439df1` (2026-12-21) on, `azalea_auth::auth()` installs `ring` itself,** with `install_default().unwrap()`: it panics in a process that has installed aws-lc-rs, and gives a process that hasn't `ring`. The bots never call it (fleet-mc's `clippy.toml` bans it), but an update past it must check that nothing else of azalea's installs a provider: at today's pin nothing in its whole source does. The last commit before it is `5088542ff2`.
 - **Once azalea stops turning on `ring`,** `just deny` fails, and the exception goes with the check's list.
 - **The tests of azalea's gaps** (`events/pins.rs`, `menu/pins.rs`) fail when upstream closes one, as the shadow colour's did here.
+- **Where a bot names its hotbar slot** ([ADR-0063](0063-a-bots-live-facts.md), its amendment of 2026-12-25; P18.28, P18.30) rests on the order of azalea's own systems within a tick. That work reached `main` after this branch was made, on the pin before. Its tests on the session's real App (`connector/app.rs`) and the slow suite's `hand` file passed at this pin with `main` merged in, and an update runs them again before anything else.
 - `account::provider` builds a client with the calls `azalea-auth/src/sessionserver.rs` makes: read them again.
 
 ## Consequences
