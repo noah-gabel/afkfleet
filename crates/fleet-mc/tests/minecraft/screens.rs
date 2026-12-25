@@ -23,12 +23,14 @@ use azalea::app::{App, Update};
 use azalea::client_inventory::{SetSelectedHotbarSlotEvent, ensure_has_sent_carried_item};
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
+use azalea::ecs::lifecycle::Add;
 use azalea::ecs::message::MessageReader;
 use azalea::ecs::observer::On;
 use azalea::ecs::query::With;
 use azalea::ecs::schedule::IntoScheduleConfigs as _;
 use azalea::ecs::system::{Commands, Query};
-use azalea::entity::LocalEntity;
+use azalea::entity::{HasClientLoaded, LocalEntity};
+use azalea::mining::MiningQueued;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{ClientboundGamePacket, ServerboundGamePacket};
@@ -87,6 +89,13 @@ pub(crate) struct Wire {
     /// The hotbar slot the bot selects in the frame in which the server next
     /// names one: before the game tick that would answer it.
     pub(crate) goes_back_to: Option<u8>,
+    /// Whether the server never hears that the bot's client has loaded after
+    /// a respawn: azalea has it as loaded from the start, and so doesn't say
+    /// it. A server the bot is moved to by a proxy is left so.
+    pub(crate) keeps_the_load_to_itself: bool,
+    /// The hotbar slot the bot selects when it next queues the start of
+    /// mining a block: before the game tick that sends it.
+    pub(crate) selects_before_mining: Option<u8>,
 }
 
 /// A line for `Wire::talk`, for a packet of the bot's that belongs there.
@@ -200,6 +209,15 @@ fn record(
             })
             .after(ensure_has_sent_carried_item),
         );
+        let mining = Arc::clone(&wire);
+        app.add_observer(
+            move |queued: On<Add<MiningQueued>>, mut commands: Commands| {
+                if let Some(slot) = lock(&mining).selects_before_mining.take() {
+                    let entity = queued.entity;
+                    commands.trigger(SetSelectedHotbarSlotEvent { entity, slot });
+                }
+            },
+        );
         let hearing = Arc::clone(&wire);
         app.add_systems(
             Update,
@@ -220,6 +238,9 @@ fn record(
                     if let ClientboundGamePacket::Respawn(_) = &*received.packet {
                         for packet in core::mem::take(&mut wire.says_at_a_respawn) {
                             commands.trigger(SendGamePacketEvent::new(received.entity, packet));
+                        }
+                        if wire.keeps_the_load_to_itself {
+                            commands.entity(received.entity).insert(HasClientLoaded);
                         }
                     }
                     match &*received.packet {
