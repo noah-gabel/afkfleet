@@ -1,9 +1,12 @@
 // D6: the first run and the person's own Minecraft, as the fake world knows them: how far the door is, what
 // a new bot still wants, what this PC is set to, and the game that's being waited for. Everything about the
 // PC is made up: nothing here looks at a real one. Its times go by the world's clock, so "Fast" shortens
-// every wait.
+// every wait. An account that needs an admin's word doesn't hold anything up: its bot is set up and started
+// meanwhile, and begins by itself once it's approved.
 import { isOn } from "../bot/state";
 import { happened, withBot } from "./change";
+import { type CertificateFile, FLEET, INVITE_LIVES } from "./invitation";
+import { BOTS_VERSION } from "./jobs";
 import { newBot, nextName } from "./seed";
 import type { Bot, ServerId, World } from "./types";
 
@@ -17,15 +20,19 @@ export type PcId =
   | "lunar"
   | "norisk"
   | "atlauncher"
+  | "multimc"
   | "nothing";
 /** A launcher the app knows, or `other`: any, by hand. */
 export type LauncherId = Exclude<PcId, "nothing"> | "other";
 
 /** What a new bot wants next. A bot that isn't new wants nothing. */
-export type BotStep = "approval" | "server" | "job" | "start";
+export type BotStep = "server" | "job" | "start";
 
-/** What comes of waiting for the person's Minecraft. */
-export type End = "works" | "version" | "nothing" | "port";
+/** What comes of waiting for the person's Minecraft; `versions`: its number stands for more than one. */
+export type End = "works" | "version" | "versions" | "nothing" | "port";
+
+/** What came of Microsoft's code in the place of an account. */
+export type LinkEnd = "declined" | "expired" | "taken" | "no-java" | "too-many";
 
 /** Which instance or profile a launcher starts. */
 export interface Instance {
@@ -37,6 +44,8 @@ export interface Instance {
 export interface MyMinecraft {
   launcher: LauncherId;
   instance: Instance | null;
+  /** The bots' version when it was set up: with another one it has to be set up again. */
+  version: string;
   /** When a game last arrived this way, on the world's clock; null if none did yet. */
   workedAt: number | null;
 }
@@ -54,17 +63,31 @@ export interface GameRun {
 /** Where the game's pictures come from, once they're on. */
 export type PictureSource = "found" | "download" | "file";
 
-export type DoorStep = "connect" | "sign-in" | "2fa" | "codes";
+/** `sign-in` makes one, `log-in` uses one that's there: with `log-in-code`, or with 2FA first. */
+export type DoorStep =
+  | "connect"
+  | "sign-in"
+  | "2fa"
+  | "codes"
+  | "next-code"
+  | "log-in"
+  | "log-in-code";
 
 /** The pages before the app, and what's filled in on them. */
 export interface Door {
   step: DoorStep;
-  /** The pasted invitation. */
+  /** The pasted invitation, or an address alone. */
   text: string;
   name: string;
   password: string;
+  /** The same password once more. */
+  again: string;
   /** The phone's six digits. */
   code: string;
+  /** The six digits that were used last: each counts once. */
+  used: string;
+  /** The certificate file that was chosen. */
+  file: CertificateFile | null;
 }
 
 /** The two steps that can wait. */
@@ -73,19 +96,33 @@ export type Optional = "minecraft" | "pictures";
 export interface SetupWorld {
   role: Role;
   door: Door;
+  /** The person's sign-in on this fleet: `made` is one whose 2FA was never finished. */
+  signIn: { is: "none" | "made" | "finished"; name: string | null };
   /** Since when Microsoft's code is on the screen; null while none is. */
   codeSince: number | null;
   /** The account that was signed in with the last code. */
   linked: string | null;
+  /** What came of the last code, where that's no account. */
+  linkEnd: LinkEnd | null;
+  /** The accounts that weren't the ones the person meant, and were removed at once. */
+  notThese: readonly string[];
   /** What each new bot wants next, by its name. */
   wants: Readonly<Record<string, BotStep>>;
+  /** Who refused which of the person's accounts, by its bot. */
+  refusedBy: Readonly<Record<string, string>>;
+  /** The Minecraft version the bots play on. */
+  version: string;
   /** What's kept on this PC and not with the account. */
   minecraft: MyMinecraft | null;
+  /** Option D: "No thanks" to playing as a bot. */
+  noThanks: boolean;
   /** `declined`: "No, keep the drawn ones". */
   pictures: PictureSource | "declined" | null;
   game: GameRun | null;
   /** What the next game that's waited for comes to: the bar's choice, for that one time. */
   end: End;
+  /** Whether the fleet has a certificate of its own, which an invitation then says. */
+  ownCa: boolean;
   /** Option A: what was put off, and whether the guide was left or has ended. */
   guide: { later: readonly Optional[]; at: "on" | "left" | "over" };
   /** Option B: whether the person put the list away or asked for it. */
@@ -98,84 +135,56 @@ export interface SetupWorld {
 export const LOCAL_ADDRESS = "127.0.0.1:25599";
 export const LOCAL_PORT = "25599";
 export const ENTRY_NAME = "AfkFleet";
+/** What the bots move to when the bar says so. */
+const NEXT_VERSION = "26.5";
 
-export const FLEET = "https://fleet.example.com";
-const SILENT_FLEET = "https://old-fleet.example.com";
-/** Where the installer is: the release page's place in the text. */
-const RELEASES = "https://example.com/afkfleet/latest";
-
-const CODES = { good: "afk_iv_DEMO-7Q2M", refused: "afk_iv_DEMO-OLD1" };
-
-/** What the admin sends, word for word as the document has it. */
-export const invitationText = (code: string, until: string, address = FLEET): string =>
-  `You're invited to my afkfleet. 1. Install it: ${RELEASES}. Windows warns once: "More info", then "Run anyway". 2. Start it and paste this whole message. Server: ${address} · Code: ${code} (works once, until ${until})`;
-
-/** What the bar can paste at the door. */
-export type Pasted = "good" | "address" | "refused" | "silent";
-
-export function pastedText(what: Pasted): string {
-  switch (what) {
-    case "address":
-      return FLEET;
-    case "silent":
-      return invitationText(CODES.good, "31 Dec", SILENT_FLEET);
-    case "refused":
-      return invitationText(CODES.refused, "12 Dec");
-    case "good":
-      return invitationText(CODES.good, "31 Dec");
-  }
-}
-
-/** What the app picks out of a pasted text. */
-export interface Found {
-  address: string | null;
-  code: string | null;
-}
-
-export function foundIn(text: string): Found {
-  // The server's address is what stands after "Server:"; in a shorter text, the one that's there.
-  const all = [...text.matchAll(/https:\/\/[a-z0-9.-]+(?::\d+)?/gi)].map(([address]) =>
-    address.replace(/\.$/, ""),
-  );
-  const named = /server:\s*(https:\/\/[a-z0-9.-]+(?::\d+)?)/i.exec(text)?.[1];
-  return {
-    address: named ?? (all.length === 1 ? (all[0] ?? null) : null),
-    code: /afk_iv_[\w-]+/.exec(text)?.[0] ?? null,
-  };
-}
-
-/** Whether nobody answers at `address`. */
-export const isSilent = (address: string): boolean => address === SILENT_FLEET;
-
-/** Whether the server refuses `code`. It doesn't say why: used, taken back, expired or not complete. */
-export const isRefused = (code: string): boolean => code === CODES.refused;
-
-/** What makes an invite's code: the prototype's own, so it can be pasted at the door. */
-export const codeOf = (invite: string): string => `afk_iv_DEMO-${invite.replace("invite-", "N")}`;
-
-const CLOSED: Door = { step: "connect", text: "", name: "", password: "", code: "" };
+const CLOSED: Door = {
+  step: "connect",
+  text: "",
+  name: "",
+  password: "",
+  again: "",
+  code: "",
+  used: "",
+  file: null,
+};
 
 export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   role,
   door: CLOSED,
+  // The Owner's sign-in is made on the server's host, before there's anyone to invite them.
+  signIn: { is: isReady || role === "Owner" ? "finished" : "none", name: null },
   codeSince: null,
   linked: null,
+  linkEnd: null,
+  notThese: [],
   wants: {},
+  refusedBy: {},
+  version: BOTS_VERSION,
   minecraft: null,
+  noThanks: false,
   pictures: null,
   game: null,
   end: "works",
+  ownCa: false,
   guide: { later: [], at: isReady ? "over" : "on" },
   list: "itself",
   opened: 0,
 });
 
 export type SetupAction =
-  | { do: "door"; change: Partial<Door> }
+  /** `wasUsed`: the invitation in it made a sign-in once already, whose 2FA was never finished. */
+  | { do: "door"; change: Partial<Door>; wasUsed?: boolean }
+  /** The server took the name and the password: the sign-in is there, its 2FA isn't yet. */
+  | { do: "made-sign-in" }
+  /** The phone's six digits were right: 2FA is on, and the recovery codes come. */
+  | { do: "finished-sign-in" }
   /** The door is behind the person: the app opens. */
   | { do: "enter" }
   /** Microsoft's code is on the screen, or gone from it. */
   | { do: "code"; shown: boolean }
+  /** An account and its bot go; `wrong`: it was the wrong one, linked just now. */
+  | { do: "remove"; bot: string; wrong?: boolean }
   /** Where a new bot plays; `address` where that's no server the app knows. */
   | { do: "plays-on"; bot: string; server: ServerId; address: string | null }
   /** A new bot goes one step back, to say again where it plays. */
@@ -185,25 +194,39 @@ export type SetupAction =
   /** It was started: from now on it's a bot like any other. */
   | { do: "started"; bot: string }
   | { do: "minecraft"; is: MyMinecraft | null }
+  /** Option D: the card's "No thanks". */
+  | { do: "no-thanks" }
   /** The game is started, for a bot or for the test alone. */
   | { do: "play"; bot: string | null; launcher: LauncherId }
+  /** Nothing arrived, and it's waited for a while longer. */
+  | { do: "keep-waiting" }
   /** Nobody waits for it any more, or what came of it has been read. */
   | { do: "play-over" }
   | { do: "hand-back" }
+  /** The account's owner ends somebody else's playing. */
+  | { do: "take-back"; bot: string }
   | { do: "pictures"; from: SetupWorld["pictures"] }
   | { do: "later"; what: Optional }
   | { do: "guide"; at: SetupWorld["guide"]["at"] }
   | { do: "list"; is: SetupWorld["list"] }
-  | { do: "invite"; role: "Admin" | "Member"; days: number }
+  | { do: "invite"; role: "Admin" | "Member" }
   /** Another PC: what belongs to one is gone, the account and its bots are as they were. */
   | { do: "other-pc" }
   /** The prototype's bar. */
   | { do: "end"; is: End }
   | { do: "signed-in" }
+  | { do: "link-end"; is: LinkEnd }
   | { do: "approved" }
+  | { do: "refused" }
+  /** The fleet gets a certificate of its own, or gives it up. */
+  | { do: "own-ca" }
+  | { do: "new-version" }
+  /** Somebody else begins to play as `bot`, or hands it back. */
+  | { do: "held"; bot: string; by: string | null }
+  /** The sign-in is there, and its 2FA was never set up. */
+  | { do: "unfinished" }
+  | { do: "new-pc" }
   | { do: "reopen" };
-
-const DAY = 24 * 3_600;
 
 /** `world` with `change` made to what D6 knows; as it was in the other topics. */
 export const withSetup = (world: World, change: Partial<SetupWorld>): World =>
@@ -215,9 +238,37 @@ function wanting(world: World, name: string, step: BotStep | null): World {
   return withSetup(world, { wants: step === null ? others : { ...others, [name]: step } });
 }
 
-/** The first bot of the person's own that wants `step`. */
-export const botThatWants = (world: World, step: BotStep): string | null =>
-  Object.entries(world.setup?.wants ?? {}).find(([, wants]) => wants === step)?.[0] ?? null;
+/** Whether the account of the bot `name` still needs an admin's word. */
+export const isPending = (world: World, name: string): boolean =>
+  world.setup !== null &&
+  world.accounts.some((one) => one.name === name && one.state === "approval");
+
+/** The person's own account that waits for an admin; null while none does. */
+export const pendingOf = (world: World): string | null =>
+  world.setup === null
+    ? null
+    : (world.accounts.find((one) => one.state === "approval" && one.sharedBy === null)?.name ??
+      null);
+
+/** Who may approve the person's accounts: the Owner, and for a Member the admins too. */
+export const approversOf = ({ people, me, setup }: World): readonly string[] =>
+  people
+    .filter(
+      ({ name, role }) =>
+        name !== me && (role === "Owner" || (role === "Admin" && setup?.role === "Member")),
+    )
+    .map(({ name }) => name);
+
+/** Who approves here: the last of them, so a Member's is an admin where there's one. */
+const approver = (world: World): string => approversOf(world).at(-1) ?? "sam";
+
+/** What the person is called in their own game: another account than the bot's. */
+export const gameNameOf = ({ me }: World): string =>
+  `${me.charAt(0).toUpperCase()}${me.slice(1).replace(/\W/g, "_")}_2`;
+
+/** Whether what this PC was set to is from before the bots moved to another version. */
+export const isOutdated = ({ minecraft, version }: SetupWorld): boolean =>
+  minecraft !== null && minecraft.version !== version;
 
 export function setUp(world: World, action: SetupAction): World {
   const { setup } = world;
@@ -226,18 +277,39 @@ export function setUp(world: World, action: SetupAction): World {
   }
   switch (action.do) {
     case "door":
-      return withSetup(world, { door: { ...setup.door, ...action.change } });
+      return withSetup(world, {
+        door: { ...setup.door, ...action.change },
+        ...(action.wasUsed === true && setup.signIn.is === "none"
+          ? { signIn: { is: "made", name: null } }
+          : {}),
+      });
+    case "made-sign-in":
+      return withSetup(world, {
+        signIn: { is: "made", name: setup.door.name.toLowerCase() },
+        door: { ...setup.door, step: "2fa", code: "", used: "", again: "" },
+      });
+    case "finished-sign-in":
+      return withSetup(world, {
+        signIn: { ...setup.signIn, is: "finished" },
+        door: { ...setup.door, step: "codes", used: setup.door.code, code: "" },
+      });
     case "enter":
       return entered(world, setup.door.name.toLowerCase());
     case "code":
       return withSetup(world, {
         codeSince: action.shown ? world.clock : null,
-        ...(action.shown ? { linked: null } : {}),
+        ...(action.shown ? { linked: null, linkEnd: null } : {}),
       });
     case "signed-in":
       return setup.codeSince === null ? world : signedIn(world);
+    case "link-end":
+      return withSetup(world, { codeSince: null, linkEnd: action.is });
+    case "remove":
+      return removed(world, action.bot, action.wrong === true);
     case "approved":
       return approved(world);
+    case "refused":
+      return refused(world);
     case "plays-on":
       return wanting(
         withBot(world, action.bot, ({ address: _was, ...bot }) => ({
@@ -264,6 +336,8 @@ export function setUp(world: World, action: SetupAction): World {
       );
     case "minecraft":
       return withSetup(world, { minecraft: action.is });
+    case "no-thanks":
+      return withSetup(world, { noThanks: true });
     case "play": {
       const game: GameRun = {
         bot: action.bot,
@@ -274,10 +348,26 @@ export function setUp(world: World, action: SetupAction): World {
       // The app opens its port before it starts anything.
       return setup.end === "port" ? endedAs(world, game, "port") : withSetup(world, { game });
     }
+    case "keep-waiting":
+      return setup.game === null
+        ? world
+        : withSetup(world, { game: { ...setup.game, state: "waiting", since: world.clock } });
     case "play-over":
       return withSetup(world, { game: null });
     case "hand-back":
       return handedBack(world);
+    case "take-back": {
+      const by = world.bots.find((bot) => bot.name === action.bot)?.playedBy;
+      return by === undefined
+        ? world
+        : happened(letGo(world, action.bot), {
+            kind: "bot",
+            phrase: `took ${action.bot} back from ${by}`,
+            bot: action.bot,
+          });
+    }
+    case "held":
+      return held(world, action.bot, action.by);
     case "pictures":
       return withSetup(world, { pictures: action.from });
     case "later":
@@ -299,7 +389,7 @@ export function setUp(world: World, action: SetupAction): World {
               id: `invite-${world.nextId}`,
               role: action.role,
               by: world.me,
-              expiresAt: world.clock + action.days * DAY,
+              expiresAt: world.clock + INVITE_LIVES,
             },
           ],
         },
@@ -310,30 +400,65 @@ export function setUp(world: World, action: SetupAction): World {
         },
       );
     case "other-pc":
-      return withSetup(handedBack(world), {
-        minecraft: null,
-        pictures: null,
-        game: null,
-        guide: { ...setup.guide, later: [] },
+      return emptyPc(world, setup);
+    case "own-ca":
+      return withSetup(world, { ownCa: !setup.ownCa });
+    case "new-version":
+      return happened(withSetup(world, { version: NEXT_VERSION }), {
+        kind: "server",
+        subject: "afkfleet",
+        phrase: `moved the bots to Minecraft ${NEXT_VERSION}`,
+        bot: null,
       });
     case "end":
       return isAwaited(setup.game)
         ? endedAs(world, setup.game, action.is)
         : withSetup(world, { end: action.is });
+    case "unfinished":
+      return withSetup(world, { signIn: { ...setup.signIn, is: "made" } });
+    case "new-pc":
+      return {
+        ...withSetup(emptyPc(world, setup), {
+          door: CLOSED,
+          signIn: { is: setup.signIn.is, name: world.me },
+          codeSince: null,
+          opened: setup.opened + 1,
+        }),
+        ready: false,
+      };
     case "reopen":
       return withSetup(world, {
         opened: setup.opened + 1,
         codeSince: null,
         game: setup.game?.state === "playing" ? setup.game : null,
+        // The app keeps the server's address, and with a sign-in made there it asks for that.
+        ...(world.ready
+          ? {}
+          : {
+              door: {
+                ...CLOSED,
+                ...(setup.signIn.is === "none" ? {} : { step: "log-in", text: FLEET }),
+              },
+            }),
       });
   }
 }
+
+/** A PC that knows nothing yet. */
+const emptyPc = (world: World, setup: SetupWorld): World =>
+  withSetup(handedBack(world), {
+    minecraft: null,
+    noThanks: false,
+    pictures: null,
+    game: null,
+    guide: { ...setup.guide, later: [] },
+  });
 
 /** The door is behind the person, who's called `name` from now on. */
 function entered(world: World, name: string): World {
   const me = name === "" ? world.me : name;
   return {
-    ...withSetup(world, { door: CLOSED }),
+    ...withSetup(world, { door: CLOSED, signIn: { is: "finished", name: me } }),
     ready: true,
     me,
     people: world.people.map((one) => (one.name === world.me ? { ...one, name: me } : one)),
@@ -346,12 +471,13 @@ function signedIn(world: World): World {
   if (setup === null) {
     return world;
   }
-  const waits = setup.role === "Member";
-  const name = nextName(world);
+  // Nobody stands above the Owner; an Admin's account waits for the Owner, as a Member's does for either.
+  const waits = setup.role !== "Owner";
+  const name = nextName(world, setup.notThese);
   const bot: Bot = {
     ...newBot(name, world.playsOn, world.clock, world.bots.length),
     ...world.fresh,
-    state: waits ? "approval" : "unset",
+    state: "unset",
   };
   return happened(
     wanting(
@@ -371,7 +497,7 @@ function signedIn(world: World): World {
         ],
       },
       name,
-      waits ? "approval" : "server",
+      "server",
     ),
     {
       kind: "account",
@@ -381,44 +507,139 @@ function signedIn(world: World): World {
   );
 }
 
-/** An admin approves the first bot that waits for one. */
+/** How long a bot takes to join, in real seconds. */
+const JOINS = 1.5;
+
+/** An admin approves the first account that waits: its bot begins, if its person has pressed Start. */
 function approved(world: World): World {
-  const name = botThatWants(world, "approval");
-  return name === null
-    ? world
-    : happened(
-        wanting(
-          {
-            ...withBot(world, name, (bot) => ({ ...bot, state: "unset", since: world.clock })),
-            accounts: world.accounts.map((one) =>
-              one.name === name ? { ...one, state: "linked" } : one,
-            ),
-          },
-          name,
-          "server",
-        ),
+  const name = pendingOf(world);
+  if (name === null) {
+    return world;
+  }
+  const next = happened(
+    {
+      ...world,
+      accounts: world.accounts.map((one) =>
+        one.name === name ? { ...one, state: "linked" } : one,
+      ),
+    },
+    {
+      kind: "account",
+      phrase: `approved ${world.me}'s account ${name}`,
+      bot: name,
+      who: approver(world),
+    },
+  );
+  return world.bots.some((bot) => bot.name === name && bot.state === "approval")
+    ? happened(
+        withBot(next, name, (bot) => ({
+          ...bot,
+          state: "starting",
+          since: world.clock,
+          settlesAt: world.clock + JOINS * world.speed,
+        })),
         {
-          kind: "account",
-          phrase: `approved ${world.me}'s account ${name}`,
+          kind: "bot",
+          phrase: "started by itself, now that it's approved",
           bot: name,
-          who: world.me === "alex" ? "sam" : "alex",
+          byItself: true,
         },
-      );
+      )
+    : next;
 }
 
-/** The person gives the bot back: its job goes on. */
+/** An admin refuses it: the bot stays where it is and says so, until its person takes it away. */
+function refused(world: World): World {
+  const name = pendingOf(world);
+  if (name === null || world.setup === null) {
+    return world;
+  }
+  const by = approver(world);
+  return happened(
+    withBot(
+      withSetup(
+        {
+          ...wanting(world, name, null),
+          accounts: world.accounts.map((one) =>
+            one.name === name ? { ...one, state: "refused" } : one,
+          ),
+        },
+        { refusedBy: { ...world.setup.refusedBy, [name]: by } },
+      ),
+      name,
+      (bot) => ({ ...bot, state: "refused", since: world.clock }),
+    ),
+    { kind: "account", phrase: `refused ${world.me}'s account ${name}`, bot: name, who: by },
+  );
+}
+
+/** The account `name` and its bot are gone. */
+function removed(world: World, name: string, wrong: boolean): World {
+  const { setup } = world;
+  if (setup === null || !world.accounts.some((one) => one.name === name)) {
+    return world;
+  }
+  const { [name]: _by, ...refusedBy } = setup.refusedBy;
+  return happened(
+    withSetup(
+      {
+        ...wanting(world, name, null),
+        bots: world.bots.filter((bot) => bot.name !== name),
+        accounts: world.accounts.filter((one) => one.name !== name),
+      },
+      {
+        refusedBy,
+        linked: setup.linked === name ? null : setup.linked,
+        game: setup.game?.bot === name ? null : setup.game,
+        notThese: wrong ? [...setup.notThese, name] : setup.notThese,
+      },
+    ),
+    { kind: "account", phrase: `removed the account ${name}`, bot: null },
+  );
+}
+
+/** The bot `name` with nobody playing as it: its job goes on. */
+const letGo = (world: World, name: string): World =>
+  withBot(world, name, ({ playedBy: _by, ...bot }) => ({
+    ...bot,
+    state: "online",
+    since: world.clock,
+  }));
+
+/** The person gives the bot back. */
 function handedBack(world: World): World {
   const game = world.setup?.game;
   if (game?.state !== "playing" || game.bot === null) {
     return world;
   }
+  return happened(letGo(withSetup(world, { game: null }), game.bot), {
+    kind: "bot",
+    phrase: `handed ${game.bot} back`,
+    bot: game.bot,
+  });
+}
+
+/** Somebody else begins to play as the bot `name`; with null they hand it back. */
+function held(world: World, name: string, by: string | null): World {
+  const who = by ?? world.bots.find((bot) => bot.name === name)?.playedBy;
+  if (who === undefined) {
+    return world;
+  }
   return happened(
-    withBot(withSetup(world, { game: null }), game.bot, (bot) => ({
-      ...bot,
-      state: "online",
-      since: world.clock,
-    })),
-    { kind: "bot", phrase: `handed ${game.bot} back`, bot: game.bot },
+    by === null
+      ? letGo(world, name)
+      : withBot(world, name, (bot) => ({
+          ...bot,
+          state: "taken",
+          since: world.clock,
+          playedBy: by,
+        })),
+    {
+      kind: "bot",
+      phrase: by === null ? `handed ${name} back` : `began to play as ${name}`,
+      bot: name,
+      who,
+    },
   );
 }
 
@@ -448,8 +669,8 @@ export function setupTick(world: World): World {
     return next;
   }
   const bot = next.bots.find((one) => one.name === game.bot);
-  if (bot !== undefined && !isOn(bot)) {
-    // Somebody stopped it meanwhile: there's nobody to play as.
+  if (bot !== undefined && (!isOn(bot) || bot.state === "taken")) {
+    // Somebody stopped it meanwhile, or plays as it: there's nobody to play as.
     return withSetup(next, { game: null });
   }
   const gone = next.clock - game.since;
@@ -471,7 +692,9 @@ export const isAwaited = (
 
 /** Why no game arrived; null while one is on its way, and once one has. */
 export const failureOf = ({ state }: GameRun): Exclude<End, "works"> | null =>
-  state === "version" || state === "nothing" || state === "port" ? state : null;
+  state === "version" || state === "versions" || state === "nothing" || state === "port"
+    ? state
+    : null;
 
 /** The waiting for `game` ends as `end`. The time after that it works again, so "Try again" leads on. */
 const endedAs = (world: World, game: GameRun, end: End): World =>
@@ -488,6 +711,7 @@ function arrived(world: World, game: GameRun): World {
     minecraft: {
       launcher: game.launcher,
       instance: known?.launcher === game.launcher ? known.instance : null,
+      version: world.setup?.version ?? BOTS_VERSION,
       workedAt: world.clock,
     },
   });

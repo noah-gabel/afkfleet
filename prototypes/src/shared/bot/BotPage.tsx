@@ -30,7 +30,7 @@ import { LastPayout } from "./LastPayout";
 import { PowerButton } from "./PowerButton";
 import { accountProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
-import { isHere, isOnline, isUnfinished, STATE, stateSince } from "./state";
+import { isHere, isOnline, isUnfinished, stateOf, stateSince } from "./state";
 import { Vitals } from "./Vitals";
 import { useEventWords } from "./wording";
 
@@ -51,7 +51,7 @@ export function BotPage({ bot }: { bot: Bot }) {
         <Header bot={bot} />
         {activity?.setup === undefined ? null : <activity.setup.Game bot={bot} />}
         {/* In D3 a card shows its own problems only; the account's stands over them. */}
-        {activity !== null && accountProblem(bot, world) !== null ? (
+        {activity !== null && !isNew && accountProblem(bot, world) !== null ? (
           <Problem bot={bot} boxed />
         ) : null}
         {activity?.presets === undefined || isNew ? null : <activity.presets.News bot={bot} />}
@@ -114,7 +114,7 @@ function Header({ bot }: { bot: Bot }) {
   const PresetLine = activity?.presets?.Line;
   const PlayAs = activity?.setup?.PlayAs;
   const isNew = isUnfinished(bot);
-  const { word, tone } = STATE[bot.state];
+  const { word, tone } = stateOf(bot);
   return (
     <header
       data-name="bot-header"

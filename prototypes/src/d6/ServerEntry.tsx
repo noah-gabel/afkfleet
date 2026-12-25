@@ -1,7 +1,13 @@
 // The saved server entry: two values to copy into the game, and the game's own "Add Server" dialog beside
-// them, in a drawing of ours, so nobody has to look for where they go.
+// them, in a drawing of ours, so nobody has to look for where they go. Whoever clicks it later without having
+// pressed "Play as this bot" reaches nobody, so that rule stands large, with what the game shows then.
+import { ExternalLinkIcon } from "lucide-react";
 import { CopyOut } from "../d9/CopyOut";
+import { useAppWindow } from "../frame/window";
+import { StepHead } from "../shared/StepHead";
+import { Button } from "../shared/ui";
 import { ENTRY_NAME, LOCAL_ADDRESS } from "../shared/world/setup";
+import { HERE_FIRST, NOT_FIRST, pickOfficial } from "./words";
 
 /** One value to copy, with what it's called in the game. */
 export function CopyValue({ name, label, value }: { name: string; label: string; value: string }) {
@@ -19,16 +25,72 @@ export function CopyValue({ name, label, value }: { name: string; label: string;
   );
 }
 
-export function ServerEntry() {
+/** Both values: on the page that asks for them, and on the next one, where the game is open. */
+export const EntryValues = () => (
+  <div data-name="entry-values" className="flex flex-col gap-2">
+    <CopyValue name="entry-name" label="Server Name" value={ENTRY_NAME} />
+    <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
+  </div>
+);
+
+/** The app can open the official launcher, and nothing more. */
+export function OpenLauncher() {
+  const { note } = useAppWindow();
   return (
-    <div data-name="server-entry" className="flex flex-col gap-2.5">
-      <CopyValue name="entry-name" label="Server Name" value={ENTRY_NAME} />
-      <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
-      <AddServer />
-      <p className="text-note text-muted-foreground">
-        The address is this PC itself. Nobody else can reach it, and it stays the same.
-      </p>
-    </div>
+    <Button
+      data-name="open-launcher"
+      variant="outline"
+      size="sm"
+      onClick={() => note("It would open the Minecraft Launcher. The prototype starts nothing.")}
+    >
+      <ExternalLinkIcon aria-hidden />
+      Open the Minecraft Launcher
+    </Button>
+  );
+}
+
+/** What's true about the port, wherever its address stands. */
+export const PORT_LINE =
+  "Only programs on this PC can reach it, and only while afkfleet waits for your game.";
+
+export function ServerEntry({ official, version }: { official: boolean; version: string }) {
+  return (
+    <>
+      <StepHead
+        title="Add a server in Minecraft"
+        line={
+          official
+            ? "The Minecraft Launcher can't be told where to go, so the game remembers it. You do this once."
+            : "The game remembers where to go. You do this once."
+        }
+      />
+      <div data-name="server-entry" className="flex flex-col gap-4">
+        <div className="flex flex-col items-start gap-2">
+          <p className="font-semibold">1. Start Minecraft {version}</p>
+          {official ? (
+            <>
+              <p>{pickOfficial(version)}</p>
+              <OpenLauncher />
+            </>
+          ) : null}
+        </div>
+        <div className="flex flex-col gap-2">
+          <p className="font-semibold">2. In the game: Multiplayer, then Add Server</p>
+          <EntryValues />
+        </div>
+        {/* Before the drawing: in a small window what comes after it is out of sight. */}
+        <div data-name="here-first" className="flex flex-col gap-1.5 surface-alert">
+          <p className="text-base font-semibold">{HERE_FIRST}</p>
+          <p>Without that, the game only shows: {NOT_FIRST}</p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <AddServer />
+          <p className="text-note text-muted-foreground">
+            The address is this PC itself, and it stays the same. {PORT_LINE}
+          </p>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -59,7 +121,31 @@ function AddServer() {
         </span>
       </div>
       <figcaption className="text-note text-muted-foreground">
-        In Minecraft: Multiplayer, then Add Server. This is a drawing of its window.
+        A drawing of the game's window.
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The page the game shows after a test: its title sounds like a fault, and the line under it is ours. */
+export function FailedToConnect({ line }: { line: string }) {
+  return (
+    <figure data-name="failed-to-connect-drawing" className="flex flex-col gap-1">
+      <div
+        role="img"
+        aria-label={`The game's page: Failed to connect to the server, and under it: ${line}`}
+        className="flex flex-col items-center gap-3 rounded-lg bg-game-scene px-4 py-4 text-center font-mono text-xs text-game-fg select-none"
+      >
+        <span className="font-semibold">Failed to connect to the server</span>
+        <span data-name="game-line" className="max-w-72">
+          {line}
+        </span>
+        <span className="flex w-full max-w-56">
+          <span className={KEY}>Back to Server List</span>
+        </span>
+      </div>
+      <figcaption className="text-note text-muted-foreground">
+        A drawing of the game's window.
       </figcaption>
     </figure>
   );

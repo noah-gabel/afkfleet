@@ -7,7 +7,7 @@ import { useActivity } from "../activity";
 import { plural } from "../format";
 import { ServerMark } from "../icons";
 import { Badge, Button, Panel, Rows, ScreenHead, Switch } from "../ui";
-import { BOTS_VERSION, SERVERS } from "../world/jobs";
+import { botsVersion, SERVERS, versionOf } from "../world/jobs";
 import { useWorld } from "../world/world";
 
 export function Servers() {
@@ -31,7 +31,8 @@ export function Servers() {
       </p>
       <Rows>
         {SERVERS.map((server) => {
-          const matches = server.version === BOTS_VERSION;
+          const version = versionOf(server, world);
+          const matches = version === botsVersion(world);
           const bots = world.bots.filter((bot) => bot.server === server.id).length;
           return (
             <li
@@ -62,8 +63,8 @@ export function Servers() {
                   className={`text-note ${matches ? "text-muted-foreground" : "tone-warning tone-word"}`}
                 >
                   {matches
-                    ? `${server.version}, matches`
-                    : `Runs ${server.version}, your bots run ${BOTS_VERSION}`}
+                    ? `${version}, matches`
+                    : `Runs ${version}, your bots run ${botsVersion(world)}`}
                 </span>
               </div>
               {admin ? (

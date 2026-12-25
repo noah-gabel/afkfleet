@@ -66,20 +66,25 @@ const d6 = (pc = "prism", o = "b") => ({
 });
 const PASTE = bar("Paste the invitation");
 const FILL = make("Fill in this page");
+const APPROVED = make("An admin approves your bot");
+const REFUSED = make("An admin refuses your bot");
 const TO_SIGN_IN = [PASTE, press("connect"), until("make-sign-in")];
 const TO_2FA = [...TO_SIGN_IN, FILL, press("make-sign-in"), until("six-digits")];
 const TO_CODES = [...TO_2FA, FILL, until("saved-them")];
-const DOOR = [...TO_CODES, press("saved-them"), press("codes-done")];
-const SIGNED_IN = [press("get-code"), make("You sign in at Microsoft now")];
-const STARTED = [
-  ...SIGNED_IN,
-  until("plays-on-hugo"),
-  press("plays-on-hugo"),
-  pick("job-choice", "AFK"),
-  press("start-it"),
-];
+const TO_NEXT_CODE = [...TO_CODES, press("saved-them"), press("codes-done"), until("six-digits")];
+const DOOR = [...TO_NEXT_CODE, FILL];
+/** The Owner's: an address, their sign-in, six digits. */
+const TO_LOG_IN = [bar("Paste the address"), press("connect"), until("log-in")];
+const OWNERS_DOOR = [...TO_LOG_IN, FILL, press("log-in"), until("six-digits"), FILL];
+const TO_CODE = [press("get-code")];
+const SIGNED_IN = [...TO_CODE, make("You sign in at Microsoft now"), until("plays-on-hugo")];
+const TO_JOB = [...SIGNED_IN, press("plays-on-hugo")];
+const TO_START = [...TO_JOB, pick("job-choice", "AFK")];
+const STARTED = [...TO_START, press("start-it")];
 const TO_MINECRAFT = [press("user-menu"), /^Profile$/, press("set-up-minecraft")];
 const PRISM = [pick("choice-card", "Prism"), press("next"), press("shortcut-drop"), press("next")];
+const SET_UP = [...TO_MINECRAFT, ...PRISM, press("skip-test")];
+const BY_HAND = [...TO_MINECRAFT, press("next"), press("next"), press("skip-test")];
 const FAILS = (end) => [
   ...TO_MINECRAFT,
   ...PRISM,
@@ -87,12 +92,14 @@ const FAILS = (end) => [
   press("test-it"),
   until("test-failed"),
 ];
+const ENDS = (end) => [...DOOR, press("add-first-bot"), ...TO_CODE, make(end), until("link-ended")];
 
 /** The screens of the first run and of a person's own Minecraft. */
 const D6 = [
   ["D6, the door", d6New("b"), []],
   ["D6, an invitation pasted", d6New("b"), [PASTE]],
   ["D6, only the address", d6New("b"), [make("Paste only the address")]],
+  ["D6, an address that hides one", d6New("b"), [make("Paste an address that hides another one")]],
   [
     "D6, nobody answers",
     d6New("b"),
@@ -102,6 +109,15 @@ const D6 = [
     "D6, a certificate file",
     d6New("b"),
     [PASTE, press("has-certificate"), press("choose-certificate"), show("compared-fingerprint")],
+  ],
+  [
+    "D6, another certificate",
+    d6New("b"),
+    [
+      make("Paste one of a fleet with its own certificate"),
+      make("Choose a certificate file that's another one"),
+      show("fingerprints-compared"),
+    ],
   ],
   ["D6, your sign-in", d6New("b"), [...TO_SIGN_IN, press("make-sign-in")]],
   [
@@ -118,63 +134,72 @@ const D6 = [
   ],
   ["D6, 2FA", d6New("b"), [...TO_2FA, press("key-as-text")]],
   ["D6, the recovery codes", d6New("b"), TO_CODES],
+  ["D6, the next six digits", d6New("b"), TO_NEXT_CODE],
+  ["D6, the Owner's door", d6New("a", "owner"), []],
+  ["D6, signing in", d6New("a", "owner"), [...TO_LOG_IN, FILL]],
+  ["D6, a wrong name", d6New("b"), [...TO_SIGN_IN, press("has-sign-in"), FILL, press("log-in")]],
+  ["D6, signing in with six digits", d6New("b", "owner"), OWNERS_DOOR.slice(0, -1)],
   ["D6 A, before the code", d6New("a"), DOOR],
-  ["D6 A, the code", d6New("a"), [...DOOR, press("get-code")]],
-  ["D6 A, waiting for an admin", d6New("a"), [...DOOR, ...SIGNED_IN, until("close-waiting")]],
+  ["D6 A, the code", d6New("a"), [...DOOR, ...TO_CODE]],
+  ["D6 A, where it plays", d6New("a"), [...DOOR, ...SIGNED_IN]],
+  ["D6 A, what it does", d6New("a"), [...DOOR, ...TO_JOB]],
+  ["D6 A, ready to start", d6New("a"), [...DOOR, ...TO_START]],
+  ["D6 A, waiting for an admin", d6New("a"), [...DOOR, ...STARTED]],
   [
     "D6 A, the card that leads back",
     d6New("a"),
-    [...DOOR, ...SIGNED_IN, until("close-waiting"), press("close-waiting")],
+    [...DOOR, ...STARTED, press("leave-guide"), until("back-into-guide")],
   ],
-  ["D6 A, where it plays", d6New("a", "owner"), [...DOOR, ...SIGNED_IN, until("plays-on-hugo")]],
-  [
-    "D6 A, what it does",
-    d6New("a", "owner"),
-    [...DOOR, ...SIGNED_IN, until("plays-on-hugo"), press("plays-on-hugo")],
-  ],
-  ["D6 A, your Minecraft", d6New("a", "owner"), [...DOOR, ...STARTED]],
+  ["D6 A, refused", d6New("a"), [...DOOR, ...STARTED, REFUSED]],
+  ["D6 A, your Minecraft", d6New("a", "owner"), [...OWNERS_DOOR, ...STARTED, press("next")]],
   [
     "D6 A, ready",
     d6New("a", "owner"),
-    [...DOOR, ...STARTED, press("later"), press("later"), until("open-app")],
+    [...OWNERS_DOOR, ...STARTED, press("next"), press("later"), press("later"), until("open-app")],
   ],
   ["D6 B, the list", d6New("b"), DOOR],
-  [
-    "D6 B, the list waits",
-    d6New("b"),
-    [...DOOR, /^Add a bot/, ...SIGNED_IN, until("close-waiting"), press("close-waiting")],
-  ],
+  ["D6 B, the list waits", d6New("b"), [...DOOR, /^Add a bot/, ...STARTED]],
   ["D6 C, nothing yet", d6New("c"), DOOR],
+  ["D6 C, a bot that waits", d6New("c"), [...DOOR, press("add-first-bot"), ...STARTED]],
   [
-    "D6 C, a bot that waits",
+    "D6 C, a bot that's refused",
     d6New("c"),
-    [
-      ...DOOR,
-      press("add-first-bot"),
-      ...SIGNED_IN,
-      until("close-waiting"),
-      press("close-waiting"),
-      press("bot-row"),
-    ],
+    [...DOOR, press("add-first-bot"), ...STARTED, REFUSED],
   ],
   [
     "D6 C, another server",
     d6New("c", "owner"),
-    [
-      ...DOOR,
-      press("add-first-bot"),
-      ...SIGNED_IN,
-      until("plays-elsewhere"),
-      press("plays-elsewhere"),
-    ],
+    [...OWNERS_DOOR, press("add-first-bot"), ...SIGNED_IN, press("plays-elsewhere")],
   ],
+  ["D6 D, the first bot", d6New("d"), DOOR],
+  ["D6 D, the card waits", d6New("d"), [...DOOR, press("add-first-bot"), ...STARTED]],
+  [
+    "D6 D, after a day",
+    d6New("d"),
+    [...DOOR, press("add-first-bot"), ...STARTED, bar("Skip a day"), until("copy-reminder")],
+  ],
+  ["D6 D, refused", d6New("d"), [...DOOR, press("add-first-bot"), ...STARTED, REFUSED]],
+  [
+    "D6 D, an offer",
+    d6New("d"),
+    [...DOOR, press("add-first-bot"), ...STARTED, APPROVED, until("no-thanks")],
+  ],
+  ["D6, linked already", d6New("c"), ENDS("The account is linked already, by somebody else")],
+  ["D6, too many bots", d6New("c"), ENDS("Too many bots for a Member")],
+  [
+    "D6, the wrong account",
+    d6New("d"),
+    [...DOOR, press("add-first-bot"), ...SIGNED_IN, press("wrong-account")],
+  ],
+  ["D6, the accounts", d6("prism", "d"), [press("nav-accounts"), press("remove-account")]],
   ["D6, which Minecraft", d6(), TO_MINECRAFT],
   ["D6, which instance", d6(), [...TO_MINECRAFT, pick("choice-card", "Prism"), press("next")]],
   ["D6, by hand", d6("official"), [...TO_MINECRAFT, press("next")]],
+  ["D6, the rule by hand", d6("official"), [...TO_MINECRAFT, press("next"), show("here-first")]],
   [
     "D6, a program to choose",
-    d6("nothing"),
-    [...TO_MINECRAFT, press("choice-card"), press("next"), show("choose-program")],
+    d6("multimc"),
+    [...TO_MINECRAFT, pick("choice-card", "without an installer")],
   ],
   ["D6, before the test", d6(), [...TO_MINECRAFT, ...PRISM]],
   [
@@ -186,27 +211,27 @@ const D6 = [
   ["D6, nothing arrived", d6(), FAILS("No Minecraft arrives")],
   ["D6, the port is taken", d6(), FAILS("The port is taken")],
   ["D6, it works", d6(), [...TO_MINECRAFT, ...PRISM, press("test-it"), until("it-works")]],
-  ["D6, this PC", d6(), [...TO_MINECRAFT, ...PRISM, press("skip-test"), show("this-pc")]],
+  ["D6, this PC", d6(), [...SET_UP, show("this-pc")]],
+  [
+    "D6, a new version",
+    d6(),
+    [...SET_UP, make("The bots move to a new Minecraft version"), show("this-pc")],
+  ],
+  [
+    "D6, set up for an old version",
+    d6(),
+    [...SET_UP, make("The bots move to a new Minecraft version"), press("renew-minecraft")],
+  ],
   [
     "D6, on its way",
     d6("official", "c"),
-    [
-      ...TO_MINECRAFT,
-      press("next"),
-      press("next"),
-      press("skip-test"),
-      pick("bot-row", "BerryBot"),
-      press("play-as"),
-    ],
+    [...BY_HAND, pick("bot-row", "BerryBot"), press("play-as")],
   ],
   [
     "D6, playing failed",
     d6("official", "c"),
     [
-      ...TO_MINECRAFT,
-      press("next"),
-      press("next"),
-      press("skip-test"),
+      ...BY_HAND,
       pick("bot-row", "BerryBot"),
       make("The port is taken"),
       press("play-as"),
@@ -216,15 +241,17 @@ const D6 = [
   [
     "D6, playing",
     d6("official", "c"),
-    [
-      ...TO_MINECRAFT,
-      press("next"),
-      press("next"),
-      press("skip-test"),
-      pick("bot-row", "BerryBot"),
-      press("play-as"),
-      until("playing"),
-    ],
+    [...BY_HAND, pick("bot-row", "BerryBot"), press("play-as"), until("playing")],
+  ],
+  [
+    "D6, somebody else plays",
+    d6("prism", "d"),
+    [/^BerryBot/, make("sam plays as this bot"), press("take-back")],
+  ],
+  [
+    "D6, a card says who plays",
+    d6("prism", "d"),
+    [/^BerryBot/, make("sam plays as this bot"), press("all-bots")],
   ],
   ["D6 C, the pictures offered", d6("modrinth", "c"), [/^BerryBot/, show("inventory")]],
   ["D6, the game's pictures", d6("modrinth", "c"), [/^BerryBot/, press("offer-pictures")]],

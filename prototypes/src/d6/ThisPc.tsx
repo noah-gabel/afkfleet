@@ -3,21 +3,23 @@ import { useState } from "react";
 import { usePc } from "../frame/pc";
 import { Setting } from "../shared/screens/Setting";
 import { Button, Rows } from "../shared/ui";
+import { isOutdated } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
 import { areOn, GamePictures, sourceWords } from "./GamePictures";
-import { HAS_JAR, minecraftLine } from "./words";
-import { YourMinecraft } from "./YourMinecraft";
+import { minecraftLine, SHOW_ITEMS } from "./words";
+import { type MinecraftStep, YourMinecraft } from "./YourMinecraft";
 
 export function ThisPc() {
   const { world, act } = useWorld();
-  const { has, option } = usePc();
-  const [open, setOpen] = useState<"minecraft" | "test" | "pictures" | null>(null);
+  const { option } = usePc();
+  const [open, setOpen] = useState<MinecraftStep | "pictures" | null>(null);
   const { setup } = world;
   if (setup === null) {
     return null;
   }
   const { minecraft, pictures, list } = setup;
   const on = areOn(pictures);
+  const isOld = isOutdated(setup);
   return (
     <section data-name="this-pc" aria-label="This PC" className="flex flex-col gap-2">
       <h2 className="type-section">This PC</h2>
@@ -30,7 +32,9 @@ export function ThisPc() {
           now={
             minecraft === null
               ? "Not set up. It's how you play as a bot yourself"
-              : `${minecraftLine(minecraft)}. ${minecraft.workedAt === null ? "Not tested yet" : "It works"}`
+              : isOld
+                ? `${minecraftLine(minecraft)}. ${minecraft.workedAt === null ? "Set up" : "Tested"} with ${minecraft.version}, and the bots play on ${setup.version} now`
+                : `${minecraftLine(minecraft)}. ${minecraft.workedAt === null ? "Not tested yet" : "It works"}`
           }
         >
           {minecraft === null ? (
@@ -38,9 +42,13 @@ export function ThisPc() {
               data-name="set-up-minecraft"
               variant="outline"
               size="sm"
-              onClick={() => setOpen("minecraft")}
+              onClick={() => setOpen("which")}
             >
               Set it up
+            </Button>
+          ) : isOld ? (
+            <Button data-name="renew-minecraft" size="sm" onClick={() => setOpen("needs")}>
+              Set it up for {setup.version}
             </Button>
           ) : (
             <span className="flex gap-2">
@@ -48,7 +56,7 @@ export function ThisPc() {
                 data-name="change-minecraft"
                 variant="outline"
                 size="sm"
-                onClick={() => setOpen("minecraft")}
+                onClick={() => setOpen("which")}
               >
                 Change
               </Button>
@@ -64,10 +72,10 @@ export function ThisPc() {
           )}
         </Setting>
         <Setting
-          name="The game's pictures"
+          name={SHOW_ITEMS}
           now={
             on && pictures !== null && pictures !== "declined"
-              ? `On. ${sourceWords(pictures, HAS_JAR[has])}`
+              ? `On. ${sourceWords(pictures)}`
               : "Off. Items and hearts are afkfleet's own drawings"
           }
         >
@@ -77,7 +85,7 @@ export function ThisPc() {
             size="sm"
             onClick={() => setOpen("pictures")}
           >
-            {on ? "Change" : "Show the game's own"}
+            {on ? "Change" : "Look"}
           </Button>
         </Setting>
         {option === "b" ? (
@@ -102,10 +110,11 @@ export function ThisPc() {
           </Setting>
         ) : null}
       </Rows>
-      {open === "minecraft" || open === "test" ? (
-        <YourMinecraft testing={open === "test"} onClose={() => setOpen(null)} />
-      ) : null}
-      {open === "pictures" ? <GamePictures onClose={() => setOpen(null)} /> : null}
+      {open === null ? null : open === "pictures" ? (
+        <GamePictures onClose={() => setOpen(null)} />
+      ) : (
+        <YourMinecraft at={open} onClose={() => setOpen(null)} />
+      )}
     </section>
   );
 }
@@ -129,7 +138,7 @@ export function PicturesOffer() {
         className="px-0!"
         onClick={() => setOpen(true)}
       >
-        Show the game's own pictures
+        {SHOW_ITEMS}
       </Button>
       <Button
         data-name="decline-pictures"

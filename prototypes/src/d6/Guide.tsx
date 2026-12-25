@@ -1,21 +1,34 @@
 // Option A (D6): the guide that goes on after the door, one step a page. Its pages are the sheets the app
-// has anyway, drawn as pages: adding a bot, "Your Minecraft", the game's pictures. It holds only which of
-// them is open. Where the bot is stands in the fake world, so closed and opened again it goes on there.
-import { type ComponentProps, createContext, type ReactNode, useContext, useState } from "react";
+// has anyway, drawn as pages: adding a bot, "Your Minecraft", how items look; between them one that shows the
+// bot start, or wait for an admin. It holds only which of them is open. Where the bot is stands in the fake
+// world, so closed and opened again it goes on there.
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { stateOf } from "../shared/bot/state";
+import { BotTile } from "../shared/icons";
 import { PageContext, type Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
-import { Button, Panel } from "../shared/ui";
+import { Button, Panel, StatusLine } from "../shared/ui";
 import { serverNameOf } from "../shared/world/jobs";
 import type { Optional } from "../shared/world/setup";
+import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { AddBot } from "./AddBot";
 import { GamePictures } from "./GamePictures";
-import { GUIDE_STOPS, PageFrame } from "./Page";
+import { approversLine } from "./Linking";
+import { WasRefused } from "./NotYet";
+import { guideStops, PageFrame } from "./Page";
 import { progressOf, stepsLeft } from "./progress";
-import { minecraftLine } from "./words";
+import { GOES_ON, minecraftLine, startsLater } from "./words";
 import { YourMinecraft } from "./YourMinecraft";
 
-type At = "bot" | Optional | "ready";
+type At = "bot" | "starts" | Optional | "ready";
 
 const GuideContext = createContext<{
   /** The rail's step. */
@@ -28,12 +41,13 @@ const GuideContext = createContext<{
 /** A sheet of the app as a page of the guide. Each is as wide as a wide sheet, so none has to say so. */
 function GuidePage({ name, title, footer, children }: ComponentProps<typeof Sheet>) {
   const { stop, later, onLater, leave } = useContext(GuideContext);
+  const { world } = useWorld();
   return (
     <PageFrame
       name={name}
       title={title}
       page={stop}
-      stops={GUIDE_STOPS}
+      stops={guideStops(world.setup?.role === "Owner")}
       at={stop}
       later={later}
       hasRail
@@ -56,17 +70,16 @@ function GuidePage({ name, title, footer, children }: ComponentProps<typeof Shee
 
 export function Guide() {
   const { world, act } = useWorld();
-  const { bot, isAdded, waits, hasServer, isStarted, minecraft, hasPictures } = progressOf(world);
+  const { bot, isAdded, hasServer, isStarted, waits, minecraft, hasPictures } = progressOf(world);
   const later = world.setup?.guide.later ?? [];
-  const [at, setAt] = useState<At>(() =>
-    !isStarted
-      ? "bot"
-      : minecraft === "none" && !later.includes("minecraft")
-        ? "minecraft"
-        : !hasPictures && !later.includes("pictures")
-          ? "pictures"
-          : "ready",
-  );
+  /** What's left once the bot is started. */
+  const rest: At =
+    minecraft === "none" && !later.includes("minecraft")
+      ? "minecraft"
+      : !hasPictures && !later.includes("pictures")
+        ? "pictures"
+        : "ready";
+  const [at, setAt] = useState<At>(() => (!isStarted ? "bot" : waits ? "starts" : rest));
   const leave = () => act({ type: "setup", step: { do: "guide", at: "left" } });
   const next = () => setAt(at === "minecraft" ? "pictures" : "ready");
   const putOff = (what: Optional) => () => {
@@ -75,13 +88,7 @@ export function Guide() {
     next();
   };
   const stop =
-    at !== "bot"
-      ? at
-      : hasServer && !isStarted
-        ? "what"
-        : isAdded && !waits
-          ? "where"
-          : "first-bot";
+    at !== "bot" ? at : hasServer && !isStarted ? "what" : isAdded ? "where" : "first-bot";
   return (
     <GuideContext
       value={{
@@ -108,21 +115,125 @@ export function Guide() {
     >
       <PageContext value={GuidePage}>
         {at === "bot" ? (
-          <AddBot bot={bot} inGuide onClose={leave} onStarted={() => setAt("minecraft")} />
+          <AddBot bot={bot} inGuide onClose={leave} onStarted={() => setAt("starts")} />
+        ) : at === "starts" ? (
+          <Starts next={rest} onNext={() => setAt(rest)} onAgain={() => setAt("bot")} />
         ) : at === "minecraft" ? (
           <YourMinecraft onClose={next} />
         ) : at === "pictures" ? (
           <GamePictures onClose={next} />
         ) : (
-          <Ready />
+          <Ready onAgain={() => setAt("bot")} />
         )}
       </PageContext>
     </GuideContext>
   );
 }
 
+const NEXT: Readonly<Record<string, string>> = {
+  minecraft: "Next: your own Minecraft",
+  pictures: "Next: how items look",
+  ready: "Next",
+};
+
+/** How the bot is, before anything else is asked: it joins, it's online, or it waits for an admin. */
+function BotNow({ bot, onAgain }: { bot: Bot; onAgain: () => void }) {
+  const { world } = useWorld();
+  const server = serverNameOf(bot);
+  if (bot.state === "refused") {
+    return (
+      <>
+        <StepHead key="refused" title={`${bot.name} was refused`} />
+        <WasRefused bot={bot} onAgain={onAgain} />
+      </>
+    );
+  }
+  if (bot.state === "approval") {
+    return (
+      <>
+        <StepHead
+          key="waits"
+          title={`${bot.name} waits for an admin`}
+          line={startsLater(bot.name)}
+        />
+        <p>Ask {approversLine(world)} to approve it. That can take minutes, or a day.</p>
+      </>
+    );
+  }
+  return (
+    <StepHead
+      key="starts"
+      title={
+        bot.state === "online"
+          ? `${bot.name} is online on ${server}`
+          : `${bot.name} joins ${server}…`
+      }
+      line={GOES_ON}
+    />
+  );
+}
+
+/** Right after Start: the bot itself, with its state as everywhere else in the app. */
+function Starts({
+  next,
+  onNext,
+  onAgain,
+}: {
+  next: At;
+  onNext: () => void;
+  /** Back to adding one. */
+  onAgain: () => void;
+}) {
+  const { world, act } = useWorld();
+  const bot = world.bots.find((one) => one.name === progressOf(world).bot);
+  const isGone = bot === undefined;
+  useEffect(() => {
+    if (isGone) {
+      onAgain();
+    }
+  }, [isGone, onAgain]);
+  if (bot === undefined) {
+    return null;
+  }
+  const { word, tone } = stateOf(bot);
+  return (
+    <GuidePage
+      name="guide-starts"
+      title="It starts"
+      onClose={() => {}}
+      footer={
+        <Button
+          data-name="next"
+          // Refused, what to do about it comes first.
+          variant={bot.state === "refused" ? "outline" : "default"}
+          size="lg"
+          className="flex-1"
+          onClick={onNext}
+        >
+          {NEXT[next]}
+        </Button>
+      }
+    >
+      <div data-name="started-bot" className="flex items-center gap-3 surface-quiet p-3">
+        <BotTile name={bot.name} colour={bot.tile} size="lg" />
+        <span className="flex min-w-0 flex-col">
+          <span className="font-mono text-base font-semibold">{bot.name}</span>
+          <StatusLine tone={tone}>{word}</StatusLine>
+        </span>
+      </div>
+      <BotNow
+        bot={bot}
+        onAgain={() => {
+          act({ type: "setup", step: { do: "remove", bot: bot.name } });
+          onAgain();
+        }}
+      />
+    </GuidePage>
+  );
+}
+
 /** The last page: what runs, what was put off, and where all of it is from now on. */
-function Ready() {
+function Ready({ onAgain }: { onAgain: () => void }) {
   const { world, act } = useWorld();
   const { setup } = world;
   const bot = world.bots.find((one) => one.name === progressOf(world).bot);
@@ -143,23 +254,24 @@ function Ready() {
         </Button>
       }
     >
-      <StepHead
-        title={
-          bot === undefined
-            ? "You're set up"
-            : bot.state === "online"
-              ? `${bot.name} is online on ${serverNameOf(bot)}`
-              : `${bot.name} joins ${serverNameOf(bot)}`
-        }
-        line="It goes on when you close afkfleet, or turn this PC off."
-      />
+      {bot === undefined ? (
+        <StepHead title="You have no bot yet" line="Add one in the app whenever you like." />
+      ) : (
+        <BotNow
+          bot={bot}
+          onAgain={() => {
+            act({ type: "setup", step: { do: "remove", bot: bot.name } });
+            onAgain();
+          }}
+        />
+      )}
       <dl data-name="ready-summary" className="flex flex-col gap-2 surface-quiet p-3">
         <Line
           name="Your Minecraft"
           is={setup?.minecraft == null ? "Later" : minecraftLine(setup.minecraft)}
         />
         <Line
-          name="The game's pictures"
+          name="Items as in Minecraft"
           is={pictures === null ? "Later" : pictures === "declined" ? "The drawn ones" : "On"}
         />
       </dl>
@@ -180,7 +292,7 @@ function Line({ name, is }: { name: string; is: string }) {
 /** On the overview, once the guide was left early: the way back into it. */
 export function BackIntoGuide() {
   const { world, act } = useWorld();
-  const { bot, waits } = progressOf(world);
+  const { bot, waits, refusedBy } = progressOf(world);
   const left = stepsLeft(world);
   if (world.setup?.guide.at !== "left") {
     return null;
@@ -197,9 +309,11 @@ export function BackIntoGuide() {
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 basis-56 text-muted-foreground">
-          {waits
-            ? `${bot} waits for an admin. The setup goes on once it's approved.`
-            : "It goes on where you left it."}
+          {refusedBy !== null
+            ? `${refusedBy} refused ${bot}. The setup says what to do.`
+            : waits
+              ? `${bot} waits for an admin and starts by itself. The rest of the setup goes on meanwhile.`
+              : "It goes on where you left it."}
         </p>
         <div className="flex gap-2">
           <Button data-name="go-on-with-guide" onClick={guide("on")}>

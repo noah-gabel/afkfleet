@@ -1,24 +1,14 @@
 // The invitation from the admin's side (D6): a text to send that says how to install the app and holds the
-// address and the code, so nobody writes that by hand. A new one is made in a sheet that closes at once.
+// address and the code, so nobody writes that by hand. A new one is made in a sheet that closes at once, and
+// only there can it be copied: the server keeps no code it could show again.
 import { UserPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { CopyOut } from "../d9/CopyOut";
-import { plural } from "../shared/format";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
 import { Button, Rows, Segmented } from "../shared/ui";
-import { dateOf } from "../shared/world/events";
-import { codeOf, invitationText } from "../shared/world/setup";
-import type { Invite } from "../shared/world/types";
+import { codeOf, endOf, invitationText } from "../shared/world/invitation";
 import { useWorld } from "../shared/world/world";
-
-const DAY = 24 * 3_600;
-
-/** The last day `invite` counts on: `31 Dec`. */
-const untilOf = ({ expiresAt }: Invite): string =>
-  dateOf(expiresAt, 0, true).replace(/^\w+,? /, "");
-
-const textOf = (invite: Invite): string => invitationText(codeOf(invite.id), untilOf(invite));
 
 export function Invites() {
   const { world, act } = useWorld();
@@ -53,10 +43,10 @@ export function Invites() {
                   For a new {invite.role}, by {invite.by}
                 </span>
                 <span className="text-note text-muted-foreground">
-                  Works once, until {untilOf(invite)}
+                  Works once, until {endOf(invite.expiresAt)}. Its code was shown once, when it was
+                  made
                 </span>
               </span>
-              <CopyOut name="copy-invitation" label="Copy the invitation" text={textOf(invite)} />
               <Button
                 variant="outline"
                 size="sm"
@@ -77,18 +67,11 @@ const ROLES = [
   { value: "Member", label: "Member" },
   { value: "Admin", label: "Admin" },
 ] as const;
-const DAYS = [
-  { value: "1", label: "1 day" },
-  { value: "3", label: "3 days" },
-  { value: "7", label: "7 days" },
-  { value: "30", label: "30 days" },
-] as const;
 
-/** Whom it's for and how long it counts, then the text to send. */
+/** Whom it's for, then the text to send. How long it counts is the server's setting. */
 function InviteSomeone({ onClose }: { onClose: () => void }) {
   const { world, act } = useWorld();
   const [role, setRole] = useState<"Member" | "Admin">("Member");
-  const [days, setDays] = useState<(typeof DAYS)[number]["value"]>("7");
   /** The ID the new one gets; null while it isn't made. */
   const [made, setMade] = useState<string | null>(null);
   const invite = world.invites.find((one) => one.id === made);
@@ -106,7 +89,7 @@ function InviteSomeone({ onClose }: { onClose: () => void }) {
             className="flex-1"
             onClick={() => {
               setMade(`invite-${world.nextId}`);
-              act({ type: "setup", step: { do: "invite", role, days: Number(days) } });
+              act({ type: "setup", step: { do: "invite", role } });
             }}
           >
             Make the invitation
@@ -122,17 +105,14 @@ function InviteSomeone({ onClose }: { onClose: () => void }) {
               : "Also sees everybody's bots, approves accounts and invites people."}
           </p>
         </div>
-        <div className="flex flex-col items-start gap-1.5">
-          <p className="font-semibold">How long does it work?</p>
-          <Segmented label="How long does it work?" values={DAYS} value={days} onChange={setDays} />
-          <p className="text-muted-foreground">
-            It works once, until{" "}
-            {untilOf({ id: "", role, by: "", expiresAt: world.clock + Number(days) * DAY })}.
-          </p>
-        </div>
       </Sheet>
     );
   }
+  const text = invitationText({
+    code: codeOf(invite.id),
+    expiresAt: invite.expiresAt,
+    ownCa: world.setup?.ownCa === true,
+  });
   return (
     <Sheet
       key="made"
@@ -148,20 +128,21 @@ function InviteSomeone({ onClose }: { onClose: () => void }) {
     >
       <StepHead
         title="Send this to them"
-        line="The whole message, only to the person it's for. They paste it into afkfleet."
+        line="The whole message, only to the person it's for. They paste it into afkfleet. Its code is shown only now."
       />
       <p
         data-name="invitation-text"
-        className="surface-quiet p-3 text-note break-words select-text"
+        className="surface-quiet p-3 text-note wrap-anywhere whitespace-pre-line select-text"
       >
-        {textOf(invite)}
+        {text}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <CopyOut name="copy-invitation" label="Copy the invitation" text={textOf(invite)} shown />
+        <CopyOut name="copy-invitation" label="Copy the invitation" text={text} shown />
       </div>
       <p className="text-muted-foreground">
-        Whoever has it can join as {role === "Admin" ? "an Admin" : "a Member"}, once, for{" "}
-        {plural(Number(days), "day")}. “Take back” in the list ends it earlier.
+        Whoever has it can join as {role === "Admin" ? "an Admin" : "a Member"}, once, until then.
+        “Take back” in the list ends it earlier. If you lose the message, take it back and make a
+        new one.
       </p>
     </Sheet>
   );

@@ -1,19 +1,18 @@
-// How the app learns which instance or profile to start, without ever opening a launcher's folder: a
-// shortcut the launcher made, or a name the person types. A typo only shows in the test. The prototype
-// reads no file: a button stands for the shortcut that's dropped.
+// How the app learns which instance or profile to start, without reading a launcher's instances: a shortcut
+// the launcher made, or a name the person types. A typo only shows in the test. The prototype reads no file:
+// a button stands for the shortcut that's dropped.
 import { CheckIcon, FileInputIcon } from "lucide-react";
 import { Field, INPUT } from "../d3/shared/fields";
 import type { InstanceWay } from "../frame/choices";
 import { cx } from "../shared/ui";
-import { BOTS_VERSION } from "../shared/world/jobs";
+import { BOTS_VERSION, botsVersion } from "../shared/world/jobs";
 import type { Instance, LauncherId } from "../shared/world/setup";
-import { LAUNCHERS } from "./words";
+import { useWorld } from "../shared/world/world";
+import { launchersAt } from "./words";
 
-const FROM_SHORTCUT: Instance = { by: "shortcut", name: `Survival ${BOTS_VERSION}` };
-
-/** Which ways `launcher` has; only Prism has both, so there the prototype's tuning panel says. */
+/** Which ways `launcher` has; only Prism and MultiMC have both, so there the tuning panel says. */
 export function waysOf(launcher: LauncherId, way: InstanceWay): InstanceWay | null {
-  const { named, shortcut } = LAUNCHERS[launcher];
+  const { named, shortcut } = launchersAt(BOTS_VERSION)[launcher];
   return named !== undefined && shortcut !== undefined
     ? way
     : named !== undefined
@@ -34,14 +33,19 @@ export function InstanceChoice({
   instance: Instance | null;
   onChange: (instance: Instance | null) => void;
 }) {
-  const { named, shortcut } = LAUNCHERS[launcher];
+  const { world } = useWorld();
+  const version = botsVersion(world);
+  const { named, shortcut } = launchersAt(version)[launcher];
+  // Only those two have tiles and a menu on them.
+  const hasMenu = launcher === "prism" || launcher === "multimc";
   return (
     <div className="flex flex-col gap-3">
+      {hasMenu ? <RightClick version={version} pick={way === "name" ? FOLDER : SHORTCUT} /> : null}
       {way === "name" || shortcut === undefined ? null : (
         <Shortcut
           how={shortcut}
           taken={instance?.by === "shortcut" ? instance.name : null}
-          onDrop={() => onChange(FROM_SHORTCUT)}
+          onDrop={() => onChange({ by: "shortcut", name: `Survival ${version}` })}
         />
       )}
       {way === "both" ? <p className="font-semibold text-muted-foreground">Or</p> : null}
@@ -66,6 +70,53 @@ export function InstanceChoice({
         </Field>
       )}
     </div>
+  );
+}
+
+const SHORTCUT = "Create Shortcut";
+const FOLDER = "Folder";
+const MENU = ["Launch", "Edit…", FOLDER, "Copy…", SHORTCUT] as const;
+
+/** A tile and the menu on it, as we draw them: nothing in it can be pressed. */
+function RightClick({ version, pick }: { version: string; pick: (typeof MENU)[number] }) {
+  return (
+    <figure data-name="right-click-drawing" className="flex flex-col gap-1">
+      <div
+        role="img"
+        aria-label={`The launcher's window: a click with the right button on the tile Survival ${version} opens a menu, and in it is ${pick}`}
+        className="flex items-start justify-center gap-0 surface-quiet p-3 text-xs select-none"
+      >
+        <span className="flex w-24 flex-col items-center gap-1.5 rounded-md border border-primary p-2 text-center">
+          <span className="grid size-9 grid-cols-3 gap-0.5 rounded bg-muted p-1">
+            {["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((cell, at) => (
+              <span
+                key={cell}
+                className={cx("rounded-[1px]", at % 2 === 0 ? "bg-primary" : "bg-border")}
+              />
+            ))}
+          </span>
+          Survival {version}
+        </span>
+        <span className="-ml-1.5 mt-7 flex w-36 flex-col rounded-md border bg-sheet py-1 shadow-sm">
+          {MENU.map((entry) => (
+            <span
+              key={entry}
+              className={cx(
+                "px-2.5 py-0.5",
+                entry === pick
+                  ? "bg-primary font-semibold text-primary-foreground"
+                  : "text-muted-foreground",
+              )}
+            >
+              {entry}
+            </span>
+          ))}
+        </span>
+      </div>
+      <figcaption className="text-note text-muted-foreground">
+        A drawing. The real menu has a few more entries.
+      </figcaption>
+    </figure>
   );
 }
 

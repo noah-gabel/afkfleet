@@ -37,18 +37,24 @@ export interface SetupParts {
     /** It was started just now. */
     onStarted: (bot: string) => void;
   }>;
-  /** What the overview opens with, over the bots: a list, a way back into the guide, or nothing. */
+  /** What the overview opens with, over the bots: a list, a card, a way back into the guide, or nothing. */
   Home?: ComponentType;
   /** The empty overview's one action. */
   addFirst: string;
-  /** On a bot's page, in the place of everything else: it waits for an admin, or for its next step. */
+  /** On a bot's page, in the place of everything else: it waits for an admin, was refused, or isn't set up. */
   NotYet: ComponentType<{ bot: Bot }>;
   /** The same on its card. */
   Next: ComponentType<{ bot: Bot }>;
   /** On a bot's page: "Play as this bot", which turns into how far that is. */
   PlayAs: ComponentType<{ bot: Bot }>;
-  /** Under it: what the person has to do meanwhile, what went wrong, or that they're playing. */
+  /** Under it: what the person has to do meanwhile, what went wrong, or who's playing. */
   Game: ComponentType<{ bot: Bot }>;
+  /** On its card: the same button, or who's playing and the way to end that. */
+  CardPlay: ComponentType<{ bot: Bot }>;
+  /** On an account of the person's own: what taking it away does, before it's done. */
+  RemoveAccount: ComponentType<{ account: string; onNo: () => void }>;
+  /** Under the accounts: how it's taken away at Microsoft too. */
+  AtMicrosoft: ComponentType;
   /** Under an inventory: one quiet line that offers the game's own pictures. */
   UnderInventory?: ComponentType;
   /** In Profile: what's kept on this PC. */

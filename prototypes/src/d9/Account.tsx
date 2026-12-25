@@ -1,6 +1,7 @@
 // What a job types on the account because of the preset its bot goes by, and the note on the server's own
 // rules: they stand where a job is set on a bot (D9-3).
 import { ArrowDownLeftIcon, ArrowUpRightIcon, ScaleIcon } from "lucide-react";
+import { useControls } from "../frame/rights";
 import { knownTo, nameOfPreset } from "../shared/world/known";
 import { RULES_NOTE } from "../shared/world/presets";
 import type { Bot } from "../shared/world/types";
@@ -12,6 +13,7 @@ import { readFor, type Typing, typedBy } from "./words";
 export function Types({ bot, kind }: { bot: Bot; kind: Typing | null }) {
   const { world } = useWorld();
   const sees = useSeesInside()(bot);
+  const controls = useControls()(bot);
   if (kind === null) {
     return <RulesNote />;
   }
@@ -20,13 +22,22 @@ export function Types({ bot, kind }: { bot: Bot; kind: Typing | null }) {
     return null;
   }
   const title = `What it types on ${bot.sharedBy === null ? "your" : `${bot.sharedBy}'s`} account`;
-  // The commands are what's in the preset, and that's only for who manages the bot (D9-9).
+  // What's in the preset is only for who manages the bot (D9-9). Whoever sets a job on the account still
+  // learns which commands it will type there, by their names and nothing more (D9-14).
   if (!sees) {
+    const names = [...new Set(typed.map(({ command }) => command.split(/\s/)[0] ?? command))];
     return (
       <section data-name="types-on-account" className="flex w-full flex-col gap-2 rule-t pt-3">
         <h3 className="text-note font-semibold">{title}</h3>
+        {controls ? (
+          <p data-name="command-names" className="flex items-start gap-2">
+            <ArrowUpRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+            <span className="font-mono font-semibold">{names.join(", ")}</span>
+          </p>
+        ) : null}
         <p data-name="only-the-name" className="text-muted-foreground">
-          What its preset “{nameOfPreset(world, bot)}” says. {ONLY_THE_NAME}
+          {controls ? "The rest is in" : "It's in"} its preset “{nameOfPreset(world, bot)}”.{" "}
+          {ONLY_THE_NAME}
         </p>
         <RulesNote />
       </section>

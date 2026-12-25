@@ -1,11 +1,13 @@
 // Whether a server runs the Minecraft version the bots speak, in a word.
 import { cx } from "../shared/ui";
-import { BOTS_VERSION, serverOf } from "../shared/world/jobs";
+import { botsVersion, serverOf, versionOf } from "../shared/world/jobs";
 import type { ServerId } from "../shared/world/types";
+import { useWorld } from "../shared/world/world";
 
 export function VersionCheck({ server }: { server: ServerId }) {
-  const { version } = serverOf(server);
-  const matches = version === BOTS_VERSION;
+  const { world } = useWorld();
+  const version = versionOf(serverOf(server), world);
+  const matches = version === botsVersion(world);
   return (
     <span
       data-name="version-check"
@@ -13,7 +15,7 @@ export function VersionCheck({ server }: { server: ServerId }) {
     >
       {matches
         ? `Minecraft ${version}, matches your bots`
-        : `Runs Minecraft ${version}, your bots run ${BOTS_VERSION}`}
+        : `Runs Minecraft ${version}, your bots run ${botsVersion(world)}`}
     </span>
   );
 }

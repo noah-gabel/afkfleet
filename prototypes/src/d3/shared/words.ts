@@ -1,5 +1,6 @@
 // The words for what a bot is doing, the same in all three options: who has the bot, what's paused
 // meanwhile, and when each thing comes next. No word of a script's own is ever among them.
+import { whenHandedBack } from "../../shared/bot/state";
 import { amount, count, countdown, money, span } from "../../shared/format";
 import { awayWords, cityOf, momentAt, momentWords } from "../../shared/world/schedule";
 import { mainProblem, rests } from "../../shared/world/turns";
@@ -81,10 +82,12 @@ export function notOnline(bot: Bot): string | null {
       return "Begins when you start the bot";
     case "approval":
       return "An admin approves its account first";
+    case "refused":
+      return "An admin refused its account";
     case "unset":
       return "Nobody has said yet where it plays and what it does";
     case "taken":
-      return "Its job goes on when you hand it back";
+      return whenHandedBack(bot);
   }
 }
 

@@ -15,8 +15,8 @@ import { timeOfDay } from "../shared/format";
 import type { MovesId } from "../shared/motion/styles";
 import { HAS_TEXTURES } from "../shared/pictures/Pixels";
 import { dateOf } from "../shared/world/events";
+import { pastedText } from "../shared/world/invitation";
 import { nextPayout } from "../shared/world/pass";
-import { pastedText } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
 import { BarButton, Choice } from "./BarButton";
 import {
@@ -174,6 +174,8 @@ function FirstRunChoices({
 }) {
   const { world, act } = useWorld();
   const atDoor = !world.ready && world.setup?.door.step === "connect";
+  // The Owner was never invited: what they know is their server's address.
+  const isOwner = world.setup?.role === "Owner";
   return (
     <>
       {choices.who === "new" ? (
@@ -201,13 +203,23 @@ function FirstRunChoices({
       </label>
       {atDoor ? (
         <BarButton
-          title="What the friend has in the clipboard: the message their admin sent"
+          title={
+            isOwner
+              ? "The address the Owner gave their own server"
+              : "What the friend has in the clipboard: the message their admin sent"
+          }
           onClick={() =>
-            act({ type: "setup", step: { do: "door", change: { text: pastedText("good") } } })
+            act({
+              type: "setup",
+              step: {
+                do: "door",
+                change: { text: pastedText(isOwner ? "address" : "good", world.clock), file: null },
+              },
+            })
           }
         >
           <ClipboardPasteIcon aria-hidden className="size-3" />
-          Paste the invitation
+          {isOwner ? "Paste the address" : "Paste the invitation"}
         </BarButton>
       ) : null}
     </>

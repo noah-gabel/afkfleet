@@ -173,6 +173,7 @@ const MARK: Record<BotState, string> = {
   stopped: "rounded-full border-2 border-muted-foreground",
   waiting: "rotate-45 rounded-sm bg-warning",
   approval: "rotate-45 rounded-sm border-2 border-info",
+  refused: "rounded-sm border-2 border-warning",
   unset: "rounded-sm border-2 border-muted-foreground",
   taken: "rounded-sm bg-info",
 };

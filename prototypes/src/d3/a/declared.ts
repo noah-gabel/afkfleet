@@ -60,6 +60,8 @@ export interface JobDeclaration {
   id: JobId;
   name: string;
   line: string;
+  /** What the catalogue says of it, where that's more than what it does. */
+  about?: string;
   /** The item its picture shows. */
   picture: (setup: JobSetup, held: string | null) => { item: string; kinds: number };
   settings: readonly Control[];
@@ -81,6 +83,7 @@ export const JOBS: readonly JobDeclaration[] = [
     id: "afk",
     name: "AFK",
     line: "Stays online and does nothing else.",
+    about: "Stays online; doesn't farm or sell. The jobs below do that.",
     picture: () => ({ item: "Torch", kinds: 1 }),
     settings: [],
     tasks: [],

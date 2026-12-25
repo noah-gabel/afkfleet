@@ -31,7 +31,7 @@ import { Logo, Wordmark } from "../../shared/Brand";
 import { BotPage } from "../../shared/bot/BotPage";
 import { openProblem } from "../../shared/bot/Problem";
 import { StateDot } from "../../shared/bot/StateDot";
-import { isOnline, isUnfinished, STATE } from "../../shared/bot/state";
+import { isOnline, isUnfinished, stateOf } from "../../shared/bot/state";
 import { BotTile, HeadsContext } from "../../shared/icons";
 import { Menu } from "../../shared/Menu";
 import { Moves } from "../../shared/motion/Moves";
@@ -389,7 +389,7 @@ function BotRow({
   const doing = useDoing(bot);
   const tip = useTip();
   const needsYou = openProblem(bot, world) !== null;
-  const { word, tone } = STATE[bot.state];
+  const { word, tone } = stateOf(bot);
   const said = `${bot.name}, ${word}${needsYou ? ", needs you" : ""}`;
   return (
     <button

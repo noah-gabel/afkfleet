@@ -11,7 +11,7 @@ import { useActivity, useAddLabel, useDoing } from "../../shared/activity";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { QuickAction } from "../../shared/bot/QuickAction";
-import { isHere, isOnline, isUnfinished, STATE, stateSince } from "../../shared/bot/state";
+import { isHere, isOnline, isUnfinished, stateOf, stateSince } from "../../shared/bot/state";
 import { Vitals } from "../../shared/bot/Vitals";
 import { money, plural } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
@@ -55,7 +55,9 @@ export function Overview() {
         >
           {setup === undefined
             ? "Every bot plays with a Minecraft account of its own. Link one, and its bot appears here."
-            : "A bot plays Minecraft while you're away, on an account of its own. It shows here once you've added it."}
+            : leads
+              ? "They show here once you've added one."
+              : "A bot plays Minecraft while you're away, on an account of its own. It shows here once you've added it."}
         </Empty>
       </div>
     );
@@ -162,7 +164,7 @@ function BotCard({
 }) {
   const { world } = useWorld();
   const { openBot } = useShell();
-  const { word, tone } = STATE[bot.state];
+  const { word, tone } = stateOf(bot);
   const activity = useActivity();
   const controls = useControls()(bot);
   const fixFirst = useAlternative("fix");
@@ -251,6 +253,7 @@ function CardParts({ bot, isNew }: { bot: Bot; isNew: boolean }) {
         )}
       </div>
       {activity !== null && preset ? <activity.CardActions bot={bot} /> : null}
+      {activity?.setup === undefined ? null : <activity.setup.CardPlay bot={bot} />}
       {activity === null && preset && isHere(bot) ? (
         <Moves className="flex flex-wrap gap-2 self-start">
           {actionsOf(bot).map((action) => (

@@ -17,9 +17,12 @@ export type BotState =
   | "stopping"
   | "stopped"
   | "waiting"
-  /** D6: an admin has to approve its account, or it has no server and job yet, or its person plays as it. */
+  /** D6: it was started, and begins once an admin has approved its account; or an admin refused that. */
   | "approval"
+  | "refused"
+  /** D6: it has no server or no job yet. */
   | "unset"
+  /** D6: a person plays as it. */
   | "taken";
 /** What a bot does ("Job" is a working name until D3). */
 export type JobId = "afk" | "sell" | "auction" | "click" | "mine" | "place";
@@ -64,6 +67,8 @@ export interface Bot {
    */
   byRole?: true;
   state: BotState;
+  /** D6: who plays as it while it's `taken`; left out where that's the person themselves. */
+  playedBy?: string;
   /** While starting, stopping or reconnecting: when that's done, on the world's clock. */
   settlesAt: number;
   /** Since when it's in its state, on the world's clock; negative before today. */
@@ -99,7 +104,7 @@ export interface Bot {
   turns: BotTurns | null;
 }
 
-export type AccountState = "linked" | "sign-in" | "approval";
+export type AccountState = "linked" | "sign-in" | "approval" | "refused";
 
 export interface Account {
   name: string;

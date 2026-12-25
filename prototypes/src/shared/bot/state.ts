@@ -11,9 +11,22 @@ export const STATE: Record<BotState, { word: string; tone: Tone }> = {
   stopped: { word: "Stopped", tone: "neutral" },
   waiting: { word: "Waiting", tone: "warning" },
   approval: { word: "Waiting for an admin", tone: "info" },
+  refused: { word: "Refused by an admin", tone: "warning" },
   unset: { word: "Not set up yet", tone: "neutral" },
   taken: { word: "You're playing", tone: "info" },
 };
+
+/** `bot`'s state in words: with somebody else playing as it, who that is. */
+export const stateOf = ({ state, playedBy }: Bot): { word: string; tone: Tone } =>
+  state === "taken" && playedBy !== undefined
+    ? { word: `${playedBy} is playing`, tone: "info" }
+    : STATE[state];
+
+/** What the job of a bot waits for while somebody plays as it. */
+export const whenHandedBack = ({ playedBy }: Bot): string =>
+  playedBy === undefined
+    ? "Its job goes on when you hand it back"
+    : `Its job goes on when ${playedBy} hands it back`;
 
 /** Since when, or why, in one short line. */
 export function stateSince(bot: Bot, clock: number): string {
@@ -34,7 +47,9 @@ export function stateSince(bot: Bot, clock: number): string {
     case "approval":
       return `for ${since}`;
     case "unset":
-      return "its account is ready";
+      return "it goes on where you stopped";
+    case "refused":
+      return "it can't start";
     case "taken":
       return `for ${since}`;
   }
@@ -42,7 +57,7 @@ export function stateSince(bot: Bot, clock: number): string {
 
 /** Whether the bot is on, or on its way: then its control is Stop. */
 export function isOn(bot: Bot): boolean {
-  return !["stopped", "stopping", "approval", "unset"].includes(bot.state);
+  return !["stopped", "stopping", "approval", "refused", "unset"].includes(bot.state);
 }
 
 /** Whether its account is on the server, by itself or with its person playing. */
@@ -50,9 +65,9 @@ export function isOnline(bot: Bot): boolean {
   return bot.state === "online" || bot.state === "taken";
 }
 
-/** D6: whether it can't play yet: its account waits for an admin, or nobody has said where and what. */
+/** D6: whether it can't play yet: its account waits for an admin or was refused, or it isn't set up. */
 export function isUnfinished(bot: Bot): boolean {
-  return bot.state === "approval" || bot.state === "unset";
+  return bot.state === "approval" || bot.state === "refused" || bot.state === "unset";
 }
 
 /** Whether the bot is online, or only gone for a moment: what one can do with it stays in its place. */

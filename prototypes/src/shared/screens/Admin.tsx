@@ -90,7 +90,8 @@ function expires({ expiresAt }: Invite, clock: number): string {
 function People() {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
-  const Invites = useActivity()?.setup?.Invites;
+  const activity = useActivity();
+  const Invites = activity?.setup?.Invites;
   return (
     <>
       <Block name="approvals" title="Waiting for approval">
@@ -121,7 +122,11 @@ function People() {
                     aria-label={`Approve ${approval.name}`}
                     onClick={() => {
                       act({ type: "approve", account: approval.name });
-                      note(`Approved. ${approval.by} can start ${approval.name} now.`);
+                      note(
+                        activity?.setup === undefined
+                          ? `Approved. ${approval.by} can start ${approval.name} now.`
+                          : `Approved. ${approval.name} starts by itself if ${approval.by} has set it up.`,
+                      );
                     }}
                   >
                     Approve

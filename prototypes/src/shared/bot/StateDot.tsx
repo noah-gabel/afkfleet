@@ -11,6 +11,7 @@ const LOOK: Record<BotState, string> = {
   stopped: "rounded-full border-2 border-muted-foreground bg-background",
   waiting: "rotate-45 rounded-[2px] bg-warning",
   approval: "rotate-45 rounded-[2px] border-2 border-info bg-background",
+  refused: "rounded-[2px] border-2 border-warning bg-background",
   unset: "rounded-[2px] border-2 border-muted-foreground bg-background",
   taken: "rounded-[2px] bg-info",
 };
