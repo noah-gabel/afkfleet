@@ -1,0 +1,245 @@
+// The game's own pictures (D6, Plan.md P18.9): asked once, then one file in two known places, a download
+// from Mojang, or a file the person picks. Everything here is made up: the prototype looks nowhere, loads
+// nothing and opens no file. In the user's own file the pictures then really change; the friends' file has
+// none, and says so.
+import { useEffect, useState } from "react";
+import { usePc } from "../frame/pc";
+import { ItemSlot } from "../shared/bot/Inventory";
+import { VitalRow } from "../shared/bot/Vitals";
+import { HAS_TEXTURES, PicturesContext } from "../shared/pictures/Pixels";
+import { Sheet } from "../shared/Sheet";
+import { StepHead } from "../shared/StepHead";
+import { Button } from "../shared/ui";
+import { made } from "../shared/world/items";
+import { BOTS_VERSION } from "../shared/world/jobs";
+import type { PictureSource, SetupWorld } from "../shared/world/setup";
+import { useWorld } from "../shared/world/world";
+import { HAS_JAR } from "./words";
+
+/** How large the download is, and how long it takes on the world's clock. */
+const MEGABYTES = 43;
+const LOADS = 90;
+/** How long a look and a check take, in real milliseconds. */
+const LOOKS = 1_200;
+
+type Phase = "ask" | "looking" | "missing" | "loading" | "checking" | "on";
+
+/** Whether the pictures are the game's now. */
+export const areOn = (pictures: SetupWorld["pictures"] | undefined): boolean =>
+  pictures != null && pictures !== "declined";
+
+export function sourceWords(from: PictureSource, jar: string | null): string {
+  switch (from) {
+    case "found":
+      return `From ${jar ?? "this PC"}`;
+    case "download":
+      return "Downloaded from Mojang";
+    case "file":
+      return "From the file you chose";
+  }
+}
+
+export function GamePictures({ onClose }: { onClose: () => void }) {
+  const { world, act } = useWorld();
+  const { has } = usePc();
+  const pictures = world.setup?.pictures ?? null;
+  const [phase, setPhase] = useState<Phase>(areOn(pictures) ? "on" : "ask");
+  /** Since when it loads, on the world's clock. */
+  const [since, setSince] = useState(0);
+  const jar = HAS_JAR[has];
+  const set = (from: SetupWorld["pictures"]) =>
+    act({ type: "setup", step: { do: "pictures", from } });
+
+  useEffect(() => {
+    if (phase !== "looking" && phase !== "checking") {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (phase === "looking" && jar === null) {
+        setPhase("missing");
+        return;
+      }
+      act({
+        type: "setup",
+        step: { do: "pictures", from: phase === "looking" ? "found" : "file" },
+      });
+      setPhase("on");
+    }, LOOKS);
+    return () => window.clearTimeout(timer);
+  }, [phase, jar, act]);
+
+  const loaded = phase === "loading" ? Math.min(1, (world.clock - since) / LOADS) : 0;
+  const isLoaded = loaded >= 1;
+  useEffect(() => {
+    if (isLoaded) {
+      act({ type: "setup", step: { do: "pictures", from: "download" } });
+      setPhase("on");
+    }
+  }, [isLoaded, act]);
+
+  const keepDrawn = () => {
+    set("declined");
+    onClose();
+  };
+  const no = (
+    <Button data-name="keep-drawn" variant="outline" onClick={keepDrawn}>
+      No, keep the drawn ones
+    </Button>
+  );
+  const file = (
+    <Button data-name="choose-file" variant="ghost" onClick={() => setPhase("checking")}>
+      Choose a file
+    </Button>
+  );
+  return (
+    <Sheet name="game-pictures" title="The game's pictures" onClose={onClose}>
+      {phase === "ask" ? (
+        <>
+          <StepHead
+            key="ask"
+            title="Show the game's own pictures?"
+            line="afkfleet draws items, hearts and food itself. It can show the game's own instead, from the Minecraft on this PC."
+          />
+          <Compare />
+          <div className="flex flex-col gap-2">
+            <Button data-name="look-here" onClick={() => setPhase("looking")}>
+              Look on this PC
+            </Button>
+            {no}
+          </div>
+          <p className="text-note text-muted-foreground">
+            It looks for one file, Minecraft {BOTS_VERSION} itself, in two known places. It opens
+            nothing else, and the pictures never leave this PC.
+          </p>
+        </>
+      ) : phase === "looking" || phase === "checking" ? (
+        <>
+          <StepHead
+            key={phase}
+            title={phase === "looking" ? "Looking on this PC…" : "Checking the file…"}
+            line={`It has to be Minecraft ${BOTS_VERSION}, exactly as Mojang made it.`}
+          />
+          <Button
+            data-name="cancel-waiting"
+            variant="outline"
+            onClick={() => setPhase(phase === "looking" ? "ask" : "missing")}
+          >
+            Cancel
+          </Button>
+        </>
+      ) : phase === "missing" ? (
+        <>
+          <StepHead
+            key="missing"
+            title={`Minecraft ${BOTS_VERSION} isn't where afkfleet looks`}
+            line="It may still be on this PC. The pictures can also come from Mojang, who makes the game."
+          />
+          <div className="flex flex-col gap-2">
+            <Button
+              data-name="download"
+              onClick={() => {
+                setSince(world.clock);
+                setPhase("loading");
+              }}
+            >
+              Download from Mojang ({MEGABYTES} MB)
+            </Button>
+            {no}
+            {file}
+          </div>
+        </>
+      ) : phase === "loading" ? (
+        <>
+          <StepHead key="loading" title="Downloading from Mojang…" />
+          <div data-name="download-progress" className="flex flex-col gap-1.5">
+            <div
+              role="progressbar"
+              aria-label="Downloading"
+              aria-valuemin={0}
+              aria-valuemax={MEGABYTES}
+              aria-valuenow={Math.round(loaded * MEGABYTES)}
+              className="h-2 overflow-hidden rounded-full bg-muted"
+            >
+              <div
+                className="h-full origin-left bg-primary motion-progress"
+                style={{ scale: `${loaded} 1` }}
+              />
+            </div>
+            <p className="font-mono text-note text-muted-foreground">
+              {Math.round(loaded * MEGABYTES)} of {MEGABYTES} MB
+            </p>
+          </div>
+          <Button data-name="cancel-waiting" variant="outline" onClick={() => setPhase("missing")}>
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <>
+          <StepHead
+            key="on"
+            title="The game's own pictures are on"
+            line={`${
+              pictures === null || pictures === "declined" ? "" : `${sourceWords(pictures, jar)}. `
+            }They stay on this PC.`}
+          />
+          <Compare />
+          <div className="flex flex-col gap-2">
+            <Button data-name="done" onClick={onClose}>
+              Done
+            </Button>
+            <Button
+              data-name="keep-drawn"
+              variant="outline"
+              onClick={() => {
+                set("declined");
+                setPhase("ask");
+              }}
+            >
+              Go back to the drawn ones
+            </Button>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+const SAMPLE = ["Sweet berries", "Bread", "Iron pickaxe", "Diamond"].map((name) => made(name, 1));
+
+/** The same few things in both pictures, beside each other. */
+function Compare() {
+  return (
+    <div data-name="compare-pictures" className="flex flex-col gap-3 surface-quiet p-3">
+      <Row title="Drawn by afkfleet" textured={false} />
+      {HAS_TEXTURES ? (
+        <Row title="The game's own" textured />
+      ) : (
+        <p data-name="no-pictures-here" className="rule-t pt-3 text-muted-foreground">
+          <span className="font-semibold text-foreground">The game's own</span> would show here.
+          They belong to Mojang, so this file of the prototype has none.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Row({ title, textured }: { title: string; textured: boolean }) {
+  return (
+    <PicturesContext value={textured}>
+      <div className="flex flex-col gap-1.5">
+        <p className="text-note text-muted-foreground">{title}</p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="flex gap-1">
+            {SAMPLE.map((item) => (
+              <ItemSlot key={item.name} item={item} />
+            ))}
+          </span>
+          <span className="flex flex-col gap-1">
+            <VitalRow kind="health" value={17} short nameless />
+            <VitalRow kind="hunger" value={13} short nameless />
+          </span>
+        </div>
+      </div>
+    </PicturesContext>
+  );
+}
