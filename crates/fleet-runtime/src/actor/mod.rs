@@ -69,6 +69,7 @@ use crate::chat::{ChatBucket, ChatQueue, ChatTickets};
 use crate::clock::RuntimeClock;
 use crate::config::RuntimeConfig;
 use crate::event::FleetEvent;
+use crate::facts::FactsSlot;
 use crate::look::{LOOK_TIMEOUT, LookError};
 use crate::metrics;
 use crate::script::{ScriptPrograms, ScriptSlot, ScriptTurns};
@@ -106,6 +107,10 @@ pub struct BotActorParts<C, P> {
     /// instance with its state, the bot's limiter and its chat watch
     /// (Plan.md P15.16). The actor ends the script's run at a Stop.
     pub script: ScriptSlot,
+    /// The watch of the bot's live facts and what it's told, which outlives
+    /// a session and an actor (ADR-0063, F8). Each session's reader tells it
+    /// what it sees.
+    pub facts: FactsSlot,
     /// The compiled scripts the fleet's bots share.
     pub programs: ScriptPrograms,
     /// The turnstile the fleet's hooks pass: how many run at once.
@@ -207,6 +212,7 @@ pub struct BotActor<C: MinecraftConnector, P> {
     respawns: watch::Sender<u64>,
     queue: ChatQueue,
     script: ScriptSlot,
+    facts: FactsSlot,
     programs: ScriptPrograms,
     turns: ScriptTurns,
     stopwatch: Arc<dyn Stopwatch>,
@@ -241,6 +247,9 @@ pub struct BotActor<C: MinecraftConnector, P> {
     teardowns: JoinSet<u64>,
     /// The look at what the bot sees, while one runs: at most one.
     looks: JoinSet<()>,
+    /// The reader of the session's bot for whoever watches its live facts
+    /// (ADR-0063), and the last session's until it has ended.
+    readers: JoinSet<()>,
 }
 
 impl<C: MinecraftConnector, P> fmt::Debug for BotActor<C, P> {
@@ -273,6 +282,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             bucket,
             tickets,
             script,
+            facts,
             programs,
             turns,
             stopwatch,
@@ -305,6 +315,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             respawns: watch::Sender::new(0),
             queue: ChatQueue::new(spec.id, config.chat_queue, bucket, tickets),
             script,
+            facts,
             programs,
             turns,
             stopwatch,
@@ -329,6 +340,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             deliveries: JoinSet::new(),
             teardowns: JoinSet::new(),
             looks: JoinSet::new(),
+            readers: JoinSet::new(),
             spec,
         };
         (actor, BotInbox::new(sender))
@@ -386,6 +398,14 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 // bot isn't in a world: nothing of the bot's own depends on it.
                 if done.as_ref().is_err_and(JoinError::is_panic) {
                     warn!("a look at the bot's screen panicked");
+                }
+                Input::Nothing
+            }
+            Some(done) = self.readers.join_next(), if !self.readers.is_empty() => {
+                // Nothing of the bot's own depends on it either: its facts are
+                // not known until its next session.
+                if done.as_ref().is_err_and(JoinError::is_panic) {
+                    warn!("the reader of the bot's live facts panicked");
                 }
                 Input::Nothing
             }
@@ -870,6 +890,7 @@ mod tests {
             bucket: ChatBucket::new(fleet_core::chat::ChatRate::default()),
             tickets: ChatTickets::new(),
             script: ScriptSlot::new(),
+            facts: FactsSlot::new(),
             programs: ScriptPrograms::new(),
             turns: ScriptTurns::new(),
             stopwatch: Arc::new(ManualStopwatch::standing()),

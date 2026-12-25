@@ -72,7 +72,7 @@ use crate::riding::{Riding, in_the_air};
 /// The bot's feet as fleet-core holds a position; `None` for one that
 /// isn't made of numbers, which nothing can be judged by.
 #[must_use]
-pub(super) fn feet(position: &Position) -> Option<fleet_core::script::Position> {
+pub(crate) fn feet(position: &Position) -> Option<fleet_core::script::Position> {
     fleet_core::script::Position::try_new(position.x, position.y, position.z).ok()
 }
 

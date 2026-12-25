@@ -73,6 +73,7 @@
 
 mod canon;
 mod lost;
+mod own;
 #[cfg(test)]
 mod pins;
 mod quick;
@@ -82,6 +83,7 @@ mod send;
 mod tests;
 
 use core::iter::Peekable;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use azalea::InGameState;
@@ -112,7 +114,7 @@ use azalea::physics::PhysicsSystems;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
-    ClientboundSetPlayerInventory, ServerboundContainerClose,
+    ClientboundSetPlayerInventory, ServerboundContainerClose, ServerboundGamePacket,
 };
 use azalea::registry::item::ItemStack;
 use chrono::{DateTime, Utc};
@@ -125,6 +127,8 @@ use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
 pub(crate) use self::lost::placed;
+use self::own::OwnSlots;
+pub(crate) use self::own::own_slots;
 pub(crate) use self::read::view;
 pub(crate) use self::send::command;
 #[cfg(test)]
@@ -164,25 +168,17 @@ pub(crate) struct Menus {
     /// otherwise until a frame ends with azalea's copy of it closed
     /// ([`settle`]), or until the bot closes it.
     kept: Option<Box<BotsSlots>>,
-    /// The screen the frame's packets opened last before the reply to the
-    /// bot's own close, which the end of the frame closes too
-    /// ([`close_too`]).
-    closing_too: Option<ClosingToo>,
+    /// Whether azalea's copy of a screen that ended in the frame is still
+    /// open: it's closed once the frame's packets were read, unless one of
+    /// them opened another screen, which took its place.
+    closing: bool,
     /// What's left of a batch of shift-clicks after its first group, which
     /// goes out over the game ticks to come ([`pace`]); while it's kept, the
     /// gate owes its barrier.
     batch: Option<Box<send::Paced>>,
-}
-
-/// A screen the server opened before the reply to the bot's own close, as
-/// the frame that opened it saw it.
-#[derive(Debug, Clone, Copy)]
-struct ClosingToo {
-    window: WindowId,
-    /// Whether azalea's copy of it shows the bot's slots as the server has
-    /// them: a whole content of it came in the frame, and it's no screen
-    /// azalea lays out otherwise.
-    shows_bots_slots: bool,
+    /// Which of the bot's own slots the server told, and where, for its live
+    /// facts.
+    own: OwnSlots,
 }
 
 /// How many of the bot's slots a screen shows: its inventory's 27 and its
@@ -261,8 +257,9 @@ impl Menus {
             clock: Box::new(Monotonic(Instant::now())),
             reports,
             kept: None,
-            closing_too: None,
+            closing: false,
             batch: None,
+            own: OwnSlots::default(),
         }
     }
 
@@ -280,6 +277,22 @@ impl Menus {
                 world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
             });
         }
+    }
+
+    /// Keeps the bot's 36 slots from here on, since a screen opens that azalea
+    /// lays out otherwise: the ones kept already, or window 0's.
+    ///
+    /// What the frame told before this opening is newer than either: a close
+    /// may have taken it from window 0 since, and another screen in between
+    /// told it in its own window.
+    fn keep_all(&mut self, inventory: &Inventory) {
+        let mut slots = (self.kept.take()).unwrap_or_else(|| Box::new(bots_slots(inventory)));
+        for (index, stack) in self.own.told_so_far() {
+            if let Some(slot) = slots.get_mut(index) {
+                slot.clone_from(stack);
+            }
+        }
+        self.kept = Some(slots);
     }
 
     /// Keeps `stack` as the bot's slot `index` of 36, while they're kept.
@@ -349,13 +362,15 @@ impl Menus {
         if let Some(old) = self.screen.take() {
             self.reports.menu(MenuReport::Closed(old.id));
         }
+        // azalea's copy of a screen that ended before it in the frame is
+        // this one's now.
+        if core::mem::take(&mut self.closing) {
+            self.own.never_copied_back();
+        }
         let id = match self.gate.server_opened(window) {
             Opening::Open(id) => id,
             Opening::CloseToo(window) => {
-                self.closing_too = Some(ClosingToo {
-                    window,
-                    shows_bots_slots: false,
-                });
+                self.own.opened_and_closes_too(window, kind);
                 return None;
             }
         };
@@ -366,24 +381,24 @@ impl Menus {
             state: StateId::new(0),
             offers: Vec::new(),
         });
+        self.own.opened(window, kind);
         self.reports.menu(MenuReport::Opened(id));
         Some(id)
     }
 
     /// The open screen is gone: the server closed it, a sign editor took
     /// its place, or the bot died or changed worlds. A batch spread over
-    /// ticks ends first, its barrier queued on `commands`. Returns whether a
-    /// screen was open.
+    /// ticks ends first, its barrier queued on `commands`. Returns whether it
+    /// was one the server opened.
     fn gone(&mut self, commands: &mut Commands, bot: Entity) -> bool {
         self.end_batch(commands, bot);
         self.gate.closed();
-        match self.screen.take() {
-            Some(old) => {
-                self.reports.menu(MenuReport::Closed(old.id));
-                true
-            }
-            None => false,
+        self.own.closed();
+        let was_the_servers = self.container().is_some();
+        if let Some(old) = self.screen.take() {
+            self.reports.menu(MenuReport::Closed(old.id));
         }
+        was_the_servers
     }
 
     /// The server sent the packet `name`, which is about the bot's screens
@@ -394,6 +409,7 @@ impl Menus {
     fn unreadable(&mut self, name: Option<&str>, lost: Lost, commands: &mut Commands, bot: Entity) {
         self.end_batch(commands, bot);
         self.gate.unreadable(lost);
+        self.own.lost(name);
         // A content makes the screen sure again, and no content brings a
         // merchant's trades: the ones before are gone for good.
         if name == Some(lost::TRADES)
@@ -405,24 +421,21 @@ impl Menus {
         }
     }
 
-    /// A whole content: azalea put the items in; the state and the cursor
-    /// are fleet-mc's.
-    fn content(&mut self, inventory: &mut Inventory, content: &ClientboundContainerSetContent) {
+    /// A whole content, `packet`'s: azalea put the items in; the state and
+    /// the cursor are fleet-mc's.
+    fn content(
+        &mut self,
+        inventory: &mut Inventory,
+        packet: &Arc<ClientboundGamePacket>,
+        content: &ClientboundContainerSetContent,
+    ) {
         let window = WindowId::new(content.container_id);
         let state = StateId::new(content.state_id);
-        // azalea put it into its copy of a screen closed too.
-        if let Some(too) = &mut self.closing_too
-            && too.window == window
-            && inventory
-                .container_menu
-                .as_deref()
-                .is_some_and(|menu| !laid_out_otherwise(menu) && inventory.id == window.get())
-        {
-            too.shows_bots_slots = true;
-        }
+        let slots = content.items.len();
         // The bot's slots in the content, as the server numbers them.
         let bots = if window == WindowId::INVENTORY {
             self.inventory_state = state;
+            self.own.told_window_0(packet, slots);
             // A vanilla client's window 0 carries its own cursor; it's the
             // one shown while no server screen is open.
             if self.container().is_none() {
@@ -436,10 +449,12 @@ impl Menus {
         {
             open.state = state;
             inventory.carried = content.carried_item.clone();
+            self.own.told_container(packet, slots);
             (!open.kind.shows_slots())
                 .then(|| servers_bots_slots(open.kind))
                 .flatten()
         } else {
+            self.own.told_elsewhere(packet, window, 0..slots);
             return;
         };
         if let Some(first) = bots {
@@ -470,12 +485,19 @@ impl Menus {
 
     /// A slot packet, as a vanilla client applies it: the cursor, a hotbar
     /// slot of window 0 at any time, another slot of window 0 only while
-    /// no server screen is open, and a slot of the open screen.
-    fn slot(&mut self, inventory: &mut Inventory, packet: &ClientboundContainerSetSlot) {
-        let window = WindowId::new(packet.container_id);
-        let state = StateId::new(packet.state_id);
-        let index = usize::from(packet.slot);
-        match packet.container_id {
+    /// no server screen is open, and a slot of the open screen. One thing a
+    /// vanilla client leaves out is taken too:
+    /// [`beside_a_screen`](Self::beside_a_screen).
+    fn slot(
+        &mut self,
+        inventory: &mut Inventory,
+        packet: &Arc<ClientboundGamePacket>,
+        slot: &ClientboundContainerSetSlot,
+    ) {
+        let window = WindowId::new(slot.container_id);
+        let state = StateId::new(slot.state_id);
+        let index = usize::from(slot.slot);
+        match slot.container_id {
             // The cursor, which azalea sets itself.
             -1 => {
                 self.gate.cursor();
@@ -484,19 +506,21 @@ impl Menus {
             0 => {
                 let hotbar = Player::is_hotbar_slot(index);
                 if self.container().is_some() && !hotbar {
+                    self.beside_a_screen(packet, index);
                     return;
                 }
+                self.own.told_slot(packet, index);
                 self.inventory_state = state;
                 if hotbar {
                     // A vanilla client's screens show the bot's own slots,
                     // not a copy of them: the open screen's hotbar is window
                     // 0's.
-                    mirror_hotbar(inventory, index, &packet.item_stack);
+                    mirror_hotbar(inventory, index, &slot.item_stack);
                 }
                 if let Some(kept) = of_window_0(index) {
-                    self.keep(kept, &packet.item_stack);
+                    self.keep(kept, &slot.item_stack);
                 }
-                self.gate.slot(window, packet.slot);
+                self.gate.slot(window, slot.slot);
                 if self.screen.is_some() {
                     self.updated();
                 }
@@ -506,31 +530,51 @@ impl Menus {
                     open.state = state;
                 }
                 if let Some(kept) = self.open_kind().and_then(|kind| of_screen(kind, index)) {
-                    self.keep(kept, &packet.item_stack);
+                    self.keep(kept, &slot.item_stack);
                 }
-                self.gate.slot(window, packet.slot);
+                self.own.told_in_container(packet, index);
+                self.gate.slot(window, slot.slot);
                 self.updated();
             }
-            _ => {}
+            _ => self.own.told_elsewhere(packet, window, index..index + 1),
+        }
+    }
+
+    /// A slot of window 0 that isn't the hotbar's, `packet`'s, while a
+    /// server's screen is open. azalea leaves it out, as a vanilla client
+    /// does. **The armor's and the offhand's are taken:** a Paper server
+    /// tells them there when they change, and says nothing more of them
+    /// after the close, so window 0 would keep what the bot wore before.
+    /// They're put into it at the frame's end ([`OwnSlots::settle`]), for
+    /// what a script reads and for the bot's live facts; nothing of the open
+    /// screen or of its clicks hears of it.
+    fn beside_a_screen(&mut self, packet: &Arc<ClientboundGamePacket>, index: usize) {
+        if Player::ARMOR_SLOTS.contains(&index) || index == Player::OFFHAND_SLOT {
+            self.own.told_slot(packet, index);
+        } else {
+            self.own.left_out(packet, index);
         }
     }
 
     /// A slot of the bot's own inventory, which azalea leaves out: it's
     /// put into window 0 and into the open screen's copy of the bot's
     /// slots, as a vanilla client shows it in both.
-    fn player_slot(&mut self, inventory: &mut Inventory, packet: &ClientboundSetPlayerInventory) {
-        let Ok(slot) = usize::try_from(packet.slot) else {
-            return;
-        };
-        let Some(own) = inventory_index(slot) else {
+    fn player_slot(
+        &mut self,
+        inventory: &mut Inventory,
+        packet: &Arc<ClientboundGamePacket>,
+        slot: &ClientboundSetPlayerInventory,
+    ) {
+        let Some(own) = usize::try_from(slot.slot).ok().and_then(inventory_index) else {
             return;
         };
         if let Some(stack) = inventory.inventory_menu.slot_mut(own) {
-            *stack = packet.contents.clone();
+            *stack = slot.contents.clone();
         }
         if let Some(kept) = of_window_0(own) {
-            self.keep(kept, &packet.contents);
+            self.keep(kept, &slot.contents);
         }
+        self.own.told_slot(packet, own);
         let in_screen = if own == Player::OFFHAND_SLOT || own < *Player::INVENTORY_SLOTS.start() {
             None
         } else {
@@ -543,7 +587,7 @@ impl Menus {
         self.gate
             .slot(WindowId::INVENTORY, u16::try_from(own).unwrap_or(u16::MAX));
         if let Some((at, stack)) = in_screen {
-            *stack = packet.contents.clone();
+            *stack = slot.contents.clone();
             if let Some(window) = self.container() {
                 self.gate
                     .slot(window, u16::try_from(at).unwrap_or(u16::MAX));
@@ -599,12 +643,24 @@ impl Plugin for MenuPlugin {
                         .insert(Menus::new(reports.clone()));
                 },
             )
+            // The bot names its selected hotbar slot to the server, whoever
+            // selected it: azalea sends it in the next tick, unless it named
+            // the same one last. azalea sends a packet only in the game.
+            .add_observer(
+                |sent: On<SendGamePacketEvent>, mut bots: Query<&mut Menus, With<InGameState>>| {
+                    if let ServerboundGamePacket::SetCarriedItem(held) = &sent.packet
+                        && let Ok(mut menus) = bots.get_mut(sent.sent_by)
+                    {
+                        menus.own.held_named(held.slot);
+                    }
+                },
+            )
             // A death of the frame first, then its packets in order: both
             // end a screen, and a screen the server opens after a death
-            // stays open. Then the copy of a screen azalea lays out otherwise
-            // put right, once the closes
-            // they asked for ran. All before the one azalea system of the
-            // frame that reads the inventory, so it reads it as put right.
+            // stays open. Then azalea's copies of the bot's slots put right,
+            // once the closes they asked for ran. All before the one azalea
+            // system of the frame that reads the inventory, so it reads it
+            // as put right.
             .add_systems(
                 Update,
                 (
@@ -647,7 +703,16 @@ fn read_packets(
     for (before, received) in packets.read().enumerate() {
         read_lost(&mut lost, before, &mut commands, &mut bots);
         let bot = received.entity;
-        let Ok((_, mut menus, mut inventory, _)) = bots.get_mut(bot) else {
+        let Ok((_, mut menus, inventory, _)) = bots.get_mut(bot) else {
+            continue;
+        };
+        // The server configures the bot anew. azalea has taken its inventory
+        // away already, and gives it one of empty slots at the
+        // configuration's end, before the next server has said anything.
+        if let ClientboundGamePacket::StartConfiguration(_) = &*received.packet {
+            menus.own.entered_a_world();
+        }
+        let Some(mut inventory) = inventory else {
             continue;
         };
         match &*received.packet {
@@ -666,22 +731,24 @@ fn read_packets(
                     close_too(&mut commands, bot, window);
                     continue;
                 }
-                if !kind.shows_slots() && menus.kept.is_none() {
-                    menus.kept = Some(Box::new(bots_slots(&inventory)));
+                if !kind.shows_slots() {
+                    menus.keep_all(&inventory);
                 }
                 let_go(&mut commands, bot);
             }
             ClientboundGamePacket::ContainerSetContent(content) => {
-                menus.content(&mut inventory, content);
+                menus.content(&mut inventory, &received.packet, content);
             }
-            ClientboundGamePacket::ContainerSetSlot(slot) => menus.slot(&mut inventory, slot),
+            ClientboundGamePacket::ContainerSetSlot(slot) => {
+                menus.slot(&mut inventory, &received.packet, slot);
+            }
             ClientboundGamePacket::SetCursorItem(cursor) => {
                 inventory.carried = cursor.contents.clone();
                 menus.gate.cursor();
                 menus.updated();
             }
             ClientboundGamePacket::SetPlayerInventory(slot) => {
-                menus.player_slot(&mut inventory, slot);
+                menus.player_slot(&mut inventory, &received.packet, slot);
             }
             ClientboundGamePacket::MerchantOffers(offers) => {
                 if menus.container() == Some(WindowId::new(offers.container_id)) {
@@ -699,14 +766,14 @@ fn read_packets(
             }
             // azalea closes its own copy, whatever the window.
             ClientboundGamePacket::ContainerClose(_) => {
+                menus.own.closed_by_the_server();
                 menus.gone(&mut commands, bot);
+                menus.closing = false;
             }
             ClientboundGamePacket::OpenSignEditor(sign) => {
                 // A vanilla client's sign screen takes the screen's place
                 // (ADR-0050, B7): closed on the client, with nothing sent.
-                if menus.gone(&mut commands, bot) {
-                    commands.trigger(ClientsideCloseContainerEvent { entity: bot });
-                }
+                menus.closing |= menus.gone(&mut commands, bot);
                 let side = match sign.slot {
                     SignTextSlot::Front => SignSide::Front,
                     SignTextSlot::Back => SignSide::Back,
@@ -717,31 +784,57 @@ fn read_packets(
             ClientboundGamePacket::AwardStats(_) => {
                 if let Some(result) = menus.gate.barrier_answered() {
                     debug!(fate = %result.fate, slot = ?result.slot, "a click's barrier was answered");
+                    menus.own.ended(result.fate);
                     menus.reports.menu(MenuReport::Clicked(result));
                 }
             }
-            ClientboundGamePacket::Login(_) | ClientboundGamePacket::Respawn(_) => {
+            ClientboundGamePacket::Login(_) => {
                 ended(&mut menus, &mut commands, bot);
+                menus.own.entered_a_world();
             }
+            ClientboundGamePacket::Respawn(respawn) => {
+                ended(&mut menus, &mut commands, bot);
+                menus.own.respawned(respawn.data_to_keep);
+            }
+            ClientboundGamePacket::SetHeldSlot(held) => menus.own.held_named(held.slot),
+            // A mount's, which azalea leaves out: the bot has no such window.
+            ClientboundGamePacket::MountScreenOpen(_) => menus.own.opened_unseen(),
             _ => {}
         }
     }
     read_lost(&mut lost, usize::MAX, &mut commands, &mut bots);
+    close_ended(&mut commands, &mut bots);
 }
 
-/// What [`read_packets`] reads and writes of a bot.
+/// Closes azalea's copies of the screens that ended in the frame, once no
+/// packet of it can put another screen in their place.
+fn close_ended(commands: &mut Commands, bots: &mut Query<Screens, With<LocalEntity>>) {
+    for (bot, mut menus, inventory, _) in bots {
+        if !menus.closing {
+            continue;
+        }
+        menus.closing = false;
+        // azalea's close needs one: a bot the server configures has none.
+        if inventory.is_some() {
+            commands.trigger(ClientsideCloseContainerEvent { entity: bot });
+        }
+    }
+}
+
+/// What [`read_packets`] reads and writes of a bot. It has no inventory
+/// while the server configures it.
 type Screens = (
     Entity,
     &'static mut Menus,
-    &'static mut Inventory,
+    Option<&'static mut Inventory>,
     Has<InGameState>,
 );
 
 /// The packets azalea couldn't read that came before the frame's game
-/// packet `until`, and that are about the bot's screens. An App's reader
-/// reads its one bot's connection, so they're that bot's. One without a name
-/// counts only in the game: no screen is open before it, or while the server
-/// configures the bot anew.
+/// packet `until`, and that are about the bot's screens or its own slots. An
+/// App's reader reads its one bot's connection, so they're that bot's. One
+/// without a name counts only in the game: no screen is open before it, or
+/// while the server configures the bot anew.
 fn read_lost<'a>(
     lost: &mut Peekable<impl Iterator<Item = (usize, Option<&'a str>)>>,
     until: usize,
@@ -749,13 +842,18 @@ fn read_lost<'a>(
     bots: &mut Query<Screens, With<LocalEntity>>,
 ) {
     while let Some((_, name)) = lost.next_if(|(before, _)| *before <= until) {
-        let Some(what) = lost::lost(name) else {
+        let what = lost::lost(name);
+        if what.is_none() && !lost::of_the_slots(name) {
             continue;
-        };
-        for (bot, mut menus, _, in_game) in &mut *bots {
-            if name.is_none() && !in_game {
+        }
+        for (bot, mut menus, inventory, in_game) in &mut *bots {
+            if inventory.is_none() || (name.is_none() && !in_game) {
                 continue;
             }
+            let Some(what) = what else {
+                menus.own.lost(name);
+                continue;
+            };
             debug!(
                 packet = name,
                 "the screen is unsure: a packet of it couldn't be read"
@@ -770,10 +868,10 @@ fn read_lost<'a>(
 /// it and the barrier behind it, which the gate counted, then azalea's
 /// copy of it, if it's still the one open, as the client closes it.
 ///
-/// azalea's close copies its copy's slots of the bot's back into window 0.
-/// Unless a whole content of the screen showed them as the server has
-/// them, they're window 0's own first, so the close leaves window 0 as it
-/// was: the screen's opening changed nothing of the bot's.
+/// azalea's close copies its copy's slots of the bot's back into window 0:
+/// none here, since the screen's opening changed nothing of the bot's. What
+/// the server told of them in its window is put into window 0 at the frame's
+/// end ([`OwnSlots::settle`]).
 fn close_too(commands: &mut Commands, bot: Entity, window: WindowId) {
     commands.queue(move |world: &mut World| {
         world.trigger(SendGamePacketEvent::new(
@@ -783,10 +881,6 @@ fn close_too(commands: &mut Commands, bot: Entity, window: WindowId) {
             },
         ));
         world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
-        let shows_bots_slots = world
-            .get_mut::<Menus>(bot)
-            .and_then(|mut menus| menus.closing_too.take_if(|too| too.window == window))
-            .is_some_and(|too| too.shows_bots_slots);
         let Some(mut inventory) = world.get_mut::<Inventory>(bot) else {
             return;
         };
@@ -795,17 +889,7 @@ fn close_too(commands: &mut Commands, bot: Entity, window: WindowId) {
         if inventory.id != window.get() {
             return;
         }
-        if !shows_bots_slots {
-            let slots = bots_slots(&inventory);
-            if let Some(menu) = inventory.container_menu.as_deref_mut() {
-                let first = *menu.player_slots_range().start();
-                for (index, stack) in slots.into_iter().enumerate() {
-                    if let Some(slot) = menu.slot_mut(first + index) {
-                        *slot = stack;
-                    }
-                }
-            }
-        }
+        inventory.container_menu = None;
         world.trigger(ClientsideCloseContainerEvent { entity: bot });
     });
 }
@@ -821,49 +905,54 @@ fn bots_slots(inventory: &Inventory) -> BotsSlots {
     })
 }
 
-/// Puts azalea's copy of the bot's slots right at the end of a frame while
-/// they're kept: window 0's, and the open screen's while it's one azalea
-/// lays out otherwise, whose slots of its own then show nothing (fleet-mc
-/// reads none of them). Once azalea's copy is closed, they're no longer
-/// kept: azalea's close copied them back.
+/// Puts azalea's copies of the bot's slots right at the end of a frame: first
+/// what's kept ([`settle_kept`]), then what the frame's packets told last
+/// ([`OwnSlots::settle`]).
 ///
 /// A server chooses how large a stack is, so nothing is copied that is
-/// right already. Only a frame in which what's kept or azalea's inventory
-/// was written (a packet read, azalea's own handler of one, a click, a
-/// close) is looked at, and in it only a slot whose stack differs from
-/// what's kept is copied.
+/// right already: only a slot whose stack differs.
 fn settle(mut bots: Query<(&mut Menus, &mut Inventory), With<LocalEntity>>) {
     for (mut menus, mut inventory) in &mut bots {
-        let Some(kept) = menus.kept.as_deref() else {
-            continue;
-        };
-        // Bevy marks a component changed when it's written: neither copy
-        // has changed since the last frame put them right.
-        if !menus.is_changed() && !inventory.is_changed() {
-            continue;
+        settle_kept(&mut menus, &mut inventory);
+        // Read first: a frame that told nothing writes neither.
+        if menus.own.is_unsettled() {
+            menus.own.settle(&mut inventory);
         }
-        for (index, stack) in kept.iter().enumerate() {
-            put_right(
-                &mut inventory,
-                Within::Window0,
-                WINDOW_0_FIRST + index,
-                stack,
-            );
-        }
-        let otherwise = match inventory.container_menu.as_deref() {
-            Some(menu) if laid_out_otherwise(menu) => Some(*menu.player_slots_range().start()),
-            _ => None,
-        };
-        let Some(first) = otherwise else {
-            menus.kept = None;
-            continue;
-        };
-        for index in 0..first {
-            put_right(&mut inventory, Within::Screen, index, &ItemStack::Empty);
-        }
-        for (index, stack) in kept.iter().enumerate() {
-            put_right(&mut inventory, Within::Screen, first + index, stack);
-        }
+    }
+}
+
+/// While the bot's slots are kept, puts them into window 0's copy, and into
+/// the open screen's while it's one azalea lays out otherwise, whose slots of
+/// its own then show nothing (fleet-mc reads none of them). Once azalea's
+/// copy is closed, they're no longer kept: azalea's close copied them back.
+///
+/// Only a frame in which what's kept or azalea's inventory was written (a
+/// packet read, azalea's own handler of one, a click, a close) is looked at.
+fn settle_kept(menus: &mut Mut<'_, Menus>, inventory: &mut Mut<'_, Inventory>) {
+    // Bevy marks a component changed when it's written: neither copy
+    // has changed since the last frame put them right.
+    if !menus.is_changed() && !inventory.is_changed() {
+        return;
+    }
+    let Some(kept) = menus.kept.as_deref() else {
+        return;
+    };
+    for (index, stack) in kept.iter().enumerate() {
+        put_right(inventory, Within::Window0, WINDOW_0_FIRST + index, stack);
+    }
+    let otherwise = match inventory.container_menu.as_deref() {
+        Some(menu) if laid_out_otherwise(menu) => Some(*menu.player_slots_range().start()),
+        _ => None,
+    };
+    let Some(first) = otherwise else {
+        menus.kept = None;
+        return;
+    };
+    for index in 0..first {
+        put_right(inventory, Within::Screen, index, &ItemStack::Empty);
+    }
+    for (index, stack) in kept.iter().enumerate() {
+        put_right(inventory, Within::Screen, first + index, stack);
     }
 }
 
@@ -880,14 +969,7 @@ enum Within {
 /// holds an equal stack already: the inventory is written, and the stack
 /// cloned, only for a slot that differs.
 fn put_right(inventory: &mut Mut<'_, Inventory>, within: Within, at: usize, stack: &ItemStack) {
-    let held = match within {
-        Within::Window0 => inventory.inventory_menu.slot(at),
-        Within::Screen => inventory
-            .container_menu
-            .as_deref()
-            .and_then(|menu| menu.slot(at)),
-    };
-    if held.is_none_or(|held| held == stack) {
+    if held_in(inventory, within, at).is_none_or(|held| held == stack) {
         return;
     }
     let slot = match within {
@@ -899,6 +981,14 @@ fn put_right(inventory: &mut Mut<'_, Inventory>, within: Within, at: usize, stac
     };
     if let Some(slot) = slot {
         *slot = stack.clone();
+    }
+}
+
+/// What the slot `at` of azalea's copy `within` holds.
+fn held_in(inventory: &Inventory, within: Within, at: usize) -> Option<&ItemStack> {
+    match within {
+        Within::Window0 => inventory.inventory_menu.slot(at),
+        Within::Screen => inventory.container_menu.as_deref()?.slot(at),
     }
 }
 
@@ -916,11 +1006,9 @@ fn deaths(
 }
 
 /// A death or a world change: the screen and the editor end, and azalea's
-/// copy of the screen with them.
+/// copy of the screen with them, once the frame's packets were read.
 fn ended(menus: &mut Menus, commands: &mut Commands, bot: Entity) {
-    if menus.gone(commands, bot) {
-        commands.trigger(ClientsideCloseContainerEvent { entity: bot });
-    }
+    menus.closing |= menus.gone(commands, bot);
     menus.desk.ended();
 }
 
@@ -988,6 +1076,7 @@ fn expire(mut bots: Query<&mut Menus, With<LocalEntity>>) {
         let now = menus.now();
         if let Some(result) = menus.gate.expire(now) {
             debug!(slot = ?result.slot, "a click had no answer in time");
+            menus.own.ended(result.fate);
             menus.reports.menu(MenuReport::Clicked(result));
         }
     }

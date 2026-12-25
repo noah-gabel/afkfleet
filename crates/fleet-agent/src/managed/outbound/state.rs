@@ -228,6 +228,12 @@ impl State {
         }
     }
 
+    /// Whether the stream of `generation` is reconciled: everything may go
+    /// on it.
+    pub(crate) fn takes_all(&self, generation: u64) -> bool {
+        matches!(self.phase, Phase::Reconciled { generation: current, .. } if current == generation)
+    }
+
     /// How many bots have a status, a death or a removal waiting.
     fn per_bot_bots(&self) -> usize {
         let bots: BTreeSet<&BotId> = self
@@ -309,16 +315,17 @@ impl State {
     }
 
     /// The stream of `generation` ended: the lane closes and its unsent
-    /// requests are dropped; everything else waits for the next one.
-    pub(crate) fn ended(&mut self, generation: u64) {
+    /// requests are dropped; everything else waits for the next one. Whether
+    /// it was the current stream.
+    pub(crate) fn ended(&mut self, generation: u64) -> bool {
         let current = match self.phase {
-            Phase::Closed => return,
+            Phase::Closed => return false,
             Phase::Opened { generation, .. }
             | Phase::Welcomed { generation, .. }
             | Phase::Reconciled { generation, .. } => generation,
         };
         if current != generation {
-            return;
+            return false;
         }
         self.phase = Phase::Closed;
         let dropped = u64::try_from(self.lane.len()).unwrap_or(u64::MAX);
@@ -328,6 +335,7 @@ impl State {
         let dropped = u64::try_from(self.screens.len()).unwrap_or(u64::MAX);
         self.counts.screens_dropped = self.counts.screens_dropped.saturating_add(dropped);
         self.screens.clear();
+        true
     }
 
     /// Ends whichever stream is current, as [`State::ended`] does: its
@@ -339,7 +347,7 @@ impl State {
             | Phase::Welcomed { generation, .. }
             | Phase::Reconciled { generation, .. } => generation,
         };
-        self.ended(generation);
+        let _ = self.ended(generation);
         Some(generation)
     }
 

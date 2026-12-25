@@ -9,6 +9,7 @@ use core::time::Duration;
 
 use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
+use fleet_core::live::{Food, Health, LiveFacts, LivePart, LiveParts, Vitals};
 use fleet_core::mc::{
     ConnectParams, Guards, LetGo, MenuCommand, MenuError, MenuView, MinecraftConnector,
     Observation, SessionCredentials, SessionError, SessionEvent, SessionEvents, SessionHandle,
@@ -719,6 +720,94 @@ async fn observing_answers_with_what_the_test_last_showed_and_is_logged() {
     assert_eq!(first, Ok(observation(1.5)));
     assert_eq!(second, Ok(observation(7.5)));
     assert_eq!(controller.log(), [Performed::Observed, Performed::Observed]);
+}
+
+// --- A bot's live facts (Plan.md P18.7) ---
+
+/// Facts of a bot with `food` and an empty inventory.
+fn live(food: u8) -> LiveFacts {
+    LiveFacts::new()
+        .with_vitals(Vitals {
+            health: Some(Health::try_new(20.0).unwrap()),
+            max_health: None,
+            food: Some(Food::try_new(food).unwrap()),
+        })
+        .with_inventory(HotbarSlot::FIRST, [])
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_look_answers_with_the_parts_it_asks_for_of_what_the_test_last_showed() {
+    let vitals = LiveParts::of([LivePart::Vitals]);
+    let (session, _events, controller) = start_joined().await;
+
+    let unknown = session.facts(LiveParts::ALL).await;
+    controller.show_facts(live(3));
+    let first = session.facts(vitals).await;
+    controller.show_facts(live(4));
+    let second = session.facts(LiveParts::ALL).await;
+
+    assert_eq!(unknown, Ok(LiveFacts::new()));
+    assert_eq!(first, Ok(live(3).only(vitals)));
+    assert_eq!(second, Ok(live(4)));
+    assert_eq!(controller.looks(), [LiveParts::ALL, vitals, LiveParts::ALL]);
+    assert_eq!(controller.log(), [], "a look changes nothing");
+}
+
+/// As the port says: a bot that isn't in a world knows nothing, and that's
+/// an answer.
+#[tokio::test(start_paused = true)]
+async fn a_look_before_the_join_is_answered_and_one_after_the_end_is_not() {
+    let (session, _events, controller) = start().await;
+    controller.show_facts(live(3));
+
+    let before = session.facts(LiveParts::ALL).await;
+    session.disconnect().await;
+    let after = session.facts(LiveParts::ALL).await;
+
+    assert_eq!(before, Ok(LiveFacts::new()));
+    assert_eq!(after, Err(SessionError::Closed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn failing_facts_fail_the_looks_alone_until_they_succeed_again() {
+    let (session, _events, controller) = start_joined().await;
+    controller.show_facts(live(3));
+
+    controller.fail_facts(SessionError::QueueFull);
+    let failed = session.facts(LiveParts::ALL).await;
+    let performed = session.perform(GameAction::Jump).await;
+    controller.succeed_facts();
+    let again = session.facts(LiveParts::ALL).await;
+    controller.hang();
+    let hung = session.facts(LiveParts::ALL).await;
+
+    assert_eq!(failed, Err(SessionError::QueueFull));
+    assert_eq!(performed, Ok(()));
+    assert_eq!(again, Ok(live(3)));
+    assert_eq!(hung, Err(SessionError::TimedOut));
+    assert_eq!(controller.looks().len(), 3, "asked, answered or not");
+}
+
+/// The answer is what's known when it's given, as a busy host thread's is.
+#[tokio::test(start_paused = true)]
+async fn a_slow_look_answers_after_its_delay_with_what_is_known_then() {
+    let (session, _events, controller) = start_joined().await;
+    controller.show_facts(live(3));
+    controller.delay_facts(Duration::from_millis(400));
+    let begun = tokio::time::Instant::now();
+
+    let looking = tokio::spawn({
+        let session = session.clone();
+        async move { session.facts(LiveParts::ALL).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let asked = controller.looks().len();
+    controller.show_facts(live(4));
+    let answer = looking.await.unwrap();
+
+    assert_eq!(asked, 1, "counted when it's asked");
+    assert_eq!(answer, Ok(live(4)));
+    assert_eq!(begun.elapsed(), Duration::from_millis(400));
 }
 
 #[tokio::test(start_paused = true)]

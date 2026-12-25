@@ -1,11 +1,12 @@
 //! The conductor's book (ADR-0019, S65): which bots the last hello listed
-//! and the stream gave, the specs the fleet couldn't apply yet, and the
-//! removals waiting for their `Removed`.
+//! and the stream gave, the specs the fleet couldn't apply yet, the watches
+//! it couldn't begin yet, and the removals waiting for their `Removed`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use fleet_core::bot::{BotSpec, StickyState};
 use fleet_core::id::BotId;
+use fleet_core::live::LiveParts;
 
 /// What a pending apply waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,9 @@ pub(crate) struct Book {
     told: BTreeSet<BotId>,
     /// The specs waiting to be applied, by bot.
     pending: BTreeMap<BotId, Pending>,
+    /// The parts to watch of the bots the fleet couldn't watch yet: only of
+    /// bots the stream told.
+    unwatched: BTreeMap<BotId, LiveParts>,
     /// The bots whose removal the fleet accepted, until their `Removed`.
     removing: BTreeSet<BotId>,
     /// The bots whose removal the fleet was too busy for: tried again on
@@ -53,19 +57,21 @@ impl Book {
             listed: BTreeSet::new(),
             told: BTreeSet::new(),
             pending: BTreeMap::new(),
+            unwatched: BTreeMap::new(),
             removing: BTreeSet::new(),
             unremoved: BTreeSet::new(),
         }
     }
 
     /// A hello listed `listed`: the stream starts over, and what was
-    /// pending, told or busy to remove goes, since its reconcile resends what
+    /// pending, told, owed a watch or busy to remove goes, since its reconcile resends what
     /// still holds and takes away what doesn't: a busy removal kept past it
     /// could stop a bot the reconcile gives again.
     pub(crate) fn barrier(&mut self, listed: BTreeSet<BotId>) {
         self.listed = listed;
         self.told.clear();
         self.pending.clear();
+        self.unwatched.clear();
         self.unremoved.clear();
     }
 
@@ -82,6 +88,7 @@ impl Book {
         self.listed.clear();
         self.told.clone_from(given);
         self.pending.retain(|bot, _| given.contains(bot));
+        self.unwatched.retain(|bot, _| given.contains(bot));
         self.unremoved.retain(|bot| !given.contains(bot));
         leaving
     }
@@ -93,11 +100,12 @@ impl Book {
     }
 
     /// The stream took `bot` away: it's no longer told, and its pending
-    /// apply goes.
+    /// apply and the watch it's owed go.
     pub(crate) fn untell(&mut self, bot: BotId) {
         self.told.remove(&bot);
         self.listed.remove(&bot);
         self.pending.remove(&bot);
+        self.unwatched.remove(&bot);
     }
 
     /// Whether the stream told `bot`.
@@ -149,6 +157,24 @@ impl Book {
         due.iter()
             .filter_map(|bot| self.pending.remove(bot))
             .collect()
+    }
+
+    /// The fleet couldn't watch `parts` of `bot` yet: tried again on the
+    /// tick. A bot the stream didn't tell is owed nothing.
+    pub(crate) fn unwatched(&mut self, bot: BotId, parts: LiveParts) {
+        if self.told(bot) {
+            self.unwatched.insert(bot, parts);
+        }
+    }
+
+    /// `bot` is owed no watch any more: it has one, or none is wanted.
+    pub(crate) fn watched(&mut self, bot: BotId) {
+        self.unwatched.remove(&bot);
+    }
+
+    /// The watches to try again, taken out in ID order.
+    pub(crate) fn take_unwatched(&mut self) -> BTreeMap<BotId, LiveParts> {
+        core::mem::take(&mut self.unwatched)
     }
 
     /// The fleet accepted `bot`'s removal.
@@ -326,6 +352,34 @@ mod tests {
         book.tell(bot(3));
 
         assert_eq!(book.take_unremoved(), [], "given again");
+    }
+
+    #[test]
+    fn an_owed_watch_goes_with_its_bot_its_stream_and_a_watch_that_began() {
+        let owed = || {
+            let mut book = Book::new(8);
+            for n in 1..=3 {
+                book.tell(bot(n));
+                book.unwatched(bot(n), LiveParts::ALL);
+            }
+            book.unwatched(bot(9), LiveParts::ALL);
+            book
+        };
+        let bots = |book: &mut Book| book.take_unwatched().into_keys().collect::<Vec<_>>();
+
+        let mut all = owed();
+        assert_eq!(bots(&mut all), [bot(1), bot(2), bot(3)], "never bot 9");
+        assert_eq!(bots(&mut all), [], "taken out");
+        let mut untold = owed();
+        untold.untell(bot(1));
+        untold.watched(bot(2));
+        assert_eq!(bots(&mut untold), [bot(3)]);
+        let mut reconciled = owed();
+        let _ = reconciled.reconcile(&[bot(2)].into());
+        assert_eq!(bots(&mut reconciled), [bot(2)]);
+        let mut next_stream = owed();
+        next_stream.barrier([bot(1)].into());
+        assert_eq!(bots(&mut next_stream), []);
     }
 
     #[test]
