@@ -39,6 +39,8 @@ None may panic. Beyond that:
 
 **Since Phase 15's group B, five more** for scripted modes, in `fleet-fuzz`'s `script` module: `script_compile`, `script_run`, `script_api`, `message_template` and `chat_pattern`. What each reads and holds is in [ADR-0040](0040-fleet-script-as-built.md), E12.
 
+**Since P18.21, two more that reach azalea,** in `fleet-fuzz`'s `minecraft` module: `minecraft_packet` and `minecraft_identifier`. Until then no target read a packet. What each reads and holds is in [ADR-0064](0064-azaleas-pin-at-the-shadow-colours-fix-and-ring.md), "The fuzz targets".
+
 **Each property's check has a test that shows it failing** on a value built to break it (a type that writes what its parser refuses, a hello over the bound that was let through, an answer with another status), so a target that silently checks nothing fails the build.
 
 ### Seeds
