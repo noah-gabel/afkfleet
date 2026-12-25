@@ -7,11 +7,7 @@
 //! sends in its own time, and does a click, puts it back or drops it.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
 
-use azalea::ecs::observer::On;
-use azalea::packet::game::{DeathEvent, SendGamePacketEvent};
-use azalea::protocol::packets::game::ServerboundGamePacket;
 use fleet_core::mc::SessionEvent;
 use fleet_core::script::menu::ScreenKind;
 use fleet_core::system::SecureRandom as _;
@@ -57,6 +53,8 @@ struct Server {
     slots: Vec<Last>,
     /// The hotbar slot it has the bot hold, whether it said so or not.
     held: u8,
+    /// Whether it told the bot's whole inventory in this world.
+    told_all: bool,
     /// The window it opened last, whether the bot saw it open or not. It may
     /// go on telling the bot's slots there once it's closed.
     window: Option<(i32, MenuKind)>,
@@ -98,6 +96,7 @@ impl Server {
             is_quiet: seed % 2 == 1,
             slots: vec![Last::Nothing; 46],
             held: 0,
+            told_all: false,
             window: None,
             open: None,
             unread: VecDeque::new(),
@@ -170,6 +169,7 @@ impl Server {
     /// another dimension it's the same player, whose screen may be open still:
     /// the server goes on telling in its window until it closes it.
     fn respawns(&mut self) -> Vec<Vec<u8>> {
+        self.told_all = false;
         let keeps = [0, 1, 3, 3][self.below(4)];
         if keeps == 3 {
             self.forgets_all();
@@ -242,6 +242,7 @@ impl Server {
 
     /// Window 0's whole content.
     fn inventory(&mut self) -> Vec<u8> {
+        self.told_all = true;
         let items = (0..46).map(|slot| self.tells(slot)).collect();
         sent(&content(0, items))
     }
@@ -339,6 +340,7 @@ impl Server {
         match self.below(7) {
             0 => {
                 self.moves_the_bot();
+                self.told_all = false;
                 self.holds_any();
                 let packets = vec![
                     start_configuration(),
@@ -548,13 +550,31 @@ impl Session {
         }
     }
 
+    /// After a game tick in which the server hears the bot, both have the
+    /// same hotbar slot selected, whatever the server said or didn't, and
+    /// the facts know it.
+    fn assert_the_hand_is_one(&self) {
+        if !self.server.told_all {
+            return;
+        }
+        let held = self.scene.facts().held().map(HotbarSlot::get);
+        assert_eq!(
+            (held, self.scene.selected()),
+            (Some(self.server.held), self.server.held),
+            "the slot the facts know and the bot's, beside the server's: {:#?}",
+            self.said
+        );
+    }
+
     /// What the bot does by itself between two frames.
     fn the_bot_acts(&mut self) {
         let screen = self.scene.view().screen.map(|screen| screen.id());
         self.clicks();
         if self.server.below(3) == 0 {
+            self.scene.loads();
             self.scene.ticks(Duration::from_millis(50));
-            self.after("a game tick");
+            self.after("a game tick, the bot's client loaded");
+            self.assert_the_hand_is_one();
         }
         if self.server.below(20) == 0 {
             self.scene.ticks(ClickGate::UNANSWERED_AFTER);

@@ -239,8 +239,8 @@ impl OwnSlots {
     /// with the first hotbar slot selected, or, if a death keeps the
     /// inventory, with the one from before. **It says neither which of the
     /// two nor which slot** (measured on vanilla 26.4.1; Paper names the
-    /// slot), so only the first slot is sure. One that keeps anything keeps
-    /// the slot.
+    /// slot), so only the first slot is sure, and the bot names the one it
+    /// holds (`super::hand`). One that keeps anything keeps the slot.
     ///
     /// Into another dimension it's the same player on the server, whose
     /// container may be open there still: what's told in its window counts
@@ -263,6 +263,16 @@ impl OwnSlots {
         if let Some(held) = slot.and_then(|slot| HotbarSlot::try_from(slot).ok()) {
             self.held = Some(held);
         }
+    }
+
+    /// Whether the bot should name `selected`, the hotbar slot it holds, to
+    /// the server: the server has another one, or nobody knows which. The
+    /// latter only once it has told the inventory of this world and the bot's
+    /// client `has_loaded` there: a server that names the slot by itself has
+    /// done so by then.
+    pub(super) fn wants_named(&self, selected: HotbarSlot, has_loaded: bool) -> bool {
+        self.held
+            .map_or(self.entered && has_loaded, |held| held != selected)
     }
 
     /// The server opened a screen of `kind` in `window`.

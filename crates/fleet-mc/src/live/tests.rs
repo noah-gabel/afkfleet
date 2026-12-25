@@ -4,7 +4,7 @@
 use core::num::NonZeroUsize;
 use core::time::Duration;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use azalea::app::App;
@@ -14,12 +14,15 @@ use azalea::core::attribute_modifier_operation::AttributeModifierOperation;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
+use azalea::ecs::observer::On;
 use azalea::entity::indexing::{EntityIdIndex, EntityUuidIndex};
 use azalea::entity::inventory::Inventory;
 use azalea::entity::metadata::Health as Points;
 use azalea::entity::{HasClientLoaded, LocalEntity, LookDirection, PlayerAbilities, Position};
 use azalea::local_player::{Hunger, WorldHolder};
-use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, WorldLoadedEvent, process_packet};
+use azalea::packet::game::{
+    DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent, WorldLoadedEvent, process_packet,
+};
 use azalea::player::GameProfileComponent;
 use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
@@ -29,7 +32,7 @@ use azalea::protocol::packets::game::{
     ClientboundContainerSetSlot, ClientboundGamePacket, ClientboundMountScreenOpen,
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundRespawn, ClientboundSetHealth,
     ClientboundSetHeldSlot, ClientboundSetPlayerInventory, ClientboundStartConfiguration,
-    ClientboundUpdateAttributes,
+    ClientboundUpdateAttributes, ServerboundGamePacket,
 };
 use azalea::registry::builtin::{Attribute, ItemKind, MenuKind};
 use azalea::registry::data::Enchantment;
@@ -238,6 +241,32 @@ impl Scene {
         let world = self.app.world_mut();
         world.trigger(SetSelectedHotbarSlotEvent { entity, slot });
         world.run_schedule(GameTick);
+    }
+
+    /// The bot's client has loaded, as azalea notes it in a game tick after
+    /// each respawn: only from then on does a server hear what the bot does.
+    fn loads(&mut self) {
+        let world = self.app.world_mut();
+        world.entity_mut(self.bot).insert(HasClientLoaded);
+    }
+
+    /// The hotbar slots the bot names to the server from now on.
+    fn named(&mut self) -> Arc<Mutex<Vec<u16>>> {
+        let named = Arc::new(Mutex::new(Vec::new()));
+        let names = Arc::clone(&named);
+        self.app.add_observer(move |sent: On<SendGamePacketEvent>| {
+            if let ServerboundGamePacket::SetCarriedItem(held) = &sent.packet {
+                names.lock().unwrap().push(held.slot);
+            }
+        });
+        named
+    }
+
+    /// The hotbar slot the bot has selected, which it acts with and a script
+    /// reads.
+    fn selected(&self) -> u8 {
+        let world = self.app.world();
+        (world.get::<Inventory>(self.bot).unwrap()).selected_hotbar_slot
     }
 
     fn command(&mut self, command: MenuCommand) {
@@ -945,7 +974,8 @@ fn the_held_slot_through_a_respawn(
 
 /// How long nobody knows: until the server names the slot, as Paper does
 /// after a death and every server at a login, or until the bot names one
-/// itself. azalea says nothing of the slot it believes is selected already.
+/// itself. The bot's client hasn't loaded yet here, so it says nothing of the
+/// slot it has selected already.
 #[rstest]
 #[case::the_server_names_it(|scene: &mut Scene| scene.receives(held(4)), (Some(4), 41))]
 #[case::the_server_names_another(|scene: &mut Scene| scene.receives(held(0)), (Some(0), 41))]
@@ -987,18 +1017,149 @@ fn the_held_slot_is_what_the_frames_packets_named_last(
     assert_eq!(scene.facts().held().map(HotbarSlot::get), then);
 }
 
-/// The server names a slot, and before the next game tick the bot goes back
-/// to the one it named last: azalea says nothing of it, and the server has
-/// its own.
+/// After a death a vanilla server says nothing of the slot it selected, and
+/// neither does azalea of the one the bot had before. So the bot names it, as
+/// soon as the server hears what it does, and once: from then on its slot, the
+/// server's and the one the facts know are the same.
 #[test]
-fn a_slot_the_bot_never_named_to_the_server_is_not_held() {
+fn a_bot_names_its_slot_once_after_a_death_whose_slot_the_server_did_not_name() {
     let mut scene = Scene::told();
     scene.selects(4);
+    let named = scene.named();
+    scene.frame([
+        sent(&respawn_keeping(0)),
+        sent(&content(0, own())),
+        sent(&health(20.0, 20)),
+    ]);
+    scene.ticks(Duration::ZERO);
+    let before_it_loaded = named.lock().unwrap().clone();
+
+    scene.loads();
+    for _ in 0..3 {
+        scene.ticks(Duration::ZERO);
+    }
+
+    assert_eq!(before_it_loaded, Vec::<u16>::new());
+    assert_eq!(*named.lock().unwrap(), [4]);
+    assert_eq!(scene.selected(), 4);
+    assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
+/// The bot says nothing it needn't: not where the server named the slot, nor
+/// where both have the same one anyway. A slot the server names that isn't
+/// the bot's is the bot's from then on, and azalea says so.
+#[rstest]
+#[case::a_death_on_paper(4, 0, Some(4), &[], 4)]
+#[case::a_death_after_which_the_server_names_another(4, 0, Some(2), &[2], 2)]
+#[case::a_death_with_the_first_slot_selected(0, 0, None, &[], 0)]
+#[case::out_of_the_end(4, 1, None, &[], 4)]
+#[case::another_dimension(4, 3, Some(4), &[], 4)]
+#[case::another_dimension_without_a_word(4, 3, None, &[], 4)]
+fn a_bot_names_no_slot_the_server_has_already(
+    #[case] selected: u8,
+    #[case] data_to_keep: u8,
+    #[case] servers: Option<u32>,
+    #[case] names: &[u16],
+    #[case] then: u8,
+) {
+    let mut scene = Scene::told();
+    scene.selects(selected);
+    let named = scene.named();
+    let mut frame = vec![
+        sent(&respawn_keeping(data_to_keep)),
+        sent(&content(0, own())),
+    ];
+    frame.extend(servers.map(|slot| sent(&held(slot))));
+
+    scene.frame(frame);
+    scene.loads();
+    for _ in 0..3 {
+        scene.ticks(Duration::ZERO);
+    }
+
+    assert_eq!(*named.lock().unwrap(), names);
+    assert_eq!(scene.selected(), then);
+    assert_eq!(held_and_known(&scene.facts()), (Some(then), 41));
+}
+
+/// A slot named in a packet azalea couldn't read, or one that may have been,
+/// is nobody's knowledge (ADR-0062): the bot names its own again.
+#[rstest]
+#[case::the_held_slot(cut(&held(2)))]
+#[case::a_respawn(cut(&respawn_keeping(0)))]
+#[case::a_packet_without_a_name(vec![0xff, 0x7f])]
+fn a_bot_names_its_slot_once_after_a_packet_nobody_read(#[case] packet: Vec<u8>) {
+    let mut scene = Scene::told();
+    scene.selects(4);
+    let named = scene.named();
+
+    scene.frame([packet, sent(&content(0, own()))]);
+    for _ in 0..3 {
+        scene.ticks(Duration::ZERO);
+    }
+
+    assert_eq!(*named.lock().unwrap(), [4]);
+    assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
+/// The server names a slot, and before the next game tick the bot goes back
+/// to the one it named last. azalea takes that for named, and the server
+/// would go on with its own: the bot names it.
+#[test]
+fn a_bot_that_goes_back_to_the_slot_it_named_last_names_it_again() {
+    let mut scene = Scene::told();
+    scene.selects(4);
+    let named = scene.named();
 
     scene.receives(held(1));
+    let the_servers = scene.facts();
+    scene.selects(4);
+    scene.ticks(Duration::ZERO);
+
+    assert_eq!(held_and_known(&the_servers), (Some(1), 41));
+    assert_eq!(*named.lock().unwrap(), [4]);
+    assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
+/// The bot selects another slot and goes back before a game tick passed: the
+/// server never hears of it, and holds what it held.
+#[test]
+fn a_selection_that_goes_back_within_a_tick_is_never_named() {
+    let mut scene = Scene::told();
+    scene.selects(4);
+    let named = scene.named();
+
+    let entity = scene.bot;
+    let world = scene.app.world_mut();
+    world.trigger(SetSelectedHotbarSlotEvent { entity, slot: 3 });
+    let meanwhile = scene.facts();
     scene.selects(4);
 
-    assert_eq!(held_and_known(&scene.facts()), (Some(1), 41));
+    assert_eq!(held_and_known(&meanwhile), (Some(4), 41));
+    assert_eq!(*named.lock().unwrap(), Vec::<u16>::new());
+    assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
+/// A server the bot was moved to hasn't told its inventory yet, and azalea
+/// still counts the bot's client as loaded: the bot names nothing of its own
+/// accord.
+#[test]
+fn a_bot_names_no_slot_to_a_server_that_has_not_told_its_inventory() {
+    let mut scene = Scene::told();
+    scene.frame([
+        start_configuration(),
+        finish_configuration(),
+        sent(&login(BOT)),
+    ]);
+    scene.loads();
+    // The slot azalea starts with, named to the last server too.
+    let named = scene.named();
+
+    for _ in 0..3 {
+        scene.ticks(Duration::ZERO);
+    }
+
+    assert_eq!(*named.lock().unwrap(), Vec::<u16>::new());
 }
 
 /// azalea names its own first slot to the server it was moved to, before
