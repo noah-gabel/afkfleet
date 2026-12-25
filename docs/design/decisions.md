@@ -315,7 +315,7 @@ Asked because the bot really types the command a person enters in the preset mak
 - **Chosen:** a warning is enough. Any bare command name is taken (no player, no amount), with a clearer sentence before the press: "BerryBot types /sell. If this command does more than open a menu, that happens too." If no menu opens, the app says so.
 - **Not chosen:** a second, inline confirmation at every look; only commands a shipped preset already names.
 - **Reason:** by D9-1's rule 2 the same person may put any command into their own preset anyway, and no list can know every server's commands.
-- **What it binds:** D9-5's bounds stay: only with Manage on that bot, a limit on how often, an audit entry for every look, and the app never clicks.
+- **What it binds:** D9-5's bounds stay: only with Manage on that bot, a limit on how often, an audit entry for every look, and the app never clicks. When the command opened no menu and the bot is off its spot afterwards, the sheet says that too (the design track's addition).
 
 ### D9-7. A payout's unknown reply is suggested to who can add it (2026-12-25)
 Asked because building D9-1's rule 8 showed that "It arrived: go on" doesn't teach the preset anything: the next payout stops again, until an admin acts.
@@ -326,6 +326,7 @@ Asked because building D9-1's rule 8 showed that "It arrived: go on" doesn't tea
   - **The receiver and the amount leave the bot's holder as blanks** (the design track's addition): the server knows what it sent, and puts `{player}` and `{amount}` in their place before anyone else sees the line. A receiver is Manage's alone (D3-8), and a preset holds nothing of a person (rule 6).
   - Adding it is one click, an audit entry as every correction (rule 7), and reaches every bot at its next turn. The same sentence suggested twice is one suggestion.
   - **The admin's click is the check:** a reply that's added decides from then on what counts as "paid". The screen shows the whole sentence and who suggested it.
+  - **Found while it was built, the design track's additions:** "Add it" adds the sentence beside the ones the preset knows, as the user's word says, so a preset can know several answers to a payout and a server that uses both keeps working. A suggestion can be turned down ("Don't add it", an audit entry), and a turned-down sentence isn't suggested for that preset again.
 
 ### D9-8. A renamed command: an admin suggests, the bots' holders accept (2026-12-25)
 Asked because rule 1 keeps commands out of an admin's corrections, so a renamed command left everyone waiting for a release or making a copy each.
@@ -335,6 +336,7 @@ Asked because rule 1 keeps commands out of an admin's corrections, so a renamed 
   - Until it's accepted a bot keeps the shipped command. If that no longer works, its job holds and says that an admin suggests another command, with the one press to accept.
   - **"All their bots" is every bot the person holds Manage on that uses this preset.** An Admin holds Manage on Members' bots as the rights are today, so an Admin's own accept covers those; the Owner's and other Admins' bots wait for their own holders. Each accept is an audit entry, and which bots took the suggestion is stored with their setup.
   - A release that brings the same command ends the suggestion. One that brings another is an admin's to pick, as in rule 7 (the design track's reading).
+  - **Found while it was built, the design track's addition:** an admin can take a suggestion back. Nobody is offered it any more; a bot whose holder had accepted keeps the command and says so, with a way back to the shipped one for someone with Manage.
 - **Reason:** rule 3 stands: nobody changes what a bot types but someone who holds Manage on it.
 
 ### D9-9. A private preset shows its name alone below Manage (2026-12-25)
@@ -368,3 +370,10 @@ Asked because a shipped preset applies by itself (D9-2) and nobody has a switch 
 - **Chosen:** no, not in the first build.
 - **Not chosen:** a brake any admin can pull; one only the Owner can pull.
 - **Reason:** nothing a preset brings runs until someone sets a job on a bot; a job whose menu doesn't fit holds by itself; an admin can already stop the bots they manage. The switch would let an Admin hold the Owner's and other Admins' bots, which today's rights refuse. It keeps the first two steps simple.
+
+### D9-14. Where a job is set, Control sees the names of the commands a private preset types (2026-12-25)
+Asked because building D9-9 showed that it meets D9-3: someone with Control can set Sell on a shared bot that uses a private preset, and wasn't told what it will type.
+- **Chosen:** where a job is set, Control sees the names of the commands that job will type ("/sell"), and nothing else of the private preset.
+- **Not chosen:** nothing, with a line saying that the preset decides; Control not being able to set such a job.
+- **Reason:** whoever sets a job on an account should know what it types, and these names show anyway in "What it sent and read" once the bot has typed them.
+- **What it binds:** it refines D9-9: of a private preset, the names of the commands a job types are sent to everyone who may set that job on the bot. Its titles, button names, labels and replies stay with Manage.

@@ -215,6 +215,7 @@ On 2026-12-24 and 25. The user took the order both reviews proposed and added pe
 | D9-11 | "Keep the old one" may stay for good, with a small hint that there's a newer one |
 | D9-12 | How a number is read, and the texts for someone else's login, change only with a release |
 | D9-13 | No fleet-wide "off" for a preset in the first build |
+| D9-14 | Where a job is set, Control sees the names of the commands a private preset types, and nothing else of it |
 
 So the outcome is option A's file, option C's repair for what a bot reads, and something none of the three options had: a preset of one's own, which touches only the bots its maker manages. Option B isn't built.
 
@@ -227,6 +228,8 @@ Found while it was built (2026-12-24 and 25), and what became of each.
 - **A payout's unknown reply came back at every payout.** Decided: D9-7.
 - **Nobody could put a renamed command right for everyone.** Decided: D9-8.
 - **"Only you see it" wasn't true.** Decided: D9-9.
+- **D9-9 met D9-3:** someone with Control could set a job on a bot with a private preset and wasn't told what it would type. Decided: D9-14.
+- **"Add it" replaced the answer the preset knew,** a suggestion couldn't be turned down, and a suggested command couldn't be taken back. Each is put right as an addition of the design track's (D9-7, D9-8).
 - **No way to delete, and "Keep the old one" without an end.** Decided: D9-10, D9-11.
 - **Pointing can't tell a wrong line from the right one.** Someone can pick the line with their stars as their balance. The one safeguard is that the app shows at once what it reads from the picked line ("Money: 120,50M").
 - **"Nothing stored" and "audited" meet in one place:** a look leaves a line saying who looked, through which bot, and with which command. What was seen isn't in it.
@@ -240,8 +243,9 @@ Found while it was built (2026-12-24 and 25), and what became of each.
   - A payout nobody knows about stays a question until a person answers it, even after the preset has learned the reply: only a person can know whether that one arrived.
   - At most 6 menus and 40 looks at a sidebar in 10 minutes for one person. The rules say "limited" without a number; these are placeholders for the build.
   - With View alone, what acts on a bot is hidden, not greyed out, as D3 does with what a job can't use.
+- **Found while building, not asked:** the admin who suggests a command has to accept it too, on one of their own bots (two places for one person); an accepted command is forgotten when the bot changes its preset and comes back; once a release brings the suggested command, every bot types it, also those whose holder never accepted.
 - **Not asked:** which servers get a preset first beside HugoSMP; who reviews a proposed preset, and that proposing one says in public that someone runs bots there; whether a person may propose their own preset for shipping from inside the app.
-- **The readings the design track added** to D9-7, D9-9, D9-10 and D9-12 are marked as such in [decisions.md](decisions.md): the receiver and the amount as blanks in a suggested reply; a private preset's command names still showing in "What it sent and read"; what a bot keeps when a shared preset's owner deletes it; the fleet's own login texts counting beside a preset's.
+- **The readings and additions the design track made** to D9-6, D9-7, D9-8, D9-9, D9-10 and D9-12 are marked as such in [decisions.md](decisions.md): the receiver and the amount as blanks in a suggested reply; a private preset's command names still showing in "What it sent and read"; what a bot keeps when a shared preset's owner deletes it; the fleet's own login texts counting beside a preset's; several answers to a payout, turning a suggestion down and taking one back.
 - **D5:** the chat classes a preset holds, and with them what makes a line "the server's own" for D9-7.
 - **D4:** which of a preset's values the bot's page shows, and where the preset's line stands on it.
 - **D6:** the first run's "Where do your bots play?", which since D9-3 only says where the first bot will play.
@@ -261,7 +265,7 @@ Presets are right when all of these hold.
 9. **Sharing:** a shared preset can be picked by others for bots they manage. When its owner changes it, their bots keep the version they accepted and show what changed; "Keep the old one" asks no second time and leaves a small hint. A copy is offered its original's changes value by value, and takes none by itself.
 10. **A payout's unknown reply** is never followed by a second payout. Someone with Manage says whether it arrived; "It arrived" suggests the server's line, with the receiver and the amount as blanks, to whoever can add it, who adds it with one click. A line in a player's chat form is never suggested and never counts as a reply.
 11. **A renamed command:** an admin's suggestion changes no bot by itself. A person accepts it for all bots they manage with one press; a bot whose holder hasn't accepted keeps the shipped command, and says so if its job holds over it.
-12. **Who sees what:** someone with View sees a shipped or shared preset's name and values, and of a private one its name alone. Without Manage nobody is sent a private preset's values, a receiver or an amount.
+12. **Who sees what:** someone with View sees a shipped or shared preset's name and values, and of a private one its name alone. Without Manage nobody is sent a private preset's values, a receiver or an amount; the one exception is the names of the commands a job types, shown to Control where that job is set.
 13. **Deleting:** the bots that use the preset are named before the delete; afterwards they use the shipped preset or their job holds with a reason, and other people's bots keep the version they accepted.
 14. **Nothing of a person is in a preset:** no receiver, amount, coordinate or account name can be saved into one, shipped or own, and the repository's presets pass a check for it.
 
