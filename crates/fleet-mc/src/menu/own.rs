@@ -34,21 +34,23 @@
 //! closed, before the server read the close, and of window 0 beside an open
 //! container. If it isn't what azalea's copy has, it isn't known.
 //!
-//! **A click's prediction isn't the server's word either:** it's shown at once, as a vanilla client shows it, and the server says
-//! nothing of a click it did as predicted. It corrects one it did otherwise
-//! before it answers it, so an answered one's slots are the server's. One
-//! that isn't on the screen it has open it drops without a word. So a click
-//! takes the slots it changed with it, until the server tells them, if it
-//! ends without having been confirmed (`replaced`, `unanswered`:
-//! [`OwnSlots::ended`]), or if the server may have a container open that the
-//! bot doesn't show. **One gap is left:** a click on a container that ended
-//! in the same server tick (its chest broke) is dropped too, and answered
-//! before the close comes, so it reads `ok` (measured on vanilla and Paper
-//! 26.4.1).
+//! **Two values here aren't the server's.** A click's prediction is shown
+//! at once, as a vanilla client shows it, and the server says nothing of a
+//! click it did as predicted. It corrects one it did otherwise before it
+//! answers it, so an answered one's slots are the server's. One that isn't
+//! on the screen it has open it drops without a word. So a click takes the
+//! slots it changed with it, until the server tells them, if it ends
+//! without having been confirmed (`replaced`, `unanswered`:
+//! [`OwnSlots::ended`]), or if the server may have a container open that
+//! the bot doesn't show. **One gap is left:** a click on a container that
+//! ended in the same server tick (its chest broke) is dropped too, and
+//! answered before the close comes, so it reads `ok` (measured on vanilla
+//! and Paper 26.4.1).
 //!
-//! **What the drop key took** is the bot's own arithmetic too, and a slot
-//! that's known stays known: a server does what the key says and is silent,
-//! or tells the slot again (`super::hand`, with the one gap that's left).
+//! The other is what the drop key left, the bot's own arithmetic. A slot
+//! that's known stays known through it: a server does what the key says and
+//! is silent, or tells the slot again (`super::hand`, with the one gap
+//! that's left).
 
 use core::ops::Range;
 use std::collections::BTreeMap;
