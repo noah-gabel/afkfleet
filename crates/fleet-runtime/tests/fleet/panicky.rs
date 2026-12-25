@@ -38,6 +38,9 @@ pub(crate) enum PanicOn {
     Jump,
     /// In its teardown.
     Disconnect,
+    /// When it's asked for the bot's live facts, which the facts' reader
+    /// does.
+    Facts,
 }
 
 /// Where a panic the connector caused happened.
@@ -385,7 +388,12 @@ impl SessionHandle for PanickySession {
         &self,
         parts: fleet_core::live::LiveParts,
     ) -> impl Future<Output = Result<fleet_core::live::LiveFacts, SessionError>> + Send {
-        self.session.facts(parts)
+        let session = self.session.clone();
+        let panics = self.panics.contains(&PanicOn::Facts);
+        async move {
+            assert!(!panics, "a test panic in facts");
+            session.facts(parts).await
+        }
     }
 
     fn set_guards(

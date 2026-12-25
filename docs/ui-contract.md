@@ -10,7 +10,7 @@ The data and the actions the app's interface can build on, with their types and 
 - **"Built"** says how far a thing is: *contract* (its types and limits are fixed and tested, nothing sends it yet), *server* (the API answers), *app* (the interface can call it).
 
 ## A bot's live facts
-Health and hunger, where a bot stands, and what it carries, while a page shows them ([ADR-0063](adr/0063-a-bots-live-facts.md); Plan.md P18.7). **Built: server.** The agent's side and the app's command come in P18.7's groups B and D.
+Health and hunger, where a bot stands, and what it carries, while a page shows them ([ADR-0063](adr/0063-a-bots-live-facts.md); Plan.md P18.7). **Built: server,** and the agents tell the facts. The app's command comes in P18.7's group D.
 
 ### The watch
 | | |
@@ -61,6 +61,18 @@ The parts (`FactsPart`):
 3. **Else it's empty.**
 
 **While the bot has a chest or another container open, its armor and its offhand are not known: show them as point 1 says, never as empty.** A server says nothing of those five slots until the container closes, and a bot that sells or stores can open one every few seconds.
+
+**When else something isn't known,** so a page can plan for it (ADR-0063, B2 to B5):
+
+| When | What isn't known | Until |
+|---|---|---|
+| The bot enters a world, respawns or changes dimension | Everything, each part by itself | The server says it again, usually within the same second |
+| A proxy moves the bot to another server | Everything | The new server says it |
+| **The bot died on a vanilla server with another hotbar slot in its hand than the first** | **The whole inventory** | The bot selects another hotbar slot or the server names one. Without either, for the rest of the session (Plan.md P18.28 ends this) |
+| The server sent something about a slot or the health that the bot couldn't read | That slot, or all of them; the health and hunger | The server says it again. For a slot of a bot that stands still, that can take hours |
+| The server moved the bot with a message the bot couldn't read | The position | The bot's next world |
+| The bot clicked in a screen and the server never answered that click, or the bot closed the screen before the answer | The slots that click changed | The server says them again |
+| The bot's agent has more chat waiting than its link carries | Nothing: the facts come late, and the page keeps the last ones | The chat went out |
 
 ### The events
 While a session watches, its events socket gets `bot_facts` frames (`EventMessage` with `bot_id` and `facts`).

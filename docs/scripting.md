@@ -649,6 +649,9 @@ for n in menu.slots {
 | `inventory.open()` | E: opens the inventory screen; only with no screen open. Nothing goes to the server. |
 <!-- end of generated table -->
 
+- **While a chest or another screen is open, the armour and the offhand are as the server last said them.** A Paper server says at once when they change, a vanilla server only after the screen closed.
+- **An item that lists more than 64 enchantments shows vanilla's own alone.** No vanilla item has that many.
+
 ### `menu`
 <!-- generated table: menu -->
 | Member | What it is or does |

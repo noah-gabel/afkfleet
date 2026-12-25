@@ -21,6 +21,7 @@ use std::time::Instant;
 
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
 use fleet_core::id::BotId;
+use fleet_core::live::{LiveFacts, LiveParts};
 use fleet_core::mc::{
     ConnectError, ConnectParams, MinecraftConnector, SessionCredentials, SessionError,
     SessionEvent, SessionEvents, SessionHandle,
@@ -120,6 +121,23 @@ async fn a_server_that_never_answers_fails_at_the_connect_timeout() {
         session.perform(GameAction::Jump).await,
         Err(SessionError::Closed)
     );
+    within(session.disconnect()).await;
+}
+
+/// A bot that hasn't joined isn't in a world: nothing of it is known, and
+/// that's an answer (ADR-0063).
+#[tokio::test]
+async fn a_bot_that_hasnt_joined_has_no_live_facts_and_that_is_an_answer() {
+    let connector = connector();
+    let (_listener, port) = silent_server();
+    let (session, mut events) = connect(&connector, params(port, SHORT_CONNECT)).await;
+
+    let before = session.facts(LiveParts::ALL).await;
+    while within(events.next()).await.is_some() {}
+    let after = session.facts(LiveParts::ALL).await;
+
+    assert_eq!(before, Ok(LiveFacts::new()));
+    assert_eq!(after, Err(SessionError::Closed));
     within(session.disconnect()).await;
 }
 
