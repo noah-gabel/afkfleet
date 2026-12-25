@@ -167,6 +167,20 @@ After the door the app opens, and there is no setup at all. The empty overview h
 - Nothing tells a new friend that playing as the bot is possible, or that real pictures exist.
 - The empty app has to carry the whole first run with one button and one line.
 
+### Option D: when it's needed, with one card (added after the reviews)
+Both reviews ranked C first and missed the same thing in it: a place that says what comes next, and that playing as the bot exists. The architecture review proposed this mix, and showed that the wait can come last.
+
+- **"Add a bot" is one sitting:** the sentences, the code, where it plays, what it does, Start. For someone whose account needs approval the sheet ends with "AfkBot1 starts by itself once an admin has approved it. You can close afkfleet."
+- **One small card on the overview shows only the next thing,** never a list:
+  1. "Add your first bot";
+  2. "Waiting for an admin. AfkBot1 starts by itself.", with who to ask and, after a day, a nudge to ask them; if it was refused, that it was, and why if the admin said;
+  3. once a bot is online, the two offers, one at a time: "Play as AfkBot1 in your own Minecraft", then "Show the game's own pictures", each with "Set it up" and "No thanks".
+- **The first "Play as this bot" still opens "Your Minecraft" in place** if it was never set up, as in C.
+- **Nothing to put away and nothing stored for the card:** each state is read from what exists. "No thanks" is kept in "This PC".
+
+**Good:** C's shortness, B's place for the wait and for what nobody finds, and no line that goes when it becomes useful.
+**Bad:** nobody sees the whole plan at once, which the friend liked in B. A card that changes its content may be read as an advert once it offers things.
+
 ## Side by side
 
 | | A: one guide | B: the door and a list | C: when it's needed |
@@ -213,6 +227,47 @@ Found while the three were built (2026-12-25), before any review.
 
 **Not measured:** the contrast of D6's screens. The check was stopped when the PC ran out of memory, and waits for the user's go.
 
+## What the reviews found
+Two reviewers who hadn't seen the work, on 2026-12-25, from 185 screenshots without the game's textures. What they showed to be false in this document is left standing above, as the record, and named here.
+
+**A person who can't code, as a new friend** (in the order C, A, B):
+- **Ranking: C, B close behind, A last.** C "feels like an app and not like a form", and after Start the bot is online in front of them. B shows the whole plan and what can be left out. A "feels like homework, and the wait sits right in the middle of it"; after "Start" it asks about the launcher and doesn't say that the bot is online.
+- **They got everything done in all three, and would have asked their friend at the same three places each time:**
+  - **Microsoft's page: which account?** Their browser is signed in with their main account. The page says "the account the bot plays on" in small grey text, and nothing about the wrong one, or how to undo it.
+  - **"Which instance?"** "One click" stands on the button before it, and then it isn't one. What an instance is, and what to do without one at 26.4.1, isn't said. "Fifty-fifty that I ask you here."
+  - **A new PC:** the first page only takes an invitation. They'd paste the old message, be refused, and think their bot is gone.
+- **Four kinds of code in ten minutes** (the invite's, six digits, recovery codes, Microsoft's), and then "Never enter a code someone sent you", right after pasting the code their friend sent.
+- **Which account must the launcher be signed in with,** the main or the second? Nothing says. And the first page said the bot steps aside if they log in themselves, "so there are two ways to play as it, and I don't know which one I'm doing".
+- **With the saved entry they'd do it wrong a week later:** "AfkFleet" is in the server list, so they'd start the game and click it, without the app. Nobody says that "Play as this bot" comes first every time.
+- **The wait:** nobody says who the admin is, or to write to them, and nothing tells them when it's done. In B the two "If you like" lines lose their buttons exactly while they wait, "the moment I had time for them".
+- **2FA:** "Scan this with your phone" with the normal camera; that an app has to be installed first isn't said. Where to put the recovery codes isn't either.
+- **The job:** their friend said "farm", so they nearly took "Click-farm"; AFK stands around, and nothing leads from there to farming.
+- **What they still didn't know about their account:** what the server can do with it beyond playing; where "here" is in "take it away here"; who else can see or use the bot; whether HugoSMP allows it.
+- **Small:** "The game's pictures" sounded like screenshots; "afkfleet never opens a launcher's folder" and, five pages later, "From Prism's folder"; "Try again" as the big button after a wrong version, which must fail again; the page that says "Add a server in Minecraft" (the best page of all) has no button to open the game, and the next one already runs a clock.
+- **Only in A, and wanted everywhere:** "It goes on when you close afkfleet, or turn this PC off."
+
+**Architecture and security:**
+- **Ranking: C with one small card on the overview, then B, then C as drawn, then A.** "A mix beats all three."
+- **The recommendation's first reason falls. The wait doesn't have to be in the middle.** The server already lets a person say where a bot plays, pick its job and press Start while the account waits for approval; the bot then starts by itself when an admin approves (ADR-0019, S50; checked in the code). So "Add a bot" can be one sitting, with the wait last. This document said "a wait in its middle that the app can't shorten", and built option B's case on it.
+- **Sentence 1 before linking isn't true everywhere:** on a server whose proxy kicks with plain text, a bot comes back and kicks its person (an accepted risk in the threat model). The texts that prevent it are per server and empty by default. "Steps aside" holds where a preset or the fleet's settings carry them.
+- **The sentences leave out who gets power over the account:** the fleet's Owner, and for a Member every Admin, holds Manage on it: they can start it, send commands, point it elsewhere, share it, and with the takeover play as it. Also missing: Microsoft's page names another app, never afkfleet; removing the account here leaves Microsoft's consent standing; it must be an account that owns Minecraft: Java Edition, which today's text says and the draft dropped.
+- **The warning at the code is the user's own text** and was shortened: "Only enter a code you started yourself here. Never enter a code someone sent you, it would hand them your Minecraft account." It stays whole.
+- **The invitation as one text is a phishing template:** one message carries the download link, the words "More info, then Run anyway", and the server's address, and whoever writes it controls all three. It needs the releases page by its full address with the guide's two checks, the server's host named again at the linking step, and "ask the person who invited you another way if you didn't expect this".
+- **"Today the admin copies a bare code" is false:** the Invites screen already copies a whole text, with the exact end of the code and, for a fleet with its own certificate, the fingerprints. The draft's text loses those.
+- **The door is missing a page:** confirming 2FA signs nobody in; the server asks for the *next* code afterwards (ADR-0016). So the door has five pages, or the server's flow changes, which is an ADR.
+- **A door left half-done has no way back in:** registering uses the invite up, and Connect asks for a code again. Closing the app at the QR code, a lost answer, or a second PC all end at "ask for a new invite", with the person's own name taken. Today, logging in leads into the 2FA setup by itself; the draft lost that.
+- **The Owner never pastes an invitation** (an Owner invite can't exist; the Owner is made on the host), so the Owner's rows in the count are a path that doesn't exist. **And Admins wait for approval too,** not only Members.
+- **The local port: whatever connects first becomes the bot.** The join authenticates nobody, and `127.0.0.1` isn't separated by Windows user. "Nobody else can reach it" is too strong. It needs: an exclusive bind, open only after the click, one login, limits and a deadline on the first bytes, and the name the game arrived with shown. Launchers started directly could get a new port each time; only the saved entry needs the fixed one.
+- **A status ping would count as "arrived":** opening the game's server list asks every saved server for its status. The app must tell that from a login, answer it properly (or "AfkFleet" shows as unreachable), and count only a login.
+- **"Control may play as it" gets around other decisions:** someone playing as the bot can type any command, so with Control they get past D3-8 (receiver, amounts, "Pay out now"), D3-10 (the coordinates) and the rule that a command off the allowlist needs Manage. The owner's view of who holds the bot, which P18.8's decision promises, is drawn nowhere.
+- **A refused or forgotten approval has no design:** refused, the bot simply disappears; forgotten, nothing tells the friend to ask after a day. "Waiting for an admin" turning into "approved" by itself already works; nothing new is needed for it.
+- **Option B is undercut by this document's own findings,** and its ticks can't all be read: every bot gets the AFK mode when it's made, so "has a job" is always true. "Put it away" as a flag on the PC is inherited by a second person or fleet there.
+- **The invitation's parser needs rules:** the prototype's stops at the first character it doesn't know, so `https://fleet.example.com@evil.example` would be shown as `fleet.example.com`. The host shown and the host connected to must come from the same parsed value, by the app's existing rules for a server's address.
+- **Launchers:** "five can be started straight in" is stated as fact, and S4 says nothing was tried (Lunar's source is documentation for a host name, not for `127.0.0.1`). A dropped shortcut is never resolved and its icon never loaded: a target on a network share can send the person's Windows login there. Typed names have spaces and can begin with `-`. 3 minutes is short for a first start: offer "Keep waiting". MultiMC is missing from the prototype.
+- **A new Minecraft version breaks every finished setup:** "It works", the instance and the jar's hash are all out of date after a bump, and the design has no state for it.
+- **Smaller:** ending a test shows the game's own "Failed to connect" above the line "this works"; one protocol number can mean several versions; "Add a bot" lacks the states for an account linked elsewhere, the limit per Member, too many tries, and a code's remaining time; one password field where today there are two, and no reset exists; the jar's failed hash check has no screen; "How long does it work?" on the invite has nothing behind it on the server.
+- **Checked and found right:** the door's order; "Copy the invitation" only once; one late answer for every bad invite; sentence 2; that nothing asks for the password again; "This PC" outside the page's storage with no secret in it; no launcher folder read; the ladder's order; nothing depends on Bedrock.
+
 ## Recommendation
 **Option B,** with one thing from C: the first press on "Play as this bot" opens "Your Minecraft" in place if it was never set up, so line 4 is a shortcut to it and not the only way.
 
@@ -226,6 +281,8 @@ What speaks against it: a list is the easiest thing in an app to ignore. If the 
 
 **This was written before anyone had tried it.** Of the four earlier first recommendations, three didn't survive their reviews or the user's own hands.
 
+**After the reviews:** this one didn't survive either. Both reviewers rank C first and B second, and the recommendation's first reason was wrong: the wait can come last, since a bot can be set up and started before its account is approved. **The recommendation is now option D,** the reviews' mix, which goes into the prototype beside the three so that it's tried and not only argued. Two things in this document were false and are corrected by the reviews above: that an admin copies a bare code today, and that the app can't move the wait.
+
 ## What the build track would have to deliver
 Said before any decision, as the track's rule asks. None of it exists today.
 
@@ -238,10 +295,25 @@ Said before any decision, as the track's rule asks. None of it exists today.
 | Starting a launcher | S4's list: a fixed list of arguments and no shell; Lunar and the Store launcher need ways of their own | Planned (P18.12) |
 | "Waiting for an admin" turning into "approved" by itself | The account's status as a live event, or asked again every minute | To check |
 | The invitation as one paste | Nothing from the server: the app reads the address and the code out of the text | App only |
+| The door, with a way back in | Connect takes an address alone; "I have a sign-in already" on its first two pages; a used invite's refusal offers signing in. The server needs nothing new: logging in leads into the 2FA setup by itself today | App only |
+| A certificate file's fingerprints before anything is saved | Reading the file and answering its fingerprints without saving a profile | New, in the app's Rust side |
+| The invitation's parser | The app's existing rules for a server's address (https, no user part, no path), one address and one code only, a length limit; the host shown is the host connected to | App only |
+| A status request told from a login | The port answers the game's server list properly, and counts only a login as "arrived" | New; S1 doesn't mention it |
+| The port's rules | Exclusive bind on `127.0.0.1`, open only after the click, one login, limits and a deadline on the first bytes, a fuzz target | New |
+| "This PC", more values | The program's path for a portable install, and the Minecraft version the test passed with, so a version bump leads back to "Your Minecraft" | New |
+| A refused link | Something that tells the friend their account was refused, which today just disappears | New, on the server |
 | The list's ticks (option B) | Nothing stored: each tick is read from what exists (a bot, its server, its job, this PC's settings). "Put away" is one more flag on the PC | App only |
 
 ## Open questions for the user
 Asked one at a time, after they've tried the prototype.
+**From the reviews, first:**
+- May a friend set a bot up and press Start before the approval, so that it begins by itself? (The server allows it today.)
+- Does Control still include playing as the bot, now that someone playing can type any command and so gets around D3-8, D3-10 and D3-11? What does the account's owner see, and how do they take the bot back?
+- Should the step before linking say that the fleet's Owner and Admins get full control of the account?
+- After 2FA: one more page for the next code, as the server works today, or a change on the server?
+- One port for everyone, or a new one each time for launchers that are started directly?
+
+**From the draft:**
 1. Which option.
 2. How the app learns the instance: a shortcut, a typed name, or both.
 3. The invitation as one text to paste, with the address in it.
