@@ -131,6 +131,21 @@ impl World {
         seen
     }
 
+    /// The Owner's live events, listening: the socket has said `ready`, so
+    /// it gets every frame of what the case does next. The socket opens in
+    /// a task of its own, and a case that went on at once could start a bot
+    /// and stop its agent before the server had the socket; the frame it
+    /// then waits for had passed (seen under a full check's load).
+    pub(crate) async fn live(&self) -> Live {
+        let live = self.owner.opening_live();
+        self.logs
+            .until("the live events socket listening", async || {
+                live.refetches() >= 1
+            })
+            .await;
+        live
+    }
+
     /// Waits until the newest `bot` frame of `bot` on `live` meets
     /// `condition` and equals what `GET /bots/{id}` answers the Owner at
     /// that moment (ADR-0020, S58); returns it. At each wake only the newest

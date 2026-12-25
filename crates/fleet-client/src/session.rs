@@ -92,6 +92,7 @@ use fleet_api_types::chat::{
     ChatCommandRequest, ChatPage, ChatPageQuery, ChatSendRequest, ChatSendResponse,
 };
 use fleet_api_types::events::EventTicketResponse;
+use fleet_api_types::facts::{WatchRequest, WatchResponse};
 use fleet_api_types::ids::AgentId;
 use fleet_api_types::invites::{CreateInviteRequest, CreatedInviteResponse, InvitePage};
 use fleet_api_types::me::{MeResponse, PasswordChangeRequest};
@@ -833,6 +834,15 @@ impl<S: SessionStore, T: Transport> Core<S, T> {
     ) -> Result<BotScreenResponse, ClientError> {
         let url = self.server.api(&["bots", &id.to_string(), "screen"]);
         let answer = self.authed(Method::GET, url, None).await?;
+        expect_json(answer, 200)
+    }
+
+    pub(crate) async fn watch_facts(
+        self: &Arc<Self>,
+        request: &WatchRequest,
+    ) -> Result<WatchResponse, ClientError> {
+        let url = self.server.api(&["events", "watch"]);
+        let answer = self.authed(Method::PUT, url, Some(json(request))).await?;
         expect_json(answer, 200)
     }
 
@@ -3233,6 +3243,68 @@ mod tests {
             .on(&route, Ok(refusal(status, code.as_str())));
 
         let refused = core.bot_screen(id(BOT)).await.unwrap_err();
+
+        assert!(is_api(&refused, status, code), "{refused:?}");
+    }
+
+    /// A watch of one bot's three parts, as the page of a bot sends it.
+    fn a_watch() -> (WatchRequest, Value) {
+        let body =
+            json!({ "bots": [{ "bot_id": BOT, "parts": ["vitals", "place", "inventory"] }] });
+        (serde_json::from_value(body.clone()).unwrap(), body)
+    }
+
+    /// The watch of live facts: the request as it is, to its route, and the
+    /// answer whole, with a status this build doesn't know kept as sent.
+    #[tokio::test]
+    async fn a_watch_of_live_facts_sends_its_bots_and_reads_the_answer_whole() {
+        let core = signed_in().await;
+        let (request, body) = a_watch();
+        let answer: WatchResponse = serde_json::from_value(json!({
+            "expires_in": 30,
+            "bots": [{
+                "bot_id": BOT,
+                "status": "watching",
+                "facts": {
+                    "vitals": { "health": 13.5, "max_health": 20.0, "food": 17 },
+                    "held": 2,
+                    "slots": [{ "slot": 5, "unknown": true }, { "slot": 36 }],
+                    "forgotten": ["place"]
+                }
+            }]
+        }))
+        .unwrap();
+        core.transport
+            .on("PUT /api/v1/events/watch", Ok(dto(200, &answer)));
+
+        let watched = core.watch_facts(&request).await.unwrap();
+
+        assert_eq!(watched, answer);
+        assert_eq!(
+            core.transport.seen(),
+            [sent("PUT /api/v1/events/watch", Some(body))]
+        );
+    }
+
+    #[rstest]
+    #[case::place_without_manage(403, ErrorCode::Forbidden)]
+    #[case::a_bot_gone(404, ErrorCode::NotFound)]
+    #[case::too_many_bots(422, ErrorCode::ValidationFailed)]
+    #[case::too_often(429, ErrorCode::RateLimited)]
+    #[tokio::test]
+    async fn a_refused_watch_comes_back_with_the_servers_code(
+        #[case] status: u16,
+        #[case] code: ErrorCode,
+    ) {
+        use fleet_api_types::OpenEnum as _;
+        let core = signed_in().await;
+        let (request, _) = a_watch();
+        core.transport.on(
+            "PUT /api/v1/events/watch",
+            Ok(refusal(status, code.as_str())),
+        );
+
+        let refused = core.watch_facts(&request).await.unwrap_err();
 
         assert!(is_api(&refused, status, code), "{refused:?}");
     }

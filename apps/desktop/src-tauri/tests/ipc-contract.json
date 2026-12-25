@@ -304,6 +304,31 @@
       "expect": { "error": "no_server" }
     },
     {
+      "command": "watch_facts",
+      "method": "watchFacts",
+      "inputs": [
+        {
+          "bots": [
+            {
+              "bot_id": "01900000-0000-7000-8000-00000000000b",
+              "parts": ["vitals", "place", "inventory"]
+            }
+          ]
+        }
+      ],
+      "args": {
+        "request": {
+          "bots": [
+            {
+              "bot_id": "01900000-0000-7000-8000-00000000000b",
+              "parts": ["vitals", "place", "inventory"]
+            }
+          ]
+        }
+      },
+      "expect": { "error": "no_server" }
+    },
+    {
       "command": "bots",
       "method": "bots",
       "inputs": ["01900000-0000-7000-8000-00000000000b", 10],

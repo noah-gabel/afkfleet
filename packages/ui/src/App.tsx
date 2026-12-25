@@ -29,12 +29,13 @@ export function App({ apiClient }: { apiClient: ApiClient }) {
  * The app over an existing runtime: the error boundary around everything, the providers,
  * the router and the toasts. Tests render it to reach the runtime; `onRestart` replaces
  * the error screen's reload. While it's mounted, the window's focus counts (app/focus.ts),
- * the live events layer follows the session (app/live.ts), and the theme follows the choice and
- * Windows (app/theme.ts).
+ * the live events layer follows the session (app/live.ts), the bots' live facts are watched
+ * (app/factsWatcher.ts), and the theme follows the choice and Windows (app/theme.ts).
  */
 export function AppRoot({ runtime, onRestart }: { runtime: AppRuntime; onRestart?: () => void }) {
   useWindowFocus();
   useEffect(() => runtime.live.attach(), [runtime]);
+  useEffect(() => runtime.facts.attach(), [runtime]);
   useEffect(() => attachTheme(runtime.stores.theme, runtime.apiClient), [runtime]);
   return (
     <AppErrorBoundary {...(onRestart === undefined ? {} : { onRestart })}>

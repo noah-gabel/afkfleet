@@ -12,6 +12,7 @@ mod certificate_renewal;
 mod chat;
 mod conflict_texts;
 mod killed_mid_stream;
+mod live_facts;
 mod mode_edit;
 mod on_respawn;
 mod outage;
