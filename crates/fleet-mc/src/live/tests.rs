@@ -1132,6 +1132,24 @@ fn a_bot_names_its_slot_once_after_a_packet_nobody_read(#[case] packet: Vec<u8>)
     assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
 }
 
+/// A slot the bot selects goes out in its next game tick, once: azalea and
+/// fleet-mc never both name it.
+#[test]
+fn a_slot_the_bot_selects_is_named_once() {
+    let mut scene = Scene::told();
+    let named = scene.named();
+
+    scene.selects(4);
+    let in_its_tick = named.lock().unwrap().clone();
+    for _ in 0..3 {
+        scene.ticks(Duration::ZERO);
+    }
+
+    assert_eq!(in_its_tick, [4]);
+    assert_eq!(*named.lock().unwrap(), [4]);
+    assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
 /// The server names a slot, and before the next game tick the bot goes back
 /// to the one it named last. azalea takes that for named, and the server
 /// would go on with its own: the bot names it.
@@ -1423,6 +1441,32 @@ fn a_drop_right_behind_a_selection_is_from_the_selected_slot() {
         ]
     );
     assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
+/// The server selects slot 1, and reads only then that the bot selected 4: it
+/// has 4 from there on, and the bot has 1, the last it heard of. So the one
+/// azalea named last says as much of the server's slot as the server's own
+/// word, and the bot names its own right before it drops.
+#[test]
+fn a_drop_after_the_servers_word_crossed_the_bots_is_from_the_slot_the_bot_holds() {
+    let mut scene = Scene::told();
+    scene.selects(4);
+    scene.slot(0, 37, diamonds(64));
+    scene.receives(held(1));
+    let of_the_hand = scene.of_the_hand();
+
+    scene.taps(Key::Drop);
+    let at_once = of_the_hand.lock().unwrap().clone();
+    scene.ticks(Duration::ZERO);
+
+    let sent = [
+        OfTheHand::Names(1),
+        OfTheHand::Drops(PlayerAction::DropItem),
+    ];
+    assert_eq!(at_once, sent);
+    assert_eq!(*of_the_hand.lock().unwrap(), sent);
+    assert_eq!(scene.counts(1), (Some(63), 63));
+    assert_eq!(held_and_known(&scene.facts()), (Some(1), 41));
 }
 
 /// The first thing a bot does after a death on a vanilla server is a drop,

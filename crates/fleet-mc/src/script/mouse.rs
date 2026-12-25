@@ -57,6 +57,7 @@ use super::facts::{block, held_item, identifier};
 use super::held::{Held, RightHold};
 use super::{Guarded, Reports};
 use crate::actions;
+use crate::menu::name_before_an_action;
 
 /// How many game ticks lie between two uses of a held right button: the
 /// vanilla client's own delay.
@@ -229,11 +230,7 @@ pub(super) fn hold_right(
         if changed && hold.until_used {
             debug!("the item the right button was held for is used up");
             held.right = None;
-            commands.entity(bot).remove::<StartUseItemQueued>();
-            commands.trigger(SendGamePacketEvent::new(
-                bot,
-                actions::release_use_item_packet(),
-            ));
+            let_go_of_use_in_the_tick(&mut commands, bot);
             reports.0.let_go(LetGo::ItemUsed);
             continue;
         }
@@ -298,13 +295,26 @@ pub(super) fn press_right(
 /// reached the server and is cancelled, then the release goes out, which a
 /// server ignores for a bot that uses nothing (ADR-0011).
 ///
+/// A slot selected right before goes ahead of it, as a vanilla client sends
+/// it: the server then stops the use, and a bow isn't shot.
+///
 /// # Errors
 /// [`SessionError::NotInWorld`] if the bot's entity is gone.
 pub(super) fn let_go_of_use(world: &mut World, bot: Entity) -> Result<(), SessionError> {
     actions::cancel_queued_use(world, bot)?;
+    name_before_an_action(world, bot);
     world.trigger(SendGamePacketEvent::new(
         bot,
         actions::release_use_item_packet(),
     ));
     Ok(())
+}
+
+/// [`let_go_of_use`] from a system of the game tick, once its commands run.
+pub(super) fn let_go_of_use_in_the_tick(commands: &mut Commands, bot: Entity) {
+    commands.queue(move |world: &mut World| {
+        if let_go_of_use(world, bot).is_err() {
+            debug!("the bot is gone; there's nothing to let go of");
+        }
+    });
 }

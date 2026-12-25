@@ -132,7 +132,7 @@ use fleet_core::script::menu::{
 use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
-pub(crate) use self::hand::{Dropped, drop_from_the_hand};
+pub(crate) use self::hand::{Dropped, drop_from_the_hand, name_before_an_action};
 pub(crate) use self::lost::placed;
 use self::own::OwnSlots;
 pub(crate) use self::own::own_slots;
@@ -692,10 +692,11 @@ impl Plugin for MenuPlugin {
             // tool), its use of the held item, its physics (a worn elytra),
             // the held slot it sends and what the equipment changes.
             //
-            // The bot's hotbar slot, where azalea doesn't name it, goes out
-            // ahead of all of it too, and right behind the word that the
-            // bot's client has loaded: so the server has it before the
-            // first thing the bot does with what it holds.
+            // The bot's hotbar slot, where azalea doesn't name it, or names it
+            // only behind the start of mining, goes out ahead of all of it
+            // too, and right behind the word that the bot's client has
+            // loaded: so the server has it before the first thing the bot
+            // does with what it holds.
             .add_systems(
                 GameTick,
                 (
