@@ -77,6 +77,9 @@ struct Server {
     held: u8,
     /// Whether it told the bot's whole inventory in this world.
     told_all: bool,
+    /// Whether it heard that the bot's client has loaded in this world. Until
+    /// then it may do what the bot's keys say or not.
+    loaded: bool,
     /// The window it opened last, whether the bot saw it open or not. It may
     /// go on telling the bot's slots there once it's closed.
     window: Option<(i32, MenuKind)>,
@@ -119,6 +122,7 @@ impl Server {
             slots: vec![Last::Nothing; 46],
             held: 0,
             told_all: false,
+            loaded: false,
             window: None,
             open: None,
             unread: VecDeque::new(),
@@ -237,6 +241,7 @@ impl Server {
     /// the server goes on telling in its window until it closes it.
     fn respawns(&mut self) -> Vec<Vec<u8>> {
         self.told_all = false;
+        self.loaded = false;
         let keeps = [0, 1, 3, 3][self.below(4)];
         if keeps == 3 {
             self.forgets_all();
@@ -421,6 +426,7 @@ impl Server {
             0 => {
                 self.moves_the_bot();
                 self.told_all = false;
+                self.loaded = false;
                 self.holds_any();
                 let packets = vec![
                     start_configuration(),
@@ -454,6 +460,7 @@ impl Server {
                 // It says nothing more of the held slot, and the same player
                 // may go on with its screen.
                 self.forgets_all();
+                self.loaded = false;
                 let packet = cut(&respawn_keeping(3));
                 ("a respawn nobody can read", vec![packet])
             }
@@ -556,7 +563,12 @@ impl Session {
                 ServerboundGamePacket::ClientCommand(_) => {
                     self.server.unread.push_back(FromTheBot::Barrier);
                 }
-                ServerboundGamePacket::PlayerAction(did) if self.loaded() => {
+                ServerboundGamePacket::PlayerLoaded(_) => self.server.loaded = true,
+                ServerboundGamePacket::PlayerAction(did) => {
+                    if !self.server.loaded && self.server.below(2) == 0 {
+                        self.said.push("a drop the server doesn't do".to_owned());
+                        continue;
+                    }
                     let slot = 36 + usize::from(self.server.held);
                     let whole = did.action == PlayerAction::DropAllItems;
                     self.server.is_sent_a_drop(slot, whole);
@@ -574,13 +586,6 @@ impl Session {
             self.server.predicted.clear();
         }
         assert_known_is_the_latest(&self.scene, &self.server, &self.said);
-    }
-
-    /// Whether the bot's client has loaded: before that the server hears
-    /// nothing of what the bot does.
-    fn loaded(&self) -> bool {
-        let world = self.scene.app.world();
-        world.get::<HasClientLoaded>(self.scene.bot).is_some()
     }
 
     /// What azalea's copy of the open screen has in those of its `slots`
@@ -643,9 +648,9 @@ impl Session {
         }
     }
 
-    /// After a game tick in which the server hears the bot, both have the
-    /// same hotbar slot selected, whatever the server said or didn't, and
-    /// the facts know it.
+    /// After a game tick with the bot's client loaded, both have the same
+    /// hotbar slot selected, whatever the server said or didn't, and the facts
+    /// know it: a server takes a slot's name before it heard of the load too.
     fn assert_the_hand_is_one(&self) {
         if !self.server.told_all {
             return;

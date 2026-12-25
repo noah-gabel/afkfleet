@@ -16,10 +16,14 @@ use azalea::core::game_type::GameMode;
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
+use azalea::ecs::system::RunSystemOnce as _;
 use azalea::entity::indexing::{EntityIdIndex, EntityUuidIndex};
 use azalea::entity::inventory::Inventory;
 use azalea::entity::metadata::Health as Points;
-use azalea::entity::{HasClientLoaded, LocalEntity, LookDirection, PlayerAbilities, Position};
+use azalea::entity::{
+    HasClientLoaded, InLoadedChunk, LocalEntity, LookDirection, PlayerAbilities, Position,
+};
+use azalea::loading::player_loaded_packet;
 use azalea::local_player::{Hunger, WorldHolder};
 use azalea::packet::game::{
     DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent, WorldLoadedEvent, process_packet,
@@ -127,7 +131,7 @@ impl Scene {
             .world_mut()
             .spawn((
                 LocalEntity,
-                HasClientLoaded,
+                InLoadedChunk,
                 BOT,
                 Position::new(FEET),
                 LookDirection::new(90.0, -12.5),
@@ -174,9 +178,11 @@ impl Scene {
         scene
     }
 
-    /// The server says where the bot is, and a game tick passes.
+    /// The server says where the bot is, and a game tick passes, in which
+    /// the bot's client has loaded.
     fn placed(&mut self) {
         self.reads_only(teleport(FEET));
+        self.loads();
         self.app.world_mut().run_schedule(GameTick);
     }
 
@@ -246,11 +252,12 @@ impl Scene {
         world.run_schedule(GameTick);
     }
 
-    /// The bot's client has loaded, as azalea notes it in a game tick after
-    /// each respawn: only from then on does a server hear what the bot does.
+    /// The bot's client has loaded, and azalea's own system says so to the
+    /// server: once, until a respawn or the session's end. So a server the
+    /// bot is moved to never hears it.
     fn loads(&mut self) {
         let world = self.app.world_mut();
-        world.entity_mut(self.bot).insert(HasClientLoaded);
+        world.run_system_once(player_loaded_packet).unwrap();
     }
 
     /// The hotbar slots the bot names to the server from now on.
@@ -1291,13 +1298,6 @@ fn what_the_server_tells_of_a_slot_takes_a_drops_place(#[case] told: u32) {
     world.entity_mut(scene.bot).insert(GameMode::Spectator);
 })]
 #[case::a_dead_bot(|scene: &mut Scene| scene.receives(health(0.0, 17)))]
-#[case::a_bot_whose_client_has_not_loaded(|scene: &mut Scene| {
-    scene.frame([
-        sent(&respawn_keeping(3)),
-        sent(&content(0, own())),
-        sent(&health(20.0, 20)),
-    ]);
-})]
 fn the_drop_key_takes_nothing_where_the_server_drops_nothing(#[case] so: fn(&mut Scene)) {
     let mut scene = Scene::told();
     so(&mut scene);
@@ -1310,6 +1310,92 @@ fn the_drop_key_takes_nothing_where_the_server_drops_nothing(#[case] so: fn(&mut
         [OfTheHand::Drops(PlayerAction::DropItem)]
     );
     assert_eq!(scene.counts(0), (Some(36), 36));
+}
+
+/// A drop nobody knows the server does: the copy, which a script reads, stays
+/// as it is, and the slot isn't known until it's told again.
+fn a_drop_is_not_believed(scene: &mut Scene) {
+    let before = scene.counts(0);
+    let of_the_hand = scene.of_the_hand();
+
+    scene.taps(Key::Drop);
+
+    let after = scene.counts(0);
+    scene.slot(0, 36, diamonds(5));
+    let told = scene.counts(0);
+    assert_eq!(
+        *of_the_hand.lock().unwrap(),
+        [OfTheHand::Drops(PlayerAction::DropItem)]
+    );
+    assert_eq!(before, (Some(36), 36));
+    assert_eq!(after, (None, 36));
+    assert_eq!(told, (Some(5), 5));
+}
+
+/// Until the server hears that the bot's client has loaded, it's its own
+/// whether it drops: after a death neither vanilla nor Paper does, and after a
+/// change of dimension vanilla does and Paper doesn't (measured on 26.4.1).
+#[rstest]
+#[case::after_a_death(respawn_keeping(0))]
+#[case::in_another_dimension(respawn_keeping(3))]
+fn a_drop_before_the_server_heard_of_the_load_is_not_believed(
+    #[case] respawn: ClientboundGamePacket,
+) {
+    let mut scene = Scene::told();
+    scene.frame([
+        sent(&respawn),
+        sent(&content(0, own())),
+        sent(&health(20.0, 20)),
+    ]);
+
+    a_drop_is_not_believed(&mut scene);
+}
+
+/// azalea says once that the bot's client has loaded, and not again to a
+/// server the bot is moved to, nor after a respawn it couldn't read. A server
+/// that never hears it does nothing for a while, and then does what the bot
+/// says (measured on vanilla and Paper 26.4.1 by such a respawn).
+#[rstest]
+#[case::moved_by_a_proxy(vec![
+    start_configuration(),
+    finish_configuration(),
+    sent(&login(BOT)),
+    sent(&held(0)),
+])]
+#[case::a_login_without_a_configuration(vec![sent(&login(BOT)), sent(&held(0))])]
+#[case::a_respawn_nobody_read(vec![cut(&respawn_keeping(0)), sent(&held(0))])]
+fn a_drop_on_a_server_that_never_hears_of_the_load_is_not_believed(
+    #[case] mut frame: Vec<Vec<u8>>,
+) {
+    let mut scene = Scene::told();
+    frame.extend([sent(&content(0, own())), sent(&health(20.0, 20))]);
+    scene.frame(frame);
+    let world = scene.app.world();
+    assert!(world.get::<HasClientLoaded>(scene.bot).is_some());
+    scene.loads();
+    scene.ticks(Duration::ZERO);
+
+    a_drop_is_not_believed(&mut scene);
+}
+
+/// From the respawn after it on, azalea says it again, and drops are known.
+#[test]
+fn a_drop_is_known_again_once_a_server_heard_of_the_load() {
+    let mut scene = Scene::told();
+    scene.frame([
+        start_configuration(),
+        finish_configuration(),
+        sent(&login(BOT)),
+        sent(&respawn_keeping(3)),
+        sent(&held(0)),
+        sent(&content(0, own())),
+        sent(&health(20.0, 20)),
+    ]);
+    scene.loads();
+
+    scene.taps(Key::Drop);
+
+    assert_eq!(scene.counts(0), (Some(35), 35));
 }
 
 /// The server drops from the slot it has selected itself, and azalea names a

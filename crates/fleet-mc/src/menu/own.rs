@@ -49,8 +49,9 @@
 //!
 //! The other is what the drop key left, the bot's own arithmetic. A slot
 //! that's known stays known through it: a server does what the key says and
-//! is silent, or tells the slot again (`super::hand`, with the one gap
-//! that's left).
+//! is silent, or tells the slot again (`super::hand`, with the gaps that
+//! are left). Where nobody knows whether the server does it, the copy stays
+//! as it is, and the slot isn't known.
 
 use core::ops::Range;
 use std::collections::BTreeMap;
@@ -198,6 +199,16 @@ impl Tell {
     }
 }
 
+/// Whether the server of this world heard that the bot's client has loaded.
+/// Never azalea's own mark, which outlives a move to another server: azalea
+/// says it once, until the next respawn or connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Load {
+    #[default]
+    Unheard,
+    Heard,
+}
+
 /// Which of the bot's own slots the server told, and where.
 #[derive(Debug, Clone, Default)]
 pub(super) struct OwnSlots {
@@ -210,6 +221,7 @@ pub(super) struct OwnSlots {
     /// has the bot's before it told the server, and it tells it nothing at
     /// all if that's the slot it named last, whatever the server named since.
     held: Option<HotbarSlot>,
+    load: Load,
     /// The slots of window 0 that are the server's latest while no container
     /// is open.
     window_0: Slots,
@@ -268,6 +280,17 @@ impl OwnSlots {
         if let Some(held) = slot.and_then(|slot| HotbarSlot::try_from(slot).ok()) {
             self.held = Some(held);
         }
+    }
+
+    /// The bot told the server that its client has loaded.
+    pub(super) fn told_the_load(&mut self) {
+        self.load = Load::Heard;
+    }
+
+    /// Whether the server of this world heard that the bot's client has
+    /// loaded: from then on it does what the bot's keys say.
+    pub(super) fn server_heard_the_load(&self) -> bool {
+        self.load == Load::Heard
     }
 
     /// Whether the bot should name `selected`, the hotbar slot it holds, to
@@ -409,6 +432,12 @@ impl OwnSlots {
             ClickFate::Replaced | ClickFate::Unanswered => self.doubt(predicted),
             ClickFate::Ok | ClickFate::Rejected | ClickFate::Unclear => {}
         }
+    }
+
+    /// The bot dropped from slot `index` of window 0, and nobody knows whether
+    /// the server did it.
+    pub(super) fn may_have_dropped(&mut self, index: usize) {
+        self.doubt(Slots::one(index));
     }
 
     /// Notes what `packet` told of slot `index` of window 0.
@@ -621,9 +650,11 @@ impl OwnSlots {
             // The held one as well. The bot goes on with the screen it has
             // open, and with azalea's copy of it. The one it had last may
             // have been another player's, whose windows' numbers are given
-            // again.
+            // again. The server waits for the bot's client to load, and azalea
+            // doesn't know that it does.
             Some("respawn") => {
                 self.held = None;
+                self.load = Load::Unheard;
                 self.past = None;
                 self.forget_all_slots();
             }

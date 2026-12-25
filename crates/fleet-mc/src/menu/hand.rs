@@ -24,12 +24,27 @@
 //! copy at once, as on a vanilla client. The server says nothing of a drop it
 //! did, so nothing else would tell a script or the live facts (measured on
 //! vanilla and Paper 26.4.1). It takes nothing where the server drops
-//! nothing: from a spectator, a dead bot, and one whose client hasn't loaded.
-//! Of a drop a plugin cancels, Paper tells the slot again.
+//! nothing: from a spectator and a dead bot. Of a drop a plugin cancels,
+//! Paper tells the slot again.
 //!
-//! **One gap is left,** as on a vanilla client: a slot the server told
-//! before it read the drop reaches the bot after it, and the bot goes on
-//! with what it was told, without the drop, until the slot is told again.
+//! **Until the server of this world heard that the bot's client has loaded,
+//! nobody knows whether it drops.** After a death neither server does; after
+//! a change of dimension vanilla does and Paper doesn't; and one that never
+//! hears it, as one a proxy moves the bot to, waits for a while and then does
+//! (measured on 26.4.1, the last by a respawn). So the copy stays as it is,
+//! and the live facts don't know the slot until it's told again.
+//!
+//! **What's left:** where the server did something else while a drop was on
+//! its way to it, the bot's count is wrong until the slot is told again.
+//!
+//! - **It told the slot before it read the drop:** too high. The content of a
+//!   container is such a word too, which the bot used right before it dropped.
+//! - **It changed the slot in the very tick in which it read the drop,** as by
+//!   a block the bot placed from the stack, and tells neither: too high as
+//!   well (measured on vanilla and Paper 26.4.1).
+//! - **It made the bot a spectator,** and drops nothing: too low.
+//! - **It selected another slot,** and drops from that one: the bot's slot is
+//!   too low, and that one too high.
 
 use azalea::InGameState;
 use azalea::client_inventory::LastSentSelectedHotbarSlot;
@@ -50,7 +65,7 @@ use fleet_core::mode::HotbarSlot;
 use tracing::debug;
 
 use super::Menus;
-use crate::actions::{blockless_action, loaded_in};
+use crate::actions::blockless_action;
 
 /// The bot's hand, as [`name_the_slot`] reads it.
 type Hand = (
@@ -108,8 +123,8 @@ pub(crate) enum Dropped {
 /// No screen is open here, since the keys do nothing behind one: the bot's
 /// slots are in window 0 alone.
 pub(crate) fn drop_from_the_hand(world: &mut World, bot: Entity, what: Dropped) {
-    let drops = drops_items(world, bot);
-    if drops {
+    let done = does_the_server_drop(world, bot);
+    if done != Some(false) {
         name_before_an_action(world, bot);
     }
     let action = match what {
@@ -117,13 +132,21 @@ pub(crate) fn drop_from_the_hand(world: &mut World, bot: Entity, what: Dropped) 
         Dropped::TheStack => PlayerAction::DropAllItems,
     };
     world.trigger(SendGamePacketEvent::new(bot, blockless_action(action)));
-    if !drops {
-        return;
-    }
-    let Some(mut inventory) = world.get_mut::<Inventory>(bot) else {
+    let mut bots = world.query::<(&mut Menus, &mut Inventory)>();
+    let Ok((mut menus, mut inventory)) = bots.get_mut(world, bot) else {
         return;
     };
     let selected = Player::HOTBAR_SLOTS.start() + usize::from(inventory.selected_hotbar_slot);
+    match done {
+        Some(true) => {}
+        Some(false) => return,
+        None => {
+            if inventory.held_item().is_present() {
+                menus.own.may_have_dropped(selected);
+            }
+            return;
+        }
+    }
     let Some(stack) = inventory.inventory_menu.slot_mut(selected) else {
         return;
     };
@@ -133,15 +156,19 @@ pub(crate) fn drop_from_the_hand(world: &mut World, bot: Entity, what: Dropped) 
     }
 }
 
-/// Whether the server drops anything for `bot`'s drop key (measured on
-/// vanilla and Paper 26.4.1).
-fn drops_items(world: &World, bot: Entity) -> bool {
-    world.get::<InGameState>(bot).is_some()
-        && loaded_in(world, bot)
+/// Whether the server drops anything for `bot`'s drop key; `None` if nobody
+/// knows (see the [module docs](self)).
+fn does_the_server_drop(world: &World, bot: Entity) -> Option<bool> {
+    let can_drop = world.get::<InGameState>(bot).is_some()
         && world
             .get::<Health>(bot)
             .is_some_and(|health| **health > 0.0)
-        && world.get::<GameMode>(bot) != Some(&GameMode::Spectator)
+        && world.get::<GameMode>(bot) != Some(&GameMode::Spectator);
+    if !can_drop {
+        return Some(false);
+    }
+    let heard = world.get::<Menus>(bot)?.own.server_heard_the_load();
+    heard.then_some(true)
 }
 
 /// Names the hotbar slot `bot` holds right now, if the server may have

@@ -652,14 +652,20 @@ impl Plugin for MenuPlugin {
             )
             // The bot names its selected hotbar slot to the server, whoever
             // selected it: azalea sends it in the next tick, unless it named
-            // the same one last, and then `hand` does where it must. azalea
-            // sends a packet only in the game.
+            // the same one last, and then `hand` does where it must. And it
+            // says when its client has loaded. azalea sends a packet only in
+            // the game.
             .add_observer(
                 |sent: On<SendGamePacketEvent>, mut bots: Query<&mut Menus, With<InGameState>>| {
-                    if let ServerboundGamePacket::SetCarriedItem(held) = &sent.packet
-                        && let Ok(mut menus) = bots.get_mut(sent.sent_by)
-                    {
-                        menus.own.held_named(held.slot);
+                    let Ok(mut menus) = bots.get_mut(sent.sent_by) else {
+                        return;
+                    };
+                    match &sent.packet {
+                        ServerboundGamePacket::SetCarriedItem(held) => {
+                            menus.own.held_named(held.slot);
+                        }
+                        ServerboundGamePacket::PlayerLoaded(_) => menus.own.told_the_load(),
+                        _ => {}
                     }
                 },
             )
