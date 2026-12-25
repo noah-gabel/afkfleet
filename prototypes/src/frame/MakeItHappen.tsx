@@ -23,12 +23,18 @@ const ALL: readonly { what: Made; label: string }[] = [
 
 const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
   { what: "rename", label: "HugoSMP renames its sell menu" },
+  { what: "rename-command", label: "HugoSMP renames its sell command" },
+  { what: "suggest-command", label: "Another admin suggests that command" },
   { what: "fixed", label: "Another admin puts the HugoSMP preset right" },
   { what: "version", label: "A new release, with a new HugoSMP preset" },
-  { what: "version-asks", label: "A new release that also has a corrected value" },
-  { what: "owner", label: "The owner of a shared preset changes it" },
+  { what: "version-asks", label: "A new release that also has a corrected or suggested value" },
   { what: "payout-answer", label: "HugoSMP confirms a payout in other words" },
+  { what: "payout-chat", label: "After a payout only a player writes something" },
+  { what: "suggest-reply", label: "Somebody else suggests a payout's answer to you" },
   { what: "payout-first", label: "A payout runs when the next menu is opened" },
+  { what: "owner", label: "The owner of a shared preset changes it" },
+  { what: "owner-deletes", label: "The owner of a shared preset deletes it" },
+  { what: "private", label: "sam puts a private preset on Miner_2" },
 ];
 
 export function MakeItHappen({
@@ -77,7 +83,7 @@ export function MakeItHappen({
         <ChevronDownIcon aria-hidden className="size-3" />
       </BarButton>
       {open ? (
-        <span className="absolute top-full left-0 z-20 mt-1.5 flex w-76 flex-col rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
+        <span className="absolute top-full left-0 z-20 mt-1.5 flex max-h-[calc(100vh-8rem)] w-76 flex-col overflow-y-auto rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
           {servers ? (
             <>
               <span className="px-2 py-1 text-frame-muted">To the servers and the presets</span>
