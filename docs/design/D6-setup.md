@@ -173,7 +173,7 @@ Both reviews ranked C first and missed the same thing in it: a place that says w
 - **"Add a bot" is one sitting:** the sentences, the code, where it plays, what it does, Start. For someone whose account needs approval the sheet ends with "AfkBot1 starts by itself once an admin has approved it. You can close afkfleet."
 - **One small card on the overview shows only the next thing,** never a list:
   1. "Add your first bot";
-  2. "Waiting for an admin. AfkBot1 starts by itself.", with who to ask and, after a day, a nudge to ask them; if it was refused, that it was, and why if the admin said;
+  2. "Waiting for an admin. AfkBot1 starts by itself.", with who to ask and, after a day, a nudge to ask them; if it was refused, that it was, and by whom (the server has no reason to pass on);
   3. once a bot is online, the two offers, one at a time: "Play as AfkBot1 in your own Minecraft", then "Show the game's own pictures", each with "Set it up" and "No thanks".
 - **The first "Play as this bot" still opens "Your Minecraft" in place** if it was never set up, as in C.
 - **Nothing to put away and nothing stored for the card:** each state is read from what exists. "No thanks" is kept in "This PC".
@@ -182,6 +182,7 @@ Both reviews ranked C first and missed the same thing in it: a place that says w
 **Bad:** nobody sees the whole plan at once, which the friend liked in B. A card that changes its content may be read as an advert once it offers things.
 
 ## Side by side
+As the draft had it, before anything was built. With the wait last, the rows about pages and the wait changed for all options: the second round's table under "What building the prototypes showed" replaces them, and has option D.
 
 | | A: one guide | B: the door and a list | C: when it's needed |
 |---|---|---|---|
@@ -225,7 +226,62 @@ Found while the three were built (2026-12-25), before any review.
 
 **What the prototype pretends** beside the table further down: Microsoft's sign-in always succeeds (declined, expired and "this account has no Minecraft" have no screen); the jar never fails its hash check; closing the game hands the bot back; a launcher that's already starting can be cancelled.
 
-**Not measured:** the contrast of D6's screens. The check was stopped when the PC ran out of memory, and waits for the user's go.
+**Not measured in this round:** the contrast of D6's screens. The check was stopped when the PC ran out of memory. It ran in the second round, below.
+
+### The second round, after the reviews
+Built on 2026-12-25, after both reviews: option D, and in all four options what the reviews showed to be wrong or missing, so that what's tried is true.
+
+**The task, counted again.** In brackets: before the changes. A field that's typed into is no click.
+
+| | As | Pages | Clicks | Fields |
+|---|---|---|---|---|
+| **A** | Member | 18 (17) | 19 (19) | 6 (4) |
+| **A** | Admin | 18 | 19 | 6 |
+| **A** | Owner | 16 (16) | 17 (18) | 4 |
+| **B** | Member | 15 (16) | 16 (18) | 6 (4) |
+| **B** | Admin | 15 | 16 | 6 |
+| **B** | Owner | 13 (15) | 14 (17) | 4 |
+| **C** | Member | 15 (15) | 16 (17) | 6 (4) |
+| **C** | Admin | 15 | 16 | 6 |
+| **C** | Owner | 13 (14) | 14 (16) | 4 |
+| **D** | Member | 15 | 16 | 6 |
+| **D** | Admin | 15 | 16 | 6 |
+| **D** | Owner | 13 | 14 | 4 |
+
+- **B, C and D now cost the same.** They differ only in what stands on the overview, and when it goes. The numbers no longer speak for one of the three.
+- **The two more fields** are the password typed twice and the next six digits. The Owner has four: address, name, password, six digits.
+
+**What moving the wait to the end did:**
+- **A** gained most and is still the longest. The guide no longer stops in its middle: after Start one page, "It starts", says that AfkBot1 waits for an admin or shows it online, and the guide goes on either way. That also puts the online bot before the launcher's question. The rail now has twelve steps, which looks like a lot of work before the first bot.
+- **B** lost its waiting line at the top. Lines 1 to 3 are done in one sheet, so somebody who doesn't stop halfway never presses line 2 or 3: they only show what the sheet will ask. The two "If you like" lines keep their buttons while the wait lasts.
+- **C** became the shortest to explain: one sheet, then the bot's own page says that it waits and for whom. It still has nothing for a person who comes back a day later, and nothing that says playing as the bot exists. That is exactly D's card.
+
+**What else it showed:**
+- **A refusal has no reason.** The server passes on that an account was refused, at best, and nothing an admin said. Option D's text above said "why if the admin said"; the card says who refused.
+- **A changed job leaves a waiting bot's start alone.** The first version took the start back when the sheet was closed without a choice, and nobody would have noticed.
+- **Two sentences of the coder's brief can't both be true:** "the port is open only while afkfleet waits for your game", and the game showing afkfleet's own line when "AfkFleet" is clicked without the app. A closed port answers nothing, and the game says "Connection refused" in its own words. It's an open question below.
+- **The six sentences before linking don't fit 800×600:** the last one is under the edge. Each has a lead in bold so the page can be skimmed.
+- **A fault in every topic was found on the way:** a sheet's scrolling part cut its focus ring by 4 px. It's fixed for all.
+
+**Built as a proposal where the words were open** (the user's to change):
+- The last button says "Start AfkBot1" also when an admin still has to approve; the sentence over it says when it really begins.
+- Who approves is named: a Member reads "sam or alex", an Admin "sam", the Owner nothing.
+- A refused bot stays, marked "Refused by an admin", until its owner removes it or adds it again.
+- D's card ends with "That's all", which names where both offers live from now on, and is gone at the next visit. After a day it offers "Copy a reminder", a sentence to send to the admin.
+- "I don't have my phone, I have a recovery code" stands on the six digits' page and only says that it isn't built.
+- Sentence 4 is true per role: a Member's bot can be used by the owner and the admins, an Admin's by the owner, the Owner's by nobody else.
+- Taking the access away at Microsoft is written as a way ("open Privacy, then App access"), without an address.
+- "Take it back" asks first, in place, because it ends somebody's game at once. Only the account's owner has it.
+- D9-14 shows only the first word of each command ("/sell", "/pay"), so no receiver and no amount.
+
+**Checked:**
+- The task can be done in all four options, as a Member, an Admin and the Owner, in the friends' file and the user's own, at 800×600 and 1100×720, dark and light, by mouse and by keys alone: 48 runs in each file, none failed.
+- Every button on D6's screens does something, and every stop of the Tab key shows its focus whole.
+- The contrast of D6's 67 screens with the user's values, dark and light, both sizes, both files: 26,536 things, **nothing below its limit.** The least: a text 4.79 (limit 4.5), a field's line 3.32 and a switch 3.13 (limit 3).
+- On 7 controls the focus outline touches, at some place, a neighbour it doesn't stand out from; the rest of it does. Among them "Show items as they look in Minecraft" and "Use another".
+- What the door takes and refuses: 31 cases, written first and red on the old parser (20 failed, among them two servers, two codes, plain http and an address with a user part).
+
+**What the prototype pretends** in this round, beside the table further down: Microsoft's page signs in by itself, and its ends come from "Make it happen", as does an admin's word; every six digits are right but `000000` and the ones just used; the addresses are made up, the releases page's among them; nothing is connected to, downloaded, started or read on the PC.
 
 ## What the reviews found
 Two reviewers who hadn't seen the work, on 2026-12-25, from 185 screenshots without the game's textures. What they showed to be false in this document is left standing above, as the record, and named here.
@@ -283,6 +339,8 @@ What speaks against it: a list is the easiest thing in an app to ignore. If the 
 
 **After the reviews:** this one didn't survive either. Both reviewers rank C first and B second, and the recommendation's first reason was wrong: the wait can come last, since a bot can be set up and started before its account is approved. **The recommendation is now option D,** the reviews' mix, which goes into the prototype beside the three so that it's tried and not only argued. Two things in this document were false and are corrected by the reviews above: that an admin copies a bare code today, and that the app can't move the wait.
 
+**After the second round:** still D, with less behind it than before. With the wait last, B, C and D take the same pages and clicks, so the count no longer separates them. What's left is what stands on the overview: B shows the whole plan and can be put away, C shows nothing, D shows one thing at a time. D is the only one that says something new on the second day. Whether a card that changes is read or ignored is what the user's own try, and then the friends', has to show.
+
 ## What the build track would have to deliver
 Said before any decision, as the track's rule asks. None of it exists today.
 
@@ -301,8 +359,15 @@ Said before any decision, as the track's rule asks. None of it exists today.
 | A status request told from a login | The port answers the game's server list properly, and counts only a login as "arrived" | New; S1 doesn't mention it |
 | The port's rules | Exclusive bind on `127.0.0.1`, open only after the click, one login, limits and a deadline on the first bytes, a fuzz target | New |
 | "This PC", more values | The program's path for a portable install, and the Minecraft version the test passed with, so a version bump leads back to "Your Minecraft" | New |
-| A refused link | Something that tells the friend their account was refused, which today just disappears | New, on the server |
+| A refused link ("Refused by sam") | That an account was refused, and by whom, kept until its owner has seen it. Today the account just goes | New, on the server |
 | The list's ticks (option B) | Nothing stored: each tick is read from what exists (a bot, its server, its job, this PC's settings). "Put away" is one more flag on the PC | App only |
+| The card (option D) | Nothing stored either: each state is read from what exists. "No thanks" and "a day has passed" need the PC's settings file and the time the account was linked | App only, if the link's time is in what the app gets. To check |
+| "sam is playing as AfkBot1", and "Take it back" | Who plays as a bot, for everyone who may see the bot, and an action for the account's owner that ends that game | New. P18.8's decision promises the owner's view; the action isn't planned anywhere |
+| The names of a private preset's commands (D9-14) | For someone with Control, where a job is set: the first word of each command, and nothing else | New; it's in `needs.md` under D9 |
+| The invitation's text | The releases page's address and the two checks for Windows' warning, in the text the app makes | App only |
+| What the port tells the app | The name the game arrived with, the game's version by its number, and "the port is taken" | New, with the port |
+| The ends of linking | Declined at Microsoft, the code ran out, linked in another fleet account, no Minecraft: Java Edition, too many bots: each as an answer the app can tell apart | To check against the server's answers today |
+| MultiMC | A program picked once, kept in the PC's settings file | New, with "This PC" |
 
 ## Open questions for the user
 Asked one at a time, after they've tried the prototype.
@@ -321,6 +386,21 @@ Asked one at a time, after they've tried the prototype.
 5. Whether "Test it" is worth what it needs from the build track.
 6. Which launchers the friends use (the brief's open point), so that those are polished first.
 7. Where "This PC" lives, and whether the first run mentions the game's pictures at all.
+
+**From building the second round:**
+1. What does the game show when "AfkFleet" is clicked without the app? Either the port is open only after the click, and the game says "Connection refused" in its own words; or it's open as long as the app runs, and the game shows afkfleet's line. The prototype shows both sentences on one page.
+2. Does "They're the same" say too much at the certificate? The file and the fingerprint usually come from the same person, perhaps in the same message. The comparison shows that they belong together, not that they're honest.
+3. Is "Start AfkBot1" the right word while an admin still has to approve? Nothing starts then.
+4. Should B and C also nudge after a day? Only D's card does.
+5. In D, does the first offer still need to be there? "Play as it yourself?" stands on the card, and "Play as this bot" on the bot's own card right under it.
+6. What about a friend with only one account? "Use your second account" doesn't say what happens without one. True would be: the bot is only online while you don't play.
+7. The Owner's very first sign-in has 2FA, recovery codes and the next digits as well. Should the prototype show that first time?
+8. Closed at the recovery codes: 2FA is on, and the codes were never seen. Should the app say so until new ones are made?
+9. May the fleet's Owner or an Admin take a Member's bot back from whoever plays as it? Built is: only the account's owner.
+10. After a new Minecraft version the game's pictures are the old version's too. "This PC" only speaks about the launcher.
+11. "Too many bots" comes after the six sentences. Should "Add a bot" say it before the first page?
+12. A's rail has twelve steps. Is that still an option to keep?
+13. The name of the app on Microsoft's page, and the way to take the access away there, are checked nowhere. Somebody has to look at the real page once; that's the user's, with their own account.
 
 ## How this will be tested
 Written once an option is approved.
