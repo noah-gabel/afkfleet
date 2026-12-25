@@ -69,10 +69,9 @@ use azalea::entity::dimensions::{EntityDimensions, calculate_dimensions};
 use azalea::entity::{LocalEntity, LookDirection, Pose, Position as Feet};
 use azalea::interact::{StartUseItemQueued, SwingArmEvent, handle_start_use_item_queued};
 use azalea::mining::{LeftClickMine, Mining, MiningQueued, MiningSystems};
-use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
+use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::physics::PhysicsSystems;
 use azalea::protocol::packets::game::ClientboundGamePacket;
-use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::registry::builtin::EntityKind;
 use azalea::{Client, Vec3};
 use fleet_core::mc::{Guards, Observation, SessionError};
@@ -85,6 +84,7 @@ pub(crate) use self::held::Held;
 pub(crate) use self::tick::feet;
 use crate::actions;
 use crate::events::BridgeControl;
+use crate::menu::{Dropped, drop_from_the_hand};
 use crate::riding::{self, Riding};
 
 /// On the bot: the leash's radius, the tool guard and the block guard its
@@ -381,16 +381,17 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
     }
 }
 
-/// Sends what a key that only taps does, as the vanilla client sends it:
-/// a player action with the origin as its block.
+/// Does what a key that only taps does, as the vanilla client does it: a
+/// player action with the origin as its block, and a drop takes its items out
+/// of the bot's own copy.
 ///
 /// # Errors
 /// [`SessionError::NotInWorld`] if the swap can't be written: the bot's
 /// connection is gone.
 fn tap_only(world: &mut World, bot: Entity, key: Key) -> Result<(), SessionError> {
-    let action = match key {
-        Key::Drop => PlayerAction::DropItem,
-        Key::DropStack => PlayerAction::DropAllItems,
+    match key {
+        Key::Drop => drop_from_the_hand(world, bot, Dropped::One),
+        Key::DropStack => drop_from_the_hand(world, bot, Dropped::TheStack),
         // azalea's number for the swap is 26.4's "cancel the use", so
         // fleet-mc writes it itself (P17.11).
         Key::SwapOffhand => return actions::swap_hands(world, bot),
@@ -400,12 +401,8 @@ fn tap_only(world: &mut World, bot: Entity, key: Key) -> Result<(), SessionError
         | Key::Right
         | Key::Jump
         | Key::Sneak
-        | Key::Sprint => return Ok(()),
-    };
-    world.trigger(SendGamePacketEvent::new(
-        bot,
-        actions::blockless_action(action),
-    ));
+        | Key::Sprint => {}
+    }
     Ok(())
 }
 

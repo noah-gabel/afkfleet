@@ -34,8 +34,7 @@
 //! closed, before the server read the close, and of window 0 beside an open
 //! container. If it isn't what azalea's copy has, it isn't known.
 //!
-//! **A click's prediction is the one value here that isn't the server's:**
-//! it's shown at once, as a vanilla client shows it, and the server says
+//! **A click's prediction isn't the server's word either:** it's shown at once, as a vanilla client shows it, and the server says
 //! nothing of a click it did as predicted. It corrects one it did otherwise
 //! before it answers it, so an answered one's slots are the server's. One
 //! that isn't on the screen it has open it drops without a word. So a click
@@ -46,6 +45,10 @@
 //! in the same server tick (its chest broke) is dropped too, and answered
 //! before the close comes, so it reads `ok` (measured on vanilla and Paper
 //! 26.4.1).
+//!
+//! **What the drop key took** is the bot's own arithmetic too, and a slot
+//! that's known stays known: a server does what the key says and is silent,
+//! or tells the slot again (`super::hand`, with the one gap that's left).
 
 use core::ops::Range;
 use std::collections::BTreeMap;

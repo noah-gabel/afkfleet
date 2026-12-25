@@ -12,6 +12,7 @@ use azalea::client_inventory::SetSelectedHotbarSlotEvent;
 use azalea::connection::RawConnection;
 use azalea::core::attribute_modifier_operation::AttributeModifierOperation;
 use azalea::core::entity_id::MinecraftEntityId;
+use azalea::core::game_type::GameMode;
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
@@ -27,6 +28,7 @@ use azalea::player::GameProfileComponent;
 use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
 use azalea::protocol::packets::game::c_update_attributes::AttributeSnapshot;
+use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::protocol::packets::game::{
     ClientboundAwardStats, ClientboundContainerClose, ClientboundContainerSetContent,
     ClientboundContainerSetSlot, ClientboundGamePacket, ClientboundMountScreenOpen,
@@ -46,8 +48,9 @@ use fleet_core::live::{
     Vitals,
 };
 use fleet_core::mc::{MenuCommand, MenuView};
-use fleet_core::mode::HotbarSlot;
+use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{Click, ClickGate, ClickKind, MenuAction, PerTick, ShiftBatch};
+use fleet_core::script::{Input, Key};
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
 
@@ -260,6 +263,26 @@ impl Scene {
             }
         });
         named
+    }
+
+    /// The bot taps `key`, as a script has it.
+    fn taps(&mut self, key: Key) {
+        let tap = GameAction::Tap(Input::Key(key));
+        crate::script::act(self.app.world_mut(), self.bot, tap).unwrap();
+    }
+
+    /// How many the live facts know in the hotbar's slot `slot`, and how many
+    /// a script reads there; an empty slot is 0.
+    fn counts(&self, of_hotbar: u16) -> (Option<u32>, u32) {
+        let index = 36 + of_hotbar;
+        let known = match self.facts().slot(slot(index)) {
+            SlotValue::NotKnown => None,
+            SlotValue::Empty => Some(0),
+            SlotValue::Item(item) => Some(item.item().count().get()),
+        };
+        let inventory = self.view().inventory;
+        let script = inventory.slot(index).and_then(|slot| slot.item());
+        (known, script.map_or(0, |item| item.count().get()))
     }
 
     /// The hotbar slot the bot has selected, which it acts with and a script
@@ -1160,6 +1183,196 @@ fn a_bot_names_no_slot_to_a_server_that_has_not_told_its_inventory() {
     }
 
     assert_eq!(*named.lock().unwrap(), Vec::<u16>::new());
+}
+
+/// What the bot sends of its hand, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OfTheHand {
+    Names(u16),
+    Drops(PlayerAction),
+}
+
+impl Scene {
+    /// What the bot sends of its hand from now on.
+    fn of_the_hand(&mut self) -> Arc<Mutex<Vec<OfTheHand>>> {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let writes = Arc::clone(&log);
+        self.app.add_observer(move |sent: On<SendGamePacketEvent>| {
+            let what = match &sent.packet {
+                ServerboundGamePacket::SetCarriedItem(held) => OfTheHand::Names(held.slot),
+                ServerboundGamePacket::PlayerAction(did) => OfTheHand::Drops(did.action),
+                _ => return,
+            };
+            writes.lock().unwrap().push(what);
+        });
+        log
+    }
+}
+
+/// A server says nothing of a drop it did (measured on vanilla and Paper
+/// 26.4.1), so the bot's own copy changes with the key, as a vanilla client's
+/// does: for the live facts and for a script alike, and at once.
+#[rstest]
+#[case::one_of_a_stack(Key::Drop, 64, 63)]
+#[case::the_whole_stack(Key::DropStack, 64, 0)]
+#[case::the_last_one(Key::Drop, 1, 0)]
+#[case::a_stack_of_one(Key::DropStack, 1, 0)]
+#[case::nothing(Key::Drop, 0, 0)]
+#[case::nothing_at_all(Key::DropStack, 0, 0)]
+fn the_drop_key_takes_out_of_the_bots_own_copy(
+    #[case] key: Key,
+    #[case] before: i32,
+    #[case] after: u32,
+) {
+    let mut scene = Scene::told();
+    scene.selects(4);
+    let stack = if before == 0 {
+        ItemStack::Empty
+    } else {
+        diamonds(before)
+    };
+    scene.slot(0, 40, stack);
+    let of_the_hand = scene.of_the_hand();
+
+    scene.taps(key);
+
+    let action = if key == Key::Drop {
+        PlayerAction::DropItem
+    } else {
+        PlayerAction::DropAllItems
+    };
+    assert_eq!(*of_the_hand.lock().unwrap(), [OfTheHand::Drops(action)]);
+    assert_eq!(scene.counts(4), (Some(after), after));
+    // The rest of the inventory is as it was.
+    assert_eq!(scene.counts(0), (Some(36), 36));
+    assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
+/// A Paper server tells the slot again of a drop a plugin cancelled, and one
+/// that fills it up tells the new stack: its word takes the prediction's
+/// place.
+#[rstest]
+#[case::a_drop_a_plugin_cancelled(64)]
+#[case::an_item_picked_up_since(12)]
+fn what_the_server_tells_of_a_slot_takes_a_drops_place(#[case] told: u32) {
+    let mut scene = Scene::told();
+    scene.slot(0, 36, diamonds(64));
+    scene.taps(Key::Drop);
+    let dropped = scene.counts(0);
+
+    scene.slot(0, 36, diamonds(told.try_into().unwrap()));
+
+    assert_eq!(dropped, (Some(63), 63));
+    assert_eq!(scene.counts(0), (Some(told), told));
+}
+
+/// Measured on vanilla and Paper 26.4.1: none of these drops anything on the
+/// server, which says nothing of it. The key goes out all the same, as from
+/// a vanilla client.
+#[rstest]
+#[case::a_spectator(|scene: &mut Scene| {
+    let world = scene.app.world_mut();
+    world.entity_mut(scene.bot).insert(GameMode::Spectator);
+})]
+#[case::a_dead_bot(|scene: &mut Scene| scene.receives(health(0.0, 17)))]
+#[case::a_bot_whose_client_has_not_loaded(|scene: &mut Scene| {
+    scene.frame([
+        sent(&respawn_keeping(3)),
+        sent(&content(0, own())),
+        sent(&health(20.0, 20)),
+    ]);
+})]
+fn the_drop_key_takes_nothing_where_the_server_drops_nothing(#[case] so: fn(&mut Scene)) {
+    let mut scene = Scene::told();
+    so(&mut scene);
+    let of_the_hand = scene.of_the_hand();
+
+    scene.taps(Key::Drop);
+
+    assert_eq!(
+        *of_the_hand.lock().unwrap(),
+        [OfTheHand::Drops(PlayerAction::DropItem)]
+    );
+    assert_eq!(scene.counts(0), (Some(36), 36));
+}
+
+/// The server drops from the slot it has selected itself, and azalea names a
+/// new one only in the next game tick. So one that's selected right before
+/// the drop is named right before it, and once.
+#[test]
+fn a_drop_right_behind_a_selection_is_from_the_selected_slot() {
+    let mut scene = Scene::told();
+    scene.slot(0, 40, diamonds(64));
+    let of_the_hand = scene.of_the_hand();
+
+    let entity = scene.bot;
+    let world = scene.app.world_mut();
+    world.trigger(SetSelectedHotbarSlotEvent { entity, slot: 4 });
+    scene.taps(Key::Drop);
+    let at_once = (scene.counts(0), scene.counts(4));
+    scene.ticks(Duration::ZERO);
+
+    assert_eq!(at_once, ((Some(36), 36), (Some(63), 63)));
+    assert_eq!(
+        *of_the_hand.lock().unwrap(),
+        [
+            OfTheHand::Names(4),
+            OfTheHand::Drops(PlayerAction::DropItem)
+        ]
+    );
+    assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
+}
+
+/// The first thing a bot does after a death on a vanilla server is a drop,
+/// before the game tick that would name its slot.
+#[test]
+fn a_drop_right_after_a_death_is_from_the_slot_the_bot_holds() {
+    let mut scene = Scene::told();
+    scene.selects(4);
+    let mut items = own();
+    items[40] = diamonds(64);
+    scene.frame([
+        sent(&respawn_keeping(0)),
+        sent(&content(0, items)),
+        sent(&health(20.0, 20)),
+    ]);
+    scene.loads();
+    let of_the_hand = scene.of_the_hand();
+
+    scene.taps(Key::Drop);
+
+    assert_eq!(
+        *of_the_hand.lock().unwrap(),
+        [
+            OfTheHand::Names(4),
+            OfTheHand::Drops(PlayerAction::DropItem)
+        ]
+    );
+    assert_eq!(scene.counts(4), (Some(63), 63));
+}
+
+/// A sign editor closes a chest on the bot alone. The server, which has it
+/// open still, drops a click unread, but does what the drop key says.
+#[test]
+fn a_drop_behind_a_container_only_the_server_has_open_is_known() {
+    let mut scene = Scene::told();
+    scene.chest();
+    scene.receives(sign_editor());
+
+    scene.taps(Key::Drop);
+
+    assert_eq!(scene.counts(0), (Some(35), 35));
+}
+
+/// A slot nobody knows isn't known for what the bot took from its own copy.
+#[test]
+fn a_drop_from_a_slot_nobody_knows_leaves_it_not_known() {
+    let mut scene = Scene::told();
+    scene.frame([unread(&slot_of(0, 36, marked(ItemKind::Dirt)))]);
+
+    scene.taps(Key::Drop);
+
+    assert_eq!(scene.counts(0).0, None);
 }
 
 /// azalea names its own first slot to the server it was moved to, before

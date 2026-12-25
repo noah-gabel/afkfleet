@@ -58,7 +58,8 @@
 //!   holds none back: the server never sees a client's sign screen.
 //! - **The hotbar slot in the bot's hand** ([`hand`]) is named to the server
 //!   where the two may differ and azalea says nothing: after a death on a
-//!   vanilla server above all.
+//!   vanilla server above all. What the drop key takes from it leaves the
+//!   bot's own copy, since the server says nothing of it.
 //! - **A batch of shift-clicks of several groups** (ADR-0058): its first
 //!   group goes out in the job that lets it out, as a click does (`send`);
 //!   then each game tick ([`pace`]) its next group, at least a tick after
@@ -131,6 +132,7 @@ use fleet_core::script::menu::{
 use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tracing::debug;
 
+pub(crate) use self::hand::{Dropped, drop_from_the_hand};
 pub(crate) use self::lost::placed;
 use self::own::OwnSlots;
 pub(crate) use self::own::own_slots;
