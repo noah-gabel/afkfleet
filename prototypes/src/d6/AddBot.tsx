@@ -2,7 +2,7 @@
 // one. Where it is stands in the fake world and not in the sheet: closed at any step, it goes on from there,
 // also after a day's wait for an admin. The guide of option A is made of these same steps.
 import { CopyIcon, ExternalLinkIcon, ShieldAlertIcon } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { jobInfo } from "../d3/a/declared";
 import { SetUpJob } from "../d3/a/SetUpJob";
 import { Field, INPUT } from "../d3/shared/fields";
@@ -310,10 +310,12 @@ function Server({ bot }: { bot: Bot }) {
       : (SERVERS.find(({ id }) => id === bot.server)?.address ?? bot.address ?? ""),
   );
   const [wrong, setWrong] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
   const take = () => {
     const address = typed.trim().toLowerCase();
     const problem = wrongAddress(address);
     setWrong(problem);
+    field.current?.focus();
     if (problem === null) {
       const known = SERVERS.find((server) => server.address === address);
       act({
@@ -384,6 +386,7 @@ function Server({ bot }: { bot: Bot }) {
           >
             {({ id, describedBy, invalid }) => (
               <input
+                ref={field}
                 id={id}
                 type="text"
                 spellCheck={false}

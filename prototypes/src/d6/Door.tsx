@@ -2,7 +2,7 @@
 // message and picks the address and the code out of it, and nothing is sent before the person has seen both.
 // What's typed stands in the fake world, so the prototype's bar can fill it in.
 import { FileIcon } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Field, INPUT } from "../d3/shared/fields";
 import { NOT_HERE, useAppWindow } from "../frame/window";
 import { StepHead } from "../shared/StepHead";
@@ -278,7 +278,8 @@ function Certificate({
             data-name="choose-certificate"
             variant="outline"
             size="sm"
-            onClick={() => onChange("chosen")}
+            aria-label={is === "asked" ? undefined : "fleet-ca.crt: choose another file"}
+            onClick={() => onChange(is === "asked" ? "chosen" : "asked")}
           >
             <FileIcon aria-hidden />
             {is === "asked" ? "Choose the file" : "fleet-ca.crt"}
@@ -316,6 +317,7 @@ function SignIn({ frame, door, change }: { frame: Frame; door: DoorState; change
   const [phase, setPhase] = useState<"idle" | "busy" | "refused">("idle");
   const [shown, setShown] = useState(false);
   const [tried, setTried] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (phase !== "busy") {
       return;
@@ -341,7 +343,10 @@ function SignIn({ frame, door, change }: { frame: Frame; door: DoorState; change
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     setTried(true);
-    if (wrongName === null && wrongPassword === null && phase !== "busy") {
+    if (wrongName !== null || wrongPassword !== null) {
+      // To the field that's wrong, the first of them.
+      form.current?.querySelectorAll("input")[wrongName === null ? 1 : 0]?.focus();
+    } else if (phase !== "busy") {
       setPhase("busy");
     }
   };
@@ -388,7 +393,7 @@ function SignIn({ frame, door, change }: { frame: Frame; door: DoorState; change
         title="Choose a name and a password"
         line={`They're for ${address?.replace("https://", "") ?? "this server"}, not for Minecraft or Microsoft.`}
       />
-      <form className="flex flex-col gap-3" onSubmit={submit}>
+      <form ref={form} className="flex flex-col gap-3" onSubmit={submit}>
         <Field
           name="sign-in-name"
           label="Name"
