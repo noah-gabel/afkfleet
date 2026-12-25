@@ -4,7 +4,9 @@
 // Run `pnpm single` first (and `pnpm mine` for the user's own file), then from this folder:
 // `node scripts/contrast.mjs`. With a word, only the screens with it in their name: `… contrast.mjs payout`;
 // with `--one`, only look 2 in the dark at 1100; with `--decided`, only look 2 without the tuning panel's
-// alternatives, in both files, both themes and both sizes. None of them writes the report.
+// alternatives, in both files, both themes and both sizes: that one opens a single browser and works through
+// everything in it, since several at once took more memory than a PC may have left, so it takes far longer.
+// None of them writes the report.
 // It writes target/shots/d2/contrast.md and, for everything below its limit, a picture into
 // target/shots/d2/contrast/ (git ignores target/). About five minutes. Exit code 1 if something that
 // has a limit is below it.
@@ -648,9 +650,13 @@ async function compareOutline({ shot, from, found }) {
 
 // ---- one screen
 
-/** One picture after the other is taken in a browser, so there are several; for some screens fewer do. */
+/**
+ * One picture after the other is taken in a browser, so there are several; for some screens fewer do. The
+ * decided look alone has one: it's what's run beside other work.
+ */
+const many = isDecided ? 1 : asked.length > 0 ? 3 : 6;
 const browsers = await Promise.all(
-  Array.from({ length: asked.length > 0 ? 3 : 6 }, () => chromium.launch({ channel: "msedge" })),
+  Array.from({ length: many }, () => chromium.launch({ channel: "msedge" })),
 );
 const problems = [];
 
