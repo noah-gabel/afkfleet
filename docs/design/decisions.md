@@ -50,6 +50,7 @@ Every decision here is the user's, asked one question at a time. Each entry has 
 - **Reason:** the user's; it's also what the brief proposed.
 - **What it binds:** what a preset adds to the screen (quick actions, the HUD values' widgets, the jobs' server-specific parts) shows only for a person who switched that preset on. A preset still belongs to a server: it applies to the bots that play there.
 - **In the same answer:** "Also the bots themselves must get the information of the money etc." Asked back the same day: D1-4.
+- **Replaced on 2026-12-24 by D9-3:** there is no switch; a preset shows for everyone who may see the bot.
 
 ### D1-4. A bot reads its preset's values by itself, whoever has the preset on (2026-12-23)
 - **Chosen:** every bot on a server that has a preset reads its balance, stars and the like by itself, whether or not anyone switched the preset on in their app. Switching it on only decides what a person sees.
