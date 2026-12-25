@@ -49,6 +49,7 @@ use fleet_core::mc::SessionError;
 use fleet_core::mode::GameAction;
 use tracing::debug;
 
+use crate::menu::name_before_an_action;
 use crate::script;
 
 /// A look direction, in degrees.
@@ -168,12 +169,14 @@ pub(crate) fn swap_hands_packet() -> Vec<u8> {
 }
 
 /// Swaps the items in the bot's two hands, as the vanilla client's swap key
-/// does: [`swap_hands_packet`], written at once.
+/// does: [`swap_hands_packet`], written at once, behind the name of the slot
+/// that's selected ([`name_before_an_action`]).
 ///
 /// # Errors
 /// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
 /// the server doesn't have it in the game state.
 pub(crate) fn swap_hands(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    name_before_an_action(world, bot);
     write_raw(world, bot, &swap_hands_packet(), "swap")
 }
 
@@ -373,14 +376,16 @@ fn look(client: &Client, direction: Direction) -> Result<(), SessionError> {
 /// server, so it's cancelled; then the release is written at once, which a
 /// server ignores when the bot holds nothing. So the bot ends up holding
 /// nothing whatever came before, a hold queued in the same tick included
-/// (ADR-0011).
+/// (ADR-0011). A slot selected right before goes ahead of it
+/// ([`name_before_an_action`]).
 ///
 /// # Errors
 /// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
 /// the server doesn't have it in the game state.
-fn release_use(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+pub(crate) fn release_use(world: &mut World, bot: Entity) -> Result<(), SessionError> {
     cancel_queued_use(world, bot)?;
     in_game(world, bot, "release")?;
+    name_before_an_action(world, bot);
     let mut connection = world
         .get_mut::<RawConnection>(bot)
         .ok_or(SessionError::NotInWorld)?;
@@ -410,6 +415,12 @@ fn swing_in(world: &mut World, bot: Entity) {
 /// target already respects the reach (ADR-0008 §8). Nothing in reach is no
 /// error, just nothing to do.
 ///
+/// The server attacks with what it has in the bot's hand, so the selected
+/// slot goes ahead ([`name_before_an_action`]). How hard it hits is another
+/// matter: for one selected right before, a server counts the new item's
+/// damage and its charge only from its next tick on, whoever attacks (measured
+/// on vanilla and Paper 26.4.1).
+///
 /// # Errors
 /// [`SessionError::NotInWorld`] if the bot or its connection is gone, or
 /// the server doesn't have it in the game state.
@@ -435,6 +446,7 @@ pub(crate) fn attack(world: &mut World, bot: Entity) -> Result<(), SessionError>
         ServerboundGamePacket::Attack(ServerboundAttack { entity_id }).id(),
         entity_id.0,
     );
+    name_before_an_action(world, bot);
     write_raw(world, bot, &packet, "attack")?;
     // What azalea's own attack does besides the packet.
     swing_in(world, bot);

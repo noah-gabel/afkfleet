@@ -58,15 +58,13 @@ use azalea::ecs::system::Commands;
 use azalea::ecs::system::Query;
 use azalea::entity::metadata::FallFlying;
 use azalea::entity::{HasClientLoaded, Jumping, LocalEntity, OnClimbable, Physics, Position};
-use azalea::interact::StartUseItemQueued;
-use azalea::packet::game::SendGamePacketEvent;
 use fleet_core::mc::LetGo;
 use fleet_core::script::{Key, Leash, LeashTick};
 use tracing::debug;
 
 use super::held::Held;
+use super::mouse::let_go_of_use_in_the_tick;
 use super::{Arriving, GettingOut, Guarded, Placement, Reports};
-use crate::actions;
 use crate::riding::{Riding, in_the_air};
 
 /// The bot's feet as fleet-core holds a position; `None` for one that
@@ -144,11 +142,7 @@ pub(super) fn leash(mut commands: Commands, mut bots: Query<Leashed, With<LocalE
         if used {
             // As a release of the button: a use still queued never went
             // out, and the server hears that it's up.
-            commands.entity(bot).remove::<StartUseItemQueued>();
-            commands.trigger(SendGamePacketEvent::new(
-                bot,
-                actions::release_use_item_packet(),
-            ));
+            let_go_of_use_in_the_tick(&mut commands, bot);
         }
         if moved || used {
             debug!(
