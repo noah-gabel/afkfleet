@@ -58,14 +58,14 @@ The three steps nobody can skip, on one quiet page each, with the same frame:
 3. **2FA.** The QR code, the six boxes, then the recovery codes with "Copy" and a tick "I've saved them".
 
 ### The invitation
-Today the admin copies a bare code and writes the rest by hand. Proposed: the invite's screen has **"Copy the invitation"**, a short text to send, in the admin's own chat:
+Today the admin copies a bare code and writes the rest by hand. Proposed: when an invite is made, its screen has **"Copy the invitation"**, a short text to send, in the admin's own chat. Only then: the server keeps a code's hash and shows the code once.
 
 > You're invited to my afkfleet. 1. Install it: (the release page). Windows warns once: "More info", then "Run anyway". 2. Start it and paste this whole message. Server: `https://fleet.example.com` · Code: `afk_iv_…` (works once, until 31 Dec)
 
 The app's Connect field takes the whole message. Nothing new reaches the server: the app only reads the two values out of the text, and the friend sees both before anything is sent.
 
 ### "Add a bot"
-One sheet that takes a bot from nothing to running, used for the first bot and every later one:
+One sheet that takes a bot from nothing to running, used for the first bot and every later one. Six steps for a Member, five for the Owner, who waits for nobody:
 1. **Before the code:** four plain sentences.
    - "A bot plays on a Minecraft account. While it's online, nobody else can play on that account. If you log in yourself, the bot steps aside and waits until you tell it to go on." (That's how it works today: a bot never fights its person for the account.)
    - "You sign in on Microsoft's own page. afkfleet never sees your password."
@@ -100,7 +100,7 @@ S4 left this open for the user. Three ways, which the prototype shows side by si
 - **A list to pick from** would mean reading the launchers' own files, which lie beside the sign-in tokens, and for Modrinth in the same file. **Not offered,** by the build track's rule and the user's.
 
 ### After the click, every time
-"Play as this bot" on a bot's page: the button becomes progress in place (D2's moment): "Starting Prism…", then "Waiting for your Minecraft…", then the takeover's own screen (D7). With a saved entry: "Start Minecraft and pick 'AfkFleet' in the server list", with a button that opens the launcher where the app can. The bot goes on with its job until the game has really arrived. "Cancel" is always there; after 3 minutes it ends by itself and says what to try.
+"Play as this bot" on a bot's page: the button becomes progress in place (D2's moment): "Starting Prism…", then "Waiting for your Minecraft…", then the takeover's own screen (D7). Where "Your Minecraft" was opened by this button, there is no separate test: the game that arrives is the takeover, so it starts once. With a saved entry: "Start Minecraft and pick 'AfkFleet' in the server list", with a button that opens the launcher where the app can. The bot goes on with its job until the game has really arrived. "Cancel" is always there; after 3 minutes it ends by itself and says what to try.
 
 ## The options
 They differ in **when** a person is asked what, and how much stands between the installer and the app itself.
@@ -118,7 +118,7 @@ After the door, a guide goes on: your first bot (the four sentences, the code), 
 - One order for everyone, so one thing to test with friends.
 
 **Bad:**
-- **Long:** up to eleven pages before the app itself is seen.
+- **Long:** 16 pages for a Member before the app itself is seen, counted in the prototype (the draft had guessed eleven).
 - **It asks about the launcher before the person knows why,** and most friends may never play as a bot.
 - The wait splits it in two, and its second half begins on another day, with a guide the friend has forgotten.
 - The friend finishes without knowing where anything lives: the guide did it for them.
@@ -149,7 +149,7 @@ Each line opens the real screen or sheet for it, the same one as ever after. A d
 
 ### Option C: asked when it's first needed
 After the door the app opens, and there is no setup at all. The empty overview has one action, **"Add your first bot"**, and its sheet goes through to a running bot. Everything about the PC waits for its moment:
-- the first press on **"Play as this bot"** opens "Your Minecraft" in place, and goes on into the takeover when the test has worked;
+- the first press on **"Play as this bot"** opens "Your Minecraft" in place, and the game that then arrives is the takeover;
 - the first time an inventory is shown, one quiet line offers "Show the game's own pictures".
 
 "This PC" under Profile shows both afterwards.
@@ -171,7 +171,7 @@ After the door the app opens, and there is no setup at all. The empty overview h
 
 | | A: one guide | B: the door and a list | C: when it's needed |
 |---|---|---|---|
-| Pages before the app itself | up to 11 | 3 | 3 |
+| Pages before the app itself (a Member, counted) | 16, or 6 if left at the wait | 4 | 4 |
 | The first bot is added in | the guide | the "Add a bot" sheet, from the list | the "Add a bot" sheet, from the empty overview |
 | The wait for approval | the guide pauses | a line of the list | a mark on the bot |
 | The launcher is asked | in the guide, with "Later" | when line 4 is pressed | at the first "Play as this bot" |
@@ -179,6 +179,39 @@ After the door the app opens, and there is no setup at all. The empty overview h
 | A friend learns where things live | no | yes | yes |
 | What can go wrong | too long, forgotten half-way | the list is put away | features nobody finds |
 | To build | most (the guide's frame and every page in it) | middle (the list) | least |
+
+## What building the prototypes showed
+Found while the three were built (2026-12-25), before any review.
+
+**The task** "Your friend invited you. Get a bot online on HugoSMP, and then play as it yourself once.", counted in the prototype on the shortest way each option leads. A page is one the person has to do something on; four fields are filled in besides (the invitation, a name, a password, six digits).
+
+| | As | Pages | Clicks | Pages before the app itself |
+|---|---|---|---|---|
+| **A** | Member | 17 | 19 | 16 (6 if left at the wait) |
+| **A** | Owner | 16 | 18 | 15 |
+| **B** | Member | 16 | 18 | 4 |
+| **B** | Owner | 15 | 17 | 4 |
+| **C** | Member | 15 | 17 | 4 |
+| **C** | Owner | 14 | 16 | 4 |
+
+- **The options are two clicks apart.** What differs is when things are asked, not how much. A's extra pages are "It works", the pictures and "Ready"; B's is the list.
+- **In A the game starts twice** (the test, then the takeover), in B and C once.
+- **The guide's pages are the app's own sheets drawn as pages,** so A doesn't need every screen twice, which the draft had counted against it.
+
+**Against the draft:**
+- **"Copy the invitation" can't work later:** the server keeps only the code's hash. It exists only right after an invite is made, unless the server kept open invites readable.
+- **A wrong and an expired code look the same, and late:** the server has one answer for used, taken back, expired and mistyped, and gives it when the sign-in is made, not at Connect. Asking at Connect would tell strangers whether a code is good.
+- **"Whose server it is" is only an address.** The app knows `fleet.example.com`, not who runs it. A name in the invitation would be a claim nobody checks.
+- **B's two optional lines go just when they become useful:** the list goes when the first three lines are done, which is when there's a bot to play as.
+- **Lines 2 and 3 of B's list are one sheet,** so line 3 is almost never pressed.
+- **"Opens on the only bot" (D1-2) hides B's list and A's card** from a friend who comes back after the wait. In the prototype the app opens on the overview as long as one of them is there.
+- **Nothing is for someone who has a sign-in already,** on a new PC: the door assumes an invitation.
+- **Lunar's version can't be told or seen before the test:** one sentence, "Choose 26.4.1 in Lunar once", which the person has to remember.
+- **"Where does it play?" knows only HugoSMP's card:** a preset somebody in the fleet shared isn't offered there.
+
+**What the prototype pretends** beside the table further down: Microsoft's sign-in always succeeds (declined, expired and "this account has no Minecraft" have no screen); the jar never fails its hash check; closing the game hands the bot back; a launcher that's already starting can be cancelled.
+
+**Not measured:** the contrast of D6's screens. The check was stopped when the PC ran out of memory, and waits for the user's go.
 
 ## Recommendation
 **Option B,** with one thing from C: the first press on "Play as this bot" opens "Your Minecraft" in place if it was never set up, so line 4 is a shortcut to it and not the only way.
