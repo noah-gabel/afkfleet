@@ -351,6 +351,16 @@ mod tests {
             };
             let ca = ca();
             std::fs::write(&plane.ca_cert_file, ca.pem()).unwrap();
+            // The agent takes a secret file only when no other user can read it.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(
+                    &plane.ca_cert_file,
+                    std::fs::Permissions::from_mode(0o600),
+                )
+                .unwrap();
+            }
             let token = SecretString::from(format!("afk_et_{}", "TOKEN".repeat(8) + "TOK"));
             let bundle = EnrollmentBundle::new(token, fingerprint(ca.der())).unwrap();
             let (saw, seen) = sync_channel(1);
