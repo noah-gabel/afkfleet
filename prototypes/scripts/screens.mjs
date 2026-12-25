@@ -28,6 +28,7 @@ const preset = (name) => [
   /^Servers/,
   (page) => named(page, "open-preset").filter({ hasText: name }).first().click(),
 ];
+const RENAME_COMMAND = "HugoSMP renames its sell command";
 const COPY = [...preset("HugoSMP"), /^Make my own copy/];
 
 /** The screens a look is measured on: a name, what to open, and the buttons to press. */
@@ -64,7 +65,7 @@ export const WALKS = [
     "D9, a new release asks",
     d9Admin,
     [
-      make("A new release that also has a corrected value"),
+      make("A new release that also has a corrected or suggested value"),
       ...preset("HugoSMP"),
       /^Back to the shipped value/,
     ],
@@ -108,6 +109,71 @@ export const WALKS = [
     d9Admin,
     [/^AfkBot1/, make("The owner of a shared preset changes it")],
   ],
+  [
+    "D9, suggesting another command",
+    d9Admin,
+    [
+      /^BerryBot/,
+      make(RENAME_COMMAND),
+      until("held-job"),
+      ...preset("HugoSMP"),
+      /^Suggest another command for \/sell/,
+    ],
+  ],
+  [
+    "D9, a suggested command",
+    { ...d9, right: "manage" },
+    [
+      /^BerryBot/,
+      make(RENAME_COMMAND),
+      until("held-job"),
+      make("Another admin suggests that command"),
+      until("suggested-command"),
+    ],
+  ],
+  [
+    "D9, a suggested answer",
+    d9Admin,
+    [make("Somebody else suggests a payout's answer to you"), ...preset("HugoSMP")],
+  ],
+  [
+    "D9, an answer that was suggested",
+    d9Admin,
+    [
+      /^BerryBot/,
+      make("HugoSMP confirms a payout in other words"),
+      until("unsure-payout"),
+      /^It arrived/,
+    ],
+  ],
+  [
+    "D9, only a player's chat",
+    d9,
+    [/^BerryBot/, make("After a payout only a player writes something"), until("unsure-payout")],
+  ],
+  ["D9, deleting one's own", d9, [...preset("My HugoSMP"), /^Delete/]],
+  ["D9, a deleted preset", d9Admin, [/^AfkBot1/, make("The owner of a shared preset deletes it")]],
+  [
+    "D9, a deleted preset that stays",
+    d9Admin,
+    [/^AfkBot1/, make("The owner of a shared preset deletes it"), /^Keep it/],
+  ],
+  [
+    "D9, the old version stays",
+    d9Admin,
+    [/^AfkBot1/, make("The owner of a shared preset changes it"), /^Keep the old one/],
+  ],
+  [
+    "D9, a newer version",
+    d9Admin,
+    [
+      /^AfkBot1/,
+      make("The owner of a shared preset changes it"),
+      /^Keep the old one/,
+      /^There's a newer version/,
+    ],
+  ],
+  ["D9, a private preset", d9, [make("sam puts a private preset on Miner_2"), /^Miner_2/]],
   ["D9, what a job types", d9, [/^BerryBot/, /^Change job/, /^Sell/]],
   ["D9, with View alone", { ...d9, right: "view" }, [/^Miner_2/]],
 ];
