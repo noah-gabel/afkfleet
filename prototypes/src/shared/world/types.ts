@@ -42,8 +42,13 @@ export interface Bot {
   tile: TileColour;
   server: ServerId;
   agent: string;
-  /** Who shared it with the person, if it isn't theirs. */
+  /** Whose it is, if it isn't the person's: who shared it with them. */
   sharedBy: string | null;
+  /**
+   * D9: nobody shared it, the person is an Admin and it's a Member's: they manage it by their role, whatever
+   * right the bar gives on what's shared.
+   */
+  byRole?: true;
   state: BotState;
   /** While starting, stopping or reconnecting: when that's done, on the world's clock. */
   settlesAt: number;

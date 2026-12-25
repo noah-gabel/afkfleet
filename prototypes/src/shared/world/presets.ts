@@ -354,6 +354,7 @@ export const MORE_TEXTS: readonly string[] = [
 /** What a new release says about a value that an admin corrected: something else again. */
 export const RELEASE_SAYS: Readonly<Partial<Record<DetailKey, string>>> = {
   title: "Sell your items",
+  sell: "/sellitems",
   button: "Sell everything",
   reply: "Sold {count} {item} for {amount}",
   paid: "{amount} sent to {player}",
@@ -361,12 +362,20 @@ export const RELEASE_SAYS: Readonly<Partial<Record<DetailKey, string>>> = {
   starsLine: "Star count",
 };
 
-/** What HugoSMP says after a payout once it's changed. */
-export const OTHER_PAID = "Payment of {amount} to {player} complete";
+/** What a server says after a payout once it's changed. */
+export const OTHER_PAID: Readonly<Record<ServerId, string>> = {
+  hugo: "Payment of {amount} to {player} complete",
+  example: "{player} received {amount}",
+  creative: "Sent {amount} to {player}",
+};
+
+/** What HugoSMP calls its sell command once it's renamed. */
+export const RENAMED_SELL = "/sellall";
 
 /** Commands a server knows under a second name too. */
 const ALSO: Readonly<Record<string, readonly string[]>> = {
   "/sell": ["/sellmenu"],
+  [RENAMED_SELL]: ["/sellitems"],
   "/balance": ["/bal"],
   "/ah": ["/auction"],
 };
@@ -374,7 +383,10 @@ const ALSO: Readonly<Record<string, readonly string[]>> = {
 /** The version of HugoSMP's preset the prototype opens with. */
 export const FIRST_VERSION = 3;
 
-/** What an admin put in the place of a shipped value, for the whole fleet. */
+/** What a bot types that opens no menu and takes it somewhere else, on every server here. */
+const SPAWN = "/spawn";
+
+/** What an admin put, or suggests, in the place of a shipped value. */
 export interface Correction {
   text: string;
   who: string;
@@ -387,8 +399,29 @@ export interface Shipped {
   version: number;
   details: Details;
   corrections: Readonly<Partial<Record<DetailKey, Correction>>>;
-  /** What's corrected and the newest release says anew: an admin picks one of the two. */
+  /**
+   * D9-8: the commands an admin suggests in the place of the shipped ones. None of them changes a bot: each
+   * types it once someone with Manage on it has accepted (`PresetWorld.takes`).
+   */
+  suggested: Readonly<Partial<Record<DetailKey, Correction>>>;
+  /** What's corrected or suggested and the newest release says anew: an admin picks one of the two. */
   asks: readonly DetailKey[];
+}
+
+/** Which preset is meant: the one that ships for a server, or somebody's own. */
+export type PresetRef = { server: ServerId } | { own: string };
+
+/**
+ * D9-7: a server's answer to a payout that a preset doesn't know, for whoever may change that preset. Who
+ * was paid and how much never got here: they're blanks.
+ */
+export interface Reply {
+  preset: PresetRef;
+  text: string;
+  /** Everyone who suggested the same sentence, the first one first. */
+  by: readonly string[];
+  /** When the last of them did, on the world's clock. */
+  at: number;
 }
 
 /** A preset somebody made themselves, from scratch or as a copy. */
@@ -406,20 +439,29 @@ export interface OwnPreset {
   copied: { version: number; details: Details } | null;
 }
 
-/** A person's own preset on a bot: with the values its people accepted, whatever became of it since. */
+/**
+ * A person's own preset on a bot: with the values its people accepted, whatever became of it since. Its
+ * name and its owner are here too: the preset itself may be deleted by now (D9-10).
+ */
 export interface Picked {
   id: string;
+  name: string;
+  owner: string;
   version: number;
   details: Details;
+  /** Who put it on the bot. */
+  by: string;
   /** The version they said no to. */
   kept: number | null;
+  /** Its owner deleted it, and they said that the bot keeps it. */
+  stays: boolean;
 }
 
 /** What a menu, or a command without one, showed to a bot. */
 export type Opened =
   | { what: "menu"; title: string; slots: readonly (MenuButton | null)[] }
-  /** The server only said something. */
-  | { what: "said"; text: string }
+  /** The server only said something. `moves`: and it took the bot somewhere else. */
+  | { what: "said"; text: string; moves?: boolean }
   /** The bot left before it could look. */
   | { what: "gone" };
 
@@ -448,6 +490,10 @@ export interface PresetWorld {
   own: readonly OwnPreset[];
   /** By the bot's name; one without goes by the preset that ships for its server. */
   picks: Readonly<Record<string, Picked>>;
+  /** By the bot's name: the suggested commands its people accepted. They belong to its setup (D9-8). */
+  takes: Readonly<Record<string, Readonly<Partial<Record<DetailKey, string>>>>>;
+  /** What's suggested as a server's answer to a payout (D9-7). */
+  replies: readonly Reply[];
   look: Look | null;
   /** The latest looks through bots, for the limit. */
   looked: readonly { what: LookAt; at: number }[];
@@ -473,12 +519,17 @@ export function withCorrections({ details, corrections }: Shipped): Details {
 export const differs = (one: Details, other: Details): readonly DetailKey[] =>
   DETAIL_KEYS.filter((key) => one[key] !== other[key]);
 
-/** What didn't fit: which detail, what the bot knew, and what it saw. */
+/** What didn't fit: which detail, what the bot knew, and what it saw. `none`: it goes by no preset at all. */
 export interface Misfit {
   key: DetailKey;
   knows: string;
   sees: string;
+  none?: true;
 }
+
+/** Whether `details` say nothing at all. */
+export const isEmpty = (details: Details): boolean =>
+  Object.values(details).every((value) => value === "");
 
 /** What each task needs to know of a server. The answer to a payout is only known once it's paid. */
 const NEEDS: Partial<Record<TaskKind, readonly DetailKey[]>> = {
@@ -500,7 +551,7 @@ export function lacks(details: Details, kind: TaskKind): readonly DetailKey[] {
 }
 
 /** Whether `knows` does on a server what `is` does there. */
-const fits = (key: DetailKey, knows: string, is: string): boolean =>
+export const fits = (key: DetailKey, knows: string, is: string): boolean =>
   knows === is || (detailOf(key).kind === "command" && ALSO[is]?.includes(knows) === true);
 
 /** The first thing about `kind` that isn't as `known` has it; null if all of it fits. */
@@ -508,7 +559,9 @@ export function misfitOf(kind: TaskKind, known: Details, real: Details): Misfit 
   const key = (NEEDS[kind] ?? []).find(
     (one) => one !== "paid" && !fits(one, known[one], real[one]),
   );
-  return key === undefined ? null : { key, knows: known[key], sees: real[key] };
+  return key === undefined
+    ? null
+    : { key, knows: known[key], sees: real[key], ...(isEmpty(known) ? { none: true } : {}) };
 }
 
 /** Whether a bot that knows `known` can read the balance and the stars on a server that's `real`. */
@@ -519,7 +572,10 @@ export function readsOf(known: Details, real: Details): { balance: boolean; star
 }
 
 /** What isn't as the preset says, in plain words. `server`: its name. */
-export function misfitWords({ key, knows, sees }: Misfit, server: string): string {
+export function misfitWords({ key, knows, sees, none }: Misfit, server: string): string {
+  if (none) {
+    return `${server} has no preset, so it doesn't know what to type there.`;
+  }
   if (knows === "") {
     return `Its preset doesn't say ${inWords(key)}.`;
   }
@@ -632,6 +688,9 @@ export function openedBy(real: Details, command: string, bot: Seen<"balance">): 
   }
   if (is("balance")) {
     return { what: "said", text: `Your balance: ${money(bot.balance)}` };
+  }
+  if (command === SPAWN) {
+    return { what: "said", text: "You're at the spawn now.", moves: true };
   }
   return {
     what: "said",

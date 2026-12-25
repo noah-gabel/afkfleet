@@ -3,7 +3,7 @@
 // (D9-3): what the preset a bot goes by brings shows for everyone who may see the bot.
 import { usePresetSwitch } from "../frame/preset";
 import { serverFor } from "./world/known";
-import { allows, NO_DETAILS, readsOf } from "./world/presets";
+import { allows, isEmpty, NO_DETAILS, readsOf } from "./world/presets";
 
 import type { TaskKind } from "./world/turnTypes";
 import type { Bot } from "./world/types";
@@ -19,7 +19,7 @@ export function usePreset(): (bot: Pick<Bot, "name" | "server">) => PresetState 
   return (bot) => {
     const server = serverFor(world, bot);
     if (server !== null) {
-      return Object.values(server.known).some((value) => value !== "") ? "on" : "none";
+      return isEmpty(server.known) ? "none" : "on";
     }
     return hasPreset(bot) ? (on ? "on" : "off") : "none";
   };

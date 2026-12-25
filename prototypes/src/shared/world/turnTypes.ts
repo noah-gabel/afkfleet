@@ -2,7 +2,7 @@
 // turns with it, one owner of the bot at a time (spike S6). D3's three options are three ways to fill
 // the same plan; what each option itself remembers is its `own` setup.
 import type { Own } from "../../d3/own";
-import type { Misfit } from "./presets";
+import type { Details, Misfit } from "./presets";
 import type { Schedule } from "./schedule";
 
 /** A place in the world. */
@@ -108,6 +108,8 @@ export interface Turn {
   clicked: boolean;
   /** D9: what it finds on the server isn't what the bot's preset says. */
   misfit?: Misfit | undefined;
+  /** D9: what the bot knew of its server when it began. It ends by that, whatever its preset is by then. */
+  knows?: Details | undefined;
   /** What it did so far. */
   count: number;
   money: number;
@@ -228,14 +230,18 @@ export interface BotTurns {
     at: number;
     money: number;
     to: string;
-    /** What the server said. */
+    /** The line after it: the server's answer, or what a player wrote where the server said nothing. */
     said: string;
+    /** The player who wrote it. That's never an answer (D9-7). Null where the server said it. */
+    from: string | null;
     left: boolean;
   } | null;
   /** D9: somebody looks at a menu through it, and its job pauses until then. */
   lookedUntil: number | null;
   /** The bar's: its next payout takes long enough to see something wait for it. */
   slowPayout: boolean;
+  /** The bar's: the server says nothing after its next payout, and only a player writes something. */
+  noReceipt: boolean;
   /** What the job sent and read, the newest first. */
   exchanges: readonly Exchange[];
   /** Since when each task could have had its turn: the bot was on, and its job had it. */

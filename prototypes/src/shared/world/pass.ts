@@ -359,10 +359,10 @@ function takeTurns(
     server: serverFor(world, bot),
   });
   let next = withBot(world, bot.name, () => step.bot);
-  for (const { text, sums } of step.said) {
+  for (const { text, sums, from = null } of step.said) {
     next = sums
       ? soldInChat(next, bot.name, text)
-      : chatted(next, (one) => one.name === bot.name, [{ from: null, text }]);
+      : chatted(next, (one) => one.name === bot.name, [{ from, text }]);
   }
   for (const { sale, ...one } of step.happened) {
     if (sale?.sums === true) {

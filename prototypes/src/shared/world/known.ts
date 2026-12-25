@@ -6,6 +6,7 @@ import {
   NO_DETAILS,
   type OwnPreset,
   type Picked,
+  type PresetRef,
   type PresetWorld,
   type Shipped,
   withCorrections,
@@ -34,19 +35,82 @@ export const withPick = (world: World, bot: string, picked: Picked | null): Worl
     return world;
   }
   const { [bot]: _before, ...picks } = world.presets.picks;
-  return withPresets(world, { picks: picked === null ? picks : { ...picks, [bot]: picked } });
+  // A suggested command it took belongs to the shipped preset, and goes with that.
+  const { [bot]: _took, ...takes } = world.presets.takes;
+  return withPresets(world, {
+    picks: picked === null ? picks : { ...picks, [bot]: picked },
+    takes: picked === null ? world.presets.takes : takes,
+  });
 };
 
 /** Whose bot it is. */
 export const ownerOf = ({ me }: Pick<World, "me">, bot: Pick<Bot, "sharedBy">): string =>
   bot.sharedBy ?? me;
 
-/** What `bot` goes by: the preset somebody picked for it, or the one that ships for its server. */
-export function knownTo({ presets }: World, bot: Pick<Bot, "name" | "server">): Details {
-  const picked = presets?.picks[bot.name];
+/** Which preset a bot goes by. `deleted`: its owner deleted it, and the bot keeps what it had (D9-10). */
+export type GoesBy =
+  | { what: "own"; preset: OwnPreset; pick: Picked }
+  | { what: "deleted"; pick: Picked }
+  | { what: "shipped"; shipped: Shipped }
+  | { what: "none" };
+
+/** The preset somebody picked for `bot`, or the one that ships for its server. */
+export function goesBy({ presets }: World, bot: Pick<Bot, "name" | "server">): GoesBy {
+  const pick = presets?.picks[bot.name];
+  if (pick !== undefined) {
+    const preset = presets?.own.find((one) => one.id === pick.id);
+    return preset === undefined ? { what: "deleted", pick } : { what: "own", preset, pick };
+  }
   const shipped = presets?.shipped[bot.server];
-  return picked?.details ?? (shipped === undefined ? NO_DETAILS : withCorrections(shipped));
+  return shipped === undefined ? { what: "none" } : { what: "shipped", shipped };
 }
+
+/** What `bot` knows by that: with the shipped preset also the suggested commands its people accepted. */
+export function knownTo(world: World, bot: Pick<Bot, "name" | "server">): Details {
+  const by = goesBy(world, bot);
+  switch (by.what) {
+    case "own":
+    case "deleted":
+      return by.pick.details;
+    case "shipped":
+      return { ...withCorrections(by.shipped), ...world.presets?.takes[bot.name] };
+    case "none":
+      return NO_DETAILS;
+  }
+}
+
+/** The preset that would have to change for `bot` to know more; null where nobody can change one. */
+export function refFor(world: World, bot: Pick<Bot, "name" | "server">): PresetRef | null {
+  const by = goesBy(world, bot);
+  return by.what === "own"
+    ? { own: by.preset.id }
+    : by.what === "shipped"
+      ? { server: bot.server }
+      : null;
+}
+
+export const isSameRef = (one: PresetRef, other: PresetRef): boolean =>
+  "own" in one
+    ? "own" in other && one.own === other.own
+    : "server" in other && one.server === other.server;
+
+/** What the preset `ref` says now; undefined once there's none any more. */
+export function detailsOf({ presets }: World, ref: PresetRef): Details | undefined {
+  if ("own" in ref) {
+    return presets?.own.find((one) => one.id === ref.own)?.details;
+  }
+  const shipped = presets?.shipped[ref.server];
+  return shipped === undefined ? undefined : withCorrections(shipped);
+}
+
+/** Without the suggested answers that are in their preset by now, however they got there. */
+export const withRepliesSettled = (world: World): World =>
+  withPresets(world, {
+    replies: (world.presets?.replies ?? []).filter(({ preset, text }) => {
+      const now = detailsOf(world, preset);
+      return now !== undefined && now.paid !== text;
+    }),
+  });
 
 /** What `bot` goes by on its server, and how the server really is; null outside D9. */
 export function serverFor(
@@ -63,7 +127,11 @@ export function serverFor(
 }
 
 /** The preset `bot` goes by, by its name; its server's where it goes by none. */
-export function nameOfPreset({ presets }: World, bot: Pick<Bot, "name" | "server">): string {
-  const id = presets?.picks[bot.name]?.id;
-  return presets?.own.find((one) => one.id === id)?.name ?? serverOf(bot.server).name;
+export function nameOfPreset(world: World, bot: Pick<Bot, "name" | "server">): string {
+  const by = goesBy(world, bot);
+  return by.what === "own"
+    ? by.preset.name
+    : by.what === "deleted"
+      ? by.pick.name
+      : serverOf(bot.server).name;
 }

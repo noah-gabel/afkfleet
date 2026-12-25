@@ -9,6 +9,7 @@ import { Button } from "../ui";
 import { serverFor } from "../world/known";
 import { misfitWords } from "../world/presets";
 import { fixerOf } from "../world/servers";
+import { type Suggestion, suggestedTo } from "../world/suggest";
 import { jobDoing } from "../world/turns";
 import type { Bot, World } from "../world/types";
 import { useWorld } from "../world/world";
@@ -33,21 +34,42 @@ export function heldWords(bot: Bot, world: World): string | null {
   return held == null || server === null ? null : misfitWords(held.misfit, server.name);
 }
 
+/** What an admin suggests in the place of a command that `bot` types now. */
+export const suggestionWords = ({ text, now }: Suggestion): string =>
+  `An admin suggests ${text} in place of ${now}.`;
+
+/** The suggested command that would let the job of `bot` go on; null while there's none. */
+export function heldSuggestion(bot: Bot, world: World): Suggestion | null {
+  const key = bot.turns?.held?.misfit.key;
+  return suggestedTo(world, bot).find((one) => one.key === key) ?? null;
+}
+
 /** Who can put that right, in a short sentence. */
 export function whoFixes(bot: Bot, world: World): string {
   const held = bot.turns?.held;
-  const fixer = held == null ? null : fixerOf(world, bot, held.misfit.key);
-  switch (fixer?.who) {
-    case undefined:
-      return "";
+  if (held == null) {
+    return "";
+  }
+  const suggestion = heldSuggestion(bot, world);
+  if (suggestion !== null) {
+    return suggestionWords(suggestion);
+  }
+  const fixer = fixerOf(world, bot, held.misfit.key);
+  switch (fixer.who) {
     case "me":
       return "You can put that right.";
     case "admin":
       return "An admin can put that right for everyone.";
-    case "release":
-      return "That comes with a new release of afkfleet.";
-    default:
-      return `${fixer?.who} can put that right.`;
+    case "suggests":
+      return fixer.me
+        ? "You can suggest another command."
+        : "An admin can suggest another command.";
+    case "owner":
+      return `${fixer.name} can put that right.`;
+    case "gone":
+      return `${fixer.name} deleted this preset. It needs another one, or a copy.`;
+    case "none":
+      return "Someone with Manage can put one on it.";
   }
 }
 
@@ -76,7 +98,11 @@ function jobProblem(bot: Bot, world: World): string | null {
   }
   // Only who may say something to it is told; for the others the bot just goes on.
   return turns.unsure !== null && !turns.unsure.left
-    ? "It paid out, but the server's answer wasn't one its preset knows. It won't pay again until somebody says so."
+    ? `It paid out, but ${
+        turns.unsure.from === null
+          ? "the server's answer wasn't one its preset knows"
+          : "no answer from the server was found"
+      }. It won't pay again until somebody says so.`
     : (turns.needs?.text ?? null);
 }
 

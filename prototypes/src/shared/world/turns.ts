@@ -102,10 +102,11 @@ interface Hand {
   said: Said[];
 }
 
-/** A line of the server's; `sums` where all of its kind are one line. */
+/** A line of the server's; `sums` where all of its kind are one line. `from`: a player wrote it. */
 export interface Said {
   text: string;
   sums: boolean;
+  from?: string;
 }
 
 /** The bot after one step, with what happened to it. */
@@ -170,9 +171,13 @@ export function stepTurns(
   };
 }
 
+/** What the bot knows of its server: in the middle of a turn that's what it began with. */
+const knownBy = ({ run, server }: Hand): Details | null =>
+  server === null ? null : (run.turn?.knows ?? server.known);
+
 /** The name of a command as the bot knows it, or as every server but D9's has it. */
-const commandOf = ({ server }: Hand, key: DetailKey, usual: string): string =>
-  server === null || server.known[key] === "" ? usual : server.known[key];
+const commandOf = (hand: Hand, key: DetailKey, usual: string): string =>
+  knownBy(hand)?.[key] || usual;
 
 /** Off its spot the job rests, with what acts in the world; in another world nothing can be sent. */
 function keepToSpot(hand: Hand) {
@@ -605,6 +610,7 @@ function beginNext(hand: Hand) {
         hand.server === null
           ? undefined
           : (misfitOf(task.kind, hand.server.known, hand.server.real) ?? undefined),
+      knows: hand.server?.known,
       count: 0,
       money: 0,
     },
@@ -785,6 +791,9 @@ function didNotFit(hand: Hand, turn: Turn, task: Task, misfit: Misfit) {
   }
 }
 
+/** What stands in the chat after a payout the server says nothing to: a player's line is no answer. */
+const PLAYERS_LINE = { from: "NightOwl", text: "payment complete" };
+
 /** What `task` does to the bot at its turn's end, and what it says then. */
 function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boolean } {
   const nothing = turn.count === 0 ? idleReason(hand.bot, task) : null;
@@ -827,33 +836,41 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
         phrase: `paid out ${money(all)} to ${task.to}: ${why}`,
       });
       const answer = paidTo(hand.server?.real.paid || "You paid {player} {amount}", task.to, all);
-      hand.said.push({ text: answer, sums: false });
+      const isAnswered = !hand.run.noReceipt;
+      hand.said.push(isAnswered ? { text: answer, sums: false } : { ...PLAYERS_LINE, sums: false });
       read(hand, "balance", "It read its balance", `Balance: ${money(all)}`);
       sent(
         hand,
         commandOf(hand, "pay", "/pay"),
         `${commandOf(hand, "pay", "/pay")} ${task.to} ${all}`,
       );
-      if (hand.server !== null && hand.server.known.paid !== hand.server.real.paid) {
+      if (hand.server !== null && (!isAnswered || knownBy(hand)?.paid !== hand.server.real.paid)) {
         // The money is gone, and nobody can say whether it arrived. It's never sent again by itself.
-        read(hand, "unsure", "An answer to a payout its preset doesn't know", answer);
+        if (isAnswered) {
+          read(hand, "unsure", "An answer to a payout its preset doesn't know", answer);
+        } else {
+          read(hand, "no-receipt", "No answer from the server to the payout");
+        }
         hand.run = {
           ...hand.run,
+          noReceipt: false,
           unsure: {
             key: task.key,
             at: hand.clock,
             money: all,
             to: task.to,
-            said: answer,
+            said: isAnswered ? answer : PLAYERS_LINE.text,
+            from: isAnswered ? null : PLAYERS_LINE.from,
             left: false,
           },
         };
         hand.happened.push({
           kind: "payout",
-          phrase:
-            "stopped its payouts: the server's answer to the last one wasn't one its preset knows",
+          phrase: isAnswered
+            ? "stopped its payouts: the server's answer to the last one wasn't one its preset knows"
+            : "stopped its payouts: no answer from the server to the last one was found",
         });
-        return { text: "The answer wasn't known", good: false };
+        return { text: isAnswered ? "The answer wasn't known" : "No answer found", good: false };
       }
       read(hand, "paid", "The server confirmed the payout", answer);
       return { text: `Paid out ${money(all)}`, good: true };
@@ -1150,6 +1167,7 @@ export function freshTurns(
     unsure: null,
     lookedUntil: null,
     slowPayout: false,
+    noReceipt: false,
     exchanges: [],
     tally: {},
     outcome: {},

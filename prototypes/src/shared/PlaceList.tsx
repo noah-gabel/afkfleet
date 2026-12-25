@@ -13,6 +13,11 @@ export function PlaceCount({ place }: { place: Place }) {
   const waiting = waitingFor(world);
   return place === "accounts" ? (
     <CountBadge count={waiting.accounts} what="needs sign-in again" />
+  ) : place === "servers" ? (
+    <CountBadge
+      count={waiting.servers}
+      what={`${waiting.servers} suggested for a preset, waiting for you`}
+    />
   ) : place === "admin" ? (
     <CountBadge count={waiting.admin} what="waiting for approval" />
   ) : null;

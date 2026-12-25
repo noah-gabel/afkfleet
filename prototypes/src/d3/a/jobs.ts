@@ -171,7 +171,7 @@ export function restLine({ turns }: Bot, clock: number, speed: number): string |
     return null;
   }
   if (turns.offAt === null) {
-    return "Waits: its server has changed";
+    return turns.held?.misfit.none ? "Waits for a preset" : "Waits: its server has changed";
   }
   return turns.goesOnAt === null
     ? "Paused, not on its spot"
