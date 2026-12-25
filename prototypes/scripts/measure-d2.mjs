@@ -17,6 +17,7 @@ import {
   buttonOf,
   chromium,
   FILE,
+  focused,
   LOOKS,
   linkTo,
   load,
@@ -737,57 +738,6 @@ async function controls() {
     table(["Where", "What"], bad);
   }
   say();
-}
-
-/** Runs in the page: what has the focus in the app, and what's wrong with how it's shown. */
-function focused() {
-  const one = document.activeElement;
-  const app = document.querySelector('[data-slot="app-window"]');
-  if (one === null || !app.contains(one)) {
-    return null;
-  }
-  window.ids ??= new Map();
-  const id = window.ids.get(one) ?? window.ids.size;
-  window.ids.set(one, id);
-  const style = getComputedStyle(one);
-  const wide = Number.parseFloat(style.outlineWidth);
-  const off = Number.parseFloat(style.outlineOffset);
-  const box = one.getBoundingClientRect();
-  let problem = style.outlineStyle === "none" || wide < 2 ? "no outline" : null;
-  if (box.width < 2 || box.height < 2) {
-    problem = "not to be seen";
-  }
-  const ring = wide + off;
-  // What's placed by itself is only cut off by what it's placed in.
-  let isFree = false;
-  for (let up = one.parentElement; problem === null && up !== null; up = up.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(up);
-    const { position } = getComputedStyle(up);
-    if (
-      (overflowX !== "visible" || overflowY !== "visible") &&
-      !(isFree && position === "static")
-    ) {
-      const edge = up.getBoundingClientRect();
-      const cut = Math.max(
-        edge.left - (box.left - ring),
-        edge.top - (box.top - ring),
-        box.right + ring - edge.right,
-        box.bottom + ring - edge.bottom,
-      );
-      if (cut > 1) {
-        problem = `cut off by ${Math.round(cut)} px (${up.dataset.name ?? up.className.toString().slice(0, 40)})`;
-      }
-    }
-    isFree = position === "absolute" || (isFree && position === "static");
-    if (up === app) {
-      break;
-    }
-  }
-  return {
-    id,
-    problem,
-    name: (one.getAttribute("aria-label") ?? one.textContent ?? "").trim().slice(0, 40),
-  };
 }
 
 /** In the user's own file: each texture as it's on the screen beside the same one enlarged by the sum. */
