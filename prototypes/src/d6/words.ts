@@ -52,6 +52,8 @@ export const SHOW_ITEMS = "Show items as they look in Minecraft";
 const ONCE = "One click after you've shown afkfleet your instance once";
 const BY_HAND = `You start the game and pick “${ENTRY_NAME}” in the server list`;
 const WORLDS = "Your worlds aren't touched.";
+/** A field's label within a sentence. */
+const lower = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
 const PICK_IT = `Did you pick “${ENTRY_NAME}” under Multiplayer? If the game shows a welcome first, press Continue.`;
 
 /** Prism, and MultiMC, which it comes from: they do the same. */
@@ -231,7 +233,7 @@ export function endWords(
         what: "Nothing arrived in 3 minutes.",
         tries:
           instance?.by === "name"
-            ? `Check the name first: “${instance.name}”. It has to be exactly the one in ${words.short}. If it's right: ${words.silent}`
+            ? `Check the name first: “${instance.name}”. It has to be exactly ${lower(words.named?.label ?? "its name")}, capitals too. If it's right: ${words.silent}`
             : words.silent,
       };
     case "port":

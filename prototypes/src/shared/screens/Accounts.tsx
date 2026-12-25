@@ -65,6 +65,7 @@ export function Accounts() {
         <Rows>
           {world.accounts.map((account) => {
             const { word, tone, about } = STATE[account.state];
+            const hasBot = world.bots.some(({ name }) => name === account.name);
             return (
               <li
                 data-name="account-row"
@@ -81,7 +82,7 @@ export function Accounts() {
                   </div>
                   <span className="text-note text-muted-foreground">
                     {setup !== undefined && account.state === "approval"
-                      ? "An admin has to approve it. You can set its bot up meanwhile."
+                      ? `An admin has to approve it.${hasBot ? " You can set its bot up meanwhile." : ""}`
                       : (about ?? sharing(account))}
                   </span>
                 </div>
@@ -103,7 +104,7 @@ export function Accounts() {
                       Share
                     </Button>
                   )}
-                  {account.state === "approval" && setup === undefined ? null : (
+                  {!hasBot ? null : (
                     <Button
                       variant="outline"
                       size="sm"
