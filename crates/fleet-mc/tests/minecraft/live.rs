@@ -426,13 +426,22 @@ async fn the_drop_key(bench: &Bench, drops: Drops) {
     ] {
         // One the slot never held: a server tells only what changed.
         replace(bench, "hotbar.0", "minecraft:dirt 2").await;
-        ticks_pass(&bench.session, 3).await;
-        let stack = match before {
-            0 => "minecraft:air".to_owned(),
-            count => format!("minecraft:cobblestone {count}"),
+        until(bench, "2 dirt in the hand", |known| {
+            holds(known, 36, "2 minecraft:dirt")
+        })
+        .await;
+        let (stack, known_as) = match before {
+            0 => ("minecraft:air".to_owned(), String::new()),
+            count => (
+                format!("minecraft:cobblestone {count}"),
+                format!("{count} minecraft:cobblestone"),
+            ),
         };
         replace(bench, "hotbar.0", &stack).await;
-        ticks_pass(&bench.session, 3).await;
+        until(bench, "the stack to drop from", |known| {
+            holds(known, 36, &known_as)
+        })
+        .await;
         assert_eq!(the_bots_count(bench).await, (Some(before), before));
         let from = heard_so_far(bench);
 
