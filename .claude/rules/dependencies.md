@@ -25,7 +25,7 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 
 | Area | Concern | Crate |
 |---|---|---|
-| Domain & runtime | Minecraft | `azalea` (fleet-mc only) |
+| Domain & runtime | Minecraft | `azalea` (fleet-mc only; by git at one commit, `b6c40c3734`, until its next release: ADR-0055, ADR-0064) |
 | | Translations | `azalea-language` (fleet-mc only, for its bounded renderer; chat components come from `azalea::chat`) |
 | | Time zones | `jiff` `=1.0.1` (fleet-script only, for `clock.local`: `std` and `tzdb-bundle-always`, so the IANA data is compiled in and never read from the system; chrono stays the time type, and `chrono-tz` is never added; ADR-0038, ADR-0052) |
 | | Script engine | `rhai` `=1.27.0` (fleet-script only, by a `deny.toml` wrapper entry; `sync`, `no_module`, `no_time`, `no_custom_syntax`, never `unchecked` or `internals`; ADR-0036, ADR-0040) |
@@ -52,7 +52,7 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 | | OpenAPI | `utoipa`, `utoipa-axum` |
 | | DB | `sqlx` (sqlite) |
 | | gRPC | `tonic`, `tonic-prost`, `prost`, `tonic-prost-build`, `protox` |
-| | TLS | `rustls` (**aws-lc-rs provider only**) |
+| | TLS | `rustls` (**aws-lc-rs provider only**, installed by every binary before anything connects; azalea compiles `ring` into the builds that contain fleet-mc, where nothing installs it, and `scripts/ring-check.mjs` in `just deny` keeps it out of every other member's build; ADR-0064) |
 | | PKI | `rcgen` (Ed25519 keys from getrandom bytes only, never `KeyPair::generate`; ADR-0019) |
 | | Certificate parsing | `x509-parser` (fleet-server; rcgen 0.14 no longer reads certificates; ADR-0019; fleet-agent, for its certificate's two dates; ADR-0027) |
 | | HTTP client | `reqwest` (rustls) |
