@@ -502,7 +502,7 @@ function ValueField({
         <p data-name="open-menu-says" className="text-note text-muted-foreground">
           {value === "" || wrong !== null
             ? "Fill in the command, and the menu can be opened to point at its button."
-            : `${bot.name} types ${value} on the server, and its job pauses for a moment. It only looks: it clicks nothing.`}
+            : `${bot.name} types ${value}. If this command does more than open a menu, that happens too. Its job pauses for a moment, and nothing in the menu is clicked.`}
         </p>
       ) : null}
       <SeenInstead
