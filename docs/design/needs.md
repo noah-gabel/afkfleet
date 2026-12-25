@@ -183,7 +183,7 @@ Decided on 2026-12-23 and 24 (D2-1 to D2-10, D3-9, T-5, D1-11). The look needs a
 - **The unit tests' stand-ins** learn what the motion asks of the browser (frames, the size observer, the reduced-motion query).
 
 ## D9: server presets
-Decided on 2026-12-24 and 25 (D9-1 to D9-13). Almost all of it is new; "exists" is said where something does. What the architecture review found is summed up in [D9](D9-presets.md), "What the reviews found"; the order to build in is the user's: the shipped presets, then an admin's corrections, then people's own presets, with one form of file from the start.
+Decided on 2026-12-24 and 25 (D9-1 to D9-14). Almost all of it is new; "exists" is said where something does. What the architecture review found is summed up in [D9](D9-presets.md), "What the reviews found"; the order to build in is the user's: the shipped presets, then an admin's corrections, then people's own presets, with one form of file from the start.
 
 ### A preset, as a type (fleet-core) and as a file
 One form for a shipped preset, a person's own and a copy (D9-1). It holds values only: no code, no markup, nothing of a person.
