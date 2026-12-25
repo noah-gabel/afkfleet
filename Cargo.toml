@@ -27,7 +27,8 @@ updates_from = "0.1.0"
 # Version policy (ADR-0009): a caret requirement on the full version, with Cargo.lock as
 # the exact pin; `=` only where semver can't express the constraint (azalea).
 # Features that choose a TLS stack or crypto provider are fixed here: rustls with
-# aws-lc-rs only; no ring, native-tls or webpki-roots. All other features are enabled
+# aws-lc-rs only; no native-tls or webpki-roots, and ring only where azalea brings it, in the
+# builds that hold fleet-mc, never installed (ADR-0064). All other features are enabled
 # by the member that uses the crate.
 [workspace.dependencies]
 # Workspace crates, by path (unpublished, so no version).
@@ -50,18 +51,18 @@ fleet-server = { path = "crates/fleet-server" }
 fleet-startup = { path = "crates/fleet-startup" }
 fleet-testkit = { path = "crates/fleet-testkit" }
 
-# azalea: one exact commit of azalea's own `main` (ADR-0055, Z2, its amendment of
-# 2026-12-18): "fix RelativeMovements", 0.17.0+mc26.4.1, protocol 779. By `rev` with all
+# azalea: one exact commit of azalea's own `main` (ADR-0055, Z2; the commit is ADR-0064's):
+# "use proper codec for reading shadow colors", 0.17.0+mc26.4.1, protocol 779. By `rev` with all
 # 40 hex digits, never a branch or a tag; `version` stays, so a commit of another azalea
 # version fails to resolve until the pin is changed on purpose. Back to crates.io at
 # azalea's next release. fleet-mc only. Without default features: `log` would add Bevy's
 # LogPlugin to every App, and `packet-event` floods the event channel (ADR-0008 §4).
 # fleet-mc enables `online-mode`.
-azalea = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0", default-features = false }
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "b6c40c373424ebbf5bf721a81862f6570651f5f3", version = "=0.17.0", default-features = false }
 # azalea-language: the same commit as azalea, which already depends on it. fleet-mc only,
 # for its bounded renderer of server text: azalea doesn't re-export it, and its own
 # rendering grows exponentially (ADR-0011). The chat components come from `azalea::chat`.
-azalea-language = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0" }
+azalea-language = { git = "https://github.com/azalea-rs/azalea", rev = "b6c40c373424ebbf5bf721a81862f6570651f5f3", version = "=0.17.0" }
 
 # argon2: fleet-server's password service (Argon2id). Without default features, so its
 # `getrandom` is off and salts come from the SecureRandom port through
@@ -186,12 +187,16 @@ rcgen = { version = "0.14.10", default-features = false }
 rpassword = "7.5.4"
 # reqwest: TLS is fixed here, `rustls` (aws-lc-rs + platform verifier), never native-tls.
 # fleet-mc enables nothing else: it only names `reqwest::Proxy` in azalea's `AccountTrait`,
-# and azalea-auth already builds reqwest with `rustls` (ADR-0011). fleet-client enables
+# and azalea-auth builds reqwest without a provider of its own (`rustls-no-provider`), so this
+# feature is what gives azalea's requests aws-lc-rs even before the agent has installed it
+# (ADR-0011, ADR-0064). fleet-client enables
 # nothing else either: it writes and reads JSON with serde_json and builds queries on
 # reqwest's `Url` (ADR-0017).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 # rustls: the default features select the aws-lc-rs provider, which the agent installs
-# at startup; never ring (deny.toml) (ADR-0014). 0.23.46 is a security floor:
+# at startup, as every binary does; never ring's, which azalea compiles in beside it wherever
+# fleet-mc is, so that rustls has no default of its own there (ADR-0014, ADR-0064). 0.23.46 is
+# a security floor:
 # RUSTSEC-2026-0346 to 0349.
 rustls = "0.23.46"
 # secrecy: `SecretString` with a redacted `Debug`; it has no default features and only

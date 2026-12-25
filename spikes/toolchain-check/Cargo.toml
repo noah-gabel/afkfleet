@@ -15,11 +15,15 @@ description = "Shows that the pinned nightly compiles the pinned azalea, and tha
 # 0.17.0+mc26.4.1: the same commit of azalea's own `main` as the workspace's (ADR-0055, Z2),
 # by `rev` with all 40 hex digits. Semver ignores the `+mc…` part, hence the exact `=`
 # version beside it. The same features as fleet-mc's.
-azalea = { git = "https://github.com/azalea-rs/azalea", rev = "d8efbb83a81d9acc73c1ed405291f825602c4dc1", version = "=0.17.0", default-features = false, features = ["online-mode"] }
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "b6c40c373424ebbf5bf721a81862f6570651f5f3", version = "=0.17.0", default-features = false, features = ["online-mode"] }
 # For `fetch-token` (src/bin/fetch-token.rs), the real-account check's token step: the HTTP
 # client azalea-auth's calls take, and a runtime to run them on. Both at the versions this
 # lockfile holds through azalea already, with no feature that brings in another package.
 reqwest = { version = "0.13.5", default-features = false }
+# For `fetch-token` too: aws-lc-rs, which it installs before it builds that client. azalea
+# compiles rustls with ring and reqwest without a provider, so a client built before one is
+# installed panics, and ring is never the one (ADR-0064). As the workspace's.
+rustls = "0.23.46"
 tokio = { version = "1.54.1", default-features = false, features = ["rt"] }
 
 # azalea's own manifest names simdnbt by git without a revision; its crates.io release

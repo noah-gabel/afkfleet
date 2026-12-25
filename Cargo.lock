@@ -107,12 +107,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
-name = "android_log-sys"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84521a3cf562bc62942e294181d9eef17eb38ceb8c68677bc49f144e4c3d4f8d"
-
-[[package]]
 name = "android_system_properties"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -593,7 +587,7 @@ dependencies = [
 [[package]]
 name = "azalea"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-auth",
  "azalea-block",
@@ -611,7 +605,6 @@ dependencies = [
  "azalea-world",
  "bevy_app",
  "bevy_ecs",
- "bevy_log",
  "bevy_tasks",
  "derive_more",
  "futures",
@@ -632,7 +625,7 @@ dependencies = [
 [[package]]
 name = "azalea-auth"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-buf",
  "azalea-codec",
@@ -642,6 +635,7 @@ dependencies = [
  "indexmap 2.14.2",
  "reqwest",
  "rsa",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -653,7 +647,7 @@ dependencies = [
 [[package]]
 name = "azalea-block"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-block-macros",
  "azalea-buf",
@@ -663,7 +657,7 @@ dependencies = [
 [[package]]
 name = "azalea-block-macros"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -673,7 +667,7 @@ dependencies = [
 [[package]]
 name = "azalea-brigadier"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-buf",
  "azalea-chat",
@@ -683,14 +677,13 @@ dependencies = [
 [[package]]
 name = "azalea-buf"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-buf-macros",
  "azalea-codec",
  "byteorder",
  "indexmap 2.14.2",
  "serde_json",
- "simd-json",
  "simdnbt",
  "thiserror 2.0.21",
  "tracing",
@@ -700,7 +693,7 @@ dependencies = [
 [[package]]
 name = "azalea-buf-macros"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -710,7 +703,7 @@ dependencies = [
 [[package]]
 name = "azalea-chat"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-buf",
  "azalea-codec",
@@ -724,7 +717,7 @@ dependencies = [
 [[package]]
 name = "azalea-client"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "async-compat",
  "azalea-auth",
@@ -756,19 +749,19 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 
 [[package]]
 name = "azalea-codec"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-codec-macros",
  "indexmap 2.14.2",
  "serde",
  "serde_json",
- "simd-json",
  "simdnbt",
  "thiserror 2.0.21",
  "uuid",
@@ -777,7 +770,7 @@ dependencies = [
 [[package]]
 name = "azalea-codec-macros"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -787,7 +780,7 @@ dependencies = [
 [[package]]
 name = "azalea-core"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-buf",
  "azalea-codec",
@@ -805,7 +798,7 @@ dependencies = [
 [[package]]
 name = "azalea-crypto"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "aes",
  "azalea-buf",
@@ -826,7 +819,7 @@ dependencies = [
 [[package]]
 name = "azalea-entity"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-block",
  "azalea-buf",
@@ -848,7 +841,7 @@ dependencies = [
 [[package]]
 name = "azalea-inventory"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-auth",
  "azalea-buf",
@@ -868,7 +861,7 @@ dependencies = [
 [[package]]
 name = "azalea-inventory-macros"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -878,7 +871,7 @@ dependencies = [
 [[package]]
 name = "azalea-language"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "compact_str 0.10.0",
  "serde_json",
@@ -887,7 +880,7 @@ dependencies = [
 [[package]]
 name = "azalea-physics"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-block",
  "azalea-core",
@@ -905,7 +898,7 @@ dependencies = [
 [[package]]
 name = "azalea-physics-collision"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-block",
  "azalea-core",
@@ -915,7 +908,7 @@ dependencies = [
 [[package]]
 name = "azalea-protocol"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-auth",
  "azalea-block",
@@ -940,7 +933,6 @@ dependencies = [
  "parking_lot 0.13.0",
  "reqwest",
  "serde_json",
- "simd-json",
  "simdnbt",
  "socks5-impl",
  "spki",
@@ -954,7 +946,7 @@ dependencies = [
 [[package]]
 name = "azalea-protocol-macros"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -964,7 +956,7 @@ dependencies = [
 [[package]]
 name = "azalea-registry"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-auth",
  "azalea-block",
@@ -976,10 +968,8 @@ dependencies = [
  "azalea-registry-macros",
  "crc32c",
  "indexmap 2.14.2",
- "parking_lot 0.13.0",
  "rustc-hash 2.1.3",
  "serde_json",
- "simd-json",
  "simdnbt",
  "thiserror 2.0.21",
  "tracing",
@@ -989,7 +979,7 @@ dependencies = [
 [[package]]
 name = "azalea-registry-builtin"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-buf",
  "azalea-codec",
@@ -1000,7 +990,7 @@ dependencies = [
 [[package]]
 name = "azalea-registry-macros"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -1009,7 +999,7 @@ dependencies = [
 [[package]]
 name = "azalea-world"
 version = "0.17.0+mc26.4.1"
-source = "git+https://github.com/azalea-rs/azalea?rev=d8efbb83a81d9acc73c1ed405291f825602c4dc1#d8efbb83a81d9acc73c1ed405291f825602c4dc1"
+source = "git+https://github.com/azalea-rs/azalea?rev=b6c40c373424ebbf5bf721a81862f6570651f5f3#b6c40c373424ebbf5bf721a81862f6570651f5f3"
 dependencies = [
  "azalea-block",
  "azalea-buf",
@@ -1087,14 +1077,11 @@ dependencies = [
  "bevy_reflect",
  "bevy_tasks",
  "bevy_utils",
- "console_error_panic_hook",
  "ctrlc",
  "downcast-rs",
  "log",
  "thiserror 2.0.21",
  "variadics_please",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]
@@ -1162,24 +1149,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bevy_log"
-version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00742ce2ead8eb76bce32d6049f0ff4b8b60dc8da51a7bc764c69bcc4b32a061"
-dependencies = [
- "android_log-sys",
- "bevy_app",
- "bevy_ecs",
- "bevy_platform",
- "bevy_utils",
- "tracing",
- "tracing-log",
- "tracing-oslog",
- "tracing-subscriber",
- "tracing-wasm",
-]
-
-[[package]]
 name = "bevy_macro_utils"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1209,7 +1178,6 @@ dependencies = [
  "spin 0.12.3",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "web-time",
  "windows-sys 0.61.2",
 ]
 
@@ -1300,7 +1268,6 @@ version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b1565ae7a124e68a39321620c5339eb501694357c40f50a74413034ed683cdf9"
 dependencies = [
- "async-channel",
  "bevy_platform",
  "disqualified",
  "indexmap 2.14.2",
@@ -1846,16 +1813,6 @@ dependencies = [
  "encode_unicode",
  "libc",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "console_error_panic_hook"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a06aeb73f470f66dcdbf7223caeebb85984942f22f1adb2a088cf9668146bbbc"
-dependencies = [
- "cfg-if",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -3042,15 +2999,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "float-cmp"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b09cf3155332e944990140d967ff5eceb70df778b34f77d8075db46e4704e6d8"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "flume"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3590,16 +3538,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "halfbrown"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c7ed2f2edad8a14c8186b847909a41fbb9c3eafa44f88bd891114ed5019da09"
-dependencies = [
- "hashbrown 0.16.1",
- "serde",
 ]
 
 [[package]]
@@ -6565,13 +6503,14 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "aws-lc-rs",
  "log",
  "once_cell",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
@@ -7071,19 +7010,6 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
-
-[[package]]
-name = "simd-json"
-version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8f2e4d523646f7da6dde3983bd18ede0babc21c258ab708b3dd93ea0259719d"
-dependencies = [
- "halfbrown",
- "serde",
- "serde_json",
- "simdutf8",
- "value-trait",
-]
 
 [[package]]
 name = "simd_cesu8"
@@ -8579,18 +8505,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tracing-oslog"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d76902d2a8d5f9f55a81155c08971734071968c90f2d9bfe645fe700579b2950"
-dependencies = [
- "cc",
- "cfg-if",
- "tracing-core",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "tracing-serde"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8619,17 +8533,6 @@ dependencies = [
  "tracing-core",
  "tracing-log",
  "tracing-serde",
-]
-
-[[package]]
-name = "tracing-wasm"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4575c663a174420fa2d78f4108ff68f65bf2fbb7dd89f33749b6e826b3626e07"
-dependencies = [
- "tracing",
- "tracing-subscriber",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -8883,18 +8786,6 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
-
-[[package]]
-name = "value-trait"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "545a3d7089f11f1741d12963c057adf9443fc24325110a6a6daf582e825fd51b"
-dependencies = [
- "float-cmp",
- "halfbrown",
- "itoa",
- "ryu",
-]
 
 [[package]]
 name = "variadics_please"
