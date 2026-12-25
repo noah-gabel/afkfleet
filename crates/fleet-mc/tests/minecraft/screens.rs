@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use azalea::BlockPos;
 use azalea::app::{App, Update};
-use azalea::client_inventory::ensure_has_sent_carried_item;
+use azalea::client_inventory::{SetSelectedHotbarSlotEvent, ensure_has_sent_carried_item};
 use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::message::MessageReader;
@@ -84,6 +84,9 @@ pub(crate) struct Wire {
     /// The same for the frame in which the next `Respawn` packet comes: the
     /// server hasn't heard yet that the bot's client has loaded.
     pub(crate) says_at_a_respawn: Vec<ServerboundGamePacket>,
+    /// The hotbar slot the bot selects in the frame in which the server next
+    /// names one: before the game tick that would answer it.
+    pub(crate) goes_back_to: Option<u8>,
 }
 
 /// A line for `Wire::talk`, for a packet of the bot's that belongs there.
@@ -207,6 +210,12 @@ fn record(
                         let tick = wire.ticks;
                         wire.talk.push((tick, format!("server: {line}")));
                         wire.heard.push(line);
+                    }
+                    if let ClientboundGamePacket::SetHeldSlot(_) = &*received.packet
+                        && let Some(slot) = wire.goes_back_to.take()
+                    {
+                        let entity = received.entity;
+                        commands.trigger(SetSelectedHotbarSlotEvent { entity, slot });
                     }
                     if let ClientboundGamePacket::Respawn(_) = &*received.packet {
                         for packet in core::mem::take(&mut wire.says_at_a_respawn) {

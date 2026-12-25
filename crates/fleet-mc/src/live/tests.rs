@@ -253,10 +253,10 @@ impl Scene {
     /// The hotbar slots the bot names to the server from now on.
     fn named(&mut self) -> Arc<Mutex<Vec<u16>>> {
         let named = Arc::new(Mutex::new(Vec::new()));
-        let names = Arc::clone(&named);
+        let heard = Arc::clone(&named);
         self.app.add_observer(move |sent: On<SendGamePacketEvent>| {
             if let ServerboundGamePacket::SetCarriedItem(held) = &sent.packet {
-                names.lock().unwrap().push(held.slot);
+                heard.lock().unwrap().push(held.slot);
             }
         });
         named
@@ -1059,7 +1059,7 @@ fn a_bot_names_no_slot_the_server_has_already(
     #[case] selected: u8,
     #[case] data_to_keep: u8,
     #[case] servers: Option<u32>,
-    #[case] names: &[u16],
+    #[case] sent_too: &[u16],
     #[case] then: u8,
 ) {
     let mut scene = Scene::told();
@@ -1077,7 +1077,7 @@ fn a_bot_names_no_slot_the_server_has_already(
         scene.ticks(Duration::ZERO);
     }
 
-    assert_eq!(*named.lock().unwrap(), names);
+    assert_eq!(*named.lock().unwrap(), sent_too);
     assert_eq!(scene.selected(), then);
     assert_eq!(held_and_known(&scene.facts()), (Some(then), 41));
 }
