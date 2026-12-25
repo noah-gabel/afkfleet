@@ -156,6 +156,15 @@ async fn what_the_bot_does_after_a_death(bench: &Bench, keeps: bool) {
     respawns(bench).await;
     let talk = talk_since(bench, from);
     assert_eq!(the_servers_held(bench).await, 4);
+    // Paper named it. To vanilla the bot does, in the very tick in which it
+    // says that its client has loaded: before that the server hears nothing
+    // of what the bot does, and after it the slot is right.
+    if bench.name == "vanilla" {
+        let loaded = (talk.iter().position(|line| line.ends_with("bot: loaded"))).unwrap();
+        let tick = talk[loaded].split(':').next().unwrap();
+        let next = talk.get(loaded + 1).map(String::as_str);
+        assert_eq!(next, Some(format!("{tick}: bot: holds slot 4").as_str()));
+    }
 
     bench.put(0.5, 0.5, -90.0).await;
     replace(bench, "hotbar.0", "minecraft:dirt 5").await;

@@ -364,6 +364,11 @@ async fn a_lectern(bench: &Bench) {
 
 /// How many items the server has in the bot's hand, by its own word.
 async fn the_servers_count(bench: &Bench) -> u32 {
+    // Asked first: a hand without an item has no count to tell.
+    let empty = format!("execute unless items entity {NAME} weapon.mainhand *");
+    if bench.rcon(&empty).await.starts_with("Test passed") {
+        return 0;
+    }
     let told = bench
         .rcon(&format!("data get entity {NAME} SelectedItem.count"))
         .await;
