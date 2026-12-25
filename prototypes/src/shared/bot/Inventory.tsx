@@ -5,10 +5,11 @@
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useControls } from "../../frame/rights";
 import { useTip } from "../../frame/window";
+import { useActivity } from "../activity";
 import { ItemIcon } from "../icons";
 import { Rolling } from "../motion/Rolling";
 import { useStackLeaving, useStacks } from "../motion/useStacks";
-import { HAS_TEXTURES } from "../pictures/Pixels";
+import { useTextures } from "../pictures/Pixels";
 import { cx, Panel } from "../ui";
 import { wasAsked } from "../world/change";
 import type { Bot, Item } from "../world/types";
@@ -40,6 +41,8 @@ export function Inventory({ bot }: { bot: Bot }) {
   const named = slots.find((slot) => slot.at === picked) ?? null;
   const used = bot.slots.filter((item) => item !== null).length;
   const grid = useRef<HTMLDivElement>(null);
+  const row = useSlots();
+  const Under = useActivity()?.setup?.UnderInventory;
   const { world, act } = useWorld();
   const own = wasAsked(world, [bot]);
   const controls = useControls()(bot);
@@ -95,9 +98,9 @@ export function Inventory({ bot }: { bot: Bot }) {
         onKeyDown={onKeyDown}
         className="@container flex max-w-[26rem] flex-col gap-2"
       >
-        <div className={SLOTS}>{worn.map(cell)}</div>
-        <div className={SLOTS}>{bag.map(cell)}</div>
-        <div className={cx(SLOTS, "rule-t pt-2")}>{hotbar.map(cell)}</div>
+        <div className={row}>{worn.map(cell)}</div>
+        <div className={row}>{bag.map(cell)}</div>
+        <div className={cx(row, "rule-t pt-2")}>{hotbar.map(cell)}</div>
       </div>
       <p className="mt-2 min-h-5 text-note text-muted-foreground">
         {named === null || named.item === null ? (
@@ -111,6 +114,7 @@ export function Inventory({ bot }: { bot: Bot }) {
           </>
         )}
       </p>
+      {Under === undefined ? null : <Under />}
     </Panel>
   );
 }
@@ -119,9 +123,10 @@ export function Inventory({ bot }: { bot: Bot }) {
  * Nine slots beside each other. A texture has its size in whole pixels, so there a slot is never smaller
  * than one with its frame, and the gaps give way first.
  */
-export const SLOTS = HAS_TEXTURES
-  ? "grid grid-cols-9 gap-[clamp(0px,calc((100cqi-9*(var(--pixel)*16+2px))/8),4px)]"
-  : "grid grid-cols-9 gap-1";
+export const useSlots = (): string =>
+  useTextures()
+    ? "grid grid-cols-9 gap-[clamp(0px,calc((100cqi-9*(var(--pixel)*16+2px))/8),4px)]"
+    : "grid grid-cols-9 gap-1";
 
 /** The slot itself, which stays while its stack comes and goes. The held one has the accent's frame. */
 const CELL = "relative block aspect-square";

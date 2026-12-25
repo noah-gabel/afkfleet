@@ -7,7 +7,7 @@ import { cx, Panel } from "../ui";
 import { hourOf } from "../world/change";
 import type { Bot, ChatLine } from "../world/types";
 import { useWorld } from "../world/world";
-import { isHere } from "./state";
+import { isHere, isOnline } from "./state";
 import { useChatWords } from "./wording";
 
 /** The server's lines for an hour's sales: the last one and how many there were, or all of them. */
@@ -133,7 +133,9 @@ export function Chat({
         className="relative flex h-52 scroll-m-2 flex-col gap-0.5 overflow-y-auto rounded-md bg-console-bg p-2 font-mono text-xs leading-5 text-console-fg"
       >
         {last === undefined ? (
-          <li className="text-console-muted">Nothing yet. Start the bot to read the chat.</li>
+          <li className="text-console-muted">
+            {isOnline(bot) ? "Nothing yet." : "Nothing yet. Start the bot to read the chat."}
+          </li>
         ) : null}
         {lines.map((line) => (
           <li
