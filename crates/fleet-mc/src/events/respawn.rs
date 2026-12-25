@@ -333,10 +333,10 @@ mod tests {
     }
 
     /// On a far move the server names the bot's new surroundings first and
-    /// then forgets the old chunks. azalea kept such a chunk for as long as
-    /// the session ran, until its `c0431bdf0f` (ADR-0064), so a bot that's
-    /// teleported again and again held more and more of them, and went on
-    /// reading blocks the server no longer tells it about.
+    /// then forgets the old chunks. Until its `c0431bdf0f` (ADR-0064) azalea
+    /// kept such a chunk until another took its place in the bot's view, so a
+    /// bot that was teleported went on reading blocks the server no longer
+    /// tells it about.
     #[test]
     fn a_chunk_the_server_forgets_after_a_far_move_is_gone() {
         let home = ChunkPos::new(0, 0);

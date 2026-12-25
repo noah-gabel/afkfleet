@@ -1,5 +1,6 @@
 // Tests for justfile.mjs. Run with `just scripts-test`.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { readJustfile, recipeBody, recipeDependencies, recipeParameters } from "./justfile.mjs";
@@ -87,5 +88,27 @@ describe("the deny recipe", () => {
     const others = recipeBody("deny", readJustfile()).filter((line) => !line.startsWith("cargo "));
 
     assert.deepEqual(others, ["node scripts/ring-check.mjs"]);
+  });
+
+  // A job that only installs Rust would run that script on whatever Node its runner's image
+  // ships, or none: the weekly audit's job did.
+  it("is run only by CI jobs that set up Node, which its last step needs", () => {
+    const workflows = new URL("../.github/workflows/", import.meta.url);
+    const jobs = readdirSync(workflows)
+      .filter((file) => file.endsWith(".yml"))
+      .flatMap((file) =>
+        readFileSync(new URL(file, workflows), "utf8")
+          .split(/^(?= {2}[\w-]+:\r?$)/m)
+          .filter((job) => /^ +- run: just deny\r?$/m.test(job))
+          .map((job) => ({ file, name: job.slice(0, job.indexOf(":")).trim(), job })),
+      );
+
+    assert.deepEqual(jobs.map(({ file, name }) => `${file}: ${name}`).sort(), [
+      "audit.yml: cargo-deny",
+      "ci.yml: deny",
+    ]);
+    for (const { file, name, job } of jobs) {
+      assert.match(job, /^ +- uses: actions\/setup-node@[0-9a-f]{40} /m, `${file}: ${name}`);
+    }
   });
 });
