@@ -13,7 +13,7 @@ import { useShell } from "../shared/shell";
 import { Button } from "../shared/ui";
 import { serverOf } from "../shared/world/jobs";
 import { goesBy, isSameRef, knownTo } from "../shared/world/known";
-import type { DetailKey, PresetRef } from "../shared/world/presets";
+import { answersIn, type DetailKey, type PresetRef } from "../shared/world/presets";
 import { fixerOf } from "../shared/world/servers";
 import { mayChange, replyOf } from "../shared/world/suggest";
 import type { Bot, World } from "../shared/world/types";
@@ -172,7 +172,7 @@ export function UnsurePayout({ bot }: { bot: Bot }) {
   const answered = unsure.from === null;
   // Who was paid, and how much, leaves the bot's page as blanks only (D9-7).
   const blank = replyOf(world, bot)?.text ?? null;
-  const isKnown = blank !== null && knownTo(world, bot).paid === blank;
+  const isKnown = blank !== null && answersIn(knownTo(world, bot).paid).includes(blank);
   const again = !answered
     ? "Only a line of the server's counts as its answer, so there's nothing to add to the preset."
     : isKnown

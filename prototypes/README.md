@@ -161,7 +161,7 @@ By keyboard: Tab goes to the sidebar's lines or the menu's buttons as one stop, 
 | To see | Do this |
 |---|---|
 | It stops, and what "It arrived" does | Open `BerryBot`, then **HugoSMP confirms a payout in other words**: that payout stops, the job goes on. **It arrived: go on** says whom the answer is suggested to; **Leave it stopped** suggests nothing |
-| The suggestion, for the admin | As the admin, **Make it happen**, **Somebody else suggests a payout's answer to you**: a count at **Servers**, and the whole sentence at "What the server says after a payout", with blanks for who and how much. Once more, and it's suggested by 2 people. **Add it** makes it a correction |
+| The suggestion, for the admin | As the admin, **Make it happen**, **Somebody else suggests a payout's answer to you**: a count at **Servers**, and the whole sentence at "What the server says after a payout", with blanks for who and how much. Once more, and it's suggested by 2 people. **Add it** puts it beside the answers the preset knows: a payout with any of them counts as paid. **Back to the shipped value** takes the added ones out again |
 | The same for a preset's owner | As the user: it's for `kim`'s shared **Example Survival** |
 | Only a player wrote something | Open `BerryBot`, then **After a payout only a player writes something**: nothing is suggested, whatever you press |
 
@@ -194,6 +194,7 @@ The design track added these to the decisions, or read them so. Each can be seen
 | What | Where |
 |---|---|
 | Who was paid and how much are blanks in a suggested answer (D9-7) | **Add it**, on the preset's screen |
+| A preset can know several answers to a payout, and an added one replaces none (D9-7) | The same; **Correct** beside it has one answer a line |
 | Once a release has a command of its own beside a suggested one, an admin picks (D9-8) | **A new release that also has a corrected or suggested value** |
 | "What it sent and read" and the balance stay as they are under a private preset (D9-9) | `Miner_2`'s page after **sam puts a private preset on Miner_2** |
 | Of other people's bots, the delete says only that they keep their version (D9-10) | **Example Survival**, **Delete**, as the user |

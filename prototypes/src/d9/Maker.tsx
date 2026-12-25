@@ -28,6 +28,8 @@ import {
   READINGS,
   readAs,
   sidebarOf,
+  tidied,
+  withAnswer,
   withCorrections,
   wrongIn,
 } from "../shared/world/presets";
@@ -37,7 +39,7 @@ import { useWorld } from "../shared/world/world";
 import { AnswersSheet, MenuSheet, pickLabel, pointedAt, SidebarSheet } from "./Looks";
 import { SeenInstead } from "./SeenInstead";
 import { ownScreen } from "./screens";
-import { Pattern } from "./Value";
+import { Value } from "./Value";
 import { goByOwn, presetsOf, together } from "./words";
 
 /** What the form starts from. */
@@ -144,7 +146,8 @@ export function Maker({ from }: { from: From }) {
   const name = filled.name.trim();
   const save = () => {
     const { bot: _bot, ...draft } = filled;
-    act({ type: "keep-preset", preset: { ...draft, name } });
+    const details = { ...draft.details, paid: tidied("paid", draft.details.paid) };
+    act({ type: "keep-preset", preset: { ...draft, name, details } });
     note(isNew ? `“${name}” is made. Put it on a bot to use it.` : `“${name}” is changed.`);
     openServer?.(ownScreen(filled.id), true);
   };
@@ -280,7 +283,10 @@ export function Maker({ from }: { from: From }) {
           of={pointing.key}
           onPick={(pattern) => {
             setPointing(null);
-            fill({ [pointing.key]: pattern });
+            fill({
+              [pointing.key]:
+                pointing.key === "paid" ? withAnswer(filled.details.paid, pattern) : pattern,
+            });
           }}
           onClose={() => setPointing(null)}
         />
@@ -435,10 +441,11 @@ function ValueField({
       >
         {({ id, describedBy, invalid }) => (
           <div className="relative flex items-center gap-2">
-            {kind === "texts" ? (
+            {kind === "texts" || kind === "patterns" ? (
               <textarea
                 id={id}
                 aria-describedby={describedBy}
+                aria-invalid={invalid}
                 rows={3}
                 spellCheck={false}
                 placeholder={example}
@@ -482,7 +489,7 @@ function ValueField({
                 onClick={onPoint}
               >
                 <MousePointerClickIcon aria-hidden />
-                {value === "" ? "Pick" : "Change"}
+                {value === "" ? "Pick" : kind === "patterns" ? "Add" : "Change"}
               </Button>
             )}
             {opens ? (
@@ -509,7 +516,7 @@ function ValueField({
         of={key}
         value={value}
         isOf={(one, picks) => picks[one.name]?.id === presetId}
-        onUse={(next) => onFill({ [key]: next })}
+        onUse={(next) => onFill({ [key]: kind === "patterns" ? withAnswer(value, next) : next })}
       />
     </div>
   );
@@ -531,7 +538,7 @@ function Remark({
   if (BLANKS[of] !== undefined && value !== "") {
     return (
       <>
-        It reads: <Pattern of={of} value={value} />
+        It reads: <Value of={of} value={value} /> {hint}
       </>
     );
   }

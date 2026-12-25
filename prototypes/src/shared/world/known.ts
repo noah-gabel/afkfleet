@@ -2,6 +2,7 @@
 // presets is made of. Why something changes is in servers.ts, and what the bar makes happen in makeServer.ts.
 import { serverOf } from "./jobs";
 import {
+  answersIn,
   type Details,
   NO_DETAILS,
   type OwnPreset,
@@ -108,7 +109,7 @@ export const withRepliesSettled = (world: World): World =>
   withPresets(world, {
     replies: (world.presets?.replies ?? []).filter(({ preset, text }) => {
       const now = detailsOf(world, preset);
-      return now !== undefined && now.paid !== text;
+      return now !== undefined && !answersIn(now.paid).includes(text);
     }),
   });
 

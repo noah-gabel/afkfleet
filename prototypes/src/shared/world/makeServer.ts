@@ -11,6 +11,7 @@ import {
   withShipped,
 } from "./known";
 import {
+  answersIn,
   type DetailKey,
   type Details,
   detailOf,
@@ -34,7 +35,7 @@ import {
   withoutCorrection,
   withoutSuggestion,
 } from "./servers";
-import { commandSuggested, repliesAt, replySuggested } from "./suggest";
+import { commandSuggested, repliesAt, replyAdded, replySuggested } from "./suggest";
 import { askedNow } from "./turns";
 import type { Bot, ServerId, World } from "./types";
 
@@ -213,7 +214,7 @@ function suggestedToMe(
     world.persona === "admin" || own === undefined ? { server } : { own: own.id };
   const text = OTHER_PAID[server];
   const by = repliesAt(world, preset).find((one) => one.text === text)?.by ?? [];
-  const isOver = detailsOf(world, preset)?.paid === text;
+  const isOver = answersIn(detailsOf(world, preset)?.paid ?? "").includes(text);
   const who = isOver
     ? undefined
     : ["kim", "alex", "sam"].find((name) => name !== world.me && !by.includes(name));
@@ -371,12 +372,18 @@ function arrived(world: World, old: Shipped, details: Details): World {
 }
 
 /** What an admin can put right in HugoSMP's shipped preset: what bots read there, and is otherwise. */
-const toPutRight = ({ shipped, real }: PresetWorld): readonly DetailKey[] =>
-  shipped.hugo === undefined
-    ? []
-    : differs(withCorrections(shipped.hugo), real.hugo).filter(
-        (key) => key !== "elsewhere" && detailOf(key).kind !== "command",
-      );
+function toPutRight({ shipped, real }: PresetWorld): readonly DetailKey[] {
+  if (shipped.hugo === undefined) {
+    return [];
+  }
+  const known = withCorrections(shipped.hugo);
+  return differs(known, real.hugo).filter((key) =>
+    // Another answer beside the server's is nothing to put right.
+    key === "paid"
+      ? !answersIn(known.paid).includes(real.hugo.paid)
+      : key !== "elsewhere" && detailOf(key).kind !== "command",
+  );
+}
 
 /** Another admin puts right what the fleet's preset says of HugoSMP: a normal user only sees it end. */
 function fixedByAnother(world: World): World {
@@ -386,9 +393,13 @@ function fixedByAnother(world: World): World {
   }
   let next: World = { ...world, me: OTHER_ADMIN };
   for (const key of toPutRight(presets)) {
-    next = corrected(next, "hugo", key, presets.real.hugo[key]);
+    const is = presets.real.hugo[key];
+    next =
+      key === "paid"
+        ? replyAdded({ ...next, persona: "admin" }, { preset: { server: "hugo" }, text: is })
+        : corrected(next, "hugo", key, is);
   }
-  return { ...next, me: world.me };
+  return { ...next, me: world.me, persona: world.persona };
 }
 
 /** A preset that somebody else shared, and that people here put on a bot. */

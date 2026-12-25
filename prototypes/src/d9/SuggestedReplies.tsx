@@ -33,7 +33,7 @@ function Suggested({ reply: { preset, text, by, at } }: { reply: Reply }) {
         </p>
         <p className="text-note text-muted-foreground">
           Suggested by {by.length === 1 ? names : `${by.length} people (${names})`}, {whenOf(at)}.
-          Added, it takes the place of the answer above, and a payout with it counts as paid.
+          Added, it stands beside the answers above: a payout with any of them counts as paid.
         </p>
       </div>
       <Button
@@ -43,7 +43,7 @@ function Suggested({ reply: { preset, text, by, at } }: { reply: Reply }) {
         aria-label={`Add it: ${text.replaceAll("{", "").replaceAll("}", "")}`}
         onClick={() => {
           act({ type: "add-reply", preset, text });
-          note("The preset knows this answer now.");
+          note("The preset knows this answer too now.");
         }}
       >
         Add it

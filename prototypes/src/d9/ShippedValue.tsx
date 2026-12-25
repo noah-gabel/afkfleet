@@ -6,12 +6,14 @@ import { useComing } from "../shared/motion/useComing";
 import { Button } from "../shared/ui";
 import { knownTo } from "../shared/world/known";
 import {
+  answersIn,
   type Correction,
   type DetailKey,
   detailOf,
   inWords,
   isCorrectable,
   type Shipped,
+  withAnswer,
 } from "../shared/world/presets";
 import type { ServerId } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
@@ -37,6 +39,8 @@ export function ShippedValue({
   const suggestion = shipped.suggested[of];
   const ships = shipped.details[of];
   const now = correction?.text ?? ships;
+  /** Answers beside the shipped one, not another in its place. */
+  const isAdded = of === "paid" && answersIn(now).includes(ships);
   const { picks } = presetsOf(world);
   const [open, setOpen] = useState<"correct" | "suggest" | "back" | null>(null);
   /** What the bot saw there, once it's taken into the field. */
@@ -76,8 +80,8 @@ export function ShippedValue({
           name="corrected"
           text={
             <>
-              Corrected by {correction.who}, {whenOf(correction.at)}. Shipped:{" "}
-              <Value of={of} value={ships} />
+              {isAdded ? "Answer added" : "Corrected"} by {correction.who}, {whenOf(correction.at)}.
+              Shipped: <Value of={of} value={ships} />
             </>
           }
         >
@@ -108,8 +112,9 @@ export function ShippedValue({
             act({ type: "take-back-correction", server, key: of });
           }}
         >
-          Every bot on this preset reads <Value of={of} value={ships} /> again, from its next turn
-          on.
+          {isAdded ? "The added answers are gone then: every" : "Every"} bot on this preset{" "}
+          {isAdded ? "knows only" : "reads"} <Value of={of} value={ships} /> again, from its next
+          turn on.
         </Confirm>
       ) : null}
       {admin && open !== "correct" ? (
@@ -120,7 +125,7 @@ export function ShippedValue({
             value={now}
             isOf={(bot) => bot.server === server && picks[bot.name] === undefined}
             onUse={(sees) => {
-              setTaken(sees);
+              setTaken(of === "paid" ? withAnswer(now, sees) : sees);
               setOpen("correct");
             }}
           />

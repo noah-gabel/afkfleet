@@ -5,8 +5,8 @@ import { Field, INPUT } from "../d3/shared/fields";
 import { arrive } from "../shared/motion/acts";
 import { useComing } from "../shared/motion/useComing";
 import { Button, cx } from "../shared/ui";
-import { BLANKS, type DetailKey, detailOf, wrongIn } from "../shared/world/presets";
-import { Pattern } from "./Value";
+import { BLANKS, type DetailKey, detailOf, tidied, wrongIn } from "../shared/world/presets";
+import { Value } from "./Value";
 
 export function ValueForm({
   name,
@@ -39,7 +39,7 @@ export function ValueForm({
   const coming = useComing<HTMLFormElement>();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const input = box.current?.querySelector("input");
+    const input = box.current?.querySelector<HTMLElement>("input, textarea");
     if (input != null) {
       input.focus({ preventScroll: true });
       input.scrollIntoView({ block: "nearest" });
@@ -48,14 +48,14 @@ export function ValueForm({
       }
     }
   }, [taken]);
-  const typed = text.trim();
+  const typed = tidied(of, text);
   const wrong = wrongIn(of, typed) ?? refuses(typed);
   const save = () => {
     if (wrong === null) {
       onSave(typed);
     }
   };
-  const { kind, example } = detailOf(of);
+  const { kind, example, hint } = detailOf(of);
   return (
     <form
       ref={coming}
@@ -80,25 +80,40 @@ export function ValueForm({
           hint={
             BLANKS[of] === undefined ? null : (
               <>
-                It reads: <Pattern of={of} value={typed} />
+                It reads: <Value of={of} value={typed} />
+                {kind === "patterns" ? hint : null}
               </>
             )
           }
         >
-          {({ id, describedBy, invalid }) => (
-            <input
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={invalid}
-              type="text"
-              spellCheck={false}
-              autoComplete="off"
-              placeholder={example}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              className={cx(INPUT, "w-full", kind === "command" && "font-mono")}
-            />
-          )}
+          {({ id, describedBy, invalid }) =>
+            kind === "patterns" ? (
+              <textarea
+                id={id}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                rows={3}
+                spellCheck={false}
+                placeholder={example}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                className={cx(INPUT, "h-auto w-full py-1.5 leading-5")}
+              />
+            ) : (
+              <input
+                id={id}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                type="text"
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={example}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                className={cx(INPUT, "w-full", kind === "command" && "font-mono")}
+              />
+            )
+          }
         </Field>
       </div>
       <p data-name={`${name}-means`}>{means}</p>

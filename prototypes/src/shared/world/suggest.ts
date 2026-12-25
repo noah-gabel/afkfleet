@@ -14,11 +14,13 @@ import {
   withShipped,
 } from "./known";
 import {
+  answersIn,
   type DetailKey,
   detailOf,
   inWords,
   type PresetRef,
   type Reply,
+  withAnswer,
   withBlanks,
   wrongIn,
 } from "./presets";
@@ -75,7 +77,7 @@ export function replySuggested(
   }
   const isIt = (one: Reply) => one.text === text && isSameRef(one.preset, preset);
   const before = world.presets.replies.find(isIt);
-  if (before?.by.includes(who) || detailsOf(world, preset)?.paid === text) {
+  if (before?.by.includes(who) || answersIn(detailsOf(world, preset)?.paid ?? "").includes(text)) {
     return world;
   }
   const reply = { preset, text, by: [...(before?.by ?? []), who], at: world.clock };
@@ -90,22 +92,28 @@ export function replySuggested(
   });
 }
 
-/** "Add it": whoever may change the preset takes the sentence into it. */
+/** "Add it": whoever may change the preset takes the sentence into it, beside the answers it has. */
 export function replyAdded(world: World, { preset, text }: Pick<Reply, "preset" | "text">): World {
   if (!mayChange(world, preset)) {
     return world;
   }
   if ("server" in preset) {
-    return corrected(world, preset.server, "paid", text);
+    const now = detailsOf(world, preset)?.paid ?? "";
+    return corrected(world, preset.server, "paid", withAnswer(now, text), text);
   }
   const own = world.presets?.own.find((one) => one.id === preset.own);
   return own === undefined
     ? world
     : happened(
-        withRepliesSettled(changedTo(world, { ...own, details: { ...own.details, paid: text } })),
+        withRepliesSettled(
+          changedTo(world, {
+            ...own,
+            details: { ...own.details, paid: withAnswer(own.details.paid, text) },
+          }),
+        ),
         {
           kind: "preset",
-          phrase: `changed ${inWords("paid")} in the preset “${own.name}”`,
+          phrase: `added “${text}” to what counts as ${inWords("paid")} in the preset “${own.name}”`,
           bot: null,
         },
       );

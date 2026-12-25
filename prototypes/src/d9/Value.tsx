@@ -1,7 +1,7 @@
 // One value of a preset, as everybody can read it: a command as it's typed, a sentence of the server with
 // what's different each time as a blank, several texts one under the other.
 import { Fragment } from "react";
-import { type DetailKey, detailOf, partsOf, shownValue } from "../shared/world/presets";
+import { answersIn, type DetailKey, detailOf, partsOf, shownValue } from "../shared/world/presets";
 
 export function Value({ of, value }: { of: DetailKey; value: string }) {
   if (value === "") {
@@ -12,6 +12,16 @@ export function Value({ of, value }: { of: DetailKey; value: string }) {
       return <span className="font-mono">{value}</span>;
     case "pattern":
       return <Pattern of={of} value={value} />;
+    case "patterns":
+      return answersIn(value).length === 1 ? (
+        <Pattern of={of} value={value} />
+      ) : (
+        <span className="flex flex-col gap-1">
+          {answersIn(value).map((line) => (
+            <Pattern key={line} of={of} value={line} />
+          ))}
+        </span>
+      );
     case "texts":
       return (
         <span className="flex flex-col">
