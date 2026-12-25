@@ -98,6 +98,8 @@ export interface SetupWorld {
   door: Door;
   /** The person's sign-in on this fleet: `made` is one whose 2FA was never finished. */
   signIn: { is: "none" | "made" | "finished"; name: string | null };
+  /** Whether the person has read how their account is handled. It's told once, also if that bot goes again. */
+  hasRead: boolean;
   /** Since when Microsoft's code is on the screen; null while none is. */
   codeSince: number | null;
   /** The account that was signed in with the last code. */
@@ -154,6 +156,8 @@ export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   door: CLOSED,
   // The Owner's sign-in is made on the server's host, before there's anyone to invite them.
   signIn: { is: isReady || role === "Owner" ? "finished" : "none", name: null },
+  // Whoever is in the app already has linked accounts.
+  hasRead: isReady,
   codeSince: null,
   linked: null,
   linkEnd: null,
@@ -181,6 +185,8 @@ export type SetupAction =
   | { do: "finished-sign-in" }
   /** The door is behind the person: the app opens. */
   | { do: "enter" }
+  /** The person has read how their account is handled, and went on. */
+  | { do: "read" }
   /** Microsoft's code is on the screen, or gone from it. */
   | { do: "code"; shown: boolean }
   /** An account and its bot go; `wrong`: it was the wrong one, linked just now. */
@@ -295,6 +301,8 @@ export function setUp(world: World, action: SetupAction): World {
       });
     case "enter":
       return entered(world, setup.door.name.toLowerCase());
+    case "read":
+      return withSetup(world, { hasRead: true });
     case "code":
       return withSetup(world, {
         codeSince: action.shown ? world.clock : null,

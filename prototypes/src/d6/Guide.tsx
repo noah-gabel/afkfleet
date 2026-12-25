@@ -80,6 +80,12 @@ export function Guide() {
         ? "pictures"
         : "ready";
   const [at, setAt] = useState<At>(() => (!isStarted ? "bot" : waits ? "starts" : rest));
+  /** The first bot was refused and is gone: the next one begins at Microsoft's code. */
+  const [again, setAgain] = useState(false);
+  const addAgain = () => {
+    setAgain(true);
+    setAt("bot");
+  };
   const leave = () => act({ type: "setup", step: { do: "guide", at: "left" } });
   const next = () => setAt(at === "minecraft" ? "pictures" : "ready");
   const putOff = (what: Optional) => () => {
@@ -115,15 +121,21 @@ export function Guide() {
     >
       <PageContext value={GuidePage}>
         {at === "bot" ? (
-          <AddBot bot={bot} inGuide onClose={leave} onStarted={() => setAt("starts")} />
+          <AddBot
+            bot={bot}
+            inGuide
+            again={again}
+            onClose={leave}
+            onStarted={() => setAt("starts")}
+          />
         ) : at === "starts" ? (
-          <Starts next={rest} onNext={() => setAt(rest)} onAgain={() => setAt("bot")} />
+          <Starts next={rest} onNext={() => setAt(rest)} onAgain={addAgain} />
         ) : at === "minecraft" ? (
           <YourMinecraft onClose={next} />
         ) : at === "pictures" ? (
           <GamePictures onClose={next} />
         ) : (
-          <Ready onAgain={() => setAt("bot")} />
+          <Ready onAgain={addAgain} />
         )}
       </PageContext>
     </GuideContext>

@@ -15,6 +15,7 @@ import { areOn } from "./GamePictures";
 import { GettingStarted } from "./GettingStarted";
 import { BackIntoGuide, Guide } from "./Guide";
 import { Invites } from "./Invites";
+import { HowHandled } from "./Linking";
 import { NextCard } from "./NextCard";
 import { Next, NotYet } from "./NotYet";
 import { CardPlay, Game, PlayAs } from "./PlayAs";
@@ -31,6 +32,7 @@ const SHARED = {
   CardPlay,
   RemoveAccount,
   AtMicrosoft,
+  HowHandled,
   ThisPc,
   Invites,
 } as const;

@@ -136,6 +136,7 @@ export function Accounts() {
         </Rows>
       )}
       {setup === undefined || world.accounts.length === 0 ? null : <setup.AtMicrosoft />}
+      {setup === undefined ? null : <setup.HowHandled />}
       {signingIn === null ? null : (
         <SignInAgain account={signingIn} onClose={() => setSigningIn(null)} />
       )}
