@@ -1,234 +1,29 @@
-// What a bot's own screens say of the preset it goes by: which one and how to use another, that its owner
-// changed it, that the job waits since the server isn't as the preset says, and that a payout's answer wasn't
-// one it knows. Everybody reads the same sentences; only who can do something about it gets the button.
-import { ChevronRightIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
+// What a bot's own screens say where its preset doesn't fit: that the job waits since the server isn't as the
+// preset says, that a payout's answer wasn't one it knows, and that it goes by no preset at all. Everybody
+// reads the same sentences; only who can do something about it gets the button. The preset's own line is in
+// PresetLine.tsx.
+import { PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { whenOf } from "../d3/a/Fault";
 import { useControls, useManages } from "../frame/rights";
-import { useAppWindow } from "../frame/window";
-import { heldWords, whoFixes } from "../shared/bot/Problem";
+import { heldSuggestion, heldWords, whoFixes } from "../shared/bot/Problem";
 import { amount } from "../shared/format";
-import { Moves } from "../shared/motion/Moves";
-import { Sheet } from "../shared/Sheet";
+import { useComing } from "../shared/motion/useComing";
 import { useShell } from "../shared/shell";
-import { Button, ChoiceCard, Panel } from "../shared/ui";
+import { Button } from "../shared/ui";
 import { serverOf } from "../shared/world/jobs";
-import { differs, type OwnPreset } from "../shared/world/presets";
-import { fixerOf, newsFor } from "../shared/world/servers";
+import { goesBy, isSameRef, knownTo } from "../shared/world/known";
+import type { DetailKey, PresetRef } from "../shared/world/presets";
+import { fixerOf } from "../shared/world/servers";
+import { mayChange, replyOf } from "../shared/world/suggest";
 import type { Bot, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { CopyOut } from "./CopyOut";
-import { Differences } from "./Differences";
+import { offeredTo, PickSheet } from "./PickSheet";
+import { OwnCopy } from "./PresetLine";
 import { editScreen, newScreen, ownScreen, shippedScreen } from "./screens";
-import { Changes } from "./WhoUses";
-import { broughtBy, ofWhom, presetsOf, together } from "./words";
-
-/** The preset somebody picked for `bot`. */
-const pickedFor = (world: World, bot: Bot): OwnPreset | undefined => {
-  const { picks, own } = presetsOf(world);
-  return own.find((one) => one.id === picks[bot.name]?.id);
-};
-
-/** Whether `bot` still goes by an older version of the preset picked for it. */
-const isOlder = (world: World, bot: Bot): boolean => {
-  const pick = presetsOf(world).picks[bot.name];
-  const preset = pickedFor(world, bot);
-  return (
-    pick !== undefined && preset !== undefined && differs(preset.details, pick.details).length > 0
-  );
-};
-
-/** The presets of people that `bot` could go by, the person's own first. */
-const offeredTo = (world: World, bot: Bot): readonly OwnPreset[] =>
-  presetsOf(world)
-    .own.filter((one) => one.server === bot.server && (one.owner === world.me || one.shared))
-    .toSorted((one, other) => Number(other.owner === world.me) - Number(one.owner === world.me));
-
-/** On a bot's page: which preset it goes by; with Manage also the way to another one. */
-export function PresetLine({ bot }: { bot: Bot }) {
-  const { world } = useWorld();
-  const { openServer } = useShell();
-  const manages = useManages()(bot);
-  const [choosing, setChoosing] = useState(false);
-  const picked = pickedFor(world, bot);
-  const ships = presetsOf(world).shipped[bot.server] !== undefined;
-  const { name } = serverOf(bot.server);
-  const link = (label: string, screen: string) => (
-    <button
-      type="button"
-      data-name="bot-preset"
-      onClick={() => openServer?.(screen)}
-      className="flex items-center gap-0.5 rounded-sm text-left underline-offset-4 hover:text-foreground hover:underline"
-    >
-      {label}
-      <ChevronRightIcon aria-hidden className="size-3.5" />
-    </button>
-  );
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 text-note text-muted-foreground">
-      {picked !== undefined ? (
-        link(
-          `Preset: ${picked.name} (${picked.owner === world.me ? "yours" : `by ${picked.owner}`}${isOlder(world, bot) ? ", an older version" : ""})`,
-          ownScreen(picked.id),
-        )
-      ) : ships ? (
-        link(`Preset: ${name} (shipped)`, shippedScreen(bot.server))
-      ) : (
-        <span data-name="bot-preset">Preset: none</span>
-      )}
-      {manages ? (
-        <Button
-          data-name="use-another"
-          variant="link"
-          size="sm"
-          className="h-auto px-0!"
-          onClick={() => setChoosing(true)}
-        >
-          {picked === undefined && !ships ? "Use one" : "Use another"}
-        </Button>
-      ) : null}
-      {choosing ? <PickSheet bot={bot} onClose={() => setChoosing(false)} /> : null}
-    </div>
-  );
-}
-
-/** Which preset the bot goes by. What it types then is said before it's taken. */
-function PickSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {
-  const { world, act } = useWorld();
-  const { openServer } = useShell();
-  const { shipped } = presetsOf(world);
-  const { name } = serverOf(bot.server);
-  const now = pickedFor(world, bot)?.id ?? null;
-  const [chosen, setChosen] = useState<string | null>(now);
-  const offered = offeredTo(world, bot);
-  const ships = shipped[bot.server];
-  const preset = offered.find((one) => one.id === chosen) ?? null;
-  // One that's kept in an older version can be taken as it is now.
-  const catchesUp = chosen === now && isOlder(world, bot);
-  return (
-    <Sheet
-      name="pick-preset"
-      title={`${bot.name}'s preset`}
-      onClose={onClose}
-      {...(chosen === now && !catchesUp
-        ? {}
-        : {
-            footer: (
-              <div data-name="pick-means" className="flex flex-col gap-2.5">
-                <p>
-                  <Changes bot={bot} preset={preset} />
-                </p>
-                <Button
-                  data-name="use-this"
-                  className="self-start"
-                  onClick={() => {
-                    act({ type: "pick-preset", bot: bot.name, id: chosen });
-                    onClose();
-                  }}
-                >
-                  {catchesUp ? "Take the new version" : `Use it on ${bot.name}`}
-                </Button>
-              </div>
-            ),
-          })}
-    >
-      <p className="text-muted-foreground">
-        What {bot.name} types on {name}, and how it reads the answers.
-      </p>
-      {ships === undefined ? (
-        <ChoiceCard
-          title="None"
-          about={`No preset ships for ${name}. Its job goes on, without selling or paying out.`}
-          chosen={chosen === null}
-          onChoose={() => setChosen(null)}
-        />
-      ) : (
-        <ChoiceCard
-          title={`${name} (shipped)`}
-          about={`Comes with afkfleet, and new versions with it. Brings ${together(broughtBy(ships.details))}.`}
-          chosen={chosen === null}
-          onChoose={() => setChosen(null)}
-        />
-      )}
-      {offered.map((one) => (
-        <ChoiceCard
-          key={one.id}
-          title={one.name}
-          about={`${one.owner === world.me ? "Yours" : `Shared by ${one.owner}`}. Brings ${together(broughtBy(one.details))}.`}
-          chosen={chosen === one.id}
-          onChoose={() => setChosen(one.id)}
-        />
-      ))}
-      {offered.length === 0 ? (
-        <p className="text-muted-foreground">Nobody has made one for {name} yet.</p>
-      ) : null}
-      <Button
-        data-name="new-preset"
-        variant="outline"
-        size="sm"
-        className="self-start"
-        onClick={() => openServer?.(newScreen(bot.server))}
-      >
-        <PlusIcon aria-hidden />
-        New preset for {name}
-      </Button>
-    </Sheet>
-  );
-}
-
-/** The owner of the bot's preset changed it. The bot keeps the old one until someone with Manage accepts. */
-export function PresetNews({ bot }: { bot: Bot }) {
-  const { world, act } = useWorld();
-  const { note } = useAppWindow();
-  const manages = useManages()(bot);
-  const news = newsFor(world, bot);
-  const pick = presetsOf(world).picks[bot.name];
-  if (news === null || pick === undefined || !manages) {
-    return null;
-  }
-  const { preset, keys } = news;
-  return (
-    <Panel name="preset-changed" title={`${preset.owner}'s preset has changed`}>
-      <p className="text-muted-foreground">
-        {bot.name} goes by the old version of “{preset.name}” until you accept.
-      </p>
-      <Moves as="ul" className="rule-y">
-        {keys.map((key) => (
-          <li key={key} className="py-2.5">
-            <Differences
-              of={key}
-              one={{ label: "Now", value: pick.details[key] }}
-              other={{ label: "New", value: preset.details[key] }}
-            />
-          </li>
-        ))}
-      </Moves>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          data-name="accept-change"
-          size="sm"
-          onClick={() => {
-            act({ type: "answer-change", bot: bot.name, takes: true });
-            note(`${bot.name} goes by the new version from its next turn on.`);
-          }}
-        >
-          Accept
-        </Button>
-        <Button
-          data-name="keep-old"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            act({ type: "answer-change", bot: bot.name, takes: false });
-            note(`${bot.name} keeps the old version. You're asked again after the next change.`);
-          }}
-        >
-          Keep the old one
-        </Button>
-      </div>
-    </Panel>
-  );
-}
+import { UseSuggested } from "./UseSuggested";
+import { ofWhom } from "./words";
 
 function Alert({ name, children }: { name: string; children: ReactNode }) {
   return (
@@ -242,27 +37,45 @@ function Alert({ name, children }: { name: string; children: ReactNode }) {
 /** On its job: the server isn't as its preset says. It waits, and goes on by itself once that fits again. */
 export function HeldJob({ bot }: { bot: Bot }) {
   const { world } = useWorld();
+  const manages = useManages()(bot);
   const held = bot.turns?.held;
   const words = heldWords(bot, world);
   if (held == null || words === null || bot.state !== "online") {
     return null;
   }
   const fixer = fixerOf(world, bot, held.misfit.key);
+  const suggestion = heldSuggestion(bot, world);
+  const by = goesBy(world, bot);
   const { name } = serverOf(bot.server);
+  const fixes = whoFixes(bot, world);
   return (
     <Alert name="held-job">
       <p>
-        <span className="font-semibold">{words}</span> The job waits, and goes on by itself once
-        that's put right. {whoFixes(bot, world)}
+        <span className="font-semibold">{words}</span>{" "}
+        {suggestion !== null
+          ? "The job waits."
+          : fixer.who === "none"
+            ? "The job waits until it has one."
+            : "The job waits, and goes on by itself once that's put right."}{" "}
+        {fixes}
+        {suggestion !== null && !manages
+          ? ` ${bot.name} is ${bot.sharedBy}'s, and waits until ${bot.sharedBy} accepts that.`
+          : null}
       </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {fixer.who === "me" ? (
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {suggestion !== null && manages ? (
+          <UseSuggested bot={bot} suggestion={suggestion} variant="default" />
+        ) : by.what === "deleted" ? (
+          manages ? (
+            <OwnCopy bot={bot} by={by} variant="outline" />
+          ) : null
+        ) : fixer.who === "me" || (fixer.who === "suggests" && fixer.me && suggestion === null) ? (
           <PutItRight bot={bot} variant="default" />
-        ) : (
+        ) : fixer.who === "none" ? null : (
           <CopyOut
             name="tell-who-fixes"
             label="Copy what to tell them"
-            text={`${bot.name} on ${name}: ${words} ${whenOf(held.at)}`}
+            text={`${bot.name} on ${name}: ${words} ${suggestion === null ? "" : `${fixes} `}${whenOf(held.at)}`}
           />
         )}
       </div>
@@ -270,30 +83,76 @@ export function HeldJob({ bot }: { bot: Bot }) {
   );
 }
 
-/** Leads to the value that has to be put right, for who can do that. */
+/** Where the value `key` of the preset `ref` is put right. */
+const fixScreen = (ref: PresetRef, key: DetailKey): string =>
+  "own" in ref ? editScreen(ref.own, key) : shippedScreen(ref.server, key);
+
+/** What puts it right, for who can do that: a suggested command to take, or the way to the value. */
 export function PutItRight({ bot, variant }: { bot: Bot; variant: "default" | "outline" }) {
   const { world } = useWorld();
   const { openServer } = useShell();
+  const manages = useManages()(bot);
   const key = bot.turns?.held?.misfit.key;
-  const fixer = key === undefined ? null : fixerOf(world, bot, key);
-  if (key === undefined || fixer === null || fixer.who !== "me" || !("preset" in fixer)) {
+  const suggestion = heldSuggestion(bot, world);
+  if (key === undefined) {
     return null;
   }
-  const { preset } = fixer;
+  if (suggestion !== null) {
+    return manages ? (
+      <UseSuggested bot={bot} suggestion={suggestion} variant={variant} named={false} />
+    ) : null;
+  }
+  const fixer = fixerOf(world, bot, key);
+  const suggests = fixer.who === "suggests" && fixer.me;
+  if (fixer.who !== "me" && !suggests) {
+    return null;
+  }
+  const preset = fixer.who === "me" ? fixer.preset : { server: bot.server };
   return (
     <Button
       data-name="put-it-right"
       variant={variant}
       size="sm"
-      onClick={() =>
-        openServer?.(
-          "own" in preset ? editScreen(preset.own, key) : shippedScreen(preset.server, key),
-        )
-      }
+      onClick={() => openServer?.(fixScreen(preset, key))}
     >
-      Put it right
+      {suggests ? "Suggest another command" : "Put it right"}
     </Button>
   );
+}
+
+/** What became of the answer once somebody said that the payout arrived (D9-7). */
+interface Told {
+  /** Where it's suggested; null where nothing is. */
+  reply: { preset: PresetRef; text: string } | null;
+  words: string;
+}
+
+/** What "It arrived: go on" does with the answer, in one line. */
+function toldBy(world: World, bot: Bot): Told {
+  const reply = replyOf(world, bot);
+  const by = goesBy(world, bot);
+  if (reply === null) {
+    const words =
+      by.what === "deleted"
+        ? `Nothing is suggested: ${by.pick.owner} deleted this preset, so nobody can add the answer.`
+        : "No answer from the server was found, so nothing is suggested.";
+    return { reply, words };
+  }
+  const fixer = fixerOf(world, bot, "paid");
+  const words =
+    fixer.who === "me"
+      ? "This answer is suggested at your preset now: add it there with one click."
+      : fixer.who === "owner"
+        ? `Suggested to ${fixer.name}, who can add this answer with one click.`
+        : "Suggested to the admins: they can add this answer with one click.";
+  const isShipped = "server" in reply.preset;
+  return {
+    reply,
+    words:
+      fixer.who === "me" && isShipped
+        ? "Suggested to the admins, and you're one: add this answer to the preset with one click."
+        : words,
+  };
 }
 
 /** A payout went out, and nobody knows whether it arrived. It's never sent again by itself. */
@@ -302,25 +161,41 @@ export function UnsurePayout({ bot }: { bot: Bot }) {
   const { openServer } = useShell();
   const manages = useManages()(bot);
   const controls = useControls()(bot);
+  /** Said after the press, for as long as the person stays here. */
+  const [told, setTold] = useState<Told | null>(null);
   const unsure = bot.turns?.unsure;
   if (unsure == null) {
-    return null;
+    return told === null || !manages ? null : <Suggested told={told} />;
   }
   const { name } = serverOf(bot.server);
   const fixer = fixerOf(world, bot, "paid");
-  const again =
-    fixer.who === "me"
-      ? "The next one stops here too, until the preset knows this answer."
-      : fixer.who === "admin"
-        ? "The next one stops here too, until an admin adds this answer to the preset."
-        : `The next one stops here too, until ${fixer.who} adds this answer to the preset.`;
-  const answer = (arrived: boolean) => act({ type: "payout-answered", bot: bot.name, arrived });
+  const answered = unsure.from === null;
+  // Who was paid, and how much, leaves the bot's page as blanks only (D9-7).
+  const blank = replyOf(world, bot)?.text ?? null;
+  const isKnown = blank !== null && knownTo(world, bot).paid === blank;
+  const again = !answered
+    ? "Only a line of the server's counts as its answer, so there's nothing to add to the preset."
+    : isKnown
+      ? "The preset knows this answer now, so the next one goes on by itself."
+      : fixer.who === "me"
+        ? "The next one stops here too, until the preset knows this answer."
+        : fixer.who === "owner"
+          ? `The next one stops here too, until ${fixer.name} adds this answer to the preset.`
+          : fixer.who === "gone"
+            ? `The next one stops here too: ${fixer.name} deleted this preset, so nobody can add this answer.`
+            : "The next one stops here too, until an admin adds this answer to the preset.";
+  const answer = (arrived: boolean) => {
+    setTold(arrived ? toldBy(world, bot) : null);
+    act({ type: "payout-answered", bot: bot.name, arrived });
+  };
   return (
     <Alert name="unsure-payout">
       <p>
         <span className="font-semibold">
-          It paid, but the server's answer wasn't one this preset knows. It won't pay again until{" "}
-          {manages ? "you say" : "someone with Manage says"} so.
+          {answered
+            ? "It paid, but the server's answer wasn't one this preset knows."
+            : "It paid, but no answer from the server was found."}{" "}
+          It won't pay again until {manages ? "you say" : "someone with Manage says"} so.
         </span>{" "}
         {unsure.left ? "It's left stopped. " : ""}The rest of its job goes on.
       </p>
@@ -328,7 +203,10 @@ export function UnsurePayout({ bot }: { bot: Bot }) {
         <>
           <p data-name="unsure-said" className="text-note text-muted-foreground">
             {whenOf(unsure.at)}: {amount(unsure.money)} to{" "}
-            <span className="font-mono">{unsure.to}</span>. {name} said: “{unsure.said}”
+            <span className="font-mono">{unsure.to}</span>.{" "}
+            {answered
+              ? `${name} said: “${unsure.said}”`
+              : `After it there was only a player's chat. ${unsure.from} wrote: “${unsure.said}”`}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button data-name="it-arrived" size="sm" onClick={() => answer(true)}>
@@ -344,26 +222,20 @@ export function UnsurePayout({ bot }: { bot: Bot }) {
                 Leave it stopped
               </Button>
             )}
-            {fixer.who === "me" && "preset" in fixer ? (
+            {!answered || isKnown ? null : fixer.who === "me" ? (
               <Button
                 data-name="add-the-answer"
                 variant="link"
                 size="sm"
-                onClick={() =>
-                  openServer?.(
-                    "own" in fixer.preset
-                      ? editScreen(fixer.preset.own, "paid")
-                      : shippedScreen(fixer.preset.server, "paid"),
-                  )
-                }
+                onClick={() => openServer?.(fixScreen(fixer.preset, "paid"))}
               >
                 Add this answer to the preset
               </Button>
-            ) : (
+            ) : blank === null ? null : (
               <CopyOut
                 name="tell-who-fixes"
                 label="Copy what to tell them"
-                text={`${name} answers a payout in other words now: “${unsure.said}”`}
+                text={`${name} answers a payout in other words now: “${blank}”`}
               />
             )}
           </div>
@@ -375,6 +247,46 @@ export function UnsurePayout({ bot }: { bot: Bot }) {
         </p>
       ) : null}
     </Alert>
+  );
+}
+
+/** The one quiet line after "It arrived". It goes once the answer is in the preset. */
+function Suggested({ told: { reply, words } }: { told: Told }) {
+  const { world } = useWorld();
+  const { openServer } = useShell();
+  const coming = useComing<HTMLDivElement>();
+  const isOpen = world.presets?.replies.some(
+    (one) => reply !== null && one.text === reply.text && isSameRef(one.preset, reply.preset),
+  );
+  if (reply !== null && !isOpen) {
+    return null;
+  }
+  return (
+    <div
+      ref={coming}
+      data-name="suggested-to"
+      role="status"
+      className="relative flex flex-wrap items-baseline gap-x-3 gap-y-1 text-note text-muted-foreground"
+    >
+      <p>{words}</p>
+      {reply !== null && mayChange(world, reply.preset) ? (
+        <Button
+          data-name="see-suggested"
+          variant="link"
+          size="sm"
+          className="h-auto px-0!"
+          onClick={() =>
+            openServer?.(
+              "own" in reply.preset
+                ? ownScreen(reply.preset.own, "paid")
+                : shippedScreen(reply.preset.server, "paid"),
+            )
+          }
+        >
+          Show it
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
