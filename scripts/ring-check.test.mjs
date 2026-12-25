@@ -81,6 +81,8 @@ describe("treeArgs", () => {
     assert.deepEqual(treeArgs("fleet-server"), [
       "tree",
       "--locked",
+      "--color",
+      "never",
       "--package",
       "fleet-server",
       "--all-features",
@@ -146,6 +148,14 @@ describe("checkTree", () => {
       checkTree("fleet-server", `${CLEAN_TREE("fleet-server")}├── ring v0.17.14\n`),
       ["fleet-server: line 4 of cargo tree's output can't be read: `├── ring v0.17.14`"],
     );
+  });
+
+  it("fails on a line cargo coloured, as CI's CARGO_TERM_COLOR would have it", () => {
+    const coloured = "serde v1.0.230 \u001b[33m\u001b[2m(*)\u001b[39m\u001b[22m";
+
+    assert.deepEqual(checkTree("fleet-server", `${CLEAN_TREE("fleet-server")}${coloured}\n`), [
+      `fleet-server: line 4 of cargo tree's output can't be read: \`${coloured}\``,
+    ]);
   });
 });
 

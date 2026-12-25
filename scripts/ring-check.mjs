@@ -52,12 +52,15 @@ export function targetsFor(member) {
 
 /**
  * The `cargo tree` arguments: everything `member`'s own build contains, with every
- * feature it has. `tauri build` adds one of tauri's to the desktop app.
+ * feature it has. `tauri build` adds one of tauri's to the desktop app. Never coloured:
+ * CI sets `CARGO_TERM_COLOR=always`, and a coloured line is one the check can't read.
  */
 export function treeArgs(member) {
   return [
     "tree",
     "--locked",
+    "--color",
+    "never",
     "--package",
     member,
     "--all-features",
