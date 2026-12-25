@@ -1,15 +1,29 @@
 // The frame every page before the app has: the door's in each option, and in A and E the guide's after it. The
 // card stays where it is and as high as it is from page to page, and what's longer scrolls in it. Beside it
 // stands a rail: in A all the steps, in E a few stages (Stages.tsx). In the others the door's steps are short
-// bars over the page.
+// bars over the page; with the new first screens they're smaller, beside the name.
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { Logo, Wordmark } from "../shared/Brand";
-import { arrive } from "../shared/motion/acts";
+import { arrive, arriveInOrder } from "../shared/motion/acts";
 import { cx, ScreenTitle } from "../shared/ui";
+import type { Door } from "../shared/world/setup";
+import { useLively } from "./lively";
 import { PassageContext, StageHere, type StageId, Stages, StopMark } from "./Stages";
+import { Travels } from "./Travels";
 
-/** What says where one is: every step in a rail, a few stages in one, or bars over the page. */
-export type Rail = "steps" | "stages" | "bars";
+/** What says where one is: every step in a rail, a few stages in one, or bars over the page, large or small. */
+export type Rail = "steps" | "stages" | "bars" | "pips";
+
+/** What the door's pages hand on to their frame. */
+export interface Frame {
+  rail: Rail;
+  stops: readonly Stop[];
+  /** Which of them the page belongs to. */
+  at: string;
+  page: string;
+}
+/** Changes what's typed and chosen at the door. */
+export type Change = (change: Partial<Door>) => void;
 
 export interface Stop {
   id: string;
@@ -45,6 +59,10 @@ export const guideStops = (known: boolean): readonly Stop[] => [
   { id: "pictures", title: "Items as in Minecraft" },
   { id: "ready", title: "Ready" },
 ];
+
+/** The steps a page at the door counts itself among. */
+export const stopsOf = (isKnown: boolean, rail: Rail): readonly Stop[] =>
+  rail === "steps" ? guideStops(isKnown) : doorStops(isKnown);
 
 export function PageFrame({
   name,
@@ -83,11 +101,16 @@ export function PageFrame({
 }) {
   const index = stops.findIndex((stop) => stop.id === at);
   const body = useRef<HTMLDivElement>(null);
+  const isLively = useLively();
   // Only what comes is seen coming: a page may show a secret, so nothing of it is left behind (D2-7).
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page is a reason to come in anew
   useLayoutEffect(() => {
     if (body.current !== null) {
-      arrive(body.current);
+      if (isLively) {
+        arriveInOrder(body.current.children);
+      } else {
+        arrive(body.current);
+      }
     }
   }, [page]);
   const card = useRef<HTMLElement>(null);
@@ -115,7 +138,7 @@ export function PageFrame({
       <div
         className={cx(
           "m-auto flex h-[42rem] max-h-full w-full items-stretch justify-center gap-6 p-4",
-          rail === "bars" ? "max-w-xl" : "max-w-4xl",
+          rail === "bars" || rail === "pips" ? "max-w-xl" : "max-w-4xl",
         )}
       >
         {rail === "stages" ? <Stages {...here} brand={<Brand />} leave={leave} /> : null}
@@ -170,6 +193,23 @@ export function PageFrame({
           className="relative m-0! flex w-full min-w-0 max-w-lg flex-col gap-4 surface-sheet p-5 outline-none"
         >
           {rail === "stages" ? <StageHere {...here} leave={leave} /> : null}
+          {rail !== "pips" ? null : (
+            <div className="flex items-center justify-between gap-3">
+              <Brand />
+              <span data-name="first-run-steps" className="flex gap-1">
+                <span className="sr-only">
+                  Page {index + 1} of {stops.length}
+                </span>
+                {stops.map((stop, nth) => (
+                  <span
+                    key={stop.id}
+                    aria-hidden="true"
+                    className={cx("h-1 w-4 rounded-full", nth <= index ? "bg-primary" : "bg-muted")}
+                  />
+                ))}
+              </span>
+            </div>
+          )}
           {rail !== "bars" ? null : (
             <div className="flex items-center gap-3">
               <Brand />
@@ -210,9 +250,14 @@ export function PageFrame({
   );
 }
 
+/** The name over every page. With the new first screens it comes here from the first one, where it's large. */
 const Brand = () => (
   <span className="flex items-center gap-2 text-base tracking-tight">
-    <Logo />
-    <Wordmark />
+    <Travels name="mark">
+      <Logo />
+    </Travels>
+    <Travels name="word">
+      <Wordmark />
+    </Travels>
   </span>
 );

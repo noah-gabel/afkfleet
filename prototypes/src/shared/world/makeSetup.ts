@@ -153,8 +153,14 @@ const PASSWORD = "four words in a row";
 /** What a person would have typed on the page that's open. */
 function filledIn({ setup, clock }: World) {
   switch (setup?.door.step) {
-    case "connect":
-      return { text: pastedText(setup.role === "Owner" ? "address" : "good", clock) };
+    case "connect": {
+      // The Owner has no invitation, and whoever says they have a sign-in types the address alone.
+      const isAddress = setup.role === "Owner" || setup.door.way === "sign-in";
+      return {
+        text: pastedText(isAddress ? "address" : "good", clock),
+        way: isAddress ? ("sign-in" as const) : ("invitation" as const),
+      };
+    }
     case "sign-in":
       return { name: "robin", password: PASSWORD, again: PASSWORD };
     case "log-in":

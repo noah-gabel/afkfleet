@@ -222,6 +222,21 @@ export function arrive(
   drive(element, come);
 }
 
+/** The parts of a page come one after the other, the first few of them: each starts this much after. */
+const IN_ORDER = 45;
+const FIRST_FEW = 6;
+
+/** `parts` arrive in their order, so one can follow what the page is made of. */
+export function arriveInOrder(parts: Iterable<Element>, { what = "line", wait = 0 }: Leaving = {}) {
+  let nth = 0;
+  for (const part of parts) {
+    if (part instanceof HTMLElement) {
+      arrive(part, { what, wait: wait + Math.min(nth, FIRST_FEW) * IN_ORDER });
+      nth += 1;
+    }
+  }
+}
+
 /** The key of what an element left behind where it stood before it dissolved to its new place. */
 const AGAIN = "again";
 

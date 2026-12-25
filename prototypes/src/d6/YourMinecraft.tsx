@@ -21,6 +21,7 @@ import {
   LOCAL_ADDRESS,
 } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
+import { Connection } from "./Connection";
 import { InstanceChoice, waysOf } from "./Instance";
 import { CopyValue, EntryValues, FailedToConnect, OpenLauncher, ServerEntry } from "./ServerEntry";
 import { Meanwhile, phaseWords } from "./Waiting";
@@ -308,6 +309,7 @@ export function YourMinecraft({
         )
       }
     >
+      <Connection game={mine} />
       {mine === null || mine.state === "playing" ? (
         <BeforeTest launcher={launcher} bot={bot} onSkip={close} />
       ) : (

@@ -2,14 +2,16 @@
 // from Mojang, or a file the person picks. Everything here is made up: the prototype looks nowhere, loads
 // nothing and opens no file. In the user's own file the pictures then really change; the friends' file has
 // none, and says so.
-import { useEffect, useState } from "react";
+import { CircleCheckIcon, FileIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePc } from "../frame/pc";
 import { ItemSlot } from "../shared/bot/Inventory";
 import { VitalRow } from "../shared/bot/Vitals";
+import { arrive, arriveInOrder } from "../shared/motion/acts";
 import { HAS_TEXTURES, PicturesContext } from "../shared/pictures/Pixels";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
-import { Button } from "../shared/ui";
+import { Button, cx } from "../shared/ui";
 import { made } from "../shared/world/items";
 import { BOTS_VERSION } from "../shared/world/jobs";
 import type { PictureSource, SetupWorld } from "../shared/world/setup";
@@ -44,6 +46,8 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
   const { has } = usePc();
   const pictures = world.setup?.pictures ?? null;
   const [phase, setPhase] = useState<Phase>(areOn(pictures) ? "on" : "ask");
+  /** They come on in this sheet, and not before it. */
+  const [wasAsked] = useState(phase === "ask");
   /** Since when it loads, on the world's clock. */
   const [since, setSince] = useState(0);
   const hasJar = HAS_JAR[has];
@@ -91,8 +95,10 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
       Choose a file
     </Button>
   );
+  const isLooking = phase === "looking" || phase === "checking" || phase === "loading";
   return (
     <Sheet name="game-pictures" title="Items as in Minecraft" onClose={onClose}>
+      {isLooking || phase === "on" ? <TheFile isFound={phase === "on"} /> : null}
       {phase === "ask" ? (
         <>
           <StepHead
@@ -183,7 +189,7 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
               pictures === null || pictures === "declined" ? "" : `${sourceWords(pictures)}. `
             }The pictures stay on this PC.`}
           />
-          <Compare />
+          <Compare comes={wasAsked} />
           <div className="flex flex-col gap-2">
             <Button data-name="done" onClick={onClose}>
               Done
@@ -205,12 +211,58 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The place for the one file they come from: empty while it's looked for, and then it's put there. */
+function TheFile({ isFound }: { isFound: boolean }) {
+  const file = useRef<HTMLSpanElement>(null);
+  const wasFound = useRef(isFound);
+  useLayoutEffect(() => {
+    if (isFound && !wasFound.current && file.current !== null) {
+      arrive(file.current, { what: "word" });
+    }
+    wasFound.current = isFound;
+  }, [isFound]);
+  return (
+    <div
+      data-name="the-file"
+      className={cx(
+        "h-13 rounded-lg border",
+        isFound ? "border-transparent" : "border-dashed border-input",
+      )}
+    >
+      {isFound ? (
+        <span
+          ref={file}
+          data-motion="file-found"
+          className="flex h-full items-center gap-3 surface-quiet px-3"
+        >
+          <FileIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+          <span className="flex-1 font-semibold">Minecraft {BOTS_VERSION}</span>
+          <CircleCheckIcon aria-hidden className="size-5 shrink-0 text-success" />
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 const SAMPLE = ["Sweet berries", "Bread", "Iron pickaxe", "Diamond"].map((name) => made(name, 1));
 
+/** The file stands before anything comes out of it, in ms. */
+const OUT_OF_THE_FILE = 220;
+
 /** The same few things in both pictures, beside each other. */
-function Compare() {
+function Compare({ comes = false }: { comes?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Out of the file and into the app, one after the other.
+  useLayoutEffect(() => {
+    if (comes) {
+      arriveInOrder(box.current?.querySelectorAll("[data-own] [data-item]") ?? [], {
+        what: "item",
+        wait: OUT_OF_THE_FILE,
+      });
+    }
+  }, [comes]);
   return (
-    <div data-name="compare-pictures" className="flex flex-col gap-3 surface-quiet p-3">
+    <div ref={box} data-name="compare-pictures" className="flex flex-col gap-3 surface-quiet p-3">
       <Row title="Drawn by afkfleet" textured={false} />
       {HAS_TEXTURES ? (
         <Row title="The game's own" textured />
@@ -227,12 +279,14 @@ function Compare() {
 function Row({ title, textured }: { title: string; textured: boolean }) {
   return (
     <PicturesContext value={textured}>
-      <div className="flex flex-col gap-1.5">
+      <div data-own={textured ? "" : undefined} className="flex flex-col gap-1.5">
         <p className="text-note text-muted-foreground">{title}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="flex gap-1">
             {SAMPLE.map((item) => (
-              <ItemSlot key={item.name} item={item} />
+              <span key={item.name} data-item="" className="inline-flex">
+                <ItemSlot item={item} />
+              </span>
             ))}
           </span>
           <span className="flex flex-col gap-1">

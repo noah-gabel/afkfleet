@@ -108,7 +108,7 @@ export function StartGuide() {
               data-name="finish-later"
               variant="ghost"
               size="sm"
-              className="self-start"
+              className="-ml-2.5 self-start"
               onClick={() => act({ type: "setup", step: { do: "finish-guide", at: "left" } })}
             >
               Finish later
@@ -149,10 +149,7 @@ function Account({ onNext }: { onNext: () => void }) {
         </Button>
       }
     >
-      <StepHead
-        title={HANDLED}
-        line="You read this once. It stays under Accounts."
-      />
+      <StepHead title={HANDLED} line="You read this once. It stays under Accounts." />
       <Handled />
     </GuidePage>
   );
