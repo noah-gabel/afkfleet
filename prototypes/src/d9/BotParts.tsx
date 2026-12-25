@@ -15,7 +15,7 @@ import { serverOf } from "../shared/world/jobs";
 import { goesBy, isSameRef, knownTo } from "../shared/world/known";
 import { answersIn, type DetailKey, type PresetRef } from "../shared/world/presets";
 import { fixerOf } from "../shared/world/servers";
-import { mayChange, replyOf } from "../shared/world/suggest";
+import { isDeclined, mayChange, replyOf } from "../shared/world/suggest";
 import type { Bot, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { CopyOut } from "./CopyOut";
@@ -139,6 +139,18 @@ function toldBy(world: World, bot: Bot): Told {
     return { reply, words };
   }
   const fixer = fixerOf(world, bot, "paid");
+  if (isDeclined(world, reply)) {
+    const who =
+      fixer.who === "me" && "own" in reply.preset
+        ? "You"
+        : fixer.who === "owner"
+          ? fixer.name
+          : "An admin";
+    return {
+      reply: null,
+      words: `${who} said that this isn't an answer to a payout, so it isn't suggested again.`,
+    };
+  }
   const words =
     fixer.who === "me"
       ? "This answer is suggested at your preset now: add it there with one click."

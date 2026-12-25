@@ -35,7 +35,7 @@ import {
   withoutCorrection,
   withoutSuggestion,
 } from "./servers";
-import { commandSuggested, repliesAt, replyAdded, replySuggested } from "./suggest";
+import { commandSuggested, isDeclined, repliesAt, replyAdded, replySuggested } from "./suggest";
 import { askedNow } from "./turns";
 import type { Bot, ServerId, World } from "./types";
 
@@ -149,9 +149,11 @@ export function cannotMakeToServer(world: World, what: MadeToServer): string | n
       const to = suggestedToMe(world);
       return to === null
         ? "Nobody here goes by a preset you can change"
-        : to.who === undefined
-          ? "It's in the preset, or everybody has suggested it"
-          : null;
+        : to.declined
+          ? "You turned that answer down, so it isn't suggested again"
+          : to.who === undefined
+            ? "It's in the preset, or everybody has suggested it"
+            : null;
     }
     case "payout-chat":
       return paysOut(world) === undefined ? "No bot that can pay out is online on HugoSMP" : null;
@@ -162,8 +164,8 @@ export function cannotMakeToServer(world: World, what: MadeToServer): string | n
           ? "It goes by it already"
           : null;
     case "payout-answer":
-      return presets.real.hugo.paid === OTHER_PAID.hugo
-        ? "It does already"
+      return answersIn(detailsOf(world, { server: "hugo" })?.paid ?? "").includes(OTHER_PAID.hugo)
+        ? "The preset knows that answer already"
         : paysOut(world) === undefined
           ? "No bot that can pay out is online on HugoSMP"
           : null;
@@ -204,7 +206,7 @@ const commandRenamed = (world: World): World => hugoIs(world, { sell: RENAMED_SE
 /** Whom a payout's answer could be suggested to here, and who hasn't done that yet. */
 function suggestedToMe(
   world: World,
-): { preset: PresetRef; server: ServerId; who: string | undefined } | null {
+): { preset: PresetRef; server: ServerId; who: string | undefined; declined: boolean } | null {
   const own = world.presets?.own.find((one) => one.owner === world.me && one.shared);
   const server = world.persona === "admin" ? "hugo" : own?.server;
   if (server === undefined) {
@@ -218,7 +220,7 @@ function suggestedToMe(
   const who = isOver
     ? undefined
     : ["kim", "alex", "sam"].find((name) => name !== world.me && !by.includes(name));
-  return { preset, server, who };
+  return { preset, server, who, declined: isDeclined(world, { preset, text }) };
 }
 
 /** Somebody's payout got an answer their preset doesn't know, and they said that it arrived. */

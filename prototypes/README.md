@@ -162,6 +162,7 @@ By keyboard: Tab goes to the sidebar's lines or the menu's buttons as one stop, 
 |---|---|
 | It stops, and what "It arrived" does | Open `BerryBot`, then **HugoSMP confirms a payout in other words**: that payout stops, the job goes on. **It arrived: go on** says whom the answer is suggested to; **Leave it stopped** suggests nothing |
 | The suggestion, for the admin | As the admin, **Make it happen**, **Somebody else suggests a payout's answer to you**: a count at **Servers**, and the whole sentence at "What the server says after a payout", with blanks for who and how much. Once more, and it's suggested by 2 people. **Add it** puts it beside the answers the preset knows: a payout with any of them counts as paid. **Back to the shipped value** takes the added ones out again |
+| An answer that isn't one | The same way, then **Don't add it**: the suggestion and its count go, the audit log has it, and nobody's payout suggests that sentence again. It can still be typed in with **Correct** |
 | The same for a preset's owner | As the user: it's for `kim`'s shared **Example Survival** |
 | Only a player wrote something | Open `BerryBot`, then **After a payout only a player writes something**: nothing is suggested, whatever you press |
 
@@ -194,6 +195,7 @@ The design track added these to the decisions, or read them so. Each can be seen
 | What | Where |
 |---|---|
 | Who was paid and how much are blanks in a suggested answer (D9-7) | **Add it**, on the preset's screen |
+| A suggested answer can be turned down, and isn't suggested again (D9-7) | **Don't add it**, beside **Add it** |
 | A preset can know several answers to a payout, and an added one replaces none (D9-7) | The same; **Correct** beside it has one answer a line |
 | Once a release has a command of its own beside a suggested one, an admin picks (D9-8) | **A new release that also has a corrected or suggested value** |
 | "What it sent and read" and the balance stay as they are under a private preset (D9-9) | `Miner_2`'s page after **sam puts a private preset on Miner_2** |
@@ -298,7 +300,7 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D9: the shipped preset | `shipped-preset`, `make-a-copy`, `preset-version`, `never-edited`, `command-stays`, `only-a-release`, `who-uses-it`, `uses-it`, `use-it-here`, `use-it-asks` |
 | D9: a preset's values | `values-selling`, `values-paying`, `values-commands`, `values-sidebar`, `values-elsewhere`, `preset-value`, `blank`, `difference` |
 | D9: correcting one | `correct`, `correct-form`, `correct-field`, `correct-means`, `correct-save`, `correct-cancel`, `corrected`, `back-to-shipped`, `back-asks`, `confirm-yes`, `confirm-no`, `seen-instead`, `use-that`, `preset-asks`, `preset-ask`, `keep-correction`, `take-shipped` |
-| D9: suggesting one | `suggest-another`, `suggest-form`, `suggest-field`, `suggest-means`, `suggest-save`, `suggest-cancel`, `suggested-note`, `suggested-command`, `use-suggested`, `reached-bots`, `suggested-to`, `see-suggested`, `suggested-reply`, `add-reply` |
+| D9: suggesting one | `suggest-another`, `suggest-form`, `suggest-field`, `suggest-means`, `suggest-save`, `suggest-cancel`, `suggested-note`, `suggested-command`, `use-suggested`, `reached-bots`, `suggested-to`, `see-suggested`, `suggested-reply`, `add-reply`, `decline-reply`, `decline-asks` |
 | D9: one's own preset | `own-preset`, `change-preset`, `sharing`, `share`, `share-asks`, `original-changed`, `original-value`, `take-over-value`, `leave-mine`, `delete-preset`, `delete-asks` |
 | D9: the preset maker | `preset-maker`, `own-responsibility`, `preset-head`, `preset-name`, `look-through`, `look-through-bot`, `not-through-it`, `pick-value`, `read-now`, `open-menu`, `open-menu-says`, `keep-bar` |
 | D9: what the bot sees | `sidebar-sheet`, `game-sidebar`, `game-sidebar-title`, `sidebar-line`, `menu-sheet`, `menu-opens`, `menu-waits`, `game-menu`, `game-menu-title`, `menu-button`, `answers-sheet`, `server-answer`, `use-with-blanks`, `look-refused` |

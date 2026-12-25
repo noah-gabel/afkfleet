@@ -44,6 +44,7 @@ import {
   payoutAnswered,
   repliesWaiting,
   replyAdded,
+  replyDeclined,
 } from "./suggest";
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
@@ -77,6 +78,7 @@ export type Action =
   | { type: "take-command"; key: DetailKey; bots: readonly string[] }
   /** D9: a suggested answer to a payout is added to the preset it's for. */
   | { type: "add-reply"; preset: PresetRef; text: string }
+  | { type: "decline-reply"; preset: PresetRef; text: string }
   /** D9: a preset of the person's own, new or changed. */
   | { type: "keep-preset"; preset: Draft }
   | { type: "delete-preset"; id: string }
@@ -174,6 +176,8 @@ function reduce(world: World, action: Action): World {
       return commandTaken(world, action.key, action.bots);
     case "add-reply":
       return replyAdded(world, action);
+    case "decline-reply":
+      return replyDeclined(world, action);
     case "keep-preset":
       return kept(world, action.preset);
     case "delete-preset":

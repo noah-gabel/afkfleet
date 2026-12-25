@@ -523,6 +523,8 @@ export interface PresetWorld {
   takes: Readonly<Record<string, Readonly<Partial<Record<DetailKey, string>>>>>;
   /** What's suggested as a server's answer to a payout (D9-7). */
   replies: readonly Reply[];
+  /** Those that whoever may change the preset turned down: nobody's payout suggests them again. */
+  declined: readonly Pick<Reply, "preset" | "text">[];
   look: Look | null;
   /** The latest looks through bots, for the limit. */
   looked: readonly { what: LookAt; at: number }[];

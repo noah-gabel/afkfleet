@@ -66,13 +66,24 @@ export function replyOf(world: World, bot: Bot): { preset: PresetRef; text: stri
   return text === null ? null : { preset, text };
 }
 
-/** `who` suggests `text` as the answer to a payout. The same sentence again is no second suggestion. */
+/** Whether whoever may change the preset `preset` said that `text` is no answer to a payout. */
+export const isDeclined = (
+  world: World,
+  { preset, text }: Pick<Reply, "preset" | "text">,
+): boolean =>
+  world.presets?.declined.some((one) => one.text === text && isSameRef(one.preset, preset)) ===
+  true;
+
+/**
+ * `who` suggests `text` as the answer to a payout. The same sentence again is no second suggestion, and one
+ * that was turned down doesn't come back.
+ */
 export function replySuggested(
   world: World,
   { preset, text }: Pick<Reply, "preset" | "text">,
   who: string,
 ): World {
-  if (world.presets === null) {
+  if (world.presets === null || isDeclined(world, { preset, text })) {
     return world;
   }
   const isIt = (one: Reply) => one.text === text && isSameRef(one.preset, preset);
@@ -117,6 +128,28 @@ export function replyAdded(world: World, { preset, text }: Pick<Reply, "preset" 
           bot: null,
         },
       );
+}
+
+/** "Don't add it": the suggestion goes, and the preset stays as it is. */
+export function replyDeclined(
+  world: World,
+  { preset, text }: Pick<Reply, "preset" | "text">,
+): World {
+  if (world.presets === null || !mayChange(world, preset)) {
+    return world;
+  }
+  const isIt = (one: Reply) => one.text === text && isSameRef(one.preset, preset);
+  return happened(
+    withPresets(world, {
+      replies: world.presets.replies.filter((one) => !isIt(one)),
+      declined: [...world.presets.declined, { preset, text }],
+    }),
+    {
+      kind: "preset",
+      phrase: `turned down “${text}” as the server's answer to a payout in ${presetWords(world, preset)}`,
+      bot: null,
+    },
+  );
 }
 
 /**

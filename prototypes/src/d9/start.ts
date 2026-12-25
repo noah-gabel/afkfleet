@@ -79,6 +79,7 @@ function presetsOf(persona: Persona, me: string, bots: readonly Bot[]): PresetWo
     ),
     takes: {},
     replies: [],
+    declined: [],
     look: null,
     looked: [],
     payoutFirst: false,
