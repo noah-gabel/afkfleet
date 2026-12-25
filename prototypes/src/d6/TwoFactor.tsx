@@ -1,6 +1,13 @@
 // 2FA (D6): the picture for the phone, the six boxes, then the recovery codes. The picture is drawn here
 // and leads nowhere, and every key and code is made up.
-import { type ClipboardEvent, type KeyboardEvent, useMemo, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CopyOut } from "../d9/CopyOut";
 import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
@@ -11,53 +18,14 @@ const KEY = "DEMO DEMO DEMO DEMO";
 const WRONG = "000000";
 const BOXES = [0, 1, 2, 3, 4, 5] as const;
 
-export function SixBoxes({
-  typed,
-  onType,
-  onRight,
-}: {
-  typed: string;
-  onType: (typed: string) => void;
-  onRight: () => void;
-}) {
+/** What the phone needs, and the picture for it. */
+export function ScanIt() {
   const [asText, setAsText] = useState(false);
-  const row = useRef<HTMLDivElement>(null);
-  const isWrong = typed === WRONG;
-  const focus = (at: number) =>
-    row.current?.querySelectorAll("input")[Math.max(0, Math.min(5, at))]?.focus();
-  /** `digits` go in from the box `at` on; the sixth one goes on by itself. */
-  const put = (at: number, digits: string) => {
-    const next = (typed.slice(0, at) + digits + typed.slice(at + digits.length)).slice(0, 6);
-    onType(next);
-    focus(at + digits.length);
-    if (next.length === 6 && next !== WRONG) {
-      onRight();
-    }
-  };
-  const onPaste = (event: ClipboardEvent) => {
-    event.preventDefault();
-    const digits = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
-    if (digits !== "") {
-      put(0, digits);
-    }
-  };
-  const onKeyDown = (at: number) => (event: KeyboardEvent) => {
-    if (event.key === "Backspace") {
-      event.preventDefault();
-      const gone = at < typed.length ? at : typed.length - 1;
-      onType(typed.slice(0, Math.max(0, gone)));
-      focus(gone);
-    } else if (event.key === "ArrowLeft") {
-      focus(at - 1);
-    } else if (event.key === "ArrowRight") {
-      focus(at + 1);
-    }
-  };
   return (
     <>
       <StepHead
-        title="Scan this with your phone"
-        line="An authenticator app then shows six digits, new ones every 30 seconds. afkfleet asks for them when you sign in."
+        title="Scan this with an authenticator app"
+        line="That's an app on your phone that shows six digits, new ones every 30 seconds. Your phone's camera alone won't do. If you have none, install one from your phone's app store first. From now on afkfleet asks for the digits when you sign in."
       />
       <div className="flex flex-wrap items-center gap-4">
         <FakeQr />
@@ -83,42 +51,101 @@ export function SixBoxes({
           ) : null}
         </div>
       </div>
-      <fieldset data-name="six-digits" className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-note font-semibold">The six digits</legend>
-        <div ref={row} className="flex gap-1.5">
-          {BOXES.map((at) => (
-            <input
-              key={at}
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              aria-label={`Digit ${at + 1} of 6`}
-              aria-invalid={isWrong}
-              // One stop for the Tab key: the next box that's empty.
-              tabIndex={at === Math.min(typed.length, 5) ? 0 : -1}
-              value={typed.charAt(at)}
-              onPaste={onPaste}
-              onKeyDown={onKeyDown(at)}
-              onFocus={(event) => event.target.select()}
-              onChange={(event) => {
-                const digits = event.target.value.replace(/\D/g, "");
-                if (digits.length > 2) {
-                  // All of them at once, as a password manager fills them in.
-                  put(0, digits.slice(-6));
-                } else if (digits !== "") {
-                  // The box held one already: what's new is the last.
-                  put(Math.min(at, typed.length), digits.slice(-1));
-                }
-              }}
-              className="h-11 w-10 rounded-lg border border-input bg-field text-center font-mono text-lg aria-invalid:border-destructive"
-            />
-          ))}
-        </div>
-        <p aria-live="polite" className="min-h-5 text-note tone-destructive tone-word">
-          {isWrong ? "That isn't the code. Wait for the next six digits and type those." : null}
-        </p>
-      </fieldset>
     </>
+  );
+}
+
+/** Six boxes for the phone's six digits. The sixth goes on by itself. */
+export function Digits({
+  typed,
+  used = null,
+  onType,
+  onRight,
+}: {
+  typed: string;
+  /** The code that was typed last: each counts once. */
+  used?: string | null;
+  onType: (typed: string) => void;
+  onRight: () => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const isWrong = typed === WRONG;
+  const isUsed = typed.length === 6 && typed === used;
+  // However they came in: typed, pasted, or from the prototype's bar.
+  const right = useRef(onRight);
+  right.current = onRight;
+  const isRight = typed.length === 6 && !isWrong && !isUsed;
+  useEffect(() => {
+    if (isRight) {
+      right.current();
+    }
+  }, [isRight]);
+  const focus = (at: number) =>
+    row.current?.querySelectorAll("input")[Math.max(0, Math.min(5, at))]?.focus();
+  /** `digits` go in from the box `at` on. */
+  const put = (at: number, digits: string) => {
+    onType((typed.slice(0, at) + digits + typed.slice(at + digits.length)).slice(0, 6));
+    focus(at + digits.length);
+  };
+  const onPaste = (event: ClipboardEvent) => {
+    event.preventDefault();
+    const digits = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (digits !== "") {
+      put(0, digits);
+    }
+  };
+  const onKeyDown = (at: number) => (event: KeyboardEvent) => {
+    if (event.key === "Backspace") {
+      event.preventDefault();
+      const gone = at < typed.length ? at : typed.length - 1;
+      onType(typed.slice(0, Math.max(0, gone)));
+      focus(gone);
+    } else if (event.key === "ArrowLeft") {
+      focus(at - 1);
+    } else if (event.key === "ArrowRight") {
+      focus(at + 1);
+    }
+  };
+  return (
+    <fieldset data-name="six-digits" className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 text-note font-semibold">The six digits</legend>
+      <div ref={row} className="flex gap-1.5">
+        {BOXES.map((at) => (
+          <input
+            key={at}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            aria-label={`Digit ${at + 1} of 6`}
+            aria-invalid={isWrong || isUsed}
+            // One stop for the Tab key: the next box that's empty.
+            tabIndex={at === Math.min(typed.length, 5) ? 0 : -1}
+            value={typed.charAt(at)}
+            onPaste={onPaste}
+            onKeyDown={onKeyDown(at)}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => {
+              const digits = event.target.value.replace(/\D/g, "");
+              if (digits.length > 2) {
+                // All of them at once, as a password manager fills them in.
+                put(0, digits.slice(-6));
+              } else if (digits !== "") {
+                // The box held one already: what's new is the last.
+                put(Math.min(at, typed.length), digits.slice(-1));
+              }
+            }}
+            className="h-11 w-10 rounded-lg border border-input bg-field text-center font-mono text-lg aria-invalid:border-destructive"
+          />
+        ))}
+      </div>
+      <p aria-live="polite" className="min-h-5 text-note tone-destructive tone-word">
+        {isWrong
+          ? "That isn't the code. Wait for the next six digits and type those."
+          : isUsed
+            ? "That's the code from before. Wait for the next six digits and type those."
+            : null}
+      </p>
+    </fieldset>
   );
 }
 
@@ -183,7 +210,7 @@ export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => vo
     <>
       <StepHead
         title="Save your recovery codes"
-        line="Without your phone, each of them signs you in once. They're shown only now."
+        line="Without your phone, each of them signs you in once. They're shown only now. Keep them in a password manager, or on paper, and not only on the phone they stand in for."
       />
       <ol
         data-name="recovery-codes"

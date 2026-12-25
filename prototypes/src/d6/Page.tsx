@@ -1,6 +1,6 @@
 // The frame every page before the app has: the door's in each option, and in option A the guide's after it.
 // The card stays where it is and as high as it is from page to page, and what's longer scrolls in it. In A a
-// rail beside it says which steps there are; in B and C the door's three steps are short bars over the page.
+// rail beside it says which steps there are; in the others the door's steps are short bars over the page.
 import { CheckIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { Logo, Wordmark } from "../shared/Brand";
@@ -12,21 +12,33 @@ export interface Stop {
   title: string;
 }
 
-/** The three steps nobody can skip. */
-export const DOOR_STOPS: readonly Stop[] = [
-  { id: "connect", title: "Connect" },
-  { id: "sign-in", title: "Your sign-in" },
-  { id: "2fa", title: "2FA" },
-];
+const CONNECT: Stop = { id: "connect", title: "Connect" };
+const LOG_IN: Stop = { id: "log-in", title: "Sign in" };
+
+/**
+ * The door's steps, a page each, which nobody can skip: `known` is whoever has a sign-in on that server
+ * already.
+ */
+export const doorStops = (known: boolean): readonly Stop[] =>
+  known
+    ? [CONNECT, LOG_IN, { id: "six-digits", title: "Six digits" }]
+    : [
+        CONNECT,
+        { id: "sign-in", title: "Your sign-in" },
+        { id: "2fa", title: "2FA" },
+        { id: "codes", title: "Recovery codes" },
+        LOG_IN,
+      ];
 
 /** A guide's steps: the door's, and what comes after it. */
-export const GUIDE_STOPS: readonly Stop[] = [
-  ...DOOR_STOPS,
+export const guideStops = (known: boolean): readonly Stop[] => [
+  ...doorStops(known),
   { id: "first-bot", title: "Your first bot" },
   { id: "where", title: "Where it plays" },
   { id: "what", title: "What it does" },
+  { id: "starts", title: "It starts" },
   { id: "minecraft", title: "Your Minecraft" },
-  { id: "pictures", title: "The game's pictures" },
+  { id: "pictures", title: "Items as in Minecraft" },
   { id: "ready", title: "Ready" },
 ];
 
@@ -166,7 +178,7 @@ export function PageFrame({
           </div>
           <div
             ref={body}
-            className="-mx-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-1 *:shrink-0"
+            className="-mx-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-1 -outline-offset-2 *:shrink-0"
           >
             {children}
           </div>
