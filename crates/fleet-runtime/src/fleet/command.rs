@@ -5,10 +5,12 @@ use core::time::Duration;
 use fleet_core::bot::{BotSnapshot, BotSpec, StickyState};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
+use fleet_core::live::LiveParts;
 use tokio::sync::oneshot;
 
 use super::{FleetError, SendChatError, ShutdownReport};
 use crate::chat::{ChatError, ChatTicket};
+use crate::facts::FactsWatch;
 use crate::look::Look;
 
 /// Where the supervisor answers a call.
@@ -47,6 +49,13 @@ pub(super) enum Command {
         id: BotId,
         reply: Reply<Look>,
     },
+    /// The supervisor answers with the watch, whose updates never pass
+    /// through it.
+    WatchFacts {
+        id: BotId,
+        parts: LiveParts,
+        reply: Reply<FactsWatch>,
+    },
     Snapshot {
         id: BotId,
         reply: Reply<BotSnapshot>,
@@ -82,6 +91,9 @@ impl Command {
                 let _ = reply.send(Err(error.into()));
             }
             Self::Look { reply, .. } => {
+                let _ = reply.send(Err(error));
+            }
+            Self::WatchFacts { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::Snapshot { reply, .. } => {

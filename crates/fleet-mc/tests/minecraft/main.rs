@@ -28,6 +28,8 @@ mod checks;
 mod containment;
 mod harness;
 #[cfg(feature = "fault-injection")]
+mod live;
+#[cfg(feature = "fault-injection")]
 mod menus;
 mod offline;
 mod online;

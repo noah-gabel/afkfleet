@@ -80,8 +80,9 @@ use fleet_core::mode::GameAction;
 use fleet_core::script::{Input, Key, Leash, MouseButton, Position};
 use tracing::debug;
 
-pub(crate) use self::facts::{block, floor, identifier, uses_left};
+pub(crate) use self::facts::{UNKNOWN, block, floor, identifier, uses_left, uses_when_new};
 pub(crate) use self::held::Held;
+pub(crate) use self::tick::feet;
 use crate::actions;
 use crate::events::BridgeControl;
 use crate::riding::{self, Riding};

@@ -234,10 +234,19 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         match started {
             Ok(Ok((handle, events))) => {
                 self.generation = self.generation.saturating_add(1);
+                let token = self.run_token.child_token();
+                // Reads nothing while nobody watches the bot's facts, and ends
+                // with the session (ADR-0063).
+                self.readers.spawn(
+                    self.facts
+                        .reader()
+                        .run(handle.clone(), token.child_token())
+                        .instrument(self.span.clone()),
+                );
                 self.session = Some(Session {
                     handle,
                     generation: self.generation,
-                    token: self.run_token.child_token(),
+                    token,
                     runner: None,
                     held: Arc::new(AtomicBool::new(false)),
                     name,

@@ -267,7 +267,7 @@ impl Rig {
             capacity: AgentCapacity::try_from(4).unwrap(),
             running,
             script_api: 1,
-            facts: 0,
+            facts: fleet_proto::control::FACTS_LEVEL,
         });
         let first = outbound.next().await.expect("the hello");
         assert!(matches!(
@@ -302,7 +302,8 @@ impl Rig {
             Instruction::Unassign(_)
             | Instruction::SendChat(_)
             | Instruction::Lifecycle(_)
-            | Instruction::ReadScreen(_) => Vec::new(),
+            | Instruction::ReadScreen(_)
+            | Instruction::WatchFacts(_) => Vec::new(),
         };
         for spec in specs {
             if let BotAccount::Offline(name) = &spec.account {

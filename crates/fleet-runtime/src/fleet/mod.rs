@@ -30,6 +30,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::bot::{BotSnapshot, BotSpec, StickyState};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
+use fleet_core::live::LiveParts;
 use fleet_core::mc::{MinecraftConnector, SessionCredentialProvider};
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
 use fleet_core::script::Stopwatch;
@@ -43,6 +44,7 @@ use self::command::{Command, Lifecycle, Reply};
 use crate::chat::ChatTicket;
 use crate::config::RuntimeConfig;
 use crate::event::FleetEvent;
+use crate::facts::FactsWatch;
 use crate::look::Look;
 use crate::metrics;
 
@@ -214,6 +216,23 @@ impl Fleet {
     pub async fn look(&self, id: BotId) -> Result<Look, FleetError> {
         self.call(self.reply_timeout, |reply| Command::Look { id, reply })
             .await
+    }
+
+    /// Watches `parts` of a bot's live facts (Plan.md P18.7; ADR-0063), in
+    /// place of the bot's watch before it, which ends; no part ends it and
+    /// watches nothing. The watch lasts until it's dropped, over sessions
+    /// and restarts, or until the bot is removed: see [`FactsWatch`].
+    ///
+    /// # Errors
+    /// [`FleetError::UnknownBot`], [`FleetError::Busy`],
+    /// [`FleetError::ShuttingDown`] or [`FleetError::TimedOut`].
+    pub async fn watch_facts(&self, id: BotId, parts: LiveParts) -> Result<FactsWatch, FleetError> {
+        self.call(self.reply_timeout, |reply| Command::WatchFacts {
+            id,
+            parts,
+            reply,
+        })
+        .await
     }
 
     /// Returns a bot's snapshot. A bot that's being removed still has one

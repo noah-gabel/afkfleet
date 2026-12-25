@@ -3,6 +3,7 @@
 //!
 //! - `chaos` is the chaos property test (P4.8), with `credentials`, whose
 //!   session credentials fail per bot on cue.
+//! - `facts` holds the scenarios of a watch of a bot's live facts (P18.7).
 //! - `harness` holds what the test files share: values, paused-time helpers
 //!   and the fleet under test.
 //! - `panicky` wraps the fake connector so connects or sessions panic on
@@ -22,6 +23,7 @@ mod chaos;
 #[path = "../common/mod.rs"]
 mod common;
 mod credentials;
+mod facts;
 mod harness;
 mod look;
 mod metrics;

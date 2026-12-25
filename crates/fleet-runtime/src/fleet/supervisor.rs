@@ -13,6 +13,7 @@ use fleet_core::bot::{
 };
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
+use fleet_core::live::LiveParts;
 use fleet_core::mc::{MinecraftConnector, SessionCredentialProvider};
 use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, FailureWindow, RetryPolicy};
 use fleet_core::script::Stopwatch;
@@ -30,6 +31,7 @@ use crate::chat::{ChatBucket, ChatError, ChatTickets};
 use crate::clock::RuntimeClock;
 use crate::config::RuntimeConfig;
 use crate::event::{FleetEvent, FleetEventKind};
+use crate::facts::{FactsSlot, FactsWatch};
 use crate::look::{Look, LookError};
 use crate::metrics;
 use crate::script::{ScriptPrograms, ScriptSlot, ScriptTurns};
@@ -50,6 +52,9 @@ struct Entry {
     /// bot's limiter, its chat watch. Kept so an actor's restart neither
     /// resets a limit nor starts a stopped script again (Plan.md P15.16).
     script: ScriptSlot,
+    /// The watch of the bot's live facts and what it's told: kept so a watch
+    /// outlives a session and an actor (ADR-0063, F8).
+    facts: FactsSlot,
     /// The actor's recent crashes.
     crashes: FailureWindow,
     /// The running actor; none after a second crash loop.
@@ -202,6 +207,9 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             Command::Look { id, reply } => {
                 let _ = reply.send(self.look(id));
             }
+            Command::WatchFacts { id, parts, reply } => {
+                let _ = reply.send(self.watch_facts(id, parts));
+            }
             Command::Snapshot { id, reply } => {
                 let _ = reply.send(self.snapshot(id));
             }
@@ -254,6 +262,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             breaker: watch::Sender::new(CircuitBreaker::new(self.circuit)),
             bucket: ChatBucket::new(spec.chat_rate),
             script: ScriptSlot::new(),
+            facts: FactsSlot::new(),
             crashes: FailureWindow::new(self.config.restart_limit, self.config.restart_window),
             actor: None,
             crash_looped: false,
@@ -278,6 +287,8 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             return Ok(());
         }
         entry.removing = true;
+        // Not when the bot has stopped: nobody is told how its removal goes.
+        entry.facts.end();
         if let Some(live) = &entry.actor {
             live.token.cancel();
         } else {
@@ -369,6 +380,15 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             .try_send(BotCommand::Look { reply })
             .map_err(|_| FleetError::Busy)?;
         Ok(Look::new(answer))
+    }
+
+    /// Watches `parts` of a bot's live facts, in place of its watch before.
+    fn watch_facts(&self, id: BotId, parts: LiveParts) -> Result<FactsWatch, FleetError> {
+        self.bots
+            .get(&id)
+            .filter(|entry| !entry.removing)
+            .map(|entry| entry.facts.watch(parts))
+            .ok_or(FleetError::UnknownBot)
     }
 
     fn snapshot(&self, id: BotId) -> Result<BotSnapshot, FleetError> {
@@ -525,6 +545,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             bucket: entry.bucket.clone(),
             tickets: self.tickets.clone(),
             script: entry.script.clone(),
+            facts: entry.facts.clone(),
             programs: self.programs.clone(),
             turns: self.turns.clone(),
             stopwatch: Arc::clone(&self.stopwatch),
@@ -584,6 +605,10 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
                 aborted = report.aborted,
                 "the shutdown timed out; the remaining actors were aborted"
             );
+        }
+        // Whoever holds a watch hears that nothing more comes.
+        for entry in self.bots.values() {
+            entry.facts.end();
         }
         info!(?report, "the fleet has shut down");
         if let Some(reply) = reply {

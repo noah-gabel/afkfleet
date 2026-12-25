@@ -12,6 +12,8 @@
 //! - `signals` covers the graceful shutdown on a signal.
 //! - `heartbeat` covers when the run beats: from the start of its run until
 //!   its shutdown starts.
+//! - `facts` covers what a standalone agent reads of its bots' live facts:
+//!   nothing.
 //! - `endpoint` covers the metrics endpoint in the run: its startup line, and
 //!   the run's own series on a real socket, on real time; `scrape`, shared
 //!   with the managed run's tests, asks for them.
@@ -21,6 +23,7 @@
 #![cfg(test)]
 
 mod endpoint;
+mod facts;
 mod fakes;
 mod harness;
 mod heartbeat;
