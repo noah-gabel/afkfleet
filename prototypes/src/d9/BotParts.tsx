@@ -11,11 +11,11 @@ import { amount } from "../shared/format";
 import { useComing } from "../shared/motion/useComing";
 import { useShell } from "../shared/shell";
 import { Button } from "../shared/ui";
-import { serverOf } from "../shared/world/jobs";
+import { serverNameOf } from "../shared/world/jobs";
 import { goesBy, isSameRef, knownTo } from "../shared/world/known";
-import type { DetailKey, PresetRef } from "../shared/world/presets";
+import { answersIn, type DetailKey, type PresetRef } from "../shared/world/presets";
 import { fixerOf } from "../shared/world/servers";
-import { mayChange, replyOf } from "../shared/world/suggest";
+import { isDeclined, mayChange, replyOf } from "../shared/world/suggest";
 import type { Bot, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { CopyOut } from "./CopyOut";
@@ -46,7 +46,7 @@ export function HeldJob({ bot }: { bot: Bot }) {
   const fixer = fixerOf(world, bot, held.misfit.key);
   const suggestion = heldSuggestion(bot, world);
   const by = goesBy(world, bot);
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   const fixes = whoFixes(bot, world);
   return (
     <Alert name="held-job">
@@ -139,6 +139,18 @@ function toldBy(world: World, bot: Bot): Told {
     return { reply, words };
   }
   const fixer = fixerOf(world, bot, "paid");
+  if (isDeclined(world, reply)) {
+    const who =
+      fixer.who === "me" && "own" in reply.preset
+        ? "You"
+        : fixer.who === "owner"
+          ? fixer.name
+          : "An admin";
+    return {
+      reply: null,
+      words: `${who} said that this isn't an answer to a payout, so it isn't suggested again.`,
+    };
+  }
   const words =
     fixer.who === "me"
       ? "This answer is suggested at your preset now: add it there with one click."
@@ -167,12 +179,12 @@ export function UnsurePayout({ bot }: { bot: Bot }) {
   if (unsure == null) {
     return told === null || !manages ? null : <Suggested told={told} />;
   }
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   const fixer = fixerOf(world, bot, "paid");
   const answered = unsure.from === null;
   // Who was paid, and how much, leaves the bot's page as blanks only (D9-7).
   const blank = replyOf(world, bot)?.text ?? null;
-  const isKnown = blank !== null && knownTo(world, bot).paid === blank;
+  const isKnown = blank !== null && answersIn(knownTo(world, bot).paid).includes(blank);
   const again = !answered
     ? "Only a line of the server's counts as its answer, so there's nothing to add to the preset."
     : isKnown
@@ -297,7 +309,7 @@ export function NoneYet({ bot }: { bot: Bot }) {
   const manages = useManages()(bot);
   const [choosing, setChoosing] = useState(false);
   const offered = offeredTo(world, bot);
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   if (!manages) {
     return <p className="text-muted-foreground">Someone with Manage can put one on {bot.name}.</p>;
   }

@@ -4,6 +4,7 @@
 import textures from "virtual:textures";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import names from "./names.json";
+import { useTextures } from "./Pixels";
 
 /** The sheet's side, one letter's, and how many stand in a row. */
 const SHEET = 128;
@@ -22,9 +23,13 @@ interface Letters {
   widths: readonly number[];
 }
 
-/** Whether this file has the game's letters and the screen of its chest. */
-export const HAS_SCREENS =
+const HAS_SCREENS =
   textures?.[names.screens.font] !== undefined && textures[names.screens.chest] !== undefined;
+
+/** Whether the game's letters and the screen of its chest are shown: this file has them, and they're wanted. */
+export function useScreens(): boolean {
+  return useTextures() && HAS_SCREENS;
+}
 
 /** The chest's screen as a picture's address. */
 export const chestPicture = (): string =>

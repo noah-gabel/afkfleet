@@ -31,7 +31,7 @@ import { Logo, Wordmark } from "../../shared/Brand";
 import { BotPage } from "../../shared/bot/BotPage";
 import { openProblem } from "../../shared/bot/Problem";
 import { StateDot } from "../../shared/bot/StateDot";
-import { STATE } from "../../shared/bot/state";
+import { isOnline, isUnfinished, STATE } from "../../shared/bot/state";
 import { BotTile, HeadsContext } from "../../shared/icons";
 import { Menu } from "../../shared/Menu";
 import { Moves } from "../../shared/motion/Moves";
@@ -83,7 +83,9 @@ const WIDE = 960;
 
 export function Dock() {
   const { world } = useWorld();
-  const presets = useActivity()?.presets;
+  const activity = useActivity();
+  const presets = activity?.presets;
+  const setup = activity?.setup;
   const frame = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const visit = useContext(VisitContext);
@@ -93,7 +95,9 @@ export function Dock() {
         return visit.bot === null ? HOME : { at: "bot", name: visit.bot };
       }
       const [only, ...others] = world.bots;
-      return only !== undefined && others.length === 0 ? { at: "bot", name: only.name } : HOME;
+      return only !== undefined && others.length === 0 && setup?.opensHome(world) !== true
+        ? { at: "bot", name: only.name }
+        : HOME;
     },
     {
       page,
@@ -107,7 +111,8 @@ export function Dock() {
     },
   );
   const view = step?.view ?? HOME;
-  const [linking, setLinking] = useState(false);
+  /** The bot that's being added or gone on with; `bot` is null for a new one. */
+  const [adding, setAdding] = useState<{ bot: string | null } | null>(null);
   // What the person chose with the fold button; until then the window's width decides.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [width, setWidth] = useState(WIDE);
@@ -132,7 +137,8 @@ export function Dock() {
       openScript: (sub) => go({ at: "place", place: "workshop", part: "people", sub }),
       openServer: (sub, instead) =>
         go({ at: "place", place: "servers", part: "people", sub }, instead),
-      openLink: () => setLinking(true),
+      openLink: () => setAdding({ bot: null }),
+      openSetup: (name) => setAdding({ bot: name }),
     }),
     [go],
   );
@@ -175,9 +181,20 @@ export function Dock() {
             </main>
           </div>
         </div>
-        {linking ? (
-          <LinkAccount onClose={() => setLinking(false)} onLinked={() => go(HOME)} />
-        ) : null}
+        {adding === null ? null : setup === undefined ? (
+          <LinkAccount onClose={() => setAdding(null)} onLinked={() => go(HOME)} />
+        ) : (
+          <setup.AddBot
+            bot={adding.bot}
+            onClose={() => setAdding(null)}
+            onStarted={(name) => {
+              setAdding(null);
+              if (view.at !== "home" || !setup.staysHome(world)) {
+                go({ at: "bot", name });
+              }
+            }}
+          />
+        )}
       </ShellContext>
     </HeadsContext>
   );
@@ -218,7 +235,7 @@ function Column({
   const { sorted } = useOrder(world.bots);
   const own = sorted.filter((bot) => bot.sharedBy === null);
   const shared = sorted.filter((bot) => bot.sharedBy !== null);
-  const online = world.bots.filter((bot) => bot.state === "online").length;
+  const online = world.bots.filter(isOnline).length;
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null).length;
   return (
     // The room it takes in the end, at once; the column itself goes there over the page.
@@ -395,7 +412,7 @@ function BotRow({
           <StatusLine tone={tone} bare>
             {word}
           </StatusLine>
-          <span className="truncate">{doing.short}</span>
+          {isUnfinished(bot) ? null : <span className="truncate">{doing.short}</span>}
         </span>
       </span>
       {needsYou ? <NeedsYouBeside /> : null}

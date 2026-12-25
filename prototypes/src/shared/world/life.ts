@@ -48,10 +48,11 @@ export const LIFE: Life = {
     hugo: { at: 5, talk: 0, line: 0 },
     example: { at: 9, talk: 0, line: 0 },
     creative: { at: 30, talk: 0, line: 0 },
+    other: { at: 12, talk: 0, line: 0 },
   },
   kickAt: 115,
   restartAt: 260,
-  pings: { hugo: 24, example: 41, creative: 63 },
+  pings: { hugo: 24, example: 41, creative: 63, other: 38 },
 };
 
 /** Whether `bot`'s account has to be signed in again: such a bot couldn't come back from a kick. */
@@ -263,5 +264,10 @@ function kick(world: World, dice: Dice): World {
 function wobbled(pings: Life["pings"], dice: Dice): Life["pings"] {
   const near = (server: ServerId) =>
     Math.round(LIFE.pings[server] * dice.between(0.92, 1.16)) || pings[server];
-  return { hugo: near("hugo"), example: near("example"), creative: near("creative") };
+  return {
+    hugo: near("hugo"),
+    example: near("example"),
+    creative: near("creative"),
+    other: near("other"),
+  };
 }

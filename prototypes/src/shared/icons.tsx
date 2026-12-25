@@ -2,7 +2,7 @@
 // placeholder (itemDrawings.tsx), or Mojang's texture in the user's own file (pictures/Pixels.tsx).
 import { createContext, type ReactNode, useContext } from "react";
 import { DRAWINGS, type ItemIconName } from "./itemDrawings";
-import { Pixels, textureOf } from "./pictures/Pixels";
+import { Pixels, textureOf, useTextures } from "./pictures/Pixels";
 import type { ServerId, TileColour } from "./world/types";
 
 /** What an item is told by: its name, and the drawing that stands for it. */
@@ -25,7 +25,8 @@ export function ItemIcon({
   big?: boolean;
   className?: string;
 }) {
-  const texture = textureOf(item.name);
+  const isShown = useTextures();
+  const texture = isShown ? textureOf(item.name) : null;
   if (texture !== null) {
     return <Pixels name={texture} side={16} big={big} />;
   }
@@ -42,6 +43,7 @@ const SERVER_MARKS: Record<ServerId, ReactNode> = {
     <path d="M4.5 17L10 8L13.5 13.5L15.5 11L19.5 17Z" strokeWidth="2.4" strokeLinejoin="round" />
   ),
   creative: <path d="M6 6H11V11H6ZM14 13H19V18H14ZM14 6.5H18.5M6.5 15.5H10.5" strokeWidth="2.2" />,
+  other: <path d="M12 5A7 7 0 1 0 12 19A7 7 0 1 0 12 5M5 12H19M12 5V19" strokeWidth="1.8" />,
 };
 
 /** A server's placeholder icon: a mark of our own, where the real app shows the server's. */

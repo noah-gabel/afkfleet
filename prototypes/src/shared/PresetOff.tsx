@@ -3,13 +3,13 @@
 import { useActivity } from "./activity";
 import { useShell } from "./shell";
 import { Button } from "./ui";
-import { serverOf } from "./world/jobs";
+import { serverNameOf } from "./world/jobs";
 import type { Bot } from "./world/types";
 
 /** The preset of `bot`'s server is off for this person. `why`: "to sell and pay out". */
 export function PresetOff({ bot, why }: { bot: Bot; why: string }) {
   const { openPlace } = useShell();
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   return (
     <div data-name="preset-off" className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <p className="min-w-0 flex-1 basis-48 text-muted-foreground">
@@ -27,7 +27,7 @@ export function NoPreset({ bot, what }: { bot: Bot; what: string }) {
   const presets = useActivity()?.presets;
   const words = (
     <p data-name="no-preset" className="text-muted-foreground">
-      {what} need a preset, and {serverOf(bot.server).name} has none.
+      {what} need a preset, and {serverNameOf(bot)} has none.
     </p>
   );
   return presets === undefined ? (

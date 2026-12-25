@@ -5,6 +5,7 @@
 // takes another's place crossfades with it.
 import { XIcon } from "lucide-react";
 import {
+  type ComponentType,
   createContext,
   type ReactNode,
   useCallback,
@@ -37,16 +38,7 @@ function restingIn(box: HTMLElement, element: HTMLElement): { left: number; top:
 /** Covers the sheet around it while another one is open over it; the answer uncovers it. */
 const CoverContext = createContext<() => () => void>(() => () => {});
 
-export function Sheet({
-  name,
-  title,
-  mark,
-  onClose,
-  wide = false,
-  secret = false,
-  footer,
-  children,
-}: {
+interface SheetParts {
   /** What this sheet is called (`data-name`), for whoever talks about it. */
   name: string;
   title: string;
@@ -59,7 +51,35 @@ export function Sheet({
   /** What stays at the sheet's foot while the rest scrolls. */
   footer?: ReactNode;
   children: ReactNode;
-}) {
+}
+
+/**
+ * D6: what draws the first sheet inside it as a page of its own, not over the app: a guide's pages are made
+ * of the same sheets. One that's opened from there is a sheet again.
+ */
+export const PageContext = createContext<ComponentType<SheetParts> | null>(null);
+
+export function Sheet(parts: SheetParts) {
+  const Page = useContext(PageContext);
+  return Page === null ? (
+    <OverTheApp {...parts} />
+  ) : (
+    <PageContext value={null}>
+      <Page {...parts} />
+    </PageContext>
+  );
+}
+
+function OverTheApp({
+  name,
+  title,
+  mark,
+  onClose,
+  wide = false,
+  secret = false,
+  footer,
+  children,
+}: SheetParts) {
   const { layer, stage, hold } = useAppWindow();
   const quiet = stage !== null;
   const around = useRef<HTMLDivElement>(null);
@@ -92,17 +112,20 @@ export function Sheet({
       secret,
     });
   }, [layer, stage, name, secret]);
-  useEffect(() => {
+  // This too, and before a step inside takes it: the control that opened the sheet gets it back at the end.
+  useLayoutEffect(() => {
     const release = hold();
     const uncover = coverBelow();
-    if (!quiet) {
-      panel.current?.focus({ preventScroll: true });
-    }
     return () => {
       uncover();
       release();
     };
-  }, [hold, quiet, coverBelow]);
+  }, [hold, coverBelow]);
+  useEffect(() => {
+    if (!quiet) {
+      panel.current?.focus({ preventScroll: true });
+    }
+  }, [quiet]);
   // While the sheet still comes, its × moves under the pointer. A press where × will be is a press on it.
   useEffect(() => {
     const [box, sheet, button] = [around.current, panel.current, cross.current];

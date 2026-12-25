@@ -11,19 +11,19 @@ import { useActivity, useAddLabel, useDoing } from "../../shared/activity";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { QuickAction } from "../../shared/bot/QuickAction";
-import { isHere, STATE, stateSince } from "../../shared/bot/state";
+import { isHere, isOnline, isUnfinished, STATE, stateSince } from "../../shared/bot/state";
 import { Vitals } from "../../shared/bot/Vitals";
 import { money, plural } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
 import { Moves } from "../../shared/motion/Moves";
 import { Rolling } from "../../shared/motion/Rolling";
 import { NeedsYou, OrderOffer, useOffered, useOrder, useStillness } from "../../shared/order";
-import { HAS_TEXTURES } from "../../shared/pictures/Pixels";
+import { useTextures } from "../../shared/pictures/Pixels";
 import { usePreset, useReads } from "../../shared/preset";
 import { useShell } from "../../shared/shell";
 import { Badge, Button, cx, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
 import { wasAsked } from "../../shared/world/change";
-import { serverOf } from "../../shared/world/jobs";
+import { serverNameOf } from "../../shared/world/jobs";
 import type { ActionId, Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 
@@ -35,19 +35,34 @@ export function Overview() {
   const { sorted, since } = useOrder(world.bots);
   const still = useStillness("overview");
   const isOffered = useOffered("overview");
+  const setup = useActivity()?.setup;
   if (world.bots.length === 0) {
+    // Where something over it leads on, its button isn't here a second time.
+    const leads = setup?.opensHome(world) === true;
     return (
       <div className="flex flex-col gap-3">
         <ScreenHead title="Bots" />
-        <Empty title="No bots yet" action={<Button onClick={openLink}>{addBot}</Button>}>
-          Every bot plays with a Minecraft account of its own. Link one, and its bot appears here.
+        {setup?.Home === undefined ? null : <setup.Home />}
+        <Empty
+          title="No bots yet"
+          action={
+            leads ? null : (
+              <Button data-name="add-first-bot" onClick={openLink}>
+                {setup?.addFirst ?? addBot}
+              </Button>
+            )
+          }
+        >
+          {setup === undefined
+            ? "Every bot plays with a Minecraft account of its own. Link one, and its bot appears here."
+            : "A bot plays Minecraft while you're away, on an account of its own. It shows here once you've added it."}
         </Empty>
       </div>
     );
   }
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null);
-  const online = world.bots.filter((bot) => bot.state === "online").length;
-  const withMoney = world.bots.filter((bot) => readsOf(bot).balance);
+  const online = world.bots.filter(isOnline).length;
+  const withMoney = world.bots.filter((bot) => !isUnfinished(bot) && readsOf(bot).balance);
   const total = withMoney.reduce((sum, bot) => sum + bot.balance, 0);
   return (
     <div data-name="overview" {...still} className="@container/home flex flex-col gap-cards">
@@ -57,6 +72,7 @@ export function Overview() {
           {addBot}
         </Button>
       </ScreenHead>
+      {setup?.Home === undefined ? null : <setup.Home />}
       <dl
         data-name="overview-summary"
         className="flex flex-wrap items-baseline gap-x-6 gap-y-1 surface-card pad-card"
@@ -147,15 +163,12 @@ function BotCard({
   const { world } = useWorld();
   const { openBot } = useShell();
   const { word, tone } = STATE[bot.state];
-  const doing = useDoing(bot);
   const activity = useActivity();
-  const needsYou = openProblem(bot, world) !== null;
-  const preset = usePreset()(bot) === "on";
-  const reads = useReads()(bot);
   const controls = useControls()(bot);
   const fixFirst = useAlternative("fix");
   const isCompact = useIsCompact();
   const tight = useAlternative("tight") && isCompact;
+  const isUnset = activity?.setup !== undefined && isUnfinished(bot);
   return (
     <article
       data-name="bot-card"
@@ -189,12 +202,34 @@ function BotCard({
             </span>
           </span>
         </div>
-        {controls ? (
+        {controls && !isUnset && bot.state !== "taken" ? (
           <span className="relative">
             <PowerButton bot={bot} size="sm" quiet={fixFirst} />
           </span>
         ) : null}
       </div>
+      {activity?.setup !== undefined && isUnset ? (
+        <activity.setup.Next bot={bot} />
+      ) : (
+        <CardParts bot={bot} isNew={isNew} />
+      )}
+    </article>
+  );
+}
+
+/** What the bot does and has, and what can be done with it right here. */
+function CardParts({ bot, isNew }: { bot: Bot; isNew: boolean }) {
+  const { world } = useWorld();
+  const doing = useDoing(bot);
+  const activity = useActivity();
+  const needsYou = openProblem(bot, world) !== null;
+  const preset = usePreset()(bot) === "on";
+  const reads = useReads()(bot);
+  const isCompact = useIsCompact();
+  const tight = useAlternative("tight") && isCompact;
+  const textured = useTextures();
+  return (
+    <>
       {/* Two lines in any case: one that's longer for a moment would move everything under it. */}
       <p data-name="bot-doing" className="line-clamp-2 min-h-[2lh]">
         <span className="font-semibold">{doing.name}</span>
@@ -203,7 +238,7 @@ function BotCard({
       <CardProblem bot={bot} shown={needsYou && !isNew} />
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         {/* A row of the game's hearts is wide, and says by itself what it is. */}
-        <Vitals bot={bot} short nameless={tight && HAS_TEXTURES} />
+        <Vitals bot={bot} short nameless={tight && textured} />
         {reads.balance ? (
           <span data-name="balance" className="ml-auto flex flex-col items-end">
             <span className="text-note text-muted-foreground">Balance</span>
@@ -212,7 +247,7 @@ function BotCard({
             </span>
           </span>
         ) : (
-          <Badge>{serverOf(bot.server).name}</Badge>
+          <Badge>{serverNameOf(bot)}</Badge>
         )}
       </div>
       {activity !== null && preset ? <activity.CardActions bot={bot} /> : null}
@@ -230,6 +265,6 @@ function BotCard({
           ))}
         </Moves>
       ) : null}
-    </article>
+    </>
   );
 }

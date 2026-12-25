@@ -37,13 +37,17 @@ import {
   takenBack,
   tookOver,
 } from "./servers";
+import { type SetupAction, setUp } from "./setup";
 import { type Shown, shown } from "./show";
 import {
+  commandLeft,
   commandSuggested,
   commandTaken,
+  commandTakenBack,
   payoutAnswered,
   repliesWaiting,
   replyAdded,
+  replyDeclined,
 } from "./suggest";
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
@@ -75,8 +79,12 @@ export type Action =
   /** D9: an admin suggests another command, and someone with Manage accepts it for their bots. */
   | { type: "suggest-command"; server: ServerId; key: DetailKey; text: string }
   | { type: "take-command"; key: DetailKey; bots: readonly string[] }
+  /** D9: an admin takes such a suggestion back, and someone with Manage goes back to the shipped command. */
+  | { type: "take-back-suggestion"; server: ServerId; key: DetailKey }
+  | { type: "leave-command"; key: DetailKey; bot: string }
   /** D9: a suggested answer to a payout is added to the preset it's for. */
   | { type: "add-reply"; preset: PresetRef; text: string }
+  | { type: "decline-reply"; preset: PresetRef; text: string }
   /** D9: a preset of the person's own, new or changed. */
   | { type: "keep-preset"; preset: Draft }
   | { type: "delete-preset"; id: string }
@@ -113,6 +121,8 @@ export type Action =
   | { type: "now"; bot: string; task: string }
   /** A person moves a stack by hand; what lies in the other slot comes back. */
   | { type: "move-stack"; bot: string; from: number; to: number }
+  /** D6: the first run, and what belongs to this PC. */
+  | { type: "setup"; step: SetupAction }
   /** The tuning panel shows a motion. */
   | { type: "show"; what: Shown; bot: string };
 
@@ -144,7 +154,7 @@ function reduce(world: World, action: Action): World {
       );
     case "start":
       return happened(
-        withBot(world, action.bot, (bot) => ({
+        withBot(setUp(world, { do: "started", bot: action.bot }), action.bot, (bot) => ({
           ...bot,
           state: "starting",
           settlesAt: world.clock + SETTLES * world.speed,
@@ -172,8 +182,14 @@ function reduce(world: World, action: Action): World {
       return commandSuggested(world, action.server, action.key, action.text);
     case "take-command":
       return commandTaken(world, action.key, action.bots);
+    case "take-back-suggestion":
+      return commandTakenBack(world, action.server, action.key);
+    case "leave-command":
+      return commandLeft(world, action.key, action.bot);
     case "add-reply":
       return replyAdded(world, action);
+    case "decline-reply":
+      return replyDeclined(world, action);
     case "keep-preset":
       return kept(world, action.preset);
     case "delete-preset":
@@ -357,6 +373,8 @@ function reduce(world: World, action: Action): World {
               : slot,
         ),
       }));
+    case "setup":
+      return setUp(world, action.step);
     case "show":
       return shown(world, action.what, action.bot);
   }

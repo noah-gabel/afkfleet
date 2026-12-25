@@ -6,7 +6,7 @@ import { BotTile } from "../shared/icons";
 import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Button, Panel } from "../shared/ui";
-import { serverOf } from "../shared/world/jobs";
+import { serverNameOf, serverOf } from "../shared/world/jobs";
 import { goesBy, knownTo } from "../shared/world/known";
 import { differs, type OwnPreset } from "../shared/world/presets";
 import type { Bot, ServerId } from "../shared/world/types";
@@ -74,7 +74,7 @@ function Row({ bot, preset, uses }: { bot: Bot; preset: OwnPreset | null; uses: 
             : by.what === "none"
               ? "has none"
               : by.what === "shipped"
-                ? `uses ${serverOf(bot.server).name} (shipped)`
+                ? `uses ${serverNameOf(bot)} (shipped)`
                 : `uses ${by.pick.name}`}
         </span>
       )}

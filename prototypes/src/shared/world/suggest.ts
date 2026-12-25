@@ -14,11 +14,13 @@ import {
   withShipped,
 } from "./known";
 import {
+  answersIn,
   type DetailKey,
   detailOf,
   inWords,
   type PresetRef,
   type Reply,
+  withAnswer,
   withBlanks,
   wrongIn,
 } from "./presets";
@@ -64,18 +66,29 @@ export function replyOf(world: World, bot: Bot): { preset: PresetRef; text: stri
   return text === null ? null : { preset, text };
 }
 
-/** `who` suggests `text` as the answer to a payout. The same sentence again is no second suggestion. */
+/** Whether whoever may change the preset `preset` said that `text` is no answer to a payout. */
+export const isDeclined = (
+  world: World,
+  { preset, text }: Pick<Reply, "preset" | "text">,
+): boolean =>
+  world.presets?.declined.some((one) => one.text === text && isSameRef(one.preset, preset)) ===
+  true;
+
+/**
+ * `who` suggests `text` as the answer to a payout. The same sentence again is no second suggestion, and one
+ * that was turned down doesn't come back.
+ */
 export function replySuggested(
   world: World,
   { preset, text }: Pick<Reply, "preset" | "text">,
   who: string,
 ): World {
-  if (world.presets === null) {
+  if (world.presets === null || isDeclined(world, { preset, text })) {
     return world;
   }
   const isIt = (one: Reply) => one.text === text && isSameRef(one.preset, preset);
   const before = world.presets.replies.find(isIt);
-  if (before?.by.includes(who) || detailsOf(world, preset)?.paid === text) {
+  if (before?.by.includes(who) || answersIn(detailsOf(world, preset)?.paid ?? "").includes(text)) {
     return world;
   }
   const reply = { preset, text, by: [...(before?.by ?? []), who], at: world.clock };
@@ -90,25 +103,53 @@ export function replySuggested(
   });
 }
 
-/** "Add it": whoever may change the preset takes the sentence into it. */
+/** "Add it": whoever may change the preset takes the sentence into it, beside the answers it has. */
 export function replyAdded(world: World, { preset, text }: Pick<Reply, "preset" | "text">): World {
   if (!mayChange(world, preset)) {
     return world;
   }
   if ("server" in preset) {
-    return corrected(world, preset.server, "paid", text);
+    const now = detailsOf(world, preset)?.paid ?? "";
+    return corrected(world, preset.server, "paid", withAnswer(now, text), text);
   }
   const own = world.presets?.own.find((one) => one.id === preset.own);
   return own === undefined
     ? world
     : happened(
-        withRepliesSettled(changedTo(world, { ...own, details: { ...own.details, paid: text } })),
+        withRepliesSettled(
+          changedTo(world, {
+            ...own,
+            details: { ...own.details, paid: withAnswer(own.details.paid, text) },
+          }),
+        ),
         {
           kind: "preset",
-          phrase: `changed ${inWords("paid")} in the preset “${own.name}”`,
+          phrase: `added “${text}” to what counts as ${inWords("paid")} in the preset “${own.name}”`,
           bot: null,
         },
       );
+}
+
+/** "Don't add it": the suggestion goes, and the preset stays as it is. */
+export function replyDeclined(
+  world: World,
+  { preset, text }: Pick<Reply, "preset" | "text">,
+): World {
+  if (world.presets === null || !mayChange(world, preset)) {
+    return world;
+  }
+  const isIt = (one: Reply) => one.text === text && isSameRef(one.preset, preset);
+  return happened(
+    withPresets(world, {
+      replies: world.presets.replies.filter((one) => !isIt(one)),
+      declined: [...world.presets.declined, { preset, text }],
+    }),
+    {
+      kind: "preset",
+      phrase: `turned down “${text}” as the server's answer to a payout in ${presetWords(world, preset)}`,
+      bot: null,
+    },
+  );
 }
 
 /**
@@ -163,6 +204,75 @@ export function commandSuggested(
     phrase: `suggested ${text} in place of ${shipped.details[key]} in the ${serverOf(server).name} preset`,
     bot: null,
     who,
+  });
+}
+
+/**
+ * An admin takes back the command suggested for `key`: nobody is offered it any more. A bot whose people
+ * accepted it keeps it, and says so (`leftCommands`).
+ */
+export function commandTakenBack(
+  world: World,
+  server: ServerId,
+  key: DetailKey,
+  who: string = world.me,
+): World {
+  const shipped = world.presets?.shipped[server];
+  const was = shipped?.suggested[key];
+  if (shipped === undefined || was === undefined) {
+    return world;
+  }
+  const { [key]: _gone, ...suggested } = shipped.suggested;
+  return happened(
+    withShipped(world, server, {
+      ...shipped,
+      suggested,
+      asks: shipped.asks.filter((one) => one !== key),
+    }),
+    {
+      kind: "preset",
+      phrase: `took back the suggested ${was.text} in place of ${shipped.details[key]} in the ${serverOf(server).name} preset`,
+      bot: null,
+      who,
+    },
+  );
+}
+
+/** A command `bot` types since its people accepted it, though it isn't suggested any more. */
+export interface LeftCommand {
+  key: DetailKey;
+  text: string;
+  /** What the preset has in its place. */
+  ships: string;
+}
+
+export function leftCommands(world: World, bot: Bot): readonly LeftCommand[] {
+  const by = goesBy(world, bot);
+  const took = world.presets?.takes[bot.name] ?? {};
+  return by.what !== "shipped"
+    ? []
+    : (Object.keys(took) as DetailKey[]).flatMap((key) => {
+        const text = took[key];
+        const ships = by.shipped.details[key];
+        return text === undefined || text === by.shipped.suggested[key]?.text || text === ships
+          ? []
+          : [{ key, text, ships }];
+      });
+}
+
+/** Someone with Manage lets the bot `name` type what the preset says for `key` again. */
+export function commandLeft(world: World, key: DetailKey, name: string): World {
+  const bot = world.bots.find((one) => one.name === name);
+  const left =
+    bot === undefined ? undefined : leftCommands(world, bot).find((one) => one.key === key);
+  if (left === undefined || world.presets === null) {
+    return world;
+  }
+  const { [key]: _gone, ...others } = world.presets.takes[name] ?? {};
+  return happened(withPresets(world, { takes: { ...world.presets.takes, [name]: others } }), {
+    kind: "preset",
+    phrase: `went back from ${left.text} to the preset's ${left.ships} for ${name}`,
+    bot: name,
   });
 }
 

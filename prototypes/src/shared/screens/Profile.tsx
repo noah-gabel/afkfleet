@@ -1,27 +1,13 @@
 // The person's own settings, and the connection to the fleet's server. Only the theme and
 // the blur work.
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Theme } from "../../frame/choices";
 import { useTheme } from "../../frame/theme";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { useActivity } from "../activity";
 import { Button, Rows, ScreenHead, Segmented, StatusLine, Switch } from "../ui";
 import { useWorld } from "../world/world";
-
-/** A setting: its name, what it's at, and its control. */
-function Setting({ name, now, children }: { name: string; now: ReactNode; children?: ReactNode }) {
-  return (
-    <li
-      data-name="setting-row"
-      className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2"
-    >
-      <span className="flex min-w-0 flex-1 basis-48 flex-col">
-        <span className="font-semibold">{name}</span>
-        <span className="text-note text-muted-foreground">{now}</span>
-      </span>
-      {children}
-    </li>
-  );
-}
+import { Setting } from "./Setting";
 
 const THEMES: readonly { value: Theme; label: string }[] = [
   { value: "light", label: "Light" },
@@ -62,13 +48,14 @@ export function Profile() {
   const { world } = useWorld();
   const { theme, setTheme, blur, setBlur } = useTheme();
   const { note } = useAppWindow();
+  const ThisPc = useActivity()?.setup?.ThisPc;
   const stub = (what: string) => () => note(`${what}: ${NOT_HERE.toLowerCase()}`);
   return (
     <div data-name="profile" className="flex flex-col gap-3">
       <ScreenHead title="Profile" />
       <p className="text-muted-foreground">
         Signed in as <span className="font-semibold text-foreground">{world.me}</span>,{" "}
-        {ROLES[world.persona]}.
+        {world.setup?.role ?? ROLES[world.persona]}.
       </p>
       <Rows>
         <Setting name="Theme" now="How the app looks on this PC">
@@ -108,6 +95,7 @@ export function Profile() {
           </Button>
         </Setting>
       </Rows>
+      {ThisPc === undefined ? null : <ThisPc />}
     </div>
   );
 }

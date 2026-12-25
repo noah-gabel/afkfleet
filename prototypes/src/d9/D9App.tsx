@@ -68,7 +68,7 @@ function isGone(world: World, name: string | null): boolean {
   );
 }
 
-const PRESETS_ACTIVITY: Activity = {
+export const PRESETS_ACTIVITY: Activity = {
   ...JOBS_ACTIVITY,
   presets: {
     Screen: ServersScreen,

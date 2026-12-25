@@ -8,7 +8,8 @@ import { useManages } from "../frame/rights";
 import { countdown, timeOfDay } from "../shared/format";
 import { Sheet } from "../shared/Sheet";
 import { Button } from "../shared/ui";
-import { serverOf } from "../shared/world/jobs";
+import { serverNameOf } from "../shared/world/jobs";
+import { isOnSpot } from "../shared/world/post";
 import {
   type DetailKey,
   guessedKind,
@@ -149,7 +150,7 @@ export function MenuSheet({
   };
   const no = manages ? refused.current : why;
   const own = look?.bot === bot.name && look.command === command ? look : null;
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   return (
     <Sheet name="menu-sheet" title={`What ${command} opens`} wide onClose={close}>
       {no !== null ? (
@@ -177,6 +178,11 @@ export function MenuSheet({
             No menu opened. {bot.name} typed <span className="font-mono">{command}</span>, and{" "}
             {name} said: “{own.opened.text}”
           </p>
+          {bot.turns !== null && !isOnSpot(bot.turns) ? (
+            <p data-name="off-its-spot">
+              {bot.name} isn't on its spot any more. Its job rests until it's back.
+            </p>
+          ) : null}
           <p className="text-muted-foreground">
             Try another command, or type the menu's title and the button's name by hand.
           </p>
@@ -289,7 +295,7 @@ export function AnswersSheet({
   onClose: () => void;
 }) {
   const manages = useManages()(bot);
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   const all = manages ? answersFor(bot, of) : [];
   const what = of === "reply" ? "sale" : "payout";
   return (

@@ -6,12 +6,23 @@
 // screen's (`--pixel`, set by usePixels), whatever the window's size, the look or the tuning.
 
 import textures from "virtual:textures";
-import { useLayoutEffect } from "react";
+import { createContext, useContext, useLayoutEffect } from "react";
 import { cx } from "../ui";
 import names from "./names.json";
 
-/** Whether this file shows Mojang's textures. */
+/** Whether this file has Mojang's textures. */
 export const HAS_TEXTURES = textures !== null;
+
+/**
+ * Whether the person wants to see them. In D6 that's asked, as in the real app; everywhere else the user's
+ * own file shows them from the start.
+ */
+export const PicturesContext = createContext(true);
+
+/** Whether the game's textures are shown: this file has them, and the person wants them. */
+export function useTextures(): boolean {
+  return useContext(PicturesContext) && HAS_TEXTURES;
+}
 
 /** The name of the texture for the item called `item`, if this file has one. */
 export function textureOf(item: string): string | null {

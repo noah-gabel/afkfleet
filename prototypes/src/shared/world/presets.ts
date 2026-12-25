@@ -50,10 +50,10 @@ export interface Detail {
   group: DetailGroup;
   label: string;
   /**
-   * `command`: a command's name. `pattern`: a line with blanks in it. `reading`: how a value is read.
-   * `texts`: one or more, a line each.
+   * `command`: a command's name. `pattern`: a line with blanks in it, `patterns`: one or more of them, a line
+   * each. `reading`: how a value is read. `texts`: one or more, a line each.
    */
-  kind: "command" | "text" | "pattern" | "reading" | "texts";
+  kind: "command" | "text" | "pattern" | "patterns" | "reading" | "texts";
   /** What an empty field shows. */
   example: string;
   hint?: string;
@@ -94,8 +94,9 @@ export const DETAILS: readonly Detail[] = [
     key: "paid",
     group: "paying",
     label: "What the server says after a payout",
-    kind: "pattern",
+    kind: "patterns",
     example: "You paid {player} {amount}",
+    hint: "One answer a line, if the server has several.",
   },
   {
     key: "auction",
@@ -203,6 +204,24 @@ export interface Blank {
   label: string;
 }
 
+/** The answers the value `text` holds, a line each: a server can have several for the same thing. */
+export const answersIn = (text: string): readonly string[] => [
+  ...new Set(
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== ""),
+  ),
+];
+
+/** `text` as the detail `key` keeps it: several answers without empty lines and doubles. */
+export const tidied = (key: DetailKey, text: string): string =>
+  detailOf(key).kind === "patterns" ? answersIn(text).join("\n") : text.trim();
+
+/** `value` with the answer `text` beside those it has. */
+export const withAnswer = (value: string, text: string): string =>
+  answersIn(`${value}\n${text}`).join("\n");
+
 /** The pattern `value` in its parts: the server's own words, and the blanks between them. */
 export function partsOf(key: DetailKey, value: string): readonly (string | Blank)[] {
   const blanks = BLANKS[key] ?? [];
@@ -254,6 +273,14 @@ export function wrongIn(key: DetailKey, value: string): string | null {
     return null;
   }
   switch (detailOf(key).kind) {
+    case "patterns":
+      return (
+        answersIn(value)
+          .map((line) => wrongInPattern(key, line))
+          .find((wrong) => wrong !== null) ?? null
+      );
+    case "pattern":
+      return wrongInPattern(key, value);
     case "command":
       return COMMAND.test(value)
         ? null
@@ -262,19 +289,21 @@ export function wrongIn(key: DetailKey, value: string): string | null {
           : key === "pay"
             ? "Only the command's name, such as /pay. Who gets money, and how much, is each bot's own setting. A preset never names a player."
             : "Only the command's name, such as /sell. No player and no amount after it: a preset holds nothing of a person.";
-    case "pattern": {
-      const unknown = [...value.matchAll(/\{([^}]*)\}/g)].find(
-        ([, name]) => !(BLANKS[key] ?? []).some((one) => one.name === name),
-      );
-      return unknown !== undefined
-        ? `There's no blank ${unknown[0]} here.`
-        : value.includes("{amount}")
-          ? null
-          : "It needs a blank for how much: {amount}.";
-    }
     default:
       return null;
   }
+}
+
+/** What's wrong with the one sentence `line`, in which the blanks of `key` can stand. */
+function wrongInPattern(key: DetailKey, line: string): string | null {
+  const unknown = [...line.matchAll(/\{([^}]*)\}/g)].find(
+    ([, name]) => !(BLANKS[key] ?? []).some((one) => one.name === name),
+  );
+  return unknown !== undefined
+    ? `There's no blank ${unknown[0]} here.`
+    : line.includes("{amount}")
+      ? null
+      : "It needs a blank for how much: {amount}.";
 }
 
 /** What an admin can correct in a shipped preset: what bots read, and never what they type. */
@@ -343,6 +372,7 @@ export const REAL: Readonly<Record<ServerId, Details>> = {
   hugo: HUGO,
   example: EXAMPLE,
   creative: NO_DETAILS,
+  other: NO_DETAILS,
 };
 
 /** What a new release's preset knows more: one text each time, until there's none left. */
@@ -367,6 +397,7 @@ export const OTHER_PAID: Readonly<Record<ServerId, string>> = {
   hugo: "Payment of {amount} to {player} complete",
   example: "{player} received {amount}",
   creative: "Sent {amount} to {player}",
+  other: "Sent {amount} to {player}",
 };
 
 /** What HugoSMP calls its sell command once it's renamed. */
@@ -494,6 +525,8 @@ export interface PresetWorld {
   takes: Readonly<Record<string, Readonly<Partial<Record<DetailKey, string>>>>>;
   /** What's suggested as a server's answer to a payout (D9-7). */
   replies: readonly Reply[];
+  /** Those that whoever may change the preset turned down: nobody's payout suggests them again. */
+  declined: readonly Pick<Reply, "preset" | "text">[];
   look: Look | null;
   /** The latest looks through bots, for the limit. */
   looked: readonly { what: LookAt; at: number }[];

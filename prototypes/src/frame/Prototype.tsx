@@ -1,11 +1,13 @@
 // The whole page: the prototype's bar, and under it the app window with the chosen option for the
 // chosen person. D1's options share one fake world, so the same bots can be compared five times. D3's
 // each start from the same state: switching the option there starts over, as another person or Start over
-// does in every topic. D9 is one thing, without options.
+// does in every topic. So do D6's. D9 is one thing, without options.
 import { useCallback, useEffect, useState } from "react";
 import { OptionApp } from "../d1/OptionApp";
 import { D3App } from "../d3/D3App";
 import { startActivity } from "../d3/start";
+import { D6App } from "../d6/D6App";
+import { startSetup } from "../d6/start";
 import { D9App } from "../d9/D9App";
 import { startPresets } from "../d9/start";
 import { MotionLab } from "../lab/MotionLab";
@@ -16,10 +18,11 @@ import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
 import { type Visit, VisitContext } from "./alternatives";
 import { Bar } from "./Bar";
-import { activityOption, SPEEDS, useChoices } from "./choices";
+import { activityOption, SPEEDS, setupOption, useChoices } from "./choices";
 import { LookQuestion } from "./LookQuestion";
 import { BLUR, designedOf, type LookId } from "./looks";
 import { NamePicker } from "./NamePicker";
+import { PcContext } from "./pc";
 import { PresetContext } from "./preset";
 import { RightContext } from "./rights";
 import { TuningPanel } from "./TuningPanel";
@@ -33,7 +36,8 @@ export function Prototype() {
   // A number for each start: the same person's data can be made again.
   const [run, setRun] = useState(0);
   // The app that's open: another one of these starts on its own first screen.
-  const opened = `${topic} ${option} ${who} ${run}`;
+  const { role, pc, instance } = choices;
+  const opened = `${topic} ${option} ${who} ${topic === "d6" ? role : ""} ${run}`;
   // Where an entry of the panel led. It counts for the app it was opened in, and each visit is a new one.
   const [visit, setVisit] = useState<{ bot: string | null; app: string; nth: number } | null>(null);
   const goTo = (to: Visit) => {
@@ -41,7 +45,7 @@ export function Prototype() {
     change(there);
     setVisit((now) => ({
       bot: to.bot,
-      app: `${there.topic} ${there.option} ${there.who} ${run}`,
+      app: `${there.topic} ${there.option} ${there.who}  ${run}`,
       nth: (now?.nth ?? 0) + 1,
     }));
   };
@@ -72,6 +76,9 @@ export function Prototype() {
   const startD3 = useCallback(() => startActivity(who, activity), [who, run, activity, topic]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D3
   const startD9 = useCallback(() => startPresets(who), [who, run, topic]);
+  const setup = setupOption(option);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each option starts from the same state
+  const startD6 = useCallback(() => startSetup(who, role), [who, role, run, setup, topic]);
   return (
     <ThemeContext
       value={{
@@ -89,7 +96,7 @@ export function Prototype() {
       >
         <RightContext value={choices.right}>
           <WorldProvider
-            starts={{ d1: startD1, d3: startD3, d9: startD9 }}
+            starts={{ d1: startD1, d3: startD3, d6: startD6, d9: startD9 }}
             at={topic}
             speed={inD1 ? SPEEDS.real : SPEEDS[time]}
           >
@@ -117,7 +124,8 @@ export function Prototype() {
                 />
               )}
               <div className="flex min-h-0 flex-1">
-                <div className="flex min-w-0 flex-1 overflow-auto">
+                {/* Apart, so nothing of the app lies over a menu of the bar. */}
+                <div className="isolate flex min-w-0 flex-1 overflow-auto">
                   {choices.lab ? (
                     <MotionLab
                       look={look}
@@ -142,6 +150,10 @@ export function Prototype() {
                             <OptionApp option={option} />
                           ) : topic === "d3" ? (
                             <D3App option={activity} />
+                          ) : topic === "d6" ? (
+                            <PcContext value={{ has: pc, way: instance, option: setup }}>
+                              <D6App />
+                            </PcContext>
                           ) : (
                             <D9App />
                           )}

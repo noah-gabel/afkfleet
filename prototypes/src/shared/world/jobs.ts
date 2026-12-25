@@ -109,6 +109,12 @@ export function jobLine(bot: Bot, clock: number): string {
     case "stopping":
     case "stopped":
       return "Begins when you start the bot";
+    case "approval":
+      return "An admin approves its account first";
+    case "unset":
+      return "Nobody has said yet where it plays and what it does";
+    case "taken":
+      return "Its job goes on when you hand it back";
   }
 }
 
@@ -151,9 +157,23 @@ export const SERVERS: readonly Server[] = [
   },
 ];
 
+/** D6: a server that only its address tells, which stands on the bot. */
+const OTHER: Server = {
+  id: "other",
+  name: "This server",
+  address: null,
+  motd: "",
+  version: "26.4.1",
+  preset: false,
+};
+
+/** What the server `bot` plays on is called: its name, or the address somebody typed. */
+export const serverNameOf = (bot: Pick<Bot, "server" | "address">): string =>
+  bot.address ?? serverOf(bot.server).name;
+
 /** The server `id`. */
 export function serverOf(id: ServerId): Server {
-  const found = SERVERS.find((server) => server.id === id);
+  const found = id === "other" ? OTHER : SERVERS.find((server) => server.id === id);
   if (found === undefined) {
     throw new Error(`no server ${id}`);
   }

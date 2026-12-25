@@ -45,8 +45,14 @@ const whose = ({ me }: World, preset: OwnPreset): string =>
 
 const quoted = (key: DetailKey, value: string) => `“${shownValue(key, value)}”`;
 
-/** What an admin puts in a shipped value's place, for every bot that goes by it. */
-export function corrected(world: World, server: ServerId, key: DetailKey, text: string): World {
+/** What an admin puts in a shipped value's place, for every bot that goes by it. `added`: what's new in it. */
+export function corrected(
+  world: World,
+  server: ServerId,
+  key: DetailKey,
+  text: string,
+  added: string | null = null,
+): World {
   const shipped = world.presets?.shipped[server];
   if (shipped === undefined) {
     return world;
@@ -65,7 +71,10 @@ export function corrected(world: World, server: ServerId, key: DetailKey, text: 
   });
   return happened(withRepliesSettled(next), {
     kind: "preset",
-    phrase: `corrected ${inWords(key)} in the ${serverOf(server).name} preset for the fleet, from ${quoted(key, before)} to ${quoted(key, text)}`,
+    phrase:
+      added === null
+        ? `corrected ${inWords(key)} in the ${serverOf(server).name} preset for the fleet, from ${quoted(key, before)} to ${quoted(key, text)}`
+        : `added ${quoted(key, added)} to what counts as ${inWords(key)} in the ${serverOf(server).name} preset for the fleet, beside ${quoted(key, before)}`,
     bot: null,
   });
 }

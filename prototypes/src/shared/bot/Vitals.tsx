@@ -6,9 +6,10 @@ import { useLayoutEffect, useRef } from "react";
 import { arrive, leaveBehind } from "../motion/acts";
 import { drive } from "../motion/engine";
 import { mannerOf } from "../motion/styles";
-import { HAS_TEXTURES, Pixels, VITALS } from "../pictures/Pixels";
+import { Pixels, useTextures, VITALS } from "../pictures/Pixels";
 import { cx } from "../ui";
 import type { Bot } from "../world/types";
+import { isOnline } from "./state";
 
 const PLACES = Array.from({ length: 10 }, (_, index) => index);
 type Kind = "health" | "hunger";
@@ -56,7 +57,10 @@ function Textured({ kind, part }: { kind: Kind; part: Part }) {
     <Pixels name={part === "empty" ? names.empty : names.half} side={9} />
   );
 }
-const Picture = HAS_TEXTURES ? Textured : Drawn;
+
+function Picture(props: { kind: Kind; part: Part }) {
+  return useTextures() ? <Textured {...props} /> : <Drawn {...props} />;
+}
 
 /** The halves follow each other this closely, but all of them within this time. */
 const ONE_BY_ONE = 26;
@@ -132,7 +136,8 @@ function Pips({ kind, value, faded }: { kind: Kind; value: number; faded: boolea
       drive(element, { y: { spring: manner.spring("room"), push: 0.12 / manner.beat(1) } });
     }
   }, [value]);
-  const backwards = HAS_TEXTURES && kind === "hunger";
+  const textured = useTextures();
+  const backwards = textured && kind === "hunger";
   return (
     <span
       ref={row}
@@ -140,7 +145,7 @@ function Pips({ kind, value, faded }: { kind: Kind; value: number; faded: boolea
       className={cx(
         "flex",
         // The game's lie one of their pixels over each other, and the food fills from the right.
-        HAS_TEXTURES ? "pr-(--pixel)" : "gap-0.5",
+        textured ? "pr-(--pixel)" : "gap-0.5",
         backwards && "flex-row-reverse pr-0 pl-(--pixel)",
         faded && "opacity-50",
       )}
@@ -152,7 +157,7 @@ function Pips({ kind, value, faded }: { kind: Kind; value: number; faded: boolea
             key={place}
             className={cx(
               "relative block",
-              HAS_TEXTURES ? "h-[calc(var(--pixel)*9)] w-[calc(var(--pixel)*8)]" : "size-2.5",
+              textured ? "h-[calc(var(--pixel)*9)] w-[calc(var(--pixel)*8)]" : "size-2.5",
               backwards && "[direction:rtl]",
             )}
           >
@@ -164,7 +169,7 @@ function Pips({ kind, value, faded }: { kind: Kind; value: number; faded: boolea
                 kind={kind}
                 part="half"
                 at={place * 2 + 1}
-                hidden={HAS_TEXTURES && kind === "hunger" && left >= 2}
+                hidden={textured && kind === "hunger" && left >= 2}
                 waitFor={waitFor}
               />
             ) : null}
@@ -219,7 +224,7 @@ export function Vitals({
   short?: boolean;
   nameless?: boolean;
 }) {
-  const faded = bot.state !== "online";
+  const faded = !isOnline(bot);
   return (
     <div data-name="vitals" className="flex flex-col gap-1">
       <VitalRow kind="health" value={bot.health} short={short} faded={faded} nameless={nameless} />

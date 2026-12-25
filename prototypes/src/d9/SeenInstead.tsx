@@ -2,7 +2,7 @@
 // offered right where the value is put right, to be taken with one press.
 import { useComing } from "../shared/motion/useComing";
 import { Button } from "../shared/ui";
-import { type DetailKey, detailOf, type Picked } from "../shared/world/presets";
+import { answersIn, type DetailKey, detailOf, type Picked } from "../shared/world/presets";
 import { heldOn } from "../shared/world/servers";
 import { repliesAt, replyOf } from "../shared/world/suggest";
 import type { Bot } from "../shared/world/types";
@@ -39,7 +39,10 @@ export function SeenInstead({
     held === undefined &&
     reply !== null &&
     repliesAt(world, reply.preset).some((one) => one.text === sees);
-  return bot === undefined || value === sees || isSuggested ? null : (
+  return bot === undefined ||
+    value === sees ||
+    answersIn(value).includes(sees) ||
+    isSuggested ? null : (
     <Offer key={sees} of={of} bot={bot} sees={sees} onUse={() => onUse(sees)} />
   );
 }
@@ -76,7 +79,11 @@ function Offer({
       </p>
       {isCommand ? null : (
         <Button data-name="use-that" variant="outline" size="sm" onClick={onUse}>
-          {kind === "pattern" ? "Use that, with blanks" : "Use that"}
+          {kind === "patterns"
+            ? "Add that, with blanks"
+            : kind === "pattern"
+              ? "Use that, with blanks"
+              : "Use that"}
         </Button>
       )}
     </div>

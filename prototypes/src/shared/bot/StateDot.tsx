@@ -10,6 +10,9 @@ const LOOK: Record<BotState, string> = {
   stopping: "rounded-full border-2 border-info bg-background",
   stopped: "rounded-full border-2 border-muted-foreground bg-background",
   waiting: "rotate-45 rounded-[2px] bg-warning",
+  approval: "rotate-45 rounded-[2px] border-2 border-info bg-background",
+  unset: "rounded-[2px] border-2 border-muted-foreground bg-background",
+  taken: "rounded-[2px] bg-info",
 };
 
 export function StateDot({ state }: { state: BotState }) {

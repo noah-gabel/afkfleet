@@ -1,0 +1,213 @@
+// 2FA (D6): the picture for the phone, the six boxes, then the recovery codes. The picture is drawn here
+// and leads nowhere, and every key and code is made up.
+import { type ClipboardEvent, type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { CopyOut } from "../d9/CopyOut";
+import { StepHead } from "../shared/StepHead";
+import { Button } from "../shared/ui";
+import { Tick } from "./Tick";
+
+const KEY = "DEMO DEMO DEMO DEMO";
+/** The one code the prototype refuses. */
+const WRONG = "000000";
+const BOXES = [0, 1, 2, 3, 4, 5] as const;
+
+export function SixBoxes({
+  typed,
+  onType,
+  onRight,
+}: {
+  typed: string;
+  onType: (typed: string) => void;
+  onRight: () => void;
+}) {
+  const [asText, setAsText] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  const isWrong = typed === WRONG;
+  const focus = (at: number) =>
+    row.current?.querySelectorAll("input")[Math.max(0, Math.min(5, at))]?.focus();
+  /** `digits` go in from the box `at` on; the sixth one goes on by itself. */
+  const put = (at: number, digits: string) => {
+    const next = (typed.slice(0, at) + digits + typed.slice(at + digits.length)).slice(0, 6);
+    onType(next);
+    focus(at + digits.length);
+    if (next.length === 6 && next !== WRONG) {
+      onRight();
+    }
+  };
+  const onPaste = (event: ClipboardEvent) => {
+    event.preventDefault();
+    const digits = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (digits !== "") {
+      put(0, digits);
+    }
+  };
+  const onKeyDown = (at: number) => (event: KeyboardEvent) => {
+    if (event.key === "Backspace") {
+      event.preventDefault();
+      const gone = at < typed.length ? at : typed.length - 1;
+      onType(typed.slice(0, Math.max(0, gone)));
+      focus(gone);
+    } else if (event.key === "ArrowLeft") {
+      focus(at - 1);
+    } else if (event.key === "ArrowRight") {
+      focus(at + 1);
+    }
+  };
+  return (
+    <>
+      <StepHead
+        title="Scan this with your phone"
+        line="An authenticator app then shows six digits, new ones every 30 seconds. afkfleet asks for them when you sign in."
+      />
+      <div className="flex flex-wrap items-center gap-4">
+        <FakeQr />
+        <div className="flex min-w-0 flex-1 basis-48 flex-col items-start gap-2">
+          <p className="text-note text-muted-foreground">
+            Prototype: a picture of ours, it leads nowhere. Any six digits work but 000000.
+          </p>
+          <Button
+            data-name="key-as-text"
+            variant="link"
+            size="sm"
+            className="px-0!"
+            aria-expanded={asText}
+            onClick={() => setAsText(!asText)}
+          >
+            I can't scan it
+          </Button>
+          {asText ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono select-text">{KEY}</span>
+              <CopyOut name="copy-key" label="Copy" text={KEY} shown />
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <fieldset data-name="six-digits" className="flex flex-col gap-1.5">
+        <legend className="mb-1.5 text-note font-semibold">The six digits</legend>
+        <div ref={row} className="flex gap-1.5">
+          {BOXES.map((at) => (
+            <input
+              key={at}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              aria-label={`Digit ${at + 1} of 6`}
+              aria-invalid={isWrong}
+              // One stop for the Tab key: the next box that's empty.
+              tabIndex={at === Math.min(typed.length, 5) ? 0 : -1}
+              value={typed.charAt(at)}
+              onPaste={onPaste}
+              onKeyDown={onKeyDown(at)}
+              onFocus={(event) => event.target.select()}
+              onChange={(event) => {
+                const digits = event.target.value.replace(/\D/g, "");
+                if (digits.length > 2) {
+                  // All of them at once, as a password manager fills them in.
+                  put(0, digits.slice(-6));
+                } else if (digits !== "") {
+                  // The box held one already: what's new is the last.
+                  put(Math.min(at, typed.length), digits.slice(-1));
+                }
+              }}
+              className="h-11 w-10 rounded-lg border border-input bg-field text-center font-mono text-lg aria-invalid:border-destructive"
+            />
+          ))}
+        </div>
+        <p aria-live="polite" className="min-h-5 text-note tone-destructive tone-word">
+          {isWrong ? "That isn't the code. Wait for the next six digits and type those." : null}
+        </p>
+      </fieldset>
+    </>
+  );
+}
+
+const SIDE = 25;
+const CELLS = Array.from({ length: SIDE * SIDE }, (_, at) => at);
+
+/** Whether the cell `x`, `y` is dark: the three corner marks, and a pattern that means nothing. */
+function isDark(x: number, y: number): boolean {
+  for (const [left, top] of [
+    [0, 0],
+    [SIDE - 7, 0],
+    [0, SIDE - 7],
+  ] as const) {
+    const [dx, dy] = [x - left, y - top];
+    if (dx >= -1 && dx <= 7 && dy >= -1 && dy <= 7) {
+      const ring = Math.max(Math.abs(dx - 3), Math.abs(dy - 3));
+      return ring === 3 || ring <= 1;
+    }
+  }
+  return ((x * 7 + y * 13 + x * y * 3) ^ (x * 5 + y)) % 5 < 2;
+}
+
+/** Looks like a code for a phone's camera, and is none. Dark on light in both themes, as those have to be. */
+function FakeQr() {
+  return (
+    <svg
+      data-name="qr-code"
+      role="img"
+      aria-label="The picture to scan with an authenticator app"
+      viewBox={`-2 -2 ${SIDE + 4} ${SIDE + 4}`}
+      shapeRendering="crispEdges"
+      className="size-36 shrink-0 rounded-lg bg-scan-ground fill-scan-ink"
+    >
+      {CELLS.map((at) => {
+        const [x, y] = [at % SIDE, Math.floor(at / SIDE)];
+        return isDark(x, y) ? <rect key={at} x={x} y={y} width="1" height="1" /> : null;
+      })}
+    </svg>
+  );
+}
+
+const LETTERS = "abcdefghijklmnopqrstuvwxyz234567";
+
+/** Ten codes of 20 letters, the same every time: made up, and shaped as the server's are. */
+function fakeCodes(): readonly string[] {
+  let state = 2_468;
+  const next = () => {
+    state = (state * 1_103 + 12_345) % 65_536;
+    // Its last bits go round in a small circle; the ones above them don't.
+    return LETTERS.charAt(Math.floor(state / 256) % LETTERS.length);
+  };
+  return Array.from({ length: 10 }, () =>
+    Array.from({ length: 5 }, () => Array.from({ length: 4 }, next).join("")).join("-"),
+  );
+}
+
+/** Shown once: the way in without the phone. */
+export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => void }) {
+  const codes = useMemo(fakeCodes, []);
+  const [saved, setSaved] = useState(false);
+  return (
+    <>
+      <StepHead
+        title="Save your recovery codes"
+        line="Without your phone, each of them signs you in once. They're shown only now."
+      />
+      <ol
+        data-name="recovery-codes"
+        className="grid gap-x-6 gap-y-1 surface-quiet p-3 font-mono text-note select-text @min-[34rem]/page:grid-cols-2"
+      >
+        {codes.map((code) => (
+          <li key={code}>{code}</li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <CopyOut name="copy-recovery" label="Copy" text={codes.join("\n")} shown />
+        <Tick name="saved-them" on={saved} onChange={setSaved}>
+          I've saved them
+        </Tick>
+      </div>
+      <Button
+        data-name="codes-done"
+        size="lg"
+        disabled={!saved}
+        className="mt-auto w-full"
+        onClick={onDone}
+      >
+        {saved ? next : "Save them first"}
+      </Button>
+    </>
+  );
+}

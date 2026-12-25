@@ -17,6 +17,7 @@ import { serverFor } from "./known";
 import { live, liveSkipping } from "./life";
 import { putBack } from "./post";
 import { looking } from "./servers";
+import { setupTick } from "./setup";
 import { stepTurns } from "./turns";
 import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";
@@ -38,7 +39,7 @@ const PAYOUT = 5_000_000;
 export function tick(before: World, real: number, speed: number): World {
   const world = paced(before, speed);
   const seconds = real * speed;
-  let next = live(onward(world, seconds, null), real);
+  let next = setupTick(live(onward(world, seconds, null), real));
   for (const [key, running] of Object.entries(world.running)) {
     const over = next.clock - running.doneAt;
     if (running.result === null && over >= 0) {

@@ -11,6 +11,7 @@ import {
   withShipped,
 } from "./known";
 import {
+  answersIn,
   type DetailKey,
   type Details,
   detailOf,
@@ -34,7 +35,14 @@ import {
   withoutCorrection,
   withoutSuggestion,
 } from "./servers";
-import { commandSuggested, repliesAt, replySuggested } from "./suggest";
+import {
+  commandSuggested,
+  commandTakenBack,
+  isDeclined,
+  repliesAt,
+  replyAdded,
+  replySuggested,
+} from "./suggest";
 import { askedNow } from "./turns";
 import type { Bot, ServerId, World } from "./types";
 
@@ -51,6 +59,8 @@ export type MadeToServer =
   | "rename-command"
   /** An admin suggests that name, seen by somebody else (D9-8). */
   | "suggest-command"
+  /** That admin takes the suggestion back. */
+  | "unsuggest-command"
   /** Somebody suggests a payout's answer to the person, the same one once more the next time (D9-7). */
   | "suggest-reply"
   /** Only a player writes something after a payout (D9-7). */
@@ -84,6 +94,8 @@ export function madeToServer(world: World, what: MadeToServer): World {
       return commandRenamed(world);
     case "suggest-command":
       return commandSuggested(world, "hugo", "sell", RENAMED_SELL, anotherAdmin(world));
+    case "unsuggest-command":
+      return commandTakenBack(world, "hugo", "sell", anotherAdmin(world));
     case "suggest-reply":
       return replyFromSomebody(world);
     case "payout-chat":
@@ -144,13 +156,17 @@ export function cannotMakeToServer(world: World, what: MadeToServer): string | n
           : hugo?.suggested.sell?.text === RENAMED_SELL
             ? "It's suggested already"
             : null;
+    case "unsuggest-command":
+      return hugo?.suggested.sell === undefined ? "No sell command is suggested" : null;
     case "suggest-reply": {
       const to = suggestedToMe(world);
       return to === null
         ? "Nobody here goes by a preset you can change"
-        : to.who === undefined
-          ? "It's in the preset, or everybody has suggested it"
-          : null;
+        : to.declined
+          ? "You turned that answer down, so it isn't suggested again"
+          : to.who === undefined
+            ? "It's in the preset, or everybody has suggested it"
+            : null;
     }
     case "payout-chat":
       return paysOut(world) === undefined ? "No bot that can pay out is online on HugoSMP" : null;
@@ -161,8 +177,8 @@ export function cannotMakeToServer(world: World, what: MadeToServer): string | n
           ? "It goes by it already"
           : null;
     case "payout-answer":
-      return presets.real.hugo.paid === OTHER_PAID.hugo
-        ? "It does already"
+      return answersIn(detailsOf(world, { server: "hugo" })?.paid ?? "").includes(OTHER_PAID.hugo)
+        ? "The preset knows that answer already"
         : paysOut(world) === undefined
           ? "No bot that can pay out is online on HugoSMP"
           : null;
@@ -203,7 +219,7 @@ const commandRenamed = (world: World): World => hugoIs(world, { sell: RENAMED_SE
 /** Whom a payout's answer could be suggested to here, and who hasn't done that yet. */
 function suggestedToMe(
   world: World,
-): { preset: PresetRef; server: ServerId; who: string | undefined } | null {
+): { preset: PresetRef; server: ServerId; who: string | undefined; declined: boolean } | null {
   const own = world.presets?.own.find((one) => one.owner === world.me && one.shared);
   const server = world.persona === "admin" ? "hugo" : own?.server;
   if (server === undefined) {
@@ -213,11 +229,11 @@ function suggestedToMe(
     world.persona === "admin" || own === undefined ? { server } : { own: own.id };
   const text = OTHER_PAID[server];
   const by = repliesAt(world, preset).find((one) => one.text === text)?.by ?? [];
-  const isOver = detailsOf(world, preset)?.paid === text;
+  const isOver = answersIn(detailsOf(world, preset)?.paid ?? "").includes(text);
   const who = isOver
     ? undefined
     : ["kim", "alex", "sam"].find((name) => name !== world.me && !by.includes(name));
-  return { preset, server, who };
+  return { preset, server, who, declined: isDeclined(world, { preset, text }) };
 }
 
 /** Somebody's payout got an answer their preset doesn't know, and they said that it arrived. */
@@ -337,6 +353,15 @@ function arrived(world: World, old: Shipped, details: Details): World {
       asks.push(key);
     }
   }
+  // Who typed a command that's shipped by now, of a suggestion that was taken back: it's the preset's again.
+  const takes = Object.fromEntries(
+    Object.entries(world.presets?.takes ?? {}).map(([bot, took]) => [
+      bot,
+      Object.fromEntries(
+        Object.entries(took).filter(([key, text]) => details[key as DetailKey] !== text),
+      ),
+    ]),
+  );
   const ends: DetailKey[] = [];
   for (const key of Object.keys(old.suggested) as DetailKey[]) {
     if (old.suggested[key]?.text === details[key]) {
@@ -348,7 +373,7 @@ function arrived(world: World, old: Shipped, details: Details): World {
   shipped = { ...shipped, asks };
   const brought = ends.reduce(
     (now, key) => withoutSuggestion(now, "hugo", key),
-    withShipped(world, "hugo", shipped),
+    withPresets(withShipped(world, "hugo", shipped), { takes }),
   );
   let next = happened(withRepliesSettled(brought), {
     kind: "preset",
@@ -371,12 +396,18 @@ function arrived(world: World, old: Shipped, details: Details): World {
 }
 
 /** What an admin can put right in HugoSMP's shipped preset: what bots read there, and is otherwise. */
-const toPutRight = ({ shipped, real }: PresetWorld): readonly DetailKey[] =>
-  shipped.hugo === undefined
-    ? []
-    : differs(withCorrections(shipped.hugo), real.hugo).filter(
-        (key) => key !== "elsewhere" && detailOf(key).kind !== "command",
-      );
+function toPutRight({ shipped, real }: PresetWorld): readonly DetailKey[] {
+  if (shipped.hugo === undefined) {
+    return [];
+  }
+  const known = withCorrections(shipped.hugo);
+  return differs(known, real.hugo).filter((key) =>
+    // Another answer beside the server's is nothing to put right.
+    key === "paid"
+      ? !answersIn(known.paid).includes(real.hugo.paid)
+      : key !== "elsewhere" && detailOf(key).kind !== "command",
+  );
+}
 
 /** Another admin puts right what the fleet's preset says of HugoSMP: a normal user only sees it end. */
 function fixedByAnother(world: World): World {
@@ -386,9 +417,13 @@ function fixedByAnother(world: World): World {
   }
   let next: World = { ...world, me: OTHER_ADMIN };
   for (const key of toPutRight(presets)) {
-    next = corrected(next, "hugo", key, presets.real.hugo[key]);
+    const is = presets.real.hugo[key];
+    next =
+      key === "paid"
+        ? replyAdded({ ...next, persona: "admin" }, { preset: { server: "hugo" }, text: is })
+        : corrected(next, "hugo", key, is);
   }
-  return { ...next, me: world.me };
+  return { ...next, me: world.me, persona: world.persona };
 }
 
 /** A preset that somebody else shared, and that people here put on a bot. */

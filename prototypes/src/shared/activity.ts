@@ -28,6 +28,39 @@ export interface PresetParts {
   isGone: (world: World, name: string | null) => boolean;
 }
 
+/** D6: the first run and the person's own Minecraft, in the places other screens have for them. */
+export interface SetupParts {
+  /** The sheet that takes a bot from nothing to running, or on from where it is: `bot`. */
+  AddBot: ComponentType<{
+    bot: string | null;
+    onClose: () => void;
+    /** It was started just now. */
+    onStarted: (bot: string) => void;
+  }>;
+  /** What the overview opens with, over the bots: a list, a way back into the guide, or nothing. */
+  Home?: ComponentType;
+  /** The empty overview's one action. */
+  addFirst: string;
+  /** On a bot's page, in the place of everything else: it waits for an admin, or for its next step. */
+  NotYet: ComponentType<{ bot: Bot }>;
+  /** The same on its card. */
+  Next: ComponentType<{ bot: Bot }>;
+  /** On a bot's page: "Play as this bot", which turns into how far that is. */
+  PlayAs: ComponentType<{ bot: Bot }>;
+  /** Under it: what the person has to do meanwhile, what went wrong, or that they're playing. */
+  Game: ComponentType<{ bot: Bot }>;
+  /** Under an inventory: one quiet line that offers the game's own pictures. */
+  UnderInventory?: ComponentType;
+  /** In Profile: what's kept on this PC. */
+  ThisPc: ComponentType;
+  /** In Admin: the invitations as texts to send, and how to make one. */
+  Invites: ComponentType;
+  /** Whether the app opens on the overview, also with a single bot: something there leads on. */
+  opensHome: (world: World) => boolean;
+  /** Whether the overview is where the person goes on once their bot is started. */
+  staysHome: (world: World) => boolean;
+}
+
 export interface Activity {
   /** What the bot does, in a word or three, for its card on the overview. */
   name: (bot: Bot) => string;
@@ -54,6 +87,8 @@ export interface Activity {
   };
   /** Only in D9: the other topics have one preset, which D3 has a switch for. */
   presets?: PresetParts;
+  /** Only in D6. */
+  setup?: SetupParts;
 }
 
 /** The open option's; null in D1. */

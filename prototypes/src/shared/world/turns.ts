@@ -6,6 +6,7 @@ import { amount, count, money, plural, UNITS, unitOf } from "../format";
 import { countOf, FOOD, made, priceOf, SPAWNER, SPAWNER_STARS, withMore, without } from "./items";
 import { FARM_WORLD, isOnSpot, putBack } from "./post";
 import {
+  answersIn,
   type DetailKey,
   type Details,
   type Misfit,
@@ -837,6 +838,9 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
       });
       const answer = paidTo(hand.server?.real.paid || "You paid {player} {amount}", task.to, all);
       const isAnswered = !hand.run.noReceipt;
+      const knowsAnswer = answersIn(knownBy(hand)?.paid ?? "").includes(
+        hand.server?.real.paid ?? "",
+      );
       hand.said.push(isAnswered ? { text: answer, sums: false } : { ...PLAYERS_LINE, sums: false });
       read(hand, "balance", "It read its balance", `Balance: ${money(all)}`);
       sent(
@@ -844,7 +848,7 @@ function effect(hand: Hand, turn: Turn, task: Task): { text: string; good: boole
         commandOf(hand, "pay", "/pay"),
         `${commandOf(hand, "pay", "/pay")} ${task.to} ${all}`,
       );
-      if (hand.server !== null && (!isAnswered || knownBy(hand)?.paid !== hand.server.real.paid)) {
+      if (hand.server !== null && (!isAnswered || !knowsAnswer)) {
         // The money is gone, and nobody can say whether it arrived. It's never sent again by itself.
         if (isAnswered) {
           read(hand, "unsure", "An answer to a payout its preset doesn't know", answer);

@@ -415,6 +415,8 @@
   --color-console-muted: var(--console-muted);
   --color-console-accent: var(--console-accent);
   --color-game-scene: var(--game-scene);
+  --color-scan-ground: var(--scan-ground);
+  --color-scan-ink: var(--scan-ink);
   --color-game-panel: var(--game-panel);
   --color-game-head: var(--game-head);
   --color-game-fg: var(--game-fg);
@@ -511,6 +513,9 @@
   --console-fg: #16191c;
   --console-muted: #4a5057;
   --console-accent: #3a5587;
+  /* Prototype only: a code for a phone's camera is dark on light, in both themes. */
+  --scan-ground: #ffffff;
+  --scan-ink: #14181d;
   /* The server's sidebar and menu as the game draws them: their own colours, the same in both themes but the
      world behind them. */
   --game-scene: #55665b;

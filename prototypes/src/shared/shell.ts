@@ -40,6 +40,8 @@ export interface Shell {
   openServer?: (screen: string, instead?: boolean) => void;
   /** Starts linking an account. */
   openLink: () => void;
+  /** D6: goes on with a bot that isn't set up yet. */
+  openSetup?: (bot: string) => void;
 }
 
 export const ShellContext = createContext<Shell>({

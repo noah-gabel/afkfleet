@@ -6,7 +6,7 @@ import { capital } from "../shared/format";
 import { Sheet } from "../shared/Sheet";
 import { useShell } from "../shared/shell";
 import { Button, ChoiceCard } from "../shared/ui";
-import { serverOf } from "../shared/world/jobs";
+import { serverNameOf } from "../shared/world/jobs";
 import { goesBy } from "../shared/world/known";
 import type { OwnPreset } from "../shared/world/presets";
 import { newsFor } from "../shared/world/servers";
@@ -26,7 +26,7 @@ export function PickSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const { world, act } = useWorld();
   const { openServer } = useShell();
   const { shipped } = presetsOf(world);
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   const by = goesBy(world, bot);
   const now = by.what === "own" || by.what === "deleted" ? by.pick.id : null;
   const [chosen, setChosen] = useState<string | null>(now);
