@@ -1,40 +1,53 @@
-// Option B (D6): "Getting started" on the overview, five lines. Each opens the same screen or sheet as ever
-// after, and is ticked by what there is, not by hand. The next line that can be done has the button in the
-// accent. Once the first three are done the list goes, but only on the next visit: nothing goes away under
-// the pointer (D2-8). "Getting started" in Profile brings it back.
+// Option B (D6): "Getting started" on the overview. Each line opens the same screen or sheet as ever after,
+// and is ticked by what there is, not by hand. The next line that can be done has the button in the accent;
+// an admin's word is a line of its own after them, which only waits. Once the bot runs the list goes, but
+// only on the next visit: nothing goes away under the pointer (D2-8). "Getting started" in Profile brings it
+// back.
 import { useState } from "react";
 import { useShell } from "../shared/shell";
 import { Button, cx, Panel } from "../shared/ui";
+import { serverNameOf } from "../shared/world/jobs";
 import { useWorld } from "../shared/world/world";
 import { GamePictures } from "./GamePictures";
+import { approversLine } from "./Linking";
 import { StopMark } from "./Page";
 import { isBotDone, progressOf } from "./progress";
+import { SHOW_ITEMS } from "./words";
 import { YourMinecraft } from "./YourMinecraft";
 
 export function GettingStarted() {
   const { world, act } = useWorld();
-  const { openLink, openSetup } = useShell();
+  const { openBot, openLink, openSetup } = useShell();
   const list = world.setup?.list ?? "away";
   const [wasDone] = useState(() => isBotDone(world));
   const [open, setOpen] = useState<"minecraft" | "pictures" | null>(null);
   const progress = progressOf(world);
-  const { bot, isAdded, waits, hasServer, isStarted, minecraft, hasPictures } = progress;
+  const { bot, refusedBy, isAdded, hasServer, isStarted, waits, runs, minecraft, hasPictures } =
+    progress;
+  const started = isStarted ? world.bots.find((one) => one.name === bot) : undefined;
   if (list === "away" || (list === "itself" && wasDone)) {
     return null;
   }
   const goOn = () => bot !== null && openSetup?.(bot);
-  const next = !isAdded ? (waits ? null : "add") : !hasServer ? "where" : !isStarted ? "job" : null;
+  const next = !isAdded ? "add" : !hasServer ? "where" : !isStarted ? "job" : null;
   const lines: readonly LineIs[] = [
-    {
-      name: "add-line",
-      title: waits ? `Waiting for an admin to approve ${bot}` : "Add a bot",
-      about: waits
-        ? "Nothing to do for you: the next line is yours once that's done"
-        : "Sign in with the Minecraft account it plays on",
-      is: isAdded ? "done" : waits ? "waits" : "open",
-      press: openLink,
-      verb: "Add a bot",
-    },
+    refusedBy !== null && bot !== null
+      ? {
+          name: "add-line",
+          title: `${bot} was refused`,
+          about: `${refusedBy} didn't approve its account, so it can't start`,
+          is: "open",
+          press: () => openBot(bot),
+          verb: "What to do",
+        }
+      : {
+          name: "add-line",
+          title: "Add a bot",
+          about: "Sign in with the Minecraft account it plays on",
+          is: isAdded ? "done" : "open",
+          press: openLink,
+          verb: "Add a bot",
+        },
     {
       name: "where-line",
       title: "Say where it plays",
@@ -50,7 +63,32 @@ export function GettingStarted() {
       is: isStarted ? "done" : hasServer ? "open" : "quiet",
       press: goOn,
       verb: "Choose",
+      ...(started === undefined || !runs
+        ? {}
+        : {
+            now:
+              started.state === "online"
+                ? `${started.name} is online on ${serverNameOf(started)}`
+                : started.state === "starting"
+                  ? `${started.name} joins ${serverNameOf(started)}`
+                  : `${started.name} is started`,
+          }),
     },
+    // The Owner's account needs nobody's word.
+    ...(world.setup?.role === "Owner"
+      ? []
+      : [
+          {
+            name: "approve-line",
+            title: waits ? `Waiting for an admin to approve ${bot}` : "An admin approves it",
+            about: waits
+              ? `It starts by itself then. Ask ${approversLine(world)}. You can close afkfleet`
+              : `${approversLine(world)} does that. The bot starts by itself then`,
+            is: runs ? "done" : waits ? "waits" : "quiet",
+            press: () => {},
+            verb: "",
+          } as const,
+        ]),
     {
       name: "minecraft-line",
       title: "Play as your bot in your own Minecraft",
@@ -59,16 +97,16 @@ export function GettingStarted() {
           ? "Set up, not tested yet"
           : "Your game joins your bot through this PC",
       optional: true,
-      is: minecraft === "works" ? "done" : waits ? "quiet" : "open",
+      is: minecraft === "works" ? "done" : "open",
       press: () => setOpen("minecraft"),
       verb: minecraft === "untested" ? "Test it" : "Set it up",
     },
     {
       name: "pictures-line",
-      title: "Show the game's own pictures",
+      title: SHOW_ITEMS,
       about: "In place of the ones afkfleet draws",
       optional: true,
-      is: hasPictures ? "done" : waits ? "quiet" : "open",
+      is: hasPictures ? "done" : "open",
       press: () => setOpen("pictures"),
       verb: "Look",
     },
@@ -98,14 +136,17 @@ export function GettingStarted() {
           />
         ))}
       </ol>
-      {isStarted ? (
+      {runs ? (
         <p data-name="list-goes" className="rule-t pt-2.5 text-note text-muted-foreground">
           Your bot is set up, so this list won't be here next time. “Getting started” in Profile
           brings it back.
         </p>
       ) : null}
       {open === "minecraft" ? (
-        <YourMinecraft testing={minecraft === "untested"} onClose={() => setOpen(null)} />
+        <YourMinecraft
+          at={minecraft === "untested" ? "test" : "which"}
+          onClose={() => setOpen(null)}
+        />
       ) : null}
       {open === "pictures" ? <GamePictures onClose={() => setOpen(null)} /> : null}
     </Panel>
@@ -122,6 +163,8 @@ interface LineIs {
   press: () => void;
   /** What its button says. */
   verb: string;
+  /** How it is since it was done. */
+  now?: string;
 }
 
 function Line({
@@ -132,6 +175,7 @@ function Line({
   is,
   press,
   verb,
+  now,
   isNext,
   isFirst,
 }: LineIs & { isNext: boolean; isFirst: boolean }) {
@@ -149,7 +193,13 @@ function Line({
           {title}
           {is === "done" ? <span className="sr-only">, done</span> : null}
         </span>
-        {is === "done" ? null : <span className="text-note text-muted-foreground">{about}</span>}
+        {is !== "done" ? (
+          <span className="text-note text-muted-foreground">{about}</span>
+        ) : now === undefined ? null : (
+          <span role="status" className="font-semibold">
+            {now}
+          </span>
+        )}
       </span>
       {is === "open" ? (
         <Button

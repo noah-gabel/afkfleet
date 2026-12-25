@@ -1,11 +1,12 @@
 // The app inside the window for D6: D9's, with the door before it, a person's own Minecraft in it, and the
-// three options, which differ in when a person is asked what.
+// four options, which differ in when a person is asked what.
 import { useEffect, useRef } from "react";
 import { Dock } from "../d1/e/Dock";
 import { PRESETS_ACTIVITY } from "../d9/D9App";
 import type { SetupOption } from "../frame/choices";
 import { usePc } from "../frame/pc";
 import { type Activity, ActivityContext, type SetupParts } from "../shared/activity";
+import { HeadsContext } from "../shared/icons";
 import { PicturesContext } from "../shared/pictures/Pixels";
 import { useWorld } from "../shared/world/world";
 import { AddBot } from "./AddBot";
@@ -14,12 +15,25 @@ import { areOn } from "./GamePictures";
 import { GettingStarted } from "./GettingStarted";
 import { BackIntoGuide, Guide } from "./Guide";
 import { Invites } from "./Invites";
+import { NextCard } from "./NextCard";
 import { Next, NotYet } from "./NotYet";
-import { Game, PlayAs } from "./PlayAs";
-import { isBotDone } from "./progress";
+import { CardPlay, Game, PlayAs } from "./PlayAs";
+import { isBotDone, nextThing } from "./progress";
+import { AtMicrosoft, RemoveAccount } from "./TakingAway";
 import { PicturesOffer, ThisPc } from "./ThisPc";
 
-const SHARED = { AddBot, NotYet, Next, PlayAs, Game, ThisPc, Invites } as const;
+const SHARED = {
+  AddBot,
+  NotYet,
+  Next,
+  PlayAs,
+  Game,
+  CardPlay,
+  RemoveAccount,
+  AtMicrosoft,
+  ThisPc,
+  Invites,
+} as const;
 
 const PARTS: Readonly<Record<SetupOption, SetupParts>> = {
   a: {
@@ -45,12 +59,21 @@ const PARTS: Readonly<Record<SetupOption, SetupParts>> = {
     opensHome: () => false,
     staysHome: () => false,
   },
+  d: {
+    ...SHARED,
+    Home: NextCard,
+    addFirst: "Add your first bot",
+    // The card is on the overview, so that's where the app opens while it has something to say.
+    opensHome: (world) => nextThing(world) !== null,
+    staysHome: () => true,
+  },
 };
 
 const ACTIVITIES: Readonly<Record<SetupOption, Activity>> = {
   a: { ...PRESETS_ACTIVITY, setup: PARTS.a },
   b: { ...PRESETS_ACTIVITY, setup: PARTS.b },
   c: { ...PRESETS_ACTIVITY, setup: PARTS.c },
+  d: { ...PRESETS_ACTIVITY, setup: PARTS.d },
 };
 
 export function D6App() {
@@ -72,7 +95,10 @@ export function D6App() {
         {!world.ready ? (
           <Door hasRail={option === "a"} />
         ) : option === "a" && setup?.guide.at === "on" ? (
-          <Guide key={opened} />
+          // The guide shows a bot as the app does.
+          <HeadsContext value={true}>
+            <Guide key={opened} />
+          </HeadsContext>
         ) : (
           <Dock key={`app ${opened}`} />
         )}

@@ -19,10 +19,10 @@ export type Topic = "d1" | "d3" | "d6" | "d9";
 export type OptionId = "a" | "b" | "c" | "d" | "e";
 /** D3's three options, all inside D1's option E. */
 export type ActivityOption = "a" | "b" | "c";
-/** D6's three, each around D9 as it was decided. */
-export type SetupOption = "a" | "b" | "c";
-/** D6: what a new friend is on the server. The Owner's accounts need nobody's approval. */
-export type NewRole = "member" | "owner";
+/** D6's three, and D, the one their reviews led to; each around D9 as it was decided. */
+export type SetupOption = "a" | "b" | "c" | "d";
+/** D6: what a new friend is on the server. Only the Owner's accounts need nobody's approval. */
+export type NewRole = "member" | "admin" | "owner";
 /** D6: how Prism's instance is told: by a shortcut, by its folder's name, or by either. */
 export type InstanceWay = "shortcut" | "name" | "both";
 /** The app window's size. */
@@ -101,9 +101,11 @@ export const SETUP_OPTIONS: Values<SetupOption> = [
   { value: "a", label: "A · One guide" },
   { value: "b", label: "B · A list" },
   { value: "c", label: "C · When needed" },
+  { value: "d", label: "D · One card" },
 ];
 export const ROLES: Values<NewRole> = [
   { value: "member", label: "Member" },
+  { value: "admin", label: "Admin" },
   { value: "owner", label: "Owner" },
 ];
 export const PCS: Values<PcId> = [
@@ -113,6 +115,7 @@ export const PCS: Values<PcId> = [
   { value: "lunar", label: "Lunar" },
   { value: "norisk", label: "NoRisk" },
   { value: "atlauncher", label: "ATLauncher" },
+  { value: "multimc", label: "MultiMC, without an installer" },
   { value: "nothing", label: "Nothing found" },
 ];
 export const INSTANCE_WAYS: Values<InstanceWay> = [

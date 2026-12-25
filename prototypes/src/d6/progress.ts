@@ -1,6 +1,6 @@
-// How far the setup is, read from what there is: a bot, its server, its job, and what this PC knows. Nothing
-// is ticked by hand, and nothing is kept twice.
-import { isUnfinished } from "../shared/bot/state";
+// How far the setup is, read from what there is: a bot, its server, its job, an admin's word, and what this
+// PC knows. Nothing is ticked by hand, and nothing is kept twice. The four options read it here.
+import { isOnline, isUnfinished } from "../shared/bot/state";
 import type { Bot, World } from "../shared/world/types";
 
 /** The person's own bots, those others shared left out. */
@@ -10,47 +10,106 @@ const ownBots = (world: World): readonly Bot[] => world.bots.filter((bot) => bot
 export interface Progress {
   /** The one that's furthest; null while there's none. */
   bot: string | null;
+  /** Who refused its account; null if nobody did. */
+  refusedBy: string | null;
   isAdded: boolean;
-  /** It's added, and an admin has to approve its account. */
-  waits: boolean;
   hasServer: boolean;
+  /** Its person has pressed Start. */
   isStarted: boolean;
+  /** It was started, and begins once an admin has approved it. */
+  waits: boolean;
+  /** Nothing about the bot is left, for its person or for an admin. */
+  runs: boolean;
   /** `untested`: it's set up, and no game has arrived that way yet. */
   minecraft: "none" | "untested" | "works";
   /** The person has said which they want. */
   hasPictures: boolean;
 }
 
-const FAR = { approval: 0, server: 1, job: 2, start: 3 } as const;
+const FAR = { server: 1, job: 2, start: 3 } as const;
+const [REFUSED, WAITS, RUNS] = [0, 4, 5] as const;
 
 export function progressOf(world: World): Progress {
   const { setup } = world;
   const wants = setup?.wants ?? {};
-  const far = (bot: Bot) => {
+  const far = (bot: Bot): number => {
     const next = wants[bot.name];
-    return next === undefined ? (isUnfinished(bot) ? 1 : 4) : FAR[next];
+    return next !== undefined
+      ? FAR[next]
+      : bot.state === "refused"
+        ? REFUSED
+        : isUnfinished(bot)
+          ? WAITS
+          : RUNS;
   };
   const [bot] = [...ownBots(world)].sort((one, other) => far(other) - far(one));
   const step = bot === undefined ? -1 : far(bot);
   const minecraft = setup?.minecraft ?? null;
   return {
     bot: bot?.name ?? null,
-    isAdded: step >= 1,
-    waits: step === 0,
-    hasServer: step >= 2,
-    isStarted: step >= 4,
+    refusedBy: bot !== undefined && step === REFUSED ? (setup?.refusedBy[bot.name] ?? null) : null,
+    isAdded: step >= FAR.server,
+    hasServer: step >= FAR.job,
+    isStarted: step >= WAITS,
+    waits: step === WAITS,
+    runs: step === RUNS,
     minecraft: minecraft === null ? "none" : minecraft.workedAt === null ? "untested" : "works",
     hasPictures: (setup?.pictures ?? null) !== null,
   };
 }
 
 /** Whether nothing that has to be done is left. */
-export const isBotDone = (world: World): boolean => progressOf(world).isStarted;
+export const isBotDone = (world: World): boolean => progressOf(world).runs;
 
 /** How many of the guide's steps after the door are left: the bot, its server, its job, and the two others. */
 export function stepsLeft(world: World): number {
-  const { isAdded, waits, hasServer, isStarted, minecraft, hasPictures } = progressOf(world);
-  return [isAdded || waits, hasServer, isStarted, minecraft !== "none", hasPictures].filter(
+  const { isAdded, hasServer, isStarted, minecraft, hasPictures } = progressOf(world);
+  return [isAdded, hasServer, isStarted, minecraft !== "none", hasPictures].filter(
     (isDone) => !isDone,
   ).length;
+}
+
+const DAY = 24 * 3_600;
+
+/** Option D: the one thing that comes next. */
+export type NextThing =
+  | { is: "first" }
+  | { is: "refused"; bot: string; by: string }
+  /** It's added and not started: the sheet was closed in the middle. */
+  | { is: "unfinished"; bot: string }
+  /** `isLong`: for more than a day. */
+  | { is: "waits"; bot: string; isLong: boolean }
+  | { is: "joins"; bot: string }
+  | { is: "minecraft"; bot: string }
+  | { is: "pictures" };
+
+export function nextThing(world: World): NextThing | null {
+  const { setup } = world;
+  if (setup === null) {
+    return null;
+  }
+  const { bot, refusedBy, isStarted, waits } = progressOf(world);
+  if (bot === null) {
+    // Whoever only has what others shared was never asked to add one, and may not want to.
+    return world.bots.length === 0 ? { is: "first" } : null;
+  }
+  if (refusedBy !== null) {
+    return { is: "refused", bot, by: refusedBy };
+  }
+  if (!isStarted) {
+    return { is: "unfinished", bot };
+  }
+  const [own] = ownBots(world).filter((one) => one.name === bot);
+  if (waits) {
+    return { is: "waits", bot, isLong: own !== undefined && world.clock - own.since >= DAY };
+  }
+  const online = ownBots(world).find(isOnline);
+  if (setup.minecraft === null && !setup.noThanks) {
+    return online === undefined
+      ? own?.state === "starting"
+        ? { is: "joins", bot }
+        : null
+      : { is: "minecraft", bot: online.name };
+  }
+  return setup.pictures === null ? { is: "pictures" } : null;
 }
