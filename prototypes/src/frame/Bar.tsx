@@ -1,9 +1,10 @@
 // The prototype's own bar: which topic and option, which look and motion, for whom and with which right
-// on a shared bot, how large the window is, the theme, D3's preset switch, the time in both and what
+// on a shared bot, D6's new friend and PC, how large the window is, the theme, D3's preset switch, the time in both and what
 // can be made to happen, the element names, the tuning panel, and Start over. It has a surface of its own,
 // so nobody takes it for a part of the app.
 import {
   ChevronsRightIcon,
+  ClipboardPasteIcon,
   FlaskConicalIcon,
   RotateCcwIcon,
   SkipForwardIcon,
@@ -15,16 +16,21 @@ import type { MovesId } from "../shared/motion/styles";
 import { HAS_TEXTURES } from "../shared/pictures/Pixels";
 import { dateOf } from "../shared/world/events";
 import { nextPayout } from "../shared/world/pass";
+import { pastedText } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
 import { BarButton, Choice } from "./BarButton";
 import {
   type Choices,
+  hasPresets,
+  known,
   MOVES,
   optionsOf,
   PACES,
   type Pace,
+  PCS,
   PEOPLE,
   PRESETS,
+  ROLES,
   rightsOf,
   SIZES,
   THEMES,
@@ -95,6 +101,7 @@ export function Bar({
         value={choices.who}
         onChange={(who) => onChange({ who })}
       />
+      {choices.topic === "d6" ? <FirstRunChoices choices={choices} onChange={onChange} /> : null}
       {choices.topic === "d3" ? (
         <Choice
           name="HugoSMP preset"
@@ -103,9 +110,9 @@ export function Bar({
           onChange={(preset) => onChange({ preset })}
         />
       ) : null}
-      {/* Who has a bot somebody else shared: the admin, and in D9 the normal user too. */}
+      {/* Who has a bot somebody else shared: the admin, and with D9's presets the normal user too. */}
       {activity &&
-      (choices.who === "admin" || (choices.topic === "d9" && choices.who === "user")) ? (
+      (choices.who === "admin" || (hasPresets(choices.topic) && choices.who === "user")) ? (
         <Choice
           name="Right on a shared bot"
           values={rightsOf(choices.topic)}
@@ -128,7 +135,7 @@ export function Bar({
       {activity ? (
         <>
           <Time pace={choices.time} onPace={(time) => onChange({ time })} />
-          <MakeItHappen servers={choices.topic === "d9"} />
+          <MakeItHappen servers={hasPresets(choices.topic)} />
         </>
       ) : null}
       <span className="ml-auto flex gap-1.5">
@@ -154,6 +161,56 @@ export function Bar({
         </BarButton>
       </span>
     </header>
+  );
+}
+
+/** D6: who the new friend is, what their PC has, and the invitation they'd have in their clipboard. */
+function FirstRunChoices({
+  choices,
+  onChange,
+}: {
+  choices: Choices;
+  onChange: (change: Partial<Choices>) => void;
+}) {
+  const { world, act } = useWorld();
+  const atDoor = !world.ready && world.setup?.door.step === "connect";
+  return (
+    <>
+      {choices.who === "new" ? (
+        <Choice
+          name="As"
+          values={ROLES}
+          value={choices.role}
+          onChange={(role) => onChange({ role })}
+        />
+      ) : null}
+      <label className="flex items-center gap-1.5">
+        <span className="text-frame-muted">This PC has</span>
+        <select
+          data-slot="this-pc-has"
+          value={choices.pc}
+          onChange={(event) => onChange({ pc: known(PCS, event.target.value) ?? choices.pc })}
+          className="h-6 rounded-md border border-frame-muted bg-frame px-1 font-semibold [&_option]:bg-frame"
+        >
+          {PCS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {atDoor ? (
+        <BarButton
+          title="What the friend has in the clipboard: the message their admin sent"
+          onClick={() =>
+            act({ type: "setup", step: { do: "door", change: { text: pastedText("good") } } })
+          }
+        >
+          <ClipboardPasteIcon aria-hidden className="size-3" />
+          Paste the invitation
+        </BarButton>
+      ) : null}
+    </>
   );
 }
 

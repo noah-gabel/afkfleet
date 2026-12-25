@@ -6,6 +6,7 @@ import { ChevronDownIcon, ZapIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cannotMake, type Made } from "../shared/world/make";
 import { cannotMakeToServer, type MadeToServer } from "../shared/world/makeServer";
+import { cannotMakeSetup, type MadeSetup, makeSetup } from "../shared/world/makeSetup";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
 
@@ -36,6 +37,21 @@ const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
   { what: "owner", label: "The owner of a shared preset changes it" },
   { what: "owner-deletes", label: "The owner of a shared preset deletes it" },
   { what: "private", label: "sam puts a private preset on Miner_2" },
+];
+
+/** D6: at the door, around a new bot, and what comes of waiting for the person's own Minecraft. */
+const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
+  { what: "fill", label: "Fill in this page" },
+  { what: "paste-address", label: "Paste only the address" },
+  { what: "paste-refused", label: "Paste an invitation that's used or too old" },
+  { what: "paste-silent", label: "Paste one whose server doesn't answer" },
+  { what: "signed-in", label: "You sign in at Microsoft now" },
+  { what: "approved", label: "An admin approves your bot" },
+  { what: "works", label: "Your Minecraft arrives" },
+  { what: "version", label: "Your Minecraft is the wrong version" },
+  { what: "nothing", label: "No Minecraft arrives" },
+  { what: "port", label: "The port is taken" },
+  { what: "reopen", label: "Close afkfleet and open it again" },
 ];
 
 export function MakeItHappen({
@@ -85,6 +101,20 @@ export function MakeItHappen({
       </BarButton>
       {open ? (
         <span className="absolute top-full left-0 z-20 mt-1.5 flex max-h-[calc(100vh-8rem)] w-76 flex-col overflow-y-auto rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
+          {world.setup === null ? null : (
+            <>
+              <span className="px-2 py-1 text-frame-muted">In the first run and on this PC</span>
+              <Entries
+                all={AT_FIRST}
+                why={(what) => cannotMakeSetup(world, what)}
+                isNext={(what) => what === world.setup?.end && what !== "works"}
+                onMake={(what) => {
+                  act({ type: "setup", step: makeSetup(world, what) });
+                  setOpen(false);
+                }}
+              />
+            </>
+          )}
           {servers ? (
             <>
               <span className="px-2 py-1 text-frame-muted">To the servers and the presets</span>
@@ -125,11 +155,14 @@ export function MakeItHappen({
 function Entries<T extends string>({
   all,
   why,
+  isNext,
   onMake,
 }: {
   all: readonly { what: T; label: string }[];
   /** Null if it can. */
   why: (what: T) => string | null;
+  /** It's chosen already, and comes the next time. */
+  isNext?: (what: T) => boolean;
   onMake: (what: T) => void;
 }) {
   return (
@@ -146,6 +179,9 @@ function Entries<T extends string>({
             >
               {label}
               {reason === null ? null : <span>{reason}</span>}
+              {isNext?.(what) === true ? (
+                <span className="font-normal text-frame-muted">Chosen for the next time</span>
+              ) : null}
             </button>
           </li>
         );
