@@ -84,7 +84,7 @@ pub(crate) use self::held::Held;
 pub(crate) use self::tick::feet;
 use crate::actions;
 use crate::events::BridgeControl;
-use crate::menu::{Dropped, drop_from_the_hand};
+use crate::menu::Dropped;
 use crate::riding::{self, Riding};
 
 /// On the bot: the leash's radius, the tool guard and the block guard its
@@ -390,8 +390,8 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
 /// connection is gone.
 fn tap_only(world: &mut World, bot: Entity, key: Key) -> Result<(), SessionError> {
     match key {
-        Key::Drop => drop_from_the_hand(world, bot, Dropped::One),
-        Key::DropStack => drop_from_the_hand(world, bot, Dropped::TheStack),
+        Key::Drop => mouse::drop_from_the_hand(world, bot, Dropped::One),
+        Key::DropStack => mouse::drop_from_the_hand(world, bot, Dropped::TheStack),
         // azalea's number for the swap is 26.4's "cancel the use", so
         // fleet-mc writes it itself (P17.11).
         Key::SwapOffhand => return actions::swap_hands(world, bot),

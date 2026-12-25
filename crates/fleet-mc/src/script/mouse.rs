@@ -28,7 +28,8 @@
 //! read off the item: one that's used over time (food, a bow, a shield, a spear)
 //! is one long use, started again only when the stack in hand changed,
 //! which is how a second piece of food follows the first. Held "until
-//! used", the button goes up at that change instead.
+//! used", the button goes up at that change instead. What the bot drops of the
+//! stack is no use of it ([`drop_from_the_hand`]).
 
 use azalea::BlockPos;
 use azalea::core::direction::Direction as Face;
@@ -57,7 +58,7 @@ use super::facts::{block, held_item, identifier};
 use super::held::{Held, RightHold};
 use super::{Guarded, Reports};
 use crate::actions;
-use crate::menu::name_before_an_action;
+use crate::menu::{self, Dropped, name_before_an_action};
 
 /// How many game ticks lie between two uses of a held right button: the
 /// vanilla client's own delay.
@@ -226,7 +227,7 @@ pub(super) fn hold_right(
         };
         hold.since_use = hold.since_use.saturating_add(1);
         let now = inventory.held_item();
-        let changed = *now != hold.used;
+        let changed = hold.has_changed(now);
         if changed && hold.until_used {
             debug!("the item the right button was held for is used up");
             held.right = None;
@@ -244,6 +245,29 @@ pub(super) fn hold_right(
             hold.since_use = 1;
             hold.used = now.clone();
         }
+    }
+}
+
+/// The drop key, tapped, and what it means for a right button that's held
+/// until the item is used up once: a drop from the stack in use is no use of
+/// it. One that takes all of it leaves nothing to use, and ends the hold in
+/// the next game tick ([`hold_right`]).
+///
+/// A hold that goes on and on asks only whether to use again, and one use
+/// more does no harm.
+pub(super) fn drop_from_the_hand(world: &mut World, bot: Entity, what: Dropped) {
+    let in_hand = |world: &World| Some(world.get::<Inventory>(bot)?.held_item().clone());
+    let holds = world
+        .get::<Held>(bot)
+        .and_then(|held| held.right.as_ref())
+        .is_some_and(|hold| hold.until_used);
+    let before = holds.then(|| in_hand(world)).flatten();
+    menu::drop_from_the_hand(world, bot, what);
+    if let (Some(before), Some(now)) = (before, in_hand(world))
+        && let Some(mut held) = world.get_mut::<Held>(bot)
+        && let Some(hold) = &mut held.right
+    {
+        hold.dropped_from(&before, &now);
     }
 }
 
@@ -287,6 +311,7 @@ pub(super) fn press_right(
         until_used,
         since_use: 0,
         used,
+        dropped: 0,
     });
     Ok(())
 }

@@ -1811,6 +1811,7 @@ fn a_press_of_the_right_button_notes_what_was_in_hand() {
             until_used: false,
             since_use: 0,
             used: ItemStack::new(ItemKind::Bread, 3),
+            dropped: 0,
         })
     );
     assert!(scene.has::<StartUseItemQueued>());
