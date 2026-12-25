@@ -29,6 +29,8 @@ import {
   TOKEN_MAX_CHARS,
   USERNAME_MAX_CHARS,
   USERNAME_MIN_CHARS,
+  WATCH_MAX_BOTS,
+  WATCH_MAX_CLOSE,
 } from "./limits";
 import { z } from "./zod";
 
@@ -466,6 +468,38 @@ export const scriptCheckRequest = z.strictObject({
 /** A step mode's steps to convert to a script, under the same rules as a mode's (ADR-0046). */
 export const scriptConvertRequest = z.strictObject({
   steps: modeSteps,
+});
+
+/** One bot of a watch of live facts, with its parts: one to three, each once (ADR-0063). */
+const watchBotRequest = z.strictObject({
+  bot_id: id,
+  parts: z.array(z.enum(["vitals", "place", "inventory"])),
+});
+
+/**
+ * A session's whole watch of its bots' live facts (ADR-0063, F6), under the server's rules, each
+ * named at `bots` as the server names it: at most 256 bots, each once, one to three parts each,
+ * each once, and the place or the inventory for one bot at most. None ends the watch.
+ */
+export const watchRequest = z.strictObject({
+  bots: z
+    .array(watchBotRequest)
+    .refine((bots) => bots.length <= WATCH_MAX_BOTS, `must name at most ${WATCH_MAX_BOTS} bots`)
+    .refine(
+      (bots) => new Set(bots.map((bot) => bot.bot_id)).size === bots.length,
+      "must name each bot once",
+    )
+    .refine(
+      (bots) =>
+        bots.every(({ parts }) => parts.length > 0 && new Set<string>(parts).size === parts.length),
+      "must name one to three parts for each bot, each once",
+    )
+    .refine(
+      (bots) =>
+        bots.filter(({ parts }) => parts.some((part) => part !== "vitals")).length <=
+        WATCH_MAX_CLOSE,
+      `must name \`place\` or \`inventory\` for at most ${WATCH_MAX_CLOSE} bot`,
+    ),
 });
 
 /** A command for `/command`: a chat line that starts with `/` once trimmed (S8). */

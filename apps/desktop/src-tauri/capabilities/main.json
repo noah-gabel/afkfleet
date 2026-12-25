@@ -41,6 +41,7 @@
     "allow-revoke-grant",
     "allow-open-verification-link",
     "allow-watch-events",
+    "allow-watch-facts",
     "allow-bots",
     "allow-bot",
     "allow-modes",

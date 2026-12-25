@@ -10,6 +10,7 @@ import type {
   AppStores,
   BackState,
   ConnectionState,
+  FactsState,
   LiveState,
   NoticesState,
   RecordState,
@@ -70,6 +71,11 @@ export function useTheme<T>(select: (state: ThemeState) => T): T {
 /** A value of the live record's store, re-rendering when it changes. */
 export function useRecord<T>(select: (state: RecordState) => T): T {
   return useStore(useAppStores().record, select);
+}
+
+/** A value of the live facts' store, re-rendering when it changes. */
+export function useFactsState<T>(select: (state: FactsState) => T): T {
+  return useStore(useAppStores().facts, select);
 }
 
 /** A value of the updates' store, re-rendering when it changes. */

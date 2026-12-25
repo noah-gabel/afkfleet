@@ -30,7 +30,24 @@
 //   last check's answer, an install under way or failed, and whether Later put the notice away.
 //   It lives as long as the App, never in the query cache, which a logout clears and a resync
 //   invalidates: either would check GitHub again.
+// - `facts`: the bots' live facts (ADR-0063, P18.7): what the components on screen want of them, what
+//   the page knows (api/liveFacts.ts), and what can't be asked. The live layer tells it the events,
+//   the facts watcher (factsWatcher.ts) the answers. It holds where a bot stands, so it lives here
+//   alone, in memory: never in the cache or in storage. The watcher drops it at a sign-out, a
+//   sign-in and the session's end, a removal its bot's.
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { type FactsBlocks, type FactsWant, NO_BLOCKS } from "../api/factsWants";
+import {
+  answered,
+  asked,
+  EMPTY_BOOK,
+  type FactsBook,
+  narrowed,
+  notServed,
+  removed,
+  told,
+  unanswered,
+} from "../api/liveFacts";
 import {
   acknowledge,
   dismiss,
@@ -42,10 +59,13 @@ import {
   observe,
 } from "../api/liveRecord";
 import { remembered } from "../features/bots/recall";
+import type { BotFacts } from "../generated/BotFacts";
 import type { BotResponse } from "../generated/BotResponse";
 import type { CommandError } from "../generated/CommandError";
 import type { LiveUpdateMessage } from "../generated/LiveUpdateMessage";
 import type { UpdateCheck } from "../generated/UpdateCheck";
+import type { WatchRequest } from "../generated/WatchRequest";
+import type { WatchResponse } from "../generated/WatchResponse";
 import {
   readThemeChoice,
   resolveTheme,
@@ -235,6 +255,46 @@ export interface ChatRecallState {
   clear(): void;
 }
 
+/** The live facts' store; see the module comment. */
+export interface FactsState {
+  /** What the page knows of the bots it watches. */
+  readonly book: FactsBook;
+  /** What the components on screen want, each under its own number, the newest last. */
+  readonly wants: ReadonlyMap<number, FactsWant>;
+  /** What can't be asked now, whoever wants it. */
+  readonly blocks: FactsBlocks;
+  /** Moved by every refetch of the live events: the watch is sent again, its answer the state. */
+  readonly refetches: number;
+  /** Moved by every read of the bots a screen makes: what an earlier read said of them is old. */
+  readonly reads: number;
+  /** A component wants `want` until it calls the answer. */
+  want(want: FactsWant): () => void;
+  /** Only what `wished` names is wanted still: the rest is dropped. */
+  narrow(wished: WatchRequest): void;
+  /** `request` is on its way since `now`. */
+  asked(request: WatchRequest, now: number): void;
+  /** Its answer came at `now`. */
+  answered(answer: WatchResponse, now: number): void;
+  /** It was refused, or got no answer. */
+  unanswered(): void;
+  /** It was refused with 404, but the server has every bot of it. */
+  notServed(): void;
+  /** A `bot_facts` event of `botId` came at `now`. */
+  told(botId: string, facts: BotFacts, now: number): void;
+  /** The live events were read from the start again. */
+  refetched(): void;
+  /** `botId` is gone for the person: a `bot_removed`, or a 404 with the bots' list read again. */
+  removed(botId: string): void;
+  /** The person doesn't manage `botId`: a 403 refused its place. */
+  placeRefused(botId: string): void;
+  /** The server just said `bots` as they are: one that was gone is back, a place may be asked again. */
+  seen(bots: readonly BotResponse[]): void;
+  /** A screen's read of the bots answered `bots`: they're `seen`, and the read counts. */
+  read(bots: readonly BotResponse[]): void;
+  /** A sign-out, a sign-in or the session's end: nothing is known. What's wanted stays. */
+  clear(): void;
+}
+
 /** No lines. */
 const NO_LINES: readonly string[] = [];
 
@@ -249,6 +309,7 @@ export interface AppStores {
   readonly back: StoreApi<BackState>;
   readonly update: StoreApi<UpdateState>;
   readonly chatRecall: StoreApi<ChatRecallState>;
+  readonly facts: StoreApi<FactsState>;
 }
 
 /** Fresh stores for one App. */
@@ -256,6 +317,84 @@ export function createAppStores(): AppStores {
   const choice = readThemeChoice();
   const windows = windowsTheme();
   return {
+    facts: createStore<FactsState>()((set, get) => {
+      /** The number the last want got. */
+      let numbered = 0;
+      return {
+        book: EMPTY_BOOK,
+        wants: new Map(),
+        blocks: NO_BLOCKS,
+        refetches: 0,
+        reads: 0,
+        want(want) {
+          numbered += 1;
+          const number = numbered;
+          set({ wants: new Map([...get().wants, [number, want]]) });
+          return () => {
+            const wants = new Map(get().wants);
+            if (wants.delete(number)) {
+              set({ wants });
+            }
+          };
+        },
+        narrow(wished) {
+          const book = narrowed(get().book, wished);
+          if (book !== get().book) {
+            set({ book });
+          }
+        },
+        asked(request, now) {
+          set({ book: asked(get().book, request, now) });
+        },
+        answered(answer, now) {
+          set({ book: answered(get().book, answer, now) });
+        },
+        unanswered() {
+          set({ book: unanswered(get().book) });
+        },
+        notServed() {
+          set({ book: notServed(get().book) });
+        },
+        told(botId, facts, now) {
+          const book = told(get().book, botId, facts, now);
+          if (book !== get().book) {
+            set({ book });
+          }
+        },
+        refetched() {
+          set({ refetches: get().refetches + 1 });
+        },
+        removed(botId) {
+          const { book, blocks } = get();
+          set({
+            book: removed(book, botId),
+            blocks: { ...blocks, gone: new Set([...blocks.gone, botId]) },
+          });
+        },
+        placeRefused(botId) {
+          const { blocks } = get();
+          set({ blocks: { ...blocks, placeless: new Set([...blocks.placeless, botId]) } });
+        },
+        seen(bots) {
+          const gone = new Set(get().blocks.gone);
+          const placeless = new Set(get().blocks.placeless);
+          for (const bot of bots) {
+            gone.delete(bot.id);
+            if (bot.account.level === "manage") {
+              placeless.delete(bot.id);
+            }
+          }
+          set({ blocks: { gone, placeless } });
+        },
+        read(bots) {
+          get().seen(bots);
+          set({ reads: get().reads + 1 });
+        },
+        clear() {
+          set({ book: EMPTY_BOOK, blocks: NO_BLOCKS });
+        },
+      };
+    }),
     chatRecall: createStore<ChatRecallState>()((set, get) => ({
       lines: new Map(),
       linesOf(botId) {

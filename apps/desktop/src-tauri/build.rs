@@ -48,6 +48,7 @@ const COMMANDS: &[&str] = &[
     "revoke_grant",
     "open_verification_link",
     "watch_events",
+    "watch_facts",
     "bots",
     "bot",
     "modes",

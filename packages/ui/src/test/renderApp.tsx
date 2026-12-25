@@ -31,6 +31,11 @@ export function renderApp(
 ): RenderedApp {
   const fake = new FakeApiClient({
     watchEvents: fakeWatch().handler,
+    // A watch of live facts (P18.7): granted, with nothing known of the bots it names.
+    watchFacts: async ({ bots }) => ({
+      expires_in: 30,
+      bots: bots.map(({ bot_id }) => ({ bot_id, status: "watching", facts: {} })),
+    }),
     setWindowTheme: async () => {},
     // The start's update check (ADR-0022, U27): nothing newer, unless a test says otherwise.
     checkUpdate: async () => ({ state: "up_to_date", current: "0.1.0" }),
