@@ -9,8 +9,9 @@
 //!   404, and the answer never says which. Only when they may see them all is
 //!   the `place` of one they don't manage a 403, for the whole request too.
 //! - **"Now" is behind the body,** which may take as long as a request may.
-//!   Before any bot is judged, the session is read once more, as a live
-//!   events socket checks its own ([`TokenService::check_socket`]): one that
+//!   Before any bot is judged, [`AuthUser::asks_again`] reads the session
+//!   once more, as a live events socket checks its own
+//!   ([`TokenService::check_socket`]): one that
 //!   was revoked or ran out since the headers were judged, or whose user was
 //!   disabled or got another role, is refused as its next request will be,
 //!   401. The rights are read behind that, so the bots are judged on the
@@ -34,9 +35,8 @@ use fleet_api_types::facts::{
     BotFacts, WATCH_LEASE_SECS, WatchRequest, WatchResponse, WatchStatus, WatchedBot,
 };
 use fleet_core::live::LiveParts;
-use tracing::debug;
 
-use crate::app::auth::{SocketCheckError, SocketSession};
+use crate::app::auth::SocketSession;
 use crate::app::live_facts::{WatchError, WatchedFacts};
 use crate::http::error::ApiError;
 use crate::http::extractors::{AuthUser, ValidJson};
@@ -74,25 +74,10 @@ pub(crate) async fn watch(
         times: user.session_times(),
     };
     let watches = request.watches();
-    // Both reads are made here, behind the body, which may have come long
-    // after the headers. The session first: the rights know users alone, so
-    // nothing in them says that it was revoked.
-    state
-        .tokens
-        .check_socket(&session)
-        .await
-        .map_err(|error| match error {
-            SocketCheckError::Refused(reason) => refuse(&session, reason),
-            SocketCheckError::Store(error) => ApiError::from(error),
-        })?;
-    // One snapshot judges every bot, as new as the last commit.
-    let rights = state.events.rights();
-    let rights = rights.at_least(rights.count()).await?;
-    if !rights.stands(&actor) {
-        // Changed by a commit since the check: judged as who they were, an
-        // Admin made a Member would still be one.
-        return Err(refuse(&session, "its user changed"));
-    }
+    // Behind the body, which may have come long after the headers, who's
+    // asking is asked again: the session first, then the rights as they are.
+    // That one snapshot, as new as the last commit, judges every bot.
+    let rights = user.asks_again(&state, "a watch of live facts").await?;
     // Every bot first, and only then what's asked of it: a 403 for one says
     // nothing about another that the caller may not see.
     for (bot, _) in &watches {
@@ -120,18 +105,6 @@ pub(crate) async fn watch(
         },
         bots: answers.iter().map(answer).collect(),
     }))
-}
-
-/// The 401 of a watch whose `session` ended while its body came, with its
-/// one `debug` line: why, and whose request.
-fn refuse(session: &SocketSession, reason: &str) -> ApiError {
-    debug!(
-        reason,
-        user_id = %session.actor.id,
-        session_id = %session.session_id,
-        "a watch of live facts was refused: its session ended while it came"
-    );
-    ApiError::Unauthorized
 }
 
 /// `watched` as the API answers it.
