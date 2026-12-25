@@ -18,6 +18,8 @@
 //!   pattern (ADR-0036, D18; ADR-0037, C9);
 //! - [`menu`]: a screen and an inventory from anything a server sends, the
 //!   number helpers and the click guard (P16.14);
+//! - [`minecraft`]: a Minecraft server's packets, as azalea and a session
+//!   read them, and azalea's identifier (ADR-0064);
 //! - [`wire`]: the control plane's messages, both ways;
 //! - [`vault`]: the vault's envelopes;
 //! - [`metrics`]: the agent's metrics responder.
@@ -29,6 +31,7 @@
 pub mod kept;
 pub mod menu;
 pub mod metrics;
+pub mod minecraft;
 pub mod mode;
 pub mod script;
 pub mod seeds;
@@ -42,7 +45,7 @@ use std::borrow::Cow;
 pub type Target = (&'static str, fn(&[u8]));
 
 /// Every target.
-pub const TARGETS: [Target; 18] = [
+pub const TARGETS: [Target; 20] = [
     ("value_objects", text::value_objects),
     ("chat_sanitizer", text::chat_sanitizer),
     ("chat_formats", text::chat_formats),
@@ -57,6 +60,8 @@ pub const TARGETS: [Target; 18] = [
     ("menu_snapshot", menu::menu_snapshot),
     ("number_helpers", menu::number_helpers),
     ("click_guard", menu::click_guard),
+    ("minecraft_packet", minecraft::minecraft_packet),
+    ("minecraft_identifier", minecraft::minecraft_identifier),
     ("agent_message", wire::agent_message),
     ("server_message", wire::server_message),
     ("vault_envelope", vault::vault_envelope),

@@ -1994,6 +1994,7 @@ dependencies = [
  "fleet-agent",
  "fleet-api-types",
  "fleet-core",
+ "fleet-mc",
  "fleet-proto",
  "fleet-script",
  "fleet-server",

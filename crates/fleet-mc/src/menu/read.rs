@@ -52,7 +52,7 @@ const NAME_CHARS: usize = 2 * Item::MAX_NAME;
 /// The same for a line of lore.
 const LINE_CHARS: usize = 2 * Lore::MAX_LINE;
 /// The same for a screen's title.
-pub(super) const TITLE_CHARS: usize = 2 * Screen::MAX_TITLE;
+pub(crate) const TITLE_CHARS: usize = 2 * Screen::MAX_TITLE;
 /// How many enchantments of an item are read one by one, more than vanilla
 /// has: fleet-core then keeps the first by ID.
 const MOST_LISTED: usize = 64;
@@ -260,6 +260,26 @@ pub(super) fn item_with(
             .with_enchantments(stored_refs(&enchantments))
             .with_stored_enchantments(stored_refs(&stored)),
     )
+}
+
+/// Reads one packet's `stacks` as a script's look and a page's do, for the
+/// fuzz targets.
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) fn read_items<'a>(stacks: impl IntoIterator<Item = &'a ItemStack>) {
+    let mut budget = Budget::read();
+    for stack in stacks {
+        let _ = (item_within(stack, &mut budget), live_item(stack));
+    }
+}
+
+/// Reads one packet's `offers` as a script's look does, for the fuzz
+/// targets.
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) fn read_offers(offers: &[MerchantOffer]) {
+    let mut budget = Budget::read();
+    for offer in offers {
+        let _ = offer_within(offer, &mut budget);
+    }
 }
 
 /// Enchantments with their identifiers, as the server named them.

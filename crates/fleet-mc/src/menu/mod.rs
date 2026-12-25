@@ -130,6 +130,8 @@ pub(crate) use self::lost::placed;
 use self::own::OwnSlots;
 pub(crate) use self::own::own_slots;
 pub(crate) use self::read::view;
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) use self::read::{TITLE_CHARS, read_items, read_offers};
 pub(crate) use self::send::command;
 #[cfg(test)]
 pub(crate) use self::send::perform;

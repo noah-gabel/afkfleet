@@ -22,6 +22,8 @@ chrono.workspace = true
 # The value objects, the sanitizer, the chat formats, the private targets; a scripted
 # mode's declarations.
 fleet-core.workspace = true
+# A Minecraft server's packets, as a session reads them, and azalea's identifier.
+fleet-mc = { workspace = true, features = ["fuzzing"] }
 # The control plane's messages, their codec's bound and their conversions.
 fleet-proto.workspace = true
 # Scripted modes: compiling a script, running one, the script API.

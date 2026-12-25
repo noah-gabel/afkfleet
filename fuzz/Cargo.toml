@@ -69,6 +69,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "minecraft_packet"
+path = "fuzz_targets/minecraft_packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "minecraft_identifier"
+path = "fuzz_targets/minecraft_identifier.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "agent_message"
 path = "fuzz_targets/agent_message.rs"
 test = false

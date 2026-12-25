@@ -47,6 +47,8 @@ mod command_tree;
 mod config;
 mod connector;
 mod events;
+#[cfg(any(test, feature = "fuzzing"))]
+pub mod fuzzing;
 mod host;
 mod live;
 mod menu;

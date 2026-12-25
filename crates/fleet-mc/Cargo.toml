@@ -16,6 +16,9 @@ workspace = true
 # may enable it, and a release build with it doesn't compile (ADR-0011). Only
 # `just test-slow` turns it on.
 fault-injection = []
+# Only for fleet-fuzz: the `fuzzing` module, which reads a packet and an identifier as
+# a session does (ADR-0030, ADR-0064). No production crate may enable it.
+fuzzing = []
 
 [dependencies]
 azalea = { workspace = true, features = ["online-mode"] }
