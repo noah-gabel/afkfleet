@@ -1,6 +1,6 @@
 # 0064. azalea's pin at the shadow colour's fix, and `ring` in the builds that hold azalea
 
-- **Status:** Accepted. The user decided the four points below on 2026-12-23; what they left open is decided here under ADR-0025 and marked "decided here"
+- **Status:** Accepted. The user decided the four points below on 2026-12-23; what they left open is decided here under ADR-0025 and marked "decided here". **On 2026-12-25 the user allowed the merge before the commit is 7 days old,** as an exception for this one commit ("The commit", below)
 - **Date:** 2026-12-25
 - **Related:** Plan.md P18.21, §5; [ADR-0055](0055-minecraft-26-3-and-where-azalea-comes-from.md) (Z1 to Z3: where azalea comes from, how a git pin is held, the gate); [ADR-0062](0062-a-packet-azalea-cant-read.md) (the guard for packets azalea can't read, which stays); [ADR-0009](0009-phase-0-dependency-and-tooling-conventions.md) (one TLS provider); [ADR-0011](0011-fleet-mc-and-fleet-testkit-conventions-and-phase-3-refinements.md) (fleet-mc and azalea); [ADR-0018](0018-microsoft-accounts-and-vault-conventions-and-phase-9-refinements.md) (azalea-auth only through azalea; where fleet-server installs its provider); [ADR-0030](0030-fuzz-targets.md) (the fuzz targets); [`docs/releasing.md`](../releasing.md#the-minecraft-version-bump)
 
@@ -18,7 +18,11 @@ Upstream fixed it on 2026-12-19, seven commits after it had replaced aws-lc-rs w
 ## Decision
 
 ### The commit
-**azalea is pinned at `b6c40c373424ebbf5bf721a81862f6570651f5f3`,** "use proper codec for reading shadow colors", of 2026-12-19 (22:58 UTC): the fix itself. It's 7 days old from the evening of 2026-12-26. The Minecraft version (26.4.1), azalea's version (0.17.0) and the nightly stay, and the gate passes (`just gate`).
+**azalea is pinned at `b6c40c373424ebbf5bf721a81862f6570651f5f3`,** "use proper codec for reading shadow colors", of 2026-12-19 (22:58 UTC): the fix itself. It's 7 days old from the evening of 2026-12-26.
+
+**The user's decision (2026-12-25): this pull request may be merged before 2026-12-27,** as an exception for this one commit. The rule itself stays: a new pin is at least 7 days old (ADR-0055, Z2), and the next one waits its days. At that time the range had been read commit by commit, and the review round, the fuzz runs and the full slow suite had passed; the user's own real-account check comes before the merge.
+
+The Minecraft version (26.4.1), azalea's version (0.17.0) and the nightly stay, and the gate passes (`just gate`).
 
 **Read on GitHub on 2026-12-25** (08:41 UTC), as ADR-0055's Z2 asks: `main` is 19 commits ahead of it and 0 behind, so it's one of `main`'s own. The old pin was still on `main` too. The commits after it and before `9199439` were read as well; none carries something the bots need.
 
