@@ -62,7 +62,7 @@ async fn slow_live_facts_on_paper() {
     within("disconnect", bench.session.disconnect()).await;
 }
 
-fn health(known: &LiveFacts) -> Option<f32> {
+pub(crate) fn health(known: &LiveFacts) -> Option<f32> {
     Some(known.vitals()?.health?.get())
 }
 
@@ -72,7 +72,7 @@ fn is_in(known: &LiveFacts, dimension: &str) -> bool {
         .is_some_and(|place| place.dimension().as_str() == dimension)
 }
 
-async fn facts(bench: &Bench, parts: LiveParts) -> LiveFacts {
+pub(crate) async fn facts(bench: &Bench, parts: LiveParts) -> LiveFacts {
     within("the facts", bench.session.facts(parts))
         .await
         .expect("the session answers")
@@ -138,7 +138,11 @@ fn not_known(known: &LiveFacts) -> Vec<u16> {
 }
 
 /// Waits until the facts satisfy `done`, a game tick at a time.
-async fn until(bench: &Bench, what: &str, mut done: impl FnMut(&LiveFacts) -> bool) -> LiveFacts {
+pub(crate) async fn until(
+    bench: &Bench,
+    what: &str,
+    mut done: impl FnMut(&LiveFacts) -> bool,
+) -> LiveFacts {
     let deadline = Instant::now() + WITHIN;
     loop {
         let known = facts(bench, LiveParts::ALL).await;
@@ -183,7 +187,7 @@ fn slot(index: u16) -> LiveSlot {
 
 /// What the facts say of slot `index`: `None` if it isn't known, an empty
 /// text for an empty slot.
-fn at(known: &LiveFacts, index: u16) -> Option<String> {
+pub(crate) fn at(known: &LiveFacts, index: u16) -> Option<String> {
     match known.slot(slot(index)) {
         SlotValue::NotKnown => None,
         SlotValue::Empty => Some(String::new()),
@@ -204,7 +208,7 @@ fn heard_so_far(bench: &Bench) -> usize {
     lock(&bench.wire).heard.len()
 }
 
-async fn replace(bench: &Bench, place: &str, with: &str) {
+pub(crate) async fn replace(bench: &Bench, place: &str, with: &str) {
     let done = bench
         .rcon(&format!("item replace entity {NAME} {place} with {with}"))
         .await;
@@ -495,7 +499,7 @@ enum AfterADeath {
 }
 
 /// The hotbar slot the server has the bot hold, by its own word.
-async fn the_servers_held(bench: &Bench) -> u8 {
+pub(crate) async fn the_servers_held(bench: &Bench) -> u8 {
     let told = bench
         .rcon(&format!("data get entity {NAME} SelectedItemSlot"))
         .await;
@@ -505,7 +509,7 @@ async fn the_servers_held(bench: &Bench) -> u8 {
 }
 
 /// The bot selects a hotbar slot, and azalea's next tick tells the server.
-async fn selects(bench: &Bench, slot: u8) {
+pub(crate) async fn selects(bench: &Bench, slot: u8) {
     let slot = HotbarSlot::try_from(slot).unwrap();
     let action = GameAction::SelectHotbarSlot { slot };
     assert_eq!(

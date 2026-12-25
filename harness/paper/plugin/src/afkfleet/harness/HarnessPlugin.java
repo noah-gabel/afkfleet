@@ -35,6 +35,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -53,13 +54,16 @@ import org.bukkit.plugin.java.JavaPlugin;
  * harness-collected}, {@code harness-sold}, {@code harness-sign-open}, {@code harness-sign},
  * and for the live tests (Plan.md P16.17, P16.18) {@code harness-consume}, {@code harness-gone},
  * {@code harness-drop}, {@code harness-snipe}, {@code harness-intrude}, {@code harness-stalled} and {@code
- * harness-kickon}, {@code harness-ignored} for a click packet no handler got. A click's line says
+ * harness-kickon}, {@code harness-ignored} for a click packet no handler got, and {@code
+ * harness-held} for a hotbar slot a player named (Plan.md P18.28). A click's line says
  * the window and state the server had, the state its packet carried, when the network read its
  * packet ({@code arrived=}, the same clock as {@code nanos=}) and the listing it met.
  */
 public final class HarnessPlugin extends JavaPlugin implements Listener {
     private final Market market = new Market();
     private Menus menus;
+    /** Whether every drop is cancelled, as a server's plugin may do (Plan.md P18.30). */
+    private boolean cancelsDrops;
 
     @Override
     public void onEnable() {
@@ -231,6 +235,21 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
     static String windowAndState(HumanEntity player) {
         int[] now = windowAndStateOf(player);
         return now == null ? "window=? state=?" : "window=" + now[0] + " state=" + now[1];
+    }
+
+    /** A plugin that lets nobody drop anything, while {@code harness drops cancel} holds. */
+    @EventHandler
+    public void cancelDrop(PlayerDropItemEvent event) {
+        if (cancelsDrops) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** Every hotbar slot a player names that isn't the one the server has, from 0. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void logHeld(PlayerItemHeldEvent event) {
+        log("harness-held player=" + event.getPlayer().getName() + " from=" + event.getPreviousSlot()
+                + " to=" + event.getNewSlot() + " cancelled=" + event.isCancelled());
     }
 
     /** Every item a player drops, from a screen or the hand (Plan.md P16.17). */
@@ -411,7 +430,9 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
      * key> <max>} and {@code snipe <buyer> confirm} (the other player buys first, the tick after
      * another player opens that screen), {@code intrude <player> <menu> <title...>} (a menu opened
      * unasked the tick after they open that title) and {@code kickon <player>} (kicked inside
-     * their next click).
+     * their next click). For the bot's hand (Plan.md P18.28, P18.30): {@code drops cancel|allow}
+     * (whether every drop is cancelled) and {@code hold <player> <slot>} (the server selects a hotbar
+     * slot, from 0).
      */
     private boolean harness(CommandSender sender, String[] args) {
         if (!(sender instanceof ConsoleCommandSender) && !(sender instanceof RemoteConsoleCommandSender)) {
@@ -517,6 +538,7 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
                     }
                 }
                 case "reset" -> {
+                    cancelsDrops = false;
                     market.reset();
                     menus.marketChanged();
                     sender.sendMessage("reset");
@@ -553,8 +575,21 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
                     menus.kickAtClick(args[1]);
                     sender.sendMessage("kick armed");
                 }
+                case "drops" -> {
+                    cancelsDrops = args[1].equals("cancel");
+                    sender.sendMessage("drops " + (cancelsDrops ? "cancelled" : "allowed"));
+                }
+                case "hold" -> {
+                    Player player = Bukkit.getPlayerExact(args[1]);
+                    if (player == null) {
+                        sender.sendMessage("not online");
+                    } else {
+                        player.getInventory().setHeldItemSlot(Integer.parseInt(args[2]));
+                        sender.sendMessage("holds " + args[2]);
+                    }
+                }
                 default -> sender.sendMessage("harness money|balance|count|list|listings|expire|expiry|buy|price|open|sign|reset"
-                        + "|state|live|cap|stall|snipe|intrude|kickon");
+                        + "|state|live|cap|stall|snipe|intrude|kickon|drops|hold");
             }
         } catch (RuntimeException wrong) {
             sender.sendMessage("error " + wrong.getClass().getSimpleName() + ": " + wrong.getMessage());
