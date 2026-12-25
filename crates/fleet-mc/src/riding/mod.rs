@@ -36,7 +36,7 @@
 //! packs them in: vanilla's `X`, `Y` and `Z` as `DELTA_Z`, `DELTA_Y` and
 //! `DELTA_X` and the other way round, `Y_ROT` and `X_ROT` as each other, and
 //! never vanilla's `ROTATE_DELTA`. azalea's commit `d8efbb83a8`
-//! (`fix RelativeMovements`), which afkfleet pins, reads and writes every
+//! (`fix RelativeMovements`), which the pinned one holds, reads and writes every
 //! flag at vanilla's bit: the gate in `spikes/toolchain-check` holds that
 //! for each flag (`each_relative_flag_is_read_from_vanillas_bit`).
 //! `beside_azalea`'s tests hold what the flags a vanilla 26.4 server sent

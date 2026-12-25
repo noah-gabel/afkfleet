@@ -539,7 +539,7 @@ mod tests {
 
     /// `packet` with a text azalea can't read.
     pub(super) fn unread(packet: &ClientboundGamePacket) -> Vec<u8> {
-        sent_with(packet, &Written::DarkShadow.nbt())
+        sent_with(packet, &Written::Sprite.nbt())
     }
 
     /// A packet whose ID azalea doesn't know.
@@ -615,7 +615,7 @@ mod tests {
     fn a_kick_at_the_login_is_heard_by_its_name() {
         let mut reader = Reader::in_phase(ConnectionProtocol::Login);
         // The login's kick is the state's first packet, and its text is JSON.
-        let reason = r#"{"text":"x","shadow_color":-16777216}"#;
+        let reason = r#"{"sprite":"minecraft:block/stone"}"#;
         let mut bytes = vec![0, u8::try_from(reason.len()).unwrap()];
         bytes.extend_from_slice(reason.as_bytes());
 
@@ -634,6 +634,18 @@ mod tests {
 
         assert_eq!(heard.counts, [(None, 1)]);
         assert_eq!(heard.places, [(0, None)]);
+    }
+
+    /// What azalea lost most of on a server with a sidebar, until the pinned
+    /// commit (ADR-0064).
+    #[test]
+    fn a_text_with_a_dark_shadow_loses_no_packet() {
+        let mut reader = Reader::new();
+
+        let heard = reader
+            .frame([team(), chat()].map(|packet| sent_with(&packet, &Written::DarkShadow.nbt())));
+
+        assert_eq!(heard, Unread::default());
     }
 
     #[test]

@@ -164,11 +164,11 @@ mod tests {
 
     /// `disconnect` in the configuration and the game, and the login's own.
     #[rstest]
-    #[case::game(ConnectionProtocol::Game, game_kick(Written::DarkShadow))]
-    #[case::configuration(ConnectionProtocol::Configuration, config_kick(Written::DarkShadow))]
+    #[case::game(ConnectionProtocol::Game, game_kick(Written::Sprite))]
+    #[case::configuration(ConnectionProtocol::Configuration, config_kick(Written::Sprite))]
     #[case::login(
         ConnectionProtocol::Login,
-        login_kick(r#"{"text":"x","shadow_color":-16777216}"#)
+        login_kick(r#"{"sprite":"minecraft:block/stone"}"#)
     )]
     fn a_connection_that_closes_after_a_kick_azalea_cant_read_was_a_kick(
         #[case] phase: ConnectionProtocol,
@@ -183,6 +183,11 @@ mod tests {
     #[case::game(ConnectionProtocol::Game, game_kick(Written::Plain))]
     #[case::configuration(ConnectionProtocol::Configuration, config_kick(Written::Plain))]
     #[case::login(ConnectionProtocol::Login, login_kick(r#"{"text":"x"}"#))]
+    #[case::a_dark_shadow(ConnectionProtocol::Game, game_kick(Written::DarkShadow))]
+    #[case::a_dark_shadow_at_the_login(
+        ConnectionProtocol::Login,
+        login_kick(r#"{"text":"x","shadow_color":-16777216}"#)
+    )]
     fn a_kick_azalea_can_read_keeps_its_reason(
         #[case] phase: ConnectionProtocol,
         #[case] kick: Vec<u8>,

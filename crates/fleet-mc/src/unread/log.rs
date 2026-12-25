@@ -329,7 +329,7 @@ mod tests {
                 "{part}"
             );
         }
-        for part in ["shadow", "16777216", "hud"] {
+        for part in ["sprite", "stone", "hud"] {
             assert_eq!(log_capture::count(TARGET, part), 0, "{part}");
         }
     }

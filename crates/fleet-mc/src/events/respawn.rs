@@ -276,15 +276,19 @@ mod tests {
 
     use azalea::ClientInformation;
     use azalea::core::game_type::{GameMode, OptionalGameType};
+    use azalea::core::position::ChunkPos;
     use azalea::entity::indexing::{EntityIdIndex, EntityUuidIndex};
     use azalea::local_player::WorldHolder;
     use azalea::packet::game::{WorldLoadedEvent, process_packet};
     use azalea::player::GameProfileComponent;
     use azalea::protocol::common::player_spawn_info::CommonPlayerSpawnInfo;
-    use azalea::protocol::packets::game::{ClientboundLogin, ClientboundRespawn};
+    use azalea::protocol::packets::game::{
+        ClientboundForgetLevelChunk, ClientboundLogin, ClientboundRespawn,
+        ClientboundSetChunkCacheCenter,
+    };
     use azalea::registry::data::DimensionKind;
     use azalea::registry::holder::default::VANILLA_REGISTRIES;
-    use azalea::world::{WorldName, Worlds};
+    use azalea::world::{Chunk, WorldName, Worlds};
     use rstest::rstest;
 
     /// A game profile, any: the handlers only copy its UUID. Its type is
@@ -326,6 +330,37 @@ mod tests {
             app.world_mut().entity_mut(bot).insert(BOT);
         }
         (app, bot, Box::new(world))
+    }
+
+    /// On a far move the server names the bot's new surroundings first and
+    /// then forgets the old chunks. azalea kept such a chunk for as long as
+    /// the session ran, until its `c0431bdf0f` (ADR-0064), so a bot that's
+    /// teleported again and again held more and more of them, and went on
+    /// reading blocks the server no longer tells it about.
+    #[test]
+    fn a_chunk_the_server_forgets_after_a_far_move_is_gone() {
+        let home = ChunkPos::new(0, 0);
+        let (mut app, bot, _alive) = dead_and_loaded(true);
+        let holder = app.world().get::<WorldHolder>(bot).unwrap();
+        let (partial, shared) = (Arc::clone(&holder.partial), Arc::clone(&holder.shared));
+        partial
+            .write()
+            .chunks
+            .set(&home, Some(Chunk::default()), &mut shared.write().chunks);
+        let before = shared.read().chunks.get(&home).is_some();
+
+        for packet in [
+            ClientboundGamePacket::SetChunkCacheCenter(ClientboundSetChunkCacheCenter {
+                x: 1_000,
+                z: 0,
+            }),
+            ClientboundGamePacket::ForgetLevelChunk(ClientboundForgetLevelChunk { pos: home }),
+        ] {
+            process_packet(app.world_mut(), bot, &packet);
+        }
+
+        assert!(before, "the chunk was loaded");
+        assert!(shared.read().chunks.get(&home).is_none());
     }
 
     /// What a Login and a Respawn say about the world: the overworld, of
