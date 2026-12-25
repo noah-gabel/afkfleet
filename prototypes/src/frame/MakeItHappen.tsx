@@ -25,6 +25,7 @@ const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
   { what: "rename", label: "HugoSMP renames its sell menu" },
   { what: "rename-command", label: "HugoSMP renames its sell command" },
   { what: "suggest-command", label: "Another admin suggests that command" },
+  { what: "unsuggest-command", label: "Another admin takes that suggestion back" },
   { what: "fixed", label: "Another admin puts the HugoSMP preset right" },
   { what: "version", label: "A new release, with a new HugoSMP preset" },
   { what: "version-asks", label: "A new release that also has a corrected or suggested value" },

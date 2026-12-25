@@ -207,6 +207,75 @@ export function commandSuggested(
   });
 }
 
+/**
+ * An admin takes back the command suggested for `key`: nobody is offered it any more. A bot whose people
+ * accepted it keeps it, and says so (`leftCommands`).
+ */
+export function commandTakenBack(
+  world: World,
+  server: ServerId,
+  key: DetailKey,
+  who: string = world.me,
+): World {
+  const shipped = world.presets?.shipped[server];
+  const was = shipped?.suggested[key];
+  if (shipped === undefined || was === undefined) {
+    return world;
+  }
+  const { [key]: _gone, ...suggested } = shipped.suggested;
+  return happened(
+    withShipped(world, server, {
+      ...shipped,
+      suggested,
+      asks: shipped.asks.filter((one) => one !== key),
+    }),
+    {
+      kind: "preset",
+      phrase: `took back the suggested ${was.text} in place of ${shipped.details[key]} in the ${serverOf(server).name} preset`,
+      bot: null,
+      who,
+    },
+  );
+}
+
+/** A command `bot` types since its people accepted it, though it isn't suggested any more. */
+export interface LeftCommand {
+  key: DetailKey;
+  text: string;
+  /** What the preset has in its place. */
+  ships: string;
+}
+
+export function leftCommands(world: World, bot: Bot): readonly LeftCommand[] {
+  const by = goesBy(world, bot);
+  const took = world.presets?.takes[bot.name] ?? {};
+  return by.what !== "shipped"
+    ? []
+    : (Object.keys(took) as DetailKey[]).flatMap((key) => {
+        const text = took[key];
+        const ships = by.shipped.details[key];
+        return text === undefined || text === by.shipped.suggested[key]?.text || text === ships
+          ? []
+          : [{ key, text, ships }];
+      });
+}
+
+/** Someone with Manage lets the bot `name` type what the preset says for `key` again. */
+export function commandLeft(world: World, key: DetailKey, name: string): World {
+  const bot = world.bots.find((one) => one.name === name);
+  const left =
+    bot === undefined ? undefined : leftCommands(world, bot).find((one) => one.key === key);
+  if (left === undefined || world.presets === null) {
+    return world;
+  }
+  const { [key]: _gone, ...others } = world.presets.takes[name] ?? {};
+  return happened(withPresets(world, { takes: { ...world.presets.takes, [name]: others } }), {
+    kind: "preset",
+    phrase: `went back from ${left.text} to the preset's ${left.ships} for ${name}`,
+    bot: name,
+  });
+}
+
 /** A command an admin suggests that a bot doesn't type yet, and what it types in its place now. */
 export interface Suggestion {
   key: DetailKey;

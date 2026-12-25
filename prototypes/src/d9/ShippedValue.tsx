@@ -15,6 +15,7 @@ import {
   type Shipped,
   withAnswer,
 } from "../shared/world/presets";
+import { leftCommands } from "../shared/world/suggest";
 import type { ServerId } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Confirm } from "./Confirm";
@@ -102,6 +103,7 @@ export function ShippedValue({
       {suggestion === undefined ? null : (
         <SuggestedCommand server={server} of={of} suggestion={suggestion} />
       )}
+      <StillTyped server={server} of={of} ships={ships} />
       {open === "back" ? (
         <Confirm
           name="back-asks"
@@ -202,7 +204,9 @@ function SuggestedCommand({
   of: DetailKey;
   suggestion: Correction;
 }) {
-  const { world } = useWorld();
+  const { world, act } = useWorld();
+  const [asks, setAsks] = useState(false);
+  const admin = world.persona === "admin";
   const bots = goByShipped(world, server);
   const took = bots.filter((bot) => knownTo(world, bot)[of] === text).map(({ name }) => name);
   const others = bots.map(({ name }) => name).filter((name) => !took.includes(name));
@@ -211,17 +215,70 @@ function SuggestedCommand({
       ? ""
       : ` ${together(others)} ${others.length === 1 ? "waits" : "wait"} until someone with Manage accepts it on the bot's page.`;
   return (
-    <Beside
-      name="suggested-note"
-      text={
-        <>
-          Suggested by {who}, {whenOf(at)}: <Value of={of} value={text} />.{" "}
-          {took.length === 0
-            ? "None of the bots you can see types it yet."
-            : `${together(took)} ${took.length === 1 ? "types" : "type"} it.`}
-          {waits}
-        </>
-      }
-    />
+    <>
+      <Beside
+        name="suggested-note"
+        text={
+          <>
+            Suggested by {who}, {whenOf(at)}: <Value of={of} value={text} />.{" "}
+            {took.length === 0
+              ? "None of the bots you can see types it yet."
+              : `${together(took)} ${took.length === 1 ? "types" : "type"} it.`}
+            {waits}
+          </>
+        }
+      >
+        {admin && !asks ? (
+          <Button
+            data-name="take-back-suggestion"
+            variant="link"
+            size="sm"
+            className="h-auto px-0!"
+            aria-label={`Take the suggestion ${text} back`}
+            onClick={() => setAsks(true)}
+          >
+            Take it back
+          </Button>
+        ) : null}
+      </Beside>
+      {asks ? (
+        <Confirm
+          name="take-back-asks"
+          yes="Take it back"
+          onNo={() => setAsks(false)}
+          onYes={() => act({ type: "take-back-suggestion", server, key: of })}
+        >
+          Nobody is offered {text} any more. A bot that types it already keeps it, until someone
+          with Manage on it goes back.
+          {took.length === 0 ? "" : ` Of those you can see: ${together(took)}.`}
+        </Confirm>
+      ) : null}
+    </>
   );
+}
+
+/** The bots that go on typing a command whose suggestion was taken back. */
+function StillTyped({ server, of, ships }: { server: ServerId; of: DetailKey; ships: string }) {
+  const { world } = useWorld();
+  const left = goByShipped(world, server).flatMap((bot) =>
+    leftCommands(world, bot)
+      .filter((one) => one.key === of)
+      .map(({ text }) => ({ text, name: bot.name })),
+  );
+  return [...new Set(left.map(({ text }) => text))].map((text) => {
+    const names = left.filter((one) => one.text === text).map(({ name }) => name);
+    return (
+      <Beside
+        key={text}
+        name="still-typed"
+        text={
+          <>
+            {together(names)} still {names.length === 1 ? "types" : "type"}{" "}
+            <Value of={of} value={text} />, which isn't suggested any more. Someone with Manage can
+            go back to {ships} on the bot's page.
+          </>
+        }
+      />
+    );
+  });
 }

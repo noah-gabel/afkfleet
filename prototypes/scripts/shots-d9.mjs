@@ -197,6 +197,7 @@ const OWNER = "The owner of a shared preset changes it";
 const OWNER_DELETES = "The owner of a shared preset deletes it";
 const RENAME_COMMAND = "HugoSMP renames its sell command";
 const SUGGEST_COMMAND = "Another admin suggests that command";
+const TAKE_BACK_COMMAND = "Another admin takes that suggestion back";
 const PRIVATE = "sam puts a private preset on Miner_2";
 const PLAYERS_CHAT = "After a payout only a player writes something";
 const SUGGEST_REPLY = "Somebody else suggests a payout's answer to you";
@@ -731,6 +732,54 @@ const WAYS = [
       /^Admin/,
       /^Audit log/,
       picture("the-audit-log"),
+    ],
+  ],
+  [
+    "A suggested command that is taken back",
+    ADMIN,
+    [
+      make(RENAME_COMMAND),
+      make(SUGGEST_COMMAND),
+      /^BerryBot/,
+      wait(/An admin suggests/),
+      press("use-suggested"),
+      SERVERS,
+      OPEN_HUGO,
+      show("suggested-note"),
+      press("take-back-suggestion"),
+      picture("what-that-means"),
+      press("confirm-yes"),
+      gone("suggested-note"),
+      picture("who-still-types-it"),
+      /^BerryBot/,
+      show("left-command"),
+      picture("the-bot-says-so"),
+      press("leave-command"),
+      picture("going-back"),
+      press("confirm-yes"),
+      gone("left-command"),
+      picture("back-to-the-shipped-command"),
+      /^Miner_2/,
+      picture("nobody-else-is-offered-it"),
+      /^Admin/,
+      /^Audit log/,
+      picture("the-audit-log"),
+    ],
+  ],
+  [
+    "A suggested command that is taken back, for a user",
+    {},
+    [
+      /^BerryBot/,
+      make(RENAME_COMMAND),
+      make(SUGGEST_COMMAND),
+      wait(/An admin suggests/),
+      press("use-suggested"),
+      make(TAKE_BACK_COMMAND),
+      show("left-command"),
+      picture("the-bot-says-so"),
+      /^Miner_2/,
+      picture("nobody-else-is-offered-it"),
     ],
   ],
   [

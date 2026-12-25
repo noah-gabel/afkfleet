@@ -35,7 +35,14 @@ import {
   withoutCorrection,
   withoutSuggestion,
 } from "./servers";
-import { commandSuggested, isDeclined, repliesAt, replyAdded, replySuggested } from "./suggest";
+import {
+  commandSuggested,
+  commandTakenBack,
+  isDeclined,
+  repliesAt,
+  replyAdded,
+  replySuggested,
+} from "./suggest";
 import { askedNow } from "./turns";
 import type { Bot, ServerId, World } from "./types";
 
@@ -52,6 +59,8 @@ export type MadeToServer =
   | "rename-command"
   /** An admin suggests that name, seen by somebody else (D9-8). */
   | "suggest-command"
+  /** That admin takes the suggestion back. */
+  | "unsuggest-command"
   /** Somebody suggests a payout's answer to the person, the same one once more the next time (D9-7). */
   | "suggest-reply"
   /** Only a player writes something after a payout (D9-7). */
@@ -85,6 +94,8 @@ export function madeToServer(world: World, what: MadeToServer): World {
       return commandRenamed(world);
     case "suggest-command":
       return commandSuggested(world, "hugo", "sell", RENAMED_SELL, anotherAdmin(world));
+    case "unsuggest-command":
+      return commandTakenBack(world, "hugo", "sell", anotherAdmin(world));
     case "suggest-reply":
       return replyFromSomebody(world);
     case "payout-chat":
@@ -145,6 +156,8 @@ export function cannotMakeToServer(world: World, what: MadeToServer): string | n
           : hugo?.suggested.sell?.text === RENAMED_SELL
             ? "It's suggested already"
             : null;
+    case "unsuggest-command":
+      return hugo?.suggested.sell === undefined ? "No sell command is suggested" : null;
     case "suggest-reply": {
       const to = suggestedToMe(world);
       return to === null
@@ -340,6 +353,15 @@ function arrived(world: World, old: Shipped, details: Details): World {
       asks.push(key);
     }
   }
+  // Who typed a command that's shipped by now, of a suggestion that was taken back: it's the preset's again.
+  const takes = Object.fromEntries(
+    Object.entries(world.presets?.takes ?? {}).map(([bot, took]) => [
+      bot,
+      Object.fromEntries(
+        Object.entries(took).filter(([key, text]) => details[key as DetailKey] !== text),
+      ),
+    ]),
+  );
   const ends: DetailKey[] = [];
   for (const key of Object.keys(old.suggested) as DetailKey[]) {
     if (old.suggested[key]?.text === details[key]) {
@@ -351,7 +373,7 @@ function arrived(world: World, old: Shipped, details: Details): World {
   shipped = { ...shipped, asks };
   const brought = ends.reduce(
     (now, key) => withoutSuggestion(now, "hugo", key),
-    withShipped(world, "hugo", shipped),
+    withPresets(withShipped(world, "hugo", shipped), { takes }),
   );
   let next = happened(withRepliesSettled(brought), {
     kind: "preset",

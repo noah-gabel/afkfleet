@@ -171,6 +171,7 @@ By keyboard: Tab goes to the sidebar's lines or the menu's buttons as one stop, 
 |---|---|
 | The admin suggests another one | As the admin, open `BerryBot`, then **HugoSMP renames its sell command**. **Suggest another command** leads to it: type `/sellall`, **Suggest it**. No bot changes. Go back: **Use it on my 4 bots** takes it, on `kim`'s `KelpBot` too, and `Miner_2` goes on waiting for `sam` |
 | Somebody with Manage takes it | As the user, rename the command, then **Another admin suggests that command**: it stands on the waiting job, on the preset's line and on the overview. With **Right on a shared bot: Manage** it's for `Miner_2` too |
+| The admin takes it back | On **HugoSMP**, **Take it back** beside the suggestion. As the user, **Another admin takes that suggestion back**: a bot that accepted it before goes on typing it and says so on its preset's line, with **Go back to /sell** for someone with Manage |
 | What's left of it | As the admin, **Admin**, **Audit log**: the suggestion, and one line for each bot |
 | A release brings a command itself | After a suggestion, **A new release, with a new HugoSMP preset** ends it, and every bot goes on. **A new release that also has a corrected or suggested value** brings another one, and the admin picks |
 
@@ -197,6 +198,7 @@ The design track added these to the decisions, or read them so. Each can be seen
 | Who was paid and how much are blanks in a suggested answer (D9-7) | **Add it**, on the preset's screen |
 | A suggested answer can be turned down, and isn't suggested again (D9-7) | **Don't add it**, beside **Add it** |
 | A preset can know several answers to a payout, and an added one replaces none (D9-7) | The same; **Correct** beside it has one answer a line |
+| A suggested command can be taken back: who accepted it keeps it, and can go back (D9-8) | **Take it back**, beside the suggestion, and the bot's page afterwards |
 | Once a release has a command of its own beside a suggested one, an admin picks (D9-8) | **A new release that also has a corrected or suggested value** |
 | "What it sent and read" and the balance stay as they are under a private preset (D9-9) | `Miner_2`'s page after **sam puts a private preset on Miner_2** |
 | Of other people's bots, the delete says only that they keep their version (D9-10) | **Example Survival**, **Delete**, as the user |
@@ -300,7 +302,7 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D9: the shipped preset | `shipped-preset`, `make-a-copy`, `preset-version`, `never-edited`, `command-stays`, `only-a-release`, `who-uses-it`, `uses-it`, `use-it-here`, `use-it-asks` |
 | D9: a preset's values | `values-selling`, `values-paying`, `values-commands`, `values-sidebar`, `values-elsewhere`, `preset-value`, `blank`, `difference` |
 | D9: correcting one | `correct`, `correct-form`, `correct-field`, `correct-means`, `correct-save`, `correct-cancel`, `corrected`, `back-to-shipped`, `back-asks`, `confirm-yes`, `confirm-no`, `seen-instead`, `use-that`, `preset-asks`, `preset-ask`, `keep-correction`, `take-shipped` |
-| D9: suggesting one | `suggest-another`, `suggest-form`, `suggest-field`, `suggest-means`, `suggest-save`, `suggest-cancel`, `suggested-note`, `suggested-command`, `use-suggested`, `reached-bots`, `suggested-to`, `see-suggested`, `suggested-reply`, `add-reply`, `decline-reply`, `decline-asks` |
+| D9: suggesting one | `suggest-another`, `suggest-form`, `suggest-field`, `suggest-means`, `suggest-save`, `suggest-cancel`, `suggested-note`, `suggested-command`, `use-suggested`, `take-back-suggestion`, `take-back-asks`, `still-typed`, `left-command`, `leave-command`, `leave-asks`, `reached-bots`, `suggested-to`, `see-suggested`, `suggested-reply`, `add-reply`, `decline-reply`, `decline-asks` |
 | D9: one's own preset | `own-preset`, `change-preset`, `sharing`, `share`, `share-asks`, `original-changed`, `original-value`, `take-over-value`, `leave-mine`, `delete-preset`, `delete-asks` |
 | D9: the preset maker | `preset-maker`, `own-responsibility`, `preset-head`, `preset-name`, `look-through`, `look-through-bot`, `not-through-it`, `pick-value`, `read-now`, `open-menu`, `open-menu-says`, `keep-bar` |
 | D9: what the bot sees | `sidebar-sheet`, `game-sidebar`, `game-sidebar-title`, `sidebar-line`, `menu-sheet`, `menu-opens`, `menu-waits`, `game-menu`, `game-menu-title`, `menu-button`, `answers-sheet`, `server-answer`, `use-with-blanks`, `look-refused` |

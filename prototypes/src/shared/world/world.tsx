@@ -39,8 +39,10 @@ import {
 } from "./servers";
 import { type Shown, shown } from "./show";
 import {
+  commandLeft,
   commandSuggested,
   commandTaken,
+  commandTakenBack,
   payoutAnswered,
   repliesWaiting,
   replyAdded,
@@ -76,6 +78,9 @@ export type Action =
   /** D9: an admin suggests another command, and someone with Manage accepts it for their bots. */
   | { type: "suggest-command"; server: ServerId; key: DetailKey; text: string }
   | { type: "take-command"; key: DetailKey; bots: readonly string[] }
+  /** D9: an admin takes such a suggestion back, and someone with Manage goes back to the shipped command. */
+  | { type: "take-back-suggestion"; server: ServerId; key: DetailKey }
+  | { type: "leave-command"; key: DetailKey; bot: string }
   /** D9: a suggested answer to a payout is added to the preset it's for. */
   | { type: "add-reply"; preset: PresetRef; text: string }
   | { type: "decline-reply"; preset: PresetRef; text: string }
@@ -174,6 +179,10 @@ function reduce(world: World, action: Action): World {
       return commandSuggested(world, action.server, action.key, action.text);
     case "take-command":
       return commandTaken(world, action.key, action.bots);
+    case "take-back-suggestion":
+      return commandTakenBack(world, action.server, action.key);
+    case "leave-command":
+      return commandLeft(world, action.key, action.bot);
     case "add-reply":
       return replyAdded(world, action);
     case "decline-reply":

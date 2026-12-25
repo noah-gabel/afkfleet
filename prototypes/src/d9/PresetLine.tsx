@@ -14,9 +14,10 @@ import { Button, Panel } from "../shared/ui";
 import { serverOf } from "../shared/world/jobs";
 import { type GoesBy, goesBy } from "../shared/world/known";
 import { copyName, newsFor } from "../shared/world/servers";
-import { suggestedTo } from "../shared/world/suggest";
+import { type LeftCommand, leftCommands, suggestedTo } from "../shared/world/suggest";
 import type { Bot, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
+import { Confirm } from "./Confirm";
 import { Differences } from "./Differences";
 import { ONLY_THE_NAME, useSeesInside } from "./inside";
 import { PickSheet } from "./PickSheet";
@@ -118,6 +119,9 @@ export function PresetLine({ bot }: { bot: Bot }) {
           <UseSuggested bot={bot} suggestion={suggestion} variant="outline" />
         </Remark>
       ))}
+      {leftCommands(world, bot).map((left) => (
+        <Left key={left.key} bot={bot} left={left} manages={manages} />
+      ))}
       {manages && by.what === "deleted" && isAsked ? (
         <Deleted bot={bot} by={by} onPick={() => setOpen("pick")} />
       ) : null}
@@ -138,6 +142,54 @@ function Remark({ name, children }: { name: string; children: ReactNode }) {
     >
       {children}
     </div>
+  );
+}
+
+/** It types a command whose suggestion an admin took back: it keeps that until somebody goes back. */
+function Left({
+  bot,
+  left: { key, text, ships },
+  manages,
+}: {
+  bot: Bot;
+  left: LeftCommand;
+  manages: boolean;
+}) {
+  const { act } = useWorld();
+  const { note } = useAppWindow();
+  const [asks, setAsks] = useState(false);
+  return (
+    <Remark name="left-command">
+      <p>
+        {bot.name} types <span className="font-mono">{text}</span> in place of{" "}
+        <span className="font-mono">{ships}</span>. An admin doesn't suggest that any more.
+      </p>
+      {manages ? (
+        <Button
+          data-name="leave-command"
+          variant="outline"
+          size="sm"
+          aria-expanded={asks}
+          onClick={() => setAsks(!asks)}
+        >
+          Go back to {ships}
+        </Button>
+      ) : null}
+      {asks ? (
+        <Confirm
+          name="leave-asks"
+          yes={`Go back to ${ships}`}
+          onNo={() => setAsks(false)}
+          onYes={() => {
+            act({ type: "leave-command", key, bot: bot.name });
+            note(`${bot.name} types ${ships} again from its next turn on.`);
+          }}
+        >
+          From its next turn on {bot.name} types what the preset says. {text} isn't offered to it
+          any more.
+        </Confirm>
+      ) : null}
+    </Remark>
   );
 }
 
