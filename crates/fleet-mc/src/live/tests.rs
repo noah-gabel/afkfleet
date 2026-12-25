@@ -1144,6 +1144,22 @@ fn a_bot_that_goes_back_to_the_slot_it_named_last_names_it_again() {
     assert_eq!(held_and_known(&scene.facts()), (Some(4), 41));
 }
 
+/// Until the bot has named the slot it went back to, the server has its own:
+/// that's the one held, whatever the bot acts with.
+#[test]
+fn a_slot_the_bot_never_named_to_the_server_is_not_held() {
+    let mut scene = Scene::told();
+    scene.selects(4);
+
+    scene.receives(held(1));
+    let entity = scene.bot;
+    let world = scene.app.world_mut();
+    world.trigger(SetSelectedHotbarSlotEvent { entity, slot: 4 });
+
+    assert_eq!(scene.selected(), 4);
+    assert_eq!(held_and_known(&scene.facts()), (Some(1), 41));
+}
+
 /// The bot selects another slot and goes back before a game tick passed: the
 /// server never hears of it, and holds what it held.
 #[test]
