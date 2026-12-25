@@ -13,6 +13,7 @@ mod admin;
 mod auth;
 mod bots;
 mod chat;
+mod facts;
 mod live;
 mod modes;
 mod server_settings;

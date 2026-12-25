@@ -18,6 +18,7 @@ describe("bot permissions", () => {
       configure: false,
       chat: false,
       command: false,
+      place: false,
     });
   });
 
@@ -49,6 +50,10 @@ describe("bot permissions", () => {
       "### SendChat: a command off the allowlist",
       (level) => botActions(level).command,
     );
+  });
+
+  it("ask where it stands exactly where the server says it", () => {
+    checkGrantTable("### ViewBotPlace", (level) => botActions(level).place);
   });
 
   it("let a mode be chosen by its flag: an unlisted command needs the right to choose any", () => {

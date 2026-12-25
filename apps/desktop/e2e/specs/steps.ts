@@ -4,7 +4,8 @@ import type { Page } from "@playwright/test";
 
 import { PUSH_HOOK } from "../app/push";
 import { type FakeBackend, PASSWORD } from "../fake/backend";
-import { expect, unanswered } from "../fixtures";
+import { expect, shooting, unanswered } from "../fixtures";
+import { NOW } from "../shots";
 
 /**
  * How long a wait for a link flow's end may take. The fake flow reads `waiting` first and
@@ -60,6 +61,22 @@ export async function push(page: Page, update: LiveUpdateMessage): Promise<void>
     },
     [PUSH_HOOK, update] as const,
   );
+}
+
+/**
+ * Moves the page's `Date` on by `ms`, for what changes with age alone: its timers go on as they
+ * were, so push something that renders it again. The shots' clock stands at `NOW`; elsewhere it's the
+ * real one, and Playwright's own clock would have to be there before the guards (fixtures.ts).
+ */
+export async function ahead(page: Page, ms: number): Promise<void> {
+  if (shooting()) {
+    await page.clock.setFixedTime(new Date(new Date(NOW).getTime() + ms));
+    return;
+  }
+  await page.evaluate((by) => {
+    const now = Date.now;
+    Date.now = () => now() + by;
+  }, ms);
 }
 
 /** Home, for `username`: the bots' heading, and the Account box's user, with `role` when given. */

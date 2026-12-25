@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-watch-facts"
+description = "Enables the watch_facts command without any pre-configured scope."
+commands.allow = ["watch_facts"]
+
+[[permission]]
+identifier = "deny-watch-facts"
+description = "Denies the watch_facts command without any pre-configured scope."
+commands.deny = ["watch_facts"]

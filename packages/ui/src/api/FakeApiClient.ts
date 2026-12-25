@@ -68,6 +68,8 @@ import type { UpdateServerSettingsRequest } from "../generated/UpdateServerSetti
 import type { UserPage } from "../generated/UserPage";
 import type { UserPatchRequest } from "../generated/UserPatchRequest";
 import type { UserResponse } from "../generated/UserResponse";
+import type { WatchRequest } from "../generated/WatchRequest";
+import type { WatchResponse } from "../generated/WatchResponse";
 import type { WindowTheme } from "../generated/WindowTheme";
 import type { ApiClient, ApiMethod } from "./ApiClient";
 import { ApiError } from "./ApiError";
@@ -412,6 +414,10 @@ export class FakeApiClient implements ApiClient {
 
   async watchEvents(onUpdate: (update: LiveUpdateMessage) => void): Promise<void> {
     return this.#handler("watchEvents", [onUpdate])(onUpdate);
+  }
+
+  async watchFacts(request: WatchRequest): Promise<WatchResponse> {
+    return this.#handler("watchFacts", [request])(request);
   }
 }
 

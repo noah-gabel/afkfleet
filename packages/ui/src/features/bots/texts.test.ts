@@ -11,15 +11,21 @@ import {
   disconnectText,
   entryText,
   gapText,
+  heldLine,
   modeName,
   noticeLine,
   noticeToast,
+  notKnownSince,
   notRunningText,
+  outOf,
+  positionLine,
   restingText,
   screenKindLine,
+  slotsLabel,
   stateLine,
   stateReasonText,
   unplacedText,
+  usesLeft,
 } from "./texts";
 
 /** A bot whose status is `status`, wanted `desired`. */
@@ -374,5 +380,58 @@ describe("a screen's kind line (P17.16)", () => {
 
   it("says a lectern's slots aren't read either (P17.20)", () => {
     expect(screenKindLine("lectern")).toBe("menu.kind lectern · its slots aren't read");
+  });
+});
+
+describe("a bot's live facts (P18.7)", () => {
+  it.each([
+    [13.5, 20, "13.5 of 20"],
+    [20, undefined, "20"],
+    // A number the wire rounded, and a health too small for its first decimal: never a false 0.
+    [13.300000190734863, 20, "13.3 of 20"],
+    [0.04, 20, "0.1 of 20"],
+    [0, 20, "0 of 20"],
+    [24, 20, "24 of 20"],
+    [7.25, 22.5, "7.3 of 22.5"],
+  ])("write %s of at most %s as %s", (value, max, text) => {
+    expect(outOf(value, max)).toBe(text);
+  });
+
+  it("name the hotbar slot in its hand as the game does, from 1, and its number", () => {
+    expect([heldLine(0), heldLine(8)]).toEqual(["Hotbar 1 (slot 36)", "Hotbar 9 (slot 44)"]);
+  });
+
+  it("write a position's three numbers, to a tenth of a block", () => {
+    expect(positionLine(12.5, 64, -300.25)).toBe("12.5, 64, -300.2");
+    expect(positionLine(-0.04, 71.99999, 1e6)).toBe("0, 72, 1000000");
+  });
+
+  it.each([
+    [5, 5, false, "Slot 5 · head"],
+    [6, 6, false, "Slot 6 · chest"],
+    [7, 7, false, "Slot 7 · legs"],
+    [8, 8, false, "Slot 8 · feet"],
+    [45, 45, false, "Slot 45 · offhand"],
+    [9, 9, false, "Slot 9"],
+    [36, 36, false, "Slot 36 · hotbar 1"],
+    [44, 44, true, "Slot 44 · hotbar 9, in its hand"],
+    [9, 44, false, "Slots 9–44"],
+  ])("name the slots %s to %s, held %s, as %s", (first, last, held, text) => {
+    expect(slotsLabel(first, last, held)).toBe(text);
+  });
+
+  it("say since when a slot isn't known", () => {
+    const at = "2026-10-26T14:04:30.000Z";
+    expect(notKnownSince(Date.parse(at))).toBe(`Not known since ${formatClockSeconds(at)}`);
+  });
+
+  it.each([
+    [1, undefined, "1 use left"],
+    [1500, undefined, "1500 uses left"],
+    [1500, 1561, "1500 of 1561 uses left"],
+    // A server may send more uses than the item has when new.
+    [1600, 1561, "1600 uses left"],
+  ])("say how worn an item is: %s of %s", (uses, max, text) => {
+    expect(usesLeft(uses, max)).toBe(text);
   });
 });

@@ -1,5 +1,5 @@
 // The e2e suite's fake backend (Plan.md P8.9, ADR-0017): the desktop app's Rust side and the
-// server in one, answering the 54 commands of src-tauri/tests/ipc-contract.json with the
+// server in one, answering the commands of src-tauri/tests/ipc-contract.json with the
 // generated types, the Rust side's fixed `CommandError` messages and the server's error
 // codes. It keeps the state one test needs, fresh per test: users with their passwords and
 // authenticators, invites, the one session the app holds, the pending login or setup step,
@@ -24,7 +24,9 @@
 //
 // A live events watch (`watch_events`) is held open until a newer one starts (`Ok`) or the
 // session ends (`no_session`), as the Rust side holds it; a spec pushes updates into the page
-// through the e2e build's hook, after changing the fake (`setBot`) so REST answers the same.
+// through the e2e build's hook, after changing the fake (`setBot`) so REST answers the same. A bot's
+// live facts (`watch_facts`, ADR-0063) are what `setBot` gave it, nothing known at first;
+// `tellFacts` changes them and answers the `bot_facts` event to push.
 //
 // An authenticator here has one valid code at a time (`code(username)`), which a successful
 // use replaces, like a TOTP code that can't be used twice. A pending setup expects
@@ -42,6 +44,7 @@ import type { AuditEntryResponse } from "@afkfleet/ui/generated/AuditEntryRespon
 import type { AuditPage } from "@afkfleet/ui/generated/AuditPage";
 import type { BotAgent } from "@afkfleet/ui/generated/BotAgent";
 import type { BotCommandResponse } from "@afkfleet/ui/generated/BotCommandResponse";
+import type { BotFacts } from "@afkfleet/ui/generated/BotFacts";
 import type { BotPage } from "@afkfleet/ui/generated/BotPage";
 import type { BotResponse } from "@afkfleet/ui/generated/BotResponse";
 import type { BotStatus } from "@afkfleet/ui/generated/BotStatus";
@@ -63,6 +66,7 @@ import type { InvitePage } from "@afkfleet/ui/generated/InvitePage";
 import type { InviteResponse } from "@afkfleet/ui/generated/InviteResponse";
 import type { LinkFlowResponse } from "@afkfleet/ui/generated/LinkFlowResponse";
 import type { LinkStartedResponse } from "@afkfleet/ui/generated/LinkStartedResponse";
+import type { LiveUpdateMessage } from "@afkfleet/ui/generated/LiveUpdateMessage";
 import type { LoginStepResponse } from "@afkfleet/ui/generated/LoginStepResponse";
 import type { LogoutResponse } from "@afkfleet/ui/generated/LogoutResponse";
 import type { MeResponse } from "@afkfleet/ui/generated/MeResponse";
@@ -90,7 +94,12 @@ import type { UpdateCheck } from "@afkfleet/ui/generated/UpdateCheck";
 import type { UserPage } from "@afkfleet/ui/generated/UserPage";
 import type { UserResponse } from "@afkfleet/ui/generated/UserResponse";
 import type { UserRole } from "@afkfleet/ui/generated/UserRole";
+import type { WatchBotRequest } from "@afkfleet/ui/generated/WatchBotRequest";
+import type { WatchedBot } from "@afkfleet/ui/generated/WatchedBot";
+import type { WatchRequest } from "@afkfleet/ui/generated/WatchRequest";
+import type { WatchResponse } from "@afkfleet/ui/generated/WatchResponse";
 
+import { after, asked, type LiveFacts } from "./facts";
 import { AUCTION_HOUSE } from "./screen";
 
 /** The Owner's username and every user's password. */
@@ -151,6 +160,7 @@ export const COMMANDS = [
   "revoke_grant",
   "open_verification_link",
   "watch_events",
+  "watch_facts",
   "bots",
   "bot",
   "modes",
@@ -403,6 +413,8 @@ interface Bot {
   agent?: BotAgent;
   /** Its chat, oldest first, as the server keeps it: the whole line, every field. */
   readonly chat: ChatLine[];
+  /** What's known of its live facts, and whether they come. */
+  live: LiveFacts;
 }
 
 /** Who owns the shared `warp`: a user who never logs in. */
@@ -1158,6 +1170,10 @@ export class FakeBackend {
         return this.#revokeInvite(String(args.id));
       case "watch_events":
         return this.#startWatch();
+      case "watch_facts":
+        return this.#signedIn((session) =>
+          this.#watchFacts(session.user, (request as Partial<WatchRequest>).bots ?? []),
+        );
       case "server_settings":
         return this.#admin(() =>
           value({ items: this.#settings.map(settingsResponse) } satisfies ServerSettingsPage),
@@ -1751,6 +1767,7 @@ export class FakeBackend {
         desiredState: "stopped",
         status: { kind: "unplaced", why: "stopped" },
         chat: [],
+        live: { status: "watching", facts: {} },
       },
     };
     this.#accounts.push(account);
@@ -2304,6 +2321,39 @@ export class FakeBackend {
       throw new Error(`the fake has no account ${name}`);
     }
     Object.assign(account.bot, changes);
+  }
+
+  /**
+   * What became of the live facts of the bot of the account named `name`: the fake answers them from
+   * now on, and the event to push into the page says so (`steps.ts`'s `push`).
+   */
+  tellFacts(name: string, facts: BotFacts): LiveUpdateMessage {
+    const account = this.#accounts.find((one) => one.name === name);
+    if (account === undefined) {
+      throw new Error(`the fake has no account ${name}`);
+    }
+    const { bot } = account;
+    bot.live = { ...bot.live, facts: after(bot.live.facts, facts) };
+    return { update: "event", event: { type: "bot_facts", bot_id: bot.id, facts } };
+  }
+
+  /** What a watch of `bots` answers `user`, as the server judges it (ADR-0063, F6, F8). */
+  #watchFacts(user: User, bots: readonly WatchBotRequest[]): Outcome {
+    const watched: WatchedBot[] = [];
+    let refusedPlace = false;
+    for (const { bot_id, parts } of bots) {
+      const account = this.#accounts.find((one) => one.bot.id === bot_id);
+      const level = account === undefined ? null : this.#level(user, account);
+      if (account === undefined || level === null) {
+        return api(404, "not_found");
+      }
+      refusedPlace ||= parts.includes("place") && level !== "manage";
+      const { status, facts } = account.bot.live;
+      watched.push({ bot_id, status, facts: asked(facts, parts) });
+    }
+    return refusedPlace
+      ? api(403, "forbidden")
+      : value({ expires_in: 30, bots: watched } satisfies WatchResponse);
   }
 
   /** The bot of the account named `name`, as the Owner sees it. */

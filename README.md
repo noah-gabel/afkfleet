@@ -30,6 +30,7 @@
 - **Scripts** play like a person at the keyboard: they press keys, click in the inventory and in a server's menus, answer signs and react to the server's messages. Templates for selling and auctions come with the app.
 - **Chat:** read what a bot hears, live, and have it send a line or a command.
 - **What a bot sees:** its inventory, or the menu it has open, on its page in the app.
+- **Live:** a bot's health, hunger and inventory on its page as they change, and its position for whoever manages it.
 
 ### The app
 - **Start, stop and watch** your bots, in a light or a dark theme.

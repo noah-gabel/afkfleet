@@ -28,6 +28,7 @@ use fleet_api_types::bots::{BotModeRequest, BotPage, BotPatchRequest, BotRespons
 use fleet_api_types::chat::{
     ChatCommandRequest, ChatPage, ChatPageQuery, ChatSendRequest, ChatSendResponse,
 };
+use fleet_api_types::facts::{WatchRequest, WatchResponse};
 use fleet_api_types::ids::AgentId;
 use fleet_api_types::invites::{CreateInviteRequest, CreatedInviteResponse, InvitePage};
 use fleet_api_types::me::{MeResponse, PasswordChangeRequest};
@@ -753,6 +754,26 @@ impl<S: SessionStore> Client<S> {
     /// session; and the transport's errors.
     pub async fn chat(&self, id: BotId, query: &ChatPageQuery) -> Result<ChatPage, ClientError> {
         self.core.chat(id, query).await
+    }
+
+    /// `PUT /events/watch`: sets what this session watches of its bots'
+    /// live facts (health and hunger, the place, the inventory), for the
+    /// answer's `expires_in` seconds; an empty request ends the watch. The
+    /// answer holds each bot's facts whole, as they're known now, and the
+    /// live events' `bot_facts` frames go on top of it. Send it again while
+    /// a page shows the facts, and after every `ready` of the live events
+    /// (ADR-0063, F6; `docs/ui-contract.md`). One request at a time: wait
+    /// for the answer before the next.
+    ///
+    /// # Errors
+    /// The server's 404 (a bot the caller can't see; the watch before it
+    /// runs on), 403 (`place` for a bot the caller doesn't manage), 422
+    /// (more bots or parts than a watch may name) or 429 (the caller's own
+    /// limit, or too many of their sessions watching) as
+    /// [`ClientError::Api`]; [`ClientError::NoSession`] without a session;
+    /// and the transport's errors.
+    pub async fn watch_facts(&self, request: &WatchRequest) -> Result<WatchResponse, ClientError> {
+        self.core.watch_facts(request).await
     }
 
     /// `GET /bots/{id}/screen`: what the bot sees, asked of its agent: the
