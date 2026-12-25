@@ -73,11 +73,19 @@ describe("the deny recipe", () => {
   // A pass without --locked rewrites a lockfile that isn't up to date and checks the rewritten
   // one: fuzz/Cargo.lock still named the version before a bump, unseen (ADR-0035).
   it("runs every pass with --locked, so a stale lockfile fails instead of being rewritten", () => {
-    const passes = recipeBody("deny", readJustfile());
+    const passes = recipeBody("deny", readJustfile()).filter((line) => line.startsWith("cargo "));
 
     assert.equal(passes.length, 4);
     for (const pass of passes) {
       assert.match(pass, /^cargo deny --locked /);
     }
+  });
+
+  // deny.toml's exception for ring holds for every member, and this check, whose own calls of
+  // cargo are --locked too, holds it to the builds that contain fleet-mc (ADR-0064).
+  it("ends with the check of where ring is, and runs nothing else", () => {
+    const others = recipeBody("deny", readJustfile()).filter((line) => !line.startsWith("cargo "));
+
+    assert.deepEqual(others, ["node scripts/ring-check.mjs"]);
   });
 });
