@@ -20,11 +20,21 @@ use std::time::Instant;
 
 use azalea::BlockPos;
 use azalea::app::{App, Update};
+use azalea::client_inventory::{SetSelectedHotbarSlotEvent, ensure_has_sent_carried_item};
+use azalea::core::tick::GameTick;
+use azalea::ecs::entity::Entity;
+use azalea::ecs::lifecycle::Add;
 use azalea::ecs::message::MessageReader;
 use azalea::ecs::observer::On;
+use azalea::ecs::query::With;
+use azalea::ecs::schedule::IntoScheduleConfigs as _;
+use azalea::ecs::system::{Commands, Query};
+use azalea::entity::{HasClientLoaded, LocalEntity};
+use azalea::mining::MiningQueued;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{ClientboundGamePacket, ServerboundGamePacket};
+use azalea::registry::item::ItemStack;
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
 use fleet_core::mc::{
@@ -65,6 +75,49 @@ pub(crate) struct Wire {
     /// What the server said of the bot's own slots, its health and its
     /// attributes, in order, for the scenarios of its live facts.
     pub(crate) heard: Vec<String>,
+    /// How many game ticks the bot's App has run.
+    pub(crate) ticks: u64,
+    /// What both sides said of the bot's hand and its slots, in order, each
+    /// with the bot's game tick.
+    pub(crate) talk: Vec<(u64, String)>,
+    /// What the bot says in its next game tick, behind everything the tick
+    /// itself sends: packets it wouldn't send by itself.
+    pub(crate) says: Vec<ServerboundGamePacket>,
+    /// The same for the frame in which the next `Respawn` packet comes: the
+    /// server hasn't heard yet that the bot's client has loaded.
+    pub(crate) says_at_a_respawn: Vec<ServerboundGamePacket>,
+    /// The hotbar slot the bot selects in the frame in which the server next
+    /// names one: before the game tick that would answer it.
+    pub(crate) goes_back_to: Option<u8>,
+    /// Whether the server never hears that the bot's client has loaded after
+    /// a respawn: azalea has it as loaded from the start, and so doesn't say
+    /// it. A server the bot is moved to by a proxy is left so.
+    pub(crate) keeps_the_load_to_itself: bool,
+    /// The hotbar slot the bot selects when it next queues the start of
+    /// mining a block: before the game tick that sends it.
+    pub(crate) selects_before_mining: Option<u8>,
+}
+
+/// A line for `Wire::talk`, for a packet of the bot's that belongs there.
+fn said(packet: &ServerboundGamePacket) -> Option<String> {
+    Some(match packet {
+        ServerboundGamePacket::SetCarriedItem(held) => format!("bot: holds slot {}", held.slot),
+        ServerboundGamePacket::PlayerAction(action) => format!("bot: {:?}", action.action),
+        ServerboundGamePacket::ClientCommand(command) => format!("bot: {:?}", command.action),
+        ServerboundGamePacket::PlayerLoaded(_) => "bot: loaded".to_owned(),
+        ServerboundGamePacket::ContainerClose(close) => {
+            format!("bot: closes window {}", close.container_id)
+        }
+        _ => return None,
+    })
+}
+
+/// How many of what a slot holds.
+fn stack(stack: &ItemStack) -> String {
+    match stack.as_present() {
+        Some(item) => format!("{} {}", item.count, item.kind),
+        None => "nothing".to_owned(),
+    }
 }
 
 /// A line for `Wire::heard`, for a packet that belongs there.
@@ -83,10 +136,15 @@ fn heard(packet: &ClientboundGamePacket) -> Option<String> {
             content.items.len()
         ),
         ClientboundGamePacket::ContainerSetSlot(slot) => {
-            format!("window {} slot {}", slot.container_id, slot.slot)
+            let what = stack(&slot.item_stack);
+            format!("window {} slot {}: {what}", slot.container_id, slot.slot)
         }
         ClientboundGamePacket::SetPlayerInventory(slot) => {
-            format!("player inventory slot {}", slot.slot)
+            format!(
+                "player inventory slot {}: {}",
+                slot.slot,
+                stack(&slot.contents)
+            )
         }
         ClientboundGamePacket::SetEquipment(worn) => format!("equipment: {worn:?}"),
         ClientboundGamePacket::SetHeldSlot(held) => format!("held slot {}", held.slot),
@@ -131,15 +189,60 @@ fn record(
         }
         let sending = Arc::clone(&wire);
         app.add_observer(move |sent: On<SendGamePacketEvent>| {
-            lock(&sending).sent.push(sent.event().packet.clone());
+            let mut wire = lock(&sending);
+            let tick = wire.ticks;
+            let line = said(&sent.event().packet).map(|line| (tick, line));
+            wire.talk.extend(line);
+            wire.sent.push(sent.event().packet.clone());
         });
+        let ticking = Arc::clone(&wire);
+        app.add_systems(
+            GameTick,
+            (move |mut commands: Commands, bots: Query<Entity, With<LocalEntity>>| {
+                let mut wire = lock(&ticking);
+                wire.ticks += 1;
+                if let Ok(bot) = bots.single() {
+                    for packet in core::mem::take(&mut wire.says) {
+                        commands.trigger(SendGamePacketEvent::new(bot, packet));
+                    }
+                }
+            })
+            .after(ensure_has_sent_carried_item),
+        );
+        let mining = Arc::clone(&wire);
+        app.add_observer(
+            move |queued: On<Add<MiningQueued>>, mut commands: Commands| {
+                if let Some(slot) = lock(&mining).selects_before_mining.take() {
+                    let entity = queued.entity;
+                    commands.trigger(SetSelectedHotbarSlotEvent { entity, slot });
+                }
+            },
+        );
         let hearing = Arc::clone(&wire);
         app.add_systems(
             Update,
-            move |mut packets: MessageReader<ReceiveGamePacketEvent>| {
+            move |mut commands: Commands, mut packets: MessageReader<ReceiveGamePacketEvent>| {
                 let mut wire = lock(&hearing);
                 for received in packets.read() {
-                    wire.heard.extend(heard(&received.packet));
+                    if let Some(line) = heard(&received.packet) {
+                        let tick = wire.ticks;
+                        wire.talk.push((tick, format!("server: {line}")));
+                        wire.heard.push(line);
+                    }
+                    if let ClientboundGamePacket::SetHeldSlot(_) = &*received.packet
+                        && let Some(slot) = wire.goes_back_to.take()
+                    {
+                        let entity = received.entity;
+                        commands.trigger(SetSelectedHotbarSlotEvent { entity, slot });
+                    }
+                    if let ClientboundGamePacket::Respawn(_) = &*received.packet {
+                        for packet in core::mem::take(&mut wire.says_at_a_respawn) {
+                            commands.trigger(SendGamePacketEvent::new(received.entity, packet));
+                        }
+                        if wire.keeps_the_load_to_itself {
+                            commands.entity(received.entity).insert(HasClientLoaded);
+                        }
+                    }
                     match &*received.packet {
                         ClientboundGamePacket::ContainerSetContent(content) => {
                             wire.states.insert(content.container_id, content.state_id);
@@ -167,7 +270,7 @@ fn record(
 
 /// The bot on a server, and its wire.
 pub(crate) struct Bench {
-    server: Server,
+    pub(crate) server: Server,
     pub(crate) session: McSession,
     events: McEvents,
     pub(crate) wire: Arc<Mutex<Wire>>,

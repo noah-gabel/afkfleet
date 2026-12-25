@@ -17,6 +17,7 @@ use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::observer::On;
 use azalea::ecs::system::RunSystemOnce as _;
+use azalea::ecs::world::World;
 use azalea::entity::dimensions::calculate_dimensions;
 use azalea::entity::indexing::EntityIdIndex;
 use azalea::entity::inventory::Inventory;
@@ -44,10 +45,13 @@ use fleet_core::mode::GameAction;
 use fleet_core::script::{BlockGuard, Input, Key, LeashRadius, MouseButton, ToolGuard};
 use rstest::rstest;
 
+mod hand;
+
 use super::held::{Held, RightHold};
 use super::{Arriving, Guarded, Placement, ScriptPlugin, act, guard};
 use crate::actions;
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
+use crate::menu::MenuPlugin;
 use crate::riding::Riding;
 use crate::testing::{Wire, login, receive, respawn, teleport};
 
@@ -99,6 +103,7 @@ impl Scene {
         app.add_message::<azalea::packet::game::DeathEvent>();
         app.add_plugins((
             ScriptPlugin(sink.control()),
+            MenuPlugin(sink.control()),
             crate::events::RespawnWatchPlugin(sink.control()),
             crate::riding::RidingPlugin,
         ));
@@ -1806,6 +1811,7 @@ fn a_press_of_the_right_button_notes_what_was_in_hand() {
             until_used: false,
             since_use: 0,
             used: ItemStack::new(ItemKind::Bread, 3),
+            dropped: 0,
         })
     );
     assert!(scene.has::<StartUseItemQueued>());

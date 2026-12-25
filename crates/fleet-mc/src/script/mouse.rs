@@ -28,7 +28,8 @@
 //! read off the item: one that's used over time (food, a bow, a shield, a spear)
 //! is one long use, started again only when the stack in hand changed,
 //! which is how a second piece of food follows the first. Held "until
-//! used", the button goes up at that change instead.
+//! used", the button goes up at that change instead. What the bot drops of the
+//! stack is no use of it ([`drop_from_the_hand`]).
 
 use azalea::BlockPos;
 use azalea::core::direction::Direction as Face;
@@ -57,6 +58,7 @@ use super::facts::{block, held_item, identifier};
 use super::held::{Held, RightHold};
 use super::{Guarded, Reports};
 use crate::actions;
+use crate::menu::{self, Dropped, name_before_an_action};
 
 /// How many game ticks lie between two uses of a held right button: the
 /// vanilla client's own delay.
@@ -225,15 +227,11 @@ pub(super) fn hold_right(
         };
         hold.since_use = hold.since_use.saturating_add(1);
         let now = inventory.held_item();
-        let changed = *now != hold.used;
+        let changed = hold.has_changed(now);
         if changed && hold.until_used {
             debug!("the item the right button was held for is used up");
             held.right = None;
-            commands.entity(bot).remove::<StartUseItemQueued>();
-            commands.trigger(SendGamePacketEvent::new(
-                bot,
-                actions::release_use_item_packet(),
-            ));
+            let_go_of_use_in_the_tick(&mut commands, bot);
             reports.0.let_go(LetGo::ItemUsed);
             continue;
         }
@@ -247,6 +245,29 @@ pub(super) fn hold_right(
             hold.since_use = 1;
             hold.used = now.clone();
         }
+    }
+}
+
+/// The drop key, tapped, and what it means for a right button that's held
+/// until the item is used up once: a drop from the stack in use is no use of
+/// it. One that takes all of it leaves nothing to use, and ends the hold in
+/// the next game tick ([`hold_right`]).
+///
+/// A hold that goes on and on asks only whether to use again, and one use
+/// more does no harm.
+pub(super) fn drop_from_the_hand(world: &mut World, bot: Entity, what: Dropped) {
+    let in_hand = |world: &World| Some(world.get::<Inventory>(bot)?.held_item().clone());
+    let holds = world
+        .get::<Held>(bot)
+        .and_then(|held| held.right.as_ref())
+        .is_some_and(|hold| hold.until_used);
+    let before = holds.then(|| in_hand(world)).flatten();
+    menu::drop_from_the_hand(world, bot, what);
+    if let (Some(before), Some(now)) = (before, in_hand(world))
+        && let Some(mut held) = world.get_mut::<Held>(bot)
+        && let Some(hold) = &mut held.right
+    {
+        hold.dropped_from(&before, &now);
     }
 }
 
@@ -290,6 +311,7 @@ pub(super) fn press_right(
         until_used,
         since_use: 0,
         used,
+        dropped: 0,
     });
     Ok(())
 }
@@ -298,13 +320,26 @@ pub(super) fn press_right(
 /// reached the server and is cancelled, then the release goes out, which a
 /// server ignores for a bot that uses nothing (ADR-0011).
 ///
+/// A slot selected right before goes ahead of it, as a vanilla client sends
+/// it: the server then stops the use, and a bow isn't shot.
+///
 /// # Errors
 /// [`SessionError::NotInWorld`] if the bot's entity is gone.
 pub(super) fn let_go_of_use(world: &mut World, bot: Entity) -> Result<(), SessionError> {
     actions::cancel_queued_use(world, bot)?;
+    name_before_an_action(world, bot);
     world.trigger(SendGamePacketEvent::new(
         bot,
         actions::release_use_item_packet(),
     ));
     Ok(())
+}
+
+/// [`let_go_of_use`] from a system of the game tick, once its commands run.
+pub(super) fn let_go_of_use_in_the_tick(commands: &mut Commands, bot: Entity) {
+    commands.queue(move |world: &mut World| {
+        if let_go_of_use(world, bot).is_err() {
+            debug!("the bot is gone; there's nothing to let go of");
+        }
+    });
 }
