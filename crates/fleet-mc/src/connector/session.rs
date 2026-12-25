@@ -244,20 +244,18 @@ impl SessionHandle for McSession {
             let signing = session.inner.signing.clone();
             let commands = session.inner.commands.clone();
             // `ChatMessage` already keeps to azalea's limits, so nothing is
-            // dropped or cut silently. The text is only queued for the next
-            // tick, which can't fail.
+            // dropped or cut silently.
             let sent = session
                 .call(move |client| {
-                    // Decided on the host thread, right before the message is
-                    // queued, so neither unsigned chat nor a command whose
-                    // message needs a signature ever slips out. A refusal
-                    // names the kind decided here, so its warning has the
-                    // right words (PR #59's review).
-                    let decided = sendable(&signing, &commands, &message, timeout);
-                    if decided.is_ok() {
-                        client.chat(message.as_str());
-                    }
-                    Ok(decided)
+                    // Decided on the host thread, right before the message
+                    // goes out, so neither unsigned chat nor a command whose
+                    // message needs a signature ever slips out, nor anything
+                    // while the server doesn't have the bot in the game
+                    // (P18.33). A refusal names the kind decided here, so its
+                    // warning has the right words (PR #59's review).
+                    actions::chat(client, message.as_str(), || {
+                        sendable(&signing, &commands, &message, timeout)
+                    })
                 })
                 .await?;
             sent.map_err(|kind| {
@@ -304,7 +302,7 @@ impl SessionHandle for McSession {
     fn respawn(&self) -> impl Future<Output = Result<(), SessionError>> + Send {
         let control = self.inner.control.clone();
         self.call(move |client| {
-            actions::respawn(client);
+            actions::respawn(client)?;
             // In the same job: a server that respawned the bot by itself
             // left the removal and the load behind already, so no load will
             // follow to confirm it (ADR-0020, S22, S27).

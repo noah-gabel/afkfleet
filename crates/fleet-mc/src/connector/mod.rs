@@ -20,6 +20,8 @@
 mod app;
 mod driver;
 mod items;
+#[cfg(test)]
+mod sending;
 mod session;
 
 use core::fmt;

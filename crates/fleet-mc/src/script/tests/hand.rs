@@ -30,7 +30,7 @@ impl Scene {
             .app
             .add_systems(GameTick, ensure_has_sent_carried_item);
         let world = scene.app.world_mut();
-        world.entity_mut(bot).insert((InGameState, Health(20.0)));
+        world.entity_mut(bot).insert(Health(20.0));
         world.trigger(SendGamePacketEvent::new(bot, ServerboundPlayerLoaded));
         scene.receives(ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot {
             slot: 0,

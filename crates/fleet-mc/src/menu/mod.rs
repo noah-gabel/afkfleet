@@ -142,6 +142,7 @@ pub(crate) use self::read::{TITLE_CHARS, read_items, read_offers};
 pub(crate) use self::send::command;
 #[cfg(test)]
 pub(crate) use self::send::perform;
+use crate::actions::in_game;
 use crate::events::{BridgeControl, MenuReport, render_within};
 use crate::unread::Unread;
 
@@ -274,7 +275,9 @@ impl Menus {
 
     /// Ends a batch spread over ticks, if one is kept: nothing more of it
     /// goes out but its barrier, which the gate counts here and `commands`
-    /// sends, ahead of anything counted after it (ADR-0058, S5).
+    /// sends, ahead of anything counted after it (ADR-0058, S5). Not even
+    /// that goes out if the frame took the bot out of the game (Plan.md
+    /// P18.33).
     fn end_batch(&mut self, commands: &mut Commands, bot: Entity) {
         let Some(paced) = self.batch.take() else {
             return;
@@ -283,7 +286,9 @@ impl Menus {
         if self.gate.end_batch(at, paced.sure) {
             debug!("a batch ended with its screen");
             commands.queue(move |world: &mut World| {
-                world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
+                if in_game(world, bot, "barrier").is_ok() {
+                    world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
+                }
             });
         }
     }

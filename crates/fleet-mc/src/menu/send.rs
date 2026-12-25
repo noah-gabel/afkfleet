@@ -102,6 +102,7 @@ use tracing::{debug, warn};
 
 use super::quick::{self, Datas};
 use super::{Menus, Open, read};
+use crate::actions::in_game;
 use crate::events::MenuReport;
 
 /// A game tick: no two groups of one batch's moves go out closer than this
@@ -123,6 +124,9 @@ pub(crate) fn perform(
     bot: Entity,
     command: MenuCommand,
 ) -> Result<(), MenuError> {
+    // Every one of them has azalea send a packet, a sign's text and an item's
+    // name among them (Plan.md P18.33).
+    in_game(world, bot, "menu")?;
     if world.get::<Menus>(bot).is_none() || world.get::<Inventory>(bot).is_none() {
         return Err(SessionError::NotInWorld.into());
     }

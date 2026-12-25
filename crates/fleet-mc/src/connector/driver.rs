@@ -54,7 +54,8 @@ impl fmt::Debug for ClientSlot {
 }
 
 impl ClientSlot {
-    fn set(&self, client: Client) {
+    /// Puts the session's `Client` in: the bot is in a world.
+    pub(super) fn set(&self, client: Client) {
         *self.lock() = Some(client);
     }
 
