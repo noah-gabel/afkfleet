@@ -683,12 +683,17 @@ async function controls() {
         if (copies !== undefined) {
           board.writeText = (text) => { answer = copies(text); return answer; };
         }
+        // A real press has the focus itself; one that leads it to the field that's wrong does something too.
+        const focus = HTMLElement.prototype.focus;
+        let leads = false;
+        HTMLElement.prototype.focus = function (how) { leads ||= this !== one; focus.call(this, how); };
         one.click();
         await answer?.catch(() => {});
         for (let i = 0; i < 6; i += 1) {
           await new Promise((done) => { const c = new MessageChannel(); c.port1.onmessage = done; c.port2.postMessage(0); });
         }
-        return changes === 0 ? name : null;
+        HTMLElement.prototype.focus = focus;
+        return changes === 0 && !leads ? name : null;
       })()`);
       if (said !== null) {
         dead.push(said);
