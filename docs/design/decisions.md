@@ -50,6 +50,7 @@ Every decision here is the user's, asked one question at a time. Each entry has 
 - **Reason:** the user's; it's also what the brief proposed.
 - **What it binds:** what a preset adds to the screen (quick actions, the HUD values' widgets, the jobs' server-specific parts) shows only for a person who switched that preset on. A preset still belongs to a server: it applies to the bots that play there.
 - **In the same answer:** "Also the bots themselves must get the information of the money etc." Asked back the same day: D1-4.
+- **Replaced on 2026-12-24 by D9-3:** there is no switch; a preset shows for everyone who may see the bot.
 
 ### D1-4. A bot reads its preset's values by itself, whoever has the preset on (2026-12-23)
 - **Chosen:** every bot on a server that has a preset reads its balance, stars and the like by itself, whether or not anyone switched the preset on in their app. Switching it on only decides what a person sees.
@@ -259,3 +260,121 @@ Shown as "Problems and alternatives" in the prototype, each with its measured ca
 ### D2-10. The blur isn't measured beside Minecraft (2026-12-24)
 - **Chosen:** "The blur I won't test. I mean people can disable or enable it in settings and it seems fine at the moment."
 - **What it binds:** it lifts D2-2's condition that the blur be measured in a visible window with Minecraft running. Blur at 5 stays the default, with its switch, and everything stays readable without it. What was measured stands as it is: once, in a visible window without the game, one late frame in about 1,080 with the blur on.
+
+## D9: server presets
+
+### D9-1. Presets are values in three steps, and people can have their own (2026-12-24)
+Asked among: the order both reviews proposed; the fleet's own copy as the prototype shows it; values from the repository only; presets that bring their own jobs.
+- **Chosen:** the reviews' order, "plus people's own presets, with these rules":
+  1. **The shipped preset is never edited itself.** An admin can correct what bots read in it (menu titles, button names, replies) for the whole fleet, but no commands.
+  2. **Everyone can make their own preset:** from scratch for any server, or with "Make my own copy" from a shipped one such as HugoSMP. In their own preset they can change everything, commands included. "It's their own responsibility."
+  3. **A preset applies only to bots where someone with Manage has picked it.** "So nobody can change what other people's bots do."
+  4. **A person can share their preset with the fleet.** If its owner changes it later, other people's bots keep the old version until someone with Manage on them accepts the new one. Show what changed.
+  5. **A copy doesn't update by itself.** If the original changes, show "The HugoSMP preset has changed" with the differences, and let the person take over single values.
+  6. **A preset holds only values, never code, and no personal data:** receivers, amounts and coordinates stay in the bot's own settings. The server checks every value.
+  7. **Every correction by an admin is in the audit log,** the app shows who changed what and when, and "Back to the shipped value" undoes it. If a new release brings its own value for something that was corrected, an admin picks one.
+  8. **A payout whose reply isn't recognised is never sent again by itself.** The bot stops that payout and asks.
+  9. **If a job holds because a menu changed, say so in plain words and who can fix it.**
+- **The order:** "first the shipped presets, then the admin's corrections, then own presets and copies. Keep the first two steps simple, but choose the file format so that step three doesn't need a new one."
+- **Not chosen:** presets that bring their own jobs (B); a fleet copy an admin edits for everyone, commands included (C as drafted).
+- **What it binds:** a preset is one form of file for all three kinds (shipped, a person's own, a copy), and a bot's setup names which preset it uses and at which version. Rule 7 means the audit log holds a corrected value's old and new text, which it doesn't for a server's settings today. Rule 8 makes "sent, and the answer wasn't understood" an end of its own for a payout.
+
+### D9-2. A shipped preset applies by itself; a person's own is picked (2026-12-24)
+Asked because D9-1's rule 3 (a preset applies only where someone with Manage picked it) met D1-4 (every bot on a preset's server reads its values by itself).
+- **Chosen:** a bot on a server with a shipped preset uses it by itself, by the server's address, with the admin's corrections to what it reads. Picking is for a person's own preset, a copy or a shared one: only someone with Manage on a bot can put one of those on it, in place of the shipped one.
+- **Not chosen:** every preset picked, the shipped one included; the shipped one applying by itself with a "No preset" choice per bot.
+- **Reason:** a new friend's bot just works, and the rule's reason holds: nobody can change the commands another person's bot types.
+- **What it binds:** D1-4 stands. A bot's setup holds "the shipped preset of its server" or a picked preset with its version.
+
+### D9-3. No switch: a preset shows for everyone who may see the bot (2026-12-24)
+Asked because both reviewers found the per-person switch misleading: with it off a bot still sells and pays out, and what a preset types stood at a switch that changes nothing on the account.
+- **Chosen:** no switch at all. A bot on a preset's server shows what the preset brings to everyone who may see that bot.
+- **Not chosen:** a view switch said plainly (the design track's recommendation); a switch that also stops the person's bots.
+- **What it binds:** **it replaces D1-3** (a preset is switched on by each app user for themselves) and the switch in D1-6: under "Servers" a person sees the presets and their own bots' servers, with nothing to switch. Nothing is stored per person for presets. What a job types on an account, and the note on the server's rules, are shown where a job is set on a bot. The first run's "Where do your bots play?" only says where the first bot will play.
+
+### D9-4. Someone with View sees everything about a bot's preset (2026-12-24)
+Asked because S54 (ADR-0019) keeps a bot's server from someone who may only view it, and a preset's name and values tell where a bot plays.
+- **Chosen:** a viewer sees the preset's name, its values and its timeline lines, as everyone else who may see the bot.
+- **Not chosen:** the values without the preset's name (the design track's recommendation); none of it below Control.
+- **What it binds:** **it lifts S54 for a bot whose server has a preset:** which preset a bot uses, and so where it plays, is told to everyone who may view it. The server's address itself, and a bot on a server without a preset, stay as S54 has them. The ADR's amendment is written when it's built.
+
+### D9-5. Making a preset by pointing, not by a "Look now" button (2026-12-24; confirmed in the prototype on 2026-12-25)
+Asked because making one's own preset needs the sidebar's lines and a menu's texts, and spike S5's rule is that a sidebar line nobody asked about never leaves the agent.
+- **The user's answer:** yes, on a bot the person holds Manage on, on demand, "but without a 'Look now' button. It doesn't fit the design. Picking works as everywhere else in the app":
+  1. **The person first chooses which of their bots to use,** one they Manage on that server. If there's only one, it's already chosen.
+  2. **The sidebar:** a field such as "Money" opens a sheet that shows the bot's sidebar right away, drawn as in the game. Click the line, and the app fills in its label and shows the value it reads ("Money: 120,50M"). No extra button, and the bot's job goes on, since only the sidebar is read.
+  3. **A menu:** the person enters the command, for example `/sell`, and presses "Open menu". The sheet shows the menu as a Minecraft grid with the real textures. Click the button in it, and the title and the button's name are filled in. The app says beforehand that the bot types the command and pauses its job for a moment. It only looks, it never clicks anything, and it waits until a running payout is finished.
+  4. **Every field can also be typed by hand,** for example when no bot is online.
+  5. Only with Manage, nothing stored, limited and audited.
+- **"Use look 2 and motion 2, and show it in the prototype before it counts as decided."** Shown on 2026-12-25, in the user's own file with the game's textures: "The preset maker is right."
+- **What it binds:** it amends spike S5's rule for this one case: while a person fills in a preset's sidebar field, the chosen bot's whole sidebar is shown to them, and to nobody else.
+- **A figure in the user's example** came from a real account and is replaced here by a made-up one (ADR-0060, T6).
+
+### D9-6. "Open menu" types any bare command name, and says so first (2026-12-25)
+Asked because the bot really types the command a person enters in the preset maker, and some commands act without a menu: one that takes the bot somewhere moves it off its spot, and its job then rests until someone brings it back (D3-10).
+- **Chosen:** a warning is enough. Any bare command name is taken (no player, no amount), with a clearer sentence before the press: "BerryBot types /sell. If this command does more than open a menu, that happens too." If no menu opens, the app says so.
+- **Not chosen:** a second, inline confirmation at every look; only commands a shipped preset already names.
+- **Reason:** by D9-1's rule 2 the same person may put any command into their own preset anyway, and no list can know every server's commands.
+- **What it binds:** D9-5's bounds stay: only with Manage on that bot, a limit on how often, an audit entry for every look, and the app never clicks. When the command opened no menu and the bot is off its spot afterwards, the sheet says that too (the design track's addition).
+
+### D9-7. A payout's unknown reply is suggested to who can add it (2026-12-25)
+Asked because building D9-1's rule 8 showed that "It arrived: go on" doesn't teach the preset anything: the next payout stops again, until an admin acts.
+- **Chosen:** "'It arrived' also suggests the reply to the admins, who add it with one click. Only a line from the server counts, never a player's chat."
+- **What it binds:**
+  - The suggestion goes to whoever may change that preset: the admins for a shipped one (it becomes a correction of theirs, rule 1), its owner for a person's own or a shared one.
+  - **Only a line the server itself wrote** can be suggested or matched as a payout's reply: one the server's chat formats (D5) class as the server's own. A line in a player's chat form never counts, and a line that can't be told from one isn't suggested.
+  - **The receiver and the amount leave the bot's holder as blanks** (the design track's addition): the server knows what it sent, and puts `{player}` and `{amount}` in their place before anyone else sees the line. A receiver is Manage's alone (D3-8), and a preset holds nothing of a person (rule 6).
+  - Adding it is one click, an audit entry as every correction (rule 7), and reaches every bot at its next turn. The same sentence suggested twice is one suggestion.
+  - **The admin's click is the check:** a reply that's added decides from then on what counts as "paid". The screen shows the whole sentence and who suggested it.
+  - **Found while it was built, the design track's additions:** "Add it" adds the sentence beside the ones the preset knows, as the user's word says, so a preset can know several answers to a payout and a server that uses both keeps working. A suggestion can be turned down ("Don't add it", an audit entry), and a turned-down sentence isn't suggested for that preset again.
+
+### D9-8. A renamed command: an admin suggests, the bots' holders accept (2026-12-25)
+Asked because rule 1 keeps commands out of an admin's corrections, so a renamed command left everyone waiting for a release or making a copy each.
+- **Chosen:** "an admin can suggest the new one. A bot uses it only once someone with Manage on it accepts, with one click for all their bots."
+- **What it binds:**
+  - A suggestion is a bare command name for one of the preset's commands, checked by the server like a command in a person's own preset, and an audit entry with the old and the new name.
+  - Until it's accepted a bot keeps the shipped command. If that no longer works, its job holds and says that an admin suggests another command, with the one press to accept.
+  - **"All their bots" is every bot the person holds Manage on that uses this preset.** An Admin holds Manage on Members' bots as the rights are today, so an Admin's own accept covers those; the Owner's and other Admins' bots wait for their own holders. Each accept is an audit entry, and which bots took the suggestion is stored with their setup.
+  - A release that brings the same command ends the suggestion. One that brings another is an admin's to pick, as in rule 7 (the design track's reading).
+  - **Found while it was built, the design track's addition:** an admin can take a suggestion back. Nobody is offered it any more; a bot whose holder had accepted keeps the command and says so, with a way back to the shipped one for someone with Manage.
+- **Reason:** rule 3 stands: nobody changes what a bot types but someone who holds Manage on it.
+
+### D9-9. A private preset shows its name alone below Manage (2026-12-25)
+Asked because D9-4 lets everyone who may see a bot see its preset's values, so a preset marked "Only you see it" could be read by anyone with View on a bot that uses it.
+- **Chosen:** "people with View or Control see only its name. The values need Manage on the bot."
+- **What it binds:** **it narrows D9-4** to shipped and shared presets. Of a preset its owner hasn't shared, someone with View or Control on a bot gets the name; what it holds (commands, titles, button names, labels, replies) is sent only to someone with Manage on a bot that uses it, and to its owner.
+- **Refined the same day by D9-14:** where a job is set, someone with Control sees the names of the commands that job will type, and nothing else of the private preset.
+- **The design track's reading, not asked:** what the bot *reads* with it (a balance) stays shown as before (D3-13, D9-3). And "What it sent and read" still names a command it typed ("/sell") to everyone who may see the bot (D3-12): what an account typed is the business of everyone it's shared with.
+
+### D9-10. A person can delete their own preset (2026-12-25)
+Asked because the prototype had "Stop sharing" and no way to delete, and no rule said what happens to the bots that use it.
+- **Chosen:** "yes. Show which bots use it first. They go back to the shipped preset, or the job holds if there is none. Others keep the version they accepted."
+- **What it binds:**
+  - Before the delete, the bots the person put it on are listed by name. Afterwards each uses its server's shipped preset; on a server without one, a job that needs a preset holds and says why. A payout that's running finishes first (D3-7).
+  - **Bots of other people who picked the shared preset keep the version they accepted.** The fleet's server keeps that version for as long as a bot uses it. The list names only bots the person may see; of the others it says only that they keep their version (the design track's addition: a count would tell of bots they may not see).
+  - **The design track's addition, not asked:** on such a bot the preset's line says that its owner deleted it, and someone with Manage can keep it, pick another or make it their own copy. Otherwise nobody could ever correct it again.
+  - The delete is an audit entry.
+
+### D9-11. "Keep the old one" may stay for good (2026-12-25)
+Asked because a bot that keeps an old version of a shared preset, or a copy that leaves a change of its original aside, had no end and was asked again at every change.
+- **Chosen:** it "may stay forever, with a small hint that there's a newer one."
+- **What it binds:** the question comes once per change. After "Keep the old one" the bot's preset line carries a quiet hint ("There's a newer version"), which opens what changed, with the same two choices, at any time. The server keeps an old version for as long as a bot uses it.
+
+### D9-12. How numbers are read, and the texts for someone else's login, change only with a release (2026-12-25)
+Asked because an admin's corrections cover titles, button names, labels and replies, and not how a number is written (1,25M or 1.25M) nor the texts that mean "someone else logged in".
+- **Chosen:** these two "change only with a release."
+- **What it binds:** an admin's corrections to a shipped preset are exactly: a menu's title, a button's name, a sidebar's label, a reply. In a person's own preset, how a number is read is theirs to set (rule 2).
+- **The design track's reading, not asked:** the fleet's own settings per server, which an admin edits today (its login texts among them), stay as they are, and their texts count beside a preset's. No preset and no correction can take a login text away: one text more only makes a bot pause once more, one less could make it reconnect into a person's login.
+
+### D9-13. No fleet-wide "off" for a preset in the first build (2026-12-25)
+Asked because a shipped preset applies by itself (D9-2) and nobody has a switch of their own (D9-3), and the architecture review had proposed a fleet's "don't use this preset here".
+- **Chosen:** no, not in the first build.
+- **Not chosen:** a brake any admin can pull; one only the Owner can pull.
+- **Reason:** nothing a preset brings runs until someone sets a job on a bot; a job whose menu doesn't fit holds by itself; an admin can already stop the bots they manage. The switch would let an Admin hold the Owner's and other Admins' bots, which today's rights refuse. It keeps the first two steps simple.
+
+### D9-14. Where a job is set, Control sees the names of the commands a private preset types (2026-12-25)
+Asked because building D9-9 showed that it meets D9-3: someone with Control can set Sell on a shared bot that uses a private preset, and wasn't told what it will type.
+- **Chosen:** "where a job is set, someone with Control sees the names of the commands it will type, and nothing else of the private preset."
+- **Not chosen:** nothing, with a line saying that the preset decides; Control not being able to set such a job.
+- **Reason:** whoever sets a job on an account should know what it types, and these names show anyway in "What it sent and read" once the bot has typed them.
+- **What it binds:** it refines D9-9: of a private preset, the names of the commands a job types are sent to everyone who may set that job on the bot. Its titles, button names, labels and replies stay with Manage.

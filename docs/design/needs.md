@@ -23,7 +23,7 @@ Approved in the broad overview on 2026-12-23 (D1-2 to D1-10).
 | A bot's job in one or two words, and its status line | From D3 | No | The word: on change. The line: every 5 s is enough | The mode's name, as today |
 | "Online 2 of 3" | Counted in the app from the list | Yes | Live | Not shown until the list is there |
 | "1 bot needs you" | Counted in the app from the marks above | Yes | Live | Not shown |
-| A bot's balance and other preset values, and "Together" | **New (D1-4):** each bot on a server with a preset reads its values by itself, whoever has the preset on. Per bot: each value, and when it was read. Shown only to a person who switched that preset on (D1-3) | No | After each sale or payout, and otherwise once a minute | A dash. A value older than 5 minutes shows its age. "Together" adds only values it has, and says so when a bot is left out |
+| A bot's balance and other preset values, and "Together" | **New (D1-4):** each bot on a server with a preset reads its values by itself. Per bot: each value, and when it was read. Shown to everyone who may see the bot (D9-3) | No | After each sale or payout, and otherwise once a minute | A dash. A value older than 5 minutes shows its age. "Together" adds only values it has, and says so when a bot is left out |
 | Health and hunger on a card (if D4 keeps them there) | The live facts' `vitals` part for every bot on the overview at once | **Contract** (ui-contract, "A bot's live facts": `vitals` for up to 256 bots at once, a change within a second; the agent's, the server's and the app's sides still to come) | Every 5 to 10 s is enough on a card | The card without them |
 | Start and Stop on a card | The start and stop actions | Yes | - | Disabled, with why (no Control) |
 | "Sign in again" on a card | The link-again flow | Yes | - | - |
@@ -36,7 +36,7 @@ Approved in the broad overview on 2026-12-23 (D1-2 to D1-10).
 
 | What the screen shows | Needs | Exists | How fresh | While it's missing |
 |---|---|---|---|---|
-| The presets, each with its switch | The presets ship with the app (D9 decides their form). **New (D1-3):** which presets a person has on. Where that's kept (the fleet's server, so it follows the person to another PC, or the PC) is a question for D9 | No | On change | All presets off |
+| The presets | Which presets exist and what each brings comes from the fleet's server, never from the app. There is **no switch** (D9-3, which replaces D1-3): nothing is kept per person | No | On opening | The servers of the person's own bots alone |
 | The servers the person's own bots play on | From the person's bots. A bot shared with View only doesn't tell its server (S54) and isn't listed | Yes | With the bots list | - |
 | A server's icon, MOTD, ping and version | **New (D1-7):** an agent asks the server, as a client's server list does. The answer is a stranger's content: the MOTD is cleaned like chat and bounded, the icon bounded in size and format | No | Asked when the screen opens, and at most once a minute for one server | The name and address alone, with "not asked yet"; with no agent online, "no agent is online to ask" |
 | The version check | The version the bots run, against the server's answer | The bots' version: to check | With the status | No check shown |
@@ -181,3 +181,68 @@ Decided on 2026-12-23 and 24 (D2-1 to D2-10, D3-9, T-5, D1-11). The look needs a
 - **Every screenshot baseline is made anew** (280 today), each read before it's accepted, so the look changes in one pull request.
 - **Tests that say something is gone** meet the leaving copy for a few frames: they use the motion's "off".
 - **The unit tests' stand-ins** learn what the motion asks of the browser (frames, the size observer, the reduced-motion query).
+
+## D9: server presets
+Decided on 2026-12-24 and 25 (D9-1 to D9-14). Almost all of it is new; "exists" is said where something does. What the architecture review found is summed up in [D9](D9-presets.md), "What the reviews found"; the order to build in is the user's: the shipped presets, then an admin's corrections, then people's own presets, with one form of file from the start.
+
+### A preset, as a type (fleet-core) and as a file
+One form for a shipped preset, a person's own and a copy (D9-1). It holds values only: no code, no markup, nothing of a person.
+
+| Part | What it is | Rules |
+|---|---|---|
+| The server | Its public name, its address or addresses, the game version it runs | Matches a bot to its shipped preset by address (D9-2). A public name and address are allowed in git for a public server alone (ADR-0060, T6) |
+| A value read from the sidebar | A label, and how the number behind it is read (the decimal sign, suffixes like `M`) | The label must match the start of exactly one line. The reader is spike S5's: it joins a line's visible text first and publishes once a frame. A value that can't be read is shown short, plain and marked as the server's words. How a number is read changes only with a release in a shipped preset (D9-12) |
+| A command | A bare name for one of a closed set of uses (sell, balance, pay, …) | No player, no amount, no other word in a person's own preset or a suggestion; further fixed words only in a shipped one. Judged by what its use does (D3-15), never by putting it on the chat's allowlist |
+| A menu | Its title and the name of the button to press | Compared exactly; when they don't fit, the job holds and never clicks something else |
+| A reply | A sentence with typed blanks (`{count}`, `{amount}`, `{player}`) | Read only as the reply to what was just sent, never at any other time. A payout needs two: the balance's answer and the server's word that it paid, and may know several sentences for each (D9-7). A blank can't be free text today, so a sentence that names the item needs a blank of its own kind |
+| Chat classes | From D5 | They also say which lines are the server's own (D9-7) |
+| Texts that mean "someone else logged in" | A list | Shipped presets only (D9-12). The fleet's own per-server texts count beside them; nothing can take one away |
+| The note on the server's rules | Plain text | Shown where a job is set on a bot (D9-3) |
+
+- **Never a field for:** an account's name, a receiver, an amount, a coordinate. They stay in the bot's own settings (rule 6).
+- **A check on the repository's presets** holds what a test can hold: the closed form, no digits outside a reply's blanks, a public domain as the address. That no word is a person's name is on the reviewer's checklist.
+- **Every value is checked by the fleet's server** when it's saved and by the agent before a run, as a job's settings are (D3-4).
+
+### The fleet's server
+| What | Needs |
+|---|---|
+| Shipped presets | Part of the server's build, never taken from an app. A version each |
+| An admin's corrections (rule 1, rule 7) | Stored as **what differs,** each with the shipped value it differed from, so a release merges exactly: a value nobody corrected comes by itself, a corrected one asks an admin to pick. Only a title, a button's name, a label or a reply. An audit entry with who, when and **the old and new text,** which the log doesn't hold for a server's settings today. "Back to the shipped value" |
+| One revision per server | The shipped values with their corrections are one revision. A bot takes it at a turn's start, so a job never compares an old menu with a new title, and a correction needs no restart |
+| A person's own presets | Stored per person, with versions. A version is kept for as long as a bot uses it (D9-10, D9-11). Shared or private. Deleting one (D9-10) |
+| A bot's setup | "Its server's shipped preset", or a picked preset with its version; which command suggestions it took (D9-8). Picking is a change of the setup with its own audit entry |
+| Suggestions | A payout's reply (D9-7): the server's line with the receiver and the amount as blanks, who suggested it, to the admins or the preset's owner; one press adds it, another turns it down for good. A command (D9-8): an admin's, per shipped preset, which the admin can take back; one press by a person takes it for every bot they manage on that preset. Both bounded in number and size, each step an audit entry |
+| Rights | **Everyone:** make, change, share and delete their own presets. **Manage on a bot:** pick a preset for it; accept a new version or a suggested command; look through it for the maker; read a private preset's values; say whether a payout arrived. **View:** a shipped or shared preset's name and values, a private one's name (D9-4, D9-9). **Control:** where a job is set, the names of the commands it will type, also from a private preset (D9-14). **Admin:** corrections and command suggestions for a shipped preset. A viewer learning where a bot plays is new (S54 is lifted for a bot on a preset's server, D9-4; its ADR is amended when it's built) |
+| Routes | Presets and their versions; corrections; a person's presets; picking; the two kinds of suggestion; the two looks. Each with its limit class, its audit entry where it changes something, its rows in the authorization matrix and its tests. A private preset's values are a 404 for who may not read them; the names of the commands a job types come with that job's setup, for Control and above (D9-14), not with the preset |
+| Not stored | Anything per person about which presets they see (D9-3); what a look showed (D9-5) |
+
+### The agent and the engine
+- **The sidebar's reader** (spike S5), with the repairs the spike needed for packets azalea drops.
+- **A look at the sidebar** (D9-5): on demand, the bot's whole sidebar once, for one person with Manage on it. It doesn't pause the job. This is the one case where a line nobody asked about leaves the agent.
+- **A look at a menu** (D9-5, D9-6): the agent types the bare command, waits for a running payout to end first, holds the job for that moment (S6's turn), reads the screen that opens, closes it at once and never clicks. Reading an open screen **exists** (`GET /api/v1/bots/{id}/screen`, with View, never audited); typing a command for it, the higher right, the limit of its own and the audit entry are new. "No menu opened" after a bounded wait is an answer of its own.
+- **"Doesn't fit" is a held state,** like "off its spot" (D3-10): the job waits and goes on by itself at the next revision that fits. Its reason comes from a fixed list and names which value didn't fit and what the bot saw in its place. What it saw is the server's text: cleaned, bounded, shown as plain text, and only to who may correct that preset.
+- **A payout's third end** (rule 8): "sent, and the answer wasn't understood". It's never tried again by itself; the next payout waits for a person with Manage, and asks for the balance first. The server's lines that followed are kept with that payout for the suggestion.
+- **A sale proves itself by the items leaving the inventory;** its reply only fills the counters.
+- **A command a person accepted** (D9-8) reaches the agent as part of that bot's setup, not of the server's revision.
+
+### What the screens show
+| What the screen shows | Needs | Exists | How fresh | While it's missing |
+|---|---|---|---|---|
+| A bot's preset line: its name, "the shipped one" or whose it is, a hint that there's a newer version | The bot's setup, and the newest version of that preset | No | On change | No line |
+| A preset's screen: its values in groups, each correction with who and when | The preset at the revision in use; the corrections' audit facts. A private one's values only with Manage on a bot that uses it | No | On opening, and when a correction is made | The name alone |
+| Where a job is set: "It will type /sell and /pay on this account", and the note on the server's rules | The names of the commands that job types with the preset the bot uses, for everyone who may set the job (Control and above), **also when the preset is private** (D9-14). Nothing else of a private preset travels with it | No | On opening the job's setup | The job can't be set until it's known what it types |
+| "What changed" between two versions, value by value | Both versions | No | On opening | - |
+| "The sell menu has another name now", who can put it right, "Put it right" or "Copy what to tell them" | The held state with its reason; who may correct that preset (the admins, or its owner by name where the person may see it) | No | Live, with the bot's state | The job's last status line |
+| What the bot saw in its place, "Use that" | The seen text, for who may correct | No | With the held state | The field, to type into |
+| A payout nobody knows the end of: "It arrived", "Leave it stopped" | The payout's third end; with Manage, its receiver, amount and the server's line | No | At once | - |
+| A suggested reply or command, with its one press | The suggestions | No | On opening Servers, and as a count where a person's bots are concerned | - |
+| The maker's sidebar sheet | The look at the sidebar: every line as text with its colours | No | Once, on opening the sheet | "No bot is online to look through. Type it." |
+| The maker's menu sheet | The look at a menu: title, rows, each slot's item and name | Partly (the screen read) | Once, on "Open menu" | The command typed, then "No menu opened" |
+| Which bots use a preset, before a delete | The person's own picks, by name | No | On opening | - |
+| The audit log's lines for corrections, suggestions, looks and picks | The entries above | No | As the log | - |
+
+### In the app alone
+- **The game's sidebar and a chest's grid,** drawn as in the game: the letters and the chest from the person's own Minecraft (the reader D2 asks for, with `font/ascii` and `gui/container/generic_54` beside the items), and our drawn ones as the fallback. A sidebar line's colours come from the server: only as colours on plain text.
+- **Pointing:** a click on a line or a button fills the field, and the field shows what it reads at once. Each also works by keyboard and can be typed.
+- **Copying what to tell an admin** uses the app's clipboard helper, which exists.
+- **Sheets for choosing, inline for confirming** (D2-7), in look 2 and motion 2.
