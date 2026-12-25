@@ -190,6 +190,12 @@ Every key has `tap()`, and the first seven can also be held. Each of them is an 
 
 Holding one of the three keys that only tap (`keys.drop.hold()`) is a mistake no value excuses: the script stops there, with the line.
 
+**The drop keys count at once:** after `keys.drop.tap()` the stack in `inventory` and `bot.held` is one less, and after `keys.drop_stack.tap()` the slot is empty. Up to v0.4.1 both showed the old stack until the server happened to mention the slot.
+- **If a plugin on the server forbids the drop,** the count goes down for a moment and comes back when the server says so.
+- **As a spectator and while dead,** the key changes nothing.
+- **Right after the bot entered a world, respawned or changed dimension,** until the server heard that the bot is ready (a few ticks), the count stays as it was, although a vanilla server may have dropped the item. After a proxy moved the bot to another server it stays so until the bot's next respawn or change of dimension.
+- **The count can be off by what was dropped** if the server did something else with that slot in the same moment, such as a block the bot placed from the stack. It's right again when the server next says the slot.
+
 ```rhai
 // Three seconds forward, sprinting.
 keys.sprint.hold_for(3000);
@@ -222,11 +228,13 @@ Each button is an input, with the same methods and `held` as a key.
 - **The tool guard.** When the held tool has only a few uses left (2 unless the mode's setting says otherwise), mining stops, `held` turns `false`, and a new hold returns `tool_guard` until another item is in hand. `bot.held.durability` says how many uses are left.
 - **The block guard.** A held button mines whatever the crosshair lands on next. Once a block is gone, that's the block behind it, exactly as in vanilla: at a cobblestone generator it's the wall behind the generator's block while the next one forms, and on a real farm that wall may hold the lava. So a mode can list the blocks its script mines: a setting of the mode, up to 16 block IDs such as `cobblestone`. On any other block a hold pauses, and goes on by itself once the bot looks at a listed block again; a new hold on a block that isn't listed returns `block_guard`. A mode that lists nothing mines any block. The three guards answer in this order: `mining_guard`, `tool_guard`, `block_guard`.
 - **A block the server won't let the bot break** (a spawn protection, a claim) is mined to its end, put back by the server, and mined again, for as long as the button is held. Nothing is gained and the tool isn't worn, and a script can't tell it from a block that grows back.
+- **A drop from the stack the bot mines with starts the block again.** It takes longer, and no hook hears of it.
 
 **Right button**
 - `tap()` uses the held item, or the block or entity the bot looks at.
 - `hold()` keeps the button down. With an item that's used over time (a bow, a shield, food, a spear, a bundle) it's one long use. With anything else it clicks again every 4 ticks, as the vanilla client does.
-- `hold_until_used()` holds until the item is used up once (one piece of food eaten, one potion drunk) and then lets go by itself.
+- `hold_until_used()` holds until the item is used up once (one piece of food eaten, one potion drunk) and then lets go by itself. Dropping some of the stack with `keys.drop` is no use of it; dropping all of it lets go.
+- `release()` right after `hotbar.select(n)` no longer shoots a drawn bow: the server hears of the new slot first and stops the use, as for a vanilla client.
 
 ### `look`
 
@@ -253,6 +261,10 @@ Angles are in degrees as the debug screen shows them: yaw âˆ’180 to 180, pitch â
 <!-- end of generated table -->
 
 The slots are numbered 1 to 9, as the number keys are.
+
+**What the bot does right after `hotbar.select(n)` is done with slot `n`:** an attack, a drop, a swap of the hands, the start of mining and a use. Up to v0.4.1 all but the use went with the slot selected before.
+- **An attack in the same go is with the right item, and weak:** a server counts a newly selected item's damage and charge only from its next tick on. A sword hits fully about 13 ticks (650 ms) after it was selected, so select once and stay on the slot, or wait before the first swing.
+- **After a death the bot goes on with the slot it had,** and the server does too. Up to v0.4.1 a vanilla server that dropped the inventory used the first slot for everything the bot did.
 
 ### `vehicle`
 

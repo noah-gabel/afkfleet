@@ -68,11 +68,13 @@ The parts (`FactsPart`):
 |---|---|---|
 | The bot enters a world, respawns or changes dimension | Everything, each part by itself | The server says it again, usually within the same second |
 | A proxy moves the bot to another server | Everything | The new server says it |
-| **The bot died on a vanilla server with another hotbar slot in its hand than the first** | **The whole inventory** | The bot selects another hotbar slot or the server names one. Without either, for the rest of the session (Plan.md P18.28 ends this) |
+| The bot used the drop key before its server heard that it's ready: right after it entered a world, respawned or changed dimension, and after a proxy moved it until its next respawn (Plan.md P18.29 ends the last) | The slot it dropped from | The server says it again. For a bot that stands still, that can take hours |
 | The server sent something about a slot or the health that the bot couldn't read | That slot, or all of them; the health and hunger | The server says it again. For a slot of a bot that stands still, that can take hours |
 | The server moved the bot with a message the bot couldn't read | The position | The bot's next world |
 | The bot clicked in a screen and the server never answered that click, or the bot closed the screen before the answer | The slots that click changed | The server says them again |
 | The bot's agent has more chat waiting than its link carries | Nothing: the facts come late, and the page keeps the last ones | The chat went out |
+
+**A count can be wrong without being marked,** in one case: the bot dropped from a stack with the drop key while the server did something else with that slot (it told the slot, the bot placed a block from it, a plugin selected another slot or made the bot a spectator). The count is then off by what was dropped until the server says the slot again (ADR-0063, the amendment of 2026-12-25). A vanilla client shows the same.
 
 ### The events
 While a session watches, its events socket gets `bot_facts` frames (`EventMessage` with `bot_id` and `facts`).
