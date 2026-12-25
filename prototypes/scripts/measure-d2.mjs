@@ -675,7 +675,15 @@ async function controls() {
         const watch = new MutationObserver((all) => { changes += all.length; });
         watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
         const name = one.getAttribute("aria-label") ?? one.textContent;
+        // What a button copies is only said once the clipboard has answered.
+        const board = navigator.clipboard;
+        const copies = board?.writeText.bind(board);
+        let answer = null;
+        if (copies !== undefined) {
+          board.writeText = (text) => { answer = copies(text); return answer; };
+        }
         one.click();
+        await answer?.catch(() => {});
         for (let i = 0; i < 6; i += 1) {
           await new Promise((done) => { const c = new MessageChannel(); c.port1.onmessage = done; c.port2.postMessage(0); });
         }

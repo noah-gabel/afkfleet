@@ -7,7 +7,7 @@ export type Screen =
   | { at: "list" }
   /** `focus`: the value the person came for. */
   | { at: "shipped"; server: ServerId; focus: DetailKey | null }
-  | { at: "own"; id: string }
+  | { at: "own"; id: string; focus: DetailKey | null }
   | { at: "new"; server: ServerId | null }
   | { at: "copy"; server: ServerId }
   | { at: "edit"; id: string; focus: DetailKey | null };
@@ -19,7 +19,9 @@ const named = (...parts: readonly (string | undefined)[]) =>
 
 export const shippedScreen = (server: ServerId, focus?: DetailKey): string =>
   named("shipped", server, focus);
-export const ownScreen = (id: string): string => named("own", id);
+export const ownScreen = (id: string, focus?: DetailKey): string => named("own", id, focus);
+/** The list itself has no name of its own. */
+export const LIST = "";
 export const newScreen = (server?: ServerId): string => named("new", server);
 export const copyScreen = (server: ServerId): string => named("copy", server);
 export const editScreen = (id: string, focus?: DetailKey): string => named("edit", id, focus);
@@ -37,7 +39,7 @@ export function readScreen(name: string | null): Screen {
     case "new":
       return { at: "new", server: server ?? null };
     case "own":
-      return { at: "own", id: which };
+      return { at: "own", id: which, focus };
     case "edit":
       return { at: "edit", id: which, focus };
     default:

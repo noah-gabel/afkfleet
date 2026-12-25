@@ -3,7 +3,7 @@
 // Workshop show them without knowing which option is open.
 import { type ComponentType, createContext, useContext } from "react";
 import { jobLine, jobOf } from "./world/jobs";
-import type { Bot } from "./world/types";
+import type { Bot, World } from "./world/types";
 import { useWorld } from "./world/world";
 
 /** D9: what a server's preset is to a person, in the places other screens have for it. */
@@ -24,6 +24,8 @@ export interface PresetParts {
   Fix: ComponentType<{ bot: Bot; variant: "default" | "outline" }>;
   /** What can be done for a bot that goes by no preset. */
   NoneYet: ComponentType<{ bot: Bot }>;
+  /** Whether what the screen `name` under Servers shows is deleted: there's no going back to it then. */
+  isGone: (world: World, name: string | null) => boolean;
 }
 
 export interface Activity {

@@ -178,7 +178,9 @@ function BotCard({
               </button>
             </h2>
             <EditionMark edition={bot.edition} />
-            {bot.sharedBy === null ? null : <Badge>Shared</Badge>}
+            {bot.sharedBy === null ? null : (
+              <Badge>{bot.byRole ? `${bot.sharedBy}'s` : "Shared"}</Badge>
+            )}
           </div>
           <span className={cx("flex items-center gap-x-2", !tight && "flex-wrap")}>
             <StatusLine tone={tone}>{word}</StatusLine>

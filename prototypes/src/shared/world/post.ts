@@ -58,6 +58,13 @@ export function movedOff(run: BotTurns): BotTurns {
       };
 }
 
+/** D9: a command took it to the server's spawn, far from where it was. */
+export const atSpawn = (run: BotTurns): BotTurns => ({
+  ...run,
+  away: run.away ?? { world: run.world, at: run.at, backAt: null },
+  at: { x: 0.5, y: 65, z: 0.5 },
+});
+
 /** Back to where it was before, by the server or by a person's hand. */
 export function putBack(run: BotTurns): BotTurns {
   return run.away === null ? run : { ...run, world: run.away.world, at: run.away.at, away: null };

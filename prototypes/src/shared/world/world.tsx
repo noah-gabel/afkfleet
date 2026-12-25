@@ -16,27 +16,35 @@ import type { Own } from "../../d3/own";
 import { chatted, happened, withBot } from "./change";
 import { jobOf, serverOf } from "./jobs";
 import { type Made, made } from "./make";
+import { type MadeToServer, madeToServer } from "./makeServer";
 import { beginQuick, SALE_EVERY, skipDay, skipToPayout, tick } from "./pass";
-import type { DetailKey } from "./presets";
+import type { DetailKey, PresetRef } from "./presets";
 import { newBot, nextName } from "./seed";
 import {
   answered,
   corrected,
   type Draft,
   decided,
+  deleted,
   kept,
   lookOver,
-  type MadeToServer,
-  madeToServer,
+  madeOwn,
   menuLooked,
-  payoutAnswered,
   picked,
   shared,
   sidebarLooked,
+  stays,
   takenBack,
   tookOver,
 } from "./servers";
 import { type Shown, shown } from "./show";
+import {
+  commandSuggested,
+  commandTaken,
+  payoutAnswered,
+  repliesWaiting,
+  replyAdded,
+} from "./suggest";
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
 import type { ActionId, Bot, Edition, JobId, ServerId, World } from "./types";
@@ -64,13 +72,22 @@ export type Action =
   | { type: "take-back-correction"; server: ServerId; key: DetailKey }
   /** D9: a new release's value or the corrected one, where it says something new about it. */
   | { type: "decide"; server: ServerId; key: DetailKey; takes: boolean }
+  /** D9: an admin suggests another command, and someone with Manage accepts it for their bots. */
+  | { type: "suggest-command"; server: ServerId; key: DetailKey; text: string }
+  | { type: "take-command"; key: DetailKey; bots: readonly string[] }
+  /** D9: a suggested answer to a payout is added to the preset it's for. */
+  | { type: "add-reply"; preset: PresetRef; text: string }
   /** D9: a preset of the person's own, new or changed. */
   | { type: "keep-preset"; preset: Draft }
+  | { type: "delete-preset"; id: string }
   | { type: "share-preset"; id: string; on: boolean }
   /** D9: what a bot goes by: a preset, or with null the one that ships for its server. */
   | { type: "pick-preset"; bot: string; id: string | null }
   /** D9: the owner of a bot's preset changed it: taken, or not. */
   | { type: "answer-change"; bot: string; takes: boolean }
+  /** D9: the owner of a bot's preset deleted it: the bot keeps it, or a copy under the name `id`. */
+  | { type: "keep-deleted"; bot: string }
+  | { type: "own-deleted"; bot: string; id: string }
   /** D9: a value of a copy's original that changed: taken over, or not. */
   | { type: "take-over"; id: string; key: DetailKey; takes: boolean }
   /** D9: whoever fills in a preset looks at a server through a bot. */
@@ -151,14 +168,26 @@ function reduce(world: World, action: Action): World {
       return takenBack(world, action.server, action.key);
     case "decide":
       return decided(world, action.server, action.key, action.takes);
+    case "suggest-command":
+      return commandSuggested(world, action.server, action.key, action.text);
+    case "take-command":
+      return commandTaken(world, action.key, action.bots);
+    case "add-reply":
+      return replyAdded(world, action);
     case "keep-preset":
       return kept(world, action.preset);
+    case "delete-preset":
+      return deleted(world, action.id);
     case "share-preset":
       return shared(world, action.id, action.on);
     case "pick-preset":
       return picked(world, action.bot, action.id);
     case "answer-change":
       return answered(world, action.bot, action.takes);
+    case "keep-deleted":
+      return stays(world, action.bot);
+    case "own-deleted":
+      return madeOwn(world, action.bot, action.id);
     case "take-over":
       return tookOver(world, action.id, action.key, action.takes);
     case "look-sidebar":
@@ -353,10 +382,14 @@ export function hasPreset(bot: Pick<Bot, "server">): boolean {
   return serverOf(bot.server).preset;
 }
 
-/** What waits for the person themselves: accounts to sign in again, links to approve. */
-export function waitingFor(world: World): { accounts: number; admin: number } {
+/**
+ * What waits for the person themselves: accounts to sign in again, links to approve, and in D9 answers to
+ * a payout that somebody suggests for a preset they may change.
+ */
+export function waitingFor(world: World): { accounts: number; servers: number; admin: number } {
   return {
     accounts: world.accounts.filter((account) => account.state === "sign-in").length,
+    servers: repliesWaiting(world),
     admin: world.persona === "admin" ? world.approvals.length : 0,
   };
 }

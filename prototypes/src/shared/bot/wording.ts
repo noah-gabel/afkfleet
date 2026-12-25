@@ -19,6 +19,10 @@ export function useEventWords(): (event: FleetEvent) => string {
 /** The same for a line of the server's in the bot's chat. */
 export function useChatWords(bot: Bot): (line: ChatLine) => string {
   const manages = useManages()(bot);
+  // Whatever words a server confirms a payout in: they name who got it.
+  const paid = bot.turns?.plan.tasks.flatMap(({ to }) => (to === "" ? [] : [to])) ?? [];
+  const isPayout = (text: string) =>
+    text.startsWith("You paid ") || paid.some((name) => text.includes(name));
   return ({ from, text }) =>
-    from === null && !manages && text.startsWith("You paid ") ? "The payout went out" : text;
+    from === null && !manages && isPayout(text) ? "The payout went out" : text;
 }

@@ -13,9 +13,10 @@ import {
   withBot,
 } from "./change";
 import { countOf, withMore, without } from "./items";
+import { serverFor } from "./known";
 import { live, liveSkipping } from "./life";
 import { putBack } from "./post";
-import { looking, serverFor } from "./servers";
+import { looking } from "./servers";
 import { stepTurns } from "./turns";
 import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";
@@ -358,10 +359,10 @@ function takeTurns(
     server: serverFor(world, bot),
   });
   let next = withBot(world, bot.name, () => step.bot);
-  for (const { text, sums } of step.said) {
+  for (const { text, sums, from = null } of step.said) {
     next = sums
       ? soldInChat(next, bot.name, text)
-      : chatted(next, (one) => one.name === bot.name, [{ from: null, text }]);
+      : chatted(next, (one) => one.name === bot.name, [{ from, text }]);
   }
   for (const { sale, ...one } of step.happened) {
     if (sale?.sums === true) {

@@ -6,7 +6,7 @@ It holds three topics:
 
 - **D1, structure and navigation:** five ways to structure the app, as [docs/design/D1-structure.md](../docs/design/D1-structure.md) describes them. Option E was chosen.
 - **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E. Option A was chosen; B and C stay as they were.
-- **D9, server presets:** what a bot knows about a server, as [docs/design/D9-presets.md](../docs/design/D9-presets.md) describes it, inside D1's option E and D3's option A. It's one version, built as the user decided it (D9-1 to D9-5), to be tried before it counts. **A link without a topic opens it.**
+- **D9, server presets:** what a bot knows about a server, as [docs/design/D9-presets.md](../docs/design/D9-presets.md) describes it, inside D1's option E and D3's option A. It's one version, built as the user decided it (D9-1 to D9-13). **A link without a topic opens it.**
 
 Over all of them lies **D2, how it looks and moves**, as [docs/design/D2-look-and-motion.md](../docs/design/D2-look-and-motion.md) describes it: three looks for every screen, and three styles of motion, each chosen by itself in the bar.
 
@@ -121,14 +121,14 @@ What may move, and when (D2-7, D2-8):
 **Motion lab** in the bar opens a page with the three styles side by side, at the look that's on: a sheet, an item that arrives, one that moves between slots (also by dragging it), hearts and hunger, “Pay out now” in its button, and a line in a list. Each row plays one or all three, there and back, in a loop, or five times slower. Below them stands the inventory's slot, in the grid and alone.
 
 ## Trying the presets
-A preset is what a bot knows about one server: the commands it types there, and what the server's texts mean. **HugoSMP** has one that comes with afkfleet. **Example Survival** has none, but `kim` made one and shared it, and `AfkBot1` goes by it. Every command, title and text of a server is made up. **Start over** undoes everything.
+A preset is what a bot knows about one server: the commands it types there, and what the server's texts mean. **HugoSMP** has one that comes with afkfleet. **Example Survival** has none, but `kim` made one and shared it, and `AfkBot1` goes by it. The admin (`alex`) also has `KelpBot`, which is `kim`'s: he manages it by his role, as he doesn't `Miner_2`, which is `sam`'s, the Owner's. Every command, title and text of a server is made up. **Start over** undoes everything.
 
 ### Making a preset by pointing
 Try this first. Be the **user** (`kim`), open **Servers**, then **New preset**.
 
 1. **Which bot do you look through?** On HugoSMP that's `BerryBot`, the only one that's online and that kim manages, so it's chosen already. Under it stands why the others can't be: one is stopped, one is `sam`'s.
 2. **A line of the sidebar.** **Pick** beside "The balance's line" shows at once what BerryBot sees at the right of the game. Click **Money**: its name and how it's read are filled in, and under the field stands what it reads right now.
-3. **A button in a menu.** Type `/sell` as the command that opens the menu. Under it stands what will happen; then press **Open menu**. BerryBot types the command, and the menu it got is shown. Click the green gem (**Sell all**): the menu's title and the button's name are filled in.
+3. **A button in a menu.** Type `/sell` as the command that opens the menu. Under it stands what will happen, also that a command that does more than open a menu does that too; then press **Open menu**. BerryBot types the command, and the menu it got is shown. Click the green gem (**Sell all**): the menu's title and the button's name are filled in.
 4. **What the server says.** **Pick** beside "What the server says after a sale" lists what HugoSMP said lately. **Use that, with blanks** takes the sentence, with a blank for what's different each time.
 5. **The rest by hand.** Every field can be typed. Try `/pay AfkMain` as the command that pays: it's refused, with the reason.
 6. Give it a name and press **Make it**. **Use it** beside BerryBot says what will be different, and puts it on the bot.
@@ -138,7 +138,7 @@ By keyboard: Tab goes to the sidebar's lines or the menu's buttons as one stop, 
 | To see | Do this |
 |---|---|
 | The menu waits for a payout | **Make it happen**, **A payout runs when the next menu is opened**, then **Open menu**: it says that it waits, and opens by itself |
-| A command that opens no menu | Type `/shop`, then **Open menu** |
+| A command that opens no menu | Type `/spawn`, then **Open menu**: it says so, and the fields stay to type by hand. That command also took BerryBot off its spot, so its job rests: its page says it. `/shop` opens nothing and does nothing else |
 | Looking too often | Open the menu seven times: the seventh says when it's possible again |
 | What a look leaves behind | `BerryBot`'s page, **What it sent and read**; as the admin also **Admin**, **Audit log** |
 | No bot to look through | Choose **Example Creative** as its server: every field can still be typed |
@@ -154,8 +154,24 @@ By keyboard: Tab goes to the sidebar's lines or the menu's buttons as one stop, 
 | The same for the admin | **Put it right** leads to the value, with what the bot sees: **Use that**, then **Correct it for everyone**. Go back: the job goes on |
 | Back to the shipped value | As the admin, **Servers**, **HugoSMP**, under "The button that sells" |
 | A new release that asks nothing | **Make it happen**, **A new release, with a new HugoSMP preset** |
-| A new release that asks | **A new release that also has a corrected value**, then **Servers**, **HugoSMP** as the admin: one of two, value by value |
-| A payout whose answer nobody knows | Open `BerryBot`, then **HugoSMP confirms a payout in other words**: that payout stops, the job goes on. **It arrived: go on** or **Leave it stopped**. As the admin, **Add this answer to the preset** ends it for good |
+| A new release that asks | **A new release that also has a corrected or suggested value**, then **Servers**, **HugoSMP** as the admin: one of two, value by value |
+| What only a release changes | **Servers**, **HugoSMP**: the note under the sidebar's values and under the texts for someone else's login |
+
+### A payout's answer nobody knows (D9-7)
+| To see | Do this |
+|---|---|
+| It stops, and what "It arrived" does | Open `BerryBot`, then **HugoSMP confirms a payout in other words**: that payout stops, the job goes on. **It arrived: go on** says whom the answer is suggested to; **Leave it stopped** suggests nothing |
+| The suggestion, for the admin | As the admin, **Make it happen**, **Somebody else suggests a payout's answer to you**: a count at **Servers**, and the whole sentence at "What the server says after a payout", with blanks for who and how much. Once more, and it's suggested by 2 people. **Add it** makes it a correction |
+| The same for a preset's owner | As the user: it's for `kim`'s shared **Example Survival** |
+| Only a player wrote something | Open `BerryBot`, then **After a payout only a player writes something**: nothing is suggested, whatever you press |
+
+### A renamed command (D9-8)
+| To see | Do this |
+|---|---|
+| The admin suggests another one | As the admin, open `BerryBot`, then **HugoSMP renames its sell command**. **Suggest another command** leads to it: type `/sellall`, **Suggest it**. No bot changes. Go back: **Use it on my 4 bots** takes it, on `kim`'s `KelpBot` too, and `Miner_2` goes on waiting for `sam` |
+| Somebody with Manage takes it | As the user, rename the command, then **Another admin suggests that command**: it stands on the waiting job, on the preset's line and on the overview. With **Right on a shared bot: Manage** it's for `Miner_2` too |
+| What's left of it | As the admin, **Admin**, **Audit log**: the suggestion, and one line for each bot |
+| A release brings a command itself | After a suggestion, **A new release, with a new HugoSMP preset** ends it, and every bot goes on. **A new release that also has a corrected or suggested value** brings another one, and the admin picks |
 
 ### People's own presets
 | To see | Do this |
@@ -163,11 +179,26 @@ By keyboard: Tab goes to the sidebar's lines or the menu's buttons as one stop, 
 | A copy with another command | **Servers**, **HugoSMP**, **Make my own copy**: change `/balance` to `/bal`, then **Make it** |
 | Picking it on a bot | `BerryBot`, **Use another**: what the bot types instead stands there before you take it |
 | Sharing it | On your own preset, **Share with the fleet**. **Change it** then says whose bots get the change at once and whose don't |
-| Its owner changes it | As the admin, open `AfkBot1`, which goes by `kim`'s, then **Make it happen**, **The owner of a shared preset changes it**: what changed, **Accept** or **Keep the old one**. After keeping it, **Use another** offers the new one |
+| Its owner changes it | As the admin, open `AfkBot1`, which goes by `kim`'s, then **Make it happen**, **The owner of a shared preset changes it**: what changed, **Accept** or **Keep the old one**. After keeping it nothing asks again: **There's a newer version** on the preset's line opens the same once more |
+| A private one, below Manage | As the user, **Make it happen**, **sam puts a private preset on Miner_2**, then `Miner_2`: its name and one line why. With **Right on a shared bot: Manage** the name leads to what's in it. **My HugoSMP** says to its owner who sees what |
+| Deleting one's own | As the user, **Servers**, **My HugoSMP**, **Delete**: which bots it's on, and what becomes of each. For a server no preset ships for: give `AfkBot1` the job **Sell**, then delete **Example Survival** |
+| Its owner deletes a shared one | As the admin, open `AfkBot1`, then **The owner of a shared preset deletes it**: **Keep it**, **Pick another** or **Make it my own copy** |
 | The original of a copy changes | As the user, **A new release, with a new HugoSMP preset**, then **Servers**, **My HugoSMP**: **Take it over** or **Leave mine**, value by value |
 | One's own preset that no longer fits | Put **My HugoSMP** on `BerryBot`, then rename the menu: now the user puts it right themselves |
 
-The three people have a fake world each: what `kim` changes as the user isn't there when you switch to the admin. That's why the owner's change is in "Make it happen".
+The three people have a fake world each: what `kim` changes as the user isn't there when you switch to the admin. That's why what somebody else does is in "Make it happen".
+
+### Where to find what the user wasn't asked
+The design track added these to the decisions, or read them so. Each can be seen here:
+
+| What | Where |
+|---|---|
+| Who was paid and how much are blanks in a suggested answer (D9-7) | **Add it**, on the preset's screen |
+| Once a release has a command of its own beside a suggested one, an admin picks (D9-8) | **A new release that also has a corrected or suggested value** |
+| "What it sent and read" and the balance stay as they are under a private preset (D9-9) | `Miner_2`'s page after **sam puts a private preset on Miner_2** |
+| Of other people's bots, the delete says only that they keep their version (D9-10) | **Example Survival**, **Delete**, as the user |
+| The three ways on for a bot whose preset was deleted (D9-10) | **The owner of a shared preset deletes it** |
+| What an admin sets for the server itself counts beside the preset's texts (D9-12) | **Servers**, **HugoSMP**, under "Someone else logged in" |
 
 ## Trying the jobs
 D3 begins with **option A, the jobs, as they were decided** ([decisions.md](../docs/design/decisions.md), D3-1 to D3-12). Everything here is in topic D3, option A. **Start over** undoes all of it.
@@ -263,13 +294,14 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | Accounts, and a new friend | `accounts`, `account-row`, `link-account`, `sign-in-again`, `microsoft-code`, `first-run`, `first-run-steps` |
 | Servers | `servers`, `presets`, `server-row`, `ping` |
 | D9: the list of servers | `shipped-presets`, `shipped-row`, `own-presets`, `own-row`, `no-own-presets`, `open-preset`, `new-preset`, `preset-news`, `version-check` |
-| D9: the shipped preset | `shipped-preset`, `make-a-copy`, `preset-version`, `never-edited`, `command-stays`, `who-uses-it`, `uses-it`, `use-it-here`, `use-it-asks` |
+| D9: the shipped preset | `shipped-preset`, `make-a-copy`, `preset-version`, `never-edited`, `command-stays`, `only-a-release`, `who-uses-it`, `uses-it`, `use-it-here`, `use-it-asks` |
 | D9: a preset's values | `values-selling`, `values-paying`, `values-commands`, `values-sidebar`, `values-elsewhere`, `preset-value`, `blank`, `difference` |
 | D9: correcting one | `correct`, `correct-form`, `correct-field`, `correct-means`, `correct-save`, `correct-cancel`, `corrected`, `back-to-shipped`, `back-asks`, `confirm-yes`, `confirm-no`, `seen-instead`, `use-that`, `preset-asks`, `preset-ask`, `keep-correction`, `take-shipped` |
-| D9: one's own preset | `own-preset`, `change-preset`, `sharing`, `share`, `share-asks`, `original-changed`, `original-value`, `take-over-value`, `leave-mine` |
+| D9: suggesting one | `suggest-another`, `suggest-form`, `suggest-field`, `suggest-means`, `suggest-save`, `suggest-cancel`, `suggested-note`, `suggested-command`, `use-suggested`, `reached-bots`, `suggested-to`, `see-suggested`, `suggested-reply`, `add-reply` |
+| D9: one's own preset | `own-preset`, `change-preset`, `sharing`, `share`, `share-asks`, `original-changed`, `original-value`, `take-over-value`, `leave-mine`, `delete-preset`, `delete-asks` |
 | D9: the preset maker | `preset-maker`, `own-responsibility`, `preset-head`, `preset-name`, `look-through`, `look-through-bot`, `not-through-it`, `pick-value`, `read-now`, `open-menu`, `open-menu-says`, `keep-bar` |
 | D9: what the bot sees | `sidebar-sheet`, `game-sidebar`, `game-sidebar-title`, `sidebar-line`, `menu-sheet`, `menu-opens`, `menu-waits`, `game-menu`, `game-menu-title`, `menu-button`, `answers-sheet`, `server-answer`, `use-with-blanks`, `look-refused` |
-| D9: on a bot's screens | `bot-preset`, `use-another`, `pick-preset`, `pick-means`, `use-this`, `preset-changed`, `accept-change`, `keep-old`, `held-job`, `put-it-right`, `tell-who-fixes`, `copied-text`, `unsure-payout`, `unsure-said`, `it-arrived`, `leave-stopped`, `add-the-answer`, `types-on-account`, `rules-note`, `use-a-preset`, `not-known`, `only-view` |
+| D9: on a bot's screens | `bot-preset`, `only-the-name`, `newer-version`, `newer-version-sheet`, `preset-deleted`, `keep-deleted`, `pick-another`, `own-deleted`, `use-another`, `pick-preset`, `pick-means`, `use-this`, `preset-changed`, `accept-change`, `keep-old`, `held-job`, `put-it-right`, `tell-who-fixes`, `copied-text`, `unsure-payout`, `unsure-said`, `it-arrived`, `leave-stopped`, `add-the-answer`, `types-on-account`, `rules-note`, `use-a-preset`, `not-known`, `only-view` |
 | Workshop | `workshop`, `script-row`, `script`, `script-text`, `script-example-row`, `script-example`, `script-declares`, `friend-sees` |
 | Admin | `admin`, `admin-people`, `admin-agents`, `admin-audit`, `approvals`, `approval-row`, `users`, `user-row`, `invites`, `invite-row`, `agent-row`, `filters` |
 | Profile and Connection | `profile`, `connection`, `setting-row` |
@@ -293,7 +325,10 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/shared/world/schedule.ts` | When a schedule comes next, in its own time zone, over the days the clocks change |
 | `src/shared/world/make.ts` | What “Make it happen” does to a bot |
 | `src/shared/world/presets.ts` | D9: what's known of a server, as values, what follows from them, and what a bot sees there |
-| `src/shared/world/servers.ts` | D9: how that changes: a rename, a new release, a correction, somebody's own preset, a look through a bot |
+| `src/shared/world/known.ts` | D9: which preset a bot goes by, and what it knows by that |
+| `src/shared/world/servers.ts` | D9: what people do about it: a correction, somebody's own preset, picking and deleting one, a look through a bot |
+| `src/shared/world/suggest.ts` | D9: what one person suggests and another one takes: a payout's answer, a command |
+| `src/shared/world/makeServer.ts` | D9: what “Make it happen” does to a server and to the presets |
 | `src/shared/time/` | The wheels for a time of day, and the time zone's search |
 | `src/d3/a/declared.ts` | What each job says about itself: its settings out of ten controls, its background tasks, its quick actions. Option A's screens are drawn from it |
 | `src/d1/` | D1's five shells: `a/` to `e/` |

@@ -20,7 +20,7 @@ import { Badge, Button, cx, EditionMark, Panel, ScreenTitle, StatusLine } from "
 import { wasAsked } from "../world/change";
 import { dayName, sentence } from "../world/events";
 import { ACTION_IDS, serverOf } from "../world/jobs";
-import { nameOfPreset } from "../world/servers";
+import { nameOfPreset } from "../world/known";
 import type { Bot, FleetEvent } from "../world/types";
 import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
@@ -118,7 +118,13 @@ function Header({ bot }: { bot: Bot }) {
         <div className="flex flex-wrap items-center gap-2">
           <ScreenTitle className="font-mono">{bot.name}</ScreenTitle>
           <EditionMark edition={bot.edition} />
-          {bot.sharedBy === null ? null : <Badge>Shared by {bot.sharedBy}</Badge>}
+          {bot.sharedBy === null ? null : (
+            <Badge>
+              {bot.byRole
+                ? `${bot.sharedBy}'s, you manage it as an Admin`
+                : `Shared by ${bot.sharedBy}`}
+            </Badge>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <StatusLine tone={tone}>{word}</StatusLine>

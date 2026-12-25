@@ -1,11 +1,12 @@
 // What a preset means in plain words: what it brings, what a bot types and reads because of it, and which
 // bots go by it.
-import { listed } from "../shared/format";
+import { listed, plural } from "../shared/format";
 import {
   allows,
   type DetailKey,
   type Details,
   detailOf,
+  NO_DETAILS,
   type OwnPreset,
   type PresetWorld,
   type Shipped,
@@ -93,6 +94,31 @@ export function versionWords({ version, corrections }: Shipped): string {
     : `Version ${version}, with ${many === 1 ? "1 correction" : `${many} corrections`}`;
 }
 
+/** What a new version says anew: `1 correction and 1 suggested command`. */
+export function asksWords({ asks, suggested }: Shipped): string {
+  const commands = asks.filter((key) => suggested[key] !== undefined).length;
+  const corrections = asks.length - commands;
+  return together([
+    ...(corrections === 0 ? [] : [plural(corrections, "correction")]),
+    ...(commands === 0 ? [] : [plural(commands, "suggested command")]),
+  ]);
+}
+
+const RESTS: Readonly<Partial<Record<TaskKind, string>>> = {
+  sell: "its Sell job",
+  auction: "its Auction job",
+  payout: "its payouts",
+  stars: "its spawners",
+};
+
+/** What `bot` does that waits once it goes by no preset: `its Sell job and its payouts`. */
+export const restsWithout = (bot: Bot): string =>
+  together(
+    (bot.turns?.plan.tasks ?? [])
+      .filter(({ kind }) => !allows(NO_DETAILS, kind))
+      .flatMap(({ kind }) => RESTS[kind] ?? []),
+  );
+
 /** The bots the person can see that go by the preset that ships for `server`. */
 export const goByShipped = (world: World, server: ServerId): readonly Bot[] =>
   presetsOf(world).shipped[server] === undefined
@@ -104,6 +130,17 @@ export const goByShipped = (world: World, server: ServerId): readonly Bot[] =>
 /** The bots the person can see that go by the preset `id`. */
 export const goByOwn = (world: World, id: string): readonly Bot[] =>
   world.bots.filter((bot) => presetsOf(world).picks[bot.name]?.id === id);
+
+/** What the bots here still have of the preset `id`, which its owner deleted. */
+export function keptOf(world: World, id: string): OwnPreset | undefined {
+  const [bot] = goByOwn(world, id);
+  const pick = bot === undefined ? undefined : presetsOf(world).picks[bot.name];
+  if (bot === undefined || pick === undefined) {
+    return undefined;
+  }
+  const { name, owner, version, details } = pick;
+  return { id, name, owner, server: bot.server, version, details, shared: false, copied: null };
+}
 
 /** `kim's`, or `your own`. */
 export const ofWhom = ({ me }: World, { owner }: Pick<OwnPreset, "owner">): string =>

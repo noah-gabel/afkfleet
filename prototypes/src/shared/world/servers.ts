@@ -1,10 +1,21 @@
-// D9: how the fake fleet's knowledge of its servers changes. A server renames something, a new release
-// brings a new version of a preset, an admin corrects a value for everyone, a person changes their own
-// preset or puts one on a bot, somebody looks at a menu through a bot. Each of them leaves its line in the
-// timeline or in the audit log. The bots take what's new at their next turn, without a restart.
+// D9: what people do about what the fleet knows of its servers. An admin corrects a value for everyone, a
+// person changes their own preset or puts one on a bot, somebody looks at a menu through a bot. Each of them
+// leaves its line in the timeline or in the audit log. The bots take what's new at their next turn, without a
+// restart. What a server or a release does by itself is in makeServer.ts.
 import { capital } from "../format";
 import { happened, withBot } from "./change";
 import { serverOf } from "./jobs";
+import {
+  goesBy,
+  ownerOf,
+  serverFor,
+  withOwn,
+  withPick,
+  withPresets,
+  withRepliesSettled,
+  withShipped,
+} from "./known";
+import { atSpawn } from "./post";
 import {
   type DetailKey,
   type Details,
@@ -15,16 +26,12 @@ import {
   LOOKS,
   type Look,
   type LookAt,
-  MORE_TEXTS,
   misfitOf,
-  NO_DETAILS,
   type Opened,
-  OTHER_PAID,
   type OwnPreset,
   openedBy,
   type Picked,
-  type PresetWorld,
-  RELEASE_SAYS,
+  type PresetRef,
   type Shipped,
   shownValue,
   withCorrections,
@@ -32,78 +39,9 @@ import {
 import { askedNow, withExchange } from "./turns";
 import type { Bot, ServerId, World } from "./types";
 
-/** What the bar can make happen to a server and to the presets. */
-export type MadeToServer =
-  | "rename"
-  | "fixed"
-  | "version"
-  | "version-asks"
-  | "owner"
-  | "payout-answer"
-  | "payout-first";
-
-/** Another admin of the fleet than the signed-in user. */
-const OTHER_ADMIN = "sam";
-
-const withPresets = (world: World, change: Partial<PresetWorld>): World =>
-  world.presets === null ? world : { ...world, presets: { ...world.presets, ...change } };
-
-const withShipped = (world: World, server: ServerId, shipped: Shipped): World =>
-  world.presets === null
-    ? world
-    : withPresets(world, { shipped: { ...world.presets.shipped, [server]: shipped } });
-
-const withOwn = (world: World, preset: OwnPreset): World =>
-  world.presets === null
-    ? world
-    : withPresets(world, {
-        own: world.presets.own.some((one) => one.id === preset.id)
-          ? world.presets.own.map((one) => (one.id === preset.id ? preset : one))
-          : [...world.presets.own, preset],
-      });
-
-const withPick = (world: World, bot: string, picked: Picked | null): World => {
-  if (world.presets === null) {
-    return world;
-  }
-  const { [bot]: _before, ...picks } = world.presets.picks;
-  return withPresets(world, { picks: picked === null ? picks : { ...picks, [bot]: picked } });
-};
-
-/** Whose bot it is. */
-export const ownerOf = ({ me }: Pick<World, "me">, bot: Pick<Bot, "sharedBy">): string =>
-  bot.sharedBy ?? me;
-
 /** `sam's`, in the middle of a sentence. */
 const whose = ({ me }: World, preset: OwnPreset): string =>
   preset.owner === me ? "their own" : `${preset.owner}'s`;
-
-/** What `bot` goes by: the preset somebody picked for it, or the one that ships for its server. */
-export function knownTo({ presets }: World, bot: Pick<Bot, "name" | "server">): Details {
-  const picked = presets?.picks[bot.name];
-  const shipped = presets?.shipped[bot.server];
-  return picked?.details ?? (shipped === undefined ? NO_DETAILS : withCorrections(shipped));
-}
-
-/** What `bot` goes by on its server, and how the server really is; null outside D9. */
-export function serverFor(
-  world: World,
-  bot: Pick<Bot, "name" | "server">,
-): { name: string; known: Details; real: Details } | null {
-  return world.presets === null
-    ? null
-    : {
-        name: serverOf(bot.server).name,
-        known: knownTo(world, bot),
-        real: world.presets.real[bot.server],
-      };
-}
-
-/** The preset `bot` goes by, by its name; its server's where it goes by none. */
-export function nameOfPreset({ presets }: World, bot: Pick<Bot, "name" | "server">): string {
-  const id = presets?.picks[bot.name]?.id;
-  return presets?.own.find((one) => one.id === id)?.name ?? serverOf(bot.server).name;
-}
 
 const quoted = (key: DetailKey, value: string) => `“${shownValue(key, value)}”`;
 
@@ -125,14 +63,15 @@ export function corrected(world: World, server: ServerId, key: DetailKey, text: 
     corrections: { ...shipped.corrections, [key]: { text, who: world.me, at: world.clock } },
     asks: shipped.asks.filter((one) => one !== key),
   });
-  return happened(next, {
+  return happened(withRepliesSettled(next), {
     kind: "preset",
     phrase: `corrected ${inWords(key)} in the ${serverOf(server).name} preset for the fleet, from ${quoted(key, before)} to ${quoted(key, text)}`,
     bot: null,
   });
 }
 
-const withoutCorrection = (shipped: Shipped, key: DetailKey): Shipped => {
+/** `shipped` without the correction of `key`. */
+export const withoutCorrection = (shipped: Shipped, key: DetailKey): Shipped => {
   const { [key]: _gone, ...corrections } = shipped.corrections;
   return { ...shipped, corrections, asks: shipped.asks.filter((one) => one !== key) };
 };
@@ -144,7 +83,7 @@ export function takenBack(world: World, server: ServerId, key: DetailKey): World
   if (shipped === undefined || was === undefined) {
     return world;
   }
-  return happened(withShipped(world, server, withoutCorrection(shipped, key)), {
+  return happened(withRepliesSettled(withShipped(world, server, withoutCorrection(shipped, key))), {
     kind: "preset",
     phrase: `put ${inWords(key)} in the ${serverOf(server).name} preset back to the shipped value, from ${quoted(key, was.text)} to ${quoted(key, shipped.details[key])}`,
     bot: null,
@@ -157,16 +96,47 @@ export function decided(world: World, server: ServerId, key: DetailKey, takes: b
   if (shipped === undefined || !shipped.asks.includes(key)) {
     return world;
   }
+  const { name } = serverOf(server);
+  const suggestion = shipped.suggested[key];
   if (takes) {
-    return takenBack(world, server, key);
+    return suggestion === undefined
+      ? takenBack(world, server, key)
+      : happened(withoutSuggestion(world, server, key), {
+          kind: "preset",
+          phrase: `took version ${shipped.version}'s ${shipped.details[key]} in place of the suggested ${suggestion.text} in the ${name} preset`,
+          bot: null,
+        });
   }
   const next = { ...shipped, asks: shipped.asks.filter((one) => one !== key) };
-  const { name } = serverOf(server);
+  const what =
+    suggestion === undefined
+      ? `the corrected value for ${inWords(key)}`
+      : `the suggested command ${suggestion.text}`;
   return happened(withShipped(world, server, next), {
     kind: "preset",
-    phrase: `kept the corrected value for ${inWords(key)} beside version ${shipped.version} of the ${name} preset`,
+    phrase: `kept ${what} beside version ${shipped.version} of the ${name} preset`,
     bot: null,
   });
+}
+
+/** The command suggested for `key` is no suggestion any more, and no bot types it because of that. */
+export function withoutSuggestion(world: World, server: ServerId, key: DetailKey): World {
+  const { presets } = world;
+  const shipped = presets?.shipped[server];
+  if (presets === null || shipped === undefined) {
+    return world;
+  }
+  const { [key]: _gone, ...suggested } = shipped.suggested;
+  const asks = shipped.asks.filter((one) => one !== key);
+  const isThere = (name: string) =>
+    world.bots.some((bot) => bot.name === name && bot.server === server);
+  const takes = Object.fromEntries(
+    Object.entries(presets.takes).map(([name, { [key]: took, ...others }]) => [
+      name,
+      isThere(name) || took === undefined ? others : { ...others, [key]: took },
+    ]),
+  );
+  return withPresets(withShipped(world, server, { ...shipped, suggested, asks }), { takes });
 }
 
 /** What a person fills in for a preset of their own. */
@@ -203,22 +173,28 @@ export function kept(world: World, draft: Draft): World {
 }
 
 /** `preset` with a version more, on its owner's own bots at once. Others' bots keep what they have. */
-function changedTo(world: World, preset: OwnPreset): World {
+export function changedTo(world: World, preset: OwnPreset): World {
   const now = { ...preset, version: preset.version + 1 };
   let next = withOwn(world, now);
   for (const bot of world.bots) {
-    if (world.presets?.picks[bot.name]?.id === now.id && ownerOf(world, bot) === now.owner) {
-      next = withPick(next, bot.name, pickOf(now));
+    const pick = world.presets?.picks[bot.name];
+    if (pick?.id === now.id && ownerOf(world, bot) === now.owner) {
+      next = withPick(next, bot.name, pickOf(now, pick.by));
     }
   }
-  return next;
+  return withRepliesSettled(next);
 }
 
-const pickOf = ({ id, version, details }: OwnPreset): Picked => ({
+/** `preset` as it is now, as `by` puts it on a bot. */
+export const pickOf = ({ id, name, owner, version, details }: OwnPreset, by: string): Picked => ({
   id,
+  name,
+  owner,
   version,
   details,
+  by,
   kept: null,
+  stays: false,
 });
 
 /** Everyone in the fleet can pick the preset `id`, or nobody new can. */
@@ -248,25 +224,30 @@ export function picked(world: World, name: string, id: string | null): World {
       : shipped === undefined
         ? "no preset"
         : `the ${serverOf(bot.server).name} preset`;
-  return happened(withPick(world, name, preset === undefined ? null : pickOf(preset)), {
+  return happened(withPick(world, name, preset === undefined ? null : pickOf(preset, world.me)), {
     kind: "preset",
     phrase: `changed what ${name} goes by to ${now}`,
     bot: name,
   });
 }
 
-/** What the owner of the preset on `bot` changed since, that its people haven't said anything to. */
+/**
+ * What the owner of the preset on `bot` changed since its people accepted it. `asks`: they haven't said
+ * anything to that yet. Once they kept the old one nothing asks again, and it can still be taken (D9-11).
+ */
 export function newsFor(
   world: World,
-  bot: Pick<Bot, "name" | "sharedBy">,
-): { preset: OwnPreset; keys: readonly DetailKey[] } | null {
-  const pick = world.presets?.picks[bot.name];
-  const preset = world.presets?.own.find((one) => one.id === pick?.id);
-  if (pick === undefined || preset === undefined || pick.kept === preset.version) {
+  bot: Pick<Bot, "name" | "server">,
+): { preset: OwnPreset; before: Details; keys: readonly DetailKey[]; asks: boolean } | null {
+  const by = goesBy(world, bot);
+  if (by.what !== "own") {
     return null;
   }
+  const { preset, pick } = by;
   const keys = differs(preset.details, pick.details);
-  return keys.length === 0 ? null : { preset, keys };
+  return keys.length === 0
+    ? null
+    : { preset, before: pick.details, keys, asks: pick.kept !== preset.version };
 }
 
 /** Someone with Manage takes what the owner of the bot's preset changed, or goes on without it. */
@@ -274,12 +255,13 @@ export function answered(world: World, name: string, takes: boolean): World {
   const bot = world.bots.find((one) => one.name === name);
   const news = bot === undefined ? null : newsFor(world, bot);
   const pick = world.presets?.picks[name];
-  if (news === null || pick === undefined) {
+  // That the old one stays was said already: nothing new happens.
+  if (news === null || pick === undefined || (!takes && !news.asks)) {
     return world;
   }
   const { preset } = news;
   return happened(
-    withPick(world, name, takes ? pickOf(preset) : { ...pick, kept: preset.version }),
+    withPick(world, name, takes ? pickOf(preset, world.me) : { ...pick, kept: preset.version }),
     {
       kind: "preset",
       phrase: takes
@@ -415,6 +397,10 @@ export function menuLooked(world: World, name: string, command: string): World {
 /** Whoever looked is done with it. The bot has long closed the menu. */
 export const lookOver = (world: World): World => withPresets(world, { look: null });
 
+/** The command did more than open a menu: the bot isn't on its spot any more, and its job rests (D9-6). */
+const toSpawn = (world: World, name: string): World =>
+  withBot(world, name, (bot) => (bot.turns === null ? bot : { ...bot, turns: atSpawn(bot.turns) }));
+
 /** How long it takes until a menu is open, in real seconds. */
 const OPENS = 1.2;
 
@@ -447,275 +433,115 @@ export function looking(world: World): World {
     return world;
   }
   const opened: Opened = openedBy(world.presets.real[bot.server], look.command, bot);
-  const next = noted(world, bot.name, {
-    sent: false,
-    kind: "look-menu",
-    text:
-      opened.what === "menu"
-        ? `The menu “${opened.title}”, for ${world.me}'s preset`
-        : opened.what === "said"
-          ? opened.text
-          : "Nothing",
-  });
+  const next = noted(
+    opened.what === "said" && opened.moves ? toSpawn(world, bot.name) : world,
+    bot.name,
+    {
+      sent: false,
+      kind: "look-menu",
+      text:
+        opened.what === "menu"
+          ? `The menu “${opened.title}”, for ${world.me}'s preset`
+          : opened.what === "said"
+            ? opened.text
+            : "Nothing",
+    },
+  );
   return withPresets(next, { look: { ...look, state: "open", opened } });
 }
 
-export function madeToServer(world: World, what: MadeToServer): World {
-  switch (what) {
-    case "rename":
-      return renamed(world);
-    case "fixed":
-      return fixedByAnother(world);
-    case "version":
-      return newVersion(world, false);
-    case "version-asks":
-      return newVersion(world, true);
-    case "owner":
-      return ownerChanges(world);
-    case "payout-answer":
-      return otherAnswer(world);
-    case "payout-first":
-      return withPresets(world, { payoutFirst: true });
-  }
-}
-
-/** A bot on HugoSMP that can pay out now, the one whose page is open first. */
-const paysOut = (world: World): Bot | undefined =>
-  world.bots
-    .filter(
-      (bot) =>
-        bot.server === "hugo" &&
-        bot.state === "online" &&
-        bot.balance > 0 &&
-        bot.turns?.unsure === null &&
-        bot.turns.plan.tasks.some((one) => one.kind === "payout"),
-    )
-    .toSorted((one, other) => Number(other.name === world.open) - Number(one.name === world.open))
-    .at(0);
-
-/** Why `what` can't happen now; null if it can. */
-export function cannotMakeToServer(world: World, what: MadeToServer): string | null {
-  const { presets } = world;
-  if (presets === null) {
-    return "Only in topic D9";
-  }
-  const { hugo } = presets.shipped;
-  switch (what) {
-    case "rename":
-      return null;
-    case "fixed":
-      return toPutRight(presets).length > 0 ? null : "There's nothing to put right";
-    case "version":
-      return hugo !== undefined && moreText(hugo.details) !== null
-        ? null
-        : "It has nothing new to bring";
-    case "version-asks":
-      return hugo !== undefined && Object.keys(hugo.corrections).length > 0
-        ? null
-        : "No value is corrected. Correct one first";
-    case "owner":
-      return ofAnother(world) === undefined
-        ? "No bot here goes by a preset that somebody else made"
-        : null;
-    case "payout-answer":
-      return presets.real.hugo.paid === OTHER_PAID
-        ? "It does already"
-        : paysOut(world) === undefined
-          ? "No bot that can pay out is online on HugoSMP"
-          : null;
-    case "payout-first":
-      return presets.payoutFirst
-        ? "It will: open a menu"
-        : paysOut(world) === undefined
-          ? "No bot that can pay out is online on HugoSMP"
-          : null;
-  }
-}
-
-/** HugoSMP renames its sell menu. Every bot that sells there finds out at its next sale. */
-function renamed(world: World): World {
-  const { presets } = world;
-  if (presets === null) {
-    return world;
-  }
-  const { hugo } = presets.real;
-  const last = Number(/ (\d+)$/.exec(hugo.title)?.[1] ?? 1);
-  const title = `${hugo.title.replace(/ \d+$/, "")} ${last + 1}`;
-  const next = withPresets(world, { real: { ...presets.real, hugo: { ...hugo, title } } });
-  // Nobody should have to wait for the next sale: whoever sells tries it now.
-  return {
-    ...next,
-    bots: next.bots.map((bot) => {
-      const sells = bot.turns?.plan.tasks.find((one) => one.kind === "sell");
-      return bot.server !== "hugo" ||
-        bot.state !== "online" ||
-        bot.turns === null ||
-        sells === undefined
-        ? bot
-        : {
-            ...bot,
-            turns: {
-              ...bot.turns,
-              turn: bot.turns.turn?.kind === "sell" ? null : bot.turns.turn,
-              waiting: [...bot.turns.waiting, { key: sells.key, clicked: false }],
-            },
-          };
-    }),
-  };
-}
-
-/** HugoSMP confirms a payout in other words, and a bot pays out right then. */
-function otherAnswer(world: World): World {
-  const { presets } = world;
-  const bot = paysOut(world);
-  const payout = bot?.turns?.plan.tasks.find((one) => one.kind === "payout");
-  if (presets === null || bot === undefined || payout === undefined) {
-    return world;
-  }
-  const real = { ...presets.real, hugo: { ...presets.real.hugo, paid: OTHER_PAID } };
-  return withBot(withPresets(world, { real }), bot.name, (one) =>
-    one.turns === null ? one : { ...one, turns: askedNow(one.turns, payout.key) },
-  );
-}
-
-/** A text of someone else's login that `details` don't have yet. */
-const moreText = (details: Details): string | null =>
-  MORE_TEXTS.find((text) => !details.elsewhere.split("\n").includes(text)) ?? null;
+/** The bots `owner` put the preset `id` on: they lose it with the preset. Everybody else's keep it. */
+export const losesIt = ({ presets, bots }: World, { id, owner }: OwnPreset): readonly Bot[] =>
+  bots.filter(({ name }) => presets?.picks[name]?.id === id && presets.picks[name].by === owner);
 
 /**
- * afkfleet is updated, and brings a new version of HugoSMP's preset: another text for someone else's login,
- * and what the server's menu is called by now. `asks`: it also says something else about a corrected value.
+ * The preset `id` is deleted by its owner (D9-10). The bots they put it on go back to what ships for their
+ * server; on one without that, a job that needs a preset waits. Everybody else's bots keep what they accepted.
  */
-function newVersion(world: World, asks: boolean): World {
-  const old = world.presets?.shipped.hugo;
-  if (world.presets === null || old === undefined) {
+export function deleted(world: World, id: string): World {
+  const preset = world.presets?.own.find((one) => one.id === id);
+  if (world.presets === null || preset === undefined) {
     return world;
   }
-  const text = moreText(old.details);
-  const details = {
-    ...old.details,
-    title: world.presets.real.hugo.title,
-    elsewhere: text === null ? old.details.elsewhere : `${old.details.elsewhere}\n${text}`,
-  };
-  const [key] = asks ? (Object.keys(old.corrections) as DetailKey[]) : [];
-  if (key !== undefined) {
-    const says = RELEASE_SAYS[key] ?? details[key];
-    details[key] = says === details[key] ? `${says} now` : says;
-  }
-  return arrived(world, old, details);
-}
-
-/**
- * `details` ship from now on. A correction stays, unless the release says the same by now; where it says
- * something new about a corrected value, an admin is asked.
- */
-function arrived(world: World, old: Shipped, details: Details): World {
-  const { name } = serverOf("hugo");
-  let shipped: Shipped = { ...old, version: old.version + 1, details };
-  const asks: DetailKey[] = [];
-  for (const key of Object.keys(old.corrections) as DetailKey[]) {
-    if (old.corrections[key]?.text === details[key]) {
-      shipped = withoutCorrection(shipped, key);
-    } else if (details[key] !== old.details[key] || old.asks.includes(key)) {
-      asks.push(key);
-    }
-  }
-  shipped = { ...shipped, asks };
-  let next = happened(withShipped(world, "hugo", shipped), {
-    kind: "preset",
-    phrase: `was updated and brought version ${shipped.version} of the ${name} preset`,
-    bot: null,
-    subject: "afkfleet",
-  });
-  for (const bot of next.bots) {
-    const goesByIt = next.presets?.picks[bot.name] === undefined && bot.server === "hugo";
-    if (goesByIt && bot.state === "online") {
-      next = happened(next, {
-        kind: "preset",
-        phrase: `goes by version ${shipped.version} of the ${name} preset now`,
-        bot: bot.name,
-        byItself: true,
-      });
-    }
-  }
-  return next;
-}
-
-/** What an admin can put right in HugoSMP's shipped preset: what bots read there, and is otherwise. */
-const toPutRight = ({ shipped, real }: PresetWorld): readonly DetailKey[] =>
-  shipped.hugo === undefined
-    ? []
-    : differs(withCorrections(shipped.hugo), real.hugo).filter(
-        (key) => key !== "elsewhere" && detailOf(key).kind !== "command",
-      );
-
-/** Another admin puts right what the fleet's preset says of HugoSMP: a normal user only sees it end. */
-function fixedByAnother(world: World): World {
-  const { presets } = world;
-  if (presets === null) {
-    return world;
-  }
-  let next: World = { ...world, me: OTHER_ADMIN };
-  for (const key of toPutRight(presets)) {
-    next = corrected(next, "hugo", key, presets.real.hugo[key]);
-  }
-  return { ...next, me: world.me };
-}
-
-/** A preset that somebody else made and one of the bots here goes by. */
-const ofAnother = (world: World): OwnPreset | undefined =>
-  world.presets?.own.find(
-    (preset) =>
-      preset.owner !== world.me &&
-      Object.values(world.presets?.picks ?? {}).some((pick) => pick.id === preset.id),
-  );
-
-/** What the owner of a shared preset changes in it: a command, and a text. */
-const OWNERS_CHANGES: readonly Partial<Details>[] = [
-  {
-    balance: "/bal",
-    elsewhere: "You are online from another place\nAnother session took your seat",
-  },
-  { balance: "/balance", elsewhere: "You are online from another place" },
-];
-
-/** The owner of a shared preset changes it: the bots of others keep the old one until it's accepted. */
-function ownerChanges(world: World): World {
-  const preset = ofAnother(world);
-  if (preset === undefined) {
-    return world;
-  }
-  const change = OWNERS_CHANGES[preset.details.balance === "/bal" ? 1 : 0] ?? {};
-  const details = { ...preset.details, ...change };
-  const keys = differs(details, preset.details);
-  return happened(withOwn(world, { ...preset, version: preset.version + 1, details }), {
-    kind: "preset",
-    phrase: `changed ${keys.map(inWords).join(", ")} in the preset “${preset.name}”`,
-    bot: null,
-    subject: preset.owner,
-  });
-}
-
-/** Whoever says what became of a payout whose answer nobody knew. */
-export function payoutAnswered(world: World, name: string, arrived: boolean): World {
-  const unsure = world.bots.find((one) => one.name === name)?.turns?.unsure;
-  if (unsure == null) {
-    return world;
-  }
-  return happened(
-    withBot(world, name, (bot) =>
-      bot.turns === null
-        ? bot
-        : { ...bot, turns: { ...bot.turns, unsure: arrived ? null : { ...unsure, left: true } } },
-    ),
+  const back = losesIt(world, preset);
+  let next = happened(
+    withPresets(world, { own: world.presets.own.filter((one) => one !== preset) }),
     {
-      kind: "payout",
-      phrase: arrived
-        ? `said that ${name}'s payout arrived: it pays out again`
-        : `left ${name}'s payouts stopped`,
-      bot: name,
+      kind: "preset",
+      phrase: `deleted the preset “${preset.name}”`,
+      bot: null,
+      who: preset.owner,
     },
   );
+  for (const bot of back) {
+    const ships = world.presets.shipped[bot.server] !== undefined;
+    const now = ships ? `the ${serverOf(bot.server).name} preset` : "no preset";
+    next = happened(withPick(next, bot.name, null), {
+      kind: "preset",
+      phrase: `goes by ${now} from its next turn on: “${preset.name}” was deleted`,
+      bot: bot.name,
+      byItself: true,
+    });
+  }
+  return triesNow(withRepliesSettled(next), ({ name }) => back.some((one) => one.name === name));
+}
+
+/** Nobody should have to wait for the next sale to see what it meets: those of `isOf` that sell try it now. */
+export const triesNow = (world: World, isOf: (bot: Bot) => boolean): World => ({
+  ...world,
+  bots: world.bots.map((bot) => {
+    const sells = bot.turns?.plan.tasks.find((one) => one.kind === "sell");
+    return !isOf(bot) || bot.state !== "online" || bot.turns === null || sells === undefined
+      ? bot
+      : {
+          ...bot,
+          turns: {
+            ...bot.turns,
+            turn: bot.turns.turn?.kind === "sell" ? null : bot.turns.turn,
+            waiting: [...bot.turns.waiting, { key: sells.key, clicked: false }],
+          },
+        };
+  }),
+});
+
+/** Someone with Manage says that the bot `name` keeps a preset its owner deleted. */
+export function stays(world: World, name: string): World {
+  const pick = world.presets?.picks[name];
+  return pick === undefined || pick.stays
+    ? world
+    : happened(withPick(world, name, { ...pick, stays: true }), {
+        kind: "preset",
+        phrase: `kept ${pick.owner}'s deleted preset “${pick.name}” on ${name}`,
+        bot: name,
+      });
+}
+
+/** What the copy of a deleted preset is called. */
+export const copyName = (name: string): string => `My ${name}`.slice(0, 40);
+
+/** Someone with Manage makes the deleted preset on the bot `name` their own, `id`, and it stays there. */
+export function madeOwn(world: World, name: string, id: string): World {
+  const bot = world.bots.find((one) => one.name === name);
+  const by = bot === undefined ? null : goesBy(world, bot);
+  if (bot === undefined || by?.what !== "deleted") {
+    return world;
+  }
+  const { pick } = by;
+  const made: OwnPreset = {
+    id,
+    name: copyName(pick.name),
+    owner: world.me,
+    server: bot.server,
+    version: 1,
+    details: pick.details,
+    shared: false,
+    copied: null,
+  };
+  return happened(withPick(withOwn(world, made), name, pickOf(made, world.me)), {
+    kind: "preset",
+    phrase: `made “${made.name}”, a copy of ${pick.owner}'s deleted preset, and ${name} goes by it`,
+    bot: name,
+  });
 }
 
 /** What the world starts with. */
@@ -723,36 +549,45 @@ export const FIRST_SHIPPED = (details: Details, corrections: Shipped["correction
   version: FIRST_VERSION,
   details,
   corrections,
+  suggested: {},
   asks: [],
 });
 
 /** Who can put right what a job waits for, and where. */
 export type Fixer =
   /** The person themselves: in the shipped preset, or in one of their own. */
-  | { who: "me"; preset: { server: ServerId } | { own: string } }
+  | { who: "me"; preset: PresetRef }
   /** An admin, for everyone. */
   | { who: "admin" }
   /** The preset's owner. */
-  | { who: string; preset: { own: string } }
-  /** A shipped command: only a release, or a copy of one's own. */
-  | { who: "release" };
+  | { who: "owner"; name: string }
+  /** A shipped command: an admin can only suggest another one (D9-8). `me`: the person is one. */
+  | { who: "suggests"; me: boolean }
+  /** Somebody deleted the preset, so nobody can change it any more (D9-10). */
+  | { who: "gone"; name: string }
+  /** The bot goes by no preset: who manages it puts one on it. */
+  | { who: "none" };
 
-/** Who can put right what `bot` waits for: its preset's owner, an admin, or only a new release. */
+/** Who can put right what `bot` waits for, or what its preset doesn't know yet. */
 export function fixerOf(world: World, bot: Bot, key: DetailKey): Fixer {
-  const pick = world.presets?.picks[bot.name];
-  const preset = world.presets?.own.find((one) => one.id === pick?.id);
-  if (preset !== undefined) {
-    const own = { own: preset.id };
-    return preset.owner === world.me
-      ? { who: "me", preset: own }
-      : { who: preset.owner, preset: own };
+  const by = goesBy(world, bot);
+  const admin = world.persona === "admin";
+  switch (by.what) {
+    case "own":
+      return by.preset.owner === world.me
+        ? { who: "me", preset: { own: by.preset.id } }
+        : { who: "owner", name: by.preset.owner };
+    case "deleted":
+      return { who: "gone", name: by.pick.owner };
+    case "none":
+      return { who: "none" };
+    case "shipped":
+      return detailOf(key).kind === "command"
+        ? { who: "suggests", me: admin }
+        : admin
+          ? { who: "me", preset: { server: bot.server } }
+          : { who: "admin" };
   }
-  if (detailOf(key).kind === "command") {
-    return { who: "release" };
-  }
-  return world.persona === "admin"
-    ? { who: "me", preset: { server: bot.server } }
-    : { who: "admin" };
 }
 
 /** The bots that wait since `known` doesn't fit their server, with what they see instead. */

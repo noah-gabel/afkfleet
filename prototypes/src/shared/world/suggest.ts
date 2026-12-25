@@ -1,0 +1,209 @@
+// D9: what one person suggests and another one takes. A payout's answer that a preset doesn't know goes to
+// whoever may change that preset (D9-7), and a renamed command from an admin to whoever holds Manage on a bot
+// (D9-8). A suggestion by itself changes no preset and no bot.
+import { happened, withBot } from "./change";
+import { serverOf } from "./jobs";
+import {
+  detailsOf,
+  goesBy,
+  isSameRef,
+  knownTo,
+  refFor,
+  withPresets,
+  withRepliesSettled,
+  withShipped,
+} from "./known";
+import {
+  type DetailKey,
+  detailOf,
+  inWords,
+  type PresetRef,
+  type Reply,
+  withBlanks,
+  wrongIn,
+} from "./presets";
+import { changedTo, corrected } from "./servers";
+import type { Bot, ServerId, World } from "./types";
+
+/** Whether the person may change the preset `ref`: an admin a shipped one, its owner any other. */
+export function mayChange(world: World, ref: PresetRef): boolean {
+  return "own" in ref
+    ? world.presets?.own.some((one) => one.id === ref.own && one.owner === world.me) === true
+    : world.persona === "admin";
+}
+
+/** What's suggested as the answer to a payout in the preset `ref`, for who may change it. */
+export const repliesAt = (world: World, ref: PresetRef): readonly Reply[] =>
+  mayChange(world, ref)
+    ? (world.presets?.replies ?? []).filter((one) => isSameRef(one.preset, ref))
+    : [];
+
+/** How many of them wait for the person. */
+export const repliesWaiting = (world: World): number =>
+  (world.presets?.replies ?? []).filter((one) => mayChange(world, one.preset)).length;
+
+/** `the HugoSMP preset`, or `the preset “My HugoSMP”`. */
+function presetWords({ presets }: World, ref: PresetRef): string {
+  return "own" in ref
+    ? `the preset “${presets?.own.find((one) => one.id === ref.own)?.name ?? ""}”`
+    : `the ${serverOf(ref.server).name} preset`;
+}
+
+/**
+ * What the server answered to the payout of `bot` that nobody can tell about, as it would be suggested: who
+ * was paid and how much are blanks before anybody else sees it. Null where there's nothing to suggest: only
+ * a player wrote something, the line can't be told from any other, or nobody can change the preset.
+ */
+export function replyOf(world: World, bot: Bot): { preset: PresetRef; text: string } | null {
+  const unsure = bot.turns?.unsure;
+  const preset = refFor(world, bot);
+  if (unsure == null || unsure.from !== null || preset === null) {
+    return null;
+  }
+  const text = withBlanks("paid", unsure.said, [unsure.to]);
+  return text === null ? null : { preset, text };
+}
+
+/** `who` suggests `text` as the answer to a payout. The same sentence again is no second suggestion. */
+export function replySuggested(
+  world: World,
+  { preset, text }: Pick<Reply, "preset" | "text">,
+  who: string,
+): World {
+  if (world.presets === null) {
+    return world;
+  }
+  const isIt = (one: Reply) => one.text === text && isSameRef(one.preset, preset);
+  const before = world.presets.replies.find(isIt);
+  if (before?.by.includes(who) || detailsOf(world, preset)?.paid === text) {
+    return world;
+  }
+  const reply = { preset, text, by: [...(before?.by ?? []), who], at: world.clock };
+  const next = withPresets(world, {
+    replies: [...world.presets.replies.filter((one) => !isIt(one)), reply],
+  });
+  return happened(next, {
+    kind: "preset",
+    phrase: `suggested “${text}” as the server's answer to a payout in ${presetWords(world, preset)}`,
+    bot: null,
+    who,
+  });
+}
+
+/** "Add it": whoever may change the preset takes the sentence into it. */
+export function replyAdded(world: World, { preset, text }: Pick<Reply, "preset" | "text">): World {
+  if (!mayChange(world, preset)) {
+    return world;
+  }
+  if ("server" in preset) {
+    return corrected(world, preset.server, "paid", text);
+  }
+  const own = world.presets?.own.find((one) => one.id === preset.own);
+  return own === undefined
+    ? world
+    : happened(
+        withRepliesSettled(changedTo(world, { ...own, details: { ...own.details, paid: text } })),
+        {
+          kind: "preset",
+          phrase: `changed ${inWords("paid")} in the preset “${own.name}”`,
+          bot: null,
+        },
+      );
+}
+
+/**
+ * Whoever says what became of a payout whose answer nobody knew. That it arrived also suggests that answer to
+ * whoever may add it; that it stays stopped suggests nothing.
+ */
+export function payoutAnswered(world: World, name: string, arrived: boolean): World {
+  const bot = world.bots.find((one) => one.name === name);
+  const unsure = bot?.turns?.unsure;
+  if (bot === undefined || unsure == null) {
+    return world;
+  }
+  const reply = arrived ? replyOf(world, bot) : null;
+  const next = happened(
+    withBot(world, name, (one) =>
+      one.turns === null
+        ? one
+        : { ...one, turns: { ...one.turns, unsure: arrived ? null : { ...unsure, left: true } } },
+    ),
+    {
+      kind: "payout",
+      phrase: arrived
+        ? `said that ${name}'s payout arrived: it pays out again`
+        : `left ${name}'s payouts stopped`,
+      bot: name,
+    },
+  );
+  return reply === null ? next : replySuggested(next, reply, world.me);
+}
+
+/** An admin suggests the command `text` in the place of a shipped one. No bot changes because of that. */
+export function commandSuggested(
+  world: World,
+  server: ServerId,
+  key: DetailKey,
+  text: string,
+  who: string = world.me,
+): World {
+  const shipped = world.presets?.shipped[server];
+  const isCommand = detailOf(key).kind === "command" && text !== "" && wrongIn(key, text) === null;
+  const isNew = text !== shipped?.details[key] && text !== shipped?.suggested[key]?.text;
+  if (shipped === undefined || !isCommand || !isNew) {
+    return world;
+  }
+  const next = withShipped(world, server, {
+    ...shipped,
+    suggested: { ...shipped.suggested, [key]: { text, who, at: world.clock } },
+    asks: shipped.asks.filter((one) => one !== key),
+  });
+  return happened(next, {
+    kind: "preset",
+    phrase: `suggested ${text} in place of ${shipped.details[key]} in the ${serverOf(server).name} preset`,
+    bot: null,
+    who,
+  });
+}
+
+/** A command an admin suggests that a bot doesn't type yet, and what it types in its place now. */
+export interface Suggestion {
+  key: DetailKey;
+  text: string;
+  now: string;
+}
+
+/** What's suggested to whoever holds Manage on `bot`, which goes by the preset that ships. */
+export function suggestedTo(world: World, bot: Bot): readonly Suggestion[] {
+  const by = goesBy(world, bot);
+  if (by.what !== "shipped") {
+    return [];
+  }
+  const known = knownTo(world, bot);
+  return (Object.keys(by.shipped.suggested) as DetailKey[]).flatMap((key) => {
+    const text = by.shipped.suggested[key]?.text;
+    return text === undefined || text === known[key] ? [] : [{ key, text, now: known[key] }];
+  });
+}
+
+/** Someone with Manage on `names` lets them all type the command suggested for `key`. */
+export function commandTaken(world: World, key: DetailKey, names: readonly string[]): World {
+  let next = world;
+  for (const bot of world.bots.filter((one) => names.includes(one.name))) {
+    const one = suggestedTo(world, bot).find((suggestion) => suggestion.key === key);
+    if (one !== undefined && next.presets !== null) {
+      const { takes } = next.presets;
+      next = happened(
+        withPresets(next, {
+          takes: { ...takes, [bot.name]: { ...takes[bot.name], [key]: one.text } },
+        }),
+        {
+          kind: "preset",
+          phrase: `accepted the suggested ${one.text} in place of ${one.now} for ${bot.name}`,
+          bot: bot.name,
+        },
+      );
+    }
+  }
+  return next;
+}

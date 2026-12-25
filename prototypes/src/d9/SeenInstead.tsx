@@ -4,6 +4,7 @@ import { useComing } from "../shared/motion/useComing";
 import { Button } from "../shared/ui";
 import { type DetailKey, detailOf, type Picked } from "../shared/world/presets";
 import { heldOn } from "../shared/world/servers";
+import { repliesAt, replyOf } from "../shared/world/suggest";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Value } from "./Value";
@@ -23,15 +24,22 @@ export function SeenInstead({
   onUse: (value: string) => void;
 }) {
   const { world } = useWorld();
-  const { picks, real } = presetsOf(world);
+  const { picks } = presetsOf(world);
   const held = heldOn(world, (bot) => isOf(bot, picks)).find((one) => one.key === of);
+  // Only what the server itself wrote, and with blanks: a player's chat is no answer (D9-7).
   const unsure =
     of === "paid"
-      ? world.bots.find((bot) => isOf(bot, picks) && bot.turns?.unsure != null)
+      ? world.bots.find((bot) => isOf(bot, picks) && replyOf(world, bot) !== null)
       : undefined;
   const bot = held?.bot ?? unsure;
-  const sees = held?.sees ?? (unsure === undefined ? "" : real[unsure.server].paid);
-  return bot === undefined || value === sees ? null : (
+  const reply = unsure === undefined ? null : replyOf(world, unsure);
+  const sees = held?.sees ?? reply?.text ?? "";
+  // Somebody has suggested the same sentence, which stands there with its own button.
+  const isSuggested =
+    held === undefined &&
+    reply !== null &&
+    repliesAt(world, reply.preset).some((one) => one.text === sees);
+  return bot === undefined || value === sees || isSuggested ? null : (
     <Offer key={sees} of={of} bot={bot} sees={sees} onUse={() => onUse(sees)} />
   );
 }

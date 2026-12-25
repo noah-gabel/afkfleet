@@ -30,6 +30,8 @@ export interface Event {
   byItself?: boolean;
   /** What did it, where that's neither a user nor a bot. */
   subject?: string;
+  /** Who did it, where that's somebody else than the signed-in user. */
+  who?: string;
 }
 
 /** `world` with one more event, now: the signed-in user's doing, or the bot's own. */
@@ -44,9 +46,9 @@ export function happened(world: World, event: Event): World {
         day: 0,
         time: timeOfDay(world.clock),
         kind: event.kind,
-        subject: event.subject ?? (own && event.bot !== null ? event.bot : world.me),
+        subject: event.subject ?? event.who ?? (own && event.bot !== null ? event.bot : world.me),
         phrase: event.phrase,
-        who: own || event.subject !== undefined ? null : world.me,
+        who: own || event.subject !== undefined ? null : (event.who ?? world.me),
         bot: event.bot,
       },
       ...world.events.slice(0, EVENTS_KEPT),

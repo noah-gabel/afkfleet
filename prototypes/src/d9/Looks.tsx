@@ -174,7 +174,8 @@ export function MenuSheet({
       ) : own.opened?.what === "said" ? (
         <>
           <p>
-            No menu opened. {name} said: “{own.opened.text}”
+            No menu opened. {bot.name} typed <span className="font-mono">{command}</span>, and{" "}
+            {name} said: “{own.opened.text}”
           </p>
           <p className="text-muted-foreground">
             Try another command, or type the menu's title and the button's name by hand.
