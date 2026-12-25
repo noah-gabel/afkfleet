@@ -26,6 +26,8 @@
 //!   function. Step-up is checked by the step-up actions themselves, with
 //!   [`AuthUser::stepped_up_at`] and `fleet_core::auth::is_stepped_up`.
 
+use std::sync::Arc;
+
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use chrono::{DateTime, Utc};
@@ -35,7 +37,8 @@ use fleet_core::id::SessionId;
 use tracing::{Span, debug, field};
 
 use super::bearer::bearer;
-use crate::app::auth::{AuthenticateError, RejectedAccess};
+use crate::app::auth::{AuthenticateError, RejectedAccess, SocketCheckError, SocketSession};
+use crate::app::events::Rights;
 use crate::http::error::ApiError;
 use crate::http::middleware::USER_ID;
 use crate::http::router::AppState;
@@ -94,6 +97,67 @@ impl AuthUser {
         resource: &ResourceContext,
     ) -> Result<(), AuthzError> {
         authorize(&self.actor, permission, resource)
+    }
+
+    /// Asks again who's asking, behind a request's body: for a route that
+    /// takes a body and writes nothing (`.claude/rules/server.md`; ADR-0063,
+    /// C6). This extractor read the session and the role before the body,
+    /// which can come as late as the request's timeout allows, and a route
+    /// that writes nothing has no transaction that reads them again.
+    ///
+    /// First the session, as a live events socket checks its own
+    /// ([`TokenService::check_socket`]): the rights know users alone, so
+    /// nothing in them says that it was revoked. Then the rights as they are
+    /// now ([`Rights::stands`]). Whoever was logged out, revoked, disabled or
+    /// given another role meanwhile, or whose token ran out, is refused as
+    /// their next request will be. It's one read of one row more.
+    ///
+    /// The rights it judged on are handed back, as new as the last commit,
+    /// for a handler that judges more on them. `what` names the request in
+    /// the refusal's one `debug` line.
+    ///
+    /// # Errors
+    /// [`ApiError::Unauthorized`] for a session or a user that no longer
+    /// is who asked; a store's error as every handler's.
+    ///
+    /// [`TokenService::check_socket`]: crate::app::auth::TokenService::check_socket
+    /// [`Rights::stands`]: crate::app::events::Rights::stands
+    pub(crate) async fn asks_again(
+        &self,
+        state: &AppState,
+        what: &'static str,
+    ) -> Result<Arc<Rights>, ApiError> {
+        let session = SocketSession {
+            actor: self.actor,
+            session_id: self.session_id,
+            times: self.times,
+        };
+        let gone = |reason: &str| {
+            debug!(
+                reason,
+                what,
+                user_id = %session.actor.id,
+                session_id = %session.session_id,
+                "a request was refused: its session ended while its body came"
+            );
+            ApiError::Unauthorized
+        };
+        state
+            .tokens
+            .check_socket(&session)
+            .await
+            .map_err(|error| match error {
+                SocketCheckError::Refused(reason) => gone(reason),
+                SocketCheckError::Store(error) => ApiError::from(error),
+            })?;
+        let rights = state.events.rights();
+        let rights = rights.at_least(rights.count()).await?;
+        if !rights.stands(&self.actor) {
+            // Changed by a commit since the check: judged as who they were,
+            // an Admin made a Member would still be one.
+            return Err(gone("its user changed"));
+        }
+        Ok(rights)
     }
 }
 
