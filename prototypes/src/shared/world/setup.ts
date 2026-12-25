@@ -3,6 +3,7 @@
 // PC is made up: nothing here looks at a real one. Its times go by the world's clock, so "Fast" shortens
 // every wait. An account that needs an admin's word doesn't hold anything up: its bot is set up and started
 // meanwhile, and begins by itself once it's approved.
+import type { SetupOption } from "../../frame/choices";
 import { isOn } from "../bot/state";
 import { happened, withBot } from "./change";
 import { type CertificateFile, FLEET, INVITE_LIVES } from "./invitation";
@@ -76,6 +77,8 @@ export type DoorStep =
 /** The pages before the app, and what's filled in on them. */
 export interface Door {
   step: DoorStep;
+  /** The new first screens: which of the two ways in was chosen; null while neither is. */
+  way: "invitation" | "sign-in" | null;
   /** The pasted invitation, or an address alone. */
   text: string;
   name: string;
@@ -92,8 +95,12 @@ export interface Door {
 
 /** The two steps that can wait. */
 export type Optional = "minecraft" | "pictures";
+/** Option E: the guide's pages after the door. */
+export type StartPage = "account" | Optional | "ready";
 
 export interface SetupWorld {
+  /** Which of D6's options this is: another one starts anew. */
+  option: SetupOption;
   role: Role;
   door: Door;
   /** The person's sign-in on this fleet: `made` is one whose 2FA was never finished. */
@@ -125,8 +132,20 @@ export interface SetupWorld {
   end: End;
   /** Whether the fleet has a certificate of its own, which an invitation then says. */
   ownCa: boolean;
-  /** Option A: what was put off, and whether the guide was left or has ended. */
-  guide: { later: readonly Optional[]; at: "on" | "left" | "over" };
+  /**
+   * Options A and E: what was put off, and whether the guide was left or has ended. E's alone: which of its
+   * pages is open, so the app comes back to it, and which it has: how the account is handled is told once.
+   */
+  guide: {
+    later: readonly Optional[];
+    at: "on" | "left" | "over";
+    page: StartPage;
+    pages: readonly StartPage[];
+  };
+  /** Option E: the passage from the guide into the app, once, and then its greeting until the next visit. */
+  welcome: "to-come" | "plays" | "stands" | "over";
+  /** Option E: the person has seen that their first bot is online, and how to play as it. */
+  isTold: boolean;
   /** Option B: whether the person put the list away or asked for it. */
   list: "itself" | "away" | "asked";
   /** How often the app was opened: another number is another start of it. */
@@ -142,6 +161,7 @@ const NEXT_VERSION = "26.5";
 
 const CLOSED: Door = {
   step: "connect",
+  way: null,
   text: "",
   name: "",
   password: "",
@@ -151,7 +171,18 @@ const CLOSED: Door = {
   file: null,
 };
 
-export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
+const NOTHING_SET: readonly Optional[] = ["minecraft", "pictures"];
+
+/** Option E's guide from its first page. */
+const guideFrom = (hasRead: boolean): SetupWorld["guide"] => ({
+  later: [],
+  at: "on",
+  page: hasRead ? "minecraft" : "account",
+  pages: [...(hasRead ? [] : ["account" as const]), ...NOTHING_SET, "ready"],
+});
+
+export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): SetupWorld => ({
+  option,
   role,
   door: CLOSED,
   // The Owner's sign-in is made on the server's host, before there's anyone to invite them.
@@ -171,7 +202,13 @@ export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   game: null,
   end: "works",
   ownCa: false,
-  guide: { later: [], at: isReady ? "over" : "on" },
+  guide: {
+    ...guideFrom(false),
+    // Whoever had the app before the guide was never asked: the card offers it.
+    ...(isReady ? { at: "over", later: option === "e" ? NOTHING_SET : [] } : {}),
+  },
+  welcome: isReady ? "over" : "to-come",
+  isTold: isReady,
   list: "itself",
   opened: 0,
 });
@@ -214,6 +251,13 @@ export type SetupAction =
   | { do: "pictures"; from: SetupWorld["pictures"] }
   | { do: "later"; what: Optional }
   | { do: "guide"; at: SetupWorld["guide"]["at"] }
+  /** Option E: another page of the guide. */
+  | { do: "guide-page"; page: StartPage }
+  /** Option E: out of the guide and into the app; what isn't done by then is for later. */
+  | { do: "finish-guide"; at: "left" | "over" }
+  | { do: "welcome"; is: SetupWorld["welcome"] }
+  /** Option E: the card has said that the first bot is online. */
+  | { do: "told" }
   | { do: "list"; is: SetupWorld["list"] }
   | { do: "invite"; role: "Admin" | "Member" }
   /** Another PC: what belongs to one is gone, the account and its bots are as they were. */
@@ -384,6 +428,22 @@ export function setUp(world: World, action: SetupAction): World {
       });
     case "guide":
       return withSetup(world, { guide: { ...setup.guide, at: action.at } });
+    case "guide-page":
+      return withSetup(world, { guide: { ...setup.guide, page: action.page } });
+    case "finish-guide":
+      return withSetup(world, {
+        game: null,
+        guide: {
+          ...setup.guide,
+          at: action.at,
+          later: NOTHING_SET.filter((what) => setup[what] === null),
+        },
+        welcome: setup.welcome === "to-come" ? "plays" : setup.welcome,
+      });
+    case "welcome":
+      return withSetup(world, { welcome: action.is });
+    case "told":
+      return withSetup(world, { isTold: true });
     case "list":
       return withSetup(world, { list: action.is });
     case "invite":
@@ -427,6 +487,8 @@ export function setUp(world: World, action: SetupAction): World {
     case "new-pc":
       return {
         ...withSetup(emptyPc(world, setup), {
+          // What belongs to the PC is asked for again, and what was read once isn't.
+          ...(setup.option === "e" ? { guide: guideFrom(setup.hasRead), welcome: "to-come" } : {}),
           door: CLOSED,
           signIn: { is: setup.signIn.is, name: world.me },
           codeSince: null,
@@ -438,6 +500,7 @@ export function setUp(world: World, action: SetupAction): World {
       return withSetup(world, {
         opened: setup.opened + 1,
         codeSince: null,
+        welcome: setup.welcome === "to-come" ? "to-come" : "over",
         game: setup.game?.state === "playing" ? setup.game : null,
         // The app keeps the server's address, and with a sign-in made there it asks for that.
         ...(world.ready
@@ -445,7 +508,9 @@ export function setUp(world: World, action: SetupAction): World {
           : {
               door: {
                 ...CLOSED,
-                ...(setup.signIn.is === "none" ? {} : { step: "log-in", text: FLEET }),
+                ...(setup.signIn.is === "none"
+                  ? {}
+                  : { step: "log-in", way: "sign-in", text: FLEET }),
               },
             }),
       });
@@ -459,7 +524,11 @@ const emptyPc = (world: World, setup: SetupWorld): World =>
     noThanks: false,
     pictures: null,
     game: null,
-    guide: { ...setup.guide, later: [] },
+    guide: {
+      ...setup.guide,
+      // In option E the card offers what was left, and on another PC that's all of it.
+      later: setup.option === "e" && setup.guide.at !== "on" ? NOTHING_SET : [],
+    },
   });
 
 /** The door is behind the person, who's called `name` from now on. */

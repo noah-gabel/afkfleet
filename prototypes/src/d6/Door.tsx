@@ -13,7 +13,7 @@ import { type Found, foundIn } from "../shared/world/found";
 import { fingerprintOf, isRefused, isSilent } from "../shared/world/invitation";
 import type { Door as DoorState, SetupAction } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
-import { doorStops, guideStops, PageFrame } from "./Page";
+import { doorStops, guideStops, PageFrame, type Rail } from "./Page";
 import { Tick } from "./Tick";
 import { Digits, RecoveryCodes, ScanIt } from "./TwoFactor";
 
@@ -22,10 +22,10 @@ const ANSWERS = 900;
 const GIVES_UP = 3_500;
 
 type Change = (change: Partial<DoorState>) => void;
-type Frame = Pick<Parameters<typeof PageFrame>[0], "hasRail" | "stops" | "at" | "page">;
+type Frame = Pick<Parameters<typeof PageFrame>[0], "rail" | "stops" | "at" | "page">;
 
-const stopsOf = (isKnown: boolean, hasRail: boolean) =>
-  hasRail ? guideStops(isKnown) : doorStops(isKnown);
+const stopsOf = (isKnown: boolean, rail: Rail) =>
+  rail === "steps" ? guideStops(isKnown) : doorStops(isKnown);
 
 /** Which of the door's steps a page belongs to. */
 const STOP_OF = {
@@ -38,8 +38,8 @@ const STOP_OF = {
   "log-in-code": "six-digits",
 } as const;
 
-/** The door's page. `hasRail`: option A, whose guide goes on after it. */
-export function Door({ hasRail }: { hasRail: boolean }) {
+/** The door's page. `rail`: in A and E a guide goes on after it. */
+export function Door({ rail }: { rail: Rail }) {
   const { world, act } = useWorld();
   const { setup } = world;
   if (setup === null) {
@@ -51,8 +51,8 @@ export function Door({ hasRail }: { hasRail: boolean }) {
   // On the first page, what's typed there says it.
   const isKnown = door.step === "log-in" || door.step === "log-in-code";
   const frame = {
-    hasRail,
-    stops: stopsOf(isKnown, hasRail),
+    rail,
+    stops: stopsOf(isKnown, rail),
     at: STOP_OF[door.step],
     page: door.step,
   };
@@ -234,7 +234,7 @@ function Connect({
   return (
     <PageFrame
       {...frame}
-      stops={stopsOf(isKnown || (address !== null && code === null), frame.hasRail)}
+      stops={stopsOf(isKnown || (address !== null && code === null), frame.rail)}
       name="door-connect"
       title="Connect"
       footer={

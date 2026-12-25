@@ -50,7 +50,7 @@ function GuidePage({ name, title, footer, children }: ComponentProps<typeof Shee
       stops={guideStops(world.setup?.role === "Owner")}
       at={stop}
       later={later}
-      hasRail
+      rail="steps"
       leave={leave}
       {...(onLater === null
         ? {}

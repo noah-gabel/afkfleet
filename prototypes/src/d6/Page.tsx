@@ -1,11 +1,15 @@
-// The frame every page before the app has: the door's in each option, and in option A the guide's after it.
-// The card stays where it is and as high as it is from page to page, and what's longer scrolls in it. In A a
-// rail beside it says which steps there are; in the others the door's steps are short bars over the page.
-import { CheckIcon } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+// The frame every page before the app has: the door's in each option, and in A and E the guide's after it. The
+// card stays where it is and as high as it is from page to page, and what's longer scrolls in it. Beside it
+// stands a rail: in A all the steps, in E a few stages (Stages.tsx). In the others the door's steps are short
+// bars over the page.
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { Logo, Wordmark } from "../shared/Brand";
 import { arrive } from "../shared/motion/acts";
 import { cx, ScreenTitle } from "../shared/ui";
+import { PassageContext, StageHere, type StageId, Stages, StopMark } from "./Stages";
+
+/** What says where one is: every step in a rail, a few stages in one, or bars over the page. */
+export type Rail = "steps" | "stages" | "bars";
 
 export interface Stop {
   id: string;
@@ -49,7 +53,8 @@ export function PageFrame({
   stops,
   at,
   later = [],
-  hasRail,
+  rail,
+  stage = "joining",
   aside,
   leave,
   footer,
@@ -65,8 +70,9 @@ export function PageFrame({
   at: string;
   /** The steps that were put off. */
   later?: readonly string[];
-  /** Option A: the steps stand beside the page, all of them. */
-  hasRail: boolean;
+  rail: Rail;
+  /** Option E: which stage `stops` are the pages of. */
+  stage?: StageId;
   /** What stands at the title's right. */
   aside?: ReactNode;
   /** The way out of the guide, under its rail. */
@@ -85,6 +91,16 @@ export function PageFrame({
     }
   }, [page]);
   const card = useRef<HTMLElement>(null);
+  const passage = useContext(PassageContext);
+  // Where it stood last: the app's window grows out of it (Welcome.tsx).
+  useLayoutEffect(() => {
+    const element = card.current;
+    return () => {
+      if (passage !== null && element !== null) {
+        passage.card = element.getBoundingClientRect();
+      }
+    };
+  }, [passage]);
   const had = useRef(false);
   // A button that turns into another one, or goes, takes the focus with it: then the page keeps it, so a
   // keyboard goes on from here and not from the window's start.
@@ -93,15 +109,17 @@ export function PageFrame({
       card.current?.focus({ preventScroll: true });
     }
   });
+  const here = { stage, page: index + 1, of: stops.length };
   return (
     <div className="@container/page flex h-full">
       <div
         className={cx(
           "m-auto flex h-[42rem] max-h-full w-full items-stretch justify-center gap-6 p-4",
-          hasRail ? "max-w-4xl" : "max-w-xl",
+          rail === "bars" ? "max-w-xl" : "max-w-4xl",
         )}
       >
-        {hasRail ? (
+        {rail === "stages" ? <Stages {...here} brand={<Brand />} leave={leave} /> : null}
+        {rail === "steps" ? (
           <nav
             aria-label="The setup's steps"
             data-name="guide-rail"
@@ -151,7 +169,8 @@ export function PageFrame({
           }}
           className="relative m-0! flex w-full min-w-0 max-w-lg flex-col gap-4 surface-sheet p-5 outline-none"
         >
-          {hasRail ? null : (
+          {rail === "stages" ? <StageHere {...here} leave={leave} /> : null}
+          {rail !== "bars" ? null : (
             <div className="flex items-center gap-3">
               <Brand />
               <span className="ml-auto text-note text-muted-foreground">
@@ -159,7 +178,7 @@ export function PageFrame({
               </span>
             </div>
           )}
-          {hasRail ? null : (
+          {rail !== "bars" ? null : (
             <div data-name="first-run-steps" aria-hidden="true" className="flex gap-1">
               {stops.map((stop, nth) => (
                 <span
@@ -197,26 +216,3 @@ const Brand = () => (
     <Wordmark />
   </span>
 );
-
-/** Where a step is: a tick, a ring filled for the one that's open, or an empty ring. */
-export function StopMark({ is }: { is: "done" | "now" | "next" | "later" }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cx(
-        "inline-flex size-5 shrink-0 items-center justify-center rounded-full border",
-        is === "done"
-          ? "border-success text-success"
-          : is === "now"
-            ? "border-primary"
-            : "border-input",
-      )}
-    >
-      {is === "done" ? (
-        <CheckIcon className="size-3" />
-      ) : is === "now" ? (
-        <span className="size-2 rounded-full bg-primary" />
-      ) : null}
-    </span>
-  );
-}

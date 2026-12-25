@@ -21,6 +21,7 @@ import { useWorld } from "../shared/world/world";
 import { BarButton, Choice } from "./BarButton";
 import {
   type Choices,
+  FIRST_SCREENS,
   hasPresets,
   known,
   MOVES,
@@ -84,6 +85,15 @@ export function Bar({
             />
           )}
         </>
+      ) : null}
+      {/* Beside the option and apart from it: it goes with each of them, and nothing starts over. */}
+      {choices.topic === "d6" ? (
+        <Choice
+          name="First screens"
+          values={FIRST_SCREENS}
+          value={choices.first}
+          onChange={(first) => onChange({ first })}
+        />
       ) : null}
       <Choice name="Look" values={LOOK_NAMES} value={choices.look} onChange={onLook} />
       <Choice name="Motion" values={MOVES} value={choices.moves} onChange={onMoves} />

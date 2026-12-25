@@ -19,8 +19,10 @@ export type Topic = "d1" | "d3" | "d6" | "d9";
 export type OptionId = "a" | "b" | "c" | "d" | "e";
 /** D3's three options, all inside D1's option E. */
 export type ActivityOption = "a" | "b" | "c";
-/** D6's three, and D, the one their reviews led to; each around D9 as it was decided. */
-export type SetupOption = "a" | "b" | "c" | "d";
+/** D6's three, D, the one their reviews led to, and E, the user's; each around D9 as it was decided. */
+export type SetupOption = "a" | "b" | "c" | "d" | "e";
+/** D6: the pages before anybody is signed in, as they were or new. It goes with every option. */
+export type FirstScreens = "old" | "new";
 /** D6: what a new friend is on the server. Only the Owner's accounts need nobody's approval. */
 export type NewRole = "member" | "admin" | "owner";
 /** D6: how Prism's instance is told: by a shortcut, by its folder's name, or by either. */
@@ -62,6 +64,7 @@ export interface Choices {
   role: NewRole;
   pc: PcId;
   instance: InstanceWay;
+  first: FirstScreens;
   /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
   tuning: Tuning;
   /** Which of the panel's alternatives to the user's own version are on, in its order. */
@@ -102,6 +105,11 @@ export const SETUP_OPTIONS: Values<SetupOption> = [
   { value: "b", label: "B · A list" },
   { value: "c", label: "C · When needed" },
   { value: "d", label: "D · One card" },
+  { value: "e", label: "E · Guide, then a card" },
+];
+export const FIRST_SCREENS: Values<FirstScreens> = [
+  { value: "old", label: "As they were" },
+  { value: "new", label: "New" },
 ];
 export const ROLES: Values<NewRole> = [
   { value: "member", label: "Member" },
@@ -214,6 +222,7 @@ export function parseChoices(hash: string): Choices {
     role: known(ROLES, given.get("role")) ?? "member",
     pc: known(PCS, given.get("pc")) ?? "prism",
     instance: known(INSTANCE_WAYS, given.get("inst")) ?? "both",
+    first: known(FIRST_SCREENS, given.get("first")) ?? "old",
     tuning: parseTuning(given.get("tune"), look),
     alternatives: inOrder((given.get("alt") ?? "").split(",").filter(isAlternative)),
     panel: given.get("panel") === "open",
@@ -237,6 +246,7 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
   role: (value, topic) => topic === "d6" && known(ROLES, value) !== null,
   pc: (value, topic) => topic === "d6" && known(PCS, value) !== null,
   inst: (value, topic) => topic === "d6" && known(INSTANCE_WAYS, value) !== null,
+  first: (value, topic) => topic === "d6" && known(FIRST_SCREENS, value) !== null,
   tune: (value) => unreadTuning(value).length === 0,
   alt: (value) => value.split(",").every(isAlternative),
   lab: (value) => value === "open",
@@ -260,6 +270,7 @@ export function unreadOf(hash: string): readonly string[] {
 export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
   const { panel, names, right, alternatives, role, pc, instance } = choices;
+  const screens = topic === "d6" ? `&first=${choices.first}` : "";
   const first = topic === "d9" ? "" : only === null ? `&o=${option}` : `&only=${only}`;
   const last =
     topic === "d1"
@@ -270,7 +281,7 @@ export function formatChoices(choices: Choices): string {
   const tune = formatTuning(look, choices.tuning);
   const alt = alternatives.length === 0 ? "" : `&alt=${alternatives.join(",")}`;
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
-  return `#topic=${topic}${first}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${
+  return `#topic=${topic}${first}${screens}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${
     tune === "" ? "" : `&tune=${tune}`
   }${alt}${frame}`;
 }

@@ -1,10 +1,15 @@
-// Option D (D6): one small card on the overview that says only the next thing: add a bot, wait for an admin,
-// and once a bot is online the two offers, one at a time. It keeps its height from one to the next, and after
-// the last one it says where both are from now on, until the next visit: nothing goes away under the pointer.
+// Options D and E (D6): one small card on the overview that says only the next thing: add a bot, wait for an
+// admin, and once a bot is online the two offers, one at a time. In E the guide has asked for both already, so
+// it says what's ready, offers only what was left for later, and at the end once that the bot is online and how
+// to play as it. It keeps its height from one to the next, and what it said last stays until the next visit:
+// nothing goes away under the pointer.
+import { CircleCheckIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CopyOut } from "../d9/CopyOut";
+import { isOnline } from "../shared/bot/state";
 import { useShell } from "../shared/shell";
 import { Button, Panel } from "../shared/ui";
+import type { World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { GamePictures } from "./GamePictures";
 import { approversLine } from "./Linking";
@@ -16,9 +21,22 @@ export function NextCard() {
   const { world, act } = useWorld();
   const { openBot, openLink, openSetup } = useShell();
   const [open, setOpen] = useState<"minecraft" | "pictures" | null>(null);
-  const next = nextThing(world);
+  const due = nextThing(world);
   const hadSome = useRef(false);
-  hadSome.current ||= next !== null;
+  hadSome.current ||= due !== null;
+  /** Said once, and it stays for this visit while it's true. */
+  const [online, setOnline] = useState<string | null>(null);
+  const isOnlineNow = due?.is === "online" ? due.bot : null;
+  useEffect(() => {
+    if (isOnlineNow !== null) {
+      setOnline(isOnlineNow);
+      act({ type: "setup", step: { do: "told" } });
+    }
+  }, [isOnlineNow, act]);
+  const next: NextThing | null =
+    due === null && world.bots.some((one) => one.name === online && isOnline(one))
+      ? { is: "online", bot: online ?? "" }
+      : due;
   const card = useRef<HTMLFieldSetElement>(null);
   const hadFocus = useRef(false);
   // What comes next has other buttons, and one that goes takes the focus with it: then the card keeps it.
@@ -27,7 +45,7 @@ export function NextCard() {
       card.current?.focus({ preventScroll: true });
     }
   });
-  const words = wordsOf(next, world.bots.length > 0 ? approversLine(world) : "");
+  const words = wordsOf(next, world);
   if (next === null && !hadSome.current) {
     return null;
   }
@@ -36,6 +54,12 @@ export function NextCard() {
       case undefined:
       case "joins":
         return null;
+      case "online":
+        return (
+          <Button data-name="see-online" variant="outline" onClick={() => openBot(next.bot)}>
+            Open {next.bot}
+          </Button>
+        );
       case "first":
         return (
           <Button data-name="add-first-bot" onClick={openLink}>
@@ -108,9 +132,15 @@ export function NextCard() {
         }}
         className="flex min-h-10 min-w-0 flex-wrap items-center gap-x-4 gap-y-2 outline-none"
       >
-        <p role="status" className="min-w-0 flex-1 basis-56">
-          {words.line}
-        </p>
+        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
+          <p role="status">{words.line}</p>
+          {words.ready === undefined ? null : (
+            <p data-name="ready-already" className="flex items-start gap-1.5">
+              <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+              {words.ready}
+            </p>
+          )}
+        </div>
         {/* What was copied stands on a line of its own, so the button stays where it was pressed. */}
         <div
           className={
@@ -126,7 +156,20 @@ export function NextCard() {
   );
 }
 
-function wordsOf(next: NextThing | null, approvers: string): { title: string; line: string } {
+/** Option E: what the guide has set up already, before there's a bot. */
+function readyAlready({ setup }: World): string | undefined {
+  return setup?.option !== "e" || setup.minecraft === null
+    ? undefined
+    : setup.minecraft.workedAt === null
+      ? "Your Minecraft is set up. It wasn't tested yet."
+      : "Your Minecraft is set up: you can play as it right away.";
+}
+
+function wordsOf(
+  next: NextThing | null,
+  world: World,
+): { title: string; line: string; ready?: string | undefined } {
+  const approvers = approversLine(world);
   switch (next?.is) {
     case undefined:
       return {
@@ -137,6 +180,7 @@ function wordsOf(next: NextThing | null, approvers: string): { title: string; li
       return {
         title: "Add your first bot",
         line: "It plays Minecraft while you're away. You need the Microsoft account it plays on.",
+        ready: readyAlready(world),
       };
     case "refused":
       return {
@@ -160,6 +204,14 @@ function wordsOf(next: NextThing | null, approvers: string): { title: string; li
           };
     case "joins":
       return { title: `${next.bot} joins its server`, line: "That takes a moment." };
+    case "online":
+      return {
+        title: `${next.bot} is online`,
+        line:
+          world.setup?.minecraft == null
+            ? "It goes on when you close afkfleet. To play as it yourself, set up your Minecraft under Profile, “This PC”."
+            : "It goes on when you close afkfleet. To play as it yourself, press “Play as this bot”: your Minecraft joins in its place.",
+      };
     case "minecraft":
       return {
         title: `${next.bot} is online. Play as it yourself?`,

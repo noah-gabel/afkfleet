@@ -78,7 +78,7 @@ export function Prototype() {
   const startD9 = useCallback(() => startPresets(who), [who, run, topic]);
   const setup = setupOption(option);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each option starts from the same state
-  const startD6 = useCallback(() => startSetup(who, role), [who, role, run, setup, topic]);
+  const startD6 = useCallback(() => startSetup(who, role, setup), [who, role, run, setup, topic]);
   return (
     <ThemeContext
       value={{
@@ -151,7 +151,14 @@ export function Prototype() {
                           ) : topic === "d3" ? (
                             <D3App option={activity} />
                           ) : topic === "d6" ? (
-                            <PcContext value={{ has: pc, way: instance, option: setup }}>
+                            <PcContext
+                              value={{
+                                has: pc,
+                                way: instance,
+                                option: setup,
+                                first: choices.first,
+                              }}
+                            >
                               <D6App />
                             </PcContext>
                           ) : (
