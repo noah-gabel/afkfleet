@@ -401,8 +401,11 @@ impl Owner {
         self.client.bot(bot).await.unwrap()
     }
 
-    /// The Owner's live events, read by a task of their own (S58).
-    pub(crate) fn live(&self) -> Live {
+    /// The Owner's live events, read by a task of their own (S58). The
+    /// socket may not be open yet when this returns: a case takes its
+    /// socket from [`World::live`](super::world::World::live), which waits
+    /// until it listens.
+    pub(crate) fn opening_live(&self) -> Live {
         Live::open(self.client.live_events())
     }
 
