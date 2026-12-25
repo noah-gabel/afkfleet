@@ -181,6 +181,23 @@ Both reviews ranked C first and missed the same thing in it: a place that says w
 **Good:** C's shortness, B's place for the wait and for what nobody finds, and no line that goes when it becomes useful.
 **Bad:** nobody sees the whole plan at once, which the friend liked in B. A card that changes its content may be read as an advert once it offers things.
 
+### Option E: a guide for the door and this PC, then a card (the user's own, 2026-12-25)
+Asked for by the user after trying A to D: "I like the basic idea of the guide", in another order.
+
+- **The guide holds what's done once per person and PC,** and no bot:
+  1. the door: the invitation, the sign-in, 2FA, the recovery codes, the next six digits;
+  2. how your account is handled: the sentences that stood before every linking, read once here;
+  3. this PC's connections: your own Minecraft (the launcher, with "Test it"), then how items look (the game's own pictures). Each can be left for later.
+- **A welcome leads out of the guide into the app:** one short animation into the main window, before anything is asked there.
+- **In the main window a card gets the person started with their bots,** as D's card does: add your first bot, who it waits for, and once it's online, playing as it. The card's two offers fall away where the guide already set those things up.
+- **"Add a bot" no longer opens with the page about the account's data,** the first time or any later time. What depends on the one bot goes to the step it belongs to, as one line: what happens if you join that server yourself stands at "Where does it play?", and who approves at Start. The sentences can be read again under Accounts.
+- **More motion in the guide,** in the style of the motion that was decided (D2-1): the steps, a connection being made, the test arriving. Calm, interruptible, and still with "Reduce motion".
+
+**Good:** everything that's about the person and their PC is done in one go, with nothing in the way of the first bot afterwards. "Play as this bot" is one click from the first day. The guide is short again: no bot, no wait, no Microsoft in it.
+**Bad:** the launcher is asked before there's a bot to play as, which the first draft held against A ("the launcher is asked before the user cares"). The first bot comes later than in every other option. Somebody who links a second account months later reads nothing about what the server can do with it, unless they look under Accounts.
+
+**The first screens, as a choice of their own (the user, 2026-12-25):** the page where an invitation is pasted and the one for somebody who has a sign-in already are "too messy", without "any kind of personality that hooks you". A second version of these screens is built, switched on beside any of the options, so that the guide with its card and the new first screens can each be judged alone.
+
 ## Side by side
 As the draft had it, before anything was built. With the wait last, the rows about pages and the wait changed for all options: the second round's table under "What building the prototypes showed" replaces them, and has option D.
 
