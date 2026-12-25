@@ -7,7 +7,7 @@ import { BotTile } from "../../shared/icons";
 import { usePreset } from "../../shared/preset";
 import { Sheet } from "../../shared/Sheet";
 import { Button, Rows } from "../../shared/ui";
-import { serverOf } from "../../shared/world/jobs";
+import { serverNameOf } from "../../shared/world/jobs";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 
@@ -52,8 +52,8 @@ export function SetUpLike({
                 preset === "on" || !needsPreset(other)
                   ? null
                   : preset === "off"
-                    ? `Needs the ${serverOf(bot.server).name} preset, which is off for you.`
-                    : `Needs a preset, and ${serverOf(bot.server).name} has none.`;
+                    ? `Needs the ${serverNameOf(bot)} preset, which is off for you.`
+                    : `Needs a preset, and ${serverNameOf(bot)} has none.`;
               return (
                 <li key={other.name}>
                   <button

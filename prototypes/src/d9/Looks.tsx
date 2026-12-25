@@ -8,7 +8,7 @@ import { useManages } from "../frame/rights";
 import { countdown, timeOfDay } from "../shared/format";
 import { Sheet } from "../shared/Sheet";
 import { Button } from "../shared/ui";
-import { serverOf } from "../shared/world/jobs";
+import { serverNameOf } from "../shared/world/jobs";
 import { isOnSpot } from "../shared/world/post";
 import {
   type DetailKey,
@@ -150,7 +150,7 @@ export function MenuSheet({
   };
   const no = manages ? refused.current : why;
   const own = look?.bot === bot.name && look.command === command ? look : null;
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   return (
     <Sheet name="menu-sheet" title={`What ${command} opens`} wide onClose={close}>
       {no !== null ? (
@@ -295,7 +295,7 @@ export function AnswersSheet({
   onClose: () => void;
 }) {
   const manages = useManages()(bot);
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   const all = manages ? answersFor(bot, of) : [];
   const what = of === "reply" ? "sale" : "payout";
   return (

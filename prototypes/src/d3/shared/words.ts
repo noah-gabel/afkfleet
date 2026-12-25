@@ -79,6 +79,12 @@ export function notOnline(bot: Bot): string | null {
     case "stopping":
     case "stopped":
       return "Begins when you start the bot";
+    case "approval":
+      return "An admin approves its account first";
+    case "unset":
+      return "Nobody has said yet where it plays and what it does";
+    case "taken":
+      return "Its job goes on when you hand it back";
   }
 }
 

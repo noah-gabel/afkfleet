@@ -2,6 +2,7 @@
 import type { ItemIconName } from "../itemDrawings";
 import type { Life } from "./life";
 import type { PresetWorld } from "./presets";
+import type { SetupWorld } from "./setup";
 import type { BotTurns } from "./turnTypes";
 
 /** Whose eyes the prototype is seen through. */
@@ -9,11 +10,22 @@ export type Persona = "new" | "user" | "admin";
 /** The Minecraft edition of an account. There's one so far; the field keeps the place for another. */
 export type Edition = "java";
 /** `reconnecting`: kicked, and on its way back. `waiting`: it should run, but its agent is offline. */
-export type BotState = "online" | "reconnecting" | "starting" | "stopping" | "stopped" | "waiting";
+export type BotState =
+  | "online"
+  | "reconnecting"
+  | "starting"
+  | "stopping"
+  | "stopped"
+  | "waiting"
+  /** D6: an admin has to approve its account, or it has no server and job yet, or its person plays as it. */
+  | "approval"
+  | "unset"
+  | "taken";
 /** What a bot does ("Job" is a working name until D3). */
 export type JobId = "afk" | "sell" | "auction" | "click" | "mine" | "place";
 export type ActionId = "sell" | "payout" | "balance";
-export type ServerId = "hugo" | "example" | "creative";
+/** `other`: D6, a server that only its typed address tells. */
+export type ServerId = "hugo" | "example" | "creative" | "other";
 /** A tile's colour, one of the `--tile-*` tokens. */
 export type TileColour = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -41,6 +53,8 @@ export interface Bot {
   edition: Edition;
   tile: TileColour;
   server: ServerId;
+  /** D6: what was typed for a server the app doesn't know. */
+  address?: string;
   agent: string;
   /** Whose it is, if it isn't the person's: who shared it with them. */
   sharedBy: string | null;
@@ -206,6 +220,8 @@ export interface World {
   faults: readonly { id: string; at: number; bot: string; job: string; log?: readonly string[] }[];
   /** D9: what's known of each server, and by whom; null in the other topics. */
   presets: PresetWorld | null;
+  /** D6: the first run and this PC; null in the other topics. */
+  setup: SetupWorld | null;
   /** D3: what a newly linked bot has, carries and starts with. */
   fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

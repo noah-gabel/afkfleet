@@ -11,7 +11,7 @@ import { amount } from "../shared/format";
 import { useComing } from "../shared/motion/useComing";
 import { useShell } from "../shared/shell";
 import { Button } from "../shared/ui";
-import { serverOf } from "../shared/world/jobs";
+import { serverNameOf } from "../shared/world/jobs";
 import { goesBy, isSameRef, knownTo } from "../shared/world/known";
 import { answersIn, type DetailKey, type PresetRef } from "../shared/world/presets";
 import { fixerOf } from "../shared/world/servers";
@@ -46,7 +46,7 @@ export function HeldJob({ bot }: { bot: Bot }) {
   const fixer = fixerOf(world, bot, held.misfit.key);
   const suggestion = heldSuggestion(bot, world);
   const by = goesBy(world, bot);
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   const fixes = whoFixes(bot, world);
   return (
     <Alert name="held-job">
@@ -179,7 +179,7 @@ export function UnsurePayout({ bot }: { bot: Bot }) {
   if (unsure == null) {
     return told === null || !manages ? null : <Suggested told={told} />;
   }
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   const fixer = fixerOf(world, bot, "paid");
   const answered = unsure.from === null;
   // Who was paid, and how much, leaves the bot's page as blanks only (D9-7).
@@ -309,7 +309,7 @@ export function NoneYet({ bot }: { bot: Bot }) {
   const manages = useManages()(bot);
   const [choosing, setChoosing] = useState(false);
   const offered = offeredTo(world, bot);
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   if (!manages) {
     return <p className="text-muted-foreground">Someone with Manage can put one on {bot.name}.</p>;
   }

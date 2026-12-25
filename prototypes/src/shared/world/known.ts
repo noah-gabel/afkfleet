@@ -1,6 +1,6 @@
 // D9: what each bot knows of its server, by the preset it goes by, and the small changes everything around
 // presets is made of. Why something changes is in servers.ts, and what the bar makes happen in makeServer.ts.
-import { serverOf } from "./jobs";
+import { serverNameOf } from "./jobs";
 import {
   answersIn,
   type Details,
@@ -116,23 +116,23 @@ export const withRepliesSettled = (world: World): World =>
 /** What `bot` goes by on its server, and how the server really is; null outside D9. */
 export function serverFor(
   world: World,
-  bot: Pick<Bot, "name" | "server">,
+  bot: Pick<Bot, "name" | "server" | "address">,
 ): { name: string; known: Details; real: Details } | null {
   return world.presets === null
     ? null
     : {
-        name: serverOf(bot.server).name,
+        name: serverNameOf(bot),
         known: knownTo(world, bot),
         real: world.presets.real[bot.server],
       };
 }
 
 /** The preset `bot` goes by, by its name; its server's where it goes by none. */
-export function nameOfPreset(world: World, bot: Pick<Bot, "name" | "server">): string {
+export function nameOfPreset(world: World, bot: Pick<Bot, "name" | "server" | "address">): string {
   const by = goesBy(world, bot);
   return by.what === "own"
     ? by.preset.name
     : by.what === "deleted"
       ? by.pick.name
-      : serverOf(bot.server).name;
+      : serverNameOf(bot);
 }

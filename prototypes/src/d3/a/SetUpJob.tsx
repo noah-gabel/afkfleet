@@ -1,7 +1,7 @@
 // "Change job": the catalogue, then the chosen job's setup, drawn from what the job declares. What needs a
 // whole window of items is a step of its own, everything else is one more. A job that was set up before
 // comes back as it was left, with its background tasks, in one click. "Settings" shows all of it at once.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useManages } from "../../frame/rights";
 import { useAppWindow } from "../../frame/window";
 import { useActivity } from "../../shared/activity";
@@ -10,8 +10,9 @@ import { capital, listed } from "../../shared/format";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { useBrings, usePreset } from "../../shared/preset";
 import { Sheet } from "../../shared/Sheet";
+import { StepHead } from "../../shared/StepHead";
 import { Button } from "../../shared/ui";
-import { serverOf } from "../../shared/world/jobs";
+import { serverNameOf } from "../../shared/world/jobs";
 import { postHere } from "../../shared/world/post";
 import type { Bot, JobId } from "../../shared/world/types";
 import type { JobSetup } from "../own";
@@ -61,14 +62,24 @@ function stepsOf(setup: JobSetup, job: JobId): readonly (Control | "others")[] {
   ];
 }
 
+/** D6: it's a new bot's first job, one step of a few. */
+export interface FirstJob {
+  /** Which step this is: "Step 5 of 6". */
+  mark: string;
+  onBack: () => void;
+  onDone: () => void;
+}
+
 export function SetUpJob({
   bot,
   edit,
+  first,
   onClose,
 }: {
   bot: Bot;
   /** The current job's settings, without the catalogue. */
   edit: boolean;
+  first?: FirstJob;
   onClose: () => void;
 }) {
   const [setup, change] = useSetup(bot, "a");
@@ -77,7 +88,10 @@ export function SetUpJob({
   const brings = useBrings()(bot);
   const presets = useActivity()?.presets;
   const manages = useManages()(bot);
-  const [draft, setDraft] = useState<JobSetup>(() => withSpot(setup, setup.job, bot));
+  // A new bot has never had a job, whatever its setup begins with.
+  const [draft, setDraft] = useState<JobSetup>(() =>
+    withSpot(first === undefined ? setup : { ...setup, known: [] }, setup.job, bot),
+  );
   const [at, setAt] = useState<At>(edit ? { view: "all", job: setup.job } : { view: "catalogue" });
   const on = isHere(bot);
 
@@ -87,6 +101,11 @@ export function SetUpJob({
       job,
       known: draft.known.includes(job) ? draft.known : [...draft.known, job],
     };
+    if (first !== undefined) {
+      change(next, { phrase: `gave ${bot.name} the job ${jobInfo(job).name}` });
+      first.onDone();
+      return;
+    }
     const phrase =
       job === setup.job
         ? `changed ${bot.name}'s settings for ${jobInfo(job).name}`
@@ -105,7 +124,7 @@ export function SetUpJob({
     const canDo = (job: JobId) => (job !== "sell" && job !== "auction") || brings(job);
     const offered = JOBS.filter((job) => canDo(job.id));
     const missed = preset === "on" ? JOBS.filter((job) => !canDo(job.id)) : [];
-    const { name: server } = serverOf(bot.server);
+    const server = serverNameOf(bot);
     const choose = (job: JobId) => {
       setDraft(withSpot(draft, job, bot));
       if (jobInfo(job).settings.length === 0) {
@@ -117,10 +136,30 @@ export function SetUpJob({
       }
     };
     return (
-      <Sheet name="job-choices" title={`What is ${bot.name}'s job?`} wide onClose={onClose}>
+      <Sheet
+        name="job-choices"
+        title={`What is ${bot.name}'s job?`}
+        wide
+        onClose={onClose}
+        {...(first === undefined
+          ? {}
+          : {
+              mark: first.mark,
+              footer: (
+                <Button variant="outline" onClick={first.onBack}>
+                  Back
+                </Button>
+              ),
+            })}
+      >
+        {first === undefined ? null : (
+          <p className="text-muted-foreground">
+            You can change it at any time. AFK is the simplest to begin with.
+          </p>
+        )}
         <ul className="flex flex-col gap-2">
           {offered.map((job) => {
-            const isNow = job.id === setup.job;
+            const isNow = first === undefined && job.id === setup.job;
             const saved = !isNow && draft.known.includes(job.id) && job.settings.length > 0;
             // Only its owner can give it what it needs, a price for example.
             const waits =
@@ -177,7 +216,8 @@ export function SetUpJob({
   const { name, settings } = jobInfo(job);
   const title = `${bot.name}'s job: ${name}`;
   const back = () => setAt({ view: "catalogue" });
-  const start = on && !(edit && job === setup.job) ? "Start" : "Save";
+  const start =
+    first !== undefined ? "Next" : on && !(edit && job === setup.job) ? "Start" : "Save";
   // D9: what the job types on the account, and the note on the server's rules, where it's set.
   const types =
     presets !== undefined && (job === "sell" || job === "auction") ? (
@@ -263,7 +303,11 @@ export function SetUpJob({
     <Sheet
       name="job-setup"
       title={title}
-      {...(steps.length > 1 ? { mark: `Step ${at.step + 1} of ${steps.length}` } : {})}
+      {...(first !== undefined
+        ? { mark: first.mark }
+        : steps.length > 1
+          ? { mark: `Step ${at.step + 1} of ${steps.length}` }
+          : {})}
       wide={step !== "others"}
       onClose={onClose}
       footer={
@@ -296,20 +340,6 @@ export function SetUpJob({
       />
       {last ? types : null}
     </Sheet>
-  );
-}
-
-/** A step's question. It takes the focus, so a keyboard and a screen reader go on from it. */
-function StepHead({ title, line }: { title: string; line?: string }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <h3 ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
-        {title}
-      </h3>
-      {line === undefined ? null : <p className="text-muted-foreground">{line}</p>}
-    </div>
   );
 }
 

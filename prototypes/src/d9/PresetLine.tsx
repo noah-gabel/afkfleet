@@ -11,7 +11,7 @@ import { useComing } from "../shared/motion/useComing";
 import { Sheet } from "../shared/Sheet";
 import { useShell } from "../shared/shell";
 import { Button, Panel } from "../shared/ui";
-import { serverOf } from "../shared/world/jobs";
+import { serverNameOf } from "../shared/world/jobs";
 import { type GoesBy, goesBy } from "../shared/world/known";
 import { copyName, newsFor } from "../shared/world/servers";
 import { type LeftCommand, leftCommands, suggestedTo } from "../shared/world/suggest";
@@ -31,7 +31,7 @@ function lineFor(
   by: GoesBy,
   { sees, hinted }: { sees: boolean; hinted: boolean },
 ): { text: string; screen: string | null } {
-  const { name } = serverOf(bot.server);
+  const name = serverNameOf(bot);
   switch (by.what) {
     case "none":
       return { text: "Preset: none", screen: null };

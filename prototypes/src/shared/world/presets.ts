@@ -372,6 +372,7 @@ export const REAL: Readonly<Record<ServerId, Details>> = {
   hugo: HUGO,
   example: EXAMPLE,
   creative: NO_DETAILS,
+  other: NO_DETAILS,
 };
 
 /** What a new release's preset knows more: one text each time, until there's none left. */
@@ -396,6 +397,7 @@ export const OTHER_PAID: Readonly<Record<ServerId, string>> = {
   hugo: "Payment of {amount} to {player} complete",
   example: "{player} received {amount}",
   creative: "Sent {amount} to {player}",
+  other: "Sent {amount} to {player}",
 };
 
 /** What HugoSMP calls its sell command once it's renamed. */

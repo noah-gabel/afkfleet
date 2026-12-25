@@ -172,6 +172,9 @@ const MARK: Record<BotState, string> = {
   stopping: "rounded-full border-2 border-info",
   stopped: "rounded-full border-2 border-muted-foreground",
   waiting: "rotate-45 rounded-sm bg-warning",
+  approval: "rotate-45 rounded-sm border-2 border-info",
+  unset: "rounded-sm border-2 border-muted-foreground",
+  taken: "rounded-sm bg-info",
 };
 
 function BotEntry({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen: () => void }) {

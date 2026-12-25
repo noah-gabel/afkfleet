@@ -10,6 +10,9 @@ export const STATE: Record<BotState, { word: string; tone: Tone }> = {
   stopping: { word: "Stopping", tone: "info" },
   stopped: { word: "Stopped", tone: "neutral" },
   waiting: { word: "Waiting", tone: "warning" },
+  approval: { word: "Waiting for an admin", tone: "info" },
+  unset: { word: "Not set up yet", tone: "neutral" },
+  taken: { word: "You're playing", tone: "info" },
 };
 
 /** Since when, or why, in one short line. */
@@ -28,12 +31,28 @@ export function stateSince(bot: Bot, clock: number): string {
       return `for ${since}`;
     case "waiting":
       return `for ${since}, its agent is offline`;
+    case "approval":
+      return `for ${since}`;
+    case "unset":
+      return "its account is ready";
+    case "taken":
+      return `for ${since}`;
   }
 }
 
 /** Whether the bot is on, or on its way: then its control is Stop. */
 export function isOn(bot: Bot): boolean {
-  return bot.state !== "stopped" && bot.state !== "stopping";
+  return !["stopped", "stopping", "approval", "unset"].includes(bot.state);
+}
+
+/** Whether its account is on the server, by itself or with its person playing. */
+export function isOnline(bot: Bot): boolean {
+  return bot.state === "online" || bot.state === "taken";
+}
+
+/** D6: whether it can't play yet: its account waits for an admin, or nobody has said where and what. */
+export function isUnfinished(bot: Bot): boolean {
+  return bot.state === "approval" || bot.state === "unset";
 }
 
 /** Whether the bot is online, or only gone for a moment: what one can do with it stays in its place. */

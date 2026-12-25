@@ -37,6 +37,7 @@ import {
   takenBack,
   tookOver,
 } from "./servers";
+import { type SetupAction, setUp } from "./setup";
 import { type Shown, shown } from "./show";
 import {
   commandLeft,
@@ -120,6 +121,8 @@ export type Action =
   | { type: "now"; bot: string; task: string }
   /** A person moves a stack by hand; what lies in the other slot comes back. */
   | { type: "move-stack"; bot: string; from: number; to: number }
+  /** D6: the first run, and what belongs to this PC. */
+  | { type: "setup"; step: SetupAction }
   /** The tuning panel shows a motion. */
   | { type: "show"; what: Shown; bot: string };
 
@@ -151,7 +154,7 @@ function reduce(world: World, action: Action): World {
       );
     case "start":
       return happened(
-        withBot(world, action.bot, (bot) => ({
+        withBot(setUp(world, { do: "started", bot: action.bot }), action.bot, (bot) => ({
           ...bot,
           state: "starting",
           settlesAt: world.clock + SETTLES * world.speed,
@@ -370,6 +373,8 @@ function reduce(world: World, action: Action): World {
               : slot,
         ),
       }));
+    case "setup":
+      return setUp(world, action.step);
     case "show":
       return shown(world, action.what, action.bot);
   }

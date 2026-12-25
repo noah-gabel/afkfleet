@@ -86,4 +86,5 @@ export const CHATTER: Record<ServerId, readonly (readonly Said[])[]> = {
     [["Fern", "nice one Moss"]],
   ],
   creative: [[[null, "New season soon"]]],
+  other: [[[null, "Welcome, everyone"]], [["Pebble", "hi all"]]],
 };

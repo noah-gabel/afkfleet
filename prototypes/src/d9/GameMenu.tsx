@@ -2,9 +2,9 @@
 // buttons. Whoever fills in a preset clicks the button that's meant. The user's own file draws it on the
 // game's own screen, in whole pixels; every other draws our own slots.
 import { useTip } from "../frame/window";
-import { SLOTS } from "../shared/bot/Inventory";
+import { useSlots } from "../shared/bot/Inventory";
 import { ItemIcon } from "../shared/icons";
-import { chestPicture, HAS_SCREENS } from "../shared/pictures/GameText";
+import { chestPicture, useScreens } from "../shared/pictures/GameText";
 import { Pixels, textureOf } from "../shared/pictures/Pixels";
 import { itemLook } from "../shared/world/items";
 import type { MenuButton } from "../shared/world/presets";
@@ -20,7 +20,7 @@ export interface MenuParts {
 }
 
 export function GameMenu(props: MenuParts) {
-  return HAS_SCREENS ? <Chest {...props} /> : <Slots {...props} />;
+  return useScreens() ? <Chest {...props} /> : <Slots {...props} />;
 }
 
 const nameOf = (button: MenuButton, title: string) => `${button.name}, a button in ${title}`;
@@ -28,6 +28,7 @@ const nameOf = (button: MenuButton, title: string) => `${button.name}, a button 
 /** Our own slots, as the inventory has them. */
 function Slots({ title, slots, now, onPick }: MenuParts) {
   const tip = useTip();
+  const row = useSlots();
   const first = firstOf(slots, now);
   return (
     <div data-name="game-menu" className="@container flex max-w-[26rem] flex-col gap-1.5">
@@ -35,7 +36,7 @@ function Slots({ title, slots, now, onPick }: MenuParts) {
         {title}
       </p>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
-      <div onKeyDown={moveByArrows} className={SLOTS}>
+      <div onKeyDown={moveByArrows} className={row}>
         {slots.map((button, at) => {
           const key = `slot ${at}`;
           return button === null ? (
