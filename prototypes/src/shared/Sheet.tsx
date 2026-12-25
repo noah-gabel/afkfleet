@@ -112,17 +112,20 @@ function OverTheApp({
       secret,
     });
   }, [layer, stage, name, secret]);
-  useEffect(() => {
+  // This too, and before a step inside takes it: the control that opened the sheet gets it back at the end.
+  useLayoutEffect(() => {
     const release = hold();
     const uncover = coverBelow();
-    if (!quiet) {
-      panel.current?.focus({ preventScroll: true });
-    }
     return () => {
       uncover();
       release();
     };
-  }, [hold, quiet, coverBelow]);
+  }, [hold, coverBelow]);
+  useEffect(() => {
+    if (!quiet) {
+      panel.current?.focus({ preventScroll: true });
+    }
+  }, [quiet]);
   // While the sheet still comes, its × moves under the pointer. A press where × will be is a press on it.
   useEffect(() => {
     const [box, sheet, button] = [around.current, panel.current, cross.current];

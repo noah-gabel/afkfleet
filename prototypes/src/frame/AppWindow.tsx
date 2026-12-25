@@ -103,7 +103,8 @@ export function AppWindow({
       if (document.activeElement === document.body) {
         const back = opener.current.isConnected
           ? opener.current
-          : box.current?.querySelector<HTMLElement>("h1[tabindex]");
+          : // Not the one of a screen that's just fading out.
+            box.current?.querySelector<HTMLElement>("h1[tabindex]:not([data-ghost] *)");
         back?.focus({ preventScroll: true });
       }
       opener.current = null;
