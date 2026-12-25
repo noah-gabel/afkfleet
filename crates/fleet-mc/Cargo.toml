@@ -37,6 +37,9 @@ uuid.workspace = true
 # The log capture for the redaction tests (ADR-0011).
 fleet-testkit.workspace = true
 rstest.workspace = true
+# Installing the process's TLS provider, as a binary does, and reading the greeting
+# azalea's own requests send (ADR-0064).
+rustls.workspace = true
 serde_json.workspace = true
 # The slow tests' local Minecraft servers (ADR-0011).
 testcontainers.workspace = true

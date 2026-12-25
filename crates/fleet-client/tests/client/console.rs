@@ -1872,3 +1872,22 @@ async fn preview_formats_says_which_format_reads_which_sender_and_never_repeats_
     );
     server.stop().await;
 }
+
+/// The console's `main` needs a terminal, so no test runs it: this reads that
+/// it installs aws-lc-rs, once and before it builds its client (ADR-0064).
+#[test]
+fn the_console_installs_aws_lc_rs_before_it_builds_its_client() {
+    let main = include_str!("../../examples/dev-bots/main.rs");
+    let at = |text: &str| {
+        let mut found = main.match_indices(text);
+        let (at, _) = found.next().unwrap_or_else(|| panic!("no {text}"));
+        assert!(found.next().is_none(), "{text} is there twice");
+        at
+    };
+
+    let install = at("rustls::crypto::aws_lc_rs::default_provider().install_default()");
+    let client = at("Client::new(");
+
+    assert_eq!(main.matches("install_default").count(), 1);
+    assert!(install < client);
+}
