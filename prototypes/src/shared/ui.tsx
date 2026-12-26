@@ -324,7 +324,8 @@ export function ChoiceCard({
   children,
 }: {
   title: string;
-  about: string;
+  /** Without it the title says all of it. */
+  about?: string;
   chosen: boolean;
   onChoose: () => void;
   children?: ReactNode;
@@ -340,7 +341,9 @@ export function ChoiceCard({
       {children}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="font-semibold">{title}</span>
-        <span className="text-note text-muted-foreground">{about}</span>
+        {about === undefined ? null : (
+          <span className="text-note text-muted-foreground">{about}</span>
+        )}
       </span>
       <CheckIcon
         aria-hidden

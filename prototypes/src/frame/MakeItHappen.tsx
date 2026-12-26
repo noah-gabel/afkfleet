@@ -73,6 +73,7 @@ const AT_PLAY: readonly { what: MadeSetup; label: string }[] = [
   { what: "versions", label: "Its number means two versions" },
   { what: "nothing", label: "No Minecraft arrives" },
   { what: "port", label: "The port is taken" },
+  { what: "no-instances", label: "Your launcher's instances were moved" },
   { what: "new-version", label: "The bots move to a new Minecraft version" },
   { what: "held", label: "sam plays as this bot" },
   { what: "held-over", label: "sam hands it back" },
@@ -141,7 +142,8 @@ export function MakeItHappen({
                     why={(what) => cannotMakeSetup(world, what)}
                     isNext={(what) =>
                       (what === world.setup?.end && what !== "works") ||
-                      (what === "own-ca" && world.setup?.ownCa === true)
+                      (what === "own-ca" && world.setup?.ownCa === true) ||
+                      (what === "no-instances" && world.setup?.noInstances === true)
                     }
                     onMake={(what) => {
                       act({ type: "setup", step: makeSetup(world, what) });

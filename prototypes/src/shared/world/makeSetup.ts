@@ -12,6 +12,7 @@ export type MadeSetup =
   | "other-certificate"
   | "unfinished"
   | "own-ca"
+  | "no-instances"
   | "signed-in"
   | LinkEnd
   | "approved"
@@ -64,6 +65,8 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
           : null;
     case "own-ca":
       return ready ? null : "Only in the app. At the door, paste its invitation";
+    case "no-instances":
+      return null;
     case "signed-in":
     case "declined":
     case "expired":
@@ -142,6 +145,7 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "approved":
     case "refused":
     case "own-ca":
+    case "no-instances":
     case "new-version":
     case "unfinished":
     case "new-pc":

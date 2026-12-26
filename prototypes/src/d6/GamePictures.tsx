@@ -122,7 +122,7 @@ export function GamePictures({
           </div>
           <p className="text-note text-muted-foreground">
             It looks for one file, Minecraft {BOTS_VERSION} itself, at its usual place in the
-            Minecraft Launcher's folder and in Prism's. It opens nothing else there, and the
+            Minecraft Launcher's folder and in Prism's. That's the only file it opens there, and the
             pictures never leave this PC.
           </p>
         </>

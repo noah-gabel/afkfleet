@@ -36,7 +36,7 @@ export function Prototype() {
   // A number for each start: the same person's data can be made again.
   const [run, setRun] = useState(0);
   // The app that's open: another one of these starts on its own first screen.
-  const { role, pc, instance } = choices;
+  const { role, pc } = choices;
   const opened = `${topic} ${option} ${who} ${topic === "d6" ? role : ""} ${run}`;
   // Where an entry of the panel led. It counts for the app it was opened in, and each visit is a new one.
   const [visit, setVisit] = useState<{ bot: string | null; app: string; nth: number } | null>(null);
@@ -153,7 +153,6 @@ export function Prototype() {
                             <PcContext
                               value={{
                                 has: pc,
-                                way: instance,
                                 option: "e",
                                 first: "new",
                               }}

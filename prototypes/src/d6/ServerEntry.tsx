@@ -1,13 +1,13 @@
 // The saved server entry: two values to copy into the game, and the game's own "Add Server" dialog beside
 // them, in a drawing of ours, so nobody has to look for where they go. Whoever clicks it later without having
-// pressed "Play as this bot" reaches nobody, so that rule stands large, with what the game shows then.
+// pressed "Play as this bot" reaches nobody, so that rule stands large, with what the game says then.
 import { ExternalLinkIcon } from "lucide-react";
 import { CopyOut } from "../d9/CopyOut";
 import { useAppWindow } from "../frame/window";
 import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
-import { ENTRY_NAME, LOCAL_ADDRESS } from "../shared/world/setup";
-import { HERE_FIRST, NOT_FIRST, pickOfficial } from "./words";
+import { ENTRY_NAME, type LauncherId, LOCAL_ADDRESS } from "../shared/world/setup";
+import { HERE_FIRST, launchersAt, NOT_FIRST } from "./words";
 
 /** One value to copy, with what it's called in the game. */
 export function CopyValue({ name, label, value }: { name: string; label: string; value: string }) {
@@ -33,18 +33,19 @@ export const EntryValues = () => (
   </div>
 );
 
-/** The app can open the official launcher, and nothing more. */
-export function OpenLauncher() {
+/** The way into a launcher the app can open, and nothing more; nothing where it can't. */
+export function OpenLauncher({ launcher, version }: { launcher: LauncherId; version: string }) {
   const { note } = useAppWindow();
-  return (
+  const { short, opens } = launchersAt(version)[launcher];
+  return opens !== true ? null : (
     <Button
       data-name="open-launcher"
       variant="outline"
       size="sm"
-      onClick={() => note("It would open the Minecraft Launcher. The prototype starts nothing.")}
+      onClick={() => note(`It would open ${short}. The prototype starts nothing.`)}
     >
       <ExternalLinkIcon aria-hidden />
-      Open the Minecraft Launcher
+      Open {short}
     </Button>
   );
 }
@@ -53,26 +54,21 @@ export function OpenLauncher() {
 export const PORT_LINE =
   "Only programs on this PC can reach it, and only while afkfleet waits for your game.";
 
-export function ServerEntry({ official, version }: { official: boolean; version: string }) {
+export function ServerEntry({ launcher, version }: { launcher: LauncherId; version: string }) {
+  const { once, start, later } = launchersAt(version)[launcher];
   return (
     <>
-      <StepHead
-        title="Add a server in Minecraft"
-        line={
-          official
-            ? "The Minecraft Launcher can't be told where to go, so the game remembers it. You do this once."
-            : "The game remembers where to go. You do this once."
-        }
-      />
+      <StepHead title="Add a server in Minecraft" {...(once === undefined ? {} : { line: once })} />
       <div data-name="server-entry" className="flex flex-col gap-4">
         <div className="flex flex-col items-start gap-2">
           <p className="font-semibold">1. Start Minecraft {version}</p>
-          {official ? (
-            <>
-              <p>{pickOfficial(version)}</p>
-              <OpenLauncher />
-            </>
-          ) : null}
+          {start === undefined ? null : <p>{start}</p>}
+          <OpenLauncher launcher={launcher} version={version} />
+          {later === undefined ? null : (
+            <p data-name="comes-later" className="text-note text-muted-foreground">
+              {later}
+            </p>
+          )}
         </div>
         <div className="flex flex-col gap-2">
           <p className="font-semibold">2. In the game: Multiplayer, then Add Server</p>
@@ -81,7 +77,7 @@ export function ServerEntry({ official, version }: { official: boolean; version:
         {/* Before the drawing: in a small window what comes after it is out of sight. */}
         <div data-name="here-first" className="flex flex-col gap-1.5 surface-alert">
           <p className="text-base font-semibold">{HERE_FIRST}</p>
-          <p>Without that, the game only shows: {NOT_FIRST}</p>
+          <p>{NOT_FIRST}</p>
         </div>
         <div className="flex flex-col gap-2">
           <AddServer />

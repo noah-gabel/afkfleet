@@ -5,7 +5,7 @@ import { CheckIcon, ClipboardPasteIcon, CopyIcon, RotateCcwIcon, XIcon } from "l
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { Visit } from "./alternatives";
 import { BarButton, Choice } from "./BarButton";
-import { type Choices, DECIDED, INSTANCE_WAYS, known, THEMES } from "./choices";
+import { type Choices, DECIDED, known, THEMES } from "./choices";
 import { copyText } from "./copy";
 import { designedOf, LOOK_NAMES } from "./looks";
 import { Motions } from "./Motions";
@@ -87,17 +87,6 @@ export function TuningPanel({
             : `Taken over, without what it doesn't know: ${read.skipped.join(", ")}.`;
         }}
       />
-
-      {choices.topic === "d6" ? (
-        <Group title="How Prism's instance is told">
-          <Choice
-            name="By"
-            values={INSTANCE_WAYS}
-            value={choices.instance}
-            onChange={(instance) => onChange({ instance })}
-          />
-        </Group>
-      ) : null}
 
       <Group title="Problems and alternatives">
         <Problems

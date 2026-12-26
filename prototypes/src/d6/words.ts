@@ -1,7 +1,9 @@
 // What S4 found out about each launcher (docs/spikes/S4.md), in the app's words: what it will be like, what
 // the app has to know, and what to look at when nothing arrives. Best first: those that start straight into
 // a bot, then an instance that holds the address itself, then a server entry that's picked by hand. The
-// bots' version stands in most of them, and it can move.
+// bots' version stands in most of them, and it can move. The instances are made-up names: nothing here looks
+// at a real PC.
+import { BOTS_VERSION } from "../shared/world/jobs";
 import {
   ENTRY_NAME,
   type End,
@@ -30,10 +32,16 @@ export interface Launcher {
   none?: string;
   /** How a typed name is asked for, and where it's found. Without it the launcher takes none. */
   named?: { label: string; hint: string; example: string };
-  /** How a shortcut is made in it. Without it the launcher makes none. */
-  shortcut?: string;
   /** What has to be done in it, beside that. */
   also?: string;
+  /** With a saved entry: why the game has to remember it, and once per what. */
+  once?: string;
+  /** With a saved entry: how the right version is started in it. */
+  start?: string;
+  /** With a saved entry: what's still to come for it. */
+  later?: string;
+  /** The app can open it, and nothing more. */
+  opens?: boolean;
   /** What to change in it when the game has another version than the bots. */
   version: string;
   /** What it may be showing when no game arrives. */
@@ -49,7 +57,7 @@ export const startsLater = (bot: string): string =>
 /** What the game's own pictures are called wherever they're offered: by what they do. */
 export const SHOW_ITEMS = "Show items as they look in Minecraft";
 
-const ONCE = "One click after you've shown afkfleet your instance once";
+const ONCE = "One click after you've picked your instance once";
 const BY_HAND = `You start the game and pick “${ENTRY_NAME}” in the server list`;
 const WORLDS = "Your worlds aren't touched.";
 /** A field's label within a sentence. */
@@ -69,7 +77,6 @@ const tiles = (name: string, short: string, version: string): Launcher => ({
     hint: `In ${short}, click the instance with the right button, then Folder. It isn't always the name ${short} shows.`,
     example: `Survival ${version}`,
   },
-  shortcut: `In ${short}, click your ${version} instance with the right button, then Create Shortcut, Desktop.`,
   version: `Choose an instance with ${version}, or add one in ${short}. ${WORLDS}`,
   silent: `${short} may be asking you to sign in again, or it doesn't know that instance. Look at its window.`,
 });
@@ -97,14 +104,26 @@ export const launchersAt = (version: string): Readonly<Record<LauncherId, Launch
   modrinth: {
     name: "Modrinth App",
     short: "the Modrinth App",
-    line: ONCE,
-    needs: "instance",
-    what: "An instance is one of the entries in the Modrinth App's library.",
-    none: `None with ${version}? Add one in the Modrinth App with version ${version}.`,
-    shortcut: `In the Modrinth App, open your ${version} instance, then its menu, then Create shortcut.`,
-    version: `Choose an instance with ${version}, or add one in the Modrinth App. ${WORLDS}`,
-    silent:
-      "The Modrinth App may be asking you to sign in again, or the instance is gone. Look at its window.",
+    line: BY_HAND,
+    needs: "entry",
+    once: "The game remembers where to go. You do this once, in the instance you play with.",
+    start: `In the Modrinth App, start your instance with ${version}. None there? Add one with that version.`,
+    later:
+      "Later, afkfleet will start the Modrinth App straight into a bot. For now you do it by hand.",
+    opens: true,
+    version: `Start an instance with ${version}, or add one in the Modrinth App. ${WORLDS}`,
+    silent: `Is the game open? ${PICK_IT}`,
+  },
+  curseforge: {
+    name: "CurseForge",
+    short: "CurseForge",
+    line: BY_HAND,
+    needs: "entry",
+    once: "CurseForge can't be told where to go, so the game remembers it. You do this once, in the profile you play with.",
+    start: `In CurseForge, start your profile with ${version}. None there? Make one with that version.`,
+    opens: true,
+    version: `Start a profile with ${version}, or make one in CurseForge. ${WORLDS}`,
+    silent: `Is the game open? ${PICK_IT}`,
   },
   lunar: {
     name: "Lunar Client",
@@ -137,6 +156,9 @@ export const launchersAt = (version: string): Readonly<Record<LauncherId, Launch
     short: "the Minecraft Launcher",
     line: BY_HAND,
     needs: "entry",
+    once: "The Minecraft Launcher can't be told where to go, so the game remembers it. You do this once.",
+    start: `In the Minecraft Launcher, open Installations, then New installation, choose “release ${version}” and press Create. Then pick it in the list beside Play.`,
+    opens: true,
     version: `Pick ${version} in the Minecraft Launcher, then start it again. ${WORLDS}`,
     silent: `Is the game open? ${PICK_IT}`,
   },
@@ -145,20 +167,18 @@ export const launchersAt = (version: string): Readonly<Record<LauncherId, Launch
     short: "your Minecraft",
     line: BY_HAND,
     needs: "entry",
+    once: "The game remembers where to go. You do this once.",
     version: `Start Minecraft ${version} instead. ${WORLDS}`,
     silent: `Is the game open? ${PICK_IT}`,
   },
 });
-
-/** How the version is picked in the official launcher, which gives the newest one unless it's told. */
-export const pickOfficial = (version: string): string =>
-  `In the Minecraft Launcher, open Installations, then New installation, choose “release ${version}” and press Create. Then pick it in the list beside Play.`;
 
 /** What's found on each made-up PC, best first. */
 export const FOUND: Readonly<Record<PcId, readonly LauncherId[]>> = {
   prism: ["prism", "official"],
   official: ["official"],
   modrinth: ["modrinth"],
+  curseforge: ["curseforge"],
   lunar: ["lunar"],
   norisk: ["norisk"],
   atlauncher: ["atlauncher"],
@@ -167,11 +187,39 @@ export const FOUND: Readonly<Record<PcId, readonly LauncherId[]>> = {
   nothing: [],
 };
 
+/** The instances each launcher keeps, by the names of their folders. The others keep theirs in a file. */
+const INSTANCES: Readonly<Partial<Record<LauncherId, readonly string[]>>> = {
+  prism: ["Friends SMP", "Skyblock", `Survival ${BOTS_VERSION}`],
+  multimc: ["Old pack", `Survival ${BOTS_VERSION}`],
+  atlauncher: ["SkyblockPack", "SurvivalNew"],
+};
+
+/**
+ * The names the app can list for `launcher` on the PC `has`; null for a launcher that keeps no such folders,
+ * and none at all where they were moved (`isEmpty`), or for a portable Prism, which keeps them elsewhere.
+ */
+export function instancesOf(
+  launcher: LauncherId,
+  { has, isEmpty, version }: { has: PcId; isEmpty: boolean; version: string },
+): readonly string[] | null {
+  const names = INSTANCES[launcher];
+  return names === undefined
+    ? null
+    : isEmpty || (launcher === "prism" && has !== "prism")
+      ? []
+      : [
+          ...names,
+          // Whoever set it up for an older version has made a new one since.
+          ...(version === BOTS_VERSION || launcher === "atlauncher" ? [] : [`Survival ${version}`]),
+        ];
+}
+
 /** Whether the game's file lies at one of the two places where the app looks. */
 export const HAS_JAR: Readonly<Record<PcId, boolean>> = {
   prism: true,
   official: true,
   modrinth: false,
+  curseforge: false,
   lunar: false,
   norisk: false,
   atlauncher: false,
@@ -189,8 +237,8 @@ export const byHandLine = (version: string): string =>
 
 /** The one rule of the saved entry, which nobody may miss. */
 export const HERE_FIRST = `Press “Play as this bot” here first, every time. Only then pick ${ENTRY_NAME} in the game.`;
-/** What the game shows where that was forgotten. */
-export const NOT_FIRST = "afkfleet: press “Play as this bot” in the app first.";
+/** What the game shows where that was forgotten: its own page, since nobody answers it (D6-7). */
+export const NOT_FIRST = "Without that, the game says it couldn't connect.";
 
 /** Whether `end` is about the game's version: then trying the same again is no way on. */
 export const isVersion = (end: End): boolean => end === "version" || end === "versions";

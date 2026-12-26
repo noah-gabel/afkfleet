@@ -22,7 +22,7 @@ import {
 } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
 import { Connection } from "./Connection";
-import { InstanceChoice, waysOf } from "./Instance";
+import { InstanceChoice, isTold, useInstances } from "./Instance";
 import { CopyValue, EntryValues, FailedToConnect, OpenLauncher, ServerEntry } from "./ServerEntry";
 import { Meanwhile, phaseWords } from "./Waiting";
 import { endWords, FOUND, isVersion, launchersAt, minecraftLine, otherVersionWords } from "./words";
@@ -45,7 +45,7 @@ export function YourMinecraft({
   onClose: () => void;
 }) {
   const { world, act } = useWorld();
-  const { has, way } = usePc();
+  const { has } = usePc();
   const version = botsVersion(world);
   const launchers = launchersAt(version);
   const found = FOUND[has];
@@ -62,6 +62,7 @@ export function YourMinecraft({
     isOld ? null : (saved?.instance ?? null),
   );
   const [step, setStep] = useState<MinecraftStep>(saved === null ? "which" : at);
+  const names = useInstances(launcher);
 
   // It has arrived for the bot: the rest is on the bot's page.
   const isPlaying = bot !== null && mine?.state === "playing";
@@ -192,7 +193,8 @@ export function YourMinecraft({
   }
 
   const { needs } = launchers[launcher];
-  const wantsInstance = needs === "instance" || needs === "profile";
+  const isReady = (needs !== "instance" && needs !== "profile") || isTold(instance);
+  const isPicked = names !== null && names.length > 0 && instance?.by !== "name";
 
   if (step === "needs") {
     return (
@@ -203,19 +205,8 @@ export function YourMinecraft({
             <Button variant="outline" onClick={back}>
               Back
             </Button>
-            <Button
-              data-name="next"
-              className="flex-1"
-              disabled={wantsInstance && instance === null}
-              onClick={toTest}
-            >
-              {wantsInstance && instance === null
-                ? waysOf(launcher, way) === "shortcut"
-                  ? "Drop the shortcut first"
-                  : waysOf(launcher, way) === "name"
-                    ? "Type its name first"
-                    : "Drop a shortcut or type a name"
-                : "Next"}
+            <Button data-name="next" className="flex-1" disabled={!isReady} onClick={toTest}>
+              {isReady ? "Next" : isPicked ? "Choose one" : "Type its name first"}
             </Button>
           </>
         }
@@ -338,15 +329,11 @@ function Needs({
   onInstance: (instance: Instance | null) => void;
 }) {
   const { world } = useWorld();
-  const { way } = usePc();
   const version = botsVersion(world);
   const { short, needs, also, what, none } = launchersAt(version)[launcher];
   if (needs === "entry") {
-    return (
-      <ServerEntry key={`needs ${launcher}`} official={launcher === "official"} version={version} />
-    );
+    return <ServerEntry key={`needs ${launcher}`} launcher={launcher} version={version} />;
   }
-  const ways = waysOf(launcher, way);
   return (
     <>
       <StepHead
@@ -364,12 +351,10 @@ function Needs({
       />
       {none === undefined ? null : (
         <p data-name="no-instance" className="text-muted-foreground">
-          {none} afkfleet doesn't read {short}'s list, so you show it yours once.
+          {none}
         </p>
       )}
-      {ways === null ? null : (
-        <InstanceChoice launcher={launcher} way={ways} instance={instance} onChange={onInstance} />
-      )}
+      <InstanceChoice launcher={launcher} instance={instance} onChange={onInstance} />
       {also === undefined ? null : <p>{also}</p>}
       {launcher === "atlauncher" ? (
         <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
@@ -389,7 +374,8 @@ function BeforeTest({
   onSkip: () => void;
 }) {
   const { world } = useWorld();
-  const { short } = launchersAt(botsVersion(world))[launcher];
+  const version = botsVersion(world);
+  const { short } = launchersAt(version)[launcher];
   const direct = isDirect(launcher);
   const how = direct
     ? `afkfleet starts ${short}, and your Minecraft goes to ${LOCAL_ADDRESS} by itself.`
@@ -406,11 +392,9 @@ function BeforeTest({
         }
       />
       {direct ? null : <EntryValues />}
-      {launcher === "official" ? (
-        <div>
-          <OpenLauncher />
-        </div>
-      ) : null}
+      <div className="empty:hidden">
+        <OpenLauncher launcher={launcher} version={version} />
+      </div>
       {bot === null ? (
         <div className="flex flex-col items-start gap-2 surface-quiet p-3">
           <p>

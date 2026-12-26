@@ -18,6 +18,7 @@ export type PcId =
   | "prism"
   | "official"
   | "modrinth"
+  | "curseforge"
   | "lunar"
   | "norisk"
   | "atlauncher"
@@ -35,9 +36,9 @@ export type End = "works" | "version" | "versions" | "nothing" | "port";
 /** What came of Microsoft's code in the place of an account. */
 export type LinkEnd = "declined" | "expired" | "taken" | "no-java" | "too-many";
 
-/** Which instance or profile a launcher starts. */
+/** Which instance or profile a launcher starts: one from its list, or a name the person typed. */
 export interface Instance {
-  by: "shortcut" | "name";
+  by: "list" | "name";
   name: string;
 }
 
@@ -121,6 +122,8 @@ export interface SetupWorld {
   end: End;
   /** Whether the fleet has a certificate of its own, which an invitation then says. */
   ownCa: boolean;
+  /** The bar's: the launcher's instances were moved, so there's none to list. */
+  noInstances: boolean;
   /**
    * What was put off, whether the guide was left or has ended, and which of its pages is open, so the app
    * comes back to it.
@@ -182,6 +185,7 @@ export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): S
   game: null,
   end: "works",
   ownCa: false,
+  noInstances: false,
   guide: {
     ...FROM_THE_START,
     // Whoever had the app before the guide was never asked: the card offers it.
@@ -250,6 +254,8 @@ export type SetupAction =
   | { do: "refused" }
   /** The fleet gets a certificate of its own, or gives it up. */
   | { do: "own-ca" }
+  /** The launcher's instances lie somewhere else, or where they were again. */
+  | { do: "no-instances" }
   | { do: "new-version" }
   /** Somebody else begins to play as `bot`, or hands it back. */
   | { do: "held"; bot: string; by: string | null }
@@ -468,6 +474,8 @@ export function setUp(world: World, action: SetupAction): World {
       return emptyPc(world, setup);
     case "own-ca":
       return withSetup(world, { ownCa: !setup.ownCa });
+    case "no-instances":
+      return withSetup(world, { noInstances: !setup.noInstances });
     case "new-version":
       return happened(withSetup(world, { version: NEXT_VERSION }), {
         kind: "server",
@@ -718,9 +726,10 @@ function held(world: World, name: string, by: string | null): World {
   );
 }
 
-/** Whether the app itself starts the game with `launcher`; with the others the person does. */
-export const isDirect = (launcher: LauncherId): boolean =>
-  launcher !== "official" && launcher !== "other";
+/** The person starts these themselves, and picks the saved entry in the game. */
+const BY_HAND: readonly LauncherId[] = ["official", "modrinth", "curseforge", "other"];
+/** Whether the app itself starts the game with `launcher`. */
+export const isDirect = (launcher: LauncherId): boolean => !BY_HAND.includes(launcher);
 
 /** In the clock's seconds: until the launcher is up, until the game has arrived, and until nobody waits. */
 const STARTS = 30;

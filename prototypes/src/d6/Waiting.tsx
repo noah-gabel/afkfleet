@@ -23,7 +23,7 @@ export function Meanwhile({ game }: { game: GameRun }) {
           ? "The game takes a minute to start. If it shows a welcome first, press Continue."
           : byHandLine(botsVersion(world))}
       </p>
-      {game.launcher === "official" ? <OpenLauncher /> : null}
+      <OpenLauncher launcher={game.launcher} version={botsVersion(world)} />
       {direct ? null : (
         <div className="w-full">
           <EntryValues />

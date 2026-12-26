@@ -25,8 +25,6 @@ export type SetupOption = "a" | "b" | "c" | "d" | "e";
 export type FirstScreens = "old" | "new";
 /** D6: what a new friend is on the server. Only the Owner's accounts need nobody's approval. */
 export type NewRole = "member" | "admin" | "owner";
-/** D6: how Prism's instance is told: by a shortcut, by its folder's name, or by either. */
-export type InstanceWay = "shortcut" | "name" | "both";
 /** The app window's size. */
 export type WindowSize = "800" | "1100" | "fill";
 /** The app's theme. */
@@ -60,10 +58,9 @@ export interface Choices {
   right: Right;
   /** Not in D1, which always goes at the real pace. */
   time: Pace;
-  /** D6's alone: who the new friend is, what their PC has, and how an instance is told. */
+  /** D6's alone: who the new friend is, and what their PC has. */
   role: NewRole;
   pc: PcId;
-  instance: InstanceWay;
   /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
   tuning: Tuning;
   /** Which of the panel's alternatives to the user's own version are on, in its order. */
@@ -108,16 +105,12 @@ export const PCS: Values<PcId> = [
   { value: "prism", label: "Prism and the official launcher" },
   { value: "official", label: "Only the official launcher" },
   { value: "modrinth", label: "Modrinth" },
+  { value: "curseforge", label: "CurseForge" },
   { value: "lunar", label: "Lunar" },
   { value: "norisk", label: "NoRisk" },
   { value: "atlauncher", label: "ATLauncher" },
   { value: "multimc", label: "MultiMC, without an installer" },
   { value: "nothing", label: "Nothing found" },
-];
-export const INSTANCE_WAYS: Values<InstanceWay> = [
-  { value: "shortcut", label: "A shortcut" },
-  { value: "name", label: "A typed name" },
-  { value: "both", label: "Both" },
 ];
 export const PEOPLE: Values<Persona> = [
   { value: "new", label: "New friend" },
@@ -204,7 +197,6 @@ export function parseChoices(hash: string): Choices {
     time: known(PACES, given.get("time")) ?? "fast",
     role: known(ROLES, given.get("role")) ?? "member",
     pc: known(PCS, given.get("pc")) ?? "prism",
-    instance: known(INSTANCE_WAYS, given.get("inst")) ?? "both",
     tuning: parseTuning(given.get("tune"), look),
     alternatives: inOrder((given.get("alt") ?? "").split(",").filter(isAlternative)),
     panel: given.get("panel") === "open",
@@ -227,7 +219,6 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
   time: (value) => known(PACES, value) !== null,
   role: (value, topic) => topic === "d6" && known(ROLES, value) !== null,
   pc: (value, topic) => topic === "d6" && known(PCS, value) !== null,
-  inst: (value, topic) => topic === "d6" && known(INSTANCE_WAYS, value) !== null,
   tune: (value) => unreadTuning(value).length === 0,
   alt: (value) => value.split(",").every(isAlternative),
   lab: (value) => value === "open",
@@ -250,14 +241,14 @@ export function unreadOf(hash: string): readonly string[] {
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
-  const { panel, names, right, alternatives, role, pc, instance } = choices;
+  const { panel, names, right, alternatives, role, pc } = choices;
   const first =
     optionsOf(topic).length === 0 ? "" : only === null ? `&o=${option}` : `&only=${only}`;
   const last =
     topic === "d1"
       ? ""
       : `${hasPresets(topic) ? "" : `&p=${preset}`}&right=${right}&time=${time}${
-          topic === "d6" ? `&role=${role}&pc=${pc}&inst=${instance}` : ""
+          topic === "d6" ? `&role=${role}&pc=${pc}` : ""
         }`;
   const tune = formatTuning(look, choices.tuning);
   const alt = alternatives.length === 0 ? "" : `&alt=${alternatives.join(",")}`;
