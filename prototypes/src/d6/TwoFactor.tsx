@@ -250,16 +250,19 @@ export function RecoveryCodes({
       <ol
         ref={list}
         data-name="recovery-codes"
-        className="grid gap-x-6 gap-y-1 surface-quiet p-3 font-mono text-note select-text @min-[34rem]/page:grid-cols-2"
+        className="grid gap-x-2 gap-y-1 surface-quiet px-2 py-3 font-mono text-note select-text @min-[34rem]/page:grid-cols-2"
       >
         {codes.map((code) => (
-          <li key={code} className="flex items-center justify-between gap-2">
+          <li key={code} className="flex items-center gap-1 whitespace-nowrap">
             {code}
-            {saved ? (
-              <span data-motion="code-saved" className="inline-flex text-success select-none">
-                <CheckIcon aria-hidden className="size-4" />
-              </span>
-            ) : null}
+            {/* Its tick has its place from the start: nothing moves when it comes. */}
+            <span className="inline-flex size-3.5 shrink-0 text-success select-none">
+              {saved ? (
+                <span data-motion="code-saved" className="inline-flex">
+                  <CheckIcon aria-hidden className="size-3.5" />
+                </span>
+              ) : null}
+            </span>
           </li>
         ))}
       </ol>
