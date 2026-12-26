@@ -13,10 +13,11 @@
 //!    once.
 //!
 //! Then the whole log must hold only the warnings
-//! `deploy/dev/stack-checks.json` expects, and no ERROR but the connection
-//! resets it allows during the restart: vanilla's shutdown sometimes resets
-//! a socket before its kick, which azalea logs at ERROR. Every check also
-//! asserts that it saw data, so a parser that reads nothing can't pass it.
+//! `deploy/dev/stack-checks.json` expects, no ERROR and no line of azalea's
+//! own. What azalea wrote, as it does at every attempt that finds the server
+//! down, must be there as the agent's count of it (Plan.md P18.33). Every
+//! check also asserts that it saw data, so a parser that reads nothing can't
+//! pass it.
 //!
 //! It needs Docker and the agent's image built from this source: run it
 //! with `just test-slow`, which builds the image first and says so through
@@ -49,12 +50,12 @@ use fleet_testkit::jail;
 
 use crate::checks::{
     MIN_COMPOSE, breaker_open_until, budget_problem, compose_version, first_join_deadline,
-    gap_problem, gaps, healthy_since, online_players, reconnect_deadline, restart_errors,
-    slow_limit, unexpected,
+    gap_problem, gaps, healthy_since, held_back, online_players, reconnect_deadline, slow_limit,
+    unexpected,
 };
 use crate::docker::{IMAGE, LogFollower, QUICK, Stack, TEARDOWN, compose_ok, docker, logs, rcon};
 use crate::logs::{LogLine, State, parse_log, states, usernames, with_message};
-use crate::stack_checks::{expected_restart_errors, expected_warnings, millis};
+use crate::stack_checks::{expected_warnings, millis};
 
 const NEXTEST: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -274,18 +275,11 @@ impl Scenario {
     /// reconnect within the retry policy. Returns the restart's window in the
     /// Docker VM's time: from the agent's last line before the restart to the
     /// server's healthy moment.
-    fn the_bots_reconnect_after_a_server_restart(
-        &self,
-        names: &BTreeMap<String, String>,
-    ) -> (DateTime<Utc>, DateTime<Utc>) {
+    fn the_bots_reconnect_after_a_server_restart(&self, names: &BTreeMap<String, String>) {
         let agent_before = docker::state("agent");
         let server_before = docker::state("minecraft");
-        let before = agent_log();
-        let before_restart = before.len();
-        let window_from = before
-            .last()
-            .expect("the agent should have logged")
-            .timestamp;
+        let before_restart = agent_log().len();
+        assert!(before_restart > 0, "the agent should have logged");
 
         compose_ok(&["restart", "--no-deps", "minecraft"], RESTART);
         // Docker keeps only the last five probes (25 s at the 5 s interval),
@@ -324,7 +318,6 @@ impl Scenario {
         );
         let running = with_message(&log, "the agent is running");
         assert_eq!(running.len(), 1, "{}", lines(&running));
-        (window_from, healthy)
     }
 
     /// Each bot's reconnect deadline from `healthy`, by the attempt of its
@@ -451,17 +444,13 @@ impl Scenario {
     }
 }
 
-/// The whole log holds only the warnings stack-checks.json expects, and no
-/// ERROR but the resets it allows while the server restarts, from `from` to
-/// `to`.
-fn assert_only_expected_lines(log: &[LogLine], (from, to): (DateTime<Utc>, DateTime<Utc>)) {
+/// The whole log holds only the warnings stack-checks.json expects, no ERROR
+/// and no line of azalea's, but the agent's count of those.
+fn assert_only_expected_lines(log: &[LogLine]) {
     let expected = expected_warnings();
-    let restart = expected_restart_errors();
-    let allowed = restart_errors(log, &restart, from, to);
-    let unexpected = unexpected(log, &expected, &allowed);
+    let unexpected = unexpected(log, &expected);
     let known: Vec<String> = expected
         .iter()
-        .chain(&restart)
         .map(|line| {
             format!(
                 "{} \"{}…\" ({})",
@@ -474,6 +463,11 @@ fn assert_only_expected_lines(log: &[LogLine], (from, to): (DateTime<Utc>, DateT
         "lines nobody expects:\n{}\n\nthe expected lines:\n{}",
         lines(&unexpected),
         known.join("\n")
+    );
+    assert!(
+        held_back(log) > 0,
+        "azalea writes a line at each attempt that finds the server down, and the agent should \
+         have counted them"
     );
 }
 
@@ -496,9 +490,9 @@ fn slow_compose_scenario() {
     let scenario = Scenario::new(started, &config);
 
     let names = scenario.every_bot_comes_online();
-    let restart = scenario.the_bots_reconnect_after_a_server_restart(&names);
+    scenario.the_bots_reconnect_after_a_server_restart(&names);
     let log = scenario.the_agent_stops_cleanly();
-    assert_only_expected_lines(&log, restart);
+    assert_only_expected_lines(&log);
 
     drop(scenario);
     drop(stack);

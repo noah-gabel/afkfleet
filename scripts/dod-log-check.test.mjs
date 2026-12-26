@@ -1,4 +1,4 @@
-// Tests for dod-log-check.mjs (ADR-0020, S135, U129, U133). Run with `just scripts-test`.
+// Tests for dod-log-check.mjs (ADR-0020, S135, U129). Run with `just scripts-test`.
 //
 // Every run is planted in a temporary folder, in dod-log.mjs's file names; nothing here reads
 // target/dod-run (U33). The check reads this repository's own sources and Cargo.lock, as it
@@ -97,6 +97,7 @@ const ended = (ms, bot = BOT) =>
     { reason: "kicked", key: "multiplayer.disconnect.server_shutdown", state: "Online { .. }" },
     { name: "bot", bot_id: bot },
   );
+/** What azalea said when the closing server reset the bot's connection. */
 const reset = (ms) =>
   line(
     ms,
@@ -125,6 +126,8 @@ const agentStopped = (ms, fields = {}) =>
     undefined,
   );
 
+/** The agent's line about azalea's, which it holds back. */
+const HELD_BACK = "azalea wrote lines the log holds back";
 const ONLINE = "Online { since: 2026-11-03T19:30:02Z, attempt: 0 }";
 const BACKOFF = "Backoff { attempt: 1, fresh: false }";
 const AWAITING = "AwaitingSession { fresh: false }";
@@ -250,18 +253,24 @@ describe("a run that passes", () => {
     );
   });
 
-  it("allows azalea's one ConnectionReset read error inside the restart's window (U133)", () => {
+  it("passes with the agent's lines about what azalea wrote, and shows them as its own (P18.33)", () => {
     const run = goodRun();
-    run.agent.splice(3, 0, reset(KICK - 200));
+    run.agent.splice(
+      3,
+      0,
+      line(KICK - 200, "INFO", "fleet_agent::telemetry::held", HELD_BACK, {
+        place: "azalea_client::plugins::connection",
+        place_level: "ERROR",
+        place_line: 1,
+        count: 1,
+      }),
+    );
 
     const { code, text } = checked(run);
 
     assert.equal(code, 0, text);
-    assert.match(
-      text,
-      /\n {2}ERROR {2}azalea_client {2}×1 {2}\(message not shown: not afkfleet's own\) \(allowed: the container's restart\)\n/,
-    );
-    assert.match(text, /By level: ERROR 1, WARN 1, INFO 13/);
+    assert.match(text, /\n {2}fleet_agent::telemetry::held {2}INFO 1 {2}WARN 0 {2}ERROR 0\n/);
+    assert.match(text, /By level: ERROR 0, WARN 1, INFO 14/);
   });
 });
 
@@ -555,7 +564,7 @@ describe("a renewal (U129)", () => {
 });
 
 describe("errors, panics and lines it can't read", () => {
-  it("fails on an ERROR line, and on azalea's reset outside the window or a second inside it", () => {
+  it("fails on an ERROR line, one of azalea's in the restart's window included", () => {
     for (const [planted, said] of [
       [
         [
@@ -569,7 +578,7 @@ describe("errors, panics and lines it can't read", () => {
         "server",
       ],
       [[reset(T0 + 3 * HOUR)], "agent"],
-      [[reset(KICK - 200), reset(KICK - 100)], "agent"],
+      [[reset(KICK - 200)], "agent"],
     ]) {
       const run = goodRun();
       run[said].splice(3, 0, ...planted);

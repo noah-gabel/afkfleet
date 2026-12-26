@@ -32,7 +32,7 @@ use fleet_agent::run::RUNTIME_SHUTDOWN;
 use fleet_core::net::{AddressClass, PrivateTargets};
 use fleet_testkit::jail::in_jail;
 use fleet_testkit::{compose, dockerfile};
-use stack_checks::{expected_restart_errors, expected_warnings, millis, stack_checks};
+use stack_checks::{expected_warnings, millis, stack_checks};
 
 #[path = "common/stack_checks.rs"]
 mod stack_checks;
@@ -352,15 +352,31 @@ fn the_shared_stop_grace_period_is_the_compose_agents() {
 }
 
 #[test]
-fn every_expected_line_names_its_target_a_message_prefix_and_why() {
-    for lines in [expected_warnings(), expected_restart_errors()] {
-        assert_ne!(lines, []);
-        for line in lines {
-            assert!(
-                !line.target.is_empty() && !line.message_prefix.is_empty() && !line.why.is_empty(),
-                "{line:?}"
-            );
-        }
+fn every_expected_warning_names_its_target_a_message_prefix_and_why() {
+    let warnings = expected_warnings();
+
+    assert_ne!(warnings, []);
+    for line in warnings {
+        assert!(
+            !line.target.is_empty() && !line.message_prefix.is_empty() && !line.why.is_empty(),
+            "{line:?}"
+        );
+    }
+}
+
+/// The compose agent's filter names no azalea target, so none of azalea's
+/// lines is ever in its log, and none may be expected there (Plan.md P18.33).
+#[test]
+fn no_warning_of_azaleas_is_expected_and_the_filter_names_none() {
+    let config = load_dev_config("agent.compose.toml");
+
+    let filter = config.log.filter.directives();
+    assert_ne!(filter, []);
+    for directive in filter {
+        assert_eq!(directive.target, None, "{directive:?}");
+    }
+    for warning in expected_warnings() {
+        assert!(!warning.target.starts_with("azalea"), "{warning:?}");
     }
 }
 
