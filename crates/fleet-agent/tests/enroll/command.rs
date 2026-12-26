@@ -172,6 +172,7 @@ struct Port {
 /// Starts a fake port presenting a certificate from `server_ca`, answering
 /// `answer`.
 fn start(server_ca: &Ca, answer: Answer) -> Port {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()

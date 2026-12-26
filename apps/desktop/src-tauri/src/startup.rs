@@ -32,6 +32,8 @@ pub fn install_crypto_provider() -> Result<(), StartError> {
 
 #[cfg(test)]
 mod tests {
+    use fleet_testkit::tls::{Installed, installed_provider};
+
     use super::*;
 
     // nextest runs each test in its own process, so this one installs first.
@@ -45,7 +47,31 @@ mod tests {
             matches!(second, Err(StartError::CryptoProvider)),
             "{second:?}"
         );
-        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+        assert_eq!(installed_provider(), Installed::AwsLcRs);
+    }
+
+    /// No test starts the app, so this reads what `main` does: the install
+    /// first, and everything that could connect after it (ADR-0064).
+    #[test]
+    fn main_installs_the_provider_before_the_app_runs() {
+        let (_, body) = include_str!("main.rs")
+            .split_once("fn main() -> Result<(), StartError> {")
+            .expect("main's signature");
+
+        let does: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("//"))
+            .collect();
+
+        assert_eq!(
+            does,
+            [
+                "startup::install_crypto_provider()?;",
+                "afkfleet_desktop::run()",
+                "}"
+            ]
+        );
     }
 
     #[test]

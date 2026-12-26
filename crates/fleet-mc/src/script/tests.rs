@@ -1650,7 +1650,7 @@ fn with_an_item_used_over_time_a_held_right_button_is_one_long_use(#[case] stack
 }
 
 /// Every item of azalea's item table, Minecraft 26.4.1's at azalea's
-/// pinned commit (`d8efbb83a8`), that fleet-mc counts as used over time, by
+/// pinned commit (`b6c40c3734`), that fleet-mc counts as used over time, by
 /// name: consumables (43), what blocks attacks (the shield) and what is a
 /// kinetic weapon (the seven spears), each found through its component, and
 /// the 23 items `used_over_time` names itself: the bow, the crossbow, the

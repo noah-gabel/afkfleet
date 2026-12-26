@@ -257,10 +257,7 @@ fn kicking_server(reason: &'static str) -> (std::thread::JoinHandle<()>, u16) {
 /// never as a closed connection.
 #[rstest]
 #[case::read(r#"{"text":"x"}"#, DisconnectReason::kicked(None, "x"))]
-#[case::not_read(
-    r#"{"text":"x","shadow_color":-16777216}"#,
-    DisconnectReason::KickUnread
-)]
+#[case::not_read(r#"{"sprite":"block/stone"}"#, DisconnectReason::KickUnread)]
 #[tokio::test]
 async fn a_kick_at_the_login_ends_the_session_as_a_kick(
     #[case] reason: &'static str,

@@ -33,7 +33,7 @@ use tracing::{debug, warn};
 use crate::McConfig;
 
 /// Bot threads get a 16 MiB stack, room for the deepest text azalea accepts.
-const HOST_STACK: usize = 16 * 1024 * 1024;
+pub(crate) const HOST_STACK: usize = 16 * 1024 * 1024;
 
 /// A job's work on the host thread: a future that may be `!Send`, as azalea's
 /// are.

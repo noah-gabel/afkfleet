@@ -19,7 +19,7 @@
 //! of a shift-click reads the clicked slot back with an `unwrap`.
 //!
 //! **azalea's prediction is put right in three places** (azalea 0.17.0,
-//! read at the pinned commit, `d8efbb83a8`; `pins` holds each against
+//! read at the pinned commit, `b6c40c3734`; `pins` holds each against
 //! azalea alone):
 //! - a number key swaps with the hotbar slot it names; azalea reads the
 //!   key as a slot of the screen;

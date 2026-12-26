@@ -16,6 +16,9 @@ workspace = true
 # may enable it, and a release build with it doesn't compile (ADR-0011). Only
 # `just test-slow` turns it on.
 fault-injection = []
+# Only for fleet-fuzz: the `fuzzing` module, which reads a packet and an identifier as
+# a session does (ADR-0030, ADR-0064). No production crate may enable it.
+fuzzing = []
 
 [dependencies]
 azalea = { workspace = true, features = ["online-mode"] }
@@ -37,6 +40,9 @@ uuid.workspace = true
 # The log capture for the redaction tests (ADR-0011).
 fleet-testkit.workspace = true
 rstest.workspace = true
+# Installing the process's TLS provider, as a binary does, and reading the greeting
+# azalea's own requests send (ADR-0064).
+rustls.workspace = true
 serde_json.workspace = true
 # The slow tests' local Minecraft servers (ADR-0011).
 testcontainers.workspace = true

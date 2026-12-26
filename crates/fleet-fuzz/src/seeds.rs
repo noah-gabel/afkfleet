@@ -24,8 +24,8 @@ const ID: Uuid = Uuid::from_u128(0x0189_0000_0000_7000_8000_0000_0000_0001);
 /// The seeds of the target `name`; none for a name that isn't a target's.
 #[must_use]
 pub fn seeds(name: &str) -> Vec<Vec<u8>> {
-    if let Some(menus) = crate::menu::seeds(name) {
-        return menus;
+    if let Some(seeds) = crate::menu::seeds(name).or_else(|| crate::minecraft::seeds(name)) {
+        return seeds;
     }
     match name {
         "value_objects" => texts(&[

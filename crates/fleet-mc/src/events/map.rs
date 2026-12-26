@@ -3,7 +3,7 @@
 //!
 //! **A kick whose reason azalea can't read never reaches this mapping.**
 //! azalea 0.17.0 can't read some components as vanilla writes them (a
-//! selector without its `separator`, an object with its fields beside
+//! selector without its `separator`, an object without its kind,
 //! `object`), and a packet it can't read is dropped whole, with an `error`
 //! line of azalea's own ("Error reading packet"). Such a kick ends the
 //! session only once the server closes the connection: azalea then reports
@@ -216,6 +216,7 @@ mod tests {
         ClientboundDisconnect, ClientboundDisguisedChat, ClientboundGamePacket,
         ClientboundPlayerChat, ClientboundPlayerCombatKill, ClientboundSystemChat,
     };
+    use azalea::protocol::packets::login::ClientboundLoginPacket;
     use azalea::protocol::read::{ReadPacketError, deserialize_packet};
     use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
     use azalea::registry::holder::Registries;
@@ -564,9 +565,7 @@ mod tests {
     #[case::a_score(r#"{"score":{"name":"@p","objective":"points"},"extra":["You are banned"]}"#)]
     #[case::a_selector(r#"{"selector":"@a","separator":", ","extra":["You are banned"]}"#)]
     #[case::an_nbt_path(r#"{"nbt":"Inventory","entity":"@s","extra":["You are banned"]}"#)]
-    #[case::an_object(
-        r#"{"object":{"object":"atlas","sprite":"block/stone"},"extra":["You are banned"]}"#
-    )]
+    #[case::an_object(r#"{"object":"atlas","sprite":"block/stone","extra":["You are banned"]}"#)]
     fn a_kick_reason_of_a_kind_without_text_has_no_key_and_is_transient(#[case] json: &str) {
         let reason = disconnected(&Event::Disconnect(Some(reason(json))));
 
@@ -801,6 +800,41 @@ mod tests {
         let read = read_and_mapped_on_a_host_thread(bytes);
 
         assert!(read.is_err(), "read: {read:?}");
+    }
+
+    /// The login's kick is JSON text, which azalea reads with `serde_json`
+    /// since the pinned commit (ADR-0064): 127 levels of maps and lists, so
+    /// 63 components below the top one, each two levels. One deeper, and the
+    /// packet is dropped whole, on a host thread, within a bounded wait: a
+    /// kick whose reason couldn't be read (`super::kick`).
+    #[rstest]
+    #[case::the_deepest(63, Some("x".repeat(64)))]
+    #[case::one_component_deeper(64, None)]
+    #[case::as_deep_as_a_text_holds(1_400, None)]
+    fn a_kick_at_the_login_is_read_as_deep_as_azaleas_json_goes(
+        #[case] nested: usize,
+        #[case] text: Option<String>,
+    ) {
+        let json = format!(
+            r#"{}{{"text":"x"}}{}"#,
+            r#"{"text":"x","extra":["#.repeat(nested),
+            "]}".repeat(nested)
+        );
+
+        let read = crate::testing::on_a_host_thread(move || {
+            let mut bytes = Vec::new();
+            0_u32.azalea_write_var(Ctx::default(), &mut bytes).unwrap();
+            json.azalea_write(Ctx::default(), &mut bytes).unwrap();
+            match crate::testing::read_as_azalea(&bytes) {
+                Ok(ClientboundLoginPacket::LoginDisconnect(kick)) => {
+                    Some(render(&kick.reason).text)
+                }
+                Ok(other) => panic!("expected a kick, got {other:?}"),
+                Err(_) => None,
+            }
+        });
+
+        assert_eq!(read, text);
     }
 
     /// The bytes of a Disconnect packet in the game state, its ID first,

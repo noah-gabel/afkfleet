@@ -31,7 +31,7 @@ use std::time::SystemTime;
 
 use clap::Parser as _;
 use fleet_agent::cli::{self, Cli, Command};
-use fleet_agent::config::{self, AgentConfig, AgentMode};
+use fleet_agent::config::{self, AgentConfig, AgentMode, ControlPlaneConfig};
 use fleet_agent::enroll::bundle::stdin_bundle;
 use fleet_agent::enroll::key::OsRandom;
 use fleet_agent::enroll::{Enrollment, enroll};
@@ -43,6 +43,8 @@ use fleet_agent::metrics_endpoint::Endpoint;
 use fleet_agent::run::{Exit, Managed, Outcome, RUNTIME_SHUTDOWN, RunParts, agent_span, run};
 use fleet_agent::signals::OsSignals;
 use fleet_agent::telemetry::{self, LogOutput};
+use fleet_core::enrollment::EnrollmentBundle;
+use fleet_core::value::AgentName;
 use fleet_mc::AzaleaConnector;
 use metrics_exporter_prometheus::PrometheusBuilder;
 use rustls::pki_types::UnixTime;
@@ -88,6 +90,15 @@ fn enroll_agent(path: &Path) -> ExitCode {
     if let Err(error) = telemetry::init_on(&config.log, LogOutput::Stderr) {
         return fail_early(&error);
     }
+    start_enrollment(&config.name, plane, bundle)
+}
+
+/// Installs the TLS provider and enrolls with `bundle`.
+fn start_enrollment(
+    name: &AgentName,
+    plane: &ControlPlaneConfig,
+    bundle: EnrollmentBundle,
+) -> ExitCode {
     if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
@@ -106,7 +117,7 @@ fn enroll_agent(path: &Path) -> ExitCode {
     let exit = enroll(
         Enrollment {
             plane,
-            name: &config.name,
+            name,
             bundle,
         },
         &OsRandom,
@@ -261,4 +272,108 @@ fn fail_early(error: &dyn Display) -> ExitCode {
     // A failed write to stderr has nowhere else to go.
     let _ = writeln!(std::io::stderr().lock(), "afkfleet-agent: {error}");
     ExitCode::from(Exit::StartupFailed.code())
+}
+
+// That each command which connects anywhere installs aws-lc-rs first (ADR-0064): with
+// `ring` compiled in beside it, rustls has no provider of its own to fall back on.
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::sync_channel;
+    use std::time::Duration;
+
+    use fleet_agent::enroll::pin::fingerprint;
+    use fleet_testkit::jail::in_jail;
+    use fleet_testkit::tls::{Installed, installed_provider};
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, PKCS_ED25519};
+    use rustls::pki_types::PrivatePkcs8KeyDer;
+    use secrecy::{ExposeSecret as _, SecretString};
+
+    use super::*;
+
+    /// A bound on a wait that normally takes no time.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
+    /// A managed agent's config, its files in `dir`, which holds none of them.
+    fn managed(dir: &Path, url: &str) -> AgentConfig {
+        let path = dir.join("agent.toml");
+        let file = |name: &str| dir.join(name).display().to_string();
+        std::fs::write(
+            &path,
+            format!(
+                "name = \"agent-1\"\n[control_plane]\nurl = \"{url}\"\nca_cert_file = '{}'\n\
+                 cert_file = '{}'\nkey_file = '{}'\n",
+                file("ca.crt"),
+                file("agent.crt"),
+                file("agent.key"),
+            ),
+        )
+        .unwrap();
+        config::load(&path).unwrap()
+    }
+
+    /// A CA certificate, as the server's `pki init` makes one.
+    fn ca() -> rcgen::Certificate {
+        let der = fleet_core::pki::ed25519_pkcs8(&[1; 32]);
+        let key = KeyPair::from_pkcs8_der_and_sign_algo(
+            &PrivatePkcs8KeyDer::from(der.expose_secret().as_slice()),
+            &PKCS_ED25519,
+        )
+        .unwrap();
+        let mut params = CertificateParams::default();
+        params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        params.self_signed(&key).unwrap()
+    }
+
+    /// The identity is read before there's a runtime that could connect, and
+    /// there is none here: the start ends at it.
+    #[test]
+    fn a_run_installs_aws_lc_rs_before_it_could_connect() {
+        in_jail(|jail| {
+            let config = managed(jail.directory(), "https://127.0.0.1:7443");
+            let before = installed_provider();
+
+            let outcome = start(config, &Span::none());
+
+            assert_eq!(before, Installed::Nothing);
+            assert_eq!(outcome.exit, Exit::StartupFailed);
+            assert_eq!(installed_provider(), Installed::AwsLcRs);
+        });
+    }
+
+    #[test]
+    fn an_enrollment_has_aws_lc_rs_installed_when_it_connects() {
+        in_jail(|jail| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("https://{}", listener.local_addr().unwrap());
+            let config = managed(jail.directory(), &url);
+            let AgentMode::ControlPlane(plane) = &config.mode else {
+                panic!("not a managed agent's config");
+            };
+            let ca = ca();
+            std::fs::write(&plane.ca_cert_file, ca.pem()).unwrap();
+            // The agent takes a secret file only when no other user can read it.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(
+                    &plane.ca_cert_file,
+                    std::fs::Permissions::from_mode(0o600),
+                )
+                .unwrap();
+            }
+            let token = SecretString::from(format!("afk_et_{}", "TOKEN".repeat(8) + "TOK"));
+            let bundle = EnrollmentBundle::new(token, fingerprint(ca.der())).unwrap();
+            let (saw, seen) = sync_channel(1);
+            std::thread::spawn(move || {
+                // Hung up on at once: the enrollment ends with it.
+                let _client = listener.accept().unwrap();
+                saw.send(installed_provider()).unwrap();
+            });
+
+            let exit = start_enrollment(&config.name, plane, bundle);
+
+            assert_ne!(exit, ExitCode::SUCCESS);
+            assert_eq!(seen.recv_timeout(PATIENCE), Ok(Installed::AwsLcRs));
+        });
+    }
 }

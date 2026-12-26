@@ -18,6 +18,8 @@ figment = { workspace = true, features = ["test"] }
 fleet-core.workspace = true
 # SeededRandom's seeded StdRng (ADR-0015).
 rand = { workspace = true, features = ["std_rng"] }
+# Which TLS provider a process installed (ADR-0064).
+rustls.workspace = true
 # The log buffer's JSON lines (ADR-0015).
 serde_json.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
