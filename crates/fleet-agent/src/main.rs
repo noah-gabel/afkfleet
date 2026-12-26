@@ -5,7 +5,8 @@
 //!    runtime exists, since loading reads a file.
 //! 2. Errors up to here can't be logged yet: they go to stderr as plain
 //!    text, and the agent exits with 1.
-//! 3. It sets up logging, installs the aws-lc-rs TLS provider, loads and
+//! 3. It sets up logging, with the count of azalea's lines the log holds back
+//!    (Plan.md P18.33), installs the aws-lc-rs TLS provider, loads and
 //!    checks a managed agent's identity (P10.7), installs the Prometheus
 //!    recorder (before the fleet registers its metrics), binds `[metrics]
 //!    bind` when it's set (P12.4), and runs
@@ -42,7 +43,7 @@ use fleet_agent::managed::link::LinkTimings;
 use fleet_agent::metrics_endpoint::Endpoint;
 use fleet_agent::run::{Exit, Managed, Outcome, RUNTIME_SHUTDOWN, RunParts, agent_span, run};
 use fleet_agent::signals::OsSignals;
-use fleet_agent::telemetry::{self, LogOutput};
+use fleet_agent::telemetry::{self, HeldLines, LogOutput};
 use fleet_core::enrollment::EnrollmentBundle;
 use fleet_core::value::AgentName;
 use fleet_mc::AzaleaConnector;
@@ -87,10 +88,14 @@ fn enroll_agent(path: &Path) -> ExitCode {
         Ok(bundle) => bundle,
         Err(error) => return fail_early(&error),
     };
-    if let Err(error) = telemetry::init_on(&config.log, LogOutput::Stderr) {
-        return fail_early(&error);
-    }
-    start_enrollment(&config.name, plane, bundle)
+    let held = match telemetry::init_on(&config.log, LogOutput::Stderr) {
+        Ok(held) => held,
+        Err(error) => return fail_early(&error),
+    };
+    let exit = start_enrollment(&config.name, plane, bundle);
+    // No bot runs here, so there's nothing of azalea's to expect.
+    held.write_left();
+    exit
 }
 
 /// Installs the TLS provider and enrolls with `bundle`.
@@ -148,18 +153,25 @@ fn run_agent(path: &Path) -> ExitCode {
         Ok(config) => config,
         Err(error) => return fail_early(&error),
     };
-    if let Err(error) = telemetry::init(&config.log) {
-        return fail_early(&error);
-    }
+    let held = match telemetry::init(&config.log) {
+        Ok(held) => held,
+        Err(error) => return fail_early(&error),
+    };
     let span = agent_span(&config.name);
-    let outcome = start(config, &span);
-    span.in_scope(|| outcome.log());
+    let outcome = start(config, &span, &held);
+    // Last of all "the agent stopped": before it, what azalea's threads wrote
+    // while the runtime shut down.
+    span.in_scope(|| {
+        held.write_left();
+        outcome.log();
+    });
     ExitCode::from(outcome.exit.code())
 }
 
 /// Installs what the fleet needs and runs it. Each startup error is logged
-/// once, at `error`, in `span`.
-fn start(config: AgentConfig, span: &Span) -> Outcome {
+/// once, at `error`, in `span`. While the agent runs, the lines about what
+/// azalea wrote come from `held`.
+fn start(config: AgentConfig, span: &Span, held: &HeldLines) -> Outcome {
     if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
@@ -243,7 +255,7 @@ fn start(config: AgentConfig, span: &Span) -> Outcome {
             },
             None => None,
         };
-        run(RunParts {
+        let agent = run(RunParts {
             config,
             connector: Arc::new(connector.clone()),
             diagnostics: connector,
@@ -253,8 +265,9 @@ fn start(config: AgentConfig, span: &Span) -> Outcome {
             seed,
             managed,
             metrics,
-        })
-        .await
+        });
+        // Boxed for its size: clippy's `large_futures`.
+        Box::pin(held.report_during(span, agent)).await
     });
     runtime.shutdown_timeout(RUNTIME_SHUTDOWN);
     outcome
@@ -332,7 +345,7 @@ mod tests {
             let config = managed(jail.directory(), "https://127.0.0.1:7443");
             let before = installed_provider();
 
-            let outcome = start(config, &Span::none());
+            let outcome = start(config, &Span::none(), &HeldLines::default());
 
             assert_eq!(before, Installed::Nothing);
             assert_eq!(outcome.exit, Exit::StartupFailed);

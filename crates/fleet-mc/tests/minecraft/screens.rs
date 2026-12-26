@@ -1258,6 +1258,7 @@ async fn slow_screens_on_paper() {
 
     the_four_fates_on_paper(&mut bench).await;
     a_new_screen_between_the_hook_and_its_click(&mut bench).await;
+    a_command_right_behind_a_click_and_a_close(&mut bench).await;
     the_users_auction_flow(&mut bench).await;
     a_price_on_a_sign(&mut bench).await;
     a_sign_nobody_answers(&mut bench).await;
@@ -1350,6 +1351,43 @@ async fn a_new_screen_between_the_hook_and_its_click(bench: &mut Bench) {
     assert_eq!(refused, Err(MenuError::Refused(MenuRefusal::ScreenChanged)));
     assert_eq!(bench.clicks_sent(), before, "nothing went out");
     bench.close().await;
+}
+
+/// A command right behind a click, and one right behind the bot's own close,
+/// as a script sends them in one hook: the click keeps the fate the server
+/// gave it, and each command's screen is the bot's.
+///
+/// Paper runs a command ahead of the statistics request written before it,
+/// so without the wait for that request's reply (`actions::chat`) the click
+/// was `replaced`, and the screen closed again with the bot's close. It's a
+/// race in the server, so it's run several times: before the wait an idle
+/// server took 39 of 40 clicks and 26 of 40 closes so (P18.33). The pause
+/// between the rounds keeps the commands below the server's spam limit.
+///
+/// The wait ends after a second, so a server that stalls for longer can
+/// still fail this step with `Replaced` or a missing "Auction House": look
+/// at the server's lag first then.
+async fn a_command_right_behind_a_click_and_a_close(bench: &mut Bench) {
+    for _ in 0..4 {
+        bench.rcon(&format!("harness open {NAME} sell")).await;
+        let sell = bench.screen("Sell Items").await;
+        let click = Click::on(&sell, ClickKind::Left, 49).unwrap();
+        let clicked = bench.menu(MenuCommand::Act(MenuAction::Click(click))).await;
+        bench.chat("/ah").await;
+
+        assert_eq!(clicked, Ok(()));
+        assert_eq!(
+            bench.fate(sell.id(), Some(49)).await,
+            ClickFate::Rejected,
+            "a plugin's button, cancelled"
+        );
+        bench.screen("Auction House").await;
+        bench.close().await;
+        bench.chat("/ah").await;
+        bench.screen("Auction House").await;
+        bench.close().await;
+        ticks_pass(&bench.session, 20).await;
+    }
 }
 
 /// The user's server's flow (P16.11's note, ADR-0036 M17), with

@@ -68,11 +68,12 @@ use azalea::packet::game::SendGamePacketEvent;
 use azalea::protocol::packets::game::ServerboundSetCarriedItem;
 use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::registry::item::ItemStack;
+use fleet_core::mc::SessionError;
 use fleet_core::mode::HotbarSlot;
 use tracing::debug;
 
 use super::Menus;
-use crate::actions::blockless_action;
+use crate::actions::{blockless_action, in_game};
 
 /// The bot's hand, as [`name_the_slot`] reads it.
 type Hand = (
@@ -178,7 +179,16 @@ pub(crate) enum Dropped {
 ///
 /// No screen is open here, since the keys do nothing behind one: the bot's
 /// slots are in window 0 alone.
-pub(crate) fn drop_from_the_hand(world: &mut World, bot: Entity, what: Dropped) {
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the server doesn't have the bot in the
+/// game state: then nothing goes out, and nothing is taken.
+pub(crate) fn drop_from_the_hand(
+    world: &mut World,
+    bot: Entity,
+    what: Dropped,
+) -> Result<(), SessionError> {
+    in_game(world, bot, "drop")?;
     let done = does_the_server_drop(world, bot);
     if done != Some(false) {
         name_before_an_action(world, bot);
@@ -190,35 +200,35 @@ pub(crate) fn drop_from_the_hand(world: &mut World, bot: Entity, what: Dropped) 
     world.trigger(SendGamePacketEvent::new(bot, blockless_action(action)));
     let mut bots = world.query::<(&mut Menus, &mut Inventory)>();
     let Ok((mut menus, mut inventory)) = bots.get_mut(world, bot) else {
-        return;
+        return Ok(());
     };
     let selected = Player::HOTBAR_SLOTS.start() + usize::from(inventory.selected_hotbar_slot);
     match done {
         Some(true) => {}
-        Some(false) => return,
+        Some(false) => return Ok(()),
         None => {
             if inventory.held_item().is_present() {
                 menus.own.may_have_dropped(selected);
             }
-            return;
+            return Ok(());
         }
     }
     let Some(stack) = inventory.inventory_menu.slot_mut(selected) else {
-        return;
+        return Ok(());
     };
     match stack {
         ItemStack::Present(item) if what == Dropped::One && item.count > 1 => item.count -= 1,
         _ => *stack = ItemStack::Empty,
     }
+    Ok(())
 }
 
 /// Whether the server drops anything for `bot`'s drop key; `None` if nobody
 /// knows (see the [module docs](self)).
 fn does_the_server_drop(world: &World, bot: Entity) -> Option<bool> {
-    let can_drop = world.get::<InGameState>(bot).is_some()
-        && world
-            .get::<Health>(bot)
-            .is_some_and(|health| **health > 0.0)
+    let can_drop = world
+        .get::<Health>(bot)
+        .is_some_and(|health| **health > 0.0)
         && world.get::<GameMode>(bot) != Some(&GameMode::Spectator);
     if !can_drop {
         return Some(false);

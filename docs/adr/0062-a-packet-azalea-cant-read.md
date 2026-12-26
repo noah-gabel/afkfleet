@@ -4,6 +4,8 @@
 - **Date:** 2026-12-23
 - **Related:** Plan.md P18.3; [ADR-0055](0055-minecraft-26-3-and-where-azalea-comes-from.md) (azalea's pin, and no fork or patch of it); [ADR-0036](0036-scripted-modes.md) (R1, one click in flight and its barrier), [ADR-0050](0050-menus-in-fleet-core.md), [ADR-0051](0051-menus-in-fleet-mc.md) (the click gate and what feeds it), [ADR-0058](0058-a-batch-of-shift-clicks-is-one-action.md); [ADR-0010](0010-fleet-core-conventions-and-phase-2-refinements.md), [ADR-0013](0013-fleet-runtime-conventions-and-phase-4-refinements.md) (the classifier, the bot's states, its backoff); [ADR-0014](0014-fleet-agent-conventions-and-phase-5-refinements.md) (the agent's log and metrics)
 
+> Note (2026-12-26; Plan.md P18.33, [ADR-0065](0065-azaleas-own-log-lines-are-counted-and-nothing-is-sent-outside-the-game.md)): a count without content is the rule for all of azalea's own lines now. The agent's filter has no rule of its own for the packet reader's target any more; the count per packet name described here stays as it is.
+
 ## Context
 azalea, at the commit this project pins, can't read every text a server may send: some of the newer styles are beyond it. **It then drops the whole packet the text came in,** writes one line to the log, and goes on with the next packet. Nothing else in the client hears of it. A spike of the build track found it on a public server (P18.3), whose sidebar alone was 896 such packets in three minutes. Two of the losses matter:
 

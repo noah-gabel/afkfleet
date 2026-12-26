@@ -15,23 +15,50 @@
 //! fleet-mc writes two packets itself, already encoded, on the bot's
 //! connection: the attack, and the swap of the two hands' items, whose
 //! number azalea 0.17.0 has wrong for 26.4 (P17.11). The release of the use
-//! button is written at once too. All three go out only while the server
-//! has the bot in the game state (azalea's `InGameState`), as azalea's own
-//! packets do: in the configuration state a game packet gets the bot
-//! kicked, so they're [`SessionError::NotInWorld`] there (P17.15).
+//! button is written at once too.
+//!
+//! **Nothing goes out, and nothing is handed to azalea to send, while the
+//! server doesn't have the bot in the game state** ([`in_game`]; azalea's
+//! `InGameState`): that's [`SessionError::NotInWorld`]. A bot a proxy moves
+//! to another server is in the configuration state for a moment. A game
+//! packet fleet-mc wrote there itself would get the bot kicked (P17.15);
+//! azalea drops one it's handed and writes the whole packet into its log, a
+//! chat line or a command with what it says included (P18.33). Whatever new
+//! packet fleet-mc sends or has azalea send asks [`in_game`] first, in the
+//! step that sends it. The respawn alone is asked here and sent in azalea's
+//! next frame: its packet holds no text, and the runtime asks again
+//! (ADR-0065).
+//!
+//! A chat line is sent in the job itself ([`chat`]), not in azalea's next
+//! frame, which reads the server's packets first and may take the bot out of
+//! the game before it sends.
+//!
+//! **A chat line waits for the server to have read the bot's last close or
+//! click.** A server may run a command ahead of what the bot wrote before it:
+//! Paper 26.4.1 ran one between a click and the statistics request behind the
+//! click (measured 2026-12-26, P18.33). The command's screen then opens before
+//! that request's reply, so it's closed too, as one the bot's own close may
+//! have closed (ADR-0036, R1), or the click's fate is `replaced`. So while the
+//! server owes such a reply, the line is [`Chatted::Held`], and the session
+//! asks again once the reply is there, or once a second has passed.
 //!
 //! The pure parts are tested here: the direction after a turn, the check for
 //! non-finite angles, the attack's, the swap's, the punch's and the player
 //! actions' bytes, and queuing and cancelling a use; the swap also on a
-//! connection to a peer on loopback. The slow suite checks every action's
-//! effect on a real server.
+//! connection to a peer on loopback. `connector::sending` tests each way of
+//! sending through the session's own handle, in the game and outside it. The
+//! slow suite checks every action's effect on a real server.
 
 use azalea::attack::TicksSinceLastAttack;
 use azalea::buf::Ctx;
+use azalea::client_chat::handler::{SendChatKindEvent, handle_send_chat_kind_event};
+use azalea::client_chat::{SendChatEvent, handle_send_chat_event};
 use azalea::connection::RawConnection;
 use azalea::core::direction::Direction as Face;
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
+use azalea::ecs::message::Messages;
+use azalea::ecs::system::RunSystemOnce as _;
 use azalea::ecs::world::World;
 use azalea::entity::indexing::EntityIdIndex;
 use azalea::entity::{HasClientLoaded, LookDirection};
@@ -47,9 +74,10 @@ use azalea::respawn::PerformRespawnEvent;
 use azalea::{BlockPos, Client, ClientMovementState, InGameState};
 use fleet_core::mc::SessionError;
 use fleet_core::mode::GameAction;
+use tokio::sync::watch;
 use tracing::debug;
 
-use crate::menu::name_before_an_action;
+use crate::menu::{name_before_an_action, reply_owed};
 use crate::script;
 
 /// A look direction, in degrees.
@@ -206,9 +234,13 @@ fn write_raw(
 
 /// Fails with [`SessionError::NotInWorld`] unless the server has `bot` in
 /// the game state, where a game packet may go out: azalea marks it with
-/// `InGameState`, and its own sending checks it too. `what` names the
-/// packet in the log.
-fn in_game(world: &World, bot: Entity, what: &'static str) -> Result<(), SessionError> {
+/// `InGameState`, and its own sending checks it too, but writes a packet it
+/// drops into its log. `what` names the packet in fleet-mc's, never what's
+/// in it.
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] outside the game state.
+pub(crate) fn in_game(world: &World, bot: Entity, what: &'static str) -> Result<(), SessionError> {
     if world.get::<InGameState>(bot).is_some() {
         Ok(())
     } else {
@@ -306,12 +338,11 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
         GameAction::Sneak { on } => client
             .query_self::<&mut ClientMovementState, _>(|mut state| state.trying_to_crouch = on)
             .map_err(|_| SessionError::NotInWorld),
-        GameAction::SwingArm => {
-            swing(client);
-            Ok(())
-        }
-        // The slot type keeps it to 0..=8; azalea panics above (ADR-0008 §8).
+        GameAction::SwingArm => swing(&mut client.ecs.write(), client.entity),
+        // The slot type keeps it to 0..=8; azalea panics above (ADR-0008 §8),
+        // and outside the game state, where the bot has no inventory.
         GameAction::SelectHotbarSlot { slot } => {
+            in_game(&client.ecs.read(), client.entity, "hotbar slot")?;
             client.set_selected_hotbar_slot(slot.get());
             Ok(())
         }
@@ -329,12 +360,85 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
     }
 }
 
+/// What became of a text ([`chat`]).
+#[derive(Debug)]
+pub(crate) enum Chatted<R> {
+    /// It was written to the bot's connection.
+    Sent,
+    /// It wasn't sent, for the caller's own reason.
+    Refused(R),
+    /// It isn't sent yet: the server hasn't said that it has read what the
+    /// bot did in a screen before it. The receiver hears of the server's
+    /// next reply.
+    Held(watch::Receiver<()>),
+}
+
+/// Sends `text` in chat, on the host thread, or as a command if it starts
+/// with a `/`, unless `refusal` has one for it: asked in the game only, so a
+/// bot that isn't there hears of that first.
+///
+/// While the server owes the reply to a close or a click of the bot's, a
+/// text that `may_wait` is [`Chatted::Held`] and nothing is sent: the server
+/// may run a command ahead of them (see the [module docs](self)).
+///
+/// It's azalea's own way of sending, signature included, but at once:
+/// azalea's `Client::chat` only queues the text for its next frame. That
+/// frame reads the server's packets first, and one that takes the bot out of
+/// the game would leave a text reported as sent that never was, in azalea's
+/// log instead (see the [module docs](self)). So azalea's two systems that
+/// send chat run here, and nothing is left for the frame.
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the server doesn't have the bot in the
+/// game state.
+pub(crate) fn chat<R>(
+    client: &Client,
+    text: &str,
+    may_wait: bool,
+    refusal: impl FnOnce() -> Result<(), R>,
+) -> Result<Chatted<R>, SessionError> {
+    let mut world = client.ecs.write();
+    in_game(&world, client.entity, "chat")?;
+    if let Err(refused) = refusal() {
+        return Ok(Chatted::Refused(refused));
+    }
+    if may_wait && let Some(reply) = reply_owed(&world, client.entity) {
+        return Ok(Chatted::Held(reply));
+    }
+    world.write_message(SendChatEvent {
+        entity: client.entity,
+        content: text.to_owned(),
+    });
+    let sent = world
+        .run_system_once(handle_send_chat_event)
+        .and_then(|()| world.run_system_once(handle_send_chat_kind_event));
+    // A system that runs once reads every message there is, and the frame's
+    // own two would read them again.
+    if let Some(mut lines) = world.get_resource_mut::<Messages<SendChatEvent>>() {
+        lines.clear();
+    }
+    if let Some(mut lines) = world.get_resource_mut::<Messages<SendChatKindEvent>>() {
+        lines.clear();
+    }
+    sent.map(|()| Chatted::Sent).map_err(|_| {
+        debug!("azalea's chat isn't there; nothing sent");
+        SessionError::NotInWorld
+    })
+}
+
 /// Respawns the bot after it died, on the host thread. azalea has no
-/// `Client` method for it (ADR-0008 §8).
-pub(crate) fn respawn(client: &Client) {
-    client.ecs.write().write_message(PerformRespawnEvent {
+/// `Client` method for it (ADR-0008 §8), and sends it in its next frame.
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the server doesn't have the bot in the
+/// game state.
+pub(crate) fn respawn(client: &Client) -> Result<(), SessionError> {
+    let mut world = client.ecs.write();
+    in_game(&world, client.entity, "respawn")?;
+    world.write_message(PerformRespawnEvent {
         entity: client.entity,
     });
+    Ok(())
 }
 
 /// Whether the bot's client has loaded, on the host thread: azalea removes
@@ -400,15 +504,17 @@ pub(crate) fn release_use(world: &mut World, bot: Entity) -> Result<(), SessionE
 
 /// Swings the bot's arm. azalea has no `Client` method for it (ADR-0008
 /// §8); its observer sends the swing as 26.4's `ServerboundPunch`, which
-/// replaced the serverbound swing, once the World is next flushed: in a
-/// session, at the runner's next schedule run.
-fn swing(client: &Client) {
-    swing_in(&mut client.ecs.write(), client.entity);
-}
-
-/// [`swing`] for `bot` in `world`.
-fn swing_in(world: &mut World, bot: Entity) {
+/// replaced the serverbound swing, once the World is next flushed: here, so
+/// that it goes out in the state that was asked for.
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the server doesn't have the bot in the
+/// game state.
+pub(crate) fn swing(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    in_game(world, bot, "swing")?;
     world.trigger(SwingArmEvent { entity: bot });
+    world.flush();
+    Ok(())
 }
 
 /// Attacks the entity the bot looks at, if one is within reach: azalea's
@@ -449,7 +555,7 @@ pub(crate) fn attack(world: &mut World, bot: Entity) -> Result<(), SessionError>
     name_before_an_action(world, bot);
     write_raw(world, bot, &packet, "attack")?;
     // What azalea's own attack does besides the packet.
-    swing_in(world, bot);
+    swing(world, bot)?;
     if let Some(mut ticks) = world.get_mut::<TicksSinceLastAttack>(bot) {
         **ticks = 0;
     }
@@ -832,5 +938,18 @@ mod tests {
         .unwrap();
 
         assert_eq!(*punch, [0x2e]);
+    }
+
+    /// An App without azalea's chat sends nothing, and says so.
+    #[test]
+    fn chat_without_azaleas_chat_is_not_in_world() {
+        let mut app = azalea::app::App::new();
+        let bot = app.world_mut().spawn(InGameState).id();
+        let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
+        let client = Client::new(bot, ecs);
+
+        let sent = chat(&client, "hello there", true, || Ok::<(), ()>(()));
+
+        assert!(matches!(sent, Err(SessionError::NotInWorld)), "{sent:?}");
     }
 }

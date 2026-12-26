@@ -67,7 +67,7 @@ use azalea::ecs::system::{Commands, Query};
 use azalea::ecs::world::World;
 use azalea::entity::dimensions::{EntityDimensions, calculate_dimensions};
 use azalea::entity::{LocalEntity, LookDirection, Pose, Position as Feet};
-use azalea::interact::{StartUseItemQueued, SwingArmEvent, handle_start_use_item_queued};
+use azalea::interact::{StartUseItemQueued, handle_start_use_item_queued};
 use azalea::mining::{LeftClickMine, Mining, MiningQueued, MiningSystems};
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::physics::PhysicsSystems;
@@ -340,10 +340,7 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
         // On an entity it's an attack, which [`perform`] writes; on
         // anything else the arm swings, which azalea sends as 26.4's
         // `ServerboundPunch`.
-        GameAction::Tap(Input::Mouse(MouseButton::Left)) => {
-            world.trigger(SwingArmEvent { entity: bot });
-            Ok(())
-        }
+        GameAction::Tap(Input::Mouse(MouseButton::Left)) => actions::swing(world, bot),
         GameAction::Press(Input::Mouse(MouseButton::Right)) => {
             mouse::press_right(world, bot, false)
         }
@@ -386,24 +383,23 @@ pub(crate) fn act(world: &mut World, bot: Entity, action: GameAction) -> Result<
 /// of the bot's own copy.
 ///
 /// # Errors
-/// [`SessionError::NotInWorld`] if the swap can't be written: the bot's
-/// connection is gone.
+/// [`SessionError::NotInWorld`] if the server doesn't have the bot in the
+/// game state, or the swap can't be written: the bot's connection is gone.
 fn tap_only(world: &mut World, bot: Entity, key: Key) -> Result<(), SessionError> {
     match key {
         Key::Drop => mouse::drop_from_the_hand(world, bot, Dropped::One),
         Key::DropStack => mouse::drop_from_the_hand(world, bot, Dropped::TheStack),
         // azalea's number for the swap is 26.4's "cancel the use", so
         // fleet-mc writes it itself (P17.11).
-        Key::SwapOffhand => return actions::swap_hands(world, bot),
+        Key::SwapOffhand => actions::swap_hands(world, bot),
         Key::Forward
         | Key::Back
         | Key::Left
         | Key::Right
         | Key::Jump
         | Key::Sneak
-        | Key::Sprint => {}
+        | Key::Sprint => Ok(()),
     }
-    Ok(())
 }
 
 /// Turns the bot to look at `at` from its eyes. A riding bot's eyes are a

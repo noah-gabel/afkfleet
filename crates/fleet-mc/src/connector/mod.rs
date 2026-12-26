@@ -20,6 +20,8 @@
 mod app;
 mod driver;
 mod items;
+#[cfg(test)]
+mod sending;
 mod session;
 
 use core::fmt;
@@ -43,7 +45,7 @@ pub(crate) use self::app::placed;
 use self::driver::{ClientSlot, Driver, Worlds};
 use self::items::ItemTable;
 pub use self::session::McSession;
-use self::session::Parts;
+use self::session::{Parts, REPLY_PATIENCE};
 use crate::account::account;
 use crate::command_tree::MessageCommands;
 use crate::events::{EventCounters, LivenessStamps, McEvents, bridge};
@@ -219,6 +221,7 @@ impl AzaleaConnector {
             signing: signing_rx,
             commands: commands_rx,
             chat_signing_timeout: self.config.chat_signing_timeout,
+            reply_patience: REPLY_PATIENCE,
         });
         Ok((session, events))
     }

@@ -15,11 +15,11 @@ use fleet_core::mc::{
 };
 use fleet_core::mode::GameAction;
 use tokio::sync::{oneshot, watch};
-use tokio::time;
+use tokio::time::{self, Instant};
 use tracing::{debug, warn};
 
 use super::driver::ClientSlot;
-use crate::actions;
+use crate::actions::{self, Chatted};
 use crate::command_tree::MessageCommands;
 use crate::events::{BridgeControl, LivenessStamps, Phase};
 use crate::host::HostThread;
@@ -31,6 +31,14 @@ use crate::signing::{self, Decision, Kind, SigningState};
 /// [`disconnect`](McSession::disconnect) waits for the driver to end, before
 /// it shuts the host thread down regardless.
 const DRIVER_GRACE: Duration = Duration::from_secs(1);
+
+/// How long a chat line waits at most for the server's word that it has read
+/// what the bot did in a screen before it: far more than a round trip and a
+/// server's tick, and less than a script's end has for its last message (2 s
+/// by default). After that it goes out all the same, as a server that never
+/// answers must not hold the bot's chat; ADR-0036's rules for a screen that
+/// opens before the reply hold then (R1; Plan.md P18.33).
+pub(super) const REPLY_PATIENCE: Duration = Duration::from_secs(1);
 
 /// The handle to one azalea session (the `SessionHandle` of
 /// [`AzaleaConnector`](super::AzaleaConnector)). Clones control the same
@@ -64,6 +72,8 @@ struct Inner {
     commands: watch::Receiver<MessageCommands>,
     /// How long after the game state chat may wait for signing.
     chat_signing_timeout: Duration,
+    /// How long chat waits for a screen's reply ([`REPLY_PATIENCE`]).
+    reply_patience: Duration,
     /// Whether unavailable chat was logged at `warn` already.
     warned_chat_unavailable: AtomicBool,
     /// Whether a refused command with a message was logged at `warn`
@@ -93,6 +103,7 @@ pub(super) struct Parts {
     pub(super) signing: watch::Receiver<SigningState>,
     pub(super) commands: watch::Receiver<MessageCommands>,
     pub(super) chat_signing_timeout: Duration,
+    pub(super) reply_patience: Duration,
 }
 
 impl McSession {
@@ -110,6 +121,7 @@ impl McSession {
                 signing: parts.signing,
                 commands: parts.commands,
                 chat_signing_timeout: parts.chat_signing_timeout,
+                reply_patience: parts.reply_patience,
                 warned_chat_unavailable: AtomicBool::new(false),
                 warned_command_unavailable: AtomicBool::new(false),
             }),
@@ -223,7 +235,13 @@ impl SessionHandle for McSession {
     /// send it unsigned, and the server would drop it (ADR-0011). A command
     /// with a message argument, by the server's command tree, fails the same
     /// way there at once, since azalea signs no command (ADR-0020, S2).
-    /// Other commands and offline accounts never wait.
+    /// Other commands and offline accounts never wait for signing.
+    ///
+    /// Any text waits for the server's reply to what the bot did in a screen
+    /// before it, at most a second: a server may run a command ahead of the
+    /// bot's close or click (ADR-0036, R1; Plan.md P18.33). The wait is the
+    /// caller's, never the host thread's, and every check is made again in
+    /// the job that sends.
     fn send_chat(
         &self,
         message: ChatMessage,
@@ -241,29 +259,49 @@ impl SessionHandle for McSession {
                 }
                 ready?;
             }
-            let signing = session.inner.signing.clone();
-            let commands = session.inner.commands.clone();
-            // `ChatMessage` already keeps to azalea's limits, so nothing is
-            // dropped or cut silently. The text is only queued for the next
-            // tick, which can't fail.
-            let sent = session
-                .call(move |client| {
-                    // Decided on the host thread, right before the message is
-                    // queued, so neither unsigned chat nor a command whose
-                    // message needs a signature ever slips out. A refusal
-                    // names the kind decided here, so its warning has the
-                    // right words (PR #59's review).
-                    let decided = sendable(&signing, &commands, &message, timeout);
-                    if decided.is_ok() {
-                        client.chat(message.as_str());
+            let called = Instant::now();
+            let deadline = called
+                .checked_add(session.inner.reply_patience)
+                .unwrap_or(called);
+            loop {
+                let signing = session.inner.signing.clone();
+                let commands = session.inner.commands.clone();
+                let message = message.clone();
+                let may_wait = Instant::now() < deadline;
+                // `ChatMessage` already keeps to azalea's limits, so nothing
+                // is dropped or cut silently.
+                let chatted = session
+                    .call(move |client| {
+                        // Decided on the host thread, right before the
+                        // message goes out, so neither unsigned chat nor a
+                        // command whose message needs a signature ever slips
+                        // out, nor anything while the server doesn't have the
+                        // bot in the game (P18.33). A refusal names the kind
+                        // decided here, so its warning has the right words
+                        // (PR #59's review).
+                        actions::chat(client, message.as_str(), may_wait, || {
+                            sendable(&signing, &commands, &message, timeout)
+                        })
+                    })
+                    .await?;
+                match chatted {
+                    Chatted::Sent => return Ok(()),
+                    Chatted::Refused(kind) => {
+                        session.unavailable(kind);
+                        return Err(SessionError::ChatUnavailable);
                     }
-                    Ok(decided)
-                })
-                .await?;
-            sent.map_err(|kind| {
-                session.unavailable(kind);
-                SessionError::ChatUnavailable
-            })
+                    // A reply, the deadline, or the session's end: whichever
+                    // it is, the job says what's next. The one deadline
+                    // bounds the loop, however many replies come.
+                    Chatted::Held(mut reply) => {
+                        debug!(
+                            bot_id = %session.inner.bot_id,
+                            "a chat line waits until the server has read the bot's last close or click"
+                        );
+                        let _ = time::timeout_at(deadline, reply.changed()).await;
+                    }
+                }
+            }
         }
     }
 
@@ -304,7 +342,7 @@ impl SessionHandle for McSession {
     fn respawn(&self) -> impl Future<Output = Result<(), SessionError>> + Send {
         let control = self.inner.control.clone();
         self.call(move |client| {
-            actions::respawn(client);
+            actions::respawn(client)?;
             // In the same job: a server that respawned the bot by itself
             // left the removal and the load behind already, so no load will
             // follow to confirm it (ADR-0020, S22, S27).
@@ -346,7 +384,7 @@ impl SessionHandle for McSession {
 
 /// Whether `message` can go out now, given the session's `signing` and the
 /// server's `commands` with a message argument: the host job's last check,
-/// right before azalea queues it.
+/// right before azalea sends it.
 fn sendable(
     signing: &watch::Receiver<SigningState>,
     commands: &watch::Receiver<MessageCommands>,

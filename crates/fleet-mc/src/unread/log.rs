@@ -1,11 +1,12 @@
 //! What the log says of the packets azalea couldn't read (ADR-0062).
 //!
 //! azalea writes an `error` line for every one of them, and a healthy server
-//! can send several a second to each bot. So the agent's filter holds those
-//! lines back, and [`UnreadLog`] says the same with a count for each packet's
-//! name, **at most once a minute for each bot**: the first at once, then what
-//! came since. A line holds the bot, the name as azalea declares it and the
-//! count, and nothing a server wrote.
+//! can send several a second to each bot. The agent's log holds every line of
+//! azalea's back and only says how many there were (Plan.md P18.33), so what
+//! was lost is said here: [`UnreadLog`] writes a count for each packet's name,
+//! **at most once a minute for each bot**: the first at once, then what came
+//! since. A line holds the bot, the name as azalea declares it and the count,
+//! and nothing a server wrote.
 //!
 //! - **`info`,** not `warn`: no human can act on it, and on a server that
 //!   draws a scoreboard in a form azalea doesn't read it comes every minute.

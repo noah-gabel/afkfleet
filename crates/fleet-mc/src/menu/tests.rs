@@ -20,6 +20,7 @@ use azalea::entity::inventory::Inventory;
 use azalea::entity::{LocalEntity, PlayerAbilities};
 use azalea::inventory::Menu;
 use azalea::inventory::operations::ClickType;
+use azalea::local_player::WorldHolder;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent, process_packet};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::ConnectionProtocol;
@@ -32,8 +33,8 @@ use azalea::protocol::packets::game::{
     ClientboundAwardStats, ClientboundContainerClose, ClientboundContainerSetContent,
     ClientboundContainerSetSlot, ClientboundGamePacket, ClientboundMerchantOffers,
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetCursorItem,
-    ClientboundSetPlayerInventory, ClientboundSetPlayerTeam, ServerboundContainerClick,
-    ServerboundGamePacket, c_set_player_team,
+    ClientboundSetPlayerInventory, ClientboundSetPlayerTeam, ClientboundStartConfiguration,
+    ServerboundContainerClick, ServerboundGamePacket, c_set_player_team,
 };
 use azalea::protocol::simdnbt::Mutf8String;
 use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
@@ -42,7 +43,7 @@ use azalea::registry::holder::Registries;
 use azalea::registry::item::{ItemStack, components};
 use azalea::world::{WorldName, Worlds};
 use azalea::{BlockPos, Event};
-use fleet_core::mc::{MenuCommand, MenuError, MenuView, SessionEvent};
+use fleet_core::mc::{MenuCommand, MenuError, MenuView, SessionError, SessionEvent};
 use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{
     ButtonPress, Click, ClickFate, ClickKind, ClickResult, MenuAction, MenuRefusal, PerTick,
@@ -52,8 +53,8 @@ use fleet_core::script::{Input, Key, MouseButton};
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
 
-use super::MenuPlugin;
 use super::send::perform;
+use super::{MenuPlugin, Menus};
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::script::{Held, ScriptPlugin};
 use crate::testing::{Written, mark, sent, sent_with};
@@ -2786,6 +2787,46 @@ fn a_screen_that_ends_mid_batch_ends_it_with_its_barrier(#[case] ends: fn(&mut S
     );
 }
 
+/// A batch that ends in the very frame in which the server starts to
+/// configure the bot anew: its barrier is a game packet, and the bot isn't in
+/// the game any more, so it stays here (Plan.md P18.33).
+#[test]
+fn a_batch_that_ends_as_a_configuration_starts_sends_no_barrier() {
+    let mut scene = Scene::new();
+    let bot = scene.bot;
+    // azalea's handler leaves the world the bot was in.
+    let overworld = WorldName::new("minecraft:overworld");
+    let world = scene.app.world().resource::<Worlds>().get(&overworld);
+    let world = WorldHolder::new(bot, world.unwrap());
+    scene.app.world_mut().entity_mut(bot).insert(world);
+    let screen = full_inventory(&mut scene);
+    batch(&mut scene, &screen, 54, Some(10)).unwrap();
+    scene.sent();
+
+    scene
+        .app
+        .world_mut()
+        .write_message(azalea::packet::game::DeathEvent {
+            entity: bot,
+            packet: None,
+        });
+    scene.frame([sent(&ClientboundGamePacket::StartConfiguration(
+        ClientboundStartConfiguration,
+    ))]);
+
+    let after = scene.app.world().entity(bot);
+    assert!(!after.contains::<InGameState>());
+    assert!(after.get::<Menus>().unwrap().batch.is_none(), "it ended");
+    let sent = scene.sent();
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [ServerboundGamePacket::ConfigurationAcknowledged(_)]
+        ),
+        "azalea's own answer alone: {sent:?}"
+    );
+}
+
 /// S5: the bot's own close ends a batch spread over ticks: its barrier goes
 /// out first, then the close and the close's barrier, so the replies count
 /// in the order the gate counted them.
@@ -2992,6 +3033,53 @@ fn a_sign_editor_is_reported_and_answered_once_through_the_desk() {
     assert_eq!(update.slot, SignTextSlot::Back);
     assert_eq!(update.lines, ["1500", "", "", ""]);
     assert_eq!(scene.view().sign, None);
+}
+
+/// Outside the game state nothing of a screen goes out, whatever the bot
+/// still has open (Plan.md P18.33). azalea takes the bot's inventory away
+/// together with the state; this one keeps it, so that the state alone
+/// decides.
+#[rstest]
+#[case::a_click(MenuKind::Generic9x3, |scene: &mut Scene| {
+    let screen = scene.screen();
+    let click = Click::on(&screen, ClickKind::Left, 0).unwrap();
+    MenuCommand::Act(MenuAction::Click(click))
+})]
+#[case::an_items_name(MenuKind::Anvil, |scene: &mut Scene| {
+    let name = "Sword".parse::<fleet_core::chat::ChatMessage>().unwrap();
+    let name = Rename::on(&scene.screen(), (&name).try_into().unwrap()).unwrap();
+    MenuCommand::Act(MenuAction::Rename(name))
+})]
+#[case::a_close(MenuKind::Generic9x3, |scene: &mut Scene| MenuCommand::Close(scene.screen().id()))]
+#[case::a_signs_text(MenuKind::Generic9x3, |scene: &mut Scene| {
+    sign_editor(scene, true);
+    MenuCommand::AnswerSign {
+        editor: scene.view().sign.unwrap(),
+        answer: SignAnswer::Write(price()),
+    }
+})]
+#[case::the_own_inventory(MenuKind::Generic9x3, |scene: &mut Scene| {
+    scene.closes();
+    MenuCommand::OpenInventory
+})]
+fn outside_the_game_state_nothing_of_a_screen_goes_out(
+    #[case] kind: MenuKind,
+    #[case] command: fn(&mut Scene) -> MenuCommand,
+) {
+    let mut scene = Scene::new();
+    scene.opens(CHEST, kind, "Chest");
+    let command = command(&mut scene);
+    let before = scene.view();
+    scene.sent();
+    let bot = scene.bot;
+    let world = scene.app.world_mut();
+    world.entity_mut(bot).remove::<InGameState>();
+
+    let refused = scene.command(command);
+
+    assert_eq!(refused, Err(MenuError::Session(SessionError::NotInWorld)));
+    assert_eq!(scene.sent(), []);
+    assert_eq!(scene.view(), before, "and nothing of it is done here");
 }
 
 /// The bytes of the sign at (3, 64, -2), a packed position.

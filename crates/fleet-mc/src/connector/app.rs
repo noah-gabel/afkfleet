@@ -536,7 +536,6 @@ mod tests {
     // --- A batch of shift-clicks before the tick's readers of the inventory
     // (Plan.md P17.25; ADR-0058, S4) ---
 
-    use azalea::FormattedText;
     use azalea::interact::handle_start_use_item_queued;
     use azalea::mining::handle_mining_queued;
     use azalea::packet::game::{ReceiveGamePacketEvent, process_packet};
@@ -544,6 +543,7 @@ mod tests {
         ClientboundContainerSetContent, ClientboundGamePacket, ClientboundOpenScreen,
     };
     use azalea::registry::builtin::MenuKind;
+    use azalea::{FormattedText, InGameState};
     use fleet_core::mc::MenuCommand;
     use fleet_core::script::menu::{MenuAction, PerTick, ShiftBatch};
     use fleet_testkit::stopwatch::ManualStopwatch;
@@ -655,6 +655,7 @@ mod tests {
                 LocalEntity,
                 Inventory::default(),
                 PlayerAbilities::default(),
+                InGameState,
             ))
             .id();
         let clock = ManualStopwatch::standing();
@@ -1478,10 +1479,8 @@ mod tests {
     const PUNCH: [u8; 1] = [0x2e];
 
     /// The bytes of every game packet the session's real App sends for
-    /// `act`, through azalea's own observers, with a bot as azalea spawns it
-    /// and the World as azalea's runner holds it. azalea's swing observer
-    /// sends through `Commands`, which the World applies at its next flush:
-    /// in a session, the runner's next schedule run.
+    /// `act`, through azalea's own observers, with a bot that's in the game
+    /// and the World as azalea's runner holds it.
     fn sent_while(act: impl FnOnce(&Client)) -> Vec<Vec<u8>> {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&sent);
@@ -1492,13 +1491,12 @@ mod tests {
                 seen.lock().unwrap().push(bytes.into_vec());
             });
         });
-        let bot = app.world_mut().spawn(LocalEntity).id();
+        let bot = app.world_mut().spawn((LocalEntity, InGameState)).id();
         let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
 
         let client = Client::new(bot, ecs);
 
         act(&client);
-        client.ecs.write().flush();
 
         sent.lock().unwrap().clone()
     }

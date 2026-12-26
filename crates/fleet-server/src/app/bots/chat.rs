@@ -123,8 +123,10 @@ pub struct ChatWait {
 
 impl ChatWait {
     /// How long after the send an answer is waited for: refusals and
-    /// `ChatSent` come within milliseconds, and the agent's own 5 s job
-    /// timeout answers within it.
+    /// `ChatSent` come within milliseconds, or within a second for a line
+    /// right behind the bot's close or click, which waits for the server's
+    /// reply (ADR-0065), and the agent's own 5 s job timeout answers within
+    /// it.
     pub const ANSWER: Duration = Duration::from_secs(6);
     /// What the wait leaves of the request timeout, for the answer itself.
     pub const MARGIN: Duration = Duration::from_secs(2);

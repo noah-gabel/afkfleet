@@ -146,6 +146,7 @@ impl Scene {
             )
             .on_climbable,
             FallFlying(false),
+            InGameState,
         ));
         // It stands on its block.
         app.world_mut()
@@ -863,6 +864,8 @@ fn an_attack_outside_the_game_state_is_not_in_world_and_writes_nothing() {
     let bot = scene.bot;
     let mut wire = Wire::connect(scene.app.world_mut(), bot);
     scene.a_pig_under_the_crosshair(10);
+    let world = scene.app.world_mut();
+    world.entity_mut(bot).remove::<InGameState>();
 
     let attacked = actions::attack(scene.app.world_mut(), bot);
 

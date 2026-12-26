@@ -51,6 +51,10 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
 
     /// Sends a chat message or a `/command`.
     ///
+    /// The answer says what became of it, so it may take a moment: an
+    /// adapter may hold a line back until the server has read what the bot
+    /// did right before it (fleet-mc: a second at most, ADR-0065).
+    ///
     /// # Errors
     /// As for [`perform`](Self::perform), and
     /// [`SessionError::ChatUnavailable`] for a chat message the server would

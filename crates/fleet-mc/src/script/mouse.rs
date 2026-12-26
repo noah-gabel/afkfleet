@@ -255,20 +255,29 @@ pub(super) fn hold_right(
 ///
 /// A hold that goes on and on asks only whether to use again, and one use
 /// more does no harm.
-pub(super) fn drop_from_the_hand(world: &mut World, bot: Entity, what: Dropped) {
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the server doesn't have the bot in the
+/// game state.
+pub(super) fn drop_from_the_hand(
+    world: &mut World,
+    bot: Entity,
+    what: Dropped,
+) -> Result<(), SessionError> {
     let in_hand = |world: &World| Some(world.get::<Inventory>(bot)?.held_item().clone());
     let holds = world
         .get::<Held>(bot)
         .and_then(|held| held.right.as_ref())
         .is_some_and(|hold| hold.until_used);
     let before = holds.then(|| in_hand(world)).flatten();
-    menu::drop_from_the_hand(world, bot, what);
+    menu::drop_from_the_hand(world, bot, what)?;
     if let (Some(before), Some(now)) = (before, in_hand(world))
         && let Some(mut held) = world.get_mut::<Held>(bot)
         && let Some(hold) = &mut held.right
     {
         hold.dropped_from(&before, &now);
     }
+    Ok(())
 }
 
 /// Queues one use for azalea's next game tick, as a tap of the right
@@ -323,10 +332,17 @@ pub(super) fn press_right(
 /// A slot selected right before goes ahead of it, as a vanilla client sends
 /// it: the server then stops the use, and a bow isn't shot.
 ///
+/// Outside the game state nothing goes out, and that's no error: the bot
+/// holds nothing any more, as asked, and a server that configures it anew
+/// knows of no use of its (Plan.md P18.33).
+///
 /// # Errors
 /// [`SessionError::NotInWorld`] if the bot's entity is gone.
 pub(super) fn let_go_of_use(world: &mut World, bot: Entity) -> Result<(), SessionError> {
     actions::cancel_queued_use(world, bot)?;
+    if actions::in_game(world, bot, "release").is_err() {
+        return Ok(());
+    }
     name_before_an_action(world, bot);
     world.trigger(SendGamePacketEvent::new(
         bot,
