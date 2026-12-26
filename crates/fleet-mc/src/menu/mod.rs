@@ -53,6 +53,10 @@
 //!   script never hears of it, as of a screen that closes before its
 //!   opening was read. A sign editor isn't a screen to the server, and no
 //!   close ends it.
+//! - **A chat line waits for the server's reply** to the bot's close and to
+//!   its action ([`reply_owed`], `actions::chat`): a server may run a
+//!   command ahead of them, and the command's screen would then be one that
+//!   opened before the reply.
 //! - **Keys and buttons** (M8): a screen opening lets go of all of them,
 //!   and none goes down while it's open ([`screen_open`]). A sign editor
 //!   holds none back: the server never sees a client's sign screen.
@@ -130,6 +134,7 @@ use fleet_core::script::menu::{
     TradeOffer, WindowId,
 };
 use fleet_core::script::{Input, MouseButton, Stopwatch};
+use tokio::sync::watch;
 use tracing::debug;
 
 pub(crate) use self::hand::{Dropped, drop_from_the_hand, name_before_an_action};
@@ -189,6 +194,9 @@ pub(crate) struct Menus {
     /// Which of the bot's own slots the server told, and where, for its live
     /// facts.
     own: OwnSlots,
+    /// Told of each barrier's reply, for a chat line that waits for one
+    /// ([`reply_owed`]).
+    replies: watch::Sender<()>,
 }
 
 /// How many of the bot's slots a screen shows: its inventory's 27 and its
@@ -270,6 +278,7 @@ impl Menus {
             closing: false,
             batch: None,
             own: OwnSlots::default(),
+            replies: watch::Sender::new(()),
         }
     }
 
@@ -818,6 +827,7 @@ fn read_packets(
                     menus.own.ended(result.fate);
                     menus.reports.menu(MenuReport::Clicked(result));
                 }
+                menus.replies.send_replace(());
             }
             ClientboundGamePacket::Login(_) => {
                 ended(&mut menus, &mut commands, bot);
@@ -1120,6 +1130,14 @@ pub(crate) fn set_clock(world: &mut World, bot: Entity, clock: impl Stopwatch + 
     if let Some(mut menus) = world.get_mut::<Menus>(bot) {
         menus.clock = Box::new(clock);
     }
+}
+
+/// Whether the server hasn't said yet that it has read what `bot` did in a
+/// screen: the reply to its last close, or to an action whose fate isn't
+/// known, is still to come. The receiver hears of the next reply, from now on.
+pub(crate) fn reply_owed(world: &World, bot: Entity) -> Option<watch::Receiver<()>> {
+    let menus = world.get::<Menus>(bot)?;
+    (menus.gate.closing() || menus.gate.is_pending()).then(|| menus.replies.subscribe())
 }
 
 /// Whether a screen is open for `bot`: no key or button goes down then

@@ -1,5 +1,6 @@
 //! What a session sends in the game, each way it can, and that outside the
-//! game state it sends nothing and says so (Plan.md P18.33).
+//! game state it sends nothing and says so (Plan.md P18.33); and that a text
+//! stays behind what the bot did in a screen before it.
 //!
 //! The calls go through the session's own handle and its host thread, onto the
 //! session's real App: azalea's reader reads the server's packets, azalea's
@@ -7,8 +8,11 @@
 //! to a peer on loopback that reads as a server does.
 
 use core::any::Any;
+use core::future::{Future, ready};
 use core::num::NonZeroUsize;
+use core::pin::Pin;
 use core::time::Duration;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -27,16 +31,18 @@ use azalea::packet::game::SendGamePacketEvent;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::s_client_command::Action as ClientCommand;
 use azalea::protocol::packets::game::{
-    ClientboundGamePacket, ClientboundOpenScreen, ClientboundOpenSignEditor,
+    ClientboundAwardStats, ClientboundGamePacket, ClientboundOpenScreen, ClientboundOpenSignEditor,
     ClientboundStartConfiguration, ServerboundGamePacket,
 };
 use azalea::registry::builtin::{EntityKind, MenuKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::world::{WorldName, Worlds};
 use azalea::{BlockPos, Client, Event, FormattedText, InGameState, JoinedClientBundle, Vec3};
-use fleet_core::mc::{MenuCommand, MenuError, SessionError, SessionHandle as _};
+use fleet_core::mc::{
+    MenuCommand, MenuError, SessionError, SessionEvent, SessionEvents as _, SessionHandle as _,
+};
 use fleet_core::mode::GameAction;
-use fleet_core::script::menu::{MenuAction, Rename, SignAnswer};
+use fleet_core::script::menu::{ClickFate, MenuAction, Rename, SignAnswer, WindowId};
 use fleet_core::script::{Input, Key, MouseButton};
 use fleet_testkit::log_capture;
 use rstest::rstest;
@@ -45,7 +51,8 @@ use tracing::Level;
 
 use super::app::{build_app, event_channel};
 use super::driver::ClientSlot;
-use super::session::{McSession, Parts};
+use super::session::{McSession, Parts, REPLY_PATIENCE};
+use crate::actions::Chatted;
 use crate::command_tree::MessageCommands;
 use crate::config::McConfig;
 use crate::events::{EventSink, LivenessStamps, McEvents, RespawnWatchPlugin, bridge};
@@ -56,6 +63,9 @@ use crate::testing::{Wire, sent};
 
 const BOT: MinecraftEntityId = MinecraftEntityId(7);
 const FEET: Vec3 = Vec3::new(2.5, 64.0, -1.5);
+/// Longer than any test waits for anything: a chat line that's held goes out
+/// for a reply alone.
+const NO_END: Duration = Duration::from_secs(600);
 /// Where azalea writes a packet's line when it doesn't send it.
 const AZALEAS_SENDING: &str = "azalea_client::plugins::packet::game::events";
 
@@ -68,6 +78,9 @@ struct Scene {
     wire: Wire,
     /// Every game packet handed to azalea's sending.
     handed: Arc<Mutex<Vec<ServerboundGamePacket>>>,
+    events: McEvents,
+    /// The window of the screen the server opened last.
+    window: i32,
     /// What lives as long as the session.
     _kept: Kept,
 }
@@ -75,7 +88,6 @@ struct Scene {
 type Kept = (
     McHostPool,
     EventSink,
-    McEvents,
     oneshot::Receiver<()>,
     watch::Sender<()>,
     Box<dyn Any>,
@@ -83,6 +95,11 @@ type Kept = (
 
 impl Scene {
     fn in_the_game() -> Self {
+        Self::with_patience(NO_END)
+    }
+
+    /// A chat line waits for a reply at most `patience`.
+    fn with_patience(patience: Duration) -> Self {
         let bot_id = "018bcfe5-6800-7bab-abab-abababababab".parse().unwrap();
         let stamps = Arc::new(LivenessStamps::new(Instant::now()));
         let (sink, events) = bridge(
@@ -154,6 +171,7 @@ impl Scene {
             signing,
             commands,
             chat_signing_timeout: config.chat_signing_timeout,
+            reply_patience: patience,
         });
         let mut scene = Self {
             session,
@@ -161,7 +179,9 @@ impl Scene {
             bot,
             wire,
             handed,
-            _kept: (pool, sink, events, stopped, ended, Box::new(world)),
+            events,
+            window: 0,
+            _kept: (pool, sink, stopped, ended, Box::new(world)),
         };
         scene.frames(3);
         scene.handed();
@@ -227,18 +247,109 @@ impl Scene {
                     slot: SignTextSlot::Front,
                 },
             )),
-            Way::AnvilName | Way::Close => {
-                self.receives(&ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
-                    container_id: 3,
-                    menu_type: MenuKind::Anvil,
-                    title: FormattedText::from("Anvil"),
-                }));
-            }
+            Way::AnvilName | Way::Close => self.opens_an_anvil(),
             _ => {}
         }
         self.handed();
         self.written();
     }
+
+    /// The server opens an anvil's screen, in the next window.
+    fn opens_an_anvil(&mut self) {
+        self.window += 1;
+        self.receives(&ClientboundGamePacket::OpenScreen(ClientboundOpenScreen {
+            container_id: self.window,
+            menu_type: MenuKind::Anvil,
+            title: FormattedText::from("Anvil"),
+        }));
+    }
+
+    /// The server reads what the bot sent since it last did, and answers as
+    /// Paper 26.4.1 was measured to (P18.33): a command it finds there it
+    /// runs ahead of the statistics request written before it. The command
+    /// opens a screen, a request gets its reply. Returns what it read.
+    fn paper_answers(&mut self) -> Vec<ServerboundGamePacket> {
+        let read = self.handed();
+        for _ in read.iter().filter(|packet| Way::Command.sends(packet)) {
+            self.opens_an_anvil();
+        }
+        for _ in read.iter().filter(|packet| asks_for_statistics(packet)) {
+            self.answers_a_request();
+        }
+        read
+    }
+
+    /// The server's reply to a statistics request.
+    fn answers_a_request(&mut self) {
+        self.receives(&reply());
+    }
+
+    /// A text on its way, as far as it comes by itself: every job the
+    /// session has queued for it has run. `None` if it's done.
+    async fn starts(&self, text: Way) -> Option<Asked> {
+        let session = self.session.clone();
+        let ask = text.ask(self);
+        let mut asked: Asked = Box::pin(async move { ask.of(&session).await });
+        if polled(&mut asked).await.is_some() {
+            return None;
+        }
+        // The host thread runs its jobs in order: this one after the text's.
+        let _ = self.session.observe().await;
+        Some(asked)
+    }
+
+    /// The window of the screen the bot has open.
+    fn open_window(&self) -> Option<WindowId> {
+        let view = crate::menu::view(&self.client.ecs.read(), self.bot);
+        view.screen.map(|screen| screen.id().window())
+    }
+
+    /// The fate of the bot's next click.
+    async fn fate(&mut self) -> ClickFate {
+        within(async {
+            loop {
+                if let Some(SessionEvent::Clicked(result)) = self.events.next().await {
+                    return result.fate;
+                }
+            }
+        })
+        .await
+    }
+}
+
+/// A call of the session's that isn't answered yet.
+type Asked = Pin<Box<dyn Future<Output = Result<(), SessionError>> + Send>>;
+
+/// Polls `asked` once: its answer, if it has one.
+async fn polled(asked: &mut Asked) -> Option<Result<(), SessionError>> {
+    tokio::select! {
+        biased;
+        answer = asked => Some(answer),
+        () = ready(()) => None,
+    }
+}
+
+/// Awaits `future`, for no longer than a failing test may take.
+async fn within<F: Future>(future: F) -> F::Output {
+    tokio::time::timeout(Duration::from_secs(20), future)
+        .await
+        .expect("it didn't happen in time")
+}
+
+/// The reply to a statistics request: nothing changed since the last one.
+fn reply() -> ClientboundGamePacket {
+    ClientboundGamePacket::AwardStats(ClientboundAwardStats {
+        stats: HashMap::new(),
+    })
+}
+
+/// Whether `packet` is the request behind every action and every close,
+/// whose reply says that the server has read them.
+fn asks_for_statistics(packet: &ServerboundGamePacket) -> bool {
+    matches!(
+        packet,
+        ServerboundGamePacket::ClientCommand(asked) if asked.action == ClientCommand::RequestStats
+    )
 }
 
 /// A way a session makes azalea send a packet.
@@ -460,10 +571,10 @@ async fn a_line_right_before_a_configuration_is_on_the_wire_before_it(#[case] wa
 fn a_refused_text_isnt_sent_and_its_reason_comes_back() {
     let mut scene = Scene::in_the_game();
 
-    let sent = crate::actions::chat(&scene.client, "hello there", || Err("unsigned"));
+    let sent = crate::actions::chat(&scene.client, "hello there", true, || Err("unsigned"));
     scene.frames(3);
 
-    assert_eq!(sent, Ok(Err("unsigned")));
+    assert!(matches!(sent, Ok(Chatted::Refused("unsigned"))), "{sent:?}");
     assert_eq!(scene.chat_queued(), 0);
     assert!(!(scene.handed().iter()).any(|packet| Way::ChatLine.sends(packet)));
 }
@@ -475,9 +586,9 @@ fn outside_the_game_state_no_other_reason_is_asked_for() {
     let mut scene = Scene::in_the_game();
     scene.is_configured_anew();
 
-    let sent = crate::actions::chat(&scene.client, "hello there", || Err("unsigned"));
+    let sent = crate::actions::chat(&scene.client, "hello there", true, || Err("unsigned"));
 
-    assert_eq!(sent, Err(SessionError::NotInWorld));
+    assert!(matches!(sent, Err(SessionError::NotInWorld)), "{sent:?}");
 }
 
 /// Back in the game, the bot sends again.
@@ -502,4 +613,159 @@ async fn a_line_goes_out_again_once_the_configuration_is_over() {
     assert_eq!(asked, Ok(()));
     let handed = scene.handed();
     assert!(handed.iter().any(|packet| Way::ChatLine.sends(packet)));
+}
+
+// --- A text behind what the bot did in a screen (ADR-0036, R1; P18.33) ---
+
+/// A server may run a command ahead of what the bot wrote right before it.
+/// So a text waits for the server's word that it has read the bot's last
+/// close or click: the reply to the statistics request behind it.
+#[rstest]
+#[tokio::test]
+async fn a_text_right_behind_a_close_or_a_click_waits_until_the_server_has_read_it(
+    #[values(Way::Close, Way::AnvilName)] before: Way,
+    #[values(Way::Command, Way::ChatLine)] text: Way,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(before);
+    assert_eq!(before.ask(&scene).of(&scene.session).await, Ok(()));
+
+    let asked = scene.starts(text).await;
+    let read = scene.paper_answers();
+
+    assert!(
+        !read.iter().any(|packet| text.sends(packet)),
+        "the text overtakes the close or the click: {read:?}"
+    );
+    let asked = asked.expect("the text waits for the server's reply");
+    assert_eq!(within(asked).await, Ok(()));
+    let handed = scene.handed();
+    let sent = handed.iter().filter(|packet| text.sends(packet)).count();
+    assert_eq!(sent, 1, "sent once: {handed:?}");
+}
+
+/// A script closes a screen and asks for the next one with a command, in one
+/// hook or from `on_menu_close`: the command's screen is the bot's. A
+/// command the server ran ahead of the close's reply had its screen closed
+/// too (`menu::close_too`), and the script heard of none.
+#[tokio::test]
+async fn the_screen_of_a_command_right_behind_a_close_is_the_bots() {
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+
+    let asked = scene.starts(Way::Command).await;
+    scene.paper_answers();
+    if let Some(asked) = asked {
+        assert_eq!(within(asked).await, Ok(()));
+    }
+    scene.paper_answers();
+
+    assert_eq!(scene.open_window(), Some(WindowId::new(scene.window)));
+    let sent = scene.handed();
+    assert!(
+        !sent.iter().any(|packet| Way::Close.sends(packet)),
+        "{sent:?}"
+    );
+}
+
+/// A click and a command behind it: the click keeps the fate the server
+/// gave it. A command the server ran ahead of the click's reply made it
+/// `replaced`, whatever the server had made of the click.
+#[tokio::test]
+async fn a_click_right_before_a_command_keeps_its_fate() {
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(Way::AnvilName);
+    assert_eq!(Way::AnvilName.ask(&scene).of(&scene.session).await, Ok(()));
+
+    let asked = scene.starts(Way::Command).await;
+    scene.paper_answers();
+    if let Some(asked) = asked {
+        assert_eq!(within(asked).await, Ok(()));
+    }
+    scene.paper_answers();
+
+    assert_eq!(scene.fate().await, ClickFate::Ok);
+}
+
+/// A server that never answers doesn't hold the bot's chat: the line goes
+/// out once its wait is over, one time.
+#[tokio::test]
+async fn a_text_goes_out_after_its_wait_where_the_server_never_answers() {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+
+    let asked = within(Way::ChatLine.ask(&scene).of(&scene.session)).await;
+    scene.frames(3);
+
+    assert_eq!(asked, Ok(()));
+    let handed = scene.handed();
+    let sent = (handed.iter().filter(|packet| Way::ChatLine.sends(packet))).count();
+    assert_eq!(sent, 1, "sent once: {handed:?}");
+}
+
+/// Nor does one that opens a screen at every close it reads: each is closed
+/// too, with a request of its own behind it, so there's always a reply to
+/// come. The line's one wait ends all the same.
+#[tokio::test]
+async fn a_server_that_opens_a_screen_at_every_close_doesnt_hold_a_text_for_good() {
+    let mut scene = Scene::with_patience(Duration::from_millis(200));
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    let mut asked = scene.starts(Way::ChatLine).await;
+
+    let mut closes = 0;
+    let answer = within(async {
+        while let Some(text) = &mut asked {
+            if let Some(answer) = polled(text).await {
+                return answer;
+            }
+            // Read, and answered with a screen of its own ahead of the reply.
+            let read = scene.handed();
+            for _ in read.iter().filter(|packet| Way::Close.sends(packet)) {
+                closes += 1;
+                scene.opens_an_anvil();
+                scene.answers_a_request();
+            }
+            // A job's round trip, so the loop doesn't spin.
+            let _ = scene.session.observe().await;
+        }
+        Ok(())
+    })
+    .await;
+
+    assert_eq!(answer, Ok(()));
+    assert!(closes > 1, "the server kept the bot closing: {closes}");
+}
+
+/// The server takes the bot out of the game while a line waits: the state is
+/// asked again in the job that would send it, so the line is refused as in no
+/// world, and never sent.
+#[tokio::test]
+async fn a_text_that_waits_when_a_configuration_starts_is_refused_and_not_sent() {
+    log_capture::install().unwrap();
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    let asked = scene.starts(Way::Command).await;
+    scene.handed();
+
+    // The reply comes, and the game state ends before the line's job runs.
+    scene.answers_a_request();
+    scene.is_configured_anew();
+    let answer = within(asked.expect("the text waits for the server's reply")).await;
+    scene.frames(3);
+
+    assert_eq!(answer, Err(SessionError::NotInWorld));
+    assert!(!(scene.handed().iter()).any(|packet| Way::Command.sends(packet)));
+    assert_eq!(log_capture::count_at(AZALEAS_SENDING, Level::ERROR, ""), 0);
+}
+
+/// Longer than a server's answer takes, and shorter than anything that waits
+/// for the bot's chat: the live case of a frozen server (`slow_trading`'s
+/// `closing`) needs the command out some seconds into the freeze.
+#[test]
+fn a_text_waits_a_second_at_most() {
+    assert_eq!(REPLY_PATIENCE, Duration::from_secs(1));
 }

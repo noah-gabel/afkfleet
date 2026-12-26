@@ -33,6 +33,15 @@
 //! frame, which reads the server's packets first and may take the bot out of
 //! the game before it sends.
 //!
+//! **A chat line waits for the server to have read the bot's last close or
+//! click.** A server may run a command ahead of what the bot wrote before it:
+//! Paper 26.4.1 ran one between a click and the statistics request behind the
+//! click (measured 2026-12-26, P18.33). The command's screen then opens before
+//! that request's reply, so it's closed too, as one the bot's own close may
+//! have closed (ADR-0036, R1), or the click's fate is `replaced`. So while the
+//! server owes such a reply, the line is [`Chatted::Held`], and the session
+//! asks again once the reply is there, or once a second has passed.
+//!
 //! The pure parts are tested here: the direction after a turn, the check for
 //! non-finite angles, the attack's, the swap's, the punch's and the player
 //! actions' bytes, and queuing and cancelling a use; the swap also on a
@@ -65,9 +74,10 @@ use azalea::respawn::PerformRespawnEvent;
 use azalea::{BlockPos, Client, ClientMovementState, InGameState};
 use fleet_core::mc::SessionError;
 use fleet_core::mode::GameAction;
+use tokio::sync::watch;
 use tracing::debug;
 
-use crate::menu::name_before_an_action;
+use crate::menu::{name_before_an_action, reply_owed};
 use crate::script;
 
 /// A look direction, in degrees.
@@ -350,10 +360,26 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
     }
 }
 
+/// What became of a text ([`chat`]).
+#[derive(Debug)]
+pub(crate) enum Chatted<R> {
+    /// It was written to the bot's connection.
+    Sent,
+    /// It wasn't sent, for the caller's own reason.
+    Refused(R),
+    /// It isn't sent yet: the server hasn't said that it has read what the
+    /// bot did in a screen before it. The receiver hears of the server's
+    /// next reply.
+    Held(watch::Receiver<()>),
+}
+
 /// Sends `text` in chat, on the host thread, or as a command if it starts
 /// with a `/`, unless `refusal` has one for it: asked in the game only, so a
-/// bot that isn't there hears of that first. `Ok(Ok(()))` means it was handed
-/// to the bot's connection.
+/// bot that isn't there hears of that first.
+///
+/// While the server owes the reply to a close or a click of the bot's, a
+/// text that `may_wait` is [`Chatted::Held`] and nothing is sent: the server
+/// may run a command ahead of them (see the [module docs](self)).
 ///
 /// It's azalea's own way of sending, signature included, but at once:
 /// azalea's `Client::chat` only queues the text for its next frame. That
@@ -368,12 +394,16 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
 pub(crate) fn chat<R>(
     client: &Client,
     text: &str,
+    may_wait: bool,
     refusal: impl FnOnce() -> Result<(), R>,
-) -> Result<Result<(), R>, SessionError> {
+) -> Result<Chatted<R>, SessionError> {
     let mut world = client.ecs.write();
     in_game(&world, client.entity, "chat")?;
     if let Err(refused) = refusal() {
-        return Ok(Err(refused));
+        return Ok(Chatted::Refused(refused));
+    }
+    if may_wait && let Some(reply) = reply_owed(&world, client.entity) {
+        return Ok(Chatted::Held(reply));
     }
     world.write_message(SendChatEvent {
         entity: client.entity,
@@ -390,7 +420,7 @@ pub(crate) fn chat<R>(
     if let Some(mut lines) = world.get_resource_mut::<Messages<SendChatKindEvent>>() {
         lines.clear();
     }
-    sent.map(Ok).map_err(|_| {
+    sent.map(|()| Chatted::Sent).map_err(|_| {
         debug!("azalea's chat isn't there; nothing sent");
         SessionError::NotInWorld
     })
@@ -918,8 +948,8 @@ mod tests {
         let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
         let client = Client::new(bot, ecs);
 
-        let sent = chat(&client, "hello there", || Ok::<(), ()>(()));
+        let sent = chat(&client, "hello there", true, || Ok::<(), ()>(()));
 
-        assert_eq!(sent, Err(SessionError::NotInWorld));
+        assert!(matches!(sent, Err(SessionError::NotInWorld)), "{sent:?}");
     }
 }
