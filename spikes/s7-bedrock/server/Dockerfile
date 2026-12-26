@@ -19,6 +19,10 @@ COPY --from=plugin --chown=1000:1000 /tmp/s7-menus.jar /paper/plugins/s7-menus.j
 ADD --chown=1000:1000 --checksum=sha256:139e2cf7fbe5cc58f2533c1fc560395cbf1b7cd304667c6b19537e1486c628f1 \
     https://download.geysermc.org/v2/projects/floodgate/versions/2.2.5/builds/143/downloads/spigot \
     /paper/plugins/floodgate-spigot.jar
+# Floodgate's own store for linked accounts, build 138: the newest one there is.
+ADD --chown=1000:1000 --checksum=sha256:df4ae91e452f7124f11b97d625357b00b13208c056e68c5473e1599b1e443317 \
+    https://download.geysermc.org/v2/projects/floodgatedb/versions/2.2.5/builds/138/downloads/sqlite \
+    /paper/plugins/floodgate/floodgate-sqlite-database.jar
 # ViaVersion and ViaBackwards 5.13.2, 2026-12-16: the first with 26.4.1 as released.
 ADD --chown=1000:1000 --checksum=sha256:89272f936bc2248a0329a35962f1d8ef56ce0fb4f1bab203ecb6145502f4dc00 \
     https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar \

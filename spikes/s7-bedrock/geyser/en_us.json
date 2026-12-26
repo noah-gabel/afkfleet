@@ -16,5 +16,6 @@
   "multiplayer.disconnect.server_full": "The server is full!",
   "multiplayer.disconnect.idling": "You have been idle for too long!",
   "multiplayer.disconnect.generic": "Disconnected",
-  "disconnect.spam": "Kicked for spamming"
+  "disconnect.spam": "Kicked for spamming",
+  "multiplayer.disconnect.banned.reason.default": "Banned by an operator."
 }

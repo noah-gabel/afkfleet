@@ -78,6 +78,14 @@ async fn connect(connector: &AzaleaConnector, address: &str, account: &str, n: u
             if !matches!(event, SessionEvent::Chat(_) | SessionEvent::MenuUpdated(_)) {
                 println!("  [{who}] event {event:?}");
             }
+            // What the runtime would make of it.
+            match &event {
+                SessionEvent::Disconnected(reason) => println!("  [{who}] class {:?}", reason.classify()),
+                SessionEvent::ConnectionFailed(failure) => {
+                    println!("  [{who}] class {:?}", fleet_core::disconnect::DisconnectReason::ConnectFailed { failure: failure.clone() }.classify());
+                }
+                _ => {}
+            }
             sink.lock().unwrap().push((Instant::now(), event));
         }
         println!("  [{who}] the session's events ended");
@@ -825,6 +833,30 @@ impl Bot {
         self.show_log("harness-click").await;
     }
 
+    /// Point 8: links this Bedrock account to the Java player `Human1`, with Floodgate's command.
+    async fn link(&self, connector: &AzaleaConnector) {
+        let Some((human, heard)) = connect(connector, "127.0.0.1:25580", "Human1", 800).await else { return };
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let _ = human.send_chat(ChatMessage::try_from("/linkaccount AfkBot1").unwrap()).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let lines = |events: &Events| -> Vec<String> {
+            events.lock().unwrap().iter().filter_map(|(_, event)| match event {
+                SessionEvent::Chat(chat) => Some(chat.text().to_owned()),
+                _ => None,
+            }).collect()
+        };
+        let told = lines(&heard);
+        self.say(&format!("the Java player hears {told:?}"));
+        // The code is the last word made of digits alone.
+        let code = told.iter().rev().flat_map(|line| line.split(|c: char| !c.is_ascii_digit())).find(|word| word.len() >= 4).map(str::to_owned);
+        if let Some(code) = code {
+            self.chat(&format!("/linkaccount Human1 {code}")).await;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        self.say(&format!("the Bedrock player hears {:?}; connected={}", lines(&self.events), self.alive()));
+        human.disconnect().await;
+    }
+
     /// Point 6: a death and the way back, with the bot's own inventory after it.
     async fn respawn(&self) {
         self.clean().await;
@@ -921,7 +953,7 @@ async fn main() {
         many(&connector, &label, &address, count.parse().unwrap(), seconds.parse().unwrap()).await;
         return;
     }
-    let Some((session, events)) = connect(&connector, &address, "AfkBot1", 1).await else {
+    let Some((session, events)) = connect(&connector, &address, &std::env::var("S7_ACCOUNT").unwrap_or_else(|_| "AfkBot1".into()), 1).await else {
         println!("S7 {label} the bot didn't join");
         std::process::exit(1);
     };
@@ -954,6 +986,7 @@ async fn main() {
             "slow" => bot.slow(number.parse().unwrap_or(1500)).await,
             "cannot" => bot.cannot().await,
             "respawn" => bot.respawn().await,
+            "link" => bot.link(&connector).await,
             other => println!("no step {other}"),
         }
         if !bot.alive() {

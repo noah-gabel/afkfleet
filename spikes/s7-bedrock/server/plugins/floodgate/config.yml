@@ -5,10 +5,11 @@ replace-spaces: true
 disconnect:
   invalid-key: Please connect through the official Geyser
   invalid-arguments-length: Expected {} arguments, got {}. Is Geyser up-to-date?
+# Linked on this server alone, by its own /linkaccount: nothing asks GeyserMC's global list.
 player-link:
-  enabled: false
+  enabled: true
   require-link: false
-  enable-own-linking: false
+  enable-own-linking: true
   allowed: true
   link-code-timeout: 300
   type: sqlite

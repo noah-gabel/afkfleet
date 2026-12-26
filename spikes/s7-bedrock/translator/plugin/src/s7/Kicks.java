@@ -43,17 +43,16 @@ final class Kicks {
             wrapper.passthrough(BedrockTypes.VAR_INT); // Bedrock's number for the reason
             final String words = wrapper.passthrough(BedrockTypes.UNSIGNED_VAR_INT) == 0 ? wrapper.passthrough(BedrockTypes.STRING) : "";
             System.out.println("S7: put off with \"" + words.replace("\n", "\\n") + "\"");
+            wrapper.resetReader();
+            before.handle(wrapper); // it finds the packet of the connection's state, and writes its own words
             if (words.isEmpty() || BEDROCK.matcher(words).matches()) {
-                wrapper.resetReader();
-                before.handle(wrapper);
                 return;
             }
-            wrapper.clearPacket();
             final var text = text(words);
             if (wrapper.getPacketType().state() == State.LOGIN) {
-                wrapper.write(Types.COMPONENT, TextUtil.textComponentToGson(text));
+                wrapper.set(Types.COMPONENT, 0, TextUtil.textComponentToGson(text));
             } else {
-                wrapper.write(Types.TAG, TextUtil.textComponentToNbt(text));
+                wrapper.set(Types.TAG, 0, TextUtil.textComponentToNbt(text));
             }
         };
     }
