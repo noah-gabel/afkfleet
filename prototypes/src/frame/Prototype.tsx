@@ -1,7 +1,7 @@
 // The whole page: the prototype's bar, and under it the app window with the chosen option for the
 // chosen person. D1's options share one fake world, so the same bots can be compared five times. D3's
 // each start from the same state: switching the option there starts over, as another person or Start over
-// does in every topic. So do D6's. D9 is one thing, without options.
+// does in every topic. D6 and D9 are one thing each, without options.
 import { useCallback, useEffect, useState } from "react";
 import { OptionApp } from "../d1/OptionApp";
 import { D3App } from "../d3/D3App";
@@ -18,7 +18,7 @@ import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
 import { type Visit, VisitContext } from "./alternatives";
 import { Bar } from "./Bar";
-import { activityOption, SPEEDS, setupOption, useChoices } from "./choices";
+import { activityOption, SPEEDS, useChoices } from "./choices";
 import { LookQuestion } from "./LookQuestion";
 import { BLUR, designedOf, type LookId } from "./looks";
 import { NamePicker } from "./NamePicker";
@@ -76,9 +76,8 @@ export function Prototype() {
   const startD3 = useCallback(() => startActivity(who, activity), [who, run, activity, topic]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D3
   const startD9 = useCallback(() => startPresets(who), [who, run, topic]);
-  const setup = setupOption(option);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each option starts from the same state
-  const startD6 = useCallback(() => startSetup(who, role, setup), [who, role, run, setup, topic]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as for D3
+  const startD6 = useCallback(() => startSetup(who, role, "e"), [who, role, run, topic]);
   return (
     <ThemeContext
       value={{
@@ -155,8 +154,8 @@ export function Prototype() {
                               value={{
                                 has: pc,
                                 way: instance,
-                                option: setup,
-                                first: choices.first,
+                                option: "e",
+                                first: "new",
                               }}
                             >
                               <D6App />

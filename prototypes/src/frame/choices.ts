@@ -11,8 +11,8 @@ import { LOOK_NAMES, type LookId, PC_REDUCES } from "./looks";
 import { formatTuning, parseTuning, type Tuning, unreadTuning } from "./tuning";
 
 /**
- * What's shown: D1's structures, D3's ways to say what a bot does and D6's first run, each to be chosen
- * between, or D9's server presets, which are decided and have no options.
+ * What's shown: D1's structures and D3's ways to say what a bot does, each to be chosen between, or D6's
+ * first run and D9's server presets, which are decided and have no options.
  */
 export type Topic = "d1" | "d3" | "d6" | "d9";
 /** The structures of D1: the first three, D, the mix their reviews pointed to, and E, the user's. */
@@ -43,7 +43,7 @@ export type Pace = "fast" | "real";
 /** What the bar holds. */
 export interface Choices {
   topic: Topic;
-  /** One of the topic's options; D9 has none. */
+  /** One of the topic's options; D6 and D9 have none. */
   option: OptionId;
   /** Which of D2's looks is on, over every topic and option. */
   look: LookId;
@@ -64,7 +64,6 @@ export interface Choices {
   role: NewRole;
   pc: PcId;
   instance: InstanceWay;
-  first: FirstScreens;
   /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
   tuning: Tuning;
   /** Which of the panel's alternatives to the user's own version are on, in its order. */
@@ -99,17 +98,6 @@ export const ACTIVITY_OPTIONS: Values<ActivityOption> = [
   { value: "a", label: "A · Jobs" },
   { value: "b", label: "B · Templates" },
   { value: "c", label: "C · Routine" },
-];
-export const SETUP_OPTIONS: Values<SetupOption> = [
-  { value: "a", label: "A · One guide" },
-  { value: "b", label: "B · A list" },
-  { value: "c", label: "C · When needed" },
-  { value: "d", label: "D · One card" },
-  { value: "e", label: "E · Guide, then a card" },
-];
-export const FIRST_SCREENS: Values<FirstScreens> = [
-  { value: "old", label: "As they were" },
-  { value: "new", label: "New" },
 ];
 export const ROLES: Values<NewRole> = [
   { value: "member", label: "Member" },
@@ -181,17 +169,12 @@ export function known<T extends string>(values: Values<T>, raw: unknown): T | nu
 
 /** The options `topic` offers; none where it's decided. */
 export function optionsOf(topic: Topic): Values<OptionId> {
-  return { d1: OPTIONS, d3: ACTIVITY_OPTIONS, d6: SETUP_OPTIONS, d9: [] }[topic];
+  return { d1: OPTIONS, d3: ACTIVITY_OPTIONS, d6: [], d9: [] }[topic];
 }
 
 /** `option` as one of D3's, the first where it's only D1's. */
 export function activityOption(option: OptionId): ActivityOption {
   return known(ACTIVITY_OPTIONS, option) ?? "a";
-}
-
-/** `option` as one of D6's. */
-export function setupOption(option: OptionId): SetupOption {
-  return known(SETUP_OPTIONS, option) ?? "a";
 }
 
 /** Who `topic` opens for where nobody is named: the first run is a new friend's. */
@@ -222,7 +205,6 @@ export function parseChoices(hash: string): Choices {
     role: known(ROLES, given.get("role")) ?? "member",
     pc: known(PCS, given.get("pc")) ?? "prism",
     instance: known(INSTANCE_WAYS, given.get("inst")) ?? "both",
-    first: known(FIRST_SCREENS, given.get("first")) ?? "old",
     tuning: parseTuning(given.get("tune"), look),
     alternatives: inOrder((given.get("alt") ?? "").split(",").filter(isAlternative)),
     panel: given.get("panel") === "open",
@@ -246,7 +228,6 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
   role: (value, topic) => topic === "d6" && known(ROLES, value) !== null,
   pc: (value, topic) => topic === "d6" && known(PCS, value) !== null,
   inst: (value, topic) => topic === "d6" && known(INSTANCE_WAYS, value) !== null,
-  first: (value, topic) => topic === "d6" && known(FIRST_SCREENS, value) !== null,
   tune: (value) => unreadTuning(value).length === 0,
   alt: (value) => value.split(",").every(isAlternative),
   lab: (value) => value === "open",
@@ -270,8 +251,8 @@ export function unreadOf(hash: string): readonly string[] {
 export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
   const { panel, names, right, alternatives, role, pc, instance } = choices;
-  const screens = topic === "d6" ? `&first=${choices.first}` : "";
-  const first = topic === "d9" ? "" : only === null ? `&o=${option}` : `&only=${only}`;
+  const first =
+    optionsOf(topic).length === 0 ? "" : only === null ? `&o=${option}` : `&only=${only}`;
   const last =
     topic === "d1"
       ? ""
@@ -281,7 +262,7 @@ export function formatChoices(choices: Choices): string {
   const tune = formatTuning(look, choices.tuning);
   const alt = alternatives.length === 0 ? "" : `&alt=${alternatives.join(",")}`;
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
-  return `#topic=${topic}${first}${screens}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${
+  return `#topic=${topic}${first}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${
     tune === "" ? "" : `&tune=${tune}`
   }${alt}${frame}`;
 }
