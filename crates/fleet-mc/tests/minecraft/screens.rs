@@ -1363,6 +1363,10 @@ async fn a_new_screen_between_the_hook_and_its_click(bench: &mut Bench) {
 /// race in the server, so it's run several times: before the wait an idle
 /// server took 39 of 40 clicks and 26 of 40 closes so (P18.33). The pause
 /// between the rounds keeps the commands below the server's spam limit.
+///
+/// The wait ends after a second, so a server that stalls for longer can
+/// still fail this step with `Replaced` or a missing "Auction House": look
+/// at the server's lag first then.
 async fn a_command_right_behind_a_click_and_a_close(bench: &mut Bench) {
     for _ in 0..4 {
         bench.rcon(&format!("harness open {NAME} sell")).await;

@@ -688,6 +688,42 @@ async fn a_click_right_before_a_command_keeps_its_fate() {
     assert_eq!(scene.fate().await, ClickFate::Ok);
 }
 
+/// A click and a close right behind it owe two replies. The first one wakes
+/// a line that waits, and it's held again: only when no reply is owed any
+/// more does it go out, once.
+#[tokio::test]
+async fn a_text_behind_a_click_and_a_close_waits_for_the_last_reply_owed() {
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(Way::AnvilName);
+    assert_eq!(Way::AnvilName.ask(&scene).of(&scene.session).await, Ok(()));
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    let asked = scene.starts(Way::Command).await;
+    let mut asked = asked.expect("the text waits for the server's replies");
+    scene.handed();
+
+    // The click's reply: the line asks again, in a job of its own.
+    scene.answers_a_request();
+    let after_the_first = polled(&mut asked).await;
+    let _ = scene.session.observe().await;
+    let early = scene.handed();
+    // The close's reply.
+    scene.answers_a_request();
+    let answer = within(asked).await;
+
+    assert_eq!(
+        after_the_first, None,
+        "it still waits for the close's reply"
+    );
+    assert!(
+        !early.iter().any(|packet| Way::Command.sends(packet)),
+        "sent after the first of two replies: {early:?}"
+    );
+    assert_eq!(answer, Ok(()));
+    let handed = scene.handed();
+    let sent = (handed.iter().filter(|packet| Way::Command.sends(packet))).count();
+    assert_eq!(sent, 1, "sent once: {handed:?}");
+}
+
 /// A server that never answers doesn't hold the bot's chat: the line goes
 /// out once its wait is over, one time.
 #[tokio::test]
