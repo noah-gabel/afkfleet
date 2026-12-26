@@ -498,3 +498,34 @@ Asked because "Welcome, robin" could also have stayed for the first day, or unti
 - **Chosen:** until they leave the overview once, as built; then it's gone for good.
 - **Not chosen:** the whole first day; until the first bot is online.
 - **Reason (the design track's, accepted):** it greets the arrival and then makes room; the start card carries what comes next.
+
+### D6-17. The launchers the friends use: all of them, CurseForge too (2026-12-26)
+Asked because the features brief left open which launchers are polished first.
+- **Answered:** the official launcher, Prism or MultiMC, Modrinth, Lunar or NoRisk, and CurseForge.
+- **What it binds:** no way is a rare one. The saved entry "AfkFleet" (the official launcher, CurseForge) is as finished as the direct start, since several friends will only ever see that one.
+
+### D6-18. The instance is picked from a list of folder names; the typed name is the fallback (2026-12-26)
+Asked because the app has to know the instance to start Prism, MultiMC, NoRisk or Modrinth straight into a bot. The design track had offered a typed name and a dropped shortcut, and had ruled a list out as "reading the launchers' own files".
+- **Chosen, the user's own idea:** "Can't we just look at the existing profiles in the launcher and read them from the folders? I mean the folders tell you nothing but you know where they lie, so nothing else would be read right?" Confirmed as: yes, list the names, "but also try to do it for NoRisk, it should also work". And: "Modrinth can be manual for now but write down to fix that later on."
+- **Not chosen:** the typed name alone (the design track's first recommendation, with the shortcut later); the shortcut from the start.
+- **What it binds:**
+  - **It widens a rule.** "The app opens no launcher's folder" becomes: the app lists the names of the folders inside a launcher's `instances` folder, opens no file there, and looks nowhere else in the launcher's folder. The sign-in tokens lie beside `instances`, not in it (S4).
+  - **Prism, MultiMC, ATLauncher:** an instance's ID is its folder's name, so the list is what the start needs. It shows folder names, which are the launcher's shown names unless an instance was renamed.
+  - **The typed name stays** for whoever's list is empty: a moved instances folder or a portable install, whose place is written in a file the app doesn't open.
+  - **A folder's name is untrusted text:** checked against the same strict pattern as a typed one before it's handed to the launcher.
+  - **NoRisk: to be tried.** S4 found its profiles in one file, `profiles.json`, which the rule doesn't open. If its profiles also lie as folders whose names its start accepts, it gets the same list; otherwise the typed name. The build track checks it.
+  - **Modrinth: by hand for now,** with the saved entry "AfkFleet". Its instances are in the same database file as its sign-in. **Noted to fix later:** the shortcut (S4's way), or whatever Modrinth offers by then.
+  - The dropped shortcut isn't built in the first build.
+
+### D6-19. "Test it" stays in the guide (2026-12-26)
+Asked because in option E the launcher is set up before any bot exists, so the test needs a local port that answers a game without a bot behind it, which the build track doesn't plan today.
+- **Chosen:** keep the test.
+- **Not chosen:** no test in the guide, with the first "Play as this bot" as the test.
+- **Reason (the design track's, accepted):** without it the guide could only write a choice down, and a wrong version or a wrong instance would show days later, at the moment the friend wants to play.
+- **What it binds:** the build track adds a port that answers a game without a bot: it tells the game's version, the name it arrived with and "the port is taken" apart, answers the server list's status request properly, and counts only a login as "arrived" (D6-7's rules hold for it).
+
+### D6-20. "Start when approved" while the approval is open (2026-12-26)
+Asked because the last page of "Add a bot" said "Start AfkBot1" also when nothing starts at the press (D6-2).
+- **Chosen:** while the account waits for approval the button reads "Start when approved", with a line under it naming who approves; once approved, and for the Owner, "Start AfkBot1".
+- **Not chosen:** one wording always.
+- **Reason (the design track's, accepted):** a button says what the press does.
