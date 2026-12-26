@@ -162,6 +162,7 @@ function Ready({ onSetUp }: { onSetUp: (page: Optional) => void }) {
   const minecraft = setup?.minecraft ?? null;
   const pictures = setup?.pictures ?? null;
   const isAll = minecraft !== null && pictures !== null;
+  const isBack = world.bots.length > 0;
   const open = useRef<HTMLButtonElement>(null);
   // Nothing on this page is asked: the one button goes on.
   useEffect(() => open.current?.focus({ preventScroll: true }), []);
@@ -183,9 +184,15 @@ function Ready({ onSetUp }: { onSetUp: (page: Optional) => void }) {
       }
     >
       <StepHead
-        title={isAll ? `You're all set, ${me}` : `That's enough to begin, ${me}`}
+        title={
+          isAll
+            ? `You're all set, ${me}`
+            : isBack
+              ? `That's enough for now, ${me}`
+              : `That's enough to begin, ${me}`
+        }
         line={
-          world.bots.length > 0
+          isBack
             ? "Everything else is as you left it."
             : "All that's missing is a bot, and you add that in the app."
         }
@@ -206,7 +213,7 @@ function Ready({ onSetUp }: { onSetUp: (page: Optional) => void }) {
       <p data-name="found-again">
         {isAll
           ? "To change something: Profile, “This PC”."
-          : "What you left for later is under Profile, “This PC”. The app reminds you once your bot runs."}
+          : `What you left for later is under Profile, “This PC”. The app reminds you${isBack ? "" : " once your bot runs"}.`}
       </p>
     </GuidePage>
   );

@@ -38,12 +38,9 @@ function sentencesFor(world: World): readonly (readonly [string, string])[] {
   return [
     [
       "The account",
-      "A bot plays on a Minecraft account that owns Minecraft: Java Edition. Use your second account, not the one you play on. What happens if you join the bot's server with it yourself depends on that server, so it's said where you choose one.",
+      "A bot plays on an account that owns Minecraft: Java Edition. Use your second account, not the one you play on. What happens if you join with it yourself is said where you choose the server.",
     ],
-    [
-      "Signing in",
-      "You do that on Microsoft's own page, so afkfleet never sees your password. That page names another app, not afkfleet. Don't be startled: it's the right one.",
-    ],
+    ["Signing in", "You do that on Microsoft's own page, so afkfleet never sees your password."],
     [
       "What the server keeps",
       `The server ${HOST} keeps the sign-in, so the bot can come back by itself. With it the server can sign in to Minecraft as that account. It can't read your mail or change your password.`,
@@ -55,12 +52,7 @@ function sentencesFor(world: World): readonly (readonly [string, string])[] {
     ],
     ...(role === "Owner"
       ? []
-      : [
-          [
-            "Approval",
-            `${approversLine(world)} approves the account before the bot can start. You can set everything up meanwhile.`,
-          ] as const,
-        ]),
+      : [["Approval", `${approversLine(world)} approves it before the bot can start.`] as const]),
   ];
 }
 
@@ -166,14 +158,17 @@ export function MicrosoftCode() {
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      <p data-name="right-browser">
-        {wrong === undefined
-          ? `Is your browser signed in with the account the bot plays on? If it's another one: ${OUT_FIRST}`
-          : `Last time it was ${wrong}, and your browser is still signed in with that one: ${OUT_FIRST}`}
-      </p>
-      <p data-name="another-app">
-        Microsoft's page names another app, not afkfleet. Don't be startled: it's the right one.
-      </p>
+      {/* Short, so that the warning under the button is seen whole in a small window too. */}
+      <div className="flex flex-col gap-1.5">
+        <p data-name="right-browser">
+          {wrong === undefined
+            ? `Is your browser signed in with the account the bot plays on? If it's another one: ${OUT_FIRST}`
+            : `Last time it was ${wrong}, and your browser is still signed in with that one: ${OUT_FIRST}`}
+        </p>
+        <p data-name="another-app">
+          Microsoft's page names another app, not afkfleet. That's right.
+        </p>
+      </div>
       <Button
         data-name="open-microsoft"
         onClick={() =>

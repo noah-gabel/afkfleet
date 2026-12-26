@@ -466,6 +466,8 @@ const WAYS = [
       press("compared-fingerprint"),
       picture("compared"),
       make("Paste an invitation that's used or too old"),
+      // The file was asked for before this one was pasted.
+      press("has-certificate"),
       press("connect"),
       wait(NAME_IT),
       FILL,
