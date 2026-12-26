@@ -144,7 +144,7 @@ Added in the review of this contract, and numbered after F7 so that no number al
 - **Polling `GET /bots/{id}/screen`:** it reads the whole screen through a round trip to the bot for each call, has no vitals and no place, and D1 wants 5 to 10 seconds for many bots at once.
 
 ## Consequences
-- An agent of the last release keeps working with the new server: it's never sent a watch, and its bots read `agent_too_old`.
+- An agent of the last release keeps working with the new server: it's never sent a watch, and its bots read `agent_too_old`. Since v0.5.0's pull request (P18.38) a stack test holds it against v0.4.1's published agent (`slow_smoke_an_agent_of_the_last_release_is_asked_for_no_live_facts_and_refuses_nothing`).
 - The control plane's schema, the API's OpenAPI document and the generated TypeScript each gain the messages and types above; nothing existing changes its form.
 - **View shows a bot's vitals and its inventory, never where it is.** Coordinates tell where a base is, and a server's own dimension name can name the server, whose address View doesn't show either. The user's brief said that View is enough to watch; the user changed that for `place` on 2026-12-24 (F6).
 - **A watch can be refused with 403** for its `place`, so a page that shows the position asks for it only where the person manages the bot.

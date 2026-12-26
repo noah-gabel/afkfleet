@@ -14,7 +14,7 @@
 - [License](#license)
 
 ## Current version
-**Status:** v0.4.1 is released: [downloads and release notes](https://github.com/noah-gabel/afkfleet/releases/latest).
+**Status:** v0.5.0 is released: [downloads and release notes](https://github.com/noah-gabel/afkfleet/releases/latest).
 
 | | |
 |---|---|

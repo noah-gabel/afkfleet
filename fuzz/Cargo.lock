@@ -1927,7 +1927,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-agent"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "clap",
@@ -1958,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-api-types"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "fleet-core",
@@ -1975,7 +1975,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "backon",
  "chrono",
@@ -1988,7 +1988,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-fuzz"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "fleet-agent",
@@ -2009,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-mc"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "azalea",
  "azalea-language",
@@ -2025,7 +2025,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-proto"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "fleet-core",
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-runtime"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "fleet-core",
@@ -2058,7 +2058,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-script"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "fleet-core",
@@ -2070,7 +2070,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-server"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "argon2",
  "async-trait",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-startup"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "figment",
  "fleet-core",

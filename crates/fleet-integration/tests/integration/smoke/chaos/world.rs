@@ -9,12 +9,12 @@
 //! - **A second agent** (`agent-two`, enrolled as `second`), which holds no
 //!   bot: whatever happens to the first, the server never moves a bot to
 //!   it, and the test would see it if it did.
-//! - **Beside the last release** ([`Chaos::start_beside_the_last_release`]),
-//!   the second agent is the last release's, which speaks another Minecraft
-//!   version ([`LAST_RELEASE_MINECRAFT`]). It's on a network of its own
-//!   (`play-old`) with a second Minecraft server at that version, which
-//!   answers there to the name every bot is sent to: the bots it takes over
-//!   reach a server it can join, at the same address.
+//! - **Beside an older release** ([`Chaos::start_beside`]), the second agent
+//!   is one a release published ([`LAST_RELEASE`], [`BELOW_LEVEL_3`]), which
+//!   speaks the Minecraft version of its own release ([`Released::minecraft`]).
+//!   It's on a network of its own (`play-old`) with a second Minecraft server
+//!   at that version, which answers there to the name every bot is sent to:
+//!   the bots it takes over reach a server it can join, at the same address.
 //! - **The API on a fixed loopback port,** so the Owner's session outlives
 //!   the server's restarts as a user's does.
 //! - **For the full disk:** the database's volume and the backups' as
@@ -77,15 +77,15 @@ const SECOND_SERVICE: &str = "agent-two";
 /// Every stack's Minecraft server, which the bots' address names.
 const MINECRAFT_SERVICE: &str = "minecraft";
 
-/// The last release's stack's second Minecraft server, at
-/// [`LAST_RELEASE_MINECRAFT`], and the network it shares with the last
-/// release's agent alone.
+/// An older release's stack's second Minecraft server, at
+/// [`Released::minecraft`], and the network it shares with that release's
+/// agent alone.
 const OLD_MINECRAFT: &str = "minecraft-old";
 const OLD_PLAY: &str = "play-old";
 
-/// The Minecraft servers a stack starts, and the last release's stack's.
+/// The Minecraft servers a stack starts, and an older release's stack's.
 const SERVERS: [&str; 1] = [MINECRAFT_SERVICE];
-const LAST_RELEASE_SERVERS: [&str; 2] = [MINECRAFT_SERVICE, OLD_MINECRAFT];
+const OLDER_SERVERS: [&str; 2] = [MINECRAFT_SERVICE, OLD_MINECRAFT];
 
 /// The capped volumes' holder: its compose profile and service.
 const HOLDER: &str = "holder";
@@ -123,20 +123,43 @@ const RETRY: &str = "      AFKFLEET_AGENT__RETRY__MAX_DELAY_SECS: \"20\"
 const DATA_CAP: &str = "32m";
 const BACKUPS_CAP: &str = "16m";
 
-/// The agent of the last release, which every agent of this one must
-/// stand beside until it's updated (Plan.md P15.29): the image the release
-/// published, pinned by its index digest.
-pub(crate) const LAST_RELEASE_AGENT: &str = "ghcr.io/noah-gabel/afkfleet-agent:0.3.0@sha256:1c7cf7be2be73f9079e1305ce3b51fac6dd969c06be2e5b74aa6123eb46c5714";
+/// An agent a release published: its image, pinned by its index digest, the
+/// version it reports in its hello, and the Minecraft version it speaks (its
+/// azalea's), which its stack runs for it beside this release's [`VERSION`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Released {
+    /// The agent's image, by the digest of the index the release pushed.
+    pub(crate) agent: &'static str,
+    /// The release's version, as the agent's hello names it.
+    pub(crate) version: &'static str,
+    /// The one Minecraft version an agent of that release speaks.
+    pub(crate) minecraft: &'static str,
+}
 
-/// The Minecraft version [`LAST_RELEASE_AGENT`] speaks (its azalea's), which
-/// its stack runs for it beside this release's [`VERSION`]. The two move
-/// together: the next last release brings its agent's digest and the version
-/// that agent speaks.
-pub(crate) const LAST_RELEASE_MINECRAFT: &str = "26.1";
+/// The agent of the last release, which every agent of this one must stand
+/// beside until it's updated (Plan.md P15.29). The three move together: the
+/// next last release brings its agent's digest, its version and the
+/// Minecraft version that agent speaks. v0.4.1's runs every script API level
+/// there is (1 to 3) and knows no live facts.
+pub(crate) const LAST_RELEASE: Released = Released {
+    agent: "ghcr.io/noah-gabel/afkfleet-agent:0.4.1@sha256:257c6ed9595083e7e0064decf865ddcac1e6f384fcfebec3fe326673d80fd0a4",
+    version: "0.4.1",
+    minecraft: "26.4.1",
+};
+
+/// The newest released agent that doesn't run script API level 3: v0.3.0's,
+/// which runs levels 1 and 2. It stays here when the last release moves on,
+/// since no later release's agent is below a level, and the server's gate
+/// for one is held against a real agent only by this image (ADR-0058, S7).
+pub(crate) const BELOW_LEVEL_3: Released = Released {
+    agent: "ghcr.io/noah-gabel/afkfleet-agent:0.3.0@sha256:1c7cf7be2be73f9079e1305ce3b51fac6dd969c06be2e5b74aa6123eb46c5714",
+    version: "0.3.0",
+    minecraft: "26.1",
+};
 
 /// What a chaos stack's compose file takes from its [`Net`]: the API's
 /// fixed loopback port, the `play` network's subnet, and the subnet of the
-/// network only the last release's stack has.
+/// network only an older release's stack has.
 struct Addresses {
     port: u16,
     play: String,
@@ -153,7 +176,7 @@ impl Addresses {
     }
 }
 
-/// The last release's play network: the next `/24` after
+/// An older release's play network: the next `/24` after
 /// [`Net::play_subnet`]'s, which no other stack uses (the chaos stacks'
 /// numbers are 10 apart).
 fn old_play_subnet(net: Net) -> String {
@@ -163,19 +186,25 @@ fn old_play_subnet(net: Net) -> String {
 /// The compose file a chaos stack adds to the production ones; see the
 /// [module docs](self).
 pub(crate) fn additions(net: Net) -> String {
-    compose_file(&Addresses::of(net), false, false)
+    compose_file(&Addresses::of(net), false, None)
 }
 
 /// [`additions`], with the database's and the backups' volumes capped and
 /// the holder that keeps them mounted.
 pub(crate) fn capped_additions(net: Net) -> String {
-    compose_file(&Addresses::of(net), true, false)
+    compose_file(&Addresses::of(net), true, None)
 }
 
-/// [`additions`], with the second agent [`LAST_RELEASE_AGENT`], pulled when
+/// [`additions`], with the second agent [`LAST_RELEASE`]'s, pulled when
 /// Docker doesn't have it yet.
 pub(crate) fn last_release_additions(net: Net) -> String {
-    compose_file(&Addresses::of(net), false, true)
+    compose_file(&Addresses::of(net), false, Some(&LAST_RELEASE))
+}
+
+/// [`additions`], with the second agent [`BELOW_LEVEL_3`]'s, pulled when
+/// Docker doesn't have it yet.
+pub(crate) fn below_level_3_additions(net: Net) -> String {
+    compose_file(&Addresses::of(net), false, Some(&BELOW_LEVEL_3))
 }
 
 /// The capped stack's `holder`, which keeps both capped volumes mounted,
@@ -266,7 +295,7 @@ fn network(name: &str, subnet: &str) -> String {
     format!("  {name}:\n    ipam:\n      config:\n        - subnet: {subnet}\n")
 }
 
-fn compose_file(at: &Addresses, capped: bool, last_release: bool) -> String {
+fn compose_file(at: &Addresses, capped: bool, older: Option<&Released>) -> String {
     let play = at.play.as_str();
     let port = at.port;
     // The capped stack's server writes its backups into the capped volume.
@@ -285,23 +314,18 @@ fn compose_file(at: &Addresses, capped: bool, last_release: bool) -> String {
     let mut servers = minecraft_service(MINECRAFT_SERVICE, VERSION, "[play]");
     let mut networks = network("play", play);
     // The second agent: this release's image, which `just images` built,
-    // on that network too; or the last release's, pulled once, on a network
+    // on that network too; or an older release's, pulled once, on a network
     // of its own, where a server of the version it speaks answers to the
     // name every bot is sent to.
-    let (second_image, pull, second_play, second_subnet) = if last_release {
+    let (second_image, pull, second_play, second_subnet) = if let Some(released) = older {
         let alias = format!("{{{OLD_PLAY}: {{aliases: [{MINECRAFT_SERVICE}]}}}}");
         servers.push_str(&minecraft_service(
             OLD_MINECRAFT,
-            LAST_RELEASE_MINECRAFT,
+            released.minecraft,
             &alias,
         ));
         networks.push_str(&network(OLD_PLAY, &at.old_play));
-        (
-            LAST_RELEASE_AGENT,
-            "missing",
-            OLD_PLAY,
-            at.old_play.as_str(),
-        )
+        (released.agent, "missing", OLD_PLAY, at.old_play.as_str())
     } else {
         ("${AFKFLEET_AGENT_IMAGE}", "never", "play", play)
     };
@@ -409,17 +433,21 @@ impl Chaos {
         Self::start_with(project, net, capped, extra, &SERVERS).await
     }
 
-    /// [`start`](Self::start), with the second agent of the last release
-    /// (Plan.md P15.29) and a Minecraft server of the version it speaks.
-    pub(crate) async fn start_beside_the_last_release(project: &'static str, net: u8) -> Self {
-        Self::start_with(
-            project,
-            net,
-            false,
-            last_release_additions,
-            &LAST_RELEASE_SERVERS,
-        )
-        .await
+    /// [`start`](Self::start), with the second agent `released`'s (Plan.md
+    /// P15.29) and a Minecraft server of the version it speaks. `released`
+    /// is [`LAST_RELEASE`] or [`BELOW_LEVEL_3`]: a stack's additions are a
+    /// function without a value of its own, so each has one.
+    pub(crate) async fn start_beside(released: &Released, project: &'static str, net: u8) -> Self {
+        let extra = if *released == BELOW_LEVEL_3 {
+            below_level_3_additions
+        } else {
+            assert_eq!(
+                *released, LAST_RELEASE,
+                "a release with no stack of its own"
+            );
+            last_release_additions
+        };
+        Self::start_with(project, net, false, extra, &OLDER_SERVERS).await
     }
 
     /// [`start`](Self::start), with `extra` as the compose file it adds and
@@ -993,7 +1021,7 @@ impl Chaos {
 }
 
 /// The chaos stacks' Minecraft versions, beside the managed check's `pins`
-/// (ADR-0055, Z6): the last release's stack runs a server at the version
+/// (ADR-0055, Z6): an older release's stack runs a server at the version
 /// its agent speaks, which that agent alone reaches, and every stack runs
 /// one at this release's.
 #[cfg(test)]
@@ -1054,22 +1082,77 @@ mod tests {
         })
     }
 
-    #[test]
-    fn the_last_release_stack_gives_the_old_agent_a_server_of_the_version_it_speaks() {
-        let text = compose_file(&addresses(), false, true);
+    /// `version`'s three numbers.
+    fn numbers(version: &str) -> [u32; 3] {
+        let parts: Vec<u32> = version
+            .split('.')
+            .map(|part| part.parse().unwrap())
+            .collect();
+        parts.try_into().unwrap()
+    }
 
-        assert_eq!(
-            versions(&text),
-            [
-                ("minecraft", VERSION),
-                (OLD_MINECRAFT, LAST_RELEASE_MINECRAFT)
-            ]
+    #[test]
+    fn a_released_agents_image_names_its_version_and_the_digest_of_its_index() {
+        for released in [LAST_RELEASE, BELOW_LEVEL_3] {
+            let digest = released
+                .agent
+                .strip_prefix("ghcr.io/noah-gabel/afkfleet-agent:")
+                .and_then(|rest| rest.strip_prefix(released.version))
+                .and_then(|rest| rest.strip_prefix("@sha256:"))
+                .unwrap_or_else(|| panic!("{released:?}"));
+
+            assert_eq!(digest.len(), 64, "{released:?}");
+            assert!(
+                digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+                "{released:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_release_is_older_than_this_one_and_runs_level_3_on_this_releases_minecraft() {
+        // v0.4.1 is the first release whose agent runs level 3, and the
+        // first that speaks 26.4.1.
+        assert!(
+            numbers(LAST_RELEASE.version) < numbers(env!("CARGO_PKG_VERSION")),
+            "{LAST_RELEASE:?}"
         );
+        assert!(
+            numbers(LAST_RELEASE.version) >= [0, 4, 1],
+            "{LAST_RELEASE:?}"
+        );
+        assert_eq!(LAST_RELEASE.minecraft, VERSION);
+    }
+
+    #[test]
+    fn the_agent_below_level_3_is_v0_3_0s_which_speaks_26_1() {
+        assert_eq!(BELOW_LEVEL_3.version, "0.3.0");
+        assert_eq!(BELOW_LEVEL_3.minecraft, "26.1");
+    }
+
+    #[test]
+    fn an_older_releases_stack_gives_its_agent_a_server_of_the_version_it_speaks() {
+        for released in [LAST_RELEASE, BELOW_LEVEL_3] {
+            let text = compose_file(&addresses(), false, Some(&released));
+
+            assert_eq!(
+                versions(&text),
+                [("minecraft", VERSION), (OLD_MINECRAFT, released.minecraft)],
+                "{released:?}"
+            );
+            assert_eq!(
+                field(&text, SECOND_SERVICE, "image"),
+                Some(released.agent),
+                "{released:?}"
+            );
+        }
     }
 
     #[test]
     fn the_old_agent_reaches_its_server_under_the_name_every_bot_is_sent_to() {
-        let text = compose_file(&addresses(), false, true);
+        let text = compose_file(&addresses(), false, Some(&BELOW_LEVEL_3));
         let (name, _port) = MINECRAFT.split_once(':').unwrap();
 
         // The old agent is on the old server's network alone, and may dial
@@ -1098,7 +1181,7 @@ mod tests {
     #[test]
     fn every_other_chaos_stack_runs_one_server_at_this_releases_version_for_both_agents() {
         for capped in [false, true] {
-            let text = compose_file(&addresses(), capped, false);
+            let text = compose_file(&addresses(), capped, None);
 
             assert_eq!(versions(&text), [("minecraft", VERSION)], "capped {capped}");
             assert_eq!(
