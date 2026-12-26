@@ -246,3 +246,63 @@ One form for a shipped preset, a person's own and a copy (D9-1). It holds values
 - **Pointing:** a click on a line or a button fills the field, and the field shows what it reads at once. Each also works by keyboard and can be typed.
 - **Copying what to tell an admin** uses the app's clipboard helper, which exists.
 - **Sheets for choosing, inline for confirming** (D2-7), in look 2 and motion 2.
+
+## D6: the first run
+Decided on 2026-12-26 (D6-1 to D6-25): option E, a guide for the door and this PC, then a card, with the new first screens. What the reviews found is in [D6](D6-setup.md), "What the reviews found". **Three answers change something that was decided or built before,** and come first.
+
+### What changes on the fleet's server
+| What | Needs | Today |
+|---|---|---|
+| **Playing as a bot needs Manage** (D6-3) | The takeover is an action under Manage. With Control the server refuses it | **It changes Plan.md's P18.8,** whose note of 2026-12-23 puts it under Control. Not built yet |
+| **Confirming 2FA signs the person in** (D6-6) | Confirming and signing in are one step with one code. The confirming code's step is still recorded as used, so it can't sign in a second time | **It changes a rule of ADR-0016,** by which the server asks for the next code after the setup. It needs an ADR. Until it's built the app keeps the page |
+| **A Member's limit is 10 accounts, and an admin can raise it per person** (D6-23) | The default 10. A limit per person, which the fleet's Owner or an Admin sets above the fleet's default, with an audit entry, a limit class and its rows in the authorization matrix. The app gets the person's own limit and count | One value for the whole fleet, `max_per_member`, 3 by default, 1 to 100, set by the host. Nothing per person |
+| Who plays as a bot, and "Take it back" (D6-4) | For everyone who may see the bot: who plays as it, live. For everyone with Manage: an action that ends that game and lets the bot go on, audited | P18.8's decision promises the account's owner the view; the action is planned nowhere |
+| A refused link (D6-2, the card) | That an account was refused, and by whom, kept until its owner has seen it | The account just goes, and no reason exists |
+| Who approves, by name | The names of the fleet's Owner and Admins, for a Member or an Admin who has nothing yet | To check: what a Member may see of other users |
+| Recovery codes never saved (D6-22) | Whether the person confirmed the codes as saved, and a way to make new ones | To check: whether it's kept, and how new codes are made today |
+| The ends of linking | Declined at Microsoft, the code ran out, linked in another fleet account, no Minecraft: Java Edition, at the limit: each as an answer the app can tell apart | To check against today's answers |
+| "Approved" by itself | The account's status as a live event, or asked again every minute | To check |
+| Start before approval (D6-2) | Nothing new: the server lets a bot be set up and started while its account waits, and starts it on approval | Exists (ADR-0019, S50) |
+| A way back in | Nothing new: logging in with 2FA unfinished leads into its setup | Exists |
+| Not needed, by decision | A role in the invitation or an answer about a code before it's used (D6-11); who has read the page about the account (D6-9: it comes in every run of the guide) | - |
+
+### The local port (the app's Rust side)
+One fixed port for every launcher (D6-7), as P18.8 plans.
+- **Its rules:** bound on `127.0.0.1` alone and exclusively; open only after the click and closed again afterwards; one login; limits and a deadline on the first bytes; a fuzz target.
+- **A game without a bot** (D6-19, "Test it"): the port reads the game's first message and ends the connection with one line of text. New: planned is a port that tunnels to a bot.
+- **What it tells the app:** the name the game arrived with; the game's version, by its protocol number, with a small table of the versions people really have; "the port is taken".
+- **A status request isn't a login:** the game's server list asks every saved server for its status. The port answers that properly, and counts only a login as "arrived".
+- **Closed without the click:** the game then says in its own words that it couldn't connect. The app shows no line of its own for it.
+
+### This PC (the app's Rust side)
+| What | Needs |
+|---|---|
+| A settings file of the app's own on the PC | The launcher; the instance; a program's path for a portable install; the Minecraft version the test passed with; the version the pictures came from; per person: where the guide stood, what was put off, that the welcome was seen. Not `localStorage`, and no secret in it. A new PC starts empty |
+| Finding the launchers | Without opening a file in their folders (P18.12) |
+| **The list of instances** (D6-18) | The names of the folders inside a launcher's `instances` folder: Prism, MultiMC, ATLauncher. **It widens P18.12's rule:** no file there is opened, and nothing else of the launcher's folder is looked at; the sign-in tokens lie beside `instances`, not in it (S4). A folder that is a link isn't followed. A name is untrusted text, checked against a strict pattern before it's handed to the launcher |
+| NoRisk | **To try** (the user's word): S4 found its profiles in one file, which this rule doesn't open. If they also lie as folders whose names its start accepts, the same list; otherwise the typed name |
+| The typed name | For an empty list: a moved instances folder, a portable install |
+| Modrinth | The saved entry for now. **Noted to fix later:** a way to learn its instance's ID, which S4 found only in a shortcut or in the file that holds its sign-in |
+| Starting a launcher | S4's list: fixed arguments and no shell; Lunar and the Store launcher have ways of their own (P18.12) |
+| A certificate file's fingerprints | Reading the file and answering its fingerprints before a profile is saved |
+| Not built in the first build | A dropped or picked shortcut, with its two crates and its ADR |
+
+### What the screens show
+| What the screen shows | Needs | Exists | While it's missing |
+|---|---|---|---|
+| "You're invited", the server's name large | The address and the code read out of the pasted text by the app's own rules for a server's address (https, no user part, no path), one of each, a length limit; the host shown is the host connected to | App only | "There's no server address in it" |
+| The door: sign-in, 2FA, recovery codes | The routes of today; D6-6's change removes the last page | Exists | - |
+| "How your account is handled", by role | The person's role | Exists | The Member's text |
+| "Your Minecraft": the launchers, the instance, the saved entry, "Test it" and its four ends | This PC's settings, the list of instances, the port | No | "Mine isn't listed", and the way by hand |
+| The welcome and the greeting | The person's name; that the guide ended on this PC | App only | - |
+| The start card | What exists: a bot, its server, its job, the account's status, this PC's settings, the recovery codes' state | Partly | No card |
+| "Add a bot": "You have 10 of 10 accounts", before its first page | The person's limit and count (D6-23) | No | The server's refusal after linking, as today |
+| "Start when approved", and who approves | The account's status; the approvers' names | Partly | "Start when approved", without names |
+| "sam is playing as AfkBot1", "Take it back" | Who plays, live; the action (D6-4) | No | - |
+| "This PC" after a new version: test again, new pictures | The bots' version beside the two versions this PC keeps (D6-25) | No | - |
+
+### In the app alone
+- **The invitation's text** an admin copies names the releases page by its full address and the two checks for Windows' warning. It names no role (D6-11).
+- **The first page's drawn heads** are the app's own drawings (D6-13).
+- **The welcome and the guide's small motions** run on the decided motion (D2-1) and stand still with less motion; any click or key ends the welcome.
+- **The page about the account** is in the guide and under Accounts, never in "Add a bot" (D6-1, D6-9).

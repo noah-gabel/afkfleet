@@ -1,6 +1,6 @@
 # D6: setup and launchers
 
-- **Status:** draft for review. Nothing here is decided except what [decisions.md](decisions.md) lists.
+- **Status:** decided on 2026-12-26: option E with the new first screens, and 24 open points (D6-1 to D6-25 in [decisions.md](decisions.md)). The options and the recommendations below are left as they were written, as the record; where a decision went another way, the decision counts.
 - **Date:** 2026-12-25
 - **Builds on:** [D1](D1-structure.md) (the column, "Add a bot", Connection reachable before signing in), [D2](D2-look-and-motion.md) (sheets for choosing, inline for confirming), [D3](D3-modes.md) (a job in a few steps), [D9](D9-presets.md) (D9-3: "Where do your bots play?" only says where the first bot will play), and the build track's spikes [S4](../spikes/S4.md) (the launchers) and [S1](../spikes/S1.md) (the takeover).
 - **Prototype:** the options below, clickable, inside the decided structure and look, on the design track's local branch.
@@ -394,8 +394,10 @@ What speaks against it: a list is the easiest thing in an app to ignore. If the 
 
 **After the second round:** still D, with less behind it than before. With the wait last, B, C and D take the same pages and clicks, so the count no longer separates them. What's left is what stands on the overview: B shows the whole plan and can be put away, C shows nothing, D shows one thing at a time. D is the only one that says something new on the second day. Whether a card that changes is read or ignored is what the user's own try, and then the friends', has to show.
 
+**Decided on 2026-12-26: option E, with the new first screens** (D6-1), which wasn't the recommendation. The user tried A to D, asked for a fifth of their own, tried it with the first screens as a separate switch, and chose it. Of the 24 points asked afterwards, four went against the design track's recommendation: confirming 2FA signs in, by a change on the server (D6-6); "Where's your sign-in?" asks for the address alone (D6-15); the page about the account says what happens to an account and drops "Use your second account" (D6-21); "They're the same" stays at the certificate (D6-24). Two were the user's own ideas: the instance picked from a list of folder names (D6-18), and a Member's limit of 10 accounts that an admin can raise (D6-23).
+
 ## What the build track would have to deliver
-Said before any decision, as the track's rule asks. None of it exists today.
+Said before any decision, as the track's rule asks. None of it exists today. **What's needed after the decisions is in [needs.md](needs.md), "D6";** this table is the record of what was said beforehand.
 
 | Needed for | What | How sure |
 |---|---|---|
@@ -427,6 +429,8 @@ Said before any decision, as the track's rule asks. None of it exists today.
 | Who approves, by name, before the first bot | The names of the fleet's Owner and Admins for a Member who has nothing yet | To check: what a Member may see of other users today |
 
 ## Open questions for the user
+**All answered on 2026-12-26:** D6-1 to D6-25 in [decisions.md](decisions.md), whose last entry names the points that needed no question. The list stays as it was asked from.
+
 Asked one at a time, after they've tried the prototype.
 **From the reviews, first:**
 - May a friend set a bot up and press Start before the approval, so that it begins by itself? (The server allows it today.)
@@ -472,4 +476,34 @@ Asked one at a time, after they've tried the prototype.
 10. "Welcome, robin" stays until one leaves the overview, then it's gone for good. Or for the whole first day?
 
 ## How this will be tested
-Written once an option is approved.
+### Acceptance criteria
+The first run is right when all of these hold.
+
+1. **The first page** shows the mark, the one line, two equal ways in and the drawn heads, and nothing of Mojang's. Ctrl+V on it takes a copied invitation straight to "You're invited".
+2. **A pasted invitation** is read by the app's own rules for a server's address: one address, one code, a length limit. The host shown large is the host the app connects to; a text that hides another address is refused, and says why. No role is shown (D6-11). On a fleet with its own certificate the app asks for the file, compares it with the invitation's fingerprint before anything is saved, and says "They're the same" or that they aren't.
+3. **The door:** a name and a password typed twice, 2FA with an authenticator (the key also as text), the recovery codes, and then the person is signed in. No second six digits are asked for once the server confirms and signs in at one step (D6-6); a code is still used only once. Until then the app keeps the page for the next six digits.
+4. **A way back in:** a used invite's refusal offers signing in; signing in with 2FA unfinished leads into its setup; "I have a sign-in already" asks for the server's address alone (D6-15).
+5. **"How your account is handled"** comes once in every run of the guide, can't be put off (D6-9), names for the person's role who else can start, stop, command and play as the bot (D6-5), and says that nobody can play on an account while a bot is online on it (D6-21). "Add a bot" never shows it.
+6. **This PC, in the guide:** the launchers are found without a file of theirs being opened. An instance is picked from a list of folder names where the launcher has them, with no file opened and nothing else of the launcher's folder looked at, or typed where the list is empty (D6-18). The saved entry "AfkFleet" has a copy button for the name and for the address. "Test it" needs no bot and ends in one of four sentences: it works (with the name the game arrived as), the wrong version, nothing arrived, the port is taken (D6-19). Each connection has "Later", and "Finish later" leaves the rest.
+7. **The welcome** plays whenever the guide ends (D6-10), directly after its last connection (D6-8). Any click or key ends it at once and does nothing else. Nothing in the app changes its place once it can be pressed (D2-8). With less motion the finished screen fades in. The greeting is read out, and stays until the person leaves the overview (D6-16).
+8. **The start card** leads to the first bot, and afterwards says one thing at a time: what was left for later, who a bot waits for, that it was refused and by whom, that no recovery codes are saved (D6-22).
+9. **"Add a bot"** is the same sheet for the first bot and every later one. It begins at Microsoft's code, with the warning whole: "Only enter a code you started yourself here. Never enter a code someone sent you, it would hand them your Minecraft account." At the person's limit it says so before its first page, and starts no sign-in (D6-23). Each end of linking has its own sentence: declined, the code ran out, linked elsewhere already, no Minecraft: Java Edition.
+10. **One sitting:** the server, the job and Start are done before an admin approves. The button reads "Start when approved" and names who approves (D6-20); the bot starts by itself on approval (D6-2), and the card says so without the app being restarted.
+11. **Playing as a bot** is offered with Manage alone, and the server refuses it otherwise (D6-3). The port is the fixed one, on `127.0.0.1` alone, open only after the click, for one login (D6-7). Everyone who may see the bot reads who plays as it, and everyone with Manage can take it back, with an audit entry (D6-4).
+12. **After a new Minecraft version** "This PC" says in one notice that the launcher has to be tested again and that the pictures are the old version's, each with its button (D6-25).
+13. **The whole way works by keyboard alone,** at 800×600 and at 1100×720, in both themes, with every focus shown whole and every text above its contrast limit.
+14. **A second PC** starts empty: the guide again without an invitation, and nothing of "This PC" is carried over.
+
+### The task a friend must manage without help
+Given to a friend who has never seen the app and can't code, with an invitation in a chat message, an authenticator app on their phone and a Minecraft launcher installed. The person testing plays the admin and approves when asked.
+
+> "Your friend invited you. Get a bot online on HugoSMP, and then play as it yourself once."
+
+**It's managed when** the friend gets from the first page to a bot that's online, and into the game as that bot, without a hint, in under fifteen minutes beside the admin's approval. Afterwards they're asked three things, without the app in front of them:
+- Who else can use your bot?
+- What happens if you start Minecraft with that account while the bot is online?
+- Your launcher changes. Where do you tell afkfleet?
+
+**What to watch for,** since the reviews or the user's answers leave it open: which Microsoft account they sign in with, and whether they notice a wrong one; whether "Which instance?" is understood; whether the recovery codes are really saved somewhere; what they do while the bot waits for approval.
+
+**A second, short one,** a week later in the test's story: "You got a new PC. Get back to your bots." It's managed when they choose "I have a sign-in already", find the server's address, and sign in. Whether the address is found is the thing to learn: the page asks for it alone (D6-15).
