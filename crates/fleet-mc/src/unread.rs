@@ -62,13 +62,8 @@ use tracing::{Event, Level, Metadata, Subscriber, span};
 pub(crate) use self::log::{UnreadLog, UnreadLogPlugin};
 
 /// The target of the lines of azalea's packet reader, which writes one at
-/// `error` for every packet it couldn't read. fleet-mc counts those packets
-/// itself ([`AzaleaConnector::unread_packets`], and a line of its own at most
-/// once a minute for each bot), so a program's log can leave the target out
-/// (ADR-0062).
-///
-/// [`AzaleaConnector::unread_packets`]: crate::AzaleaConnector::unread_packets
-pub const PACKET_READER_TARGET: &str = "azalea_client::plugins::connection";
+/// `error` for every packet it couldn't read.
+const PACKET_READER_TARGET: &str = "azalea_client::plugins::connection";
 
 /// The most places kept of one frame. A frame with more has each packet at
 /// both its ends.
