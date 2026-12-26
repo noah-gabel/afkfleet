@@ -13,8 +13,8 @@ import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
 import { Button, cx } from "../shared/ui";
 import { made } from "../shared/world/items";
-import { BOTS_VERSION } from "../shared/world/jobs";
-import type { PictureSource, SetupWorld } from "../shared/world/setup";
+import { botsVersion } from "../shared/world/jobs";
+import { hasOldPictures, type PictureSource, type SetupWorld } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
 import { HAS_JAR, SHOW_ITEMS } from "./words";
 
@@ -24,7 +24,8 @@ const LOADS = 90;
 /** How long a look and a check take, in real milliseconds. */
 const LOOKS = 1_200;
 
-type Phase = "ask" | "looking" | "missing" | "loading" | "checking" | "on";
+/** `renew`: they're on, and another version's than the bots play on. */
+type Phase = "ask" | "renew" | "looking" | "missing" | "loading" | "checking" | "on";
 
 /** Whether the pictures are the game's now. */
 export const areOn = (pictures: SetupWorld["pictures"] | undefined): boolean =>
@@ -52,9 +53,16 @@ export function GamePictures({
   const { world, act } = useWorld();
   const { has } = usePc();
   const pictures = world.setup?.pictures ?? null;
-  const [phase, setPhase] = useState<Phase>(areOn(pictures) ? "on" : "ask");
+  const version = botsVersion(world);
+  const old =
+    world.setup !== null && hasOldPictures(world.setup) ? world.setup.picturesVersion : null;
+  const [phase, setPhase] = useState<Phase>(
+    old !== null ? "renew" : areOn(pictures) ? "on" : "ask",
+  );
   /** They come on in this sheet, and not before it. */
-  const [wasAsked] = useState(phase === "ask");
+  const [wasAsked] = useState(phase !== "on");
+  /** New ones in the place of old ones, which stay until then. */
+  const [isRenewed] = useState(phase === "renew");
   /** Since when it loads, on the world's clock. */
   const [since, setSince] = useState(0);
   const hasJar = HAS_JAR[has];
@@ -92,7 +100,11 @@ export function GamePictures({
     set("declined");
     onClose();
   };
-  const no = (
+  const no = isRenewed ? (
+    <Button data-name="keep-old" variant="outline" onClick={onClose}>
+      Keep the old ones for now
+    </Button>
+  ) : (
     <Button data-name="keep-drawn" variant="outline" onClick={keepDrawn}>
       No, keep the drawn ones
     </Button>
@@ -105,8 +117,26 @@ export function GamePictures({
   const isLooking = phase === "looking" || phase === "checking" || phase === "loading";
   return (
     <Sheet name="game-pictures" title="Items as in Minecraft" onClose={onClose}>
-      {isLooking || phase === "on" ? <TheFile isFound={phase === "on"} /> : null}
-      {phase === "ask" ? (
+      {isLooking || phase === "on" ? <TheFile isFound={phase === "on"} version={version} /> : null}
+      {phase === "renew" ? (
+        <>
+          <StepHead
+            key="renew"
+            title={`Get the pictures of Minecraft ${version}`}
+            line={`Yours are ${old ?? "an older version"}'s. They stay until the new ones are here.`}
+          />
+          <div className="flex flex-col gap-2">
+            <Button data-name="look-here" onClick={() => setPhase("looking")}>
+              Look on this PC
+            </Button>
+            {no}
+            <Button data-name="keep-drawn" variant="ghost" onClick={keepDrawn}>
+              Go back to the drawn ones
+            </Button>
+          </div>
+          <WhereItLooks version={version} />
+        </>
+      ) : phase === "ask" ? (
         <>
           <StepHead
             key="ask"
@@ -120,23 +150,19 @@ export function GamePictures({
             </Button>
             {no}
           </div>
-          <p className="text-note text-muted-foreground">
-            It looks for one file, Minecraft {BOTS_VERSION} itself, at its usual place in the
-            Minecraft Launcher's folder and in Prism's. That's the only file it opens there, and the
-            pictures never leave this PC.
-          </p>
+          <WhereItLooks version={version} />
         </>
       ) : phase === "looking" || phase === "checking" ? (
         <>
           <StepHead
             key={phase}
             title={phase === "looking" ? "Looking on this PC…" : "Checking the file…"}
-            line={`It has to be Minecraft ${BOTS_VERSION}, exactly as Mojang made it.`}
+            line={`It has to be Minecraft ${version}, exactly as Mojang made it.`}
           />
           <Button
             data-name="cancel-waiting"
             variant="outline"
-            onClick={() => setPhase(phase === "looking" ? "ask" : "missing")}
+            onClick={() => setPhase(phase === "checking" ? "missing" : isRenewed ? "renew" : "ask")}
           >
             Cancel
           </Button>
@@ -145,7 +171,7 @@ export function GamePictures({
         <>
           <StepHead
             key="missing"
-            title={`Minecraft ${BOTS_VERSION} isn't where afkfleet looks`}
+            title={`Minecraft ${version} isn't where afkfleet looks`}
             line="It may still be on this PC. The pictures can also come from Mojang, who makes the game."
           />
           <div className="flex flex-col gap-2">
@@ -191,7 +217,7 @@ export function GamePictures({
         <>
           <StepHead
             key="on"
-            title="Items look as in Minecraft now"
+            title={`Items look as in Minecraft ${isRenewed ? `${version} ` : ""}now`}
             line={`${
               pictures === null || pictures === "declined" ? "" : `${sourceWords(pictures)}. `
             }The pictures stay on this PC.`}
@@ -218,8 +244,17 @@ export function GamePictures({
   );
 }
 
+/** What it opens on this PC, said before it does. */
+const WhereItLooks = ({ version }: { version: string }) => (
+  <p className="text-note text-muted-foreground">
+    It looks for one file, Minecraft {version} itself, at its usual place in the Minecraft
+    Launcher's folder and in Prism's. That's the only file it opens there, and the pictures never
+    leave this PC.
+  </p>
+);
+
 /** The place for the one file they come from: empty while it's looked for, and then it's put there. */
-function TheFile({ isFound }: { isFound: boolean }) {
+function TheFile({ isFound, version }: { isFound: boolean; version: string }) {
   const file = useRef<HTMLSpanElement>(null);
   const wasFound = useRef(isFound);
   useLayoutEffect(() => {
@@ -243,7 +278,7 @@ function TheFile({ isFound }: { isFound: boolean }) {
           className="flex h-full items-center gap-3 surface-quiet px-3"
         >
           <FileIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-          <span className="flex-1 font-semibold">Minecraft {BOTS_VERSION}</span>
+          <span className="flex-1 font-semibold">Minecraft {version}</span>
           <CircleCheckIcon aria-hidden className="size-5 shrink-0 text-success" />
         </span>
       ) : null}

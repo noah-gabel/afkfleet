@@ -73,6 +73,8 @@ const DAY = 24 * 3_600;
 
 /** Options D and E: the one thing that comes next. */
 export type NextThing =
+  /** `canWait`: there's something else it can say meanwhile. */
+  | { is: "no-codes"; canWait: boolean }
   | { is: "first" }
   | { is: "refused"; bot: string; by: string }
   /** It's added and not started: the sheet was closed in the middle. */
@@ -85,7 +87,18 @@ export type NextThing =
   | { is: "minecraft"; bot: string }
   | { is: "pictures" };
 
+/**
+ * What the card says now. That no recovery codes are saved comes first, since without them a lost phone locks
+ * the person out; put off, it takes its turn after everything else, and it's back at the next visit (D6-22).
+ */
 export function nextThing(world: World): NextThing | null {
+  const other = nextOfTheSetup(world);
+  return world.setup?.codes === "unsaved" && (!world.setup.codesLater || other === null)
+    ? { is: "no-codes", canWait: other !== null }
+    : other;
+}
+
+function nextOfTheSetup(world: World): NextThing | null {
   const { setup } = world;
   if (setup === null) {
     return null;

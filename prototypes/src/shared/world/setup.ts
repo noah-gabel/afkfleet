@@ -97,6 +97,10 @@ export interface SetupWorld {
   door: Door;
   /** The person's sign-in on this fleet: `made` is one whose 2FA was never finished. */
   signIn: { is: "none" | "made" | "finished"; name: string | null };
+  /** Whether the person has said that they saved their recovery codes (D6-22). */
+  codes: "saved" | "unsaved";
+  /** That they haven't was put off, until there's nothing else to say or until the next visit. */
+  codesLater: boolean;
   /** Since when Microsoft's code is on the screen; null while none is. */
   codeSince: number | null;
   /** The account that was signed in with the last code. */
@@ -121,6 +125,8 @@ export interface SetupWorld {
   noThanks: boolean;
   /** `declined`: "No, keep the drawn ones". */
   pictures: PictureSource | "declined" | null;
+  /** The Minecraft version they came from; null while they're off. */
+  picturesVersion: string | null;
   game: GameRun | null;
   /** What the next game that's waited for comes to: the bar's choice, for that one time. */
   end: End;
@@ -169,6 +175,9 @@ const CLOSED: Door = {
   file: null,
 };
 
+/** The app keeps the server's address, and whoever has a sign-in there is asked for that. */
+const AT_SIGN_IN: Door = { ...CLOSED, step: "log-in", way: "sign-in", text: FLEET };
+
 const NOTHING_SET: readonly Optional[] = ["minecraft", "pictures"];
 
 /** The guide from its first page, which is how an account is handled: also on another PC (D6-9). */
@@ -180,6 +189,8 @@ export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): S
   door: CLOSED,
   // The Owner's sign-in is made on the server's host, before there's anyone to invite them.
   signIn: { is: isReady || role === "Owner" ? "finished" : "none", name: null },
+  codes: "saved",
+  codesLater: false,
   codeSince: null,
   linked: null,
   linkEnd: null,
@@ -192,6 +203,7 @@ export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): S
   minecraft: null,
   noThanks: false,
   pictures: null,
+  picturesVersion: null,
   game: null,
   end: "works",
   ownCa: false,
@@ -216,6 +228,9 @@ export type SetupAction =
   | { do: "finished-sign-in" }
   /** The door is behind the person: the app opens. */
   | { do: "enter" }
+  /** New recovery codes were made and are saved; or that's put off. */
+  | { do: "codes-saved" }
+  | { do: "codes-later" }
   /** Microsoft's code is on the screen, or gone from it. */
   | { do: "code"; shown: boolean }
   /** An account and its bot go; `wrong`: it was the wrong one, linked just now. */
@@ -276,6 +291,10 @@ export type SetupAction =
   | { do: "held"; bot: string; by: string | null }
   /** The sign-in is there, and its 2FA was never set up. */
   | { do: "unfinished" }
+  /** The Owner's very first time: their sign-in was made on the host, and it has no 2FA yet. */
+  | { do: "first-time" }
+  /** afkfleet was closed on the recovery codes' page: 2FA is on, and nobody saved them. */
+  | { do: "closed-on-codes" }
   | { do: "new-pc" }
   | { do: "reopen" };
 
@@ -329,6 +348,10 @@ export const gameNameOf = ({ me }: World): string =>
 export const isOutdated = ({ minecraft, version }: SetupWorld): boolean =>
   minecraft !== null && minecraft.version !== version;
 
+/** The same for the game's pictures: the old ones stay in use until the new ones are here (D6-25). */
+export const hasOldPictures = ({ picturesVersion, version }: SetupWorld): boolean =>
+  picturesVersion !== null && picturesVersion !== version;
+
 export function setUp(world: World, action: SetupAction): World {
   const { setup } = world;
   if (setup === null) {
@@ -350,10 +373,23 @@ export function setUp(world: World, action: SetupAction): World {
     case "finished-sign-in":
       return withSetup(world, {
         signIn: { ...setup.signIn, is: "finished" },
+        // Until the person says that they saved them.
+        codes: "unsaved",
         door: { ...setup.door, step: "codes", code: "" },
       });
     case "enter":
-      return entered(world, setup.door.name.toLowerCase());
+      return entered(
+        setup.door.step === "codes" ? withSetup(world, { codes: "saved" }) : world,
+        setup.door.name.toLowerCase(),
+      );
+    case "codes-saved":
+      return happened(withSetup(world, { codes: "saved" }), {
+        kind: "sign-in",
+        phrase: "made new recovery codes",
+        bot: null,
+      });
+    case "codes-later":
+      return withSetup(world, { codesLater: true });
     case "code":
       return withSetup(world, {
         codeSince: action.shown ? world.clock : null,
@@ -447,7 +483,10 @@ export function setUp(world: World, action: SetupAction): World {
     case "held":
       return held(world, action.bot, action.by);
     case "pictures":
-      return withSetup(world, { pictures: action.from });
+      return withSetup(world, {
+        pictures: action.from,
+        picturesVersion: action.from === null || action.from === "declined" ? null : setup.version,
+      });
     case "later":
       return withSetup(world, {
         guide: { ...setup.guide, later: [...new Set([...setup.guide.later, action.what])] },
@@ -531,6 +570,20 @@ export function setUp(world: World, action: SetupAction): World {
         : withSetup(world, { end: action.is });
     case "unfinished":
       return withSetup(world, { signIn: { ...setup.signIn, is: "made" } });
+    case "first-time":
+      return withSetup(world, {
+        signIn: { is: "made", name: null },
+        door: CLOSED,
+        opened: setup.opened + 1,
+      });
+    case "closed-on-codes":
+      return withSetup(world, {
+        signIn: { is: "finished", name: setup.signIn.name ?? "robin" },
+        codes: "unsaved",
+        codesLater: false,
+        door: AT_SIGN_IN,
+        opened: setup.opened + 1,
+      });
     case "new-pc":
       return {
         ...withSetup(emptyPc(world, setup), {
@@ -548,19 +601,10 @@ export function setUp(world: World, action: SetupAction): World {
       return withSetup(world, {
         opened: setup.opened + 1,
         codeSince: null,
+        codesLater: false,
         welcome: setup.welcome === "to-come" ? "to-come" : "over",
         game: setup.game?.state === "playing" ? setup.game : null,
-        // The app keeps the server's address, and with a sign-in made there it asks for that.
-        ...(world.ready
-          ? {}
-          : {
-              door: {
-                ...CLOSED,
-                ...(setup.signIn.is === "none"
-                  ? {}
-                  : { step: "log-in", way: "sign-in", text: FLEET }),
-              },
-            }),
+        ...(world.ready ? {} : { door: setup.signIn.is === "none" ? CLOSED : AT_SIGN_IN }),
       });
   }
 }
@@ -571,6 +615,7 @@ const emptyPc = (world: World, setup: SetupWorld): World =>
     minecraft: null,
     noThanks: false,
     pictures: null,
+    picturesVersion: null,
     game: null,
     guide: {
       ...setup.guide,

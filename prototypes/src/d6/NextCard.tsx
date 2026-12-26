@@ -1,7 +1,7 @@
 // Options D and E (D6): one small card on the overview that says only the next thing: add a bot, wait for an
 // admin, and once a bot is online the two offers, one at a time. In E the guide has asked for both already, so
 // it says what's ready, offers only what was left for later, and at the end once that the bot is online and how
-// to play as it. It keeps its height from one to the next, and what it said last stays until the next visit:
+// to play as it. Before all of that it says that no recovery codes are saved, where that's so. It keeps its height from one to the next, and what it said last stays until the next visit:
 // nothing goes away under the pointer.
 import { CircleCheckIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -13,6 +13,7 @@ import type { World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { GamePictures } from "./GamePictures";
 import { approversLine } from "./Linking";
+import { NewCodes } from "./NewCodes";
 import { nextWords } from "./NotYet";
 import { type NextThing, nextThing } from "./progress";
 import { YourMinecraft } from "./YourMinecraft";
@@ -20,7 +21,7 @@ import { YourMinecraft } from "./YourMinecraft";
 export function NextCard() {
   const { world, act } = useWorld();
   const { openBot, openLink, openSetup } = useShell();
-  const [open, setOpen] = useState<"minecraft" | "pictures" | null>(null);
+  const [open, setOpen] = useState<"minecraft" | "pictures" | "codes" | null>(null);
   const due = nextThing(world);
   const hadSome = useRef(false);
   hadSome.current ||= due !== null;
@@ -54,6 +55,23 @@ export function NextCard() {
       case undefined:
       case "joins":
         return null;
+      case "no-codes":
+        return (
+          <>
+            <Button data-name="make-new-codes" onClick={() => setOpen("codes")}>
+              Make new codes
+            </Button>
+            {next.canWait ? (
+              <Button
+                data-name="codes-later"
+                variant="outline"
+                onClick={() => act({ type: "setup", step: { do: "codes-later" } })}
+              >
+                Later
+              </Button>
+            ) : null}
+          </>
+        );
       case "online":
         return (
           <Button data-name="see-online" variant="outline" onClick={() => openBot(next.bot)}>
@@ -152,6 +170,7 @@ export function NextCard() {
       </fieldset>
       {open === "minecraft" ? <YourMinecraft onClose={() => setOpen(null)} /> : null}
       {open === "pictures" ? <GamePictures onClose={() => setOpen(null)} /> : null}
+      {open === "codes" ? <NewCodes onClose={() => setOpen(null)} /> : null}
     </Panel>
   );
 }
@@ -175,6 +194,11 @@ function wordsOf(
       return {
         title: "That's all",
         line: "Your own Minecraft and how items look are under Profile, “This PC”, whenever you want them.",
+      };
+    case "no-codes":
+      return {
+        title: "You have no recovery codes saved",
+        line: "They're the only way in without your phone. The ones you closed can't be shown again, so make new ones.",
       };
     case "first":
       return {

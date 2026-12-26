@@ -11,6 +11,8 @@ export type MadeSetup =
   | `paste-${Paste}`
   | "other-certificate"
   | "unfinished"
+  | "first-time"
+  | "closed-on-codes"
   | "own-ca"
   | "no-instances"
   | "signed-in"
@@ -65,6 +67,16 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
         : setup.signIn.is === "made"
           ? "It is unfinished"
           : null;
+    case "first-time":
+      return setup.role !== "Owner"
+        ? "Only for the Owner, whose sign-in is made on the host"
+        : ready
+          ? "Only at the door"
+          : setup.signIn.is === "made"
+            ? "It is their first time"
+            : null;
+    case "closed-on-codes":
+      return ready ? "Only at the door" : null;
     case "own-ca":
       return ready ? null : "Only in the app. At the door, paste its invitation";
     case "no-instances":
@@ -158,6 +170,8 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "no-instances":
     case "new-version":
     case "unfinished":
+    case "first-time":
+    case "closed-on-codes":
     case "new-pc":
     case "reopen":
       return { do: what };

@@ -52,6 +52,8 @@ const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "paste-own-ca", label: "Paste one of a fleet with its own certificate" },
   { what: "other-certificate", label: "Choose a certificate file that's another one" },
   { what: "unfinished", label: "You closed afkfleet before your 2FA was set up" },
+  { what: "closed-on-codes", label: "You closed afkfleet on the recovery codes' page" },
+  { what: "first-time", label: "The Owner's first time: their sign-in was just made on the host" },
   { what: "signed-in", label: "You sign in at Microsoft now" },
   { what: "declined", label: "It's declined at Microsoft" },
   { what: "expired", label: "Microsoft's code runs out" },

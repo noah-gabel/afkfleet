@@ -76,7 +76,16 @@ export function Profile() {
             Change password
           </Button>
         </Setting>
-        <Setting name="2FA" now="On, with 8 recovery codes left">
+        <Setting
+          name="2FA"
+          now={
+            world.setup === null
+              ? "On, with 8 recovery codes left"
+              : world.setup.codes === "unsaved"
+                ? "On, but you have no recovery codes saved"
+                : "On, with 10 recovery codes left"
+          }
+        >
           <Button variant="outline" size="sm" onClick={stub("Setting up 2FA again")}>
             Set up again
           </Button>

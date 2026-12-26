@@ -207,9 +207,12 @@ function FakeQr() {
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz234567";
 
+/** Which made-up codes: the first ones, and the ones that take their place. */
+const SEEDS = { first: 2_468, again: 9_753 } as const;
+
 /** Ten codes of 20 letters, the same every time: made up, and shaped as the server's are. */
-function fakeCodes(): readonly string[] {
-  let state = 2_468;
+function fakeCodes(which: keyof typeof SEEDS): readonly string[] {
+  let state: number = SEEDS[which];
   const next = () => {
     state = (state * 1_103 + 12_345) % 65_536;
     // Its last bits go round in a small circle; the ones above them don't.
@@ -220,9 +223,17 @@ function fakeCodes(): readonly string[] {
   );
 }
 
-/** Shown once: the way in without the phone. */
-export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => void }) {
-  const codes = useMemo(fakeCodes, []);
+/** Shown once: the way in without the phone. `which`: the first ones, or new ones in their place. */
+export function RecoveryCodes({
+  which = "first",
+  next,
+  onDone,
+}: {
+  which?: keyof typeof SEEDS;
+  next: string;
+  onDone: () => void;
+}) {
+  const codes = useMemo(() => fakeCodes(which), [which]);
   const [saved, setSaved] = useState(false);
   const isLively = useLively();
   const list = useRef<HTMLOListElement>(null);
@@ -236,8 +247,8 @@ export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => vo
   return (
     <>
       <StepHead
-        title="Save your recovery codes"
-        line="Without your phone, each of them signs you in once. They're shown only now. Keep them in a password manager, or on paper, and not only on the phone they stand in for."
+        title={which === "first" ? "Save your recovery codes" : "Save your new recovery codes"}
+        line={`${which === "first" ? "" : "The ones before don't count any more. "}Without your phone, each of them signs you in once. They're shown only now. Keep them in a password manager, or on paper, and not only on the phone they stand in for.`}
       />
       <ol
         ref={list}
