@@ -66,8 +66,10 @@ impl Stack {
     /// A port it finds taken fails the test, with what holds it (P17.21).
     /// For an operator, a taken port is one of `check`'s answers (it says
     /// which proxy path fits). Here it isn't: no test's stack publishes host
-    /// port 80 or 443, nothing else on CI's throwaway runner may hold them,
-    /// and the Caddy smoke test needs both free later in the same job.
+    /// port 80 or 443, nothing else on CI's throwaway runner may hold them
+    /// where its Docker publishes (the Stack workflow sets that to
+    /// `127.0.0.1`: some runners hold 443 on another loopback address), and
+    /// the Caddy smoke test needs both free later in the same job.
     pub(crate) fn check(&mut self) {
         if self.setup == Setup::Script {
             let out = self.setup_sh_ok(&["check"], Root::No);
