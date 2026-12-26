@@ -30,6 +30,11 @@ use fleet_mc::{AzaleaConnector, McConfig, McSession};
 const PAPER: &str = "afkfleet-s7-paper-1";
 const WITHIN: Duration = Duration::from_secs(12);
 
+/// Where the raw output goes: not into git.
+fn out() -> String {
+    std::env::var("S7_OUT").unwrap_or_else(|_| "../../target/s7/out".into())
+}
+
 type Events = Arc<Mutex<Vec<(Instant, SessionEvent)>>>;
 
 struct Bot {
@@ -110,6 +115,13 @@ async fn until(within: Duration, done: impl Fn() -> bool) -> bool {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     done()
+}
+
+async fn until_some<F: Future<Output = bool>>(done: impl Fn() -> F) {
+    let deadline = Instant::now() + WITHIN;
+    while Instant::now() < deadline && !done().await {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 fn item(item: &Item) -> String {
@@ -568,6 +580,14 @@ impl Bot {
             "the server handled {} clicks ({cancelled} cancelled) in {span:?} ms, over {:?} ticks; a tick {groups:?}",
             clicks.len(), ticks.last().zip(ticks.first()).map(|(last, first)| last - first + 1)
         ));
+        // As they came off the network: what the server's tick makes of them is another matter.
+        let mut arrived: Vec<u64> = clicks.iter().filter_map(|line| read(line, "arrived=")).collect();
+        arrived.sort_unstable();
+        let came: Vec<usize> = arrived.chunk_by(|a, b| b - a < 20_000_000).map(<[u64]>::len).collect();
+        self.say(&format!(
+            "they came in groups of {came:?}, {:?} ms from the first to the last",
+            arrived.last().zip(arrived.first()).map(|(last, first)| (last - first) as f64 / 1e6)
+        ));
         for line in clicks.iter().take(4) {
             println!("    {line}");
         }
@@ -640,7 +660,7 @@ impl Bot {
         rcon(&format!("s7 {command}")).await
     }
 
-    /// Every slot of the open screen, a line each, into `target/s7/out/`, to compare the two ways.
+    /// Every slot of the open screen, a line each, into the output's folder, to compare the two ways.
     async fn view(&self, name: &str, screen: &Screen) {
         let mut lines = String::new();
         for slot in screen.own().chain(screen.player()) {
@@ -650,7 +670,7 @@ impl Bot {
             });
             let _ = writeln!(lines, "{} {what}", slot.index());
         }
-        let path = format!("../../target/s7/out/view-{}-{name}.txt", self.label);
+        let path = format!("{}/view-{}-{name}.txt", out(), self.label);
         let written = std::fs::write(&path, &lines);
         // The server's own list: which slots hold how much of what.
         let server = self.s7(&format!("slots {}", self.name)).await;
@@ -750,13 +770,22 @@ impl Bot {
     }
 
     /// Point 3: 36 stacks into a menu whose plugin cancels every click and moves the items itself.
-    async fn quick(&self, kind: &str) {
+    /// `kind/n/ms`: click number `n` takes the server `ms`; with 0 for `n`, each one does.
+    async fn quick(&self, what: &str) {
+        let mut parts = what.split('/');
+        let kind = parts.next().unwrap_or_default();
+        let slow = parts.next().zip(parts.next());
         self.clean().await;
         self.s7(&format!("stock {} COBBLESTONE", self.name)).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
         let Some(screen) = self.open(&format!("/menu {kind}"), "Quick Sell").await else { return };
         let count = || async { self.s7(&format!("count {} COBBLESTONE", self.name)).await };
         self.say(&format!("{kind}: the bot sees {:?} of its own; the server: {}", filled(screen.player()), count().await));
+        match slow {
+            Some(("0", ms)) => { self.s7(&format!("delay {ms}")).await; }
+            Some((n, ms)) => { self.s7(&format!("slow {n} {ms}")).await; }
+            None => {}
+        }
         let sent = Instant::now();
         match ShiftBatch::on(&screen, screen.kind().own_slots(), Some(PerTick::try_from(10).unwrap())) {
             Ok(batch) => { self.send(&format!("{kind}: batch of 36, per_tick 10"), MenuAction::ShiftBatch(Box::new(batch))).await; }
@@ -769,6 +798,7 @@ impl Bot {
             tokio::time::sleep(Duration::from_millis(100)).await;
             moved = self.log("s7-moved").await;
         }
+        self.s7("delay 0").await;
         tokio::time::sleep(Duration::from_millis(1500)).await;
         moved = self.log("s7-moved").await;
         let into = moved.iter().filter(|line| line.contains(" in to=")).count();
@@ -855,6 +885,90 @@ impl Bot {
             self.close("it").await;
         }
         self.show_log("harness-click").await;
+    }
+
+    /// When the bot is told that its close is done, on a server that takes `delay` ms for one. The
+    /// session holds a chat line back until then, for a second at most (ADR-0036, 2026-12-26).
+    async fn closing(&self, delay: u64) {
+        self.clean().await;
+        for round in 1..=5 {
+            let Some(screen) = self.open("/menu rows3", "Menu rows3").await else { continue };
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            self.s7(&format!("delay {delay}")).await;
+            let from = self.log("harness-close").await.len();
+            let closed = Instant::now();
+            let given = self.session.menu(MenuCommand::Close(screen.id())).await;
+            self.chat("/balance").await;
+            let told = closed.elapsed();
+            until_some(|| async { self.log("harness-close").await.len() > from }).await;
+            self.s7("delay 0").await;
+            self.say(&format!("close {round} {given:?}: the bot hears that it's done after {told:?}; the server took {delay} ms for it alone"));
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+        }
+    }
+
+    /// The case of ADR-0036's amendment of 2026-12-20: a close while the server stands still for
+    /// `stall` ms, and a command right behind it, which opens the next menu. Whose screen does the
+    /// bot take for open in the end, and whose has the server?
+    async fn behind(&self, stall: u64) {
+        self.clean().await;
+        let (mut wrong, mut none) = (0, 0);
+        for round in 1..=20 {
+            let Some(screen) = self.open("/menu rows3", "Menu rows3").await else { continue };
+            if stall > 0 {
+                self.s7(&format!("stall {stall}")).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            let closed = Instant::now();
+            let _ = self.session.menu(MenuCommand::Close(screen.id())).await;
+            self.chat("/menu rows2").await;
+            let sent = closed.elapsed();
+            tokio::time::sleep(Duration::from_millis(stall + 1500)).await;
+            let bot = self.screen().await.map(|screen| screen.title().as_str().to_owned());
+            let state = self.server_state().await;
+            let server = state.contains("Menu rows2");
+            wrong += usize::from(bot.is_some() != server);
+            none += usize::from(bot.is_none());
+            println!("    {round}: the command went out {sent:?} behind the close; the bot has {bot:?} open, the server {}", if server { "it too" } else { "none" });
+            if let Some(open) = self.screen().await {
+                let _ = self.session.menu(MenuCommand::Close(open.id())).await;
+            }
+            tokio::time::sleep(Duration::from_millis(800)).await;
+        }
+        self.say(&format!("a command right behind a close, {stall} ms stall: {wrong} of 20 times the bot took a screen for open that the server had closed, or the other way round; {none} times it had none"));
+    }
+
+    /// A menu whose plugin sends the whole inventory again at each click on it: does a click behind
+    /// it hear its answer before the server has read it? The second click takes the server 400 ms.
+    async fn resend(&self, kind: &str) {
+        let title = format!("Menu {kind}");
+        for (what, slot) in [("a cancelled click", 4), ("an accepted click", 27)] {
+            for round in 1..=5 {
+                self.clean().await;
+                self.give(0, "cobblestone 64").await;
+                tokio::time::sleep(Duration::from_millis(700)).await;
+                if self.screen().await.is_none_or(|screen| screen.title().as_str() != title) {
+                    self.open(&format!("/menu {kind}"), &title).await;
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+                self.s7("slow 2 400").await;
+                for (which, slot) in [("first, a cancelled one", 2), (what, slot)] {
+                    let Some(screen) = self.screen().await else { continue };
+                    self.click(&format!("{kind} {round}: {which}"), &screen, ClickKind::Left, slot).await;
+                    if let Some(now) = self.screen().await {
+                        println!("    the bot holds {:?} and sees {:?} in that slot", now.cursor().map(item), now.slot(slot).and_then(Slot::item).map(item));
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(700)).await;
+                // The stack goes back to where it was.
+                if let Some(screen) = self.screen().await.filter(|screen| screen.cursor().is_some()) {
+                    self.click("back", &screen, ClickKind::Left, 27).await;
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        }
+        self.show_log("harness-click").await;
+        self.close("it").await;
     }
 
     /// Point 5: clicks that Bedrock has no request for, or that Geyser would make another one of.
@@ -1112,6 +1226,9 @@ async fn main() {
             "times" => bot.times(number.parse().unwrap_or(100)).await,
             "again" => bot.again().await,
             "slow" => bot.slow(number.parse().unwrap_or(1500)).await,
+            "closing" => bot.closing(number.parse().unwrap_or(700)).await,
+            "behind" => bot.behind(number.parse().unwrap_or(0)).await,
+            "resend" => bot.resend(number).await,
             "cannot" => bot.cannot().await,
             "respawn" => bot.respawn().await,
             "link" => bot.link(&connector).await,

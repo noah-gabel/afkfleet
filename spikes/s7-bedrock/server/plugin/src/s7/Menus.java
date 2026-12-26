@@ -24,6 +24,7 @@ import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
@@ -41,8 +42,11 @@ import org.bukkit.plugin.java.JavaPlugin;
  */
 public final class Menus extends JavaPlugin implements Listener {
     private static final int BUTTON = 35;
-    /** How long the server stands still inside every click, as a slow server's plugin does. */
+    /** How long the server stands still inside every click and close, as a slow server's plugin does. */
     private long delay;
+    /** The same inside one click alone: that many clicks from now, 1 for the next one. */
+    private int slowIn;
+    private long slowBy;
     /** Refuse /geyser, as a server does that lets its players use only the commands on its list. */
     private boolean refuses;
 
@@ -50,6 +54,7 @@ public final class Menus extends JavaPlugin implements Listener {
     private static final class Holder implements InventoryHolder {
         private final String kind;
         private Inventory inventory;
+        private int clicks;
 
         Holder(final String kind) {
             this.kind = kind;
@@ -102,13 +107,13 @@ public final class Menus extends JavaPlugin implements Listener {
         final Holder holder = new Holder(kind);
         final int rows = switch (kind) {
             case "sell4" -> 4;
-            case "closes", "again" -> 3;
+            case "closes", "again", "resend", "resendlater" -> 3;
             case "rows1", "rows2", "rows3", "rows4", "rows5" -> kind.charAt(4) - '0';
             default -> 6;
         };
         final String title = switch (kind) {
             case "sell4" -> "Sell Items";
-            case "cancel", "later" -> "Quick Sell";
+            case "cancel", "later", "stops", "redraws" -> "Quick Sell";
             default -> "Menu " + kind;
         };
         holder.inventory = Bukkit.createInventory(holder, rows * 9, Component.text(title, NamedTextColor.DARK_GRAY));
@@ -128,7 +133,7 @@ public final class Menus extends JavaPlugin implements Listener {
                 }
             }
             // Five rows for the items, and buttons below.
-            case "cancel", "later" -> holder.inventory.setItem(49, item(Material.LIME_DYE, 1, "Confirm"));
+            case "cancel", "later", "stops", "redraws" -> holder.inventory.setItem(49, item(Material.LIME_DYE, 1, "Confirm"));
             default -> {
                 for (int slot = 0; slot < size; slot += 2) {
                     holder.inventory.setItem(slot, item(Material.PAPER, slot + 1, "Slot " + slot));
@@ -146,13 +151,8 @@ public final class Menus extends JavaPlugin implements Listener {
         if (!(event.getView().getTopInventory().getHolder() instanceof Holder holder)) {
             return;
         }
-        if (this.delay > 0) {
-            try {
-                Thread.sleep(this.delay);
-            } catch (final InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        this.standStill(this.slowIn > 0 && --this.slowIn == 0 ? this.slowBy : this.delay);
+        holder.clicks++;
         final int raw = event.getRawSlot();
         switch (holder.kind) {
             case "sell4" -> {
@@ -166,6 +166,32 @@ public final class Menus extends JavaPlugin implements Listener {
             case "cancel" -> {
                 event.setCancelled(true);
                 this.moves(event.getWhoClicked(), holder.inventory, event.getClickedInventory(), event.getSlot(), raw);
+            }
+            // The same, and the whole inventory sent again each time, as many plugins do.
+            case "redraws" -> {
+                event.setCancelled(true);
+                this.moves(event.getWhoClicked(), holder.inventory, event.getClickedInventory(), event.getSlot(), raw);
+                ((Player) event.getWhoClicked()).updateInventory();
+            }
+            // It cancels no more after 20 clicks: then the player's own clicks do what they do in a chest.
+            case "stops" -> {
+                if (holder.clicks <= 20) {
+                    event.setCancelled(true);
+                    this.moves(event.getWhoClicked(), holder.inventory, event.getClickedInventory(), event.getSlot(), raw);
+                }
+            }
+            // Its own slots are buttons, and each click on one sends the whole inventory again, at
+            // once or a tick later. The player's slots are free.
+            case "resend", "resendlater" -> {
+                if (raw < 27) {
+                    event.setCancelled(true);
+                    final Player player = (Player) event.getWhoClicked();
+                    if (holder.kind.equals("resend")) {
+                        player.updateInventory();
+                    } else {
+                        Bukkit.getScheduler().runTask(this, player::updateInventory);
+                    }
+                }
             }
             // The same a tick later, as a plugin does that opens or changes menus only then.
             case "later" -> {
@@ -181,6 +207,21 @@ public final class Menus extends JavaPlugin implements Listener {
                 }
             }
             default -> event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onClose(final InventoryCloseEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof Holder) {
+            this.standStill(this.delay);
+        }
+    }
+
+    private void standStill(final long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (final InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -357,6 +398,12 @@ public final class Menus extends JavaPlugin implements Listener {
             }
             case "refuse" -> this.refuses = args[1].equals("on");
             case "delay" -> this.delay = Long.parseLong(args[1]);
+            // The next tick takes that long, whatever the player does.
+            case "stall" -> Bukkit.getScheduler().runTask(this, () -> this.standStill(Long.parseLong(args[1])));
+            case "slow" -> {
+                this.slowIn = Integer.parseInt(args[1]);
+                this.slowBy = Long.parseLong(args[2]);
+            }
             default -> sender.sendMessage("?");
         }
         return true;

@@ -8,8 +8,11 @@ services:
     environment:
       S7_ALLOW: "${S7_ALLOW-geyser}"
       S7_HOSTILE: "${S7_HOSTILE:-0}"
+      # A server this many milliseconds away, each way; 25582 is the direct way in, just as far.
+      S7_DELAY: "${S7_DELAY:-0}"
     ports:
       - "127.0.0.1:25581:25568"
+      - "127.0.0.1:25582:25565"
     dns: ["127.0.0.1"]
     networks: [rig, inner]
     depends_on:

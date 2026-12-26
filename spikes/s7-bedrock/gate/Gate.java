@@ -15,6 +15,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -31,6 +34,9 @@ import com.sun.net.httpserver.HttpServer;
  * <p>In the rig the server is on a private address, so {@code S7_ALLOW} names the addresses that
  * may be dialled, as an agent's {@code private_targets} does. {@code S7_HOSTILE=1} plays a server
  * that names addresses of its choice in its answer.
+ *
+ * <p>{@code S7_DELAY} is a server far away: everything between the translator and the server takes
+ * that many milliseconds more, each way. Port 25565 is the direct way in, with the same delay.
  */
 public final class Gate {
     private static final String SERVER = System.getenv().getOrDefault("S7_SERVER", "geyser:19132");
@@ -39,18 +45,37 @@ public final class Gate {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     /** A game of its own that says nothing for this long is over. */
     private static final int IDLE_MS = 60_000;
+    private static final long DELAY = Long.parseLong(System.getenv().getOrDefault("S7_DELAY", "0"));
+    /** What is under way: one thread, so that what was sent first arrives first. */
+    private static final ScheduledExecutorService WAY = Executors.newSingleThreadScheduledExecutor();
 
     public static void main(final String[] args) throws Exception {
         final HttpServer join = HttpServer.create(new InetSocketAddress(19132), 0);
         join.createContext("/v1/join", Gate::join);
         join.start();
-        System.out.println("s7-gate up");
         // The bot's side: in the product the agent dials the translator itself.
-        try (var bots = new ServerSocket(25568)) {
-            while (true) {
-                final Socket bot = bots.accept();
-                Thread.startVirtualThread(() -> bot(bot));
+        Thread.ofPlatform().start(() -> listen(25568, "translator", 25568, 0));
+        Thread.ofPlatform().start(() -> listen(25565, "paper", 25565, DELAY));
+        System.out.println("s7-gate up, delay " + DELAY + " ms each way");
+    }
+
+    private interface Sending {
+        void run() throws IOException;
+    }
+
+    /** Sends now, or once the way there is over. */
+    private static void after(final long delay, final Sending what) {
+        final Runnable send = () -> {
+            try {
+                what.run();
+            } catch (IOException over) {
+                // The connection is gone, and its reader says so.
             }
+        };
+        if (delay == 0) {
+            send.run();
+        } else {
+            WAY.schedule(send, delay, TimeUnit.MILLISECONDS);
         }
     }
 
@@ -140,7 +165,8 @@ public final class Gate {
                 while (true) {
                     in.socket().receive(packet);
                     translator[0] = (InetSocketAddress) packet.getSocketAddress();
-                    out.write(ByteBuffer.wrap(packet.getData(), 0, packet.getLength()));
+                    final ByteBuffer data = ByteBuffer.wrap(Arrays.copyOf(packet.getData(), packet.getLength()));
+                    after(DELAY, () -> out.write(data));
                 }
             } catch (IOException over) {
                 System.out.println("s7-gate game over: " + over.getClass().getSimpleName());
@@ -153,7 +179,8 @@ public final class Gate {
                     buffer.clear();
                     out.read(buffer);
                     if (translator[0] != null) {
-                        in.send(buffer.flip(), translator[0]);
+                        final ByteBuffer data = ByteBuffer.wrap(Arrays.copyOf(buffer.array(), buffer.position()));
+                        after(DELAY, () -> in.send(data, translator[0]));
                     }
                 }
             } catch (IOException over) {
@@ -163,28 +190,40 @@ public final class Gate {
         return ((InetSocketAddress) in.getLocalAddress()).getPort();
     }
 
-    private static void bot(final Socket bot) {
-        try (bot; var translator = new Socket("translator", 25568)) {
+    private static void listen(final int port, final String host, final int to, final long delay) {
+        try (var bots = new ServerSocket(port)) {
+            while (true) {
+                final Socket bot = bots.accept();
+                Thread.startVirtualThread(() -> bot(bot, host, to, delay));
+            }
+        } catch (IOException over) {
+            System.out.println("s7-gate port " + port + ": " + over);
+        }
+    }
+
+    private static void bot(final Socket bot, final String host, final int port, final long delay) {
+        try (bot; var there = new Socket(host, port)) {
             bot.setTcpNoDelay(true);
-            translator.setTcpNoDelay(true);
-            final Thread back = Thread.startVirtualThread(() -> pipe(translator, bot));
-            pipe(bot, translator);
+            there.setTcpNoDelay(true);
+            final Thread back = Thread.startVirtualThread(() -> pipe(there, bot, delay));
+            pipe(bot, there, delay);
             back.join();
+            Thread.sleep(2 * delay); // what is still under way, a kick's words among it
         } catch (IOException | InterruptedException over) {
             // The bot sees its connection end.
         }
     }
 
-    private static void pipe(final Socket from, final Socket to) {
+    private static void pipe(final Socket from, final Socket to, final long delay) {
+        final byte[] buffer = new byte[65_536];
         try {
-            from.getInputStream().transferTo(to.getOutputStream());
-            to.shutdownOutput();
-        } catch (IOException over) {
-            try {
-                to.close();
-            } catch (IOException closed) {
-                // It is closed.
+            for (int read = from.getInputStream().read(buffer); read >= 0; read = from.getInputStream().read(buffer)) {
+                final byte[] data = Arrays.copyOf(buffer, read);
+                after(delay, () -> to.getOutputStream().write(data));
             }
+            after(delay, to::shutdownOutput);
+        } catch (IOException over) {
+            after(delay, to::close);
         }
     }
 }
