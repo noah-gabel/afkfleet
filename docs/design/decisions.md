@@ -378,3 +378,198 @@ Asked because building D9-9 showed that it meets D9-3: someone with Control can 
 - **Not chosen:** nothing, with a line saying that the preset decides; Control not being able to set such a job.
 - **Reason:** whoever sets a job on an account should know what it types, and these names show anyway in "What it sent and read" once the bot has typed them.
 - **What it binds:** it refines D9-9: of a private preset, the names of the commands a job types are sent to everyone who may set that job on the bot. Its titles, button names, labels and replies stay with Manage.
+
+## D6: the first run
+
+### D6-1. Option E, the guide and then a card, with the new first screens (2026-12-26)
+Asked nothing: the user chose after trying options A to D on 2026-12-25, asking for a fifth of their own, and trying that one with the first screens as a switch of their own.
+- **Chosen:** "I choose D6 option E, the guide, with the new first screens."
+- **Not chosen:** A (one guide up to a running bot), B (the door, then a list), C (asked when first needed), D (when needed, with one card), which was the design track's recommendation; the first screens as they were.
+- **Reason, in the user's words when they asked for it (2026-12-25):** "I like the basic idea of the guide." The first screens as they were were "too messy" and had no "personality that hooks you in the startup".
+- **What it binds:**
+  - **The order:** in the guide, the invitation is pasted, the sign-in is made and 2FA is set up; then, still in the guide, this PC's connections (your Minecraft, how items look). Then the main window, with a card that leads to the first bot.
+  - **The guide holds no bot.** "Add a bot" is the same sheet for the first bot and every later one, and it begins at Microsoft's code.
+  - **How the account is handled is said once, in the guide,** and never again when a bot is added.
+  - **A welcome** leads from the guide's last page into the main window. Any click or key ends it at once.
+  - **The small motions of the guide** (the connection found, the digits, the codes, the rail) run on the decided motion (D2-1), and stand still with less motion.
+  - **The first screens:** the mark with one line, two equal ways in ("I have an invitation", "I have a sign-in already"), and the pasted invitation answered by the server's name.
+- **Known when chosen:** E takes more pages and clicks than the other four (a Member: 20 pages and 20 clicks with the new first screens; A 18 and 19; B, C and D 15 and 16 with the first screens as they were). It asks about the launcher before there's a bot.
+
+### D6-2. A bot can be set up and started before its account is approved (2026-12-26)
+Asked because both reviews showed that the wait for an admin needn't sit in the middle: the server already lets a person choose the server and the job and press Start while the account waits, and the bot then starts by itself (ADR-0019, S50).
+- **Chosen:** yes, all of it: server, job and Start before the approval.
+- **Not chosen:** setting up before and Start only afterwards; nothing before the approval.
+- **Reason (the design track's, accepted):** "Add a bot" is one sitting, and the wait comes last, where the start card can say who it waits for. Nothing new is needed from the server.
+- **What it binds:** the bot starts by itself when an admin approves, at whatever hour. The card and the bot's row say that it waits, and for whom.
+
+### D6-3. Playing as a bot needs Manage (2026-12-26)
+Asked because the security review found that "anyone with Control may take over a shared bot" (the user's decision of 2026-12-23, Plan.md P18.8) gets around three later decisions: whoever plays can type any command, and so with Control alone pays money away (D3-8), sees the coordinates (D3-10) and types commands off the allowlist (D3-11).
+- **Chosen:** Manage only.
+- **Not chosen:** Control, with the share sheet saying plainly what playing allows and the gap accepted; a tick per share ("may play as it"), a new right on the server.
+- **Reason (the design track's, accepted):** D3-8, D3-10 and D3-11 mean nothing if Control can play.
+- **What it binds:** **it changes the user's decision of 2026-12-23:** the takeover is an action under Manage, not Control. "Play as this bot" shows only for someone who holds Manage; with Control it isn't offered, and the server refuses it. A friend who should play gets Manage. The takeover stays audited at its start and its end, and the account's owner sees who plays.
+
+### D6-4. Everyone with Manage may take a bot back from whoever plays as it (2026-12-26)
+Asked because the prototype let only the account's owner end someone else's game, and nobody else could if the owner was away.
+- **Chosen:** everyone who holds Manage on the bot.
+- **Not chosen:** the account's owner alone; the account's owner and the fleet's Owner.
+- **Reason (the design track's, accepted):** it's who may play (D6-3), so one rule covers both, and an Admin can already stop a Member's bot.
+- **What it binds:** everyone who may see the bot reads who plays as it. "Take it back" ends that person's game, lets the bot go on with its job, and is an audit entry.
+
+### D6-5. The page about the account names who else can use it, in full (2026-12-26)
+Asked because the security review found that the sentences before linking left out who gets power over the account: the fleet's Owner, and for a Member every Admin, holds Manage on it.
+- **Chosen:** keep it in full, as built: "The fleet's owner and its admins can start it, stop it, send commands and play as it, as you can." An Admin reads the same about the owner alone; the Owner reads "Nobody but you, until you share it."
+- **Not chosen:** a shorter sentence ("can use the bot too"); nothing.
+- **Reason (the design track's, accepted):** it's true today, and a friend should know it before they hand over a Minecraft account.
+
+### D6-6. Confirming 2FA signs the person in; no page for the next six digits (2026-12-26)
+Asked because the server signs nobody in when 2FA is confirmed: the confirming code is used up, and the server asks for the next one (ADR-0016), which is a page more in the guide and up to 30 seconds of waiting.
+- **Chosen:** change the server.
+- **Not chosen (the design track's recommendation):** keep the page, as the server works today.
+- **What it binds:**
+  - The guide has no page "Type the next six digits": after the six digits that confirm 2FA and the recovery codes, the person is signed in.
+  - **It changes a rule of ADR-0016** and needs an ADR of the build track's: confirming 2FA and signing in become one step with one code.
+  - **The design track's reading, not asked:** the rule's purpose stays. A code is still used once: the confirming code's step is still recorded as used, so it can't sign in a second time. The recovery codes are still shown before the app lets the person on.
+- **Until it's built:** the app keeps the page, since today's server asks for it.
+
+### D6-7. One fixed port for "Play as this bot" (2026-12-26)
+Asked because the security review proposed a new port each time for launchers the app starts directly: whatever connects first becomes the bot.
+- **Chosen:** one fixed port for every launcher.
+- **Not chosen:** a fresh port where a launcher is started directly, the fixed one only for the saved entry.
+- **Reason (the design track's, accepted):** a fresh port hides little from a program on the same PC, and it would be two paths to build, test and explain.
+- **What it binds:** the review's other rules hold with it: the port is bound on `127.0.0.1` alone and exclusively, open only after the click, takes one login, has limits and a deadline on the first bytes, and closes again. The app shows the name the game arrived with.
+- **The design track's reading, not asked:** this settles what the game shows when "AfkFleet" is clicked without the app. The port is closed then, so the game says in its own words that it couldn't connect. The prototype's second sentence (afkfleet's own line) goes.
+
+### D6-8. The guide has no "Ready" page (2026-12-26)
+Asked because the guide's last page asked for nothing but a press on "Open afkfleet", and made E the longest of the five options.
+- **Chosen:** drop it.
+- **Not chosen:** keep it, as tried.
+- **Reason (the design track's, accepted):** the greeting in the app already says where the things left for later are; it saves a page and a click.
+- **What it binds:** the answer on the guide's last connection page plays the welcome. The rail's last stage goes with the page, or stands for the welcome alone; the prototype shows which.
+
+### D6-9. The page about the account can't be put off (2026-12-26)
+Asked because the guide had "Finish later" on every page after the sign-in, so someone could link an account later without having seen "How your account is handled", which "Add a bot" no longer shows (D6-1).
+- **Chosen:** no "Finish later" on that page.
+- **Not chosen:** letting it be skipped and showing it once before the first bot; letting it be skipped with only a hint in the greeting, as built.
+- **Reason (the design track's, accepted):** it asks for one press, and it's the one thing a friend should have seen before handing over an account.
+- **What it binds:** "Finish later" begins at this PC's connections. The greeting's line "How your account is handled is under Accounts" goes: nobody arrives without having seen it.
+- **The design track's reading, not asked:** the page comes in every run of the guide, so also once on a second PC. The server then needn't keep who has read it.
+
+### D6-10. The welcome plays whenever the guide ends (2026-12-26)
+Asked because the welcome also played after "Finish later", and it could have been kept for those who went to the guide's end.
+- **Chosen:** always.
+- **Not chosen:** only at the guide's end.
+- **Reason (the design track's, accepted):** it's the way from the guide into the app whichever button ends it; one way to build. It takes about a second and a half, and any click or key ends it.
+
+### D6-11. "You're invited" names no role (2026-12-26)
+Asked because the new first screen showed "For a Member" beside the server's name, which the app can't know: today's invitation names no role, and the role is the server's to say once the invite is used.
+- **Chosen:** drop the tick.
+- **Not chosen:** a line in the invitation's text that the app repeats; a new answer of the server's for whoever holds a code.
+- **Reason (the design track's, accepted):** the app could only repeat what a pasted text claims, and whoever writes that text can claim anything.
+- **What it binds:** the role shows after the sign-in, when the server has said it. Nothing is asked of the build track for it.
+
+### D6-12. The first page's line stays (2026-12-26)
+Asked because the coder wrote the line under the mark, and it could have been plainer.
+- **Chosen:** keep it: "You go to bed. Your bots keep playing Minecraft."
+- **Not chosen:** "Minecraft bots that stay online for you."; no line.
+- **Reason (the design track's, accepted):** it says what afkfleet is for in a picture a friend understands at once, and it's the only sentence on the page.
+
+### D6-13. The drawn heads on the first page stay (2026-12-26)
+Asked because three drawn bot heads stand at the first page's bottom edge, half out of sight, and the mark alone would have been calmer.
+- **Chosen:** keep them.
+- **Not chosen:** the mark alone.
+- **Reason (the design track's, accepted):** they're the only thing on the page that says Minecraft without words, and they move a little.
+- **What it binds:** they are the app's own drawings. Nothing of Mojang's is on a screen that shows before anyone has signed in.
+
+### D6-14. The guide's rail begins on the second page (2026-12-26)
+Asked because, with the new first screens, the first page has no rail and it comes in when the invitation is pasted.
+- **Chosen:** from the second page, as built.
+- **Not chosen:** no rail until after the sign-in; a rail from the first page.
+- **Reason (the design track's, accepted):** the first page is a choice and not a step; from the second page on the rail tells a friend how far it still is.
+
+### D6-15. "Where's your sign-in?" asks for the address alone (2026-12-26)
+Asked because a friend at a new PC may not know the server's address any more, and the reviewer who played one got stuck there.
+- **Chosen:** the hint as built: "Like https://fleet.example.com. It stood in your invitation, or you gave it to your own server."
+- **Not chosen (the design track's recommendation):** the page also taking the whole old invitation and saying so.
+- **What it binds:** the page asks for an address and promises nothing else. Whoever lost it asks the person who invited them.
+
+### D6-16. The greeting stays until the person leaves the overview (2026-12-26)
+Asked because "Welcome, robin" could also have stayed for the first day, or until the first bot is online.
+- **Chosen:** until they leave the overview once, as built; then it's gone for good.
+- **Not chosen:** the whole first day; until the first bot is online.
+- **Reason (the design track's, accepted):** it greets the arrival and then makes room; the start card carries what comes next.
+
+### D6-17. The launchers the friends use: all of them, CurseForge too (2026-12-26)
+Asked because the features brief left open which launchers are polished first.
+- **Answered:** the official launcher, Prism or MultiMC, Modrinth, Lunar or NoRisk, and CurseForge.
+- **What it binds:** no way is a rare one. The saved entry "AfkFleet" (the official launcher, CurseForge) is as finished as the direct start, since several friends will only ever see that one.
+
+### D6-18. The instance is picked from a list of folder names; the typed name is the fallback (2026-12-26)
+Asked because the app has to know the instance to start Prism, MultiMC, NoRisk or Modrinth straight into a bot. The design track had offered a typed name and a dropped shortcut, and had ruled a list out as "reading the launchers' own files".
+- **Chosen, the user's own idea:** "Can't we just look at the existing profiles in the launcher and read them from the folders? I mean the folders tell you nothing but you know where they lie, so nothing else would be read right?" Confirmed as: yes, list the names, "but also try to do it for NoRisk, it should also work". And: "Modrinth can be manual for now but write down to fix that later on."
+- **Not chosen:** the typed name alone (the design track's first recommendation, with the shortcut later); the shortcut from the start.
+- **What it binds:**
+  - **It widens a rule.** "The app opens no launcher's folder" becomes: the app lists the names of the folders inside a launcher's `instances` folder, opens no file there, and looks nowhere else in the launcher's folder. The sign-in tokens lie beside `instances`, not in it (S4).
+  - **Prism, MultiMC, ATLauncher:** an instance's ID is its folder's name, so the list is what the start needs. It shows folder names, which are the launcher's shown names unless an instance was renamed.
+  - **The typed name stays** for whoever's list is empty: a moved instances folder or a portable install, whose place is written in a file the app doesn't open.
+  - **A folder's name is untrusted text:** checked against the same strict pattern as a typed one before it's handed to the launcher.
+  - **NoRisk: to be tried.** S4 found its profiles in one file, `profiles.json`, which the rule doesn't open. If its profiles also lie as folders whose names its start accepts, it gets the same list; otherwise the typed name. The build track checks it.
+  - **Modrinth: by hand for now,** with the saved entry "AfkFleet". Its instances are in the same database file as its sign-in. **Noted to fix later:** the shortcut (S4's way), or whatever Modrinth offers by then.
+  - The dropped shortcut isn't built in the first build.
+
+### D6-19. "Test it" stays in the guide (2026-12-26)
+Asked because in option E the launcher is set up before any bot exists, so the test needs a local port that answers a game without a bot behind it, which the build track doesn't plan today.
+- **Chosen:** keep the test.
+- **Not chosen:** no test in the guide, with the first "Play as this bot" as the test.
+- **Reason (the design track's, accepted):** without it the guide could only write a choice down, and a wrong version or a wrong instance would show days later, at the moment the friend wants to play.
+- **What it binds:** the build track adds a port that answers a game without a bot: it tells the game's version, the name it arrived with and "the port is taken" apart, answers the server list's status request properly, and counts only a login as "arrived" (D6-7's rules hold for it).
+
+### D6-20. "Start when approved" while the approval is open (2026-12-26)
+Asked because the last page of "Add a bot" said "Start AfkBot1" also when nothing starts at the press (D6-2).
+- **Chosen:** while the account waits for approval the button reads "Start when approved", with a line under it naming who approves; once approved, and for the Owner, "Start AfkBot1".
+- **Not chosen:** one wording always.
+- **Reason (the design track's, accepted):** a button says what the press does.
+
+### D6-21. The page says what happens to the account, not which one to use (2026-12-26)
+Asked because "Use your second account, not the one you play on" left a friend with one account without an answer.
+- **Chosen, in the user's words:** "I would remove the saying of use your second account and focus more on what's happening to one account, like saying whilst in use you can't play on the account while afking it or something more fitting."
+- **Not chosen:** adding a sentence for people with one account (the design track's recommendation); the sentence as built; "a bot needs an account of its own".
+- **What it binds:** "Use your second account" goes, here and wherever else the first run says it. The page says what holds for any account a bot plays on.
+- **The design track's wording, to be shown in the prototype before it counts:** "A bot plays on an account that owns Minecraft: Java Edition. While the bot is online, you can't play on that account yourself: stop the bot first, or use 'Play as this bot'. What happens if you join anyway is said where you choose the server."
+
+### D6-22. Recovery codes that were never saved are said until new ones are made (2026-12-26)
+Asked because someone can close the app on the page that shows the recovery codes: 2FA is on then, and the codes were never saved.
+- **Chosen:** say it until fixed: after the next sign-in the start card says that no recovery codes are saved, with a button that makes new ones.
+- **Not chosen:** nothing; the codes' page again at once, in the way.
+- **What it binds:** the server knows whether the person confirmed the codes as saved, and the app can ask it. **To check against today's server:** whether that's kept, and how a person makes new recovery codes today.
+
+### D6-23. A Member's limit is 10 accounts, said before linking, and an admin can raise it per person (2026-12-26)
+Asked because someone at the limit went through Microsoft's sign-in and was told only afterwards that it's one too many.
+- **Chosen, in the user's words:** "The limit should be way higher like 10 per member. Say so before the linking process so the user saves the time and add a feature for the admins to set that limit higher per user."
+- **What it binds:**
+  - **The default becomes 10.** Today it's 3, one value for the whole fleet in the server's configuration (`max_per_member`, 1 to 100), set by the host.
+  - **"Add a bot" says it before its first page** when the person is at their limit: how many they have, and that an admin can raise it or an account can be removed under Accounts. No sign-in at Microsoft is started for nothing. The app gets the person's limit and count for it.
+  - **New on the server: a limit per person,** which an admin sets, with an audit entry. It's the build track's to plan.
+- **The design track's readings, not asked:** "admins" means the fleet's Owner and its Admins; the limit can only be raised above the fleet's default, up to the bound the configuration has today (100); where it's set is the user's row under Admin, which is drawn with that screen (D5).
+
+### D6-24. "They're the same" stays at the certificate (2026-12-26)
+Asked because a certificate file and the invitation's fingerprint usually come from the same person, so their agreeing shows that they belong together and not that they're honest.
+- **Chosen:** as built: "They're the same."
+- **Not chosen (the design track's recommendation):** "The file fits the invitation", with a line that both came from whoever invited the person.
+
+### D6-25. After a new Minecraft version, "This PC" speaks about the launcher and the pictures (2026-12-26)
+Asked because a finished setup is out of date in two ways after a version bump, and "This PC" spoke only about the launcher.
+- **Chosen:** both in one notice, each with its own button: test your Minecraft again, and get the new pictures.
+- **Not chosen:** the launcher alone.
+- **What it binds:** until the new pictures are fetched the old ones stay in use, and an item they don't have shows the app's own drawing. "This PC" keeps the version the pictures came from, beside the version the test passed with.
+
+### D6: settled without a question (2026-12-26)
+Open points of `D6-setup.md` that an answer above settled, or that only concerned an option not chosen:
+- **Which option; the invitation as one text to paste; whether the first run mentions the game's pictures:** D6-1. "This PC" lives under Profile, as built.
+- **Two connections before there's a bot:** it's the order the user asked for (D6-1). Each can be put off with "Later".
+- **What the game shows when "AfkFleet" is clicked without the app:** D6-7.
+- **Whether the fleet's Owner or an Admin may take a bot back:** D6-4.
+- **The sentences before linking:** D6-5 and D6-21. Their other words are as the user tried them.
+- **Only for options not chosen:** whether B and C nudge after a day, D's first offer on the card, A's rail of twelve steps.
+- **Decided by the design track:** the Owner's very first sign-in (2FA, recovery codes) is shown in the joined prototype; it's the guide's own pages without the invitation.
+- **Left with the user:** the name of the app on Microsoft's real page, and the way to take the access away there, are checked nowhere. Somebody has to look at the real page once, with their own account.
