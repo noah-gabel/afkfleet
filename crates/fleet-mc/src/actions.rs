@@ -25,7 +25,9 @@
 //! azalea drops one it's handed and writes the whole packet into its log, a
 //! chat line or a command with what it says included (P18.33). Whatever new
 //! packet fleet-mc sends or has azalea send asks [`in_game`] first, in the
-//! step that sends it.
+//! step that sends it. The respawn alone is asked here and sent in azalea's
+//! next frame: its packet holds no text, and the runtime asks again
+//! (ADR-0065).
 //!
 //! A chat line is sent in the job itself ([`chat`]), not in azalea's next
 //! frame, which reads the server's packets first and may take the bot out of

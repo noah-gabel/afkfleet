@@ -25,7 +25,8 @@
 //! A line the cap holds back is never formatted. [`HeldBack`] says which of
 //! them are counted, for [`held`](super::held): so from `warn` up, each of
 //! azalea's lines is either written or counted (but azalea-registry's
-//! warnings, which are neither).
+//! warnings, which are neither, and a line of a named target that the
+//! operator's own directives drop again).
 
 use fleet_startup::telemetry::FilterRules;
 use tracing::Metadata;

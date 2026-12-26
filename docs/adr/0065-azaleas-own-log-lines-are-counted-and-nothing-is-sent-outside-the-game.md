@@ -8,7 +8,7 @@
 A read of azalea's source at the pin (ADR-0064) asked one question: which of its own log lines can carry text that isn't ours into the agent's log?
 
 - **azalea's own `warn` and `error` lines can carry a server's text, a kick's text and the bot's own chat or command, of any length, and nothing bounds how many it writes.** The agent's filter let every azalea target through at `warn` and up, except the packet reader's (ADR-0062) and azalea-registry's warnings.
-- **A list of the lines to hold back doesn't last.** Two of the lines the audit found were new with this pin, and nobody had named them. The next pin brings others.
+- **A list of the lines to hold back doesn't last.** Two of the lines the audit found were ones nobody had named, and a new pin can bring others.
 - **The bot's own chat could be among them.** A proxy that moves a player to another of its servers puts the bot into the configuration state for a moment. fleet-mc's chat send asked only whether the session had joined, so a line or a command sent in that moment was handed to azalea, which wrote the whole packet into its log at `error` and sent nothing. The session reported the line as sent. A command with a password in it would have been in the log, against "chat content is logged only at `debug`".
 
 The details of the audit stay with the user: they say how to make azalea misbehave, and reports to azalea are the user's to write.
@@ -30,17 +30,19 @@ The details of the audit stay with the user: they say how to make azalea misbeha
 
 ### Nothing is sent while the bot isn't in the game state
 - **`actions::in_game` is the one guard** for every way fleet-mc makes azalea send a packet: chat (a line and a command, from the app, a mode and a script), a screen's actions (a click, a button, a trade, an item's name, a close, a sign's text), the barrier a batch of shift-clicks owes at its end, a drop from the hand, a swing, a respawn and the choice of a hotbar slot, beside the attack, the swap and the slot's name, which had it. Outside the state each is refused with `NotInWorld`, the refusal the runtime, a mode and a script know already, and nothing is handed to azalea.
+- **Four ways don't ask the guard and send nothing there all the same:** closing a screen behind another, a batch's paced groups, mining and entering a minecart need components azalea takes off the bot together with the game state. That rests on azalea, not on the guard: an azalea bump reads them again (`connector/sending.rs` has the cases to add).
+- **The respawn is the one exception to "in the step that sends"** (decided here): it is asked in the game state and sent in azalea's next frame, so one asked right before a configuration starts is dropped by azalea there. Its packet holds no text, azalea's line about it is only counted, and the runtime asks again.
 - **Chat goes out in the job that takes it,** no longer in azalea's next frame, so "sent" means it was written to the connection in the game state.
-- **Letting go of the use button sends nothing there and still answers `ok`** (decided here): an error would leave the runner's mark that something is held, and outside the game nothing is.
+- **A script's letting go of the use button sends nothing there and still answers `ok`** (decided here): an error would leave the runner's mark that something is held, and outside the game nothing is. A step mode's release is refused like the rest: it has no such mark, and its runner skips the step.
 - **Choosing a hotbar slot outside the state ended the bot's thread before;** it is a refusal now.
 
 ### The checks that read the agent's log
-- **No `ERROR` line is allowed any more** in the compose test's, the demo's and the 24-hour check's reading of the agent's log (decided here). They used to allow azalea's line for a connection that a restarting server resets (ADR-0014; ADR-0020, U133): that line is only counted now, so the allowance had nothing left to allow. `expected_restart_errors` is gone from `deploy/dev/stack-checks.json`.
+- **No `ERROR` line is allowed any more** in the compose test's, the demo's and the 24-hour check's reading of the agent's log. They used to allow azalea's line for a connection that a restarting server resets. **Both allowances were the user's decisions** (ADR-0014, "Connection resets"; ADR-0020, U133). They are taken away here, not by the user: that line is only counted now, so there was nothing left to allow, and the checks are stricter without them. The pull request lists it for the user under Decided myself. `expected_restart_errors` is gone from `deploy/dev/stack-checks.json`.
 - **The compose test also refuses any line of azalea's at any level,** and wants the agent's count of them to be there.
 
 ### Left for after the release (the user's decision; Plan.md P18.34)
 - **A bound and a rate limit on a target an operator names.** A named target is written as before this change, unbounded. It is the operator's choice, and the startup warning says what it brings.
-- **What azalea builds or keeps for a server before any line is written.** Holding a line back saves the line, not the work behind it.
+- **The audit's other points.** Their details are with the user.
 - **Lines of other crates** in the agent's build (Bevy's, for one) pass at the operator's level. They weren't read.
 
 ## Consequences
