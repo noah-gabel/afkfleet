@@ -431,3 +431,70 @@ Asked because the server signs nobody in when 2FA is confirmed: the confirming c
   - **It changes a rule of ADR-0016** and needs an ADR of the build track's: confirming 2FA and signing in become one step with one code.
   - **The design track's reading, not asked:** the rule's purpose stays. A code is still used once: the confirming code's step is still recorded as used, so it can't sign in a second time. The recovery codes are still shown before the app lets the person on.
 - **Until it's built:** the app keeps the page, since today's server asks for it.
+
+### D6-7. One fixed port for "Play as this bot" (2026-12-26)
+Asked because the security review proposed a new port each time for launchers the app starts directly: whatever connects first becomes the bot.
+- **Chosen:** one fixed port for every launcher.
+- **Not chosen:** a fresh port where a launcher is started directly, the fixed one only for the saved entry.
+- **Reason (the design track's, accepted):** a fresh port hides little from a program on the same PC, and it would be two paths to build, test and explain.
+- **What it binds:** the review's other rules hold with it: the port is bound on `127.0.0.1` alone and exclusively, open only after the click, takes one login, has limits and a deadline on the first bytes, and closes again. The app shows the name the game arrived with.
+- **The design track's reading, not asked:** this settles what the game shows when "AfkFleet" is clicked without the app. The port is closed then, so the game says in its own words that it couldn't connect. The prototype's second sentence (afkfleet's own line) goes.
+
+### D6-8. The guide has no "Ready" page (2026-12-26)
+Asked because the guide's last page asked for nothing but a press on "Open afkfleet", and made E the longest of the five options.
+- **Chosen:** drop it.
+- **Not chosen:** keep it, as tried.
+- **Reason (the design track's, accepted):** the greeting in the app already says where the things left for later are; it saves a page and a click.
+- **What it binds:** the answer on the guide's last connection page plays the welcome. The rail's last stage goes with the page, or stands for the welcome alone; the prototype shows which.
+
+### D6-9. The page about the account can't be put off (2026-12-26)
+Asked because the guide had "Finish later" on every page after the sign-in, so someone could link an account later without having seen "How your account is handled", which "Add a bot" no longer shows (D6-1).
+- **Chosen:** no "Finish later" on that page.
+- **Not chosen:** letting it be skipped and showing it once before the first bot; letting it be skipped with only a hint in the greeting, as built.
+- **Reason (the design track's, accepted):** it asks for one press, and it's the one thing a friend should have seen before handing over an account.
+- **What it binds:** "Finish later" begins at this PC's connections. The greeting's line "How your account is handled is under Accounts" goes: nobody arrives without having seen it.
+- **The design track's reading, not asked:** the page comes in every run of the guide, so also once on a second PC. The server then needn't keep who has read it.
+
+### D6-10. The welcome plays whenever the guide ends (2026-12-26)
+Asked because the welcome also played after "Finish later", and it could have been kept for those who went to the guide's end.
+- **Chosen:** always.
+- **Not chosen:** only at the guide's end.
+- **Reason (the design track's, accepted):** it's the way from the guide into the app whichever button ends it; one way to build. It takes about a second and a half, and any click or key ends it.
+
+### D6-11. "You're invited" names no role (2026-12-26)
+Asked because the new first screen showed "For a Member" beside the server's name, which the app can't know: today's invitation names no role, and the role is the server's to say once the invite is used.
+- **Chosen:** drop the tick.
+- **Not chosen:** a line in the invitation's text that the app repeats; a new answer of the server's for whoever holds a code.
+- **Reason (the design track's, accepted):** the app could only repeat what a pasted text claims, and whoever writes that text can claim anything.
+- **What it binds:** the role shows after the sign-in, when the server has said it. Nothing is asked of the build track for it.
+
+### D6-12. The first page's line stays (2026-12-26)
+Asked because the coder wrote the line under the mark, and it could have been plainer.
+- **Chosen:** keep it: "You go to bed. Your bots keep playing Minecraft."
+- **Not chosen:** "Minecraft bots that stay online for you."; no line.
+- **Reason (the design track's, accepted):** it says what afkfleet is for in a picture a friend understands at once, and it's the only sentence on the page.
+
+### D6-13. The drawn heads on the first page stay (2026-12-26)
+Asked because three drawn bot heads stand at the first page's bottom edge, half out of sight, and the mark alone would have been calmer.
+- **Chosen:** keep them.
+- **Not chosen:** the mark alone.
+- **Reason (the design track's, accepted):** they're the only thing on the page that says Minecraft without words, and they move a little.
+- **What it binds:** they are the app's own drawings. Nothing of Mojang's is on a screen that shows before anyone has signed in.
+
+### D6-14. The guide's rail begins on the second page (2026-12-26)
+Asked because, with the new first screens, the first page has no rail and it comes in when the invitation is pasted.
+- **Chosen:** from the second page, as built.
+- **Not chosen:** no rail until after the sign-in; a rail from the first page.
+- **Reason (the design track's, accepted):** the first page is a choice and not a step; from the second page on the rail tells a friend how far it still is.
+
+### D6-15. "Where's your sign-in?" asks for the address alone (2026-12-26)
+Asked because a friend at a new PC may not know the server's address any more, and the reviewer who played one got stuck there.
+- **Chosen:** the hint as built: "Like https://fleet.example.com. It stood in your invitation, or you gave it to your own server."
+- **Not chosen (the design track's recommendation):** the page also taking the whole old invitation and saying so.
+- **What it binds:** the page asks for an address and promises nothing else. Whoever lost it asks the person who invited them.
+
+### D6-16. The greeting stays until the person leaves the overview (2026-12-26)
+Asked because "Welcome, robin" could also have stayed for the first day, or until the first bot is online.
+- **Chosen:** until they leave the overview once, as built; then it's gone for good.
+- **Not chosen:** the whole first day; until the first bot is online.
+- **Reason (the design track's, accepted):** it greets the arrival and then makes room; the start card carries what comes next.
