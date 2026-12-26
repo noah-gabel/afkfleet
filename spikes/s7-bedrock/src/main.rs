@@ -877,12 +877,38 @@ async fn many(connector: &AzaleaConnector, label: &str, address: &str, count: u3
     }
 }
 
+/// A whole standalone agent on `config`, script engine and all, until it's stopped (hands.sh).
+async fn agent(config: &str) {
+    use fleet_agent::heartbeat::FileHeartbeat;
+    use fleet_agent::run::{RunParts, run};
+    let config = fleet_agent::config::load(std::path::Path::new(config)).expect("a config");
+    rustls::crypto::aws_lc_rs::default_provider().install_default().expect("one provider");
+    let connector = AzaleaConnector::new(&config.mc).with_targets(TargetPolicy::Unchecked);
+    let heartbeat = FileHeartbeat::new(config.heartbeat_file.clone());
+    let parts = RunParts {
+        config,
+        connector: Arc::new(connector.clone()),
+        diagnostics: connector,
+        signals: fleet_agent::signals::OsSignals::install().expect("signals"),
+        heartbeat,
+        anchor: chrono::Utc::now(),
+        seed: 7,
+        managed: None,
+        metrics: None,
+    };
+    println!("the agent ended: {:?}", Box::pin(run(parts)).await);
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("S7_LOG").unwrap_or_else(|_| "warn".into()))
         .init();
     let mut args = std::env::args().skip(1);
+    if std::env::args().nth(1).as_deref() == Some("agent") {
+        agent(std::env::args().nth(2).as_deref().unwrap_or_default()).await;
+        return;
+    }
     let (Some(label), Some(address), Some(name)) = (args.next(), args.next(), args.next()) else {
         eprintln!("s7-bot <label> <address> <name on the server> <step>…");
         return;
