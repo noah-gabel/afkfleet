@@ -286,7 +286,7 @@ function TheFile({ isFound, version }: { isFound: boolean; version: string }) {
   );
 }
 
-const SAMPLE = ["Sweet berries", "Bread", "Iron pickaxe", "Diamond"].map((name) => made(name, 1));
+const SAMPLE = ["Sweet berries", "Bread", "Iron axe", "Diamond"].map((name) => made(name, 1));
 
 /** The file stands before anything comes out of it, in ms. */
 const OUT_OF_THE_FILE = 220;
