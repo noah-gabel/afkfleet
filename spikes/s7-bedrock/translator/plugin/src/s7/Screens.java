@@ -1,0 +1,287 @@
+package s7;
+
+import com.viaversion.nbt.tag.CompoundTag;
+import com.viaversion.nbt.tag.ListTag;
+import com.viaversion.nbt.tag.Tag;
+import com.viaversion.viaversion.api.connection.UserConnection;
+import com.viaversion.viaversion.api.minecraft.BlockPosition;
+import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
+import com.viaversion.viaversion.api.minecraft.item.HashedItem;
+import com.viaversion.viaversion.api.minecraft.item.Item;
+import com.viaversion.viaversion.api.minecraft.item.data.PotionContents;
+import com.viaversion.viaversion.api.minecraft.item.data.PotionEffect;
+import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
+import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
+import com.viaversion.viaversion.api.type.Types;
+import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
+import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
+import net.raphimc.viabedrock.api.model.container.Container;
+import net.raphimc.viabedrock.api.util.PacketFactory;
+import net.raphimc.viabedrock.api.util.TextUtil;
+import net.raphimc.viabedrock.protocol.BedrockProtocol;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerType;
+import net.raphimc.viabedrock.protocol.model.BedrockItem;
+import net.raphimc.viabedrock.protocol.model.FullContainerName;
+import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
+import net.raphimc.viabedrock.protocol.storage.ChunkTracker;
+import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
+import net.raphimc.viabedrock.protocol.types.BedrockTypes;
+
+/** What the bot sees of a menu: the server's own rows, and the bot's 36 slots behind them. */
+final class Screens {
+    static final int OWN = 36;
+    static final int CURSOR = -1;
+
+    /** Bedrock's number of each potion, in the order of Java's (Geyser's `Potion` lists the pairs). */
+    private static final int[] POTIONS = {0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 42, 37, 38, 39,
+        19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 2, 40, 41, 43, 44, 45, 46};
+
+    private Screens() {
+    }
+
+    /** A slot, in the container it belongs to and by the name a request gives it. */
+    record Place(Container container, int slot, ContainerEnumName name) {
+        BedrockItem item() {
+            return this.container.getItem(this.slot);
+        }
+    }
+
+    static Place cursor(final InventoryTracker inventory) {
+        return new Place(inventory.getHudContainer(), 0, ContainerEnumName.CursorContainer);
+    }
+
+    /** The bot's slot number in an open menu. */
+    static Place place(final InventoryTracker inventory, final Menu menu, final int slot) {
+        final int own = slot - menu.slots();
+        if (own < 0) {
+            return new Place(menu, slot, ContainerEnumName.LevelEntityContainer);
+        }
+        return own < 27
+                ? new Place(inventory.getInventoryContainer(), own + 9, ContainerEnumName.InventoryContainer)
+                : new Place(inventory.getInventoryContainer(), own - 27, ContainerEnumName.HotbarContainer);
+    }
+
+    /** Kept back until the first content comes: only that tells how many rows there are. */
+    static PacketHandler open(final PacketHandler before) {
+        return wrapper -> {
+            final byte id = wrapper.passthrough(Types.BYTE);
+            final ContainerType type = ContainerType.getByValue(wrapper.passthrough(Types.BYTE));
+            final BlockPosition position = wrapper.passthrough(BedrockTypes.BLOCK_POSITION);
+            final Session session = Session.of(wrapper.user());
+            final InventoryTracker inventory = session.inventory();
+            if (type != ContainerType.CONTAINER) {
+                wrapper.resetReader();
+                before.handle(wrapper);
+                return;
+            }
+            wrapper.cancel();
+            if (inventory.isContainerOpen()) {
+                // As a Bedrock client says it: Geyser takes -1 for "not now" and opens it again.
+                PacketFactory.sendBedrockContainerClose(session.user, (byte) -1, ContainerType.NONE);
+                return;
+            }
+            final var block = session.user.get(ChunkTracker.class).getBlockEntity(position);
+            final var name = block == null ? null : block.tag().get("CustomName");
+            final boolean pair = block != null && block.tag().get("pairx") != null;
+            inventory.setCurrentContainer(new Menu(session.user, id,
+                    TextUtil.stringToTextComponent(name == null ? "" : String.valueOf(name.getValue())), position, pair ? 54 : 27));
+            session.expected.clear();
+            session.refused = false;
+            session.answers.all();
+        };
+    }
+
+    /** What Geyser sends back for the bot's own close isn't a close of the server's. */
+    static PacketHandler close(final PacketHandler before) {
+        return wrapper -> {
+            wrapper.passthrough(Types.BYTE);
+            wrapper.passthrough(Types.BYTE);
+            final boolean servers = wrapper.passthrough(Types.BOOLEAN);
+            final Menu menu = Session.of(wrapper.user()).menu();
+            final boolean unseen = menu != null && menu.rows == 0;
+            wrapper.resetReader();
+            before.handle(wrapper);
+            if (!servers || unseen) {
+                wrapper.cancel();
+            }
+            if (servers) {
+                Session.of(wrapper.user()).answers.all();
+            }
+        };
+    }
+
+    static PacketHandler content(final PacketHandler before) {
+        return wrapper -> {
+            final Session session = Session.of(wrapper.user());
+            final ItemRewriter rewriter = session.user.get(ItemRewriter.class);
+            final int id = wrapper.passthrough(BedrockTypes.UNSIGNED_VAR_INT);
+            final BedrockItem[] items = wrapper.passthrough(rewriter.newItemArrayType());
+            final InventoryTracker inventory = session.inventory();
+            final Menu menu = session.menu();
+            if ((byte) id == inventory.getInventoryContainer().containerId() && menu != null) {
+                wrapper.cancel();
+                inventory.getInventoryContainer().setItems(items);
+                // Geyser sends the menu's own content next; if it doesn't, the bot gets both now.
+                session.ownDirty = true;
+                session.later(20, () -> {
+                    if (session.ownDirty && session.menu() == menu && menu.rows > 0) {
+                        whole(session, menu);
+                    }
+                });
+            } else if (menu != null && (byte) id == menu.containerId()) {
+                wrapper.cancel();
+                if (menu.setItems(items)) {
+                    show(session, menu, items);
+                    session.answers.menuCame();
+                }
+            } else {
+                wrapper.resetReader();
+                before.handle(wrapper);
+            }
+        };
+    }
+
+    private static void show(final Session session, final Menu menu, final BedrockItem[] items) {
+        if (menu.rows == 0) {
+            menu.rows = rows(items);
+            final PacketWrapper open = PacketWrapper.create(ClientboundPackets26_4.OPEN_SCREEN, session.user);
+            open.write(Types.VAR_INT, (int) menu.javaContainerId());
+            open.write(Types.VAR_INT, menu.rows - 1); // Java's first six menu types: one to six rows
+            open.write(Types.TAG, TextUtil.textComponentToNbt(menu.title()));
+            open.send(BedrockProtocol.class);
+            Plugin.log("a menu of " + menu.rows + " rows (" + items.length + " slots came)");
+        }
+        whole(session, menu);
+    }
+
+    /**
+     * How many rows the server's menu has. Geyser fills up what its chest has too many, always whole
+     * rows and always one item, and that item alone has no stack number of its own: every item the
+     * server put there has one, so nothing a server shows can be taken for it.
+     */
+    private static int rows(final BedrockItem[] items) {
+        int slots = items.length;
+        while (slots > 9 && !items[slots - 1].isEmpty() && items[slots - 1].netId() == null) {
+            slots--;
+        }
+        return (slots + 8) / 9;
+    }
+
+    static PacketHandler slot(final PacketHandler before) {
+        return wrapper -> {
+            final Session session = Session.of(wrapper.user());
+            final ItemRewriter rewriter = session.user.get(ItemRewriter.class);
+            final int id = wrapper.passthrough(BedrockTypes.UNSIGNED_VAR_INT);
+            final int slot = wrapper.passthrough(BedrockTypes.UNSIGNED_VAR_INT);
+            final FullContainerName name = wrapper.passthrough(BedrockTypes.OPTIONAL_FULL_CONTAINER_NAME);
+            final BedrockItem storage = wrapper.passthrough(rewriter.optionalNewItemType());
+            final BedrockItem item = wrapper.passthrough(rewriter.newItemType());
+            final InventoryTracker inventory = session.inventory();
+            final Container container = inventory.getContainerClientbound((byte) id, name, storage);
+            final Menu menu = session.menu();
+            final boolean own = container == inventory.getInventoryContainer();
+            if (menu != null && (container == menu || own)) {
+                wrapper.cancel();
+                if (!container.setItem(slot, item) || menu.rows == 0 || (!own && slot >= menu.slots())) {
+                    return;
+                }
+                final int shown = own ? menu.slots() + (slot < 9 ? slot + 27 : slot - 9) : slot;
+                session.expected.remove(shown);
+                final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.CONTAINER_SET_SLOT, session.user);
+                out.write(Types.VAR_INT, (int) menu.javaContainerId());
+                out.write(Types.VAR_INT, session.revision);
+                out.write(Types.SHORT, (short) shown);
+                out.write(VersionedTypes.V26_4.item, item(session.user, container, slot));
+                out.send(BedrockProtocol.class);
+                session.answers.menuCame();
+                return;
+            }
+            wrapper.resetReader();
+            before.handle(wrapper);
+            if (container == inventory.getHudContainer() && slot == 0) {
+                session.expected.remove(CURSOR);
+                session.answers.answered();
+            }
+        };
+    }
+
+    /** A menu's own slots, the bot's 36 behind them and the cursor, as a Java server sends them. */
+    static void whole(final Session session, final Menu menu) {
+        final InventoryTracker inventory = session.inventory();
+        final Item[] items = new Item[menu.slots() + OWN];
+        for (int index = 0; index < items.length; index++) {
+            final Place place = place(inventory, menu, index);
+            items[index] = item(session.user, place.container(), place.slot());
+        }
+        session.ownDirty = false;
+        session.refused = false;
+        session.expected.clear();
+        final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.CONTAINER_SET_CONTENT, session.user);
+        out.write(Types.VAR_INT, (int) menu.javaContainerId());
+        out.write(Types.VAR_INT, ++session.revision);
+        out.write(VersionedTypes.V26_4.itemArray, items);
+        out.write(VersionedTypes.V26_4.item, item(session.user, inventory.getHudContainer(), 0));
+        out.send(BedrockProtocol.class);
+    }
+
+    /**
+     * Before the bot's answer: a click that never reached the server, or that ended otherwise than
+     * the bot expects, is told by the menu's whole content, which is how a Java server says no.
+     */
+    static void settle(final Session session) {
+        final Menu menu = session.menu();
+        if (menu == null || menu.rows == 0) {
+            session.expected.clear();
+            session.refused = false;
+            return;
+        }
+        boolean met = !session.refused;
+        for (final var expected : session.expected.entrySet()) {
+            final int slot = expected.getKey();
+            final Place place = slot == CURSOR ? cursor(session.inventory()) : place(session.inventory(), menu, slot);
+            met &= same(expected.getValue(), item(session.user, place.container(), place.slot()));
+        }
+        session.expected.clear();
+        if (!met) {
+            Plugin.log("not as the bot expects: the whole content goes out");
+            whole(session, menu);
+        }
+    }
+
+    private static boolean same(final HashedItem expected, final Item item) {
+        final boolean none = expected == null || expected.isEmpty();
+        return none ? item.isEmpty() : expected.identifier() == item.identifier() && expected.amount() == item.amount();
+    }
+
+    /** ViaBedrock's item, and what it leaves out: the lore, and which potion it is. */
+    private static Item item(final UserConnection user, final Container container, final int slot) {
+        final Item item = container.getJavaItem(slot);
+        final BedrockItem bedrock = container.getItem(slot);
+        if (bedrock.isEmpty()) {
+            return item;
+        }
+        final CompoundTag tag = bedrock.tag();
+        if (tag != null && tag.get("display") instanceof CompoundTag display && display.get("Lore") instanceof ListTag<?> lore) {
+            item.dataContainer().set(StructuredDataKey.LORE, lore.stream()
+                    .map(line -> TextUtil.stringToNbt(String.valueOf(line.getValue()))).toArray(Tag[]::new));
+        }
+        final String id = user.get(ItemRewriter.class).getItems().inverse().get(bedrock.identifier());
+        if (id != null && id.endsWith("potion")) {
+            final int potion = potion(bedrock.data());
+            if (potion >= 0) {
+                item.dataContainer().set(StructuredDataKey.POTION_CONTENTS1_21_2, new PotionContents(potion, null, new PotionEffect[0]));
+            }
+        }
+        return item;
+    }
+
+    private static int potion(final int bedrock) {
+        for (int java = 0; java < POTIONS.length; java++) {
+            if (POTIONS[java] == bedrock) {
+                return java;
+            }
+        }
+        return -1;
+    }
+}
