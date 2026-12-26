@@ -118,5 +118,7 @@ export function focused() {
     id,
     problem,
     name: (one.getAttribute("aria-label") ?? one.textContent ?? "").trim().slice(0, 40),
+    // The Tab key never stops here: the page put the focus on it itself (a heading that's read out).
+    isPutThere: one.getAttribute("tabindex") === "-1",
   };
 }

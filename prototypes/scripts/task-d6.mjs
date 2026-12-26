@@ -271,7 +271,9 @@ async function byKeys(page, steps, where) {
       await page.keyboard.press(isBefore ? "Shift+Tab" : "Tab");
       tabs += 1;
       const stop = await page.evaluate(`(${focused})()`);
-      if (stop !== null && stop.problem !== null) {
+      // A key that ends the welcome moves nothing: the page then puts the focus on the greeting, a heading,
+      // which stays plain by the app's own rule for one that takes the focus by script (tokens.css).
+      if (stop !== null && stop.problem !== null && !stop.isPutThere) {
         failed.push(`${where}: “${stop.name}” ${stop.problem}`);
       }
       if (stop === null && (await page.evaluate("document.activeElement !== document.body"))) {
