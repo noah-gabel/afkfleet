@@ -909,6 +909,84 @@ async fn many(connector: &AzaleaConnector, label: &str, address: &str, count: u3
     }
 }
 
+/// The translator's CPU time in seconds, its memory now and its peak, in MiB, from its cgroup.
+async fn cost() -> (f64, f64, f64) {
+    let read = docker(&["exec", "afkfleet-s7-translator-1", "sh", "-c",
+        "head -1 /sys/fs/cgroup/cpu.stat; cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak"]).await;
+    let mut numbers = read.split_whitespace().filter_map(|word| word.parse::<f64>().ok());
+    let mut next = || numbers.next().unwrap_or(f64::NAN);
+    (next() / 1e6, next() / 1_048_576.0, next() / 1_048_576.0)
+}
+
+/// Point 10: `count` bots for `seconds`, each with the menu that cancels its clicks open and one
+/// batch of 36 stacks after the other going in; then as long with the menus closed.
+async fn load(connector: &AzaleaConnector, label: &str, address: &str, prefix: &str, count: u32, seconds: u64) {
+    let mut bots = Vec::new();
+    for n in 1..=count {
+        let account = format!("AfkBot{n}");
+        if let Some((session, events)) = connect(connector, address, &account, n).await {
+            bots.push(Arc::new(Bot { label: format!("{label}-{n}"), name: format!("{prefix}{account}"), session, events, logged: Default::default() }));
+        }
+    }
+    println!("S7 {label} {} of {count} bots joined", bots.len());
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let before = cost().await;
+    tokio::time::sleep(Duration::from_secs(seconds)).await;
+    let idle = cost().await;
+    println!("S7 {label} idle: {:.1} % of a core, {:.0} MiB", (idle.0 - before.0) / seconds as f64 * 100.0, idle.1);
+    let until = Instant::now() + Duration::from_secs(seconds);
+    let mut runs = tokio::task::JoinSet::new();
+    for bot in bots.iter().map(Arc::clone) {
+        runs.spawn(async move {
+            let mut took: Vec<(Duration, String)> = Vec::new();
+            while Instant::now() < until && bot.alive() {
+                rcon(&format!("s7 stock {} COBBLESTONE", bot.name)).await;
+                bot.chat("/menu cancel").await;
+                let (ready, screen) = bot.screen_where(|screen| filled(screen.player()).0 == 36).await;
+                let Some(screen) = screen.filter(|_| ready) else { took.push((WITHIN, "no screen".into())); continue };
+                let mark = bot.mark();
+                let sent = Instant::now();
+                let batch = ShiftBatch::on(&screen, screen.kind().own_slots(), Some(PerTick::try_from(10).unwrap())).unwrap();
+                let given = bot.session.menu(MenuCommand::Act(MenuAction::ShiftBatch(Box::new(batch)))).await;
+                match bot.event(mark, |event| matches!(event, SessionEvent::Clicked(_))).await {
+                    Some((at, SessionEvent::Clicked(result))) => {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        let left = rcon(&format!("s7 count {} COBBLESTONE", bot.name)).await;
+                        took.push((at - sent, format!("{} {left}", result.fate)));
+                    }
+                    _ => took.push((WITHIN, format!("no fate, {given:?}"))),
+                }
+                let _ = bot.session.menu(MenuCommand::Close(screen.id())).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            took
+        });
+    }
+    let mut all = Vec::new();
+    while let Some(done) = runs.join_next().await {
+        all.extend(done.unwrap());
+    }
+    let after = cost().await;
+    let spent = seconds as f64 + (Instant::now() - until).as_secs_f64();
+    let mut times: Vec<Duration> = all.iter().map(|(time, _)| *time).collect();
+    times.sort();
+    let mut fates = std::collections::BTreeMap::new();
+    for (_, fate) in &all {
+        *fates.entry(fate.clone()).or_insert(0) += 1;
+    }
+    println!(
+        "S7 {label} {count} bots, menus open: {} batches in {spent:.0} s, median {:?}, worst {:?}; {:.1} % of a core, {:.0} MiB, peak {:.0} MiB",
+        all.len(), times.get(times.len() / 2), times.last(), (after.0 - idle.0) / spent * 100.0, after.1, after.2
+    );
+    for (fate, times) in fates {
+        println!("    {times} x {fate}");
+    }
+    println!("S7 {label} {} of {count} bots still on", bots.iter().filter(|bot| bot.alive()).count());
+    for bot in bots {
+        bot.session.disconnect().await;
+    }
+}
+
 /// A whole standalone agent on `config`, script engine and all, until it's stopped (hands.sh).
 async fn agent(config: &str) {
     use fleet_agent::heartbeat::FileHeartbeat;
@@ -951,6 +1029,11 @@ async fn main() {
     let steps: Vec<String> = args.collect();
     if let Some((count, seconds)) = steps.first().and_then(|step| step.strip_prefix("many:")).and_then(|rest| rest.split_once(':')) {
         many(&connector, &label, &address, count.parse().unwrap(), seconds.parse().unwrap()).await;
+        return;
+    }
+    if let Some((count, seconds)) = steps.first().and_then(|step| step.strip_prefix("load:")).and_then(|rest| rest.split_once(':')) {
+        let prefix = if name.starts_with('.') { "." } else { "" };
+        load(&connector, &label, &address, prefix, count.parse().unwrap(), seconds.parse().unwrap()).await;
         return;
     }
     let Some((session, events)) = connect(&connector, &address, &std::env::var("S7_ACCOUNT").unwrap_or_else(|_| "AfkBot1".into()), 1).await else {

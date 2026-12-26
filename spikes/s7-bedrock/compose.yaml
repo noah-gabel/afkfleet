@@ -43,7 +43,9 @@ services:
       interval: 1h
   translator:
     build: translator
-    image: afkfleet-s7-translator:test
+    # S7_ARCH=arm64 runs it under Docker's emulation (S7.md, point 9).
+    image: "afkfleet-s7-translator-${S7_ARCH:-amd64}:test"
+    platform: "linux/${S7_ARCH:-amd64}"
     environment:
       S7_LOG: "1"
       # How a shift-click goes on in a menu that cancels it: single, pair or naive.
