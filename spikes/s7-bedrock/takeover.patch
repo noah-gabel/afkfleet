@@ -1,5 +1,14 @@
 --- a/src/cache.rs
 +++ b/src/cache.rs
+@@ -27,7 +27,7 @@
+ use azalea::protocol::packets::game::{
+     ClientboundAddEntity, ClientboundGameEvent, ClientboundGamePacket, ClientboundLightUpdate,
+     ClientboundLogin, ClientboundPlayerInfoRemove, ClientboundPlayerPosition, ClientboundRotateHead,
+-    ClientboundSectionBlocksUpdate,
++    ClientboundSectionBlocksUpdate, ClientboundSetEntityData,
+     ClientboundUpdateAttributes, c_player_info_update, c_set_objective, c_set_player_team,
+ };
+ use azalea::protocol::common::movements::{PositionMoveRotation, RelativeMovements};
 @@ -158,6 +158,23 @@
      }
  }

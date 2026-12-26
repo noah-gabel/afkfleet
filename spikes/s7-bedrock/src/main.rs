@@ -1207,6 +1207,7 @@ async fn main() {
         match step {
             "identity" => bot.identity().await,
             "afk" => bot.afk(number.parse().unwrap_or(600)).await,
+            "cost" => { let now = cost().await; bot.say(&format!("the translator has {:.0} MiB, {:.0} at its most, after {:.0} s of CPU", now.1, now.2, now.0)); }
             "moves" => bot.moves().await,
             "chat" => bot.talk(&connector).await,
             "latency" => bot.latency(number.parse().unwrap_or(40)).await,

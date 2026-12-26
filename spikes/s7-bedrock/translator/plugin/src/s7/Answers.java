@@ -45,6 +45,8 @@ final class Answers {
     /** After the join: when the distance is tried, and how long the server may take. */
     private static final long TRIAL_AFTER_MS = 2000;
     private static final long TRIAL_MS = 5000;
+    /** Later on: after so long the answer won't come any more. */
+    private static final long LOST_MS = 30000;
 
     /** Something that waits until the server has answered for the first `behind` acts. */
     private record Waiting(int behind, Runnable then) {
@@ -58,6 +60,7 @@ final class Answers {
     /** A question is out, behind so many acts. */
     private boolean asked;
     private int askedBehind;
+    private int questions;
 
     /** The distance the server gives the bot now, the most it gave, and the one asked for. 0: none. */
     private int distance;
@@ -215,18 +218,17 @@ final class Answers {
         out.write(BedrockTypes.VAR_INT, this.wanted);
         out.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS);
         out.sendToServer(BedrockProtocol.class);
-        if (this.answers == null) {
-            this.session.later(TRIAL_MS, () -> {
-                if (this.answers == null) {
-                    Plugin.log("the distance doesn't answer: the statistics from now on");
-                    this.answers = false;
-                    this.asked = false;
-                    if (this.open()) {
-                        this.ask();
-                    }
+        final int question = ++this.questions;
+        this.session.later(this.answers == null ? TRIAL_MS : LOST_MS, () -> {
+            if (this.asked && question == this.questions) {
+                Plugin.log("the distance doesn't answer: the statistics from now on");
+                this.answers = false;
+                this.asked = false;
+                if (this.open()) {
+                    this.ask();
                 }
-            });
-        }
+            }
+        });
     }
 
     static PacketHandler radius(final PacketHandler before) {
