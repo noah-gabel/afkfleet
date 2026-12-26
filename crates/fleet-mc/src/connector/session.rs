@@ -34,7 +34,8 @@ const DRIVER_GRACE: Duration = Duration::from_secs(1);
 
 /// How long a chat line waits at most for the server's word that it has read
 /// what the bot did in a screen before it: far more than a round trip and a
-/// server's tick. After that it goes out all the same, as a server that never
+/// server's tick, and less than a script's end has for its last message (2 s
+/// by default). After that it goes out all the same, as a server that never
 /// answers must not hold the bot's chat; ADR-0036's rules for a screen that
 /// opens before the reply hold then (R1; Plan.md P18.33).
 pub(super) const REPLY_PATIENCE: Duration = Duration::from_secs(1);
