@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
+default-run = "s7-bedrock"
 description = "Spike S7 (Plan.md P18.39): a bot of fleet-mc's own session code, driven once on a direct connection and once through ViaProxy with a plugin of ours, ViaBedrock and Geyser. Throwaway (ADR-0060, T2)."
 
 # A workspace of its own, as spikes/toolchain-check and fuzz/ are: the repository's root
@@ -16,7 +17,10 @@ description = "Spike S7 (Plan.md P18.39): a bot of fleet-mc's own session code, 
 # The agent's own code, which runs a real script file (`script:` step).
 fleet-agent = { path = "../../crates/fleet-agent" }
 fleet-core = { path = "../../crates/fleet-core" }
-fleet-mc = { path = "../../crates/fleet-mc" }
+# `fault-injection`: its App hook lets `world` read azalea's own world (src/bin/world.rs).
+fleet-mc = { path = "../../crates/fleet-mc", features = ["fault-injection"] }
+# The root's pin, for that hook.
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "b6c40c373424ebbf5bf721a81862f6570651f5f3", version = "=0.17.0", default-features = false }
 # What the agent's own `main.rs` starts a run with.
 chrono = { version = "0.4", default-features = false, features = ["now"] }
 rustls = { version = "0.23", default-features = false }
