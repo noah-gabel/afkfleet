@@ -2,30 +2,22 @@
 // picks the address and the code out of it, and sends nothing before the person has seen both; an address
 // alone leads to signing in. Whoever has a sign-in already gets in from each of its pages, and the Owner,
 // whom nobody invited, only ever that way. What's typed stands in the fake world, so the prototype's bar can
-// fill it in.
-import { CircleCheckIcon, FileIcon, TriangleAlertIcon } from "lucide-react";
+// fill it in. The first page and signing in are there twice: as they were, and new (FirstScreens.tsx).
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Field, INPUT } from "../d3/shared/fields";
+import { usePc } from "../frame/pc";
 import { NOT_HERE, useAppWindow } from "../frame/window";
 import { StepHead } from "../shared/StepHead";
 import { Button, cx } from "../shared/ui";
 import { type Found, foundIn } from "../shared/world/found";
-import { fingerprintOf, isRefused, isSilent } from "../shared/world/invitation";
+import { fingerprintOf, isRefused } from "../shared/world/invitation";
 import type { Door as DoorState, SetupAction } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
-import { doorStops, guideStops, PageFrame } from "./Page";
-import { Tick } from "./Tick";
+import { Certificate } from "./Certificate";
+import { ANSWERS, useConnecting } from "./connecting";
+import { FirstScreens } from "./FirstScreens";
+import { type Change, type Frame, PageFrame, type Rail, stopsOf } from "./Page";
 import { Digits, RecoveryCodes, ScanIt } from "./TwoFactor";
-
-/** How long the fake server takes to answer, and until nobody waits for one that doesn't, in ms. */
-const ANSWERS = 900;
-const GIVES_UP = 3_500;
-
-type Change = (change: Partial<DoorState>) => void;
-type Frame = Pick<Parameters<typeof PageFrame>[0], "hasRail" | "stops" | "at" | "page">;
-
-const stopsOf = (isKnown: boolean, hasRail: boolean) =>
-  hasRail ? guideStops(isKnown) : doorStops(isKnown);
 
 /** Which of the door's steps a page belongs to. */
 const STOP_OF = {
@@ -38,9 +30,11 @@ const STOP_OF = {
   "log-in-code": "six-digits",
 } as const;
 
-/** The door's page. `hasRail`: option A, whose guide goes on after it. */
-export function Door({ hasRail }: { hasRail: boolean }) {
+/** The door's page. `rail`: in A and E a guide goes on after it. */
+export function Door({ rail: given }: { rail: Rail }) {
   const { world, act } = useWorld();
+  const isNew = usePc().first === "new";
+  const rail = isNew && given === "bars" ? "pips" : given;
   const { setup } = world;
   if (setup === null) {
     return null;
@@ -51,19 +45,23 @@ export function Door({ hasRail }: { hasRail: boolean }) {
   // On the first page, what's typed there says it.
   const isKnown = door.step === "log-in" || door.step === "log-in-code";
   const frame = {
-    hasRail,
-    stops: stopsOf(isKnown, hasRail),
+    rail,
+    stops: stopsOf(isKnown, rail),
     at: STOP_OF[door.step],
     page: door.step,
   };
   const type = (code: string) => change({ code });
   switch (door.step) {
     case "connect":
-      return <Connect frame={frame} door={door} change={change} isOwner={role === "Owner"} />;
+      return isNew ? (
+        <FirstScreens frame={frame} door={door} change={change} />
+      ) : (
+        <Connect frame={frame} door={door} change={change} isOwner={role === "Owner"} />
+      );
     case "sign-in":
       return <SignIn frame={frame} door={door} change={change} />;
     case "log-in":
-      return <LogIn frame={frame} door={door} change={change} />;
+      return <LogIn frame={frame} door={door} change={change} isNew={isNew} />;
     case "2fa":
       return (
         <PageFrame {...frame} name="door-2fa" title="2FA">
@@ -156,9 +154,6 @@ function Alert({ name, title, children }: { name: string; title: ReactNode; chil
   );
 }
 
-/** Whether the fleet's own certificate is settled, or what's missing for that. */
-type CertificateIs = "none" | "wanted" | "uncompared" | "other" | "same";
-
 /** One field for the whole message, or for the address alone. */
 function Connect({
   frame,
@@ -171,58 +166,18 @@ function Connect({
   change: Change;
   isOwner: boolean;
 }) {
-  const { act } = useWorld();
   const found = foundIn(door.text);
   const { address, host, code, fingerprints, unusable } = found;
-  const [isBusy, setBusy] = useState(false);
-  /** The address nobody answered at. */
-  const [silentAt, setSilentAt] = useState<string | null>(null);
   /** The person said that they have a sign-in: the code isn't asked for any more. */
   const [saidKnown, setKnown] = useState(false);
-  const [compared, setCompared] = useState(false);
-  const [hasFile, setHasFile] = useState(false);
   const isKnown = isOwner || saidKnown;
   const toLogIn = isKnown || code === null;
-  const certificate: CertificateIs =
-    door.file === null
-      ? fingerprints.length > 0 || hasFile
-        ? "wanted"
-        : "none"
-      : fingerprints.length > 0
-        ? fingerprints.includes(fingerprintOf(door.file))
-          ? "same"
-          : "other"
-        : compared
-          ? "same"
-          : "uncompared";
-  useEffect(() => {
-    if (!isBusy || address === null) {
-      return;
-    }
-    const silent = isSilent(address);
-    const timer = window.setTimeout(
-      () => {
-        setBusy(false);
-        if (silent) {
-          setSilentAt(address);
-        } else {
-          act({
-            type: "setup",
-            step: { do: "door", change: { step: toLogIn ? "log-in" : "sign-in" } },
-          });
-        }
-      },
-      silent ? GIVES_UP : ANSWERS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [isBusy, address, toLogIn, act]);
+  const connecting = useConnecting(door, found, toLogIn);
+  const { isBusy, isReady, isSilent, certificate } = connecting;
   const isEmpty = door.text.trim() === "";
-  const isReady = address !== null && (certificate === "none" || certificate === "same");
   const connect = (event?: FormEvent) => {
     event?.preventDefault();
-    if (isReady && !isBusy) {
-      setBusy(true);
-    }
+    connecting.connect();
   };
   const field = {
     spellCheck: false,
@@ -234,7 +189,7 @@ function Connect({
   return (
     <PageFrame
       {...frame}
-      stops={stopsOf(isKnown || (address !== null && code === null), frame.hasRail)}
+      stops={stopsOf(isKnown || (address !== null && code === null), frame.rail)}
       name="door-connect"
       title="Connect"
       footer={
@@ -245,7 +200,7 @@ function Connect({
               data-name="cancel-waiting"
               variant="outline"
               size="lg"
-              onClick={() => setBusy(false)}
+              onClick={connecting.cancel}
             >
               Cancel
             </Button>
@@ -276,7 +231,7 @@ function Connect({
                       ? "Compare the fingerprint first"
                       : certificate === "other"
                         ? "That's another certificate"
-                        : silentAt === address
+                        : isSilent
                           ? "Try again"
                           : toLogIn
                             ? "Connect and sign in"
@@ -341,10 +296,7 @@ function Connect({
               size="sm"
               className="px-0!"
               aria-expanded={certificate !== "none"}
-              onClick={() => {
-                setHasFile(!hasFile);
-                change({ file: null });
-              }}
+              onClick={connecting.askForFile}
             >
               {isOwner
                 ? "My server has a certificate of its own"
@@ -353,23 +305,15 @@ function Connect({
           )}
         </div>
       </form>
-      <FoundIt
-        found={found}
-        isSilent={address !== null && silentAt === address}
-        isKnown={isKnown}
-      />
+      <FoundIt found={found} isSilent={isSilent} isKnown={isKnown} />
       <Certificate
         is={certificate}
         of={door.file === null ? null : fingerprintOf(door.file)}
         inInvitation={fingerprints}
-        isOwner={isOwner}
-        compared={compared}
-        onCompared={setCompared}
-        onChoose={() => {
-          setCompared(false);
-          // The wrong one comes from the prototype's bar; choosing again is the fleet's own.
-          change({ file: door.file === "same" ? null : "same" });
-        }}
+        whose={isOwner ? "own" : "theirs"}
+        compared={connecting.compared}
+        onCompared={connecting.setCompared}
+        onChoose={connecting.chooseFile}
       />
       {isOwner || unusable !== null ? null : (
         <div data-name="only-known-fleets" className="flex flex-col gap-1">
@@ -446,94 +390,6 @@ function FoundIt({
           )}
         </>
       )}
-    </div>
-  );
-}
-
-/** For a server with a certificate of its own: once it's asked for, or where the invitation says so. */
-function Certificate({
-  is,
-  of,
-  inInvitation,
-  isOwner,
-  compared,
-  onCompared,
-  onChoose,
-}: {
-  is: CertificateIs;
-  /** The chosen file's fingerprint; null while there's none. */
-  of: string | null;
-  inInvitation: readonly string[];
-  isOwner: boolean;
-  compared: boolean;
-  onCompared: (on: boolean) => void;
-  onChoose: () => void;
-}) {
-  const isTold = inInvitation.length > 0;
-  if (is === "none") {
-    return null;
-  }
-  return (
-    <div data-name="certificate" className="flex flex-col items-start gap-2 surface-quiet p-3">
-      {isTold ? <p className="font-semibold">This server has a certificate of its own</p> : null}
-      <p>
-        {isOwner
-          ? "Choose the CA file from your server. afkfleet then trusts this server by it."
-          : "Only choose a file your admin gave you. afkfleet then trusts this server by it."}
-      </p>
-      <Button
-        data-name="choose-certificate"
-        variant="outline"
-        size="sm"
-        aria-label={of === null ? undefined : "fleet-ca.crt: choose another file"}
-        onClick={onChoose}
-      >
-        <FileIcon aria-hidden />
-        {of === null ? "Choose the file" : "fleet-ca.crt"}
-      </Button>
-      {of === null ? null : (
-        <>
-          <dl data-name="fingerprints" className="flex w-full flex-col gap-2">
-            <Fingerprint name="The file's fingerprint" of={[of]} />
-            {isTold ? <Fingerprint name="The invitation's fingerprint" of={inInvitation} /> : null}
-          </dl>
-          {isTold ? (
-            <p
-              data-name="fingerprints-compared"
-              aria-live="polite"
-              className="flex items-start gap-2 font-semibold"
-            >
-              {is === "same" ? (
-                <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-              ) : (
-                <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-              )}
-              {is === "same"
-                ? "They're the same."
-                : "They're not the same. Don't use this file. Ask who sent it, another way than this message."}
-            </p>
-          ) : (
-            <Tick name="compared-fingerprint" on={compared} onChange={onCompared}>
-              {isOwner
-                ? "It's the same as on my server"
-                : "I've compared it with my admin's, and it's the same"}
-            </Tick>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-function Fingerprint({ name, of }: { name: string; of: readonly string[] }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-note text-muted-foreground">{name}</dt>
-      {of.map((one) => (
-        <dd key={one} data-name="fingerprint" className="font-mono text-note break-all select-text">
-          {one}
-        </dd>
-      ))}
     </div>
   );
 }
@@ -680,7 +536,7 @@ function SignIn({ frame, door, change }: { frame: Frame; door: DoorState; change
               variant="outline"
               size="lg"
               className="flex-1"
-              onClick={() => change({ step: "connect", text: "" })}
+              onClick={() => change({ step: "connect", text: "", way: "invitation" })}
             >
               Paste another invitation
             </Button>
@@ -783,7 +639,18 @@ function SignIn({ frame, door, change }: { frame: Frame; door: DoorState; change
 }
 
 /** The way back in: at a new PC, after 2FA was never finished, and the Owner's only one. */
-function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change: Change }) {
+function LogIn({
+  frame,
+  door,
+  change,
+  isNew,
+}: {
+  frame: Frame;
+  door: DoorState;
+  change: Change;
+  /** With the new first screens. */
+  isNew: boolean;
+}) {
   const { world, act } = useWorld();
   const { host } = foundIn(door.text);
   const signIn = world.setup?.signIn;
@@ -823,7 +690,7 @@ function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change:
     <PageFrame
       {...frame}
       name="door-log-in"
-      title="Sign in"
+      title={isNew ? "Good to see you" : "Sign in"}
       footer={
         <>
           <Button

@@ -10,8 +10,8 @@ import { serverNameOf } from "../shared/world/jobs";
 import { useWorld } from "../shared/world/world";
 import { GamePictures } from "./GamePictures";
 import { approversLine } from "./Linking";
-import { StopMark } from "./Page";
 import { isBotDone, progressOf } from "./progress";
+import { StopMark } from "./Stages";
 import { SHOW_ITEMS } from "./words";
 import { YourMinecraft } from "./YourMinecraft";
 

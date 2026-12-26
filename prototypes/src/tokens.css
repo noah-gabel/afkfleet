@@ -56,6 +56,35 @@
 @utility motion-return {
   transition: scale var(--time-knob) var(--ease-move);
 }
+/* The mark on the first screen, the one thing that moves while nothing happens: it sways around its middle,
+   which breathes. It goes with the panel's speed, and stands still with less motion. Both begin half way,
+   where the mark is as it always is. */
+@utility mark-sways {
+  transform-origin: 512px 512px;
+  animation: mark-sways calc(var(--motion-pace, 1) * 5s) ease-in-out
+    calc(var(--motion-pace, 1) * -2.5s) infinite alternate;
+}
+@utility mark-breathes {
+  transform-origin: 512px 512px;
+  animation: mark-breathes calc(var(--motion-pace, 1) * 2.5s) ease-in-out
+    calc(var(--motion-pace, 1) * -1.25s) infinite alternate;
+}
+@keyframes mark-sways {
+  from {
+    rotate: -14deg;
+  }
+  to {
+    rotate: 14deg;
+  }
+}
+@keyframes mark-breathes {
+  from {
+    scale: 0.88;
+  }
+  to {
+    scale: 1.12;
+  }
+}
 /* What the column's fold uncovers, worked out from how far it is open (`--fold`, motion/useFold.ts): a
    name comes once there's room for it and goes before there's none; a mark on a head's corner stands in
    for it while it's folded. */
@@ -1534,6 +1563,9 @@
  */
 [data-motion="reduce"] {
   --live-rise: 0px;
+}
+[data-motion="reduce"] :is(.mark-sways, .mark-breathes) {
+  animation: none;
 }
 [data-motion="reduce"] .motion-knob,
 [data-motion="reduce"] .motion-turn,

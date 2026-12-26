@@ -1,22 +1,33 @@
 // 2FA (D6): the picture for the phone, the six boxes, then the recovery codes. The picture is drawn here
-// and leads nowhere, and every key and code is made up.
+// and leads nowhere, and every key and code is made up. In option E, and with the new first screens, one sees
+// that the digits are right before the page goes on, and that the codes are safe once the person says so.
+import { CheckIcon } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { CopyOut } from "../d9/CopyOut";
+import { arriveInOrder } from "../shared/motion/acts";
+import { Become } from "../shared/motion/Become";
+import { drive } from "../shared/motion/engine";
+import { mannerOf } from "../shared/motion/styles";
 import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
+import { useLively } from "./lively";
 import { Tick } from "./Tick";
 
 const KEY = "DEMO DEMO DEMO DEMO";
 /** The one code the prototype refuses. */
 const WRONG = "000000";
 const BOXES = [0, 1, 2, 3, 4, 5] as const;
+/** A box's push upwards, in pixels a millisecond, and how long right digits are seen, in ms. */
+const NOD = 0.16;
+const SEEN_RIGHT = 420;
 
 /** What the phone needs, and the picture for it. */
 export function ScanIt() {
@@ -75,11 +86,24 @@ export function Digits({
   const right = useRef(onRight);
   right.current = onRight;
   const isRight = typed.length === 6 && !isWrong && !isUsed;
+  const isLively = useLively();
   useEffect(() => {
-    if (isRight) {
-      right.current();
+    const boxes = row.current;
+    if (!isRight || boxes === null) {
+      return;
     }
-  }, [isRight]);
+    const manner = mannerOf(boxes);
+    if (!isLively || manner.reduced) {
+      right.current();
+      return;
+    }
+    // One box after the other nods, and then the page goes on.
+    for (const [at, box] of [...boxes.querySelectorAll("input")].entries()) {
+      drive(box, { y: { push: -NOD, spring: manner.spring("go"), wait: manner.beat(at * 35) } });
+    }
+    const timer = window.setTimeout(() => right.current(), manner.beat(SEEN_RIGHT));
+    return () => window.clearTimeout(timer);
+  }, [isRight, isLively]);
   const focus = (at: number) =>
     row.current?.querySelectorAll("input")[Math.max(0, Math.min(5, at))]?.focus();
   /** `digits` go in from the box `at` on. */
@@ -118,6 +142,8 @@ export function Digits({
             autoComplete="off"
             aria-label={`Digit ${at + 1} of 6`}
             aria-invalid={isWrong || isUsed}
+            data-motion="digit-right"
+            data-right={(isLively && isRight) || undefined}
             // One stop for the Tab key: the next box that's empty.
             tabIndex={at === Math.min(typed.length, 5) ? 0 : -1}
             value={typed.charAt(at)}
@@ -134,7 +160,7 @@ export function Digits({
                 put(Math.min(at, typed.length), digits.slice(-1));
               }
             }}
-            className="h-11 w-10 rounded-lg border border-input bg-field text-center font-mono text-lg aria-invalid:border-destructive"
+            className="h-11 w-10 rounded-lg border border-input bg-field text-center font-mono text-lg data-right:border-success aria-invalid:border-destructive"
           />
         ))}
       </div>
@@ -206,6 +232,15 @@ function fakeCodes(): readonly string[] {
 export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => void }) {
   const codes = useMemo(fakeCodes, []);
   const [saved, setSaved] = useState(false);
+  const isLively = useLively();
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    if (saved) {
+      arriveInOrder(list.current?.querySelectorAll("[data-motion=code-saved]") ?? [], {
+        what: "pip",
+      });
+    }
+  }, [saved]);
   return (
     <>
       <StepHead
@@ -213,11 +248,19 @@ export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => vo
         line="Without your phone, each of them signs you in once. They're shown only now. Keep them in a password manager, or on paper, and not only on the phone they stand in for."
       />
       <ol
+        ref={list}
         data-name="recovery-codes"
         className="grid gap-x-6 gap-y-1 surface-quiet p-3 font-mono text-note select-text @min-[34rem]/page:grid-cols-2"
       >
         {codes.map((code) => (
-          <li key={code}>{code}</li>
+          <li key={code} className="flex items-center justify-between gap-2">
+            {code}
+            {saved && isLively ? (
+              <span data-motion="code-saved" className="inline-flex text-success select-none">
+                <CheckIcon aria-hidden className="size-4" />
+              </span>
+            ) : null}
+          </li>
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -233,7 +276,15 @@ export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => vo
         className="mt-auto w-full"
         onClick={onDone}
       >
-        {saved ? next : "Save them first"}
+        {isLively ? (
+          <Become as={saved ? "saved" : "first"} back={!saved}>
+            {saved ? next : "Save them first"}
+          </Become>
+        ) : saved ? (
+          next
+        ) : (
+          "Save them first"
+        )}
       </Button>
     </>
   );

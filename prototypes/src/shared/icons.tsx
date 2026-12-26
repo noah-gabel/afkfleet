@@ -128,7 +128,8 @@ function hashOf(name: string): number {
   return hash;
 }
 
-function BotHead({ name, size }: { name: string; size: keyof typeof TILE_SIZES }) {
+/** The head drawn from `name`. `className` is its size and its corners. */
+export function BotHead({ name, className }: { name: string; className: string }) {
   const hash = hashOf(name);
   const skin = SKINS[hash % SKINS.length];
   const hair = HAIRS[Math.floor(hash / 7) % HAIRS.length];
@@ -139,7 +140,7 @@ function BotHead({ name, size }: { name: string; size: keyof typeof TILE_SIZES }
       viewBox="0 0 8 8"
       shapeRendering="crispEdges"
       data-name="bot-head"
-      className={`shrink-0 overflow-hidden ${TILE_SIZES[size]}`}
+      className={`shrink-0 overflow-hidden ${className}`}
     >
       <rect width="8" height="8" className={skin} />
       <rect width="8" height="2" className={hair} />
@@ -168,7 +169,7 @@ export function BotTile({
 }) {
   const heads = useContext(HeadsContext);
   if (heads) {
-    return <BotHead name={name} size={size} />;
+    return <BotHead name={name} className={TILE_SIZES[size]} />;
   }
   return (
     <span

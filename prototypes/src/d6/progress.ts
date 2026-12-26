@@ -1,5 +1,5 @@
 // How far the setup is, read from what there is: a bot, its server, its job, an admin's word, and what this
-// PC knows. Nothing is ticked by hand, and nothing is kept twice. The four options read it here.
+// PC knows. Nothing is ticked by hand, and nothing is kept twice. The options read it here.
 import { isOnline, isUnfinished } from "../shared/bot/state";
 import type { Bot, World } from "../shared/world/types";
 
@@ -71,7 +71,7 @@ export function stepsLeft(world: World): number {
 
 const DAY = 24 * 3_600;
 
-/** Option D: the one thing that comes next. */
+/** Options D and E: the one thing that comes next. */
 export type NextThing =
   | { is: "first" }
   | { is: "refused"; bot: string; by: string }
@@ -80,6 +80,8 @@ export type NextThing =
   /** `isLong`: for more than a day. */
   | { is: "waits"; bot: string; isLong: boolean }
   | { is: "joins"; bot: string }
+  /** Option E, once: it runs, and nothing was left for later. */
+  | { is: "online"; bot: string }
   | { is: "minecraft"; bot: string }
   | { is: "pictures" };
 
@@ -104,7 +106,22 @@ export function nextThing(world: World): NextThing | null {
     return { is: "waits", bot, isLong: own !== undefined && world.clock - own.since >= DAY };
   }
   const online = ownBots(world).find(isOnline);
-  if (setup.minecraft === null && !setup.noThanks) {
+  const wantsMinecraft = setup.minecraft === null && !setup.noThanks;
+  if (setup.option === "e") {
+    // It offers what was put off in the guide and nothing else, and all of it only once a bot runs.
+    const { later } = setup.guide;
+    if (online === undefined) {
+      return !setup.isTold && own?.state === "starting" ? { is: "joins", bot } : null;
+    }
+    return wantsMinecraft && later.includes("minecraft")
+      ? { is: "minecraft", bot: online.name }
+      : setup.pictures === null && later.includes("pictures")
+        ? { is: "pictures" }
+        : setup.isTold
+          ? null
+          : { is: "online", bot: online.name };
+  }
+  if (wantsMinecraft) {
     return online === undefined
       ? own?.state === "starting"
         ? { is: "joins", bot }

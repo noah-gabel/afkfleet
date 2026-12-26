@@ -55,6 +55,8 @@ export interface SetupParts {
   RemoveAccount: ComponentType<{ account: string; onNo: () => void }>;
   /** Under the accounts: how it's taken away at Microsoft too. */
   AtMicrosoft: ComponentType;
+  /** Under that, also while there's no account: how one is handled, to read whenever somebody wants to. */
+  HowHandled: ComponentType;
   /** Under an inventory: one quiet line that offers the game's own pictures. */
   UnderInventory?: ComponentType;
   /** In Profile: what's kept on this PC. */

@@ -1,6 +1,6 @@
 // The app inside the window for D6: D9's, with the door before it, a person's own Minecraft in it, and the
-// four options, which differ in when a person is asked what.
-import { useEffect, useRef } from "react";
+// five options, which differ in when a person is asked what.
+import { useEffect, useMemo, useRef } from "react";
 import { Dock } from "../d1/e/Dock";
 import { PRESETS_ACTIVITY } from "../d9/D9App";
 import type { SetupOption } from "../frame/choices";
@@ -15,12 +15,16 @@ import { areOn } from "./GamePictures";
 import { GettingStarted } from "./GettingStarted";
 import { BackIntoGuide, Guide } from "./Guide";
 import { Invites } from "./Invites";
+import { HowHandled } from "./Linking";
 import { NextCard } from "./NextCard";
 import { Next, NotYet } from "./NotYet";
 import { CardPlay, Game, PlayAs } from "./PlayAs";
 import { isBotDone, nextThing } from "./progress";
+import { type Passage, PassageContext } from "./Stages";
+import { StartGuide } from "./StartGuide";
 import { AtMicrosoft, RemoveAccount } from "./TakingAway";
 import { PicturesOffer, ThisPc } from "./ThisPc";
+import { StartHome, Welcome } from "./Welcome";
 
 const SHARED = {
   AddBot,
@@ -31,6 +35,7 @@ const SHARED = {
   CardPlay,
   RemoveAccount,
   AtMicrosoft,
+  HowHandled,
   ThisPc,
   Invites,
 } as const;
@@ -67,6 +72,14 @@ const PARTS: Readonly<Record<SetupOption, SetupParts>> = {
     opensHome: (world) => nextThing(world) !== null,
     staysHome: () => true,
   },
+  e: {
+    ...SHARED,
+    Home: StartHome,
+    addFirst: "Add your first bot",
+    // And where the guide's passage into the app ends, whether the card has something to say or not.
+    opensHome: (world) => world.setup?.welcome === "plays" || nextThing(world) !== null,
+    staysHome: () => true,
+  },
 };
 
 const ACTIVITIES: Readonly<Record<SetupOption, Activity>> = {
@@ -74,7 +87,29 @@ const ACTIVITIES: Readonly<Record<SetupOption, Activity>> = {
   b: { ...PRESETS_ACTIVITY, setup: PARTS.b },
   c: { ...PRESETS_ACTIVITY, setup: PARTS.c },
   d: { ...PRESETS_ACTIVITY, setup: PARTS.d },
+  e: { ...PRESETS_ACTIVITY, setup: PARTS.e },
 };
+
+/** Option E: the door and the guide after it, or the app, and the passage from the one into the other. */
+function GuideThenApp() {
+  const { world } = useWorld();
+  const passage = useMemo<Passage>(() => ({ fills: {}, card: null }), []);
+  return (
+    <PassageContext value={passage}>
+      {!world.ready ? (
+        <Door rail="stages" />
+      ) : world.setup?.guide.at === "on" ? (
+        <HeadsContext value={true}>
+          <StartGuide />
+        </HeadsContext>
+      ) : (
+        <Welcome>
+          <Dock />
+        </Welcome>
+      )}
+    </PassageContext>
+  );
+}
 
 export function D6App() {
   const { world, act } = useWorld();
@@ -92,8 +127,10 @@ export function D6App() {
   return (
     <ActivityContext value={ACTIVITIES[option]}>
       <PicturesContext value={areOn(setup?.pictures)}>
-        {!world.ready ? (
-          <Door hasRail={option === "a"} />
+        {option === "e" ? (
+          <GuideThenApp key={`app ${opened}`} />
+        ) : !world.ready ? (
+          <Door rail={option === "a" ? "steps" : "bars"} />
         ) : option === "a" && setup?.guide.at === "on" ? (
           // The guide shows a bot as the app does.
           <HeadsContext value={true}>

@@ -21,7 +21,9 @@ export type MadeSetup =
   | "held"
   | "held-over"
   | "reopen"
-  | "new-pc";
+  | "new-pc"
+  | "half-way"
+  | "last-page";
 
 /** Who plays as somebody else's bot when the bar says so. */
 const OTHER = "sam";
@@ -106,6 +108,18 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
       return null;
     case "new-pc":
       return ready ? null : "Only in the app";
+    case "half-way":
+      return setup.option !== "e"
+        ? "Only in option E"
+        : ready && setup.guide.at !== "on"
+          ? "Only before the setup is over"
+          : null;
+    case "last-page":
+      return setup.option !== "e"
+        ? "Only in option E"
+        : ready && setup.guide.at === "on" && setup.guide.page === "ready"
+          ? "It's open"
+          : null;
   }
 }
 
@@ -139,6 +153,10 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "no-java":
     case "too-many":
       return { do: "link-end", is: what };
+    case "half-way":
+      return { do: "skip-guide", to: "app" };
+    case "last-page":
+      return { do: "skip-guide", to: "ready" };
     case "held":
       return { do: "held", bot: world.open ?? "", by: OTHER };
     case "held-over":
@@ -153,8 +171,15 @@ const PASSWORD = "four words in a row";
 /** What a person would have typed on the page that's open. */
 function filledIn({ setup, clock }: World) {
   switch (setup?.door.step) {
-    case "connect":
-      return { text: pastedText(setup.role === "Owner" ? "address" : "good", clock) };
+    case "connect": {
+      // The Owner has no invitation, and whoever says they have a sign-in types the address alone.
+      const isAddress =
+        setup.role === "Owner" || setup.door.way === "sign-in" || setup.signIn.is === "finished";
+      return {
+        text: pastedText(isAddress ? "address" : "good", clock),
+        way: isAddress ? ("sign-in" as const) : ("invitation" as const),
+      };
+    }
     case "sign-in":
       return { name: "robin", password: PASSWORD, again: PASSWORD };
     case "log-in":
