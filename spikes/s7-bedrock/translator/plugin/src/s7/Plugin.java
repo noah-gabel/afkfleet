@@ -30,7 +30,8 @@ public final class Plugin extends ViaProxyPlugin {
 
     static void log(final String line) {
         if (LOGS) {
-            System.out.println("S7: " + line);
+            // The same clock as the server's log: all of the rig runs on one kernel.
+            System.out.println("S7: " + line + " nanos=" + System.nanoTime());
         }
     }
 
@@ -59,6 +60,7 @@ public final class Plugin extends ViaProxyPlugin {
         wrap(up, State.PLAY, ServerboundPackets26_3.CONTAINER_CLOSE, Clicks::close);
         wrap(up, State.PLAY, ServerboundPackets26_3.CLIENT_COMMAND, Answers::command);
         for (final State state : State.values()) {
+            wrap(down, state, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED, Answers::radius);
             wrap(down, state, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);
         }
         Login.honestDevice();

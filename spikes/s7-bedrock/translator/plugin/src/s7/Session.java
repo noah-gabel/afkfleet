@@ -3,7 +3,9 @@ package s7;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -18,7 +20,7 @@ import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
  */
 final class Session implements StorableObject {
     /** How long an act may hold the ones behind it: as long as the bot itself waits for an answer. */
-    private static final long PATIENCE_MS = 5000;
+    static final long PATIENCE_MS = 5000;
 
     final UserConnection user;
     /** The last content's number: a whole content has a new one. */
@@ -31,8 +33,15 @@ final class Session implements StorableObject {
     boolean refused;
     /** The bot's own slots came for an open menu, and the menu's content hasn't followed yet. */
     boolean ownDirty;
+    /** The slots the server changed while an answer was still to come: the bot is told with it. */
+    final Set<Integer> changed = new HashSet<>();
     /** The bot's acts, in its order: the next one starts when the one before is done. */
     private final Deque<Consumer<Runnable>> acts = new ArrayDeque<>();
+    /** The one that came last. */
+    Consumer<Runnable> last;
+    /** When the last group of shift-clicks went out, and when the last shift-click came in. */
+    long groupSent;
+    long shiftCame;
     private boolean busy;
     final Answers answers = new Answers(this);
 
@@ -62,6 +71,7 @@ final class Session implements StorableObject {
 
     /** Puts an act at the queue's end. It gets a `done` to call, once or more often. */
     void act(final Consumer<Runnable> act) {
+        this.last = act;
         this.acts.add(act);
         this.next();
     }

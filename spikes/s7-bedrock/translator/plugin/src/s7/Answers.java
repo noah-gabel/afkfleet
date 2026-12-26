@@ -1,12 +1,8 @@
 package s7;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
-import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
@@ -23,41 +19,60 @@ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 /**
  * The bot's question behind each click and each close, "have you done it?", which on Java is a
  * request for its statistics (ADR-0036, R1). Geyser's own word for a click isn't the answer: it
- * says yes before the server has seen it. The server's answer is one of these:
+ * says yes before the server has seen it. The plugin has two questions that the Java server itself
+ * answers, behind all that went out before:
  *
  * <ul>
- * <li><b>A correction.</b> For a click it puts back, the server sends the menu anew and the cursor
- *     with it. So does a menu whose plugin cancels its clicks, as nearly every server menu's does.
- * <li><b>Another screen, or none.</b>
- * <li><b>The statistics.</b> `/geyser statistics` asks the Java server for them, behind all that
- *     went out before, and Geyser shows a form when they come. They prove a click as they do on
- *     Java, but they cost the menu: Geyser closes one that's open before it shows a form. So
- *     they're asked for behind a close, and behind a click only when the server has said nothing
- *     about it for a while. The bot then reads that its menu is gone, never an "ok".
+ * <li><b>The view distance.</b> The plugin asks for one chunk less than the bot has, or for the full
+ *     distance again. Geyser hands that on as the client's settings, a Paper server takes it in its
+ *     turn and names the new distance in the same tick, and Geyser passes that on. Nothing else in
+ *     the bot's session changes, and an open menu stays open. It's tried once after the join: a
+ *     server whose distance doesn't follow the client's never answers.
+ * <li><b>The statistics,</b> where the distance doesn't answer. `/geyser statistics` asks the Java
+ *     server for them, and Geyser shows a form when they come. But Geyser closes an open menu before
+ *     it shows a form. So behind a click they're asked for only when the server has said nothing
+ *     about it for a second, and until then its own correction is taken for the answer: the cursor,
+ *     sent anew. The bot then reads that its menu is gone, never an "ok".
  * </ul>
  */
 final class Answers {
     private static final String COMMAND = "/geyser statistics";
     private static final int STATISTICS = 1;
-    /**
-     * What the plugin does on that silence: `ask`, as above; `wait`, so that the bot reads
-     * "unanswered" and keeps its menu; or `assume`, which tells the bot yes without a proof. That
-     * last one isn't honest: S7 uses it to show what fleet-mc would do with a fate of its own for it.
-     */
-    private static final String SILENCE = Objects.requireNonNullElse(System.getenv("S7_SILENCE"), "ask");
-    /** How long the server may say nothing about a click before it's asked. */
-    static final long SILENCE_MS = 1000;
+    /** `S7_ASK=statistics` plays a server that doesn't answer the first question. */
+    private static final boolean BY_DISTANCE = !"statistics".equals(System.getenv("S7_ASK"));
+    /** How long the server may say nothing about a click before it's asked for the statistics. */
+    private static final long SILENCE_MS = 1000;
+    /** After the join: when the distance is tried, and how long the server may take. */
+    private static final long TRIAL_AFTER_MS = 2000;
+    private static final long TRIAL_MS = 5000;
+
+    /** Something that waits until the server has answered for the first `behind` acts. */
+    private record Waiting(int behind, Runnable then) {
+    }
 
     private final Session session;
-    /** Sent, and not yet answered by the server. */
-    private int open;
+    /** How many clicks and closes went out, and for how many of them the server has answered. */
+    private int sent;
+    private int through;
+    private final Deque<Waiting> waiting = new ArrayDeque<>();
+    /** A question is out, behind so many acts. */
+    private boolean asked;
+    private int askedBehind;
+
+    /** The distance the server gives the bot now, the most it gave, and the one asked for. 0: none. */
+    private int distance;
+    private int most;
+    private int wanted;
+    /** Whether the server answers with the distance; null until it's tried. */
+    private Boolean answers;
+
+    /** For the statistics alone: the clicks of each request Geyser hasn't answered yet, and of those it has. */
+    private final Deque<Integer> requests = new ArrayDeque<>();
+    private int handed;
     /** The last click went past the cursor (Q, a number key): the menu alone is its answer. */
     private boolean pastCursor;
-    /** All that was ever sent, and how much of it went out before the last question. */
-    private int sent;
-    private int askedBehind;
-    private boolean asked;
-    private final Deque<Runnable> waiting = new ArrayDeque<>();
+    /** The bot's last close: nothing the server does by itself says that it has read it. */
+    private int closedAt;
 
     Answers(final Session session) {
         this.session = session;
@@ -73,97 +88,182 @@ final class Answers {
             }
             wrapper.cancel();
             final Session session = Session.of(wrapper.user());
-            session.act(done -> session.answers.await(() -> {
-                Screens.settle(session);
+            session.act(done -> session.answers.await(() -> Shifts.tidy(session, () -> {
+                final boolean more = Screens.settle(session);
                 final PacketWrapper statistics = PacketWrapper.create(ClientboundPackets26_4.AWARD_STATS, session.user);
                 statistics.write(Types.VAR_INT, 0); // none: the bot reads none of them
                 statistics.send(BedrockProtocol.class);
+                Plugin.log("the bot has its answer");
+                if (more) {
+                    Screens.whole(session, session.menu());
+                }
                 done.run();
-            }));
+            })));
         };
+    }
+
+    /** Whether something went out that the server hasn't answered for. */
+    boolean open() {
+        return this.through < this.sent;
     }
 
     /** Runs `then` once the server has answered for all that was sent, however late that is. */
     void await(final Runnable then) {
-        this.waiting.add(then);
-        this.look();
-        if (this.open > 0) {
-            final int behind = this.sent;
+        if (!this.open()) {
+            then.run();
+            return;
+        }
+        final int behind = this.sent;
+        this.waiting.add(new Waiting(behind, then));
+        if (this.byDistance()) {
+            this.ask();
+        } else {
             this.session.later(SILENCE_MS, () -> {
-                if (this.open == 0 || this.sent != behind || SILENCE.equals("wait")) {
-                    return;
-                }
-                Plugin.log("no word on the last " + this.open + ": " + SILENCE);
-                if (SILENCE.equals("assume")) {
-                    this.all();
-                } else {
+                if (this.through < behind) {
                     this.ask();
                 }
             });
         }
     }
 
-    /** Tells `then` whether the server puts the last click back, or says nothing for a while. */
-    void putBack(final Consumer<Boolean> then) {
-        final boolean[] told = new boolean[1];
-        this.waiting.add(() -> {
-            if (!told[0]) {
-                told[0] = true;
-                then.accept(true);
-            }
-        });
-        this.look();
-        this.session.later(SILENCE_MS, () -> {
-            if (!told[0]) {
-                told[0] = true;
-                then.accept(false);
-            }
-        });
-    }
-
-    /** A click or a close goes out. */
-    void sent(final boolean pastCursor) {
+    /** A request with so many clicks goes out, or a close, with none. */
+    void sent(final int clicks, final boolean pastCursor) {
         this.pastCursor = pastCursor;
-        this.sent++;
-        this.open++;
+        this.sent += Math.max(1, clicks);
+        if (clicks > 0) {
+            this.requests.add(clicks);
+        } else {
+            this.closedAt = this.sent;
+        }
     }
 
-    /** One of them is answered: by the server, or by Geyser, which never handed it on. */
-    void answered() {
-        this.open = Math.max(0, this.open - 1);
-        // After the packet in hand, which the answer is about.
-        this.session.later(0, this::look);
+    /** The server has answered for the first `count` acts. */
+    private void through(final int count) {
+        this.through = Math.max(this.through, count);
+        this.handed = Math.max(this.handed, this.through);
+        while (!this.waiting.isEmpty() && this.waiting.peek().behind() <= this.through) {
+            this.waiting.poll().then().run();
+        }
+        if (!this.waiting.isEmpty() && this.byDistance()) {
+            this.ask(); // for what went out since
+        }
+    }
+
+    // --- What the server says by itself, which counts only where the distance doesn't answer -------
+
+    /** Geyser took a request, or refused it: then the server never hears of its clicks. */
+    void taken(final boolean refused) {
+        final Integer clicks = this.requests.poll();
+        this.handed += clicks == null ? 0 : clicks;
+        if (refused && !this.byDistance()) {
+            this.later(this.through + (clicks == null ? 1 : clicks));
+        }
+    }
+
+    /**
+     * The cursor came anew: the server's word on one click, if a request with one had reached Geyser
+     * by then. A menu that sends itself twice for one click is still taken for two answers, and
+     * after a close the cursor is Geyser's alone.
+     */
+    void cursorCame() {
+        if (!this.byDistance() && this.through < Math.min(this.handed, this.sent) && this.session.menu() != null) {
+            this.later(this.through + 1);
+        }
     }
 
     /** The server sent the menu, or a slot of it, anew. The cursor comes behind it, if it moved. */
     void menuCame() {
-        if (this.pastCursor && this.open > 0) {
+        if (this.pastCursor) {
             this.pastCursor = false;
-            this.answered();
+            this.cursorCame();
         }
     }
 
-    /** All of them are: another screen, none any more, or the statistics. */
-    void all() {
-        this.open = 0;
-        this.session.later(0, this::look);
-    }
-
-    private void look() {
-        if (this.open == 0) {
-            final List<Runnable> now = new ArrayList<>(this.waiting);
-            this.waiting.clear();
-            now.forEach(Runnable::run);
+    /** Another screen, or none any more. */
+    void screenChanged() {
+        if (!this.byDistance() && this.closedAt <= this.through) {
+            this.later(this.sent);
         }
     }
 
-    /** Asks for the statistics, one question at a time: Geyser shows one form for two. */
+    /** After the packet in hand, which the answer is about. */
+    private void later(final int count) {
+        final int now = Math.min(count, this.sent);
+        this.through = Math.max(this.through, now);
+        this.session.later(0, () -> this.through(now));
+    }
+
+    // --- The questions ----------------------------------------------------------------------------
+
+    private boolean byDistance() {
+        return BY_DISTANCE && this.most > 2 && this.answers != Boolean.FALSE;
+    }
+
+    /** One question at a time; what goes out behind it gets one of its own when it's answered. */
     void ask() {
         if (this.asked) {
             return;
         }
         this.asked = true;
         this.askedBehind = this.sent;
+        if (!this.byDistance()) {
+            this.askForStatistics();
+            return;
+        }
+        this.wanted = this.distance == this.most ? this.most - 1 : this.most;
+        final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.REQUEST_CHUNK_RADIUS, this.session.user);
+        out.write(BedrockTypes.VAR_INT, this.wanted);
+        out.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS);
+        out.sendToServer(BedrockProtocol.class);
+        if (this.answers == null) {
+            this.session.later(TRIAL_MS, () -> {
+                if (this.answers == null) {
+                    Plugin.log("the distance doesn't answer: the statistics from now on");
+                    this.answers = false;
+                    this.asked = false;
+                    if (this.open()) {
+                        this.ask();
+                    }
+                }
+            });
+        }
+    }
+
+    static PacketHandler radius(final PacketHandler before) {
+        return wrapper -> {
+            final int radius = wrapper.passthrough(BedrockTypes.VAR_INT);
+            wrapper.resetReader();
+            before.handle(wrapper);
+            // Geyser makes a circle of Java's square: (distance + 1) × √2, rounded up.
+            Session.of(wrapper.user()).answers.distanceIs((int) (radius / Math.sqrt(2)) - 1);
+        };
+    }
+
+    private void distanceIs(final int now) {
+        if (now == this.distance) {
+            return; // Geyser says the old one again when the question goes past it: no answer
+        }
+        final boolean first = this.distance == 0;
+        this.distance = now;
+        if (now == this.wanted) {
+            this.wanted = 0;
+            this.answers = true;
+            this.asked = false;
+            Plugin.log("the server answers for " + this.askedBehind + " of " + this.sent + ", distance " + now);
+            this.through(this.askedBehind);
+            return;
+        }
+        this.most = now; // the server's own doing: a question that is out may never be answered now
+        Plugin.log("the distance is " + now);
+        if (first) {
+            this.session.later(TRIAL_AFTER_MS, this::ask);
+        } else if (this.wanted != 0 && this.asked) {
+            this.asked = false;
+            this.ask();
+        }
+    }
+
+    private void askForStatistics() {
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.COMMAND_REQUEST, this.session.user);
         out.write(BedrockTypes.STRING, COMMAND);
         out.write(BedrockTypes.COMMAND_ORIGIN_DATA, new CommandOriginData(CommandOriginType.Player, UUID.randomUUID(), ""));
@@ -176,9 +276,10 @@ final class Answers {
     static PacketHandler form(final PacketHandler before) {
         return wrapper -> {
             final Session session = Session.of(wrapper.user());
+            final Answers answers = session.answers;
             final int id = wrapper.passthrough(BedrockTypes.UNSIGNED_VAR_INT);
             final String form = wrapper.passthrough(BedrockTypes.STRING);
-            if (!session.answers.asked || !isStatistics(form)) {
+            if (!answers.asked || answers.byDistance() || !isStatistics(form)) {
                 wrapper.resetReader();
                 before.handle(wrapper);
                 return;
@@ -190,11 +291,10 @@ final class Answers {
             closed.write(Types.BOOLEAN, true); // has a reason for none
             closed.write(Types.BYTE, (byte) ModalFormCancelReason.UserClosed.getValue());
             closed.sendToServer(BedrockProtocol.class);
-            session.answers.asked = false;
-            if (session.answers.sent == session.answers.askedBehind) {
-                session.answers.all();
-            } else {
-                session.answers.ask(); // more went out since, for which this is no answer
+            answers.asked = false;
+            answers.through(answers.askedBehind);
+            if (!answers.waiting.isEmpty()) {
+                answers.ask(); // more went out since, for which this is no answer
             }
         };
     }

@@ -1,6 +1,5 @@
 package s7;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,8 +28,8 @@ import s7.Screens.Place;
  * refused: the bot sees the menu unchanged, never an "ok".
  */
 final class Clicks {
-    private static final int TAKE = 0;
-    private static final int PUT = 1;
+    static final int TAKE = 0;
+    static final int PUT = 1;
     private static final int SWAP = 2;
     private static final int DROP = 3;
 
@@ -40,8 +39,9 @@ final class Clicks {
     private static final int NUMBER_KEY = 2;
     private static final int THROW = 4;
 
-    /** How a shift-click in a menu that takes the stack back goes on: S7 measures all three. */
-    private static final String SHIFT = Objects.requireNonNullElse(System.getenv("S7_SHIFT"), "single");
+    /** So many of a slot's items to another slot: one action of a request. */
+    record Move(int action, int count, Place from, Place to) {
+    }
 
     private Clicks() {
     }
@@ -61,6 +61,13 @@ final class Clicks {
                 expected.put((int) wrapper.read(Types.SHORT), wrapper.read(Types.HASHED_ITEM));
             }
             final HashedItem carried = wrapper.read(Types.HASHED_ITEM);
+            final Menu seen = session.menu();
+            if (mode == QUICK_MOVE && seen != null && seen.javaContainerId() == id && slot >= 0 && slot < seen.slots() + Screens.OWN) {
+                session.expected.putAll(expected);
+                session.expected.put(Screens.CURSOR, carried);
+                Shifts.add(session, seen, slot, expected);
+                return;
+            }
             session.act(done -> {
                 final Menu menu = session.menu();
                 if (menu == null || menu.javaContainerId() != id || menu.rows == 0) {
@@ -70,15 +77,9 @@ final class Clicks {
                 session.expected.putAll(expected);
                 session.expected.put(Screens.CURSOR, carried);
                 Plugin.log("click slot=" + slot + " mode=" + mode + " button=" + button);
-                if (slot < 0 || slot >= menu.slots() + Screens.OWN) {
-                    session.refused = true;
-                    done.run();
-                } else if (mode == QUICK_MOVE) {
-                    shift(session, menu, slot, expected, done);
-                } else {
-                    session.refused |= !plain(session, menu, slot, mode, button, carried);
-                    done.run();
-                }
+                final boolean sent = slot >= 0 && slot < menu.slots() + Screens.OWN && plain(session, menu, slot, mode, button, carried);
+                session.refused |= !sent;
+                done.run();
             });
         };
     }
@@ -92,7 +93,7 @@ final class Clicks {
                 final Container container = session.inventory().getContainerServerbound(id);
                 if (container != null && session.inventory().getPendingCloseContainer() == null) {
                     session.inventory().markPendingClose(container);
-                    session.answers.sent(false);
+                    session.answers.sent(0, false);
                     PacketFactory.sendBedrockContainerClose(session.user, container.containerId(), ContainerType.NONE);
                     session.answers.ask();
                 }
@@ -105,7 +106,7 @@ final class Clicks {
     private static boolean plain(final Session session, final Menu menu, final int slot, final int mode, final int button, final HashedItem carried) {
         final InventoryTracker inventory = session.inventory();
         final Place at = Screens.place(inventory, menu, slot);
-        final Place cursor = Screens.cursor(inventory);
+        final Place cursor = Screens.cursor(menu);
         final int here = at.item().amount();
         final int held = cursor.item().amount();
         final boolean empty = at.item().isEmpty();
@@ -138,99 +139,51 @@ final class Clicks {
         return false;
     }
 
-    /**
-     * A shift-click. Bedrock has none for a menu: its client names the slot a stack goes to, and
-     * Geyser clicks on the stack and then on that slot. In a menu that cancels its clicks and moves
-     * the items itself, the second one lands on the stack the plugin has just put there. So only
-     * the first click goes out here, and what the server says decides: a stack put back means
-     * that click was the whole act; a stack on the cursor is put where Java would have moved it.
-     */
-    private static void shift(final Session session, final Menu menu, final int slot, final Map<Integer, HashedItem> expected, final Runnable done) {
-        final InventoryTracker inventory = session.inventory();
-        final Place from = Screens.place(inventory, menu, slot);
-        final Place cursor = Screens.cursor(inventory);
-        final int whole = from.item().amount();
-        if (whole == 0 || !cursor.item().isEmpty()) {
-            session.refused = true;
-            done.run();
-            return;
-        }
-        final List<Place> targets = new ArrayList<>();
-        final List<Integer> counts = new ArrayList<>();
-        boolean merges = false;
-        int left = whole;
-        for (final var change : expected.entrySet()) {
-            final HashedItem after = change.getValue();
-            if (change.getKey() == slot || after == null || after.isEmpty()) {
-                continue;
-            }
-            final Place to = Screens.place(inventory, menu, change.getKey());
-            final int more = after.amount() - to.item().amount();
-            if (more > 0 && more <= left && (to.item().isEmpty() || stacks(from.item(), to.item()))) {
-                targets.add(to);
-                counts.add(more);
-                merges |= !to.item().isEmpty();
-                left -= more;
-            }
-        }
-        final Runnable put = () -> {
-            for (int n = 0; n < targets.size() && !cursor.item().isEmpty(); n++) {
-                move(session, PUT, Math.min(counts.get(n), cursor.item().amount()), cursor, targets.get(n));
-            }
-            if (!cursor.item().isEmpty()) {
-                move(session, PUT, cursor.item().amount(), cursor, from); // what had no room
-            }
-        };
-        move(session, TAKE, whole, from, cursor);
-        if (SHIFT.equals("naive") || (menu.lets && !merges)) {
-            put.run();
-            done.run();
-            return;
-        }
-        if (menu.cancels && SHIFT.equals("pair")) {
-            move(session, PUT, whole, cursor, from); // back onto the bot's own slot, without waiting
-            done.run();
-            return;
-        }
-        session.answers.putBack(back -> {
-            if (session.menu() == menu) {
-                menu.cancels = back && cursor.item().isEmpty();
-                menu.lets = !menu.cancels;
-                Plugin.log(menu.cancels ? "the menu put the stack back" : "the menu lets the stack go");
-                put.run();
-            }
-            done.run();
-        });
-    }
-
     /** As Geyser compares them, all but the highest count. */
-    private static boolean stacks(final BedrockItem one, final BedrockItem other) {
+    static boolean stacks(final BedrockItem one, final BedrockItem other) {
         return one.identifier() == other.identifier() && one.data() == other.data()
                 && one.blockRuntimeId() == other.blockRuntimeId() && Objects.equals(one.tag(), other.tag());
     }
 
-    /**
-     * One move, and the same in ViaBedrock's own copy, so that the next click starts from it. A
-     * stack that a request has touched goes by the request's number until the server names it.
-     */
     private static boolean move(final Session session, final int action, final int count, final Place from, final Place to) {
-        final PacketWrapper out = request(session, action);
-        out.write(Types.BYTE, (byte) count);
-        slot(out, from);
-        slot(out, to);
-        send(session, out, false);
-        final BedrockItem source = from.item();
-        final int before = to.item().isEmpty() ? 0 : to.item().amount();
-        to.container().setItem(to.slot(), with(source, before + count, session.request));
-        from.container().setItem(from.slot(), with(source, source.amount() - count, session.request));
+        // Part of the cursor's stack is a right-click for each item, everything else one click.
+        final boolean part = action == PUT && count < from.item().amount();
+        move(session, List.of(new Move(action, count, from, to)), part ? count : 1);
         return true;
     }
 
+    /**
+     * One request of moves, and the same in ViaBedrock's own copy, so that the next click starts from
+     * it. A stack that a request has touched goes by the request's number until the server names it.
+     */
+    static void move(final Session session, final List<Move> moves, final int clicks) {
+        request(session, moves, clicks);
+        for (final Move move : moves) {
+            final BedrockItem source = move.from().item();
+            final int before = move.to().item().isEmpty() ? 0 : move.to().item().amount();
+            move.to().container().setItem(move.to().slot(), with(source, before + move.count(), session.request));
+            move.from().container().setItem(move.from().slot(), with(source, source.amount() - move.count(), session.request));
+        }
+    }
+
+    /** The request alone: for a menu that puts back what it's asked for. */
+    static void request(final Session session, final List<Move> moves, final int clicks) {
+        final PacketWrapper out = request(session, moves.size());
+        for (final Move move : moves) {
+            action(out, move.action());
+            out.write(Types.BYTE, (byte) move.count());
+            slot(out, move.from());
+            slot(out, move.to());
+        }
+        send(session, out, clicks, false);
+    }
+
     private static boolean swap(final Session session, final Place one, final Place other) {
-        final PacketWrapper out = request(session, SWAP);
+        final PacketWrapper out = request(session, 1);
+        action(out, SWAP);
         slot(out, one);
         slot(out, other);
-        send(session, out, one.name() != ContainerEnumName.CursorContainer);
+        send(session, out, 1, one.name() != ContainerEnumName.CursorContainer);
         final BedrockItem first = one.item();
         one.container().setItem(one.slot(), with(other.item(), other.item().amount(), session.request));
         other.container().setItem(other.slot(), with(first, first.amount(), session.request));
@@ -238,25 +191,29 @@ final class Clicks {
     }
 
     private static boolean drop(final Session session, final int count, final Place from) {
-        final PacketWrapper out = request(session, DROP);
+        final PacketWrapper out = request(session, 1);
+        action(out, DROP);
         out.write(Types.BYTE, (byte) count);
         slot(out, from);
         out.write(Types.BOOLEAN, false); // randomly
-        send(session, out, true);
+        send(session, out, 1, true);
         from.container().setItem(from.slot(), with(from.item(), from.item().amount() - count, session.request));
         return true;
     }
 
-    private static PacketWrapper request(final Session session, final int action) {
+    private static PacketWrapper request(final Session session, final int actions) {
         session.request -= 2;
-        Plugin.log("request " + session.request + " action " + action);
+        Plugin.log("request " + session.request + " of " + actions);
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.ITEM_STACK_REQUEST, session.user);
         out.write(BedrockTypes.UNSIGNED_VAR_INT, 1); // requests
         out.write(BedrockTypes.VAR_INT, session.request);
-        out.write(BedrockTypes.UNSIGNED_VAR_INT, 1); // actions
+        out.write(BedrockTypes.UNSIGNED_VAR_INT, actions);
+        return out;
+    }
+
+    private static void action(final PacketWrapper out, final int action) {
         out.write(BedrockTypes.UNSIGNED_VAR_INT, action);
         out.write(Types.BYTE, (byte) action);
-        return out;
     }
 
     private static void slot(final PacketWrapper out, final Place place) {
@@ -266,8 +223,8 @@ final class Clicks {
         out.write(BedrockTypes.INT_LE, item.isEmpty() || item.netId() == null ? 0 : item.netId());
     }
 
-    private static void send(final Session session, final PacketWrapper out, final boolean pastCursor) {
-        session.answers.sent(pastCursor);
+    private static void send(final Session session, final PacketWrapper out, final int clicks, final boolean pastCursor) {
+        session.answers.sent(clicks, pastCursor);
         out.write(BedrockTypes.UNSIGNED_VAR_INT, 0); // texts to filter
         out.write(BedrockTypes.INT_LE, -1); // and what they're for
         out.sendToServer(BedrockProtocol.class);
@@ -286,8 +243,8 @@ final class Clicks {
         final Session session = Session.of(wrapper.user());
         if (result != 0) {
             session.refused = true;
-            System.out.println("S7: Geyser refused a request, result " + result);
-            session.answers.answered();
+            Plugin.log("Geyser refused a request, result " + result);
         }
+        session.answers.taken(result != 0);
     }
 }

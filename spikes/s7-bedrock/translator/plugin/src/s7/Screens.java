@@ -1,5 +1,7 @@
 package s7;
 
+import java.util.Objects;
+
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.ListTag;
 import com.viaversion.nbt.tag.Tag;
@@ -47,8 +49,8 @@ final class Screens {
         }
     }
 
-    static Place cursor(final InventoryTracker inventory) {
-        return new Place(inventory.getHudContainer(), 0, ContainerEnumName.CursorContainer);
+    static Place cursor(final Menu menu) {
+        return new Place(menu.cursor, 0, ContainerEnumName.CursorContainer);
     }
 
     /** The bot's slot number in an open menu. */
@@ -87,8 +89,9 @@ final class Screens {
             inventory.setCurrentContainer(new Menu(session.user, id,
                     TextUtil.stringToTextComponent(name == null ? "" : String.valueOf(name.getValue())), position, pair ? 54 : 27));
             session.expected.clear();
+            session.changed.clear();
             session.refused = false;
-            session.answers.all();
+            session.answers.screenChanged();
         };
     }
 
@@ -106,7 +109,7 @@ final class Screens {
                 wrapper.cancel();
             }
             if (servers) {
-                Session.of(wrapper.user()).answers.all();
+                Session.of(wrapper.user()).answers.screenChanged();
             }
         };
     }
@@ -121,25 +124,54 @@ final class Screens {
             final Menu menu = session.menu();
             if ((byte) id == inventory.getInventoryContainer().containerId() && menu != null) {
                 wrapper.cancel();
+                final BedrockItem[] mine = inventory.getInventoryContainer().getItems();
                 inventory.getInventoryContainer().setItems(items);
+                for (int slot = 0; slot < Math.min(OWN, items.length); slot++) {
+                    changed(session, menu, mine[slot], items[slot], own(menu, slot));
+                }
                 // Geyser sends the menu's own content next; if it doesn't, the bot gets both now.
                 session.ownDirty = true;
                 session.later(20, () -> {
-                    if (session.ownDirty && session.menu() == menu && menu.rows > 0) {
+                    if (session.ownDirty && session.menu() == menu && menu.rows > 0 && !session.answers.open()) {
                         whole(session, menu);
                     }
                 });
             } else if (menu != null && (byte) id == menu.containerId()) {
                 wrapper.cancel();
+                final BedrockItem[] old = menu.getItems();
                 if (menu.setItems(items)) {
+                    for (int slot = 0; slot < menu.slots(); slot++) {
+                        changed(session, menu, old[slot], items[slot], slot);
+                    }
                     show(session, menu, items);
                     session.answers.menuCame();
                 }
             } else {
                 wrapper.resetReader();
                 before.handle(wrapper);
+                if (menu != null) {
+                    // The armour or the offhand, for which ViaBedrock sends the bot all of its own slots.
+                    // In a batch they're older than what the bot knows. The menu's close brings them all.
+                    wrapper.cancel();
+                }
             }
         };
+    }
+
+    /**
+     * While an answer is still to come, what the server shows is kept back and told with it
+     * ({@link #settle}): only then is it known whether it's what the bot expects, or a "no".
+     */
+    private static void changed(final Session session, final Menu menu, final BedrockItem old, final BedrockItem now, final int slot) {
+        if (menu.rows > 0 && session.answers.open() && (old.identifier() != now.identifier() || old.data() != now.data()
+                || old.amount() != now.amount() || !Objects.equals(old.tag(), now.tag()))) {
+            session.changed.add(slot);
+        }
+    }
+
+    /** The bot's number for one of its own slots, in an open menu. */
+    private static int own(final Menu menu, final int slot) {
+        return menu.slots() + (slot < 9 ? slot + 27 : slot - 9);
     }
 
     private static void show(final Session session, final Menu menu, final BedrockItem[] items) {
@@ -151,6 +183,8 @@ final class Screens {
             open.write(Types.TAG, TextUtil.textComponentToNbt(menu.title()));
             open.send(BedrockProtocol.class);
             Plugin.log("a menu of " + menu.rows + " rows (" + items.length + " slots came)");
+        } else if (session.answers.open()) {
+            return;
         }
         whole(session, menu);
     }
@@ -183,10 +217,17 @@ final class Screens {
             final boolean own = container == inventory.getInventoryContainer();
             if (menu != null && (container == menu || own)) {
                 wrapper.cancel();
+                Plugin.log("slot " + slot + (own ? " of the bot's own" : "") + " is " + item.amount());
+                final BedrockItem old = container.getItem(slot);
                 if (!container.setItem(slot, item) || menu.rows == 0 || (!own && slot >= menu.slots())) {
                     return;
                 }
-                final int shown = own ? menu.slots() + (slot < 9 ? slot + 27 : slot - 9) : slot;
+                final int shown = own ? own(menu, slot) : slot;
+                if (session.answers.open()) {
+                    changed(session, menu, old, item, shown);
+                    session.answers.menuCame();
+                    return;
+                }
                 session.expected.remove(shown);
                 final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.CONTAINER_SET_SLOT, session.user);
                 out.write(Types.VAR_INT, (int) menu.javaContainerId());
@@ -197,12 +238,21 @@ final class Screens {
                 session.answers.menuCame();
                 return;
             }
+            if (menu != null && container == inventory.getHudContainer() && slot == 0) {
+                wrapper.cancel();
+                Plugin.log("the cursor is " + item.amount());
+                menu.cursor.setItem(0, item);
+                if (menu.rows > 0 && !session.answers.open()) {
+                    session.expected.remove(CURSOR);
+                    final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.SET_CURSOR_ITEM, session.user);
+                    out.write(VersionedTypes.V26_4.item, item(session.user, menu.cursor, 0));
+                    out.send(BedrockProtocol.class);
+                }
+                session.answers.cursorCame();
+                return;
+            }
             wrapper.resetReader();
             before.handle(wrapper);
-            if (container == inventory.getHudContainer() && slot == 0) {
-                session.expected.remove(CURSOR);
-                session.answers.answered();
-            }
         };
     }
 
@@ -216,37 +266,42 @@ final class Screens {
         }
         session.ownDirty = false;
         session.refused = false;
+        session.changed.clear();
         session.expected.clear();
         final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.CONTAINER_SET_CONTENT, session.user);
         out.write(Types.VAR_INT, (int) menu.javaContainerId());
         out.write(Types.VAR_INT, ++session.revision);
         out.write(VersionedTypes.V26_4.itemArray, items);
-        out.write(VersionedTypes.V26_4.item, item(session.user, inventory.getHudContainer(), 0));
+        out.write(VersionedTypes.V26_4.item, item(session.user, menu.cursor, 0));
         out.send(BedrockProtocol.class);
     }
 
     /**
      * Before the bot's answer: a click that never reached the server, or that ended otherwise than
      * the bot expects, is told by the menu's whole content, which is how a Java server says no.
+     * Gives whether there is more to tell behind the answer: what else the server changed.
      */
-    static void settle(final Session session) {
+    static boolean settle(final Session session) {
         final Menu menu = session.menu();
         if (menu == null || menu.rows == 0) {
             session.expected.clear();
+            session.changed.clear();
             session.refused = false;
-            return;
+            return false;
         }
         boolean met = !session.refused;
         for (final var expected : session.expected.entrySet()) {
             final int slot = expected.getKey();
-            final Place place = slot == CURSOR ? cursor(session.inventory()) : place(session.inventory(), menu, slot);
+            final Place place = slot == CURSOR ? cursor(menu) : place(session.inventory(), menu, slot);
             met &= same(expected.getValue(), item(session.user, place.container(), place.slot()));
+            session.changed.remove(slot);
         }
         session.expected.clear();
         if (!met) {
             Plugin.log("not as the bot expects: the whole content goes out");
             whole(session, menu);
         }
+        return !session.changed.isEmpty();
     }
 
     private static boolean same(final HashedItem expected, final Item item) {

@@ -48,10 +48,10 @@ services:
     platform: "linux/${S7_ARCH:-amd64}"
     environment:
       S7_LOG: "1"
-      # How a shift-click goes on in a menu that cancels it: single, pair or naive.
-      S7_SHIFT: "${S7_SHIFT:-single}"
-      # On silence about a click: ask, wait or assume (Answers.java).
-      S7_SILENCE: "${S7_SILENCE:-ask}"
+      # How a batch goes on in a menu that cancels its clicks: group, single or naive (Shifts.java).
+      S7_SHIFT: "${S7_SHIFT:-group}"
+      # What the plugin asks the server with: distance, or statistics alone (Answers.java).
+      S7_ASK: "${S7_ASK:-distance}"
     ports:
       - "127.0.0.1:25581:25568"
     dns: ["127.0.0.1"]
