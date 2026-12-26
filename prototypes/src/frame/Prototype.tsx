@@ -77,7 +77,7 @@ export function Prototype() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D3
   const startD9 = useCallback(() => startPresets(who), [who, run, topic]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D3
-  const startD6 = useCallback(() => startSetup(who, role, "e"), [who, role, run, topic]);
+  const startD6 = useCallback(() => startSetup(who, role), [who, role, run, topic]);
   return (
     <ThemeContext
       value={{
@@ -153,7 +153,6 @@ export function Prototype() {
                             <PcContext
                               value={{
                                 has: pc,
-                                option: "e",
                                 first: "new",
                               }}
                             >

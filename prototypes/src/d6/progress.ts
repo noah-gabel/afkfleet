@@ -1,5 +1,5 @@
 // How far the setup is, read from what there is: a bot, its server, its job, an admin's word, and what this
-// PC knows. Nothing is ticked by hand, and nothing is kept twice. The options read it here.
+// PC knows. Nothing is ticked by hand, and nothing is kept twice.
 import { isOnline, isUnfinished } from "../shared/bot/state";
 import type { Bot, World } from "../shared/world/types";
 
@@ -12,14 +12,10 @@ export interface Progress {
   bot: string | null;
   /** Who refused its account; null if nobody did. */
   refusedBy: string | null;
-  isAdded: boolean;
-  hasServer: boolean;
   /** Its person has pressed Start. */
   isStarted: boolean;
   /** It was started, and begins once an admin has approved it. */
   waits: boolean;
-  /** Nothing about the bot is left, for its person or for an admin. */
-  runs: boolean;
   /** `untested`: it's set up, and no game has arrived that way yet. */
   minecraft: "none" | "untested" | "works";
   /** The person has said which they want. */
@@ -48,30 +44,16 @@ export function progressOf(world: World): Progress {
   return {
     bot: bot?.name ?? null,
     refusedBy: bot !== undefined && step === REFUSED ? (setup?.refusedBy[bot.name] ?? null) : null,
-    isAdded: step >= FAR.server,
-    hasServer: step >= FAR.job,
     isStarted: step >= WAITS,
     waits: step === WAITS,
-    runs: step === RUNS,
     minecraft: minecraft === null ? "none" : minecraft.workedAt === null ? "untested" : "works",
     hasPictures: (setup?.pictures ?? null) !== null,
   };
 }
 
-/** Whether nothing that has to be done is left. */
-export const isBotDone = (world: World): boolean => progressOf(world).runs;
-
-/** How many of the guide's steps after the door are left: the bot, its server, its job, and the two others. */
-export function stepsLeft(world: World): number {
-  const { isAdded, hasServer, isStarted, minecraft, hasPictures } = progressOf(world);
-  return [isAdded, hasServer, isStarted, minecraft !== "none", hasPictures].filter(
-    (isDone) => !isDone,
-  ).length;
-}
-
 const DAY = 24 * 3_600;
 
-/** Options D and E: the one thing that comes next. */
+/** The one thing that comes next. */
 export type NextThing =
   /** `canWait`: there's something else it can say meanwhile. */
   | { is: "no-codes"; canWait: boolean }
@@ -82,7 +64,7 @@ export type NextThing =
   /** `isLong`: for more than a day. */
   | { is: "waits"; bot: string; isLong: boolean }
   | { is: "joins"; bot: string }
-  /** Option E, once: it runs, and nothing was left for later. */
+  /** Once: it runs, and nothing was left for later. */
   | { is: "online"; bot: string }
   | { is: "minecraft"; bot: string }
   | { is: "pictures" };
@@ -119,27 +101,16 @@ function nextOfTheSetup(world: World): NextThing | null {
     return { is: "waits", bot, isLong: own !== undefined && world.clock - own.since >= DAY };
   }
   const online = ownBots(world).find(isOnline);
-  const wantsMinecraft = setup.minecraft === null && !setup.noThanks;
-  if (setup.option === "e") {
-    // It offers what was put off in the guide and nothing else, and all of it only once a bot runs.
-    const { later } = setup.guide;
-    if (online === undefined) {
-      return !setup.isTold && own?.state === "starting" ? { is: "joins", bot } : null;
-    }
-    return wantsMinecraft && later.includes("minecraft")
-      ? { is: "minecraft", bot: online.name }
-      : setup.pictures === null && later.includes("pictures")
-        ? { is: "pictures" }
-        : setup.isTold
-          ? null
-          : { is: "online", bot: online.name };
+  // It offers what was put off in the guide and nothing else, and all of it only once a bot runs.
+  const { later } = setup.guide;
+  if (online === undefined) {
+    return !setup.isTold && own?.state === "starting" ? { is: "joins", bot } : null;
   }
-  if (wantsMinecraft) {
-    return online === undefined
-      ? own?.state === "starting"
-        ? { is: "joins", bot }
-        : null
-      : { is: "minecraft", bot: online.name };
-  }
-  return setup.pictures === null ? { is: "pictures" } : null;
+  return setup.minecraft === null && !setup.noThanks && later.includes("minecraft")
+    ? { is: "minecraft", bot: online.name }
+    : setup.pictures === null && later.includes("pictures")
+      ? { is: "pictures" }
+      : setup.isTold
+        ? null
+        : { is: "online", bot: online.name };
 }

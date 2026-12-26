@@ -3,6 +3,5 @@
 import { usePc } from "../frame/pc";
 
 export function useLively(): boolean {
-  const { option, first } = usePc();
-  return option === "e" || first === "new";
+  return usePc().first === "new";
 }

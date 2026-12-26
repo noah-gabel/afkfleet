@@ -189,7 +189,8 @@ export function Dock() {
             onClose={() => setAdding(null)}
             onStarted={(name) => {
               setAdding(null);
-              if (view.at !== "home" || !setup.staysHome(world)) {
+              // From the overview the person goes on there: its card says what comes next.
+              if (view.at !== "home") {
                 go({ at: "bot", name });
               }
             }}

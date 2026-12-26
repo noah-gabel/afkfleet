@@ -72,16 +72,6 @@ export function Handled() {
   );
 }
 
-/** Before the first account is linked: the one time it's put in somebody's way. */
-export function BeforeLinking() {
-  return (
-    <>
-      <StepHead key="before" title={HANDLED} line="You read this once. It stays under Accounts." />
-      <Handled />
-    </>
-  );
-}
-
 /** Under the accounts, whether there are any or not: the same again, whenever somebody wants to know. */
 export function HowHandled() {
   const [open, setOpen] = useState(false);

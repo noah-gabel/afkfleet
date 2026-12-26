@@ -19,8 +19,6 @@ export type Topic = "d1" | "d3" | "d6" | "d9";
 export type OptionId = "a" | "b" | "c" | "d" | "e";
 /** D3's three options, all inside D1's option E. */
 export type ActivityOption = "a" | "b" | "c";
-/** D6's three, D, the one their reviews led to, and E, the user's; each around D9 as it was decided. */
-export type SetupOption = "a" | "b" | "c" | "d" | "e";
 /** D6: the pages before anybody is signed in, as they were or new. It goes with every option. */
 export type FirstScreens = "old" | "new";
 /** D6: what a new friend is on the server. Only the Owner's accounts need nobody's approval. */

@@ -1,7 +1,7 @@
-// Options D and E (D6): one small card on the overview that says only the next thing: add a bot, wait for an
-// admin, and once a bot is online the two offers, one at a time. In E the guide has asked for both already, so
-// it says what's ready, offers only what was left for later, and at the end once that the bot is online and how
-// to play as it. Before all of that it says that no recovery codes are saved, where that's so. It keeps its height from one to the next, and what it said last stays until the next visit:
+// The start card (D6): one small card on the overview that says only the next thing: add a bot, wait for an
+// admin, and once a bot is online what was left for later in the guide, one at a time, and at the end once that
+// the bot is online and how to play as it. Before all of that it says that no recovery codes are saved, where
+// that's so. It keeps its height from one to the next, and what it said last stays until the next visit:
 // nothing goes away under the pointer.
 import { CircleCheckIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -175,9 +175,9 @@ export function NextCard() {
   );
 }
 
-/** Option E: what the guide has set up already, before there's a bot. */
+/** What the guide has set up already, before there's a bot. */
 function readyAlready({ setup }: World): string | undefined {
-  return setup?.option !== "e" || setup.minecraft === null
+  return setup === null || setup.minecraft === null
     ? undefined
     : setup.minecraft.workedAt === null
       ? "Your Minecraft is set up. It wasn't tested yet."

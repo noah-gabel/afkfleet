@@ -1,6 +1,5 @@
 // "This PC", under Profile (D6): what belongs to the PC and not to the account, so another PC starts empty.
 import { useState } from "react";
-import { usePc } from "../frame/pc";
 import { Setting } from "../shared/screens/Setting";
 import { Button, Rows } from "../shared/ui";
 import { hasOldPictures, isOutdated, type SetupWorld } from "../shared/world/setup";
@@ -10,14 +9,13 @@ import { minecraftLine, SHOW_ITEMS } from "./words";
 import { type MinecraftStep, YourMinecraft } from "./YourMinecraft";
 
 export function ThisPc() {
-  const { world, act } = useWorld();
-  const { option } = usePc();
+  const { world } = useWorld();
   const [open, setOpen] = useState<MinecraftStep | "pictures" | null>(null);
   const { setup } = world;
   if (setup === null) {
     return null;
   }
-  const { minecraft, pictures, list } = setup;
+  const { minecraft, pictures } = setup;
   const on = areOn(pictures);
   const isOld = isOutdated(setup);
   const oldPictures = hasOldPictures(setup);
@@ -89,27 +87,6 @@ export function ThisPc() {
             {on ? "Change" : "Look"}
           </Button>
         </Setting>
-        {option === "b" ? (
-          <Setting
-            name="Getting started"
-            now="The list on the overview that leads through the setup"
-          >
-            <Button
-              data-name="show-list"
-              variant="outline"
-              size="sm"
-              aria-pressed={list === "asked"}
-              onClick={() =>
-                act({
-                  type: "setup",
-                  step: { do: "list", is: list === "asked" ? "away" : "asked" },
-                })
-              }
-            >
-              {list === "asked" ? "Hide the list" : "Show the list"}
-            </Button>
-          </Setting>
-        ) : null}
       </Rows>
       {open === null ? null : open === "pictures" ? (
         <GamePictures onClose={() => setOpen(null)} />
@@ -159,39 +136,5 @@ function NewVersion({
         </div>
       ) : null}
     </div>
-  );
-}
-
-/** Option C: under an inventory, one quiet line that offers the pictures until somebody answers it. */
-export function PicturesOffer() {
-  const { world, act } = useWorld();
-  const [open, setOpen] = useState(false);
-  if (world.setup?.pictures !== null && !open) {
-    return null;
-  }
-  return (
-    <p data-name="pictures-offer" className="mt-2 flex flex-wrap items-center gap-x-3 rule-t pt-2">
-      <span className="min-w-0 flex-1 basis-48 text-note text-muted-foreground">
-        These are afkfleet's drawings.
-      </span>
-      <Button
-        data-name="offer-pictures"
-        variant="link"
-        size="sm"
-        className="px-0!"
-        onClick={() => setOpen(true)}
-      >
-        {SHOW_ITEMS}
-      </Button>
-      <Button
-        data-name="decline-pictures"
-        variant="ghost"
-        size="sm"
-        onClick={() => act({ type: "setup", step: { do: "pictures", from: "declined" } })}
-      >
-        No, thanks
-      </Button>
-      {open ? <GamePictures onClose={() => setOpen(false)} /> : null}
-    </p>
   );
 }

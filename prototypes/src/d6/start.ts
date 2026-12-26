@@ -1,9 +1,8 @@
 // The fake fleet D6 starts with. A new friend stands before the door, as a Member or an Admin whose accounts
 // somebody above them approves, or as the Owner, whose accounts nobody has to. The two others are in the app
-// already, with D9's bots, and have never told it about their Minecraft. Each option starts from the same
-// state, so they can be compared.
+// already, with D9's bots, and have never told it about their Minecraft.
 import { startPresets } from "../d9/start";
-import type { NewRole, SetupOption } from "../frame/choices";
+import type { NewRole } from "../frame/choices";
 import { FLEET_LIMIT, freshSetup, type Role, type SetupWorld } from "../shared/world/setup";
 import type { Persona, World } from "../shared/world/types";
 
@@ -27,7 +26,7 @@ function membersOf({ people, me }: World): SetupWorld["others"] {
 }
 
 /** The world `persona` starts D6 in. */
-export function startSetup(persona: Persona, newRole: NewRole, option: SetupOption): World {
+export function startSetup(persona: Persona, newRole: NewRole): World {
   const world = startPresets(persona);
   const role = roleOf(persona, newRole);
   const isNew = persona === "new";
@@ -57,6 +56,6 @@ export function startSetup(persona: Persona, newRole: NewRole, option: SetupOpti
         : one,
     ),
     life: { ...world.life, kickAt: QUIET_FOR, restartAt: QUIET_FOR },
-    setup: { ...freshSetup(role, !isNew, option), others },
+    setup: { ...freshSetup(role, !isNew), others },
   };
 }

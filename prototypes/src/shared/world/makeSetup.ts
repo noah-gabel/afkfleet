@@ -132,17 +132,11 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
     case "new-pc":
       return ready ? null : "Only in the app";
     case "half-way":
-      return setup.option !== "e"
-        ? "Only in option E"
-        : ready && setup.guide.at !== "on"
-          ? "Only before the setup is over"
-          : null;
+      return ready && setup.guide.at !== "on" ? "Only before the setup is over" : null;
     case "last-page":
-      return setup.option !== "e"
-        ? "Only in option E"
-        : ready && setup.guide.at === "on" && setup.guide.page === "pictures"
-          ? "It's open"
-          : null;
+      return ready && setup.guide.at === "on" && setup.guide.page === "pictures"
+        ? "It's open"
+        : null;
   }
 }
 

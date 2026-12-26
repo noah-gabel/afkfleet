@@ -1,18 +1,14 @@
 // "Add a bot" (D6): one sheet that takes a bot from nothing to running, for the first one and every later
 // one, in one sitting: an account that needs an admin's word is set up and started all the same, and its bot
 // begins by itself after that. Where it is stands in the fake world and not in the sheet, so closed at any
-// step it goes on from there. The guide of option A is made of these same steps. It begins at Microsoft's code,
-// and for whoever may not link another account with that instead (D6-23).
-// How the account is handled is read once: in the guides on a page of their own, and in the options without a
-// guide here, before the very first one.
+// step it goes on from there. It begins at Microsoft's code, since the guide has said how an account is
+// handled, and for whoever may not link another one with that instead (D6-23).
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { jobInfo } from "../d3/a/declared";
 import { SetUpJob } from "../d3/a/SetUpJob";
 import { Field, INPUT } from "../d3/shared/fields";
 import { setupOf } from "../d3/shared/useSetup";
 import { Confirm } from "../d9/Confirm";
-import type { SetupOption } from "../frame/choices";
-import { usePc } from "../frame/pc";
 import { BotTile, ServerMark } from "../shared/icons";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
@@ -22,46 +18,28 @@ import { isAtLimit, isPending } from "../shared/world/setup";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { AtLimit } from "./Limit";
-import {
-  approversLine,
-  BeforeLinking,
-  LinkEnded,
-  MicrosoftCode,
-  WaitsForMicrosoft,
-} from "./Linking";
+import { approversLine, LinkEnded, MicrosoftCode, WaitsForMicrosoft } from "./Linking";
 import { WasRefused } from "./NotYet";
 import { askThem, GOES_ON, startsLater } from "./words";
 
-export type AddStep = "before" | "code" | "server" | "job" | "start";
+export type AddStep = "code" | "server" | "job" | "start";
 
 /** The same for everybody and every bot: an admin's approval is no step, since nothing waits for it. */
 const STEPS: readonly AddStep[] = ["code", "server", "job", "start"];
 
-/** The options without a guide, whose first bot has to say how its account is handled. */
-const READ_HERE: readonly SetupOption[] = ["b", "c", "d"];
-
 export function AddBot({
   bot: given,
-  inGuide = false,
-  again = false,
   onClose,
   onStarted,
 }: {
   /** One that's on its way already; null for a new one. */
   bot: string | null;
-  /** Its steps are the guide's pages, which count for themselves. */
-  inGuide?: boolean;
-  /** One was added before and is gone: what's read once isn't put in the way again. */
-  again?: boolean;
   onClose: () => void;
   onStarted: (bot: string) => void;
 }) {
   const { world, act } = useWorld();
-  const { option } = usePc();
   /** They can't add one, as it stood when they asked: linking the last one they may changes nothing here. */
   const [isFull, setFull] = useState(given === null && isAtLimit(world));
-  /** Whether there's a page before Microsoft's code, in this sitting. */
-  const [hasPage] = useState(inGuide || READ_HERE.includes(option));
   const [asked, setAsked] = useState(false);
   /** The one it began with was removed here: from then on it's about a new one. */
   const [dropped, setDropped] = useState(false);
@@ -76,20 +54,18 @@ export function AddBot({
     },
     [act],
   );
-  // With nothing to read before it, it begins at the code: that's asked for before anything is painted.
-  const begins = useRef(given === null && !isFull && (!hasPage || again));
+  // It begins at the code, which is asked for before anything is painted.
+  const begins = useRef(given === null && !isFull);
   useLayoutEffect(() => {
     if (begins.current) {
       begins.current = false;
       code(true);
     }
   }, [code]);
-  /** One step back from the code, or out of here where it's the first one. */
-  const back = () => {
+  /** Out of here: the code is the first step. */
+  const leave = () => {
     code(false);
-    if (!hasPage) {
-      onClose();
-    }
+    onClose();
   };
   /** The account goes, and Microsoft's code for another one comes. */
   const another = (gone: string, wrong: boolean) => {
@@ -97,7 +73,7 @@ export function AddBot({
     setDropped(true);
     code(true);
   };
-  const step: AddStep = bot === undefined ? (asked ? "code" : "before") : (wants ?? "start");
+  const step: AddStep = bot === undefined ? "code" : (wants ?? "start");
   const mark = `Step ${STEPS.indexOf(step) + 1} of ${STEPS.length}`;
   const plain = { name: "add-bot-sheet", title: "Add a bot", onClose };
   const frame = { ...plain, mark };
@@ -113,21 +89,9 @@ export function AddBot({
       />
     );
   }
-  if (step === "before") {
-    // Without the page it's here for no more than a moment, before the code is asked for.
-    return !hasPage ? null : (
-      <Sheet
-        key="open"
-        {...plain}
-        footer={
-          <Button data-name="get-code" className="flex-1" onClick={() => code(true)}>
-            Get Microsoft's code
-          </Button>
-        }
-      >
-        <BeforeLinking />
-      </Sheet>
-    );
+  if (bot === undefined && !asked) {
+    // For no more than a moment, before the code is asked for.
+    return null;
   }
   if (step === "code" || bot === undefined) {
     const end = setup?.linkEnd ?? null;
@@ -138,8 +102,8 @@ export function AddBot({
           {...frame}
           footer={
             <>
-              <Button data-name="code-back" variant="outline" onClick={back}>
-                {hasPage ? "Back" : "Close"}
+              <Button data-name="code-back" variant="outline" onClick={leave}>
+                Close
               </Button>
               <Button data-name="get-code" className="flex-1" onClick={() => code(true)}>
                 Get a new code
@@ -157,14 +121,11 @@ export function AddBot({
         key="code"
         {...frame}
         secret
-        onClose={() => {
-          code(false);
-          onClose();
-        }}
+        onClose={leave}
         footer={
           <>
-            <Button data-name="code-back" variant="outline" onClick={back}>
-              {hasPage ? "Back" : "Cancel"}
+            <Button data-name="code-back" variant="outline" onClick={leave}>
+              Cancel
             </Button>
             <WaitsForMicrosoft />
           </>
