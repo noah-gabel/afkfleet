@@ -154,8 +154,10 @@ fn nothing_but_azaleas_is_counted() {
 
     probe!("fleet_mc");
     probe!("hyper");
-    tracing::error_span!(target: "azalea_client", "a_span_is_no_line").in_scope(|| {});
+    let span = tracing::error_span!(target: "azalea_client", "a_span_is_no_line");
+    span.in_scope(|| {});
 
+    assert!(span.is_disabled(), "nobody asked for it");
     assert!(held.lock().known.is_empty());
     assert_eq!(held.lock().others.since, 0);
 }
