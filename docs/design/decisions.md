@@ -394,3 +394,40 @@ Asked nothing: the user chose after trying options A to D on 2026-12-25, asking 
   - **The small motions of the guide** (the connection found, the digits, the codes, the rail) run on the decided motion (D2-1), and stand still with less motion.
   - **The first screens:** the mark with one line, two equal ways in ("I have an invitation", "I have a sign-in already"), and the pasted invitation answered by the server's name.
 - **Known when chosen:** E takes more pages and clicks than the other four (a Member: 20 pages and 20 clicks with the new first screens; A 18 and 19; B, C and D 15 and 16 with the first screens as they were). It asks about the launcher before there's a bot.
+
+### D6-2. A bot can be set up and started before its account is approved (2026-12-26)
+Asked because both reviews showed that the wait for an admin needn't sit in the middle: the server already lets a person choose the server and the job and press Start while the account waits, and the bot then starts by itself (ADR-0019, S50).
+- **Chosen:** yes, all of it: server, job and Start before the approval.
+- **Not chosen:** setting up before and Start only afterwards; nothing before the approval.
+- **Reason (the design track's, accepted):** "Add a bot" is one sitting, and the wait comes last, where the start card can say who it waits for. Nothing new is needed from the server.
+- **What it binds:** the bot starts by itself when an admin approves, at whatever hour. The card and the bot's row say that it waits, and for whom.
+
+### D6-3. Playing as a bot needs Manage (2026-12-26)
+Asked because the security review found that "anyone with Control may take over a shared bot" (the user's decision of 2026-12-23, Plan.md P18.8) gets around three later decisions: whoever plays can type any command, and so with Control alone pays money away (D3-8), sees the coordinates (D3-10) and types commands off the allowlist (D3-11).
+- **Chosen:** Manage only.
+- **Not chosen:** Control, with the share sheet saying plainly what playing allows and the gap accepted; a tick per share ("may play as it"), a new right on the server.
+- **Reason (the design track's, accepted):** D3-8, D3-10 and D3-11 mean nothing if Control can play.
+- **What it binds:** **it changes the user's decision of 2026-12-23:** the takeover is an action under Manage, not Control. "Play as this bot" shows only for someone who holds Manage; with Control it isn't offered, and the server refuses it. A friend who should play gets Manage. The takeover stays audited at its start and its end, and the account's owner sees who plays.
+
+### D6-4. Everyone with Manage may take a bot back from whoever plays as it (2026-12-26)
+Asked because the prototype let only the account's owner end someone else's game, and nobody else could if the owner was away.
+- **Chosen:** everyone who holds Manage on the bot.
+- **Not chosen:** the account's owner alone; the account's owner and the fleet's Owner.
+- **Reason (the design track's, accepted):** it's who may play (D6-3), so one rule covers both, and an Admin can already stop a Member's bot.
+- **What it binds:** everyone who may see the bot reads who plays as it. "Take it back" ends that person's game, lets the bot go on with its job, and is an audit entry.
+
+### D6-5. The page about the account names who else can use it, in full (2026-12-26)
+Asked because the security review found that the sentences before linking left out who gets power over the account: the fleet's Owner, and for a Member every Admin, holds Manage on it.
+- **Chosen:** keep it in full, as built: "The fleet's owner and its admins can start it, stop it, send commands and play as it, as you can." An Admin reads the same about the owner alone; the Owner reads "Nobody but you, until you share it."
+- **Not chosen:** a shorter sentence ("can use the bot too"); nothing.
+- **Reason (the design track's, accepted):** it's true today, and a friend should know it before they hand over a Minecraft account.
+
+### D6-6. Confirming 2FA signs the person in; no page for the next six digits (2026-12-26)
+Asked because the server signs nobody in when 2FA is confirmed: the confirming code is used up, and the server asks for the next one (ADR-0016), which is a page more in the guide and up to 30 seconds of waiting.
+- **Chosen:** change the server.
+- **Not chosen (the design track's recommendation):** keep the page, as the server works today.
+- **What it binds:**
+  - The guide has no page "Type the next six digits": after the six digits that confirm 2FA and the recovery codes, the person is signed in.
+  - **It changes a rule of ADR-0016** and needs an ADR of the build track's: confirming 2FA and signing in become one step with one code.
+  - **The design track's reading, not asked:** the rule's purpose stays. A code is still used once: the confirming code's step is still recorded as used, so it can't sign in a second time. The recovery codes are still shown before the app lets the person on.
+- **Until it's built:** the app keeps the page, since today's server asks for it.
