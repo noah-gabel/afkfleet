@@ -2,7 +2,7 @@
 # Two logins to one account: a Bedrock account linked to a Java one (Floodgate's /linkaccount), and
 # the bot's own ghost after the translator dies. The rig must be freshly up: it links only once.
 cd "$(dirname "$0")" || exit 1
-out=../../target/s7/out; mkdir -p "$out"
+out=${S7_OUT:-../../target/s7/out}; mkdir -p "$out"
 bot=./target/debug/s7-bedrock
 show() { grep -E 'Kicked|ConnectionFailed|Disconnected|class|joined=|still' "$out/linked-$1.txt" | sed "s/^ *\[[^]]*\] */  $2: /" | cut -c1-230; }
 online() { timeout 90 $bot $1 "afk:$3" > "$out/linked-$2.txt" 2>&1 & for _ in $(seq 40); do sleep 0.5; grep -q 'joined=' "$out/linked-$2.txt" && break; done; sleep 1; }

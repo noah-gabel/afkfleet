@@ -2,8 +2,8 @@
 # sell.sh <direct|chain> [script]: a whole sell macro by fleet-agent's own script engine, three
 # rounds of 36 stacks. The rig must be up.
 cd "$(dirname "$0")" || exit 1
-out=../../target/s7/out; mkdir -p "$out"
-case $1 in direct) port=25580 player=AfkBot1 ;; chain) port=25581 player=.AfkBot1 ;; *) echo "sell.sh <direct|chain>"; exit 2 ;; esac
+out=${S7_OUT:-../../target/s7/out}; mkdir -p "$out"
+case $1 in direct) port=${S7_DIRECT:-25580} player=AfkBot1 ;; chain) port=25581 player=.AfkBot1 ;; *) echo "sell.sh <direct|chain>"; exit 2 ;; esac
 rc() { MSYS_NO_PATHCONV=1 docker exec afkfleet-s7-paper-1 rcon "$1" 2> /dev/null; }
 cat > "$out/sell-$1.toml" <<END
 name = "s7"

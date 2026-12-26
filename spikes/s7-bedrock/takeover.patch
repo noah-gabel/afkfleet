@@ -1,0 +1,67 @@
+--- a/src/cache.rs
++++ b/src/cache.rs
+@@ -158,6 +158,23 @@
+     }
+ }
+ 
++/// Spike S7: a packet the copy writes otherwise than the server, value by value: what a client
++/// that reads one and then the other ends with.
++fn tell_apart(sent: &ClientboundSetEntityData, raw: &Raw, again: Option<&Raw>, registries: &Registries) {
++    let Some(again) = again else { return println!("  RESLICED nothing left") };
++    let mut cursor = std::io::Cursor::new(&again[..]);
++    u32::azalea_read_var(Ctx::new(registries), &mut cursor).unwrap();
++    let copy = ClientboundSetEntityData::azalea_read(Ctx::new(registries), &mut cursor).unwrap();
++    let last = |of: &ClientboundSetEntityData| {
++        of.packed_items.0.iter().map(|item| (item.index, format!("{:?}", item.value))).collect::<BTreeMap<_, _>>()
++    };
++    let list = |of: &ClientboundSetEntityData| {
++        of.packed_items.0.iter().map(|item| format!("{}={:?}", item.index, item.value)).collect::<Vec<_>>().join(", ")
++    };
++    println!("  RESLICED entity {}: {} bytes, then {}; the last value of each number is the same: {}", sent.id.0, raw.len(), again.len(), last(sent) == last(&copy));
++    println!("    server {}\n    copy   {}", list(sent), list(&copy));
++}
++
+ fn sections(mask: &BitSet) -> Vec<usize> {
+     (0..mask.data.len() * 8)
+         .filter(|i| mask.data[i / 8] & (1 << (i % 8)) != 0)
+@@ -401,7 +418,11 @@
+                     }
+                     e.data_items.take(Ctx::new(&self.registries), raw, false);
+                     if first {
+-                        self.resliced.push(e.data_items.packet(false).as_ref() == Some(raw));
++                        let again = e.data_items.packet(false);
++                        if again.as_ref() != Some(raw) {
++                            tell_apart(p, raw, again.as_ref(), &self.registries);
++                        }
++                        self.resliced.push(again.as_ref() == Some(raw));
+                     }
+                 }
+             }
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -30,11 +30,11 @@
+ use wire::{Meter, Raw, login, spawn_writer};
+ 
+ /// The bot's offline name on the harness.
+-pub const BOT: &str = "AfkBot1";
+-const SERVER: ([u8; 4], u16) = ([127, 0, 0, 1], 25567);
++pub const BOT: &str = ".AfkBot1";
++const SERVER: ([u8; 4], u16) = ([127, 0, 0, 1], 25581);
+ 
+ async fn session(way: Way, server: SocketAddr) -> (Arc<Hub>, Client) {
+-    let joined = login(server, BOT).await;
++    let joined = login(server, "AfkBot1").await;
+     println!("the server's login: {:#?}", joined.login_order);
+     let out = spawn_writer(joined.writer, Arc::new(Meter::default()));
+     let hub = Arc::new(Hub::new(way, out, joined.profile.clone(), joined.session_id));
+--- a/src/rcon.rs
++++ b/src/rcon.rs
+@@ -5,7 +5,7 @@
+ pub fn run(command: &str) -> String {
+     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+     let output = Command::new("docker")
+-        .args(["compose", "--file", "deploy/compose.paper.yaml", "exec", "-T", "paper", "rcon", command])
++        .args(["exec", "afkfleet-s7-paper-1", "rcon", command])
+         .current_dir(root)
+         .output()
+         .unwrap();

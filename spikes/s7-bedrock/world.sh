@@ -3,7 +3,7 @@
 # entities, read from azalea's world on a direct connection and on the chain, then compared
 # (S7.md, "The live view"). The rig must be up; the place stays in its world until `down --volumes`.
 cd "$(dirname "$0")" || exit 1
-out=../../target/s7/out; mkdir -p "$out"
+out=${S7_OUT:-../../target/s7/out}; mkdir -p "$out"
 rc() { MSYS_NO_PATHCONV=1 docker exec afkfleet-s7-paper-1 rcon "$1" 2> /dev/null; }
 ./target/debug/world blocks "$out/states.mcfunction"
 docker cp -q "$out/states.mcfunction" afkfleet-s7-paper-1:/tmp/states

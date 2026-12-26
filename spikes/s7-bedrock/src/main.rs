@@ -1066,13 +1066,14 @@ async fn many(connector: &AzaleaConnector, label: &str, address: &str, count: u3
     }
 }
 
-/// The translator's CPU time in seconds, its memory now and its peak, in MiB, from its cgroup.
-async fn cost() -> (f64, f64, f64) {
+/// The translator's CPU time in seconds, its memory now and its peak, in MiB, from its cgroup, and
+/// the MiB it was sent, by the bots and the server together.
+async fn cost() -> (f64, f64, f64, f64) {
     let read = docker(&["exec", "afkfleet-s7-translator-1", "sh", "-c",
-        "head -1 /sys/fs/cgroup/cpu.stat; cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak"]).await;
+        "head -1 /sys/fs/cgroup/cpu.stat; cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak; awk '{sum += $1} END {printf \"%d\", sum}' /sys/class/net/eth*/statistics/rx_bytes"]).await;
     let mut numbers = read.split_whitespace().filter_map(|word| word.parse::<f64>().ok());
     let mut next = || numbers.next().unwrap_or(f64::NAN);
-    (next() / 1e6, next() / 1_048_576.0, next() / 1_048_576.0)
+    (next() / 1e6, next() / 1_048_576.0, next() / 1_048_576.0, next() / 1_048_576.0)
 }
 
 /// Point 10: `count` bots for `seconds`, each with the menu that cancels its clicks open and one
@@ -1090,7 +1091,7 @@ async fn load(connector: &AzaleaConnector, label: &str, address: &str, prefix: &
     let before = cost().await;
     tokio::time::sleep(Duration::from_secs(seconds)).await;
     let idle = cost().await;
-    println!("S7 {label} idle: {:.1} % of a core, {:.0} MiB", (idle.0 - before.0) / seconds as f64 * 100.0, idle.1);
+    println!("S7 {label} idle: {:.1} % of a core, {:.0} MiB; {:.1} KiB/s came in", (idle.0 - before.0) / seconds as f64 * 100.0, idle.1, (idle.3 - before.3) * 1024.0 / seconds as f64);
     let until = Instant::now() + Duration::from_secs(seconds);
     let mut runs = tokio::task::JoinSet::new();
     for bot in bots.iter().map(Arc::clone) {
@@ -1132,8 +1133,8 @@ async fn load(connector: &AzaleaConnector, label: &str, address: &str, prefix: &
         *fates.entry(fate.clone()).or_insert(0) += 1;
     }
     println!(
-        "S7 {label} {count} bots, menus open: {} batches in {spent:.0} s, median {:?}, worst {:?}; {:.1} % of a core, {:.0} MiB, peak {:.0} MiB",
-        all.len(), times.get(times.len() / 2), times.last(), (after.0 - idle.0) / spent * 100.0, after.1, after.2
+        "S7 {label} {count} bots, menus open: {} batches in {spent:.0} s, median {:?}, worst {:?}; {:.1} % of a core, {:.0} MiB, peak {:.0} MiB; {:.1} KiB/s came in",
+        all.len(), times.get(times.len() / 2), times.last(), (after.0 - idle.0) / spent * 100.0, after.1, after.2, (after.3 - idle.3) * 1024.0 / spent
     );
     for (fate, times) in fates {
         println!("    {times} x {fate}");

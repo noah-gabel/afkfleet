@@ -4,7 +4,7 @@
 # that isn't allowed; and a name from ViaBedrock's own list. It takes the running rig over, and
 # leaves the gate's variant running. Give compose files of your own as arguments to add them.
 cd "$(dirname "$0")" || exit 1
-out=../../target/s7/out; mkdir -p "$out"
+out=${S7_OUT:-../../target/s7/out}; mkdir -p "$out"
 bot=./target/debug/s7-bedrock
 rig="docker compose -f compose.yaml -f compose.gate.yaml"
 up() { $rig up -d --wait > /dev/null 2>&1; sleep 3; }

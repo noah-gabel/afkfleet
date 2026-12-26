@@ -2,7 +2,7 @@
 # hands.sh <direct|chain>: a real script, run by fleet-agent's own fleet and script engine, mines a
 # block, picks it up, places one and eats; then what the server recorded. The rig must be up.
 cd "$(dirname "$0")" || exit 1
-out=../../target/s7/out; mkdir -p "$out"
+out=${S7_OUT:-../../target/s7/out}; mkdir -p "$out"
 case $1 in direct) port=25580 player=AfkBot1 ;; chain) port=25581 player=.AfkBot1 ;; *) echo "hands.sh <direct|chain>"; exit 2 ;; esac
 rc() { MSYS_NO_PATHCONV=1 docker exec afkfleet-s7-paper-1 rcon "$1"; }
 script=$(pwd -W 2>/dev/null || pwd)/scripts/hands.rhai

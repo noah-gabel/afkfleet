@@ -2,7 +2,7 @@
 # How the server puts a bot off, on both ways in, with what fleet-core makes of it: a second login,
 # a ban, the whitelist, kicks, a stop and a start. The rig must be up; it restarts the rig's Paper.
 cd "$(dirname "$0")" || exit 1
-out=../../target/s7/out; mkdir -p "$out"
+out=${S7_OUT:-../../target/s7/out}; mkdir -p "$out"
 bot=./target/debug/s7-bedrock
 rc() { MSYS_NO_PATHCONV=1 docker exec afkfleet-s7-paper-1 rcon "$1" 2> /dev/null; }
 show() {  # file what

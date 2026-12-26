@@ -149,9 +149,16 @@ final class Shifts implements Consumer<Runnable> {
 
     /** One group, one request. An even number leaves the cursor empty for Geyser too, whatever comes back when. */
     private void together() {
+        final Place cursor = Screens.cursor(this.menu);
+        if (!cursor.item().isEmpty()) {
+            // The menu cancels no more. Geyser would now make two clicks of each: the rest stays here.
+            this.session.refused = true;
+            this.left.clear();
+            this.go();
+            return;
+        }
         int count = Math.min(this.most, this.left.size());
         count -= count > 1 ? count % 2 : 0;
-        final Place cursor = Screens.cursor(this.menu);
         final List<Move> takes = new ArrayList<>();
         for (int n = 0; n < count; n++) {
             final One one = this.left.poll();
