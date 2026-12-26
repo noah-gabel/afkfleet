@@ -22,6 +22,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -38,6 +39,8 @@ public final class Menus extends JavaPlugin implements Listener {
     private static final int BUTTON = 35;
     /** How long the server stands still inside every click, as a slow server's plugin does. */
     private long delay;
+    /** Refuse /geyser, as a server does that lets its players use only the commands on its list. */
+    private boolean refuses;
 
     /** One open menu and its kind. */
     private static final class Holder implements InventoryHolder {
@@ -206,6 +209,14 @@ public final class Menus extends JavaPlugin implements Listener {
         }
     }
 
+    @EventHandler
+    public void onCommand(final PlayerCommandPreprocessEvent event) {
+        if (this.refuses && event.getMessage().startsWith("/geyser")) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage("Unknown command.");
+        }
+    }
+
     // --- What else the bot does ----------------------------------------------------------------
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -311,6 +322,7 @@ public final class Menus extends JavaPlugin implements Listener {
                     sender.sendMessage(out.toString());
                 }
             }
+            case "refuse" -> this.refuses = args[1].equals("on");
             case "delay" -> this.delay = Long.parseLong(args[1]);
             default -> sender.sendMessage("?");
         }

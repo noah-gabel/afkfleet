@@ -32,3 +32,21 @@ ADD --chown=1000:1000 --checksum=sha256:5fa205c1fc9d2c87553bae9ef6f97a1519f4c17c
     /paper/plugins/ViaBackwards.jar
 
 COPY --chown=1000:1000 plugins/ /paper/plugins/
+
+# The other way real servers run it: Geyser as a plugin in the server itself, in its first build
+# line for Java 26.4, so without ViaVersion. compose.plugin.yaml starts it.
+FROM paper AS paper-geyser
+RUN rm /paper/plugins/ViaVersion.jar /paper/plugins/ViaBackwards.jar
+# Geyser 2.13.0 build 1357, 2026-12-26: a day old when this was measured.
+ADD --chown=1000:1000 --checksum=sha256:ecbb216ab4148f45eff170108ee27f39f1f419381776b3484217e860fd87e947 \
+    https://download.geysermc.org/v2/projects/geyser/versions/2.13.0/builds/1357/downloads/spigot \
+    /paper/plugins/Geyser-Spigot.jar
+COPY --chown=1000:1000 geyser-plugin.yml /paper/plugins/Geyser-Spigot/config.yml
+COPY --from=afkfleet-s7-geyser:test --chown=1000:1000 /geyser/locales/overrides/en_us.json \
+    /paper/plugins/Geyser-Spigot/locales/overrides/en_us.json
+COPY --from=afkfleet-s7-geyser:test /discovery/trust.p12 /discovery/trust.p12
+ENV JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=/discovery/trust.p12 -Djavax.net.ssl.trustStorePassword=s7-rig"
+EXPOSE 19132
+
+# What compose.yaml builds.
+FROM paper
