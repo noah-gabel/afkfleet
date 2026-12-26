@@ -1,7 +1,8 @@
 // "Add a bot" (D6): one sheet that takes a bot from nothing to running, for the first one and every later
 // one, in one sitting: an account that needs an admin's word is set up and started all the same, and its bot
 // begins by itself after that. Where it is stands in the fake world and not in the sheet, so closed at any
-// step it goes on from there. The guide of option A is made of these same steps. It begins at Microsoft's code.
+// step it goes on from there. The guide of option A is made of these same steps. It begins at Microsoft's code,
+// and for whoever may not link another account with that instead (D6-23).
 // How the account is handled is read once: in the guides on a page of their own, and in the options without a
 // guide here, before the very first one.
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -15,22 +16,21 @@ import { usePc } from "../frame/pc";
 import { BotTile, ServerMark } from "../shared/icons";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
-import { useShell } from "../shared/shell";
 import { Button, cx } from "../shared/ui";
 import { SERVERS, serverNameOf } from "../shared/world/jobs";
-import { isPending } from "../shared/world/setup";
+import { isAtLimit, isPending } from "../shared/world/setup";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
+import { AtLimit } from "./Limit";
 import {
   approversLine,
   BeforeLinking,
-  canTryAgain,
   LinkEnded,
   MicrosoftCode,
   WaitsForMicrosoft,
 } from "./Linking";
 import { WasRefused } from "./NotYet";
-import { GOES_ON, startsLater } from "./words";
+import { askThem, GOES_ON, startsLater } from "./words";
 
 export type AddStep = "before" | "code" | "server" | "job" | "start";
 
@@ -57,8 +57,9 @@ export function AddBot({
   onStarted: (bot: string) => void;
 }) {
   const { world, act } = useWorld();
-  const { openPlace } = useShell();
   const { option } = usePc();
+  /** They can't add one, as it stood when they asked: linking the last one they may changes nothing here. */
+  const [isFull, setFull] = useState(given === null && isAtLimit(world));
   /** Whether there's a page before Microsoft's code, in this sitting. */
   const [hasPage] = useState(inGuide || READ_HERE.includes(option));
   const [asked, setAsked] = useState(false);
@@ -76,7 +77,7 @@ export function AddBot({
     [act],
   );
   // With nothing to read before it, it begins at the code: that's asked for before anything is painted.
-  const begins = useRef(given === null && (!hasPage || again));
+  const begins = useRef(given === null && !isFull && (!hasPage || again));
   useLayoutEffect(() => {
     if (begins.current) {
       begins.current = false;
@@ -101,6 +102,17 @@ export function AddBot({
   const plain = { name: "add-bot-sheet", title: "Add a bot", onClose };
   const frame = { ...plain, mark };
 
+  if (isFull) {
+    return (
+      <AtLimit
+        onClose={onClose}
+        onGoOn={() => {
+          setFull(false);
+          code(true);
+        }}
+      />
+    );
+  }
   if (step === "before") {
     // Without the page it's here for no more than a moment, before the code is asked for.
     return !hasPage ? null : (
@@ -129,22 +141,9 @@ export function AddBot({
               <Button data-name="code-back" variant="outline" onClick={back}>
                 {hasPage ? "Back" : "Close"}
               </Button>
-              {canTryAgain(end) ? (
-                <Button data-name="get-code" className="flex-1" onClick={() => code(true)}>
-                  Get a new code
-                </Button>
-              ) : (
-                <Button
-                  data-name="open-accounts"
-                  className="flex-1"
-                  onClick={() => {
-                    onClose();
-                    openPlace("accounts");
-                  }}
-                >
-                  {inGuide ? "Leave the setup" : "Open Accounts"}
-                </Button>
-              )}
+              <Button data-name="get-code" className="flex-1" onClick={() => code(true)}>
+                Get a new code
+              </Button>
             </>
           }
         >
@@ -206,30 +205,55 @@ export function AddBot({
       />
     );
   }
+  return <Ready bot={bot} frame={frame} onStarted={onStarted} />;
+}
+
+/** The last step: what it is now, and its start, which waits for an admin's word if the account does. */
+function Ready({
+  bot,
+  frame,
+  onStarted,
+}: {
+  bot: Bot;
+  frame: { name: string; title: string; mark: string; onClose: () => void };
+  onStarted: (bot: string) => void;
+}) {
+  const { world, act } = useWorld();
   const waits = isPending(world, bot.name);
+  /** Approved while it's open, its line changes and stays: nothing moves under the pointer (D2-8). */
+  const [waited] = useState(waits);
   return (
     <Sheet
       key="open"
       {...frame}
       footer={
-        <>
-          <Button
-            variant="outline"
-            onClick={() => act({ type: "setup", step: { do: "step-back", bot: bot.name } })}
-          >
-            Back
-          </Button>
-          <Button
-            data-name="start-it"
-            className="flex-1"
-            onClick={() => {
-              act({ type: "start", bot: bot.name });
-              onStarted(bot.name);
-            }}
-          >
-            Start {bot.name}
-          </Button>
-        </>
+        <div className="flex flex-1 flex-col gap-2">
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => act({ type: "setup", step: { do: "step-back", bot: bot.name } })}
+            >
+              Back
+            </Button>
+            <Button
+              data-name="start-it"
+              className="flex-1"
+              onClick={() => {
+                act({ type: "start", bot: bot.name });
+                onStarted(bot.name);
+              }}
+            >
+              {waits ? "Start when approved" : `Start ${bot.name}`}
+            </Button>
+          </div>
+          {waited ? (
+            <p data-name="who-approves" role="status" className="text-note text-muted-foreground">
+              {waits
+                ? askThem(approversLine(world))
+                : `It's approved now, so ${bot.name} starts at once.`}
+            </p>
+          ) : null}
+        </div>
       }
     >
       <StepHead key="start" title={`${bot.name} is ready`} line="All of it can be changed later." />
@@ -238,10 +262,9 @@ export function AddBot({
         <Summary name="Its job" value={jobInfo(setupOf(bot, "a").job).name} />
       </dl>
       {waits ? (
-        <div data-name="starts-later" className="flex flex-col gap-1">
-          <p className="font-semibold">{startsLater(bot.name)}</p>
-          <p>Ask {approversLine(world)} to approve it. That can take minutes, or a day.</p>
-        </div>
+        <p data-name="starts-later" className="font-semibold">
+          {startsLater(bot.name)}
+        </p>
       ) : null}
       <p data-name="goes-on">{GOES_ON}</p>
     </Sheet>

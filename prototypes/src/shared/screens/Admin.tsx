@@ -92,6 +92,7 @@ function People() {
   const { note } = useAppWindow();
   const activity = useActivity();
   const Invites = activity?.setup?.Invites;
+  const PersonLimit = activity?.setup?.PersonLimit;
   return (
     <>
       <Block name="approvals" title="Waiting for approval">
@@ -172,6 +173,7 @@ function People() {
               >
                 Change
               </Button>
+              {PersonLimit === undefined ? null : <PersonLimit person={person} />}
             </li>
           ))}
         </Rows>

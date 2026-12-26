@@ -1,7 +1,7 @@
 // What the prototype's "Make it happen" does to D6: it fills in a page of the door, lets the wait for an
 // admin or for Microsoft end, says what comes of the next game that's waited for, and what others do.
 import { type Pasted, pastedText } from "./invitation";
-import { type End, isAwaited, type LinkEnd, pendingOf, type SetupAction } from "./setup";
+import { type End, isAtLimit, isAwaited, type LinkEnd, pendingOf, type SetupAction } from "./setup";
 import type { World } from "./types";
 
 type Paste = Exclude<Pasted, "good">;
@@ -17,6 +17,8 @@ export type MadeSetup =
   | LinkEnd
   | "approved"
   | "refused"
+  | "at-limit"
+  | "raised"
   | End
   | "new-version"
   | "held"
@@ -73,12 +75,18 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
     case "taken":
     case "no-java":
       return setup.codeSince === null ? "Only while Microsoft's code is shown" : null;
-    case "too-many":
+    case "at-limit":
       return setup.role !== "Member"
         ? "Only a Member has a limit"
-        : setup.codeSince === null
-          ? "Only while Microsoft's code is shown"
-          : null;
+        : !ready
+          ? "Only in the app"
+          : setup.codeSince !== null
+            ? "Not while Microsoft's code is shown"
+            : isAtLimit(world)
+              ? "You have as many as you may"
+              : null;
+    case "raised":
+      return isAtLimit(world) ? null : "Only when you have as many accounts as you may";
     case "approved":
     case "refused":
       return pendingOf(world) === null ? "No account of yours waits for an admin" : null;
@@ -144,6 +152,8 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "signed-in":
     case "approved":
     case "refused":
+    case "at-limit":
+    case "raised":
     case "own-ca":
     case "no-instances":
     case "new-version":
@@ -155,7 +165,6 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "expired":
     case "taken":
     case "no-java":
-    case "too-many":
       return { do: "link-end", is: what };
     case "half-way":
       return { do: "skip-guide", to: "app" };

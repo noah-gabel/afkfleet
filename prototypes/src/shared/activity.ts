@@ -3,7 +3,7 @@
 // Workshop show them without knowing which option is open.
 import { type ComponentType, createContext, useContext } from "react";
 import { jobLine, jobOf } from "./world/jobs";
-import type { Bot, World } from "./world/types";
+import type { Bot, Person, World } from "./world/types";
 import { useWorld } from "./world/world";
 
 /** D9: what a server's preset is to a person, in the places other screens have for it. */
@@ -63,6 +63,8 @@ export interface SetupParts {
   ThisPc: ComponentType;
   /** In Admin: the invitations as texts to send, and how to make one. */
   Invites: ComponentType;
+  /** On a Member's row there: how many accounts they have, and how to let them have more. */
+  PersonLimit: ComponentType<{ person: Person }>;
   /** Whether the app opens on the overview, also with a single bot: something there leads on. */
   opensHome: (world: World) => boolean;
   /** Whether the overview is where the person goes on once their bot is started. */

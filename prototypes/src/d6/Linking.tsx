@@ -17,8 +17,6 @@ import { useWorld } from "../shared/world/world";
 const CODE = "DEMO-2468";
 /** How long Microsoft's code counts, in the clock's seconds. */
 const COUNTS_FOR = 15 * 60;
-/** How many accounts a Member may link, unless the fleet's host says else. */
-const FOR_A_MEMBER = 3;
 
 const HOST = FLEET.replace("https://", "");
 
@@ -189,13 +187,9 @@ export function MicrosoftCode() {
   );
 }
 
-/** Whether another code can lead on after `end`. */
-export const canTryAgain = (end: LinkEnd): boolean => end !== "too-many";
-
 /** Why no account was linked, and what to do. */
 export function LinkEnded({ end }: { end: LinkEnd }) {
-  const { world } = useWorld();
-  const [title, line] = endOfLink(end, approversLine(world));
+  const [title, line] = endOfLink(end);
   return (
     <div data-name="link-ended">
       <StepHead key={end} title={title} line={line} />
@@ -203,7 +197,7 @@ export function LinkEnded({ end }: { end: LinkEnd }) {
   );
 }
 
-function endOfLink(end: LinkEnd, approvers: string): readonly [string, string] {
+function endOfLink(end: LinkEnd): readonly [string, string] {
   switch (end) {
     case "declined":
       return [
@@ -221,11 +215,6 @@ function endOfLink(end: LinkEnd, approvers: string): readonly [string, string] {
       return [
         "This account has no Minecraft: Java Edition",
         `A bot needs it, and Bedrock Edition isn't enough. If you signed in with the wrong account: ${OUT_FIRST}`,
-      ];
-    case "too-many":
-      return [
-        "You can't link another account",
-        `A Member can link ${FOR_A_MEMBER} accounts here. Remove one under Accounts, or ask ${approvers} for more.`,
       ];
   }
 }

@@ -15,6 +15,7 @@ import { areOn } from "./GamePictures";
 import { GettingStarted } from "./GettingStarted";
 import { BackIntoGuide, Guide } from "./Guide";
 import { Invites } from "./Invites";
+import { PersonLimit } from "./Limit";
 import { HowHandled } from "./Linking";
 import { NextCard } from "./NextCard";
 import { Next, NotYet } from "./NotYet";
@@ -38,6 +39,7 @@ const SHARED = {
   HowHandled,
   ThisPc,
   Invites,
+  PersonLimit,
 } as const;
 
 const PARTS: Readonly<Record<SetupOption, SetupParts>> = {

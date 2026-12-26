@@ -53,6 +53,9 @@ export const GOES_ON = "It goes on when you close afkfleet, or turn this PC off.
 /** What an account that still needs an admin's word means for its bot. */
 export const startsLater = (bot: string): string =>
   `${bot} starts by itself once an admin has approved it. You can close afkfleet.`;
+/** Whom to ask, and how long that may take. */
+export const askThem = (approvers: string): string =>
+  `Ask ${approvers} to approve it. That can take a day.`;
 
 /** What the game's own pictures are called wherever they're offered: by what they do. */
 export const SHOW_ITEMS = "Show items as they look in Minecraft";

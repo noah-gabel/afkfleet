@@ -34,7 +34,7 @@ export type BotStep = "server" | "job" | "start";
 export type End = "works" | "version" | "versions" | "nothing" | "port";
 
 /** What came of Microsoft's code in the place of an account. */
-export type LinkEnd = "declined" | "expired" | "taken" | "no-java" | "too-many";
+export type LinkEnd = "declined" | "expired" | "taken" | "no-java";
 
 /** Which instance or profile a launcher starts: one from its list, or a name the person typed. */
 export interface Instance {
@@ -105,6 +105,10 @@ export interface SetupWorld {
   linkEnd: LinkEnd | null;
   /** The accounts that weren't the ones the person meant, and were removed at once. */
   notThese: readonly string[];
+  /** How many accounts the person may link, if they're a Member. */
+  limit: number;
+  /** The same for the fleet's other Members, with how many they have. */
+  others: Readonly<Record<string, { accounts: number; limit: number }>>;
   /** What each new bot wants next, by its name. */
   wants: Readonly<Record<string, BotStep>>;
   /** Who refused which of the person's accounts, by its bot. */
@@ -143,6 +147,10 @@ export interface SetupWorld {
   opened: number;
 }
 
+/** How many accounts a Member may link by default, and the most an admin can raise that to (D6-23). */
+export const FLEET_LIMIT = 10;
+export const MOST_ACCOUNTS = 100;
+
 /** The address the person's own game joins, the same every time. */
 export const LOCAL_ADDRESS = "127.0.0.1:25599";
 export const LOCAL_PORT = "25599";
@@ -176,6 +184,8 @@ export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): S
   linked: null,
   linkEnd: null,
   notThese: [],
+  limit: FLEET_LIMIT,
+  others: {},
   wants: {},
   refusedBy: {},
   version: BOTS_VERSION,
@@ -243,6 +253,8 @@ export type SetupAction =
   /** Option E: the card has said that the first bot is online. */
   | { do: "told" }
   | { do: "list"; is: SetupWorld["list"] }
+  /** An admin lets the Member `who` link more accounts than the fleet's others. */
+  | { do: "raise-limit"; who: string; to: number }
   | { do: "invite"; role: "Admin" | "Member" }
   /** Another PC: what belongs to one is gone, the account and its bots are as they were. */
   | { do: "other-pc" }
@@ -252,6 +264,9 @@ export type SetupAction =
   | { do: "link-end"; is: LinkEnd }
   | { do: "approved" }
   | { do: "refused" }
+  /** The person has as many accounts as they may; and an admin lets them have more. */
+  | { do: "at-limit" }
+  | { do: "raised" }
   /** The fleet gets a certificate of its own, or gives it up. */
   | { do: "own-ca" }
   /** The launcher's instances lie somewhere else, or where they were again. */
@@ -285,6 +300,14 @@ export const pendingOf = (world: World): string | null =>
     ? null
     : (world.accounts.find((one) => one.state === "approval" && one.sharedBy === null)?.name ??
       null);
+
+/** How many accounts the person has linked themselves. */
+export const ownAccounts = (world: World): number =>
+  world.accounts.filter((one) => one.sharedBy === null).length;
+
+/** Whether the person can't link another one. Only a Member has a limit. */
+export const isAtLimit = (world: World): boolean =>
+  world.setup?.role === "Member" && ownAccounts(world) >= world.setup.limit;
 
 /** Who may approve the person's accounts: the Owner, and for a Member the admins too. */
 export const approversOf = ({ people, me, setup }: World): readonly string[] =>
@@ -342,6 +365,25 @@ export function setUp(world: World, action: SetupAction): World {
       return withSetup(world, { codeSince: null, linkEnd: action.is });
     case "remove":
       return removed(world, action.bot, action.wrong === true);
+    case "raise-limit": {
+      const known = setup.others[action.who];
+      return known === undefined
+        ? world
+        : happened(
+            withSetup(world, {
+              others: { ...setup.others, [action.who]: { ...known, limit: action.to } },
+            }),
+            {
+              kind: "people",
+              phrase: `set ${action.who}'s limit to ${action.to} accounts`,
+              bot: null,
+            },
+          );
+    }
+    case "at-limit":
+      return filledUp(world, setup);
+    case "raised":
+      return withSetup(world, { limit: Math.min(MOST_ACCOUNTS, setup.limit + 10) });
     case "approved":
       return approved(world);
     case "refused":
@@ -588,6 +630,31 @@ function signedIn(world: World): World {
       bot: name,
     },
   );
+}
+
+/** The person with as many accounts as they may have: each of the new ones is approved and has its bot. */
+function filledUp(world: World, { limit, notThese }: SetupWorld): World {
+  let next = world;
+  while (ownAccounts(next) < limit) {
+    const name = nextName(next, notThese);
+    const bot = { ...newBot(name, next.playsOn, next.clock, next.bots.length), ...next.fresh };
+    next = {
+      ...next,
+      bots: [...next.bots, bot],
+      accounts: [
+        ...next.accounts,
+        {
+          name,
+          edition: bot.edition,
+          tile: bot.tile,
+          state: "linked",
+          sharedBy: null,
+          sharedWith: [],
+        },
+      ],
+    };
+  }
+  return next;
 }
 
 /** How long a bot takes to join, in real seconds. */
