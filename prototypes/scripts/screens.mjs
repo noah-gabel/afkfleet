@@ -36,7 +36,8 @@ const press =
   (page) =>
     named(page, name).nth(nth).click();
 const type = (name, text) => (page) => named(page, name).first().fill(text);
-const wait = (ms) => (page) => page.waitForTimeout(ms);
+/** `ms` go by. Where the page's clock is stopped and moved by hand, the time has to pass there too. */
+const wait = (ms) => (page, pass) => (pass === undefined ? page.waitForTimeout(ms) : pass(ms));
 /** The part called `name` with `words` in it. */
 const pick = (name, words) => (page) =>
   named(page, name).filter({ hasText: words }).first().click();

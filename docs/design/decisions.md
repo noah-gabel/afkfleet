@@ -378,3 +378,19 @@ Asked because building D9-9 showed that it meets D9-3: someone with Control can 
 - **Not chosen:** nothing, with a line saying that the preset decides; Control not being able to set such a job.
 - **Reason:** whoever sets a job on an account should know what it types, and these names show anyway in "What it sent and read" once the bot has typed them.
 - **What it binds:** it refines D9-9: of a private preset, the names of the commands a job types are sent to everyone who may set that job on the bot. Its titles, button names, labels and replies stay with Manage.
+
+## D6: the first run
+
+### D6-1. Option E, the guide and then a card, with the new first screens (2026-12-26)
+Asked nothing: the user chose after trying options A to D on 2026-12-25, asking for a fifth of their own, and trying that one with the first screens as a switch of their own.
+- **Chosen:** "I choose D6 option E, the guide, with the new first screens."
+- **Not chosen:** A (one guide up to a running bot), B (the door, then a list), C (asked when first needed), D (when needed, with one card), which was the design track's recommendation; the first screens as they were.
+- **Reason, in the user's words when they asked for it (2026-12-25):** "I like the basic idea of the guide." The first screens as they were were "too messy" and had no "personality that hooks you in the startup".
+- **What it binds:**
+  - **The order:** in the guide, the invitation is pasted, the sign-in is made and 2FA is set up; then, still in the guide, this PC's connections (your Minecraft, how items look). Then the main window, with a card that leads to the first bot.
+  - **The guide holds no bot.** "Add a bot" is the same sheet for the first bot and every later one, and it begins at Microsoft's code.
+  - **How the account is handled is said once, in the guide,** and never again when a bot is added.
+  - **A welcome** leads from the guide's last page into the main window. Any click or key ends it at once.
+  - **The small motions of the guide** (the connection found, the digits, the codes, the rail) run on the decided motion (D2-1), and stand still with less motion.
+  - **The first screens:** the mark with one line, two equal ways in ("I have an invitation", "I have a sign-in already"), and the pasted invitation answered by the server's name.
+- **Known when chosen:** E takes more pages and clicks than the other four (a Member: 20 pages and 20 clicks with the new first screens; A 18 and 19; B, C and D 15 and 16 with the first screens as they were). It asks about the launcher before there's a bot.

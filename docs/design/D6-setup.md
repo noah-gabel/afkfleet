@@ -326,7 +326,13 @@ Built on 2026-12-26, as the user asked after trying A to D.
 - **The new first screens cost a friend two pages and a click more** (the two ways in, and what was found), or one page for whoever presses Ctrl+V on the first page.
 - **Every later bot is a page and a click shorter** in A to D.
 
-**Not checked yet** (the PC ran out of memory during the long count): the task in A to D and in E with the first screens as they were, on the last commit; everything in the user's own file; the controls check and the contrast of the new screens; D1's, D3's and D9's own checks.
+**Checked on 2026-12-26, after the user chose E with the new first screens** (D6-1), each run alone:
+- **The task in E with the new first screens, in the user's own file:** 12 runs (Member, Admin, Owner; mouse and keys; both sizes), nothing failed. The counts are the friends' file's.
+- **Every button and every stop of the Tab key:** E's 13 screens, and the 56 that the new first screens and every option share: 69 screens, no dead button, every focus shown whole. The first run stopped at the welcome: this check stops the page's clock, so the welcome never ended and covered the start card. The script's wait now passes on the stopped clock too; the screen is unchanged.
+- **The contrast of the 25 new and changed screens,** in both files, both themes and both sizes: 5,800 things, nothing below its limit (the least text 5.34; a field's line 3.32). It noted one thing without failing: on E's page "How your account is handled" the part that scrolls takes the focus, and its outline touches a neighbour at one place.
+- **D1's, D3's and D9's own checks** (`check-d2.mjs`): all 18 hold, in the friends' file and in the user's own. In the first of three runs, three of them failed (`offer`, `in-place`, `rolling`: the made-up data didn't move for some seconds); alone and in the two later runs they held. The cause isn't proven; that run took half as long again as the others, on a PC with little memory free.
+
+**Not checked,** by the user's word: the task in A to D and in E with the first screens as they were, on the last commit; the buttons of the 23 screens only A, B, C or D have.
 
 **What the prototype pretends** in this round, beside the table further down: Microsoft's page signs in by itself, and its ends come from "Make it happen", as does an admin's word; every six digits are right but `000000` and the ones just used; the addresses are made up, the releases page's among them; nothing is connected to, downloaded, started or read on the PC.
 
