@@ -40,7 +40,6 @@ function GuidePage({ name, title, footer, children }: ComponentProps<typeof Shee
       page={page}
       stops={PAGES.filter((one) => one.stage === stage)}
       at={page}
-      rail="stages"
       stage={stage}
       leave={leave}
       {...(onLater === null

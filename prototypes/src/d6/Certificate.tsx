@@ -7,17 +7,15 @@ import { Tick } from "./Tick";
 /** Whether the fleet's own certificate is settled, or what's missing for that. */
 export type CertificateIs = "none" | "wanted" | "uncompared" | "other" | "same";
 
-/** Whose server it is: the Owner's own, somebody else's, or either where the app can't know. */
-export type Whose = "own" | "theirs" | "either";
+/** Whose server it is: somebody else's, or theirs or the person's own where the app can't know. */
+type Whose = "theirs" | "either";
 
 const CHOOSE: Readonly<Record<Whose, string>> = {
-  own: "Choose the CA file from your server. afkfleet then trusts this server by it.",
   theirs: "Only choose a file your admin gave you. afkfleet then trusts this server by it.",
   either:
     "Only choose a file your admin gave you, or the one from your own server. afkfleet then trusts this server by it.",
 };
 const COMPARED: Readonly<Record<Whose, string>> = {
-  own: "It's the same as on my server",
   theirs: "I've compared it with my admin's, and it's the same",
   either: "I've compared it with my admin's or my server's, and it's the same",
 };

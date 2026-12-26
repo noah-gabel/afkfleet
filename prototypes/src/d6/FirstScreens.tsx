@@ -1,4 +1,4 @@
-// The new first screens (D6), a choice of their own beside the options. The first one has the name, alive and
+// The first screens (D6), before anybody is signed in. The first one has the name, alive and
 // large, one line that says what this is, and two ways in that weigh the same. Each leads to a page with one
 // thing on it. A pasted invitation is answered at once: the field gives way to what was found in it, and
 // everything else, a certificate, whom to trust, stands there once it's needed. What the door takes and refuses
@@ -22,7 +22,7 @@ import { fingerprintOf } from "../shared/world/invitation";
 import type { Door } from "../shared/world/setup";
 import { Certificate } from "./Certificate";
 import { useConnecting } from "./connecting";
-import { type Change, type Frame, PageFrame, stopsOf } from "./Page";
+import { type Change, doorStops, type Frame, PageFrame } from "./Page";
 import { Travels } from "./Travels";
 
 interface Parts {
@@ -179,7 +179,7 @@ function Invitation({ frame, door, change }: Parts) {
       <PageFrame
         {...frame}
         page={page}
-        stops={stopsOf(isAddress, frame.rail)}
+        stops={doorStops(isAddress)}
         name="door-found"
         title={isAddress ? "There's no invite code in it" : "You're invited"}
         footer={
@@ -231,7 +231,7 @@ function Invitation({ frame, door, change }: Parts) {
     <PageFrame
       {...frame}
       page={page}
-      stops={stopsOf(false, frame.rail)}
+      stops={doorStops(false)}
       name="door-paste"
       title="Paste your invitation"
       footer={
@@ -305,7 +305,7 @@ function Address({ frame, door, change }: Parts) {
     <PageFrame
       {...frame}
       page="address"
-      stops={stopsOf(true, frame.rail)}
+      stops={doorStops(true)}
       name="door-address"
       title="Where's your sign-in?"
       footer={

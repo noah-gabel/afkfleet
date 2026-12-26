@@ -150,12 +150,7 @@ export function Prototype() {
                           ) : topic === "d3" ? (
                             <D3App option={activity} />
                           ) : topic === "d6" ? (
-                            <PcContext
-                              value={{
-                                has: pc,
-                                first: "new",
-                              }}
-                            >
+                            <PcContext value={{ has: pc }}>
                               <D6App />
                             </PcContext>
                           ) : (

@@ -1,22 +1,19 @@
-// The door (D6): the pages nobody can skip, one quiet page each. Connect takes the admin's whole message,
-// picks the address and the code out of it, and sends nothing before the person has seen both; an address
-// alone leads to signing in. Whoever has a sign-in already gets in from each of its pages, and the Owner,
-// whom nobody invited, only ever that way. What's typed stands in the fake world, so the prototype's bar can
-// fill it in. The first page and signing in are there twice: as they were, and new (FirstScreens.tsx).
+// The door (D6): the pages nobody can skip, one quiet page each. Its first ones take the invitation or the
+// server's address (FirstScreens.tsx); these come after them. Whoever has a sign-in already gets in from each
+// of its pages, and the Owner, whom nobody invited, only ever that way. What's typed stands in the fake world,
+// so the prototype's bar can fill it in.
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Field, INPUT } from "../d3/shared/fields";
-import { usePc } from "../frame/pc";
 import { NOT_HERE, useAppWindow } from "../frame/window";
 import { StepHead } from "../shared/StepHead";
 import { Button, cx } from "../shared/ui";
-import { type Found, foundIn } from "../shared/world/found";
-import { fingerprintOf, isRefused } from "../shared/world/invitation";
+import { foundIn } from "../shared/world/found";
+import { isRefused } from "../shared/world/invitation";
 import type { Door as DoorState, SetupAction } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
-import { Certificate } from "./Certificate";
-import { ANSWERS, useConnecting } from "./connecting";
+import { ANSWERS } from "./connecting";
 import { FirstScreens } from "./FirstScreens";
-import { type Change, type Frame, PageFrame, type Rail, stopsOf } from "./Page";
+import { type Change, doorStops, type Frame, PageFrame } from "./Page";
 import { Digits, RecoveryCodes, ScanIt } from "./TwoFactor";
 
 /** Which of the door's steps a page belongs to. */
@@ -29,38 +26,30 @@ const STOP_OF = {
   "log-in-code": "six-digits",
 } as const;
 
-/** The door's page. `rail`: in A and E a guide goes on after it. */
-export function Door({ rail: given }: { rail: Rail }) {
+export function Door() {
   const { world, act } = useWorld();
-  const isNew = usePc().first === "new";
-  const rail = isNew && given === "bars" ? "pips" : given;
   const { setup } = world;
   if (setup === null) {
     return null;
   }
-  const { door, role } = setup;
+  const { door } = setup;
   const send = (step: SetupAction) => act({ type: "setup", step });
   const change: Change = (is) => send({ do: "door", change: is });
   // On the first page, what's typed there says it.
   const isKnown = door.step === "log-in" || door.step === "log-in-code";
   const frame = {
-    rail,
-    stops: stopsOf(isKnown, rail),
+    stops: doorStops(isKnown),
     at: STOP_OF[door.step],
     page: door.step,
   };
   const type = (code: string) => change({ code });
   switch (door.step) {
     case "connect":
-      return isNew ? (
-        <FirstScreens frame={frame} door={door} change={change} />
-      ) : (
-        <Connect frame={frame} door={door} change={change} isOwner={role === "Owner"} />
-      );
+      return <FirstScreens frame={frame} door={door} change={change} />;
     case "sign-in":
       return <SignIn frame={frame} door={door} change={change} />;
     case "log-in":
-      return <LogIn frame={frame} door={door} change={change} isNew={isNew} />;
+      return <LogIn frame={frame} door={door} change={change} />;
     case "2fa":
       return (
         <PageFrame {...frame} name="door-2fa" title="2FA">
@@ -134,246 +123,6 @@ function Alert({ name, title, children }: { name: string; title: ReactNode; chil
     <div data-name={name} role="alert" className="flex flex-col items-start gap-1 surface-alert">
       <p className="font-semibold">{title}</p>
       {children}
-    </div>
-  );
-}
-
-/** One field for the whole message, or for the address alone. */
-function Connect({
-  frame,
-  door,
-  change,
-  isOwner,
-}: {
-  frame: Frame;
-  door: DoorState;
-  change: Change;
-  isOwner: boolean;
-}) {
-  const found = foundIn(door.text);
-  const { address, host, code, fingerprints, unusable } = found;
-  /** The person said that they have a sign-in: the code isn't asked for any more. */
-  const [saidKnown, setKnown] = useState(false);
-  const isKnown = isOwner || saidKnown;
-  const toLogIn = isKnown || code === null;
-  const connecting = useConnecting(door, found, toLogIn);
-  const { isBusy, isReady, isSilent, certificate } = connecting;
-  const isEmpty = door.text.trim() === "";
-  const connect = (event?: FormEvent) => {
-    event?.preventDefault();
-    connecting.connect();
-  };
-  const field = {
-    spellCheck: false,
-    autoComplete: "off",
-    readOnly: isBusy,
-    value: door.text,
-    onChange: (event: { target: { value: string } }) => change({ text: event.target.value }),
-  };
-  return (
-    <PageFrame
-      {...frame}
-      stops={stopsOf(isKnown || (address !== null && code === null), frame.rail)}
-      name="door-connect"
-      title="Connect"
-      footer={
-        isBusy ? (
-          <>
-            <Button
-              key="cancel"
-              data-name="cancel-waiting"
-              variant="outline"
-              size="lg"
-              onClick={connecting.cancel}
-            >
-              Cancel
-            </Button>
-            <p role="status" className="flex flex-1 items-center text-muted-foreground">
-              Connecting to {host}…
-            </p>
-          </>
-        ) : (
-          <Button
-            key="connect"
-            data-name="connect"
-            size="lg"
-            className="flex-1"
-            disabled={!isReady}
-            onClick={() => connect()}
-          >
-            {isEmpty
-              ? isKnown
-                ? "Type the address first"
-                : "Paste the invitation first"
-              : unusable !== null
-                ? "This can't be used"
-                : address === null
-                  ? "There's no address in it"
-                  : certificate === "wanted"
-                    ? "Choose the certificate file first"
-                    : certificate === "uncompared"
-                      ? "Compare the fingerprint first"
-                      : certificate === "other"
-                        ? "That's another certificate"
-                        : isSilent
-                          ? "Try again"
-                          : toLogIn
-                            ? "Connect and sign in"
-                            : "Connect"}
-          </Button>
-        )
-      }
-    >
-      <form className="flex flex-col gap-1" onSubmit={connect}>
-        <Field
-          name="invitation-field"
-          label={
-            isOwner
-              ? "Your server's address"
-              : isKnown
-                ? "The server's address"
-                : "Paste the whole message your admin sent you"
-          }
-          hint={
-            isOwner
-              ? "The one you gave it when you set it up, like https://fleet.example.com."
-              : isKnown
-                ? "Like https://fleet.example.com. It stood in your invitation."
-                : undefined
-          }
-          problem={
-            isEmpty || address !== null || unusable !== null
-              ? null
-              : "There's no server address in it. It begins with https://."
-          }
-        >
-          {({ id, describedBy, invalid }) => {
-            const ids = { id, "aria-describedby": describedBy, "aria-invalid": invalid };
-            return isKnown ? (
-              <input type="text" {...ids} {...field} className={cx(INPUT, "w-full font-mono")} />
-            ) : (
-              <textarea
-                rows={3}
-                {...ids}
-                {...field}
-                className={cx(INPUT, "h-auto w-full resize-none py-2 text-note")}
-              />
-            );
-          }}
-        </Field>
-        <div className="flex flex-wrap gap-x-5">
-          {isOwner ? null : (
-            <Button
-              data-name="has-sign-in"
-              variant="link"
-              size="sm"
-              className="px-0!"
-              onClick={() => setKnown(!isKnown)}
-            >
-              {isKnown ? "I have an invitation" : "I have a sign-in already"}
-            </Button>
-          )}
-          {fingerprints.length > 0 ? null : (
-            <Button
-              data-name="has-certificate"
-              variant="link"
-              size="sm"
-              className="px-0!"
-              aria-expanded={certificate !== "none"}
-              onClick={connecting.askForFile}
-            >
-              {isOwner
-                ? "My server has a certificate of its own"
-                : "My admin sent a certificate file"}
-            </Button>
-          )}
-        </div>
-      </form>
-      <FoundIt found={found} isSilent={isSilent} isKnown={isKnown} />
-      <Certificate
-        is={certificate}
-        of={door.file === null ? null : fingerprintOf(door.file)}
-        inInvitation={fingerprints}
-        whose={isOwner ? "own" : "theirs"}
-        compared={connecting.compared}
-        onCompared={connecting.setCompared}
-        onChoose={connecting.chooseFile}
-      />
-      {isOwner || unusable !== null ? null : (
-        <div data-name="only-known-fleets" className="flex flex-col gap-1">
-          <p>
-            Only connect to a fleet run by someone you know. It will keep a sign-in for your bot's
-            Minecraft account.
-          </p>
-          {isKnown ? null : (
-            <p>If you didn't expect this invitation, ask the person who sent it another way.</p>
-          )}
-        </div>
-      )}
-    </PageFrame>
-  );
-}
-
-/** What was found, before anything is sent; in its place, that it can't be used or that nobody answers. */
-function FoundIt({
-  found: { host, code, unusable },
-  isSilent,
-  isKnown,
-}: {
-  found: Found;
-  isSilent: boolean;
-  isKnown: boolean;
-}) {
-  const isBad = isSilent || unusable !== null;
-  return (
-    <div
-      data-name={unusable !== null ? "cant-use-it" : isSilent ? "no-answer" : "found-in-invitation"}
-      aria-live="polite"
-      className={cx(
-        "flex min-h-24 flex-col gap-0.5",
-        isBad ? "surface-alert" : "justify-center surface-quiet px-3 py-2",
-      )}
-    >
-      {unusable !== null ? (
-        <>
-          <p className="font-semibold wrap-anywhere">{unusable.what}</p>
-          <p>{unusable.tries}</p>
-        </>
-      ) : host === null ? (
-        <p className="mx-auto max-w-xs text-center text-muted-foreground">
-          {isKnown
-            ? "The server's name stands here before anything is sent."
-            : "afkfleet finds the server and the code in it, and shows them here before anything is sent."}
-        </p>
-      ) : (
-        <>
-          <p className={isSilent ? "font-semibold" : "text-note text-muted-foreground"}>
-            {isSilent ? "Nobody answers at" : "You connect to"}
-          </p>
-          <p data-name="fleet-address" className="font-mono type-title break-all">
-            {host}
-          </p>
-          {isSilent ? (
-            <p>
-              {isKnown
-                ? "Check your internet, and that the server is running."
-                : "Check your internet. If that works, ask who invited you."}
-            </p>
-          ) : isKnown ? null : code === null ? (
-            <p>
-              There's no invite code in it. That's right if you have a sign-in there. If you don't,
-              paste the whole message.
-            </p>
-          ) : (
-            <p className="text-note text-muted-foreground">
-              with the code{" "}
-              <span data-name="invite-code" className="font-mono text-foreground">
-                {code}
-              </span>
-            </p>
-          )}
-        </>
-      )}
     </div>
   );
 }
@@ -623,18 +372,7 @@ function SignIn({ frame, door, change }: { frame: Frame; door: DoorState; change
 }
 
 /** The way back in: at a new PC, after 2FA was never finished, and the Owner's only one, also the first time. */
-function LogIn({
-  frame,
-  door,
-  change,
-  isNew,
-}: {
-  frame: Frame;
-  door: DoorState;
-  change: Change;
-  /** With the new first screens. */
-  isNew: boolean;
-}) {
+function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change: Change }) {
   const { world, act } = useWorld();
   const { host } = foundIn(door.text);
   const signIn = world.setup?.signIn;
@@ -674,7 +412,7 @@ function LogIn({
     <PageFrame
       {...frame}
       name="door-log-in"
-      title={isNew ? "Good to see you" : "Sign in"}
+      title="Good to see you"
       footer={
         <>
           <Button

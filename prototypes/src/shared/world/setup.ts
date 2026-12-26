@@ -70,7 +70,7 @@ export type DoorStep = "connect" | "sign-in" | "2fa" | "codes" | "log-in" | "log
 /** The pages before the app, and what's filled in on them. */
 export interface Door {
   step: DoorStep;
-  /** The new first screens: which of the two ways in was chosen; null while neither is. */
+  /** Which of the two ways in was chosen; null while neither is. */
   way: "invitation" | "sign-in" | null;
   /** The pasted invitation, or an address alone. */
   text: string;

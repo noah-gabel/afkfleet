@@ -1,7 +1,7 @@
 // The guide's rail (D6): three stages and not a list of steps: joining, your account, this PC. The pages inside
 // a stage are only counted, and quietly: the line under its mark fills with them. The one stage that can be
-// left has its way out at the rail's foot, and the welcome comes straight after it. In a window too narrow for a rail the same stands in one
-// line over the page.
+// left has its way out at the rail's foot, and the welcome comes straight after it. In a window too narrow for
+// a rail the same stands in one line over the page.
 import { CheckIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
 import { arrive } from "../shared/motion/acts";
@@ -152,7 +152,7 @@ export function StageHere({ leave, ...here }: Here & { leave?: ReactNode }) {
 }
 
 /** Where a step is: a tick, a ring filled for the one that's open, or an empty ring. */
-export function StopMark({ is }: { is: "done" | "now" | "next" | "later" }) {
+function StopMark({ is }: { is: "done" | "now" | "next" }) {
   return (
     <span
       aria-hidden="true"

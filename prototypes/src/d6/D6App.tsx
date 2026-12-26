@@ -52,7 +52,7 @@ function GuideThenApp() {
   return (
     <PassageContext value={passage}>
       {!world.ready ? (
-        <Door rail="stages" />
+        <Door />
       ) : world.setup?.guide.at === "on" ? (
         <HeadsContext value={true}>
           <StartGuide />

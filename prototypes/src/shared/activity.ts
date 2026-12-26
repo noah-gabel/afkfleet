@@ -29,7 +29,7 @@ export interface PresetParts {
 }
 
 /** D6: the first run and the person's own Minecraft, in the places other screens have for them. */
-export interface SetupParts {
+interface SetupParts {
   /** The sheet that takes a bot from nothing to running, or on from where it is: `bot`. */
   AddBot: ComponentType<{
     bot: string | null;

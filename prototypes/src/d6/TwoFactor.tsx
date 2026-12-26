@@ -1,6 +1,6 @@
 // 2FA (D6): the picture for the phone, the six boxes, then the recovery codes. The picture is drawn here
-// and leads nowhere, and every key and code is made up. In option E, and with the new first screens, one sees
-// that the digits are right before the page goes on, and that the codes are safe once the person says so.
+// and leads nowhere, and every key and code is made up. One sees that the digits are right before the page
+// goes on, and that the codes are safe once the person says so.
 import { CheckIcon } from "lucide-react";
 import {
   type ClipboardEvent,
@@ -18,7 +18,6 @@ import { drive } from "../shared/motion/engine";
 import { mannerOf } from "../shared/motion/styles";
 import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
-import { useLively } from "./lively";
 import { Tick } from "./Tick";
 
 const KEY = "DEMO DEMO DEMO DEMO";
@@ -82,14 +81,13 @@ export function Digits({
   const right = useRef(onRight);
   right.current = onRight;
   const isRight = typed.length === 6 && !isWrong;
-  const isLively = useLively();
   useEffect(() => {
     const boxes = row.current;
     if (!isRight || boxes === null) {
       return;
     }
     const manner = mannerOf(boxes);
-    if (!isLively || manner.reduced) {
+    if (manner.reduced) {
       right.current();
       return;
     }
@@ -99,7 +97,7 @@ export function Digits({
     }
     const timer = window.setTimeout(() => right.current(), manner.beat(SEEN_RIGHT));
     return () => window.clearTimeout(timer);
-  }, [isRight, isLively]);
+  }, [isRight]);
   const focus = (at: number) =>
     row.current?.querySelectorAll("input")[Math.max(0, Math.min(5, at))]?.focus();
   /** `digits` go in from the box `at` on. */
@@ -139,7 +137,7 @@ export function Digits({
             aria-label={`Digit ${at + 1} of 6`}
             aria-invalid={isWrong}
             data-motion="digit-right"
-            data-right={(isLively && isRight) || undefined}
+            data-right={isRight || undefined}
             // One stop for the Tab key: the next box that's empty.
             tabIndex={at === Math.min(typed.length, 5) ? 0 : -1}
             value={typed.charAt(at)}
@@ -235,7 +233,6 @@ export function RecoveryCodes({
 }) {
   const codes = useMemo(() => fakeCodes(which), [which]);
   const [saved, setSaved] = useState(false);
-  const isLively = useLively();
   const list = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
     if (saved) {
@@ -258,7 +255,7 @@ export function RecoveryCodes({
         {codes.map((code) => (
           <li key={code} className="flex items-center justify-between gap-2">
             {code}
-            {saved && isLively ? (
+            {saved ? (
               <span data-motion="code-saved" className="inline-flex text-success select-none">
                 <CheckIcon aria-hidden className="size-4" />
               </span>
@@ -279,15 +276,9 @@ export function RecoveryCodes({
         className="mt-auto w-full"
         onClick={onDone}
       >
-        {isLively ? (
-          <Become as={saved ? "saved" : "first"} back={!saved}>
-            {saved ? next : "Save them first"}
-          </Become>
-        ) : saved ? (
-          next
-        ) : (
-          "Save them first"
-        )}
+        <Become as={saved ? "saved" : "first"} back={!saved}>
+          {saved ? next : "Save them first"}
+        </Become>
       </Button>
     </>
   );
