@@ -529,3 +529,47 @@ Asked because the last page of "Add a bot" said "Start AfkBot1" also when nothin
 - **Chosen:** while the account waits for approval the button reads "Start when approved", with a line under it naming who approves; once approved, and for the Owner, "Start AfkBot1".
 - **Not chosen:** one wording always.
 - **Reason (the design track's, accepted):** a button says what the press does.
+
+### D6-21. The page says what happens to the account, not which one to use (2026-12-26)
+Asked because "Use your second account, not the one you play on" left a friend with one account without an answer.
+- **Chosen, in the user's words:** "I would remove the saying of use your second account and focus more on what's happening to one account, like saying whilst in use you can't play on the account while afking it or something more fitting."
+- **Not chosen:** adding a sentence for people with one account (the design track's recommendation); the sentence as built; "a bot needs an account of its own".
+- **What it binds:** "Use your second account" goes, here and wherever else the first run says it. The page says what holds for any account a bot plays on.
+- **The design track's wording, to be shown in the prototype before it counts:** "A bot plays on an account that owns Minecraft: Java Edition. While the bot is online, you can't play on that account yourself: stop the bot first, or use 'Play as this bot'. What happens if you join anyway is said where you choose the server."
+
+### D6-22. Recovery codes that were never saved are said until new ones are made (2026-12-26)
+Asked because someone can close the app on the page that shows the recovery codes: 2FA is on then, and the codes were never saved.
+- **Chosen:** say it until fixed: after the next sign-in the start card says that no recovery codes are saved, with a button that makes new ones.
+- **Not chosen:** nothing; the codes' page again at once, in the way.
+- **What it binds:** the server knows whether the person confirmed the codes as saved, and the app can ask it. **To check against today's server:** whether that's kept, and how a person makes new recovery codes today.
+
+### D6-23. A Member's limit is 10 accounts, said before linking, and an admin can raise it per person (2026-12-26)
+Asked because someone at the limit went through Microsoft's sign-in and was told only afterwards that it's one too many.
+- **Chosen, in the user's words:** "The limit should be way higher like 10 per member. Say so before the linking process so the user saves the time and add a feature for the admins to set that limit higher per user."
+- **What it binds:**
+  - **The default becomes 10.** Today it's 3, one value for the whole fleet in the server's configuration (`max_per_member`, 1 to 100), set by the host.
+  - **"Add a bot" says it before its first page** when the person is at their limit: how many they have, and that an admin can raise it or an account can be removed under Accounts. No sign-in at Microsoft is started for nothing. The app gets the person's limit and count for it.
+  - **New on the server: a limit per person,** which an admin sets, with an audit entry. It's the build track's to plan.
+- **The design track's readings, not asked:** "admins" means the fleet's Owner and its Admins; the limit can only be raised above the fleet's default, up to the bound the configuration has today (100); where it's set is the user's row under Admin, which is drawn with that screen (D5).
+
+### D6-24. "They're the same" stays at the certificate (2026-12-26)
+Asked because a certificate file and the invitation's fingerprint usually come from the same person, so their agreeing shows that they belong together and not that they're honest.
+- **Chosen:** as built: "They're the same."
+- **Not chosen (the design track's recommendation):** "The file fits the invitation", with a line that both came from whoever invited the person.
+
+### D6-25. After a new Minecraft version, "This PC" speaks about the launcher and the pictures (2026-12-26)
+Asked because a finished setup is out of date in two ways after a version bump, and "This PC" spoke only about the launcher.
+- **Chosen:** both in one notice, each with its own button: test your Minecraft again, and get the new pictures.
+- **Not chosen:** the launcher alone.
+- **What it binds:** until the new pictures are fetched the old ones stay in use, and an item they don't have shows the app's own drawing. "This PC" keeps the version the pictures came from, beside the version the test passed with.
+
+### D6: settled without a question (2026-12-26)
+Open points of `D6-setup.md` that an answer above settled, or that only concerned an option not chosen:
+- **Which option; the invitation as one text to paste; whether the first run mentions the game's pictures:** D6-1. "This PC" lives under Profile, as built.
+- **Two connections before there's a bot:** it's the order the user asked for (D6-1). Each can be put off with "Later".
+- **What the game shows when "AfkFleet" is clicked without the app:** D6-7.
+- **Whether the fleet's Owner or an Admin may take a bot back:** D6-4.
+- **The sentences before linking:** D6-5 and D6-21. Their other words are as the user tried them.
+- **Only for options not chosen:** whether B and C nudge after a day, D's first offer on the card, A's rail of twelve steps.
+- **Decided by the design track:** the Owner's very first sign-in (2FA, recovery codes) is shown in the joined prototype; it's the guide's own pages without the invitation.
+- **Left with the user:** the name of the app on Microsoft's real page, and the way to take the access away there, are checked nowhere. Somebody has to look at the real page once, with their own account.
