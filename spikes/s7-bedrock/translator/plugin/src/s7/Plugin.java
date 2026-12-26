@@ -61,6 +61,7 @@ public final class Plugin extends ViaProxyPlugin {
         for (final State state : State.values()) {
             wrap(down, state, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);
         }
+        Login.honestDevice();
         System.out.println("S7: the plugin is on");
     }
 
