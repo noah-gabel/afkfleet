@@ -184,8 +184,11 @@ function FirstRunChoices({
 }) {
   const { world, act } = useWorld();
   const atDoor = !world.ready && world.setup?.door.step === "connect";
-  // The Owner was never invited: what they know is their server's address.
-  const isOwner = world.setup?.role === "Owner";
+  // The Owner was never invited: what they know is their server's address. The new first screens ask for
+  // that alone from everybody who says they have a sign-in.
+  const isOwner =
+    world.setup?.role === "Owner" ||
+    (choices.first === "new" && world.setup?.door.way === "sign-in");
   return (
     <>
       {choices.who === "new" ? (
@@ -215,7 +218,7 @@ function FirstRunChoices({
         <BarButton
           title={
             isOwner
-              ? "The address the Owner gave their own server"
+              ? "The address of the server the sign-in is on"
               : "What the friend has in the clipboard: the message their admin sent"
           }
           onClick={() =>

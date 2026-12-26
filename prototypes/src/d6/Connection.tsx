@@ -8,7 +8,7 @@ import { Logo } from "../shared/Brand";
 import { BotHead } from "../shared/icons";
 import { arrive } from "../shared/motion/acts";
 import { drive } from "../shared/motion/engine";
-import { FOREVER, mannerOf } from "../shared/motion/styles";
+import { mannerOf } from "../shared/motion/styles";
 import { cx } from "../shared/ui";
 import { type GameRun, gameNameOf, isAwaited } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
@@ -29,8 +29,8 @@ const meetsOf = (game: GameRun | null): Meets =>
 /** How far afkfleet's line goes to the middle. */
 const REACHES: Readonly<Record<Meets, number>> = { apart: 0, reaches: 0.35, waits: 1, met: 1 };
 /** When, after the game's line set off, the two ends give, and when the tick stands, in ms. */
-const ENDS_GIVE = 200;
-const TICK_COMES = 260;
+const ENDS_GIVE = 250;
+const TICK_COMES = 290;
 /** The ends' push towards each other, in pixels a millisecond. */
 const PUSH = 0.16;
 
@@ -52,9 +52,9 @@ export function Connection({ game }: { game: GameRun | null }) {
         return;
       }
       const manner = mannerOf(bar.current);
-      // Opened as it is, or with less motion, it stands there. A line doesn't swing past its end.
+      // Opened as it is, or with less motion, it stands there. What swings past the middle is cut off.
       const isStill = before === null || manner.reduced;
-      const goal = { to, spring: manner.spring("go", isStill ? 1 : 3, FOREVER) };
+      const goal = { to, spring: manner.spring("go", 2, bar.current.offsetWidth) };
       drive(bar.current, { scaleX: isStill ? { ...goal, from: to } : { ...goal, from } });
     };
     line(ours, REACHES[meets], REACHES[before ?? meets]);

@@ -160,6 +160,7 @@ export function Welcome({ children }: { children: ReactNode }) {
         <span
           ref={card}
           aria-hidden="true"
+          data-name="welcome-window"
           data-motion="welcome-window"
           className="absolute inset-0 -z-10 m-0! surface-sheet"
         />
@@ -179,7 +180,14 @@ function useStop(plays: boolean, onStop: () => void) {
     if (!plays) {
       return;
     }
-    const press = () => stop.current();
+    const press = ({ target }: PointerEvent) => {
+      stop.current();
+      // The focus is on the greeting now, and the press doesn't take it away again.
+      if (target instanceof Element && target.closest('[data-name="main-window"]') !== null) {
+        const keep = (event: MouseEvent) => event.preventDefault();
+        window.addEventListener("mousedown", keep, { capture: true, once: true });
+      }
+    };
     const key = (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
@@ -219,11 +227,7 @@ function Greeting() {
   const [isRead] = useState(setup?.hasRead !== false);
   return (
     <div data-name="greeting" className="flex flex-col items-start gap-0.5">
-      <h2
-        tabIndex={-1}
-        data-motion="welcome-greeting"
-        className="relative z-10 type-hero outline-none"
-      >
+      <h2 tabIndex={-1} data-motion="welcome-greeting" className="relative z-10 type-hero">
         {wasBack ? "Welcome back" : "Welcome"}, {me}
       </h2>
       <p className="text-muted-foreground">

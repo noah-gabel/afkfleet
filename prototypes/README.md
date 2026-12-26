@@ -6,7 +6,7 @@ It holds four topics:
 
 - **D1, structure and navigation:** five ways to structure the app, as [docs/design/D1-structure.md](../docs/design/D1-structure.md) describes them. Option E was chosen.
 - **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E. Option A was chosen; B and C stay as they were.
-- **D6, the first run:** four ways to lead a new friend from the installer to a running bot, and to set up their own Minecraft for “Play as this bot”, as [docs/design/D6-setup.md](../docs/design/D6-setup.md) describes them, inside D1's option E, D3's option A and D9. **It's the one to choose now;** option D is the one the reviews led to.
+- **D6, the first run:** five ways to lead a new friend from the installer to a running bot, and to set up their own Minecraft for “Play as this bot”, as [docs/design/D6-setup.md](../docs/design/D6-setup.md) describes them, inside D1's option E, D3's option A and D9. **It's the one to choose now;** option D is the one the reviews led to, and option E the user's own. Beside them stands a second choice, the first screens as they were or new.
 - **D9, server presets:** what a bot knows about a server, as [docs/design/D9-presets.md](../docs/design/D9-presets.md) describes it, inside D1's option E and D3's option A. It's one version, built as the user decided it (D9-1 to D9-14). **A link without a topic opens it.**
 
 Over all of them lies **D2, how it looks and moves**, as [docs/design/D2-look-and-motion.md](../docs/design/D2-look-and-motion.md) describes it: three looks for every screen, and three styles of motion, each chosen by itself in the bar.
@@ -38,7 +38,8 @@ Then open `http://localhost:5190`.
 | `node scripts/shots.mjs` | D1's screenshots, into `target/shots/d1/` |
 | `node scripts/shots-d3.mjs` | D3's screenshots, into `target/shots/d3/` |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
-| `node scripts/task-d6.mjs` | Does D6's task in each option, as a Member, an Admin and the Owner, by mouse and by keyboard alone, in both windows, counts its pages and clicks, and checks that every stop on the way shows its focus, into `target/shots/d6/task.md`; `mine` does it in the user's own file, with the themes the other way round, a letter in one option alone. About half an hour |
+| `node scripts/task-d6.mjs` | Does D6's task in each option, as a Member, an Admin and the Owner, by mouse and by keyboard alone, in both windows, counts its pages and clicks, and checks that every stop on the way shows its focus, into `target/shots/d6/task.md`; `mine` does it in the user's own file, with the themes the other way round, a letter in one option alone, `new` with the new first screens alone. Without it they're tried in one option of each file. About forty minutes |
+| `node scripts/measure-d6.mjs` | Measures the welcome, the connection and what else D6 adds to the motion: when each part begins and stands at speed 1. Then it ends the welcome by a press and by keys. Into `target/shots/d6/measured.md` |
 | `node scripts/check-invitation.mjs` | Checks what the door reads out of a pasted text, and what it refuses |
 | `node scripts/shots-d9.mjs` | D9's screenshots, into `target/shots/d9/`; words take only the ways with one of them in their title, such as `maker` |
 | `node scripts/check-schedule.mjs` | Checks the schedule's rules on the days the clocks change, on PCs in four time zones |
@@ -65,7 +66,8 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | Parameter | Values | What it chooses |
 |---|---|---|
 | `topic` | `d1`, `d3`, `d6`, `d9` | The topic: Structure, What a bot does, First run, or Presets. Without it, D9 |
-| `o` | D1: `a` to `e`; D3: `a`, `b`, `c`; D6: `a` to `d` | The option. In D3: Jobs, Templates, Routine. In D6: One guide, A list, When needed, One card. D9 has none |
+| `o` | D1: `a` to `e`; D3: `a`, `b`, `c`; D6: `a` to `e` | The option. In D3: Jobs, Templates, Routine. In D6: One guide, A list, When needed, One card, and a guide, then a card. D9 has none |
+| `first` | `old`, `new` | D6: the first screens, as they were or new (**First screens**). It goes with every option. Without it, as they were |
 | `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
 | `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 2 |
 | `lab` | `open` | The motion lab is open instead of the app (below) |
@@ -91,7 +93,7 @@ For example `#topic=d9&who=admin&w=1100&t=dark`, or `#topic=d3&only=a&who=new&w=
 **Start over**, or another person, makes new data. Switching the option differs between the topics:
 
 - **D1 keeps it:** its options share one fake world, so the same bots can be compared in all five.
-- **D3 and D6 start over,** as Start over does. So all their options are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
+- **D3 and D6 start over,** as Start over does. The first screens are no option: switching them leaves you where you are. So all their options are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
 
 ## The looks and the motion
 **Look** in the bar changes every screen of all topics at once, without losing your place:
@@ -130,7 +132,7 @@ What may move, and when (D2-7, D2-8):
 ## Trying the first run
 Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.
 
-**The task, the same in each option: “Your friend invited you. Get a bot online on HugoSMP, and then play as it yourself once.”** The invitation is in the clipboard: **Paste the invitation** in the bar puts it in. Do it in **A**, **B**, **C** and **D**; each begins from the same start. Then once **As: Owner**, who types their server's address (**Paste the address**), signs in, and whose bot waits for nobody.
+**The task, the same in each option: “Your friend invited you. Get a bot online on HugoSMP, and then play as it yourself once.”** The invitation is in the clipboard: **Paste the invitation** in the bar puts it in. Do it in **A**, **B**, **C**, **D** and **E**; each begins from the same start. Then once **As: Owner**, who types their server's address (**Paste the address**), signs in, and whose bot waits for nobody.
 
 What isn't yours to do in it:
 
@@ -145,6 +147,35 @@ What isn't yours to do in it:
 | **B · A list** | “Getting started” on the overview. **Put it away**, and bring it back under your name, **Profile**, “This PC” |
 | **C · When needed** | The empty overview, and nothing more until it's needed: “Your Minecraft” comes with the first **Play as this bot**, the pictures with one line under the first inventory |
 | **D · One card** | One card over the bots, with the next thing alone: add your first bot, who it waits for, and once it's online two offers, one after the other. **No thanks** ends each for good. After that there's no card |
+| **E · Guide, then a card** | A guide with no bot in it: joining, how your account is handled, this PC, ready. **Later** puts one thing off, **Finish later** the rest. Its last page becomes the app, with a welcome. There a card adds the first bot, and offers only what you left for later |
+
+### Option E, and the new first screens
+**E** does once what's done once. Its rail names four stages, **Joining**, **Your account**, **This PC** and **Ready**, and only counts the pages in one (“2 of 5”).
+
+- **Leaving it:** once you've signed in, **Finish later** stands under the rail. In the app the greeting says where the rest is: “This PC” under **Profile**, and how your account is handled under **Accounts**.
+- **Closing it in the middle:** **Close afkfleet and open it again** comes back to the page you were on.
+- **Another PC:** as the **User**, **Sit down at a new PC**, **Fill in this page**, and sign in. The guide then has only this PC's two pages, and the app says “Welcome back”.
+- **The welcome** plays once, when the guide gives way to the app. Any press or key ends it. To see it again: **Make it happen**, **Go to the setup's last page**, then **Open afkfleet**. **Leave the setup half-way** goes straight into the app.
+- **The card** says who the bot waits for, as in D. Once it's online the card offers what you left. If you left nothing, it says once how to play as the bot, and is gone at the next visit.
+
+**First screens: New**, beside the option, changes the pages before you're signed in, in every option:
+
+- **The first page** has the name, one line and two ways in. You can also paste right there, without choosing one.
+- **An invitation** is answered at once: what was found in it takes the field's place, with the server's name large. A wrong one stays in the field, and what's wrong stands under it. A certificate is asked for only where the fleet has its own.
+- **A sign-in** asks for the server's address, then for your name and password.
+
+Good to compare: `#topic=d6&o=e&first=new`, and `#topic=d6&o=d&first=old` beside `#topic=d6&o=d&first=new`.
+
+### What changed in “Add a bot”
+In A to E it begins at Microsoft's code now. **How your account is handled** was the page before it, each time. It's read once:
+
+| Option | Where it's read |
+|---|---|
+| **A** | On the guide's own page before the first code |
+| **B, C, D** | Before the very first bot, once. Later bots begin at the code |
+| **E** | In the guide, before there's any bot |
+
+In all of them it stays under **Accounts**, **How your account is handled**. What the page said and one needs at the code stands there: that Microsoft's page names another app, and the warning about codes from others. That the bot steps aside when you join HugoSMP yourself stands where you choose HugoSMP.
 
 ### What changed in A, B and C
 They were built before the reviews. What was wrong or missing is put right in all of them:
@@ -160,6 +191,7 @@ They were built before the reviews. What was wrong or missing is put right in al
 |---|---|
 | What the door doesn't take | At the door, **Make it happen**: **Paste an address that hides another one**, and the three below it. Each says what's wrong and leaves the text as it was |
 | An address alone, a used invitation, a server that doesn't answer | The same: **Paste only the address**, and the two below it |
+| The setup left half-way | In E: **Leave the setup half-way** |
 | Getting back in | **You closed afkfleet before your 2FA was set up**, or, at “Scan this”, **Close afkfleet and open it again**. **Sit down at a new PC** shows the door to someone who has a sign-in |
 | A fleet with its own certificate | **Paste one of a fleet with its own certificate**, then **Choose the file**: the two fingerprints are compared. **Choose a certificate file that's another one** shows them differ |
 | Wrong digits, and used ones | Type `000000`; every other six digits are right. On the page after the recovery codes, the ones you used before (`246810`) are refused |
@@ -371,16 +403,19 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D9: what the bot sees | `sidebar-sheet`, `game-sidebar`, `game-sidebar-title`, `sidebar-line`, `menu-sheet`, `menu-opens`, `menu-waits`, `off-its-spot`, `game-menu`, `game-menu-title`, `menu-button`, `answers-sheet`, `server-answer`, `use-with-blanks`, `look-refused` |
 | D9: on a bot's screens | `bot-preset`, `only-the-name`, `newer-version`, `newer-version-sheet`, `preset-deleted`, `keep-deleted`, `pick-another`, `own-deleted`, `use-another`, `pick-preset`, `pick-means`, `use-this`, `preset-changed`, `accept-change`, `keep-old`, `held-job`, `put-it-right`, `tell-who-fixes`, `copied-text`, `unsure-payout`, `unsure-said`, `it-arrived`, `leave-stopped`, `add-the-answer`, `types-on-account`, `command-names`, `rules-note`, `use-a-preset`, `not-known`, `only-view` |
 | D6: the door | `door-connect`, `invitation-field`, `found-in-invitation`, `cant-use-it`, `fleet-address`, `invite-code`, `has-sign-in`, `only-known-fleets`, `no-answer`, `certificate`, `has-certificate`, `choose-certificate`, `fingerprint`, `fingerprints`, `fingerprints-compared`, `compared-fingerprint`, `connect`, `cancel-waiting`, `door-sign-in`, `sign-in-name`, `sign-in-password`, `sign-in-again`, `invite-filled-in`, `invite-refused`, `sign-in-instead`, `another-invitation`, `make-sign-in`, `door-log-in`, `log-in`, `log-in-wrong`, `door-2fa`, `qr-code`, `key-as-text`, `copy-key`, `six-digits`, `no-phone`, `door-codes`, `recovery-codes`, `copy-recovery`, `saved-them`, `codes-done`, `door-next-code`, `door-log-in-code` |
-| D6: adding a bot | `add-bot-sheet`, `before-linking`, `get-code`, `microsoft-code`, `right-browser`, `open-microsoft`, `own-code-only`, `link-ended`, `open-accounts`, `signed-in-as`, `wrong-account`, `wrong-account-confirm`, `plays-on-hugo`, `plays-elsewhere`, `server-address`, `take-address`, `ready-summary`, `steps-aside-unsure`, `starts-later`, `goes-on`, `start-it` |
-| D6: a person's own Minecraft | `your-minecraft`, `found-launchers`, `own-account-stays`, `old-version`, `next`, `shortcut-drop`, `right-click-drawing`, `instance-name`, `no-instance`, `server-entry`, `entry-values`, `entry-name`, `entry-address`, `here-first`, `add-server-drawing`, `failed-to-connect-drawing`, `test-it`, `skip-test`, `meanwhile`, `open-launcher`, `it-works`, `game-line`, `test-failed`, `keep-waiting`, `other-version`, `by-hand`, `try-again`, `done` |
+| D6: the new first screens | `door-hello`, `what-it-is`, `way-invitation`, `way-sign-in`, `first-heads`, `door-paste`, `to-hello`, `look-at-it`, `door-found`, `for-role`, `its-code`, `connect-back`, `door-address` |
+| D6: how the account is handled | `how-handled`, `handled-sheet`, `account-handled` |
+| D6: adding a bot | `add-bot-sheet`, `before-linking`, `get-code`, `code-back`, `microsoft-code`, `another-app`, `right-browser`, `open-microsoft`, `own-code-only`, `link-ended`, `open-accounts`, `signed-in-as`, `wrong-account`, `wrong-account-confirm`, `plays-on-hugo`, `plays-elsewhere`, `server-address`, `take-address`, `ready-summary`, `steps-aside`, `steps-aside-unsure`, `starts-later`, `goes-on`, `start-it` |
+| D6: a person's own Minecraft | `your-minecraft`, `found-launchers`, `own-account-stays`, `old-version`, `next`, `shortcut-drop`, `right-click-drawing`, `instance-name`, `no-instance`, `server-entry`, `entry-values`, `entry-name`, `entry-address`, `here-first`, `add-server-drawing`, `failed-to-connect-drawing`, `test-it`, `skip-test`, `meanwhile`, `open-launcher`, `it-works`, `game-line`, `test-failed`, `keep-waiting`, `other-version`, `by-hand`, `try-again`, `done`, `connection` |
 | D6: a bot that isn't there yet | `not-yet`, `go-on`, `change-waiting`, `remove-bot`, `remove-bot-confirm`, `was-refused`, `see-refused`, `add-again` |
 | D6: playing as a bot | `play-as`, `card-play`, `on-its-way`, `play-failed`, `change-minecraft`, `leave-it`, `playing`, `see-game`, `hand-back`, `somebody-plays`, `take-back`, `take-back-confirm` |
 | D6: the accounts | `remove-account`, `remove-account-confirm`, `at-microsoft` |
-| D6: this PC and the pictures | `this-pc`, `set-up-minecraft`, `renew-minecraft`, `test-minecraft`, `change-pictures`, `show-list`, `pictures-offer`, `offer-pictures`, `decline-pictures`, `game-pictures`, `compare-pictures`, `no-pictures-here`, `look-here`, `keep-drawn`, `download`, `download-progress`, `choose-file` |
+| D6: this PC and the pictures | `this-pc`, `set-up-minecraft`, `renew-minecraft`, `test-minecraft`, `change-pictures`, `show-list`, `pictures-offer`, `offer-pictures`, `decline-pictures`, `game-pictures`, `compare-pictures`, `no-pictures-here`, `look-here`, `keep-drawn`, `download`, `download-progress`, `choose-file`, `the-file` |
 | D6, option A | `guide-rail`, `guide-stop`, `guide-starts`, `started-bot`, `later`, `leave-guide`, `guide-ready`, `open-app`, `back-into-guide`, `go-on-with-guide`, `drop-guide` |
 | D6, option B | `getting-started`, `add-line`, `approve-line`, `where-line`, `job-line`, `minecraft-line`, `pictures-line`, `put-list-away`, `list-goes` |
 | D6, option C | `add-first-bot` |
 | D6, option D | `next-thing`, `add-first-bot`, `go-on`, `see-waiting`, `copy-reminder`, `see-refused`, `set-it-up`, `no-thanks` |
+| D6, option E | `guide-rail`, `guide-stage`, `stage-note`, `stage-here`, `finish-later`, `guide-account`, `later`, `guide-ready`, `ready-summary`, `set-up-now`, `found-again`, `open-app`, `main-window`, `welcome-window`, `greeting`, `next-thing`, `ready-already`, `see-online` |
 | D6: what an admin sends | `invites`, `invite-someone`, `invite-sheet`, `make-invitation`, `invitation-text`, `copy-invitation` |
 | Workshop | `workshop`, `script-row`, `script`, `script-text`, `script-example-row`, `script-example`, `script-declares`, `friend-sees` |
 | Admin | `admin`, `admin-people`, `admin-agents`, `admin-audit`, `approvals`, `approval-row`, `users`, `user-row`, `invites`, `invite-row`, `agent-row`, `filters` |
@@ -418,12 +453,12 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/d1/` | D1's five shells: `a/` to `e/` |
 | `src/d3/` | D3's three ways to say what a bot does: `a/`, `b/` and `c/`. Each turns its own setup into the same kind of plan for the fake bot. `shared/` holds what they have in common, such as the item window |
 | `src/d9/` | D9's screens: the list of servers, the shipped preset, one's own, the preset maker (`Maker.tsx`) with its sheets (`Looks.tsx`), the sidebar and the menu as the game draws them, and what a bot's screens say |
-| `src/d6/` | D6's screens: the door (`Door.tsx`, `TwoFactor.tsx`), adding a bot (`AddBot.tsx`, `Linking.tsx`), “Your Minecraft”, the game's pictures, playing as a bot, “This PC”, and the four options: `Guide.tsx` (A), `GettingStarted.tsx` (B), C, which is the app itself, and `NextCard.tsx` (D) |
+| `src/d6/` | D6's screens: the door (`Door.tsx`, `TwoFactor.tsx`, and the new first screens in `FirstScreens.tsx`), adding a bot (`AddBot.tsx`, `Linking.tsx`), “Your Minecraft”, the game's pictures, playing as a bot, “This PC”, and the five options: `Guide.tsx` (A), `GettingStarted.tsx` (B), C, which is the app itself, `NextCard.tsx` (D and E), and E's `StartGuide.tsx`, `Stages.tsx` (its rail) and `Welcome.tsx` |
 | `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D6 and D9 are made of |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
 
 ## How the motion works
-- **One engine** (`engine.ts`) moves everything on springs, one step a frame. Whatever is under way keeps its place and its speed when it gets another goal: that's why everything can be turned around. It writes only transforms, opacity and, where a style asks for it, a blur. The one exception is the column's fold: the column gets its width at each step, while the page beside it is laid out once, for the width it ends with, and only moved.
+- **One engine** (`engine.ts`) moves everything on springs, one step a frame. Whatever is under way keeps its place and its speed when it gets another goal: that's why everything can be turned around. It writes only transforms, opacity and, where a style asks for it, a blur. One thing moves without it: the mark on D6's new first screen, which sways and breathes in `src/tokens.css` while nothing else happens. It goes with the panel's speed, and stands still with reduced motion. The one exception is the column's fold: the column gets its width at each step, while the page beside it is laid out once, for the width it ends with, and only moved.
 - **The styles** (`styles.ts`) hold the times, and `acts.ts` what arriving, leaving, moving and changing mean in each.
 - **What's gone is gone at once** for the app. What's seen leaving is a copy nobody can click, so nothing waits for a motion.
 - **To use it:** `Sheet` and `Menu` grow by themselves (`useGrowth`); a list whose parts have a `data-key` inside `Moves` moves them; `Become` is for what changes inside a control, `Rolling` for a number, `useStacks` for slots.

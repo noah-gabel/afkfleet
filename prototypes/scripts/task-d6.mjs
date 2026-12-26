@@ -2,12 +2,15 @@
 // bot online on HugoSMP, and then play as it yourself once." By mouse at both sizes, counting the pages one
 // has to do something on, the clicks and the fields; and by keyboard alone at both sizes, where every stop of
 // the Tab key on the way has to show its focus whole. The friends' file is dark at 800×600 and light at
-// 1100×720, the user's own the other way round, so both together have each size in each theme. What isn't the person's own doing (the admin's word) is done
-// for them and counts nothing. Nobody invites the Owner: they type their server's address and sign in.
+// 1100×720, the user's own the other way round, so both together have each size in each theme. What isn't the
+// person's own doing (the admin's word) is done for them and counts nothing. Nobody invites the Owner: they
+// type their server's address and sign in. All of that is with the first screens as they were, and then once
+// more with the new ones: in the friends' file for E, in the user's own for D.
 //
 // Run `pnpm single` first, then from this folder: `node scripts/task-d6.mjs`; with `mine`, in the user's own
-// file; with `a`, `b`, `c` or `d`, only that option. It writes target/shots/d6/task.md, unless it's asked for
-// some options alone, and ends with 1 if the task couldn't be done somewhere. About half an hour.
+// file; with `a`, `b`, `c`, `d` or `e`, only that option, and with `new` beside it only the new first screens.
+// It writes target/shots/d6/task.md, unless it's asked for some options alone, and ends with 1 if the task
+// couldn't be done somewhere. About forty minutes.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -21,7 +24,8 @@ const INVITATION = `You're invited to afkfleet.
 Server: https://fleet.example.com
 Invite code: afk_iv_DEMO-7Q2M`;
 const isMine = process.argv.includes("mine");
-const given = process.argv.slice(2).filter((one) => one !== "mine");
+const isNew = process.argv.includes("new");
+const given = process.argv.slice(2).filter((one) => one !== "mine" && one !== "new");
 const file = isMine ? MINE : FILE;
 if (!existsSync(file)) {
   throw new Error(`${file} isn't there: run pnpm ${isMine ? "mine" : "single"} first`);
@@ -31,13 +35,15 @@ if (!existsSync(file)) {
 const press = (name, words = "") => ({ name, words });
 /** Type `text` into the field of the part called `into`. */
 const type = (into, text) => ({ name: into, words: "", text });
+/** Paste `text` into the field of the part called `into`. */
+const paste = (into, text) => ({ ...type(into, text), isPasted: true });
 const ADMIN = { admin: true };
 /** Until the bot is seen online, before anything else is asked. */
 const ONLINE = { online: true };
 
 const PASSWORD = "four words in a row";
 const DOOR = [
-  type("invitation-field", INVITATION),
+  paste("invitation-field", INVITATION),
   press("connect"),
   type("sign-in-name", "robin"),
   type("sign-in-password", PASSWORD),
@@ -57,9 +63,13 @@ const OWNERS_DOOR = [
   press("log-in"),
   type("six-digits", "246810"),
 ];
+/** The same doors through the new first screens. */
+const NEW_DOOR = [press("way-invitation"), ...DOOR];
+const OWNERS_NEW_DOOR = [press("way-sign-in"), ...OWNERS_DOOR];
 /** In one sitting. After it an admin approves it, and the bot begins by itself. */
-const bot = (waits) => [
-  press("get-code"),
+const bot = (waits, hasPage = true) => [
+  // How the account is handled: in E the guide has said it.
+  ...(hasPage ? [press("get-code")] : []),
   press("open-microsoft"),
   press("plays-on-hugo"),
   press("job-choice", "AFK"),
@@ -95,9 +105,33 @@ const TASKS = {
   ],
   c: (door, waits) => [...door, press("add-first-bot"), ...bot(waits), press("play-as"), ...PRISM],
   d: (door, waits) => [...door, press("add-first-bot"), ...bot(waits), press("play-as"), ...PRISM],
+  e: (door, waits) => [
+    ...door,
+    press("next"),
+    ...PRISM,
+    press("done"),
+    press("later"),
+    press("open-app"),
+    press("add-first-bot"),
+    ...bot(waits, false),
+    press("play-as"),
+  ],
 };
-const OPTIONS = { a: "A, one guide", b: "B, a list", c: "C, when needed", d: "D, one card" };
+const OPTIONS = {
+  a: "A, one guide",
+  b: "B, a list",
+  c: "C, when needed",
+  d: "D, one card",
+  e: "E, a guide, then a card",
+};
 const asked = askedOf(Object.keys(OPTIONS), given);
+/** Each option with the first screens it's tried with. */
+const ROUNDS = isNew
+  ? asked.map((o) => ({ o, first: "new" }))
+  : [
+      ...asked.map((o) => ({ o, first: "old" })),
+      ...(given.length === 0 ? [{ o: isMine ? "d" : "e", first: "new" }] : []),
+    ];
 
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ channel: "msedge" });
@@ -159,9 +193,20 @@ const online = (page) =>
 const over = (page) =>
   app(page).getByText("You're playing as").first().waitFor({ timeout: 40_000 });
 
-/** The invitation is pasted; the rest is typed, key by key. */
-const write = (page, { name, text }) =>
-  name === "invitation-field" ? page.keyboard.insertText(text) : page.keyboard.type(text);
+/** What's pasted comes in as from the clipboard, which stays as it is; the rest is typed, key by key. */
+const write = (page, { text, isPasted }) =>
+  isPasted
+    ? page.evaluate((message) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text", message);
+        const event = { clipboardData, bubbles: true, cancelable: true };
+        const field = document.activeElement;
+        if (field.dispatchEvent(new ClipboardEvent("paste", event))) {
+          // Nobody took it over: then the browser puts it in.
+          document.execCommand("insertText", false, message);
+        }
+      }, text)
+    : page.keyboard.type(text);
 
 async function byMouse(page, steps) {
   const pages = [];
@@ -286,17 +331,18 @@ said.push(
 );
 said.push("|---|---|---|---|---|---|---|---|---|");
 const lists = [];
-for (const o of asked) {
-  const option = OPTIONS[o];
+for (const { o, first } of ROUNDS) {
+  const option = `${OPTIONS[o]}${first === "new" ? ", new first screens" : ""}`;
+  const [door, ownersDoor] = first === "new" ? [NEW_DOOR, OWNERS_NEW_DOOR] : [DOOR, OWNERS_DOOR];
   for (const role of ["member", "admin", "owner"]) {
     const isOwner = role === "owner";
-    const steps = TASKS[o](isOwner ? OWNERS_DOOR : DOOR, !isOwner);
+    const steps = TASKS[o](isOwner ? ownersDoor : door, !isOwner);
     const where = `${option}, ${role}`;
     let mouse = null;
     const done = [];
     for (const [w, t] of WINDOWS) {
       const at = `${where}, by mouse at ${w}`;
-      const found = await run(at, { o, role, w, t }, (page) => byMouse(page, steps));
+      const found = await run(at, { o, first, role, w, t }, (page) => byMouse(page, steps));
       done.push(found === null ? "not done" : "done");
       if (mouse !== null && found !== null && counted(mouse) !== counted(found)) {
         failed.push(`${at}: ${counted(found)}, but ${counted(mouse)} in the other window`);
@@ -305,7 +351,7 @@ for (const o of asked) {
     }
     for (const [w, t] of WINDOWS) {
       const at = `${where}, by keys at ${w}`;
-      const tabs = await run(at, { o, role, w, t }, (page) => byKeys(page, steps, at));
+      const tabs = await run(at, { o, first, role, w, t }, (page) => byKeys(page, steps, at));
       done.push(tabs === null ? "not done" : `done, ${tabs} × Tab`);
     }
     said.push(

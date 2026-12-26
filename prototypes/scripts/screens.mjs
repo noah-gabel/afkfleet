@@ -57,6 +57,8 @@ const d6New = (o, role = "member") => ({
   role,
   time: "fast",
 });
+/** The same with the new first screens. */
+const d6First = (o, role) => ({ ...d6New(o, role), first: "new" });
 const d6 = (pc = "prism", o = "b") => ({
   topic: "d6",
   o,
@@ -94,8 +96,88 @@ const FAILS = (end) => [
 ];
 const ENDS = (end) => [...DOOR, press("add-first-bot"), ...TO_CODE, make(end), until("link-ended")];
 
+/** E: from the door into the app, with everything left for later. */
+const LEFT = [...DOOR, press("finish-later"), until("add-first-bot"), wait(1800)];
+const LAST_PAGE = make("Go to the setup's last page");
+
+/** The new first screens, and option E. */
+const D6_NEW = [
+  ["D6, two ways in", d6First("d"), []],
+  ["D6 E, two ways in", d6First("e"), []],
+  ["D6, an invitation to paste", d6First("d"), [press("way-invitation")]],
+  ["D6, what was found", d6First("d"), [PASTE]],
+  ["D6 E, what was found", d6First("e"), [PASTE]],
+  [
+    "D6, found without a code",
+    d6First("d"),
+    [make("Paste only the address"), press("has-certificate")],
+  ],
+  ["D6, found to hide one", d6First("d"), [make("Paste an address that hides another one")]],
+  [
+    "D6, found with a certificate",
+    d6First("d"),
+    [make("Paste one of a fleet with its own certificate"), press("choose-certificate")],
+  ],
+  [
+    "D6, found and silent",
+    d6First("d"),
+    [make("Paste one whose server doesn't answer"), press("connect"), until("no-answer")],
+  ],
+  ["D6, an address to type", d6First("d", "owner"), [press("way-sign-in"), FILL]],
+  [
+    "D6, good to see you",
+    d6First("d", "owner"),
+    [press("way-sign-in"), FILL, press("connect"), until("log-in"), FILL],
+  ],
+  [
+    "D6, saved codes",
+    d6First("d"),
+    [
+      PASTE,
+      press("connect"),
+      until("make-sign-in"),
+      FILL,
+      press("make-sign-in"),
+      until("six-digits"),
+      FILL,
+      until("saved-them"),
+      press("saved-them"),
+    ],
+  ],
+  ["D6 E, the door", d6New("e"), []],
+  ["D6 E, your account", d6New("e"), DOOR],
+  ["D6 E, your Minecraft", d6New("e"), [...DOOR, press("next")]],
+  ["D6 E, the test", d6New("e"), [...DOOR, press("next"), ...PRISM]],
+  [
+    "D6 E, it works",
+    d6New("e"),
+    [...DOOR, press("next"), ...PRISM, press("test-it"), until("it-works")],
+  ],
+  ["D6 E, how items look", d6New("e"), [...DOOR, press("next"), press("later")]],
+  ["D6 E, ready", d6New("e"), [LAST_PAGE]],
+  ["D6 E, the welcome", d6New("e"), [LAST_PAGE, press("open-app"), wait(1800)]],
+  ["D6 E, a bot to add", d6New("e"), [...LEFT, press("add-first-bot")]],
+  [
+    "D6 E, the card waits",
+    d6New("e"),
+    [
+      ...LEFT,
+      press("add-first-bot"),
+      make("You sign in at Microsoft now"),
+      until("plays-on-hugo"),
+      press("plays-on-hugo"),
+      pick("job-choice", "AFK"),
+      press("start-it"),
+    ],
+  ],
+  ["D6 E, the card for a user", { topic: "d6", o: "e", who: "user", time: "fast" }, []],
+  ["D6 D, a bot more", d6("prism", "d"), [press("add-bot")]],
+  ["D6, how it's handled", d6("prism", "d"), [press("nav-accounts"), press("how-handled")]],
+];
+
 /** The screens of the first run and of a person's own Minecraft. */
 const D6 = [
+  ...D6_NEW,
   ["D6, the door", d6New("b"), []],
   ["D6, an invitation pasted", d6New("b"), [PASTE]],
   ["D6, only the address", d6New("b"), [make("Paste only the address")]],
