@@ -1,0 +1,14 @@
+# Spike S7's menus, beside the harness's own plugin. Test-only, never shipped.
+name: s7-menus
+version: "1"
+main: s7.Menus
+api-version: "26.4"
+depend: [afkfleet-harness]
+commands:
+  menu:
+    description: Opens one of the spike's menus.
+    usage: /menu <sell4 | six | cancel | later | closes | again | rows1 … rows6>
+  # Any player's own, so that the bot drives it without an operator: a test server only.
+  s7:
+    description: The tests' controls, from RCON.
+    usage: /s7 <stock | count | delay | ...>

@@ -1,0 +1,319 @@
+package s7;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDamageAbortEvent;
+import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+/**
+ * The menus spike S7 clicks in, as servers' plugins build them, and a log line for what else the
+ * bot does. The clicks, opens and closes themselves are logged by the harness's plugin.
+ */
+public final class Menus extends JavaPlugin implements Listener {
+    private static final int BUTTON = 35;
+    /** How long the server stands still inside every click, as a slow server's plugin does. */
+    private long delay;
+
+    /** One open menu and its kind. */
+    private static final class Holder implements InventoryHolder {
+        private final String kind;
+        private Inventory inventory;
+
+        Holder(final String kind) {
+            this.kind = kind;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return this.inventory;
+        }
+    }
+
+    @Override
+    public void onEnable() {
+        this.getServer().getPluginManager().registerEvents(this, this);
+    }
+
+    private void log(final String what) {
+        this.getLogger().info(what + " tick=" + Bukkit.getCurrentTick() + " nanos=" + System.nanoTime());
+    }
+
+    // --- The menus -----------------------------------------------------------------------------
+
+    private static ItemStack item(final Material what, final int count, final String name, final String... lore) {
+        final ItemStack item = new ItemStack(what, count);
+        item.editMeta(meta -> {
+            meta.displayName(Component.text(name, NamedTextColor.GREEN));
+            final List<Component> lines = new ArrayList<>();
+            for (final String line : lore) {
+                lines.add(Component.text(line, NamedTextColor.GRAY));
+            }
+            meta.lore(lines);
+        });
+        return item;
+    }
+
+    private void open(final Player player, final String kind) {
+        final Holder holder = new Holder(kind);
+        final int rows = switch (kind) {
+            case "sell4" -> 4;
+            case "closes", "again" -> 3;
+            case "rows1", "rows2", "rows3", "rows4", "rows5" -> kind.charAt(4) - '0';
+            default -> 6;
+        };
+        final String title = switch (kind) {
+            case "sell4" -> "Sell Items";
+            case "cancel", "later" -> "Quick Sell";
+            default -> "Menu " + kind;
+        };
+        holder.inventory = Bukkit.createInventory(holder, rows * 9, Component.text(title, NamedTextColor.DARK_GRAY));
+        final int size = holder.inventory.getSize();
+        switch (kind) {
+            // The items go into the first three rows; the last one is the menu's own.
+            case "sell4" -> {
+                for (int slot = 27; slot < BUTTON; slot++) {
+                    holder.inventory.setItem(slot, item(Material.GRAY_STAINED_GLASS_PANE, 1, " "));
+                }
+                holder.inventory.setItem(BUTTON, item(Material.LIME_DYE, 1, "Confirm", "Click to sell", "everything above"));
+            }
+            // Every slot another count, so that a slot taken for another shows.
+            case "six" -> {
+                for (int slot = 0; slot < size; slot++) {
+                    holder.inventory.setItem(slot, item(slot % 2 == 0 ? Material.PAPER : Material.STONE, slot + 1, "Slot " + slot, "Lore " + slot));
+                }
+            }
+            // Five rows for the items, and buttons below.
+            case "cancel", "later" -> holder.inventory.setItem(49, item(Material.LIME_DYE, 1, "Confirm"));
+            default -> {
+                for (int slot = 0; slot < size; slot += 2) {
+                    holder.inventory.setItem(slot, item(Material.PAPER, slot + 1, "Slot " + slot));
+                }
+            }
+        }
+        player.openInventory(holder.inventory);
+        if (kind.equals("closes")) {
+            Bukkit.getScheduler().runTaskLater(this, () -> player.closeInventory(), 20);
+        }
+    }
+
+    @EventHandler
+    public void onClick(final InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof Holder holder)) {
+            return;
+        }
+        if (this.delay > 0) {
+            try {
+                Thread.sleep(this.delay);
+            } catch (final InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        final int raw = event.getRawSlot();
+        switch (holder.kind) {
+            case "sell4" -> {
+                if (raw >= 27 && raw < 36) {
+                    event.setCancelled(true);
+                    if (raw == BUTTON) {
+                        this.sell(event.getWhoClicked(), holder.inventory, 27);
+                    }
+                }
+            }
+            case "cancel" -> {
+                event.setCancelled(true);
+                this.moves(event.getWhoClicked(), holder.inventory, event.getClickedInventory(), event.getSlot(), raw);
+            }
+            // The same a tick later, as a plugin does that opens or changes menus only then.
+            case "later" -> {
+                event.setCancelled(true);
+                final Inventory clicked = event.getClickedInventory();
+                final int slot = event.getSlot();
+                Bukkit.getScheduler().runTask(this, () -> this.moves(event.getWhoClicked(), holder.inventory, clicked, slot, raw));
+            }
+            case "again" -> {
+                event.setCancelled(true);
+                if (event.getWhoClicked() instanceof Player player) {
+                    Bukkit.getScheduler().runTask(this, () -> this.open(player, "again"));
+                }
+            }
+            default -> event.setCancelled(true);
+        }
+    }
+
+    /** Moves the clicked stack over by itself, whatever kind of click it was: in, or back out. */
+    private void moves(final HumanEntity player, final Inventory menu, final Inventory clicked, final int slot, final int raw) {
+        if (raw == 49) {
+            this.sell(player, menu, 45);
+            return;
+        }
+        final ItemStack stack = clicked == null ? null : clicked.getItem(slot);
+        if (stack == null || stack.isEmpty()) {
+            this.log("s7-nothing player=" + player.getName() + " raw=" + raw);
+            return;
+        }
+        final Inventory other = clicked == menu ? player.getInventory() : menu;
+        for (int to = 0; to < (other == menu ? 45 : 36); to++) {
+            final ItemStack there = other.getItem(to);
+            if (there == null || there.isEmpty()) {
+                other.setItem(to, stack.clone());
+                clicked.setItem(slot, null);
+                this.log("s7-moved player=" + player.getName() + " raw=" + raw + (clicked == menu ? " out" : " in") + " to=" + to + " count=" + stack.getAmount());
+                return;
+            }
+        }
+    }
+
+    private void sell(final HumanEntity player, final Inventory menu, final int slots) {
+        int sold = 0;
+        for (int slot = 0; slot < slots; slot++) {
+            final ItemStack stack = menu.getItem(slot);
+            if (stack != null) {
+                sold += stack.getAmount();
+                menu.setItem(slot, null);
+            }
+        }
+        this.log("s7-sold player=" + player.getName() + " count=" + sold);
+    }
+
+    @EventHandler
+    public void onDrag(final InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof Holder) {
+            event.setCancelled(true);
+        }
+    }
+
+    // --- What else the bot does ----------------------------------------------------------------
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDamage(final BlockDamageEvent event) {
+        this.log("s7-dig player=" + event.getPlayer().getName() + " block=" + event.getBlock().getType());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onAbort(final BlockDamageAbortEvent event) {
+        this.log("s7-dig-abort player=" + event.getPlayer().getName() + " block=" + event.getBlock().getType());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onBreak(final BlockBreakEvent event) {
+        this.log("s7-break player=" + event.getPlayer().getName() + " block=" + event.getBlock().getType() + " cancelled=" + event.isCancelled()
+                + " tool=" + event.getPlayer().getInventory().getItemInMainHand().getType());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlace(final BlockPlaceEvent event) {
+        this.log("s7-place player=" + event.getPlayer().getName() + " block=" + event.getBlock().getType() + " cancelled=" + event.isCancelled());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPickup(final EntityPickupItemEvent event) {
+        final Item item = event.getItem();
+        this.log("s7-pickup player=" + event.getEntity().getName() + " item=" + item.getItemStack().getType() + " count=" + item.getItemStack().getAmount());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onInteract(final PlayerInteractEvent event) {
+        this.log("s7-interact player=" + event.getPlayer().getName() + " action=" + event.getAction() + " item=" + event.getMaterial()
+                + " hand=" + event.getHand());
+    }
+
+    /** The server puts a player who moved wrongly back with a teleport of its own. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onTeleport(final PlayerTeleportEvent event) {
+        this.log("s7-teleport player=" + event.getPlayer().getName() + " cause=" + event.getCause());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRespawn(final PlayerRespawnEvent event) {
+        this.log("s7-respawn player=" + event.getPlayer().getName());
+    }
+
+    // --- The controls --------------------------------------------------------------------------
+
+    private static int count(final Inventory inventory, final Material what) {
+        int count = 0;
+        for (final ItemStack stack : inventory.getStorageContents()) {
+            count += stack != null && stack.getType() == what ? stack.getAmount() : 0;
+        }
+        return count;
+    }
+
+    @Override
+    public boolean onCommand(final CommandSender sender, final Command command, final String label, final String[] args) {
+        if (command.getName().equals("menu")) {
+            if (sender instanceof Player player && args.length == 1) {
+                this.open(player, args[0]);
+            }
+            return true;
+        }
+        if (sender instanceof Player || args.length == 0) {
+            return true;
+        }
+        final Player player = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : null;
+        switch (args[0]) {
+            // 36 full stacks of one item.
+            case "stock" -> {
+                final Material what = Material.valueOf(args[2]);
+                for (int slot = 0; player != null && slot < 36; slot++) {
+                    player.getInventory().setItem(slot, new ItemStack(what, what.getMaxStackSize()));
+                }
+            }
+            // Where a player's items are: their own slots, the open menu, the cursor and the ground.
+            case "count" -> {
+                final Material what = Material.valueOf(args[2]);
+                int ground = 0;
+                for (final Item item : Bukkit.getWorlds().getFirst().getEntitiesByClass(Item.class)) {
+                    ground += item.getItemStack().getType() == what ? item.getItemStack().getAmount() : 0;
+                }
+                if (player != null) {
+                    final ItemStack cursor = player.getItemOnCursor();
+                    final Inventory top = player.getOpenInventory().getTopInventory();
+                    sender.sendMessage("own=" + count(player.getInventory(), what) + " menu=" + (top.getHolder() instanceof Holder ? count(top, what) : 0)
+                            + " cursor=" + (cursor.getType() == what ? cursor.getAmount() : 0) + " ground=" + ground);
+                }
+            }
+            // Every stack the server has, by the slot number the player's open screen gives it.
+            case "slots" -> {
+                if (player != null) {
+                    final var view = player.getOpenInventory();
+                    final int size = view.getTopInventory().getHolder() instanceof Holder holder ? holder.inventory.getSize() + 36 : 0;
+                    final StringBuilder out = new StringBuilder("slots=" + size);
+                    for (int slot = 0; slot < size; slot++) {
+                        final ItemStack stack = view.getItem(slot);
+                        if (stack != null && !stack.isEmpty()) {
+                            out.append(' ').append(slot).append(':').append(stack.getType().getKey().getKey()).append('*').append(stack.getAmount());
+                        }
+                    }
+                    sender.sendMessage(out.toString());
+                }
+            }
+            case "delay" -> this.delay = Long.parseLong(args[1]);
+            default -> sender.sendMessage("?");
+        }
+        return true;
+    }
+}

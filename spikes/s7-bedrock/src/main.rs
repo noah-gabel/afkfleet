@@ -1,0 +1,939 @@
+//! Spike S7 (Plan.md P18.39), from S2's: one bot of fleet-mc's own session code, run through the same
+//! steps on a direct connection and through the Bedrock chain. Throwaway: no lints, no tests.
+//!
+//! `s7-bot <label> <address> <name on the server> <step>…`, the rig already up. It connects as
+//! `AfkBot1`; the server calls it `AfkBot1` directly and `.AfkBot1` through Floodgate. Server-side
+//! facts come from the harness's `rcon`, run in the rig's own container.
+//!
+//! Every wait is bounded, and a step that doesn't work is a line of the output, never an abort:
+//! what doesn't work is what the spike is for.
+
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use fleet_core::chat::ChatMessage;
+use fleet_core::id::BotId;
+use fleet_core::mc::{
+    ConnectParams, MenuCommand, MinecraftConnector as _, SessionCredentials, SessionEvent,
+    SessionEvents as _, SessionHandle as _,
+};
+use fleet_core::mode::GameAction;
+use fleet_core::net::TargetPolicy;
+use fleet_core::script::menu::{
+    Click, ClickKind, Item, MenuAction, PerTick, Screen, ShiftBatch, Slot,
+};
+use fleet_core::script::{Input, Key, MouseButton, Position};
+use fleet_mc::{AzaleaConnector, McConfig, McSession};
+
+/// The rig's server container (compose project `afkfleet-s7`).
+const PAPER: &str = "afkfleet-s7-paper-1";
+const WITHIN: Duration = Duration::from_secs(12);
+
+type Events = Arc<Mutex<Vec<(Instant, SessionEvent)>>>;
+
+struct Bot {
+    label: String,
+    /// The bot's name on the server.
+    name: String,
+    session: McSession,
+    events: Events,
+    /// The server's log line count when the step began.
+    logged: std::sync::atomic::AtomicUsize,
+}
+
+async fn docker(args: &[&str]) -> String {
+    let run = tokio::process::Command::new("docker").args(args).output();
+    match tokio::time::timeout(Duration::from_secs(30), run).await {
+        Ok(Ok(out)) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            if !out.status.success() {
+                text.push_str(&String::from_utf8_lossy(&out.stderr));
+            }
+            text.trim().to_owned()
+        }
+        other => format!("docker failed: {other:?}"),
+    }
+}
+
+async fn rcon(command: &str) -> String {
+    docker(&["exec", PAPER, "rcon", command]).await
+}
+
+/// Connects account number `n` and collects its events for as long as the process runs.
+async fn connect(connector: &AzaleaConnector, address: &str, account: &str, n: u32) -> Option<(McSession, Events)> {
+    let params = ConnectParams {
+        bot_id: format!("018bcfe5-6800-7bab-abab-{n:012x}").parse::<BotId>().unwrap(),
+        server: address.parse().unwrap(),
+        credentials: SessionCredentials::Offline { username: account.parse().unwrap() },
+        connect_timeout: Duration::from_secs(45),
+    };
+    let started = Instant::now();
+    let (session, mut stream) = connector.connect(params).await.expect("a host thread");
+    let events: Events = Arc::default();
+    let sink = Arc::clone(&events);
+    let who = account.to_owned();
+    tokio::spawn(async move {
+        while let Some(event) = stream.next().await {
+            if !matches!(event, SessionEvent::Chat(_) | SessionEvent::MenuUpdated(_)) {
+                println!("  [{who}] event {event:?}");
+            }
+            sink.lock().unwrap().push((Instant::now(), event));
+        }
+        println!("  [{who}] the session's events ended");
+    });
+    let joined = until(Duration::from_secs(50), || {
+        events.lock().unwrap().iter().any(|(_, event)| {
+            matches!(event, SessionEvent::Joined | SessionEvent::ConnectionFailed(_) | SessionEvent::Disconnected(_))
+        })
+    })
+    .await;
+    let ok = events.lock().unwrap().iter().any(|(_, event)| *event == SessionEvent::Joined);
+    println!("  [{account}] joined={ok} answered={joined} after {:?}", started.elapsed());
+    ok.then_some((session, events))
+}
+
+async fn until(within: Duration, done: impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        if done() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    done()
+}
+
+fn item(item: &Item) -> String {
+    let mut out = format!("{} x{} name={:?}", item.id().as_str(), item.count(), item.name().as_str());
+    let lore: Vec<_> = item.lore().lines().iter().map(|line| line.as_str().to_owned()).collect();
+    if !lore.is_empty() {
+        let _ = write!(out, " lore={lore:?}");
+    }
+    if let Some(potion) = item.potion() {
+        let _ = write!(out, " potion={}", potion.as_str());
+    }
+    for (kind, level) in item.enchantments().iter().chain(item.stored_enchantments().iter()) {
+        let _ = write!(out, " ench={}:{level}", kind.as_str());
+    }
+    let _ = write!(out, " data={}B", item.data().len());
+    out
+}
+
+fn dump(screen: &Screen) -> String {
+    let mut out = format!(
+        "kind={} title={:?} own_slots={} state={}\n",
+        screen.kind().as_str(),
+        screen.title().as_str(),
+        screen.kind().own_slots(),
+        screen.state().get()
+    );
+    for slot in screen.own().chain(screen.player()) {
+        if let Some(held) = slot.item() {
+            let _ = writeln!(out, "    slot {:2}: {}", slot.index(), item(held));
+        }
+    }
+    out
+}
+
+fn filled<'a>(slots: impl Iterator<Item = &'a Slot>) -> (usize, u32) {
+    slots.filter_map(Slot::item).fold((0, 0), |(stacks, items), one| (stacks + 1, items + one.count().get()))
+}
+
+impl Bot {
+    fn say(&self, what: &str) {
+        println!("S7 {} {what}", self.label);
+    }
+
+    fn mark(&self) -> usize {
+        self.events.lock().unwrap().len()
+    }
+
+    fn since(&self, mark: usize) -> Vec<(Instant, SessionEvent)> {
+        self.events.lock().unwrap()[mark..].to_vec()
+    }
+
+    fn alive(&self) -> bool {
+        !self.events.lock().unwrap().iter().any(|(_, event)| matches!(event, SessionEvent::Disconnected(_)))
+    }
+
+    async fn event(&self, mark: usize, wanted: impl Fn(&SessionEvent) -> bool) -> Option<(Instant, SessionEvent)> {
+        until(WITHIN, || self.since(mark).iter().any(|(_, event)| wanted(event))).await;
+        self.since(mark).into_iter().find(|(_, event)| wanted(event))
+    }
+
+    async fn chat(&self, text: &str) {
+        let sent = self.session.send_chat(ChatMessage::try_from(text).unwrap()).await;
+        if sent.is_err() {
+            self.say(&format!("sending {text:?}: {sent:?}"));
+        }
+    }
+
+    async fn act(&self, action: GameAction) {
+        let done = self.session.perform(action.clone()).await;
+        if done.is_err() {
+            self.say(&format!("{action:?}: {done:?}"));
+        }
+    }
+
+    async fn at(&self) -> Option<Position> {
+        self.session.observe().await.ok().map(|seen| seen.facts.bot().position)
+    }
+
+    async fn screen(&self) -> Option<Screen> {
+        self.session.observe().await.ok().and_then(|seen| seen.menu.screen)
+    }
+
+    /// Waits for the open screen to satisfy `done`; gives what is open in the end.
+    async fn screen_where(&self, done: impl Fn(&Screen) -> bool) -> (bool, Option<Screen>) {
+        let deadline = Instant::now() + WITHIN;
+        loop {
+            let open = self.screen().await;
+            if open.as_ref().is_some_and(&done) {
+                return (true, open);
+            }
+            if Instant::now() > deadline {
+                return (false, open);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Runs `command` and waits for the screen it opens, with its content.
+    async fn open(&self, command: &str, title: &str) -> Option<Screen> {
+        let asked = Instant::now();
+        self.chat(command).await;
+        self.opened(asked, command, title).await
+    }
+
+    async fn opened(&self, asked: Instant, by: &str, title: &str) -> Option<Screen> {
+        let (ready, open) = self
+            .screen_where(|screen| {
+                let shown = screen.title().as_str();
+                (shown == title || shown == format!("container.{}", title.to_lowercase())) && filled(screen.own()).0 > 0
+            })
+            .await;
+        match &open {
+            Some(screen) => self.say(&format!(
+                "{by}: screen {:?} kind={} content={ready} after {:?}",
+                screen.title().as_str(), screen.kind().as_str(), asked.elapsed()
+            )),
+            None => self.say(&format!("{by}: NO SCREEN after {:?}", asked.elapsed())),
+        }
+        open
+    }
+
+    /// Sends `action` and waits for its fate.
+    async fn send(&self, what: &str, action: MenuAction) -> bool {
+        let mark = self.mark();
+        let sent = Instant::now();
+        let given = self.session.menu(MenuCommand::Act(action)).await;
+        if given.is_err() {
+            self.say(&format!("{what}: not sent, {given:?}"));
+            return false;
+        }
+        match self.event(mark, |event| matches!(event, SessionEvent::Clicked(_))).await {
+            Some((at, SessionEvent::Clicked(result))) => {
+                self.say(&format!("{what}: fate {} after {:?}", result.fate, at - sent));
+            }
+            _ => self.say(&format!("{what}: NO FATE within {WITHIN:?}")),
+        }
+        true
+    }
+
+    async fn click(&self, what: &str, screen: &Screen, kind: ClickKind, slot: u16) -> bool {
+        match Click::on(screen, kind, slot) {
+            Ok(click) => self.send(what, MenuAction::Click(click)).await,
+            Err(refused) => {
+                self.say(&format!("{what}: refused {refused:?}"));
+                false
+            }
+        }
+    }
+
+    async fn close(&self, what: &str) {
+        let Some(open) = self.screen().await else {
+            self.say(&format!("{what}: nothing open to close"));
+            return;
+        };
+        let asked = Instant::now();
+        let given = self.session.menu(MenuCommand::Close(open.id())).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let state = self.server_state().await;
+        self.say(&format!("{what}: close {given:?}, asked {:?} ago; the server has {state}", asked.elapsed()));
+    }
+
+    async fn server_state(&self) -> String {
+        rcon(&format!("harness state {}", self.name)).await
+    }
+
+    /// How many of `kind` the server has in the bot's inventory.
+    async fn server_count(&self, kind: &str) -> u32 {
+        let state = self.server_state().await;
+        state
+            .split_once(&format!("minecraft:{kind}="))
+            .and_then(|(_, rest)| rest.split([',', '}']).next()?.trim().parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// What the harness logged of the bot in this step, a line each.
+    async fn log(&self, what: &str) -> Vec<String> {
+        let out = docker(&["logs", PAPER]).await;
+        out.lines()
+            .skip(self.logged.load(std::sync::atomic::Ordering::Relaxed))
+            .filter(|line| line.contains(what) && line.contains(&format!("player={} ", self.name)))
+            .map(|line| line.split_once("harness-").map_or(line, |(_, rest)| rest).to_owned())
+            .collect()
+    }
+
+    async fn show_log(&self, what: &str) {
+        let lines = self.log(what).await;
+        self.say(&format!("the server's log has {} {what} lines", lines.len()));
+        for line in lines.iter().take(12) {
+            println!("    {line}");
+        }
+    }
+
+    // --- The steps -----------------------------------------------------------------------
+
+    async fn identity(&self) {
+        self.say(&format!("list: {}", rcon("list uuids").await));
+        self.say(&format!("{}", rcon(&format!("data get entity {} UUID", self.name)).await));
+        self.say(&format!("{}", rcon(&format!("data get entity {} Pos", self.name)).await));
+        self.say(&format!("the bot sees itself at {:?}", self.at().await));
+    }
+
+    async fn afk(&self, seconds: u64) {
+        let mark = self.mark();
+        let started = Instant::now();
+        let first = self.at().await;
+        self.say(&format!("afk for {seconds} s from {first:?}; server {}", rcon(&format!("data get entity {} Pos", self.name)).await));
+        let mut furthest = 0.0f64;
+        let mut unseen = 0;
+        while started.elapsed() < Duration::from_secs(seconds) && self.alive() {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            match (first, self.at().await) {
+                (Some(from), Some(now)) => furthest = furthest.max(from.distance_to(now)),
+                _ => unseen += 1,
+            }
+        }
+        let others = self.since(mark).iter().filter(|(_, event)| !matches!(event, SessionEvent::Chat(_))).count();
+        self.say(&format!(
+            "afk done after {:?}: connected={} furthest from the start={furthest:.4} blocks, snapshots missed={unseen}, events other than chat={others}; server {}",
+            started.elapsed(), self.alive(), rcon(&format!("data get entity {} Pos", self.name)).await
+        ));
+    }
+
+    /// The small things an AFK mode does, and a walk.
+    async fn moves(&self) {
+        let place = |text: String| text.rsplit_once(": ").map_or(text.clone(), |(_, data)| data.to_owned());
+        rcon(&format!("tp {} 0.5 -60 0.5 0 0", self.name)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        self.act(GameAction::Turn { yaw: 90.0, pitch: 10.0 }).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.say(&format!("turned by 90, 10: server has {}", place(rcon(&format!("data get entity {} Rotation", self.name)).await)));
+        self.act(GameAction::SwingArm).await;
+        self.act(GameAction::Jump).await;
+        self.act(GameAction::Press(Input::Key(Key::Sneak))).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.say(&format!("sneak pressed: {}", self.server_state().await));
+        self.act(GameAction::Release(Input::Key(Key::Sneak))).await;
+        self.act(GameAction::Press(Input::Key(Key::Forward))).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        self.act(GameAction::Release(Input::Key(Key::Forward))).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.say(&format!("walked 2 s: bot at {:?}, server has {}", self.at().await, place(rcon(&format!("data get entity {} Pos", self.name)).await)));
+        rcon(&format!("tp {} 0.5 -60 0.5 0 0", self.name)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.say(&format!("after a teleport back: bot at {:?}", self.at().await));
+    }
+
+    async fn talk(&self, connector: &AzaleaConnector) {
+        let mark = self.mark();
+        self.chat("hello from the bot").await;
+        self.chat("/balance").await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        rcon("say a line from the console").await;
+        rcon(&format!("tellraw {} {{\"text\":\"You earned $1,234.50\",\"color\":\"green\"}}", self.name)).await;
+        // Another player, on a direct connection.
+        if let Some((friend, _)) = connect(connector, "127.0.0.1:25580", "Friend1", 900).await {
+            let _ = friend.send_chat(ChatMessage::try_from("hi there, bot").unwrap()).await;
+            let _ = friend.send_chat(ChatMessage::try_from(format!("/tell {} a whisper", self.name).as_str()).unwrap()).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            friend.disconnect().await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        for (_, event) in self.since(mark) {
+            if let SessionEvent::Chat(chat) = event {
+                self.say(&format!("heard kind={} sender={:?} text={:?}", chat.kind().as_str(), chat.sender().map(|sender| sender.name().to_owned()), chat.text()));
+            }
+        }
+        let out = docker(&["logs", "--since", "15s", PAPER]).await;
+        for line in out.lines().filter(|line| line.contains("hello from the bot") || line.contains("issued server command")) {
+            self.say(&format!("server log: {line}"));
+        }
+    }
+
+    /// `/balance` and its answer: a command's round trip.
+    async fn latency(&self, rounds: usize) {
+        let mut took = Vec::new();
+        for _ in 0..rounds {
+            let mark = self.mark();
+            let sent = Instant::now();
+            self.chat("/balance").await;
+            let heard = self.event(mark, |event| matches!(event, SessionEvent::Chat(chat) if chat.text().starts_with("Balance"))).await;
+            if let Some((at, _)) = heard {
+                took.push(at - sent);
+            }
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+        }
+        took.sort();
+        let pick = |share: usize| took.get(took.len().saturating_sub(1) * share / 100);
+        self.say(&format!("round trip of {} of {rounds} commands: median {:?}, 90% {:?}, worst {:?}", took.len(), pick(50), pick(90), pick(100)));
+    }
+
+    async fn clean(&self) {
+        rcon(&format!("clear {}", self.name)).await;
+        rcon("harness reset").await;
+        rcon(&format!("harness money {} 100000", self.name)).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+
+    /// Point 3: a 54-slot and a 27-slot menu, as the bot sees them.
+    async fn menus(&self) {
+        self.clean().await;
+        rcon("harness fill 8").await;
+        rcon("harness list Seller1 1234.5 minecraft:diamond_sword[enchantments={\"minecraft:sharpness\":5},custom_name={\"text\":\"Blade\",\"color\":\"red\"},lore=[\"Old line\"]]").await;
+        if let Some(screen) = self.open("/ah", "Auction House").await {
+            println!("{}", dump(&screen));
+        }
+        self.show_log("harness-open").await;
+        self.close("the 54-slot menu").await;
+        rcon(&format!("item replace entity {} weapon.mainhand with minecraft:diamond_sword[enchantments={{\"minecraft:sharpness\":5}}]", self.name)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if let Some(screen) = self.open("/ah sell 1234.50", "Confirm Listing").await {
+            println!("{}", dump(&screen));
+        }
+        self.close("the 27-slot menu").await;
+    }
+
+    async fn give(&self, slot: usize, what: &str) {
+        let place = if slot < 27 { format!("inventory.{slot}") } else { format!("hotbar.{}", slot - 27) };
+        rcon(&format!("item replace entity {} {place} with minecraft:{what}", self.name)).await;
+    }
+
+    /// The first slot holding `id`; or, where the bot sees none, the one the rig put it in.
+    fn held_or(&self, what: &str, screen: &Screen, id: &str, given: u16) -> u16 {
+        Self::holding(screen, id).first().copied().unwrap_or_else(|| {
+            let slot = screen.kind().own_slots() + given;
+            self.say(&format!("{what}: the bot sees none in its inventory; clicking slot {slot}, where the server has it"));
+            slot
+        })
+    }
+
+    fn holding(screen: &Screen, id: &str) -> Vec<u16> {
+        screen
+            .player()
+            .filter(|slot| slot.item().is_some_and(|item| item.id().as_str() == id))
+            .map(Slot::index)
+            .collect()
+    }
+
+    /// Point 4: single shift-clicks into the sell menu.
+    async fn shift(&self) {
+        self.clean().await;
+        self.give(0, "cobblestone 64").await;
+        self.give(1, "dirt 16").await;
+        self.give(2, "dirt 32").await;
+        self.give(3, "dirt 40").await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let Some(_) = self.open("/sell", "Sell Items").await else { return };
+        for (what, id, given) in [
+            ("shift-click of 64 cobblestone onto empty slots", "minecraft:cobblestone", 0),
+            ("shift-click of 16 dirt onto empty slots", "minecraft:dirt", 1),
+            ("shift-click of 32 dirt onto a stack of 16", "minecraft:dirt", 2),
+            ("shift-click of 40 dirt onto a stack of 48", "minecraft:dirt", 3),
+        ] {
+            let Some(screen) = self.screen().await else {
+                self.say(&format!("{what}: no screen"));
+                continue;
+            };
+            let slot = self.held_or(what, &screen, id, given);
+            self.click(what, &screen, ClickKind::Shift, slot).await;
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            if let Some(after) = self.screen().await {
+                self.say(&format!("  the bot sees {:?} in the menu; the server {}", filled(after.own().take(45)), self.server_state().await));
+            }
+        }
+        self.show_log("harness-click").await;
+        self.close("the sell menu").await;
+    }
+
+    /// The same on a block's chest of 27 slots: the one size ViaBedrock opens.
+    async fn chest(&self) {
+        self.clean().await;
+        rcon("setblock 2 -60 0 minecraft:air").await;
+        rcon("setblock 2 -60 0 minecraft:chest[facing=west]{Items:[{Slot:0b,id:\"minecraft:diamond\",count:5},{Slot:4b,id:\"minecraft:dirt\",count:16}]}").await;
+        rcon(&format!("tp {} 0.5 -60 0.5 -90 0", self.name)).await;
+        self.give(0, "cobblestone 64").await;
+        self.give(1, "dirt 32").await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        self.act(GameAction::LookAtPosition(Position::try_new(2.5, -59.5, 0.5).unwrap())).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asked = Instant::now();
+        self.act(GameAction::Tap(Input::Mouse(MouseButton::Right))).await;
+        let Some(screen) = self.opened(asked, "a right-click on a chest", "Chest").await else { return };
+        println!("{}", dump(&screen));
+        for (what, id, given) in [
+            ("shift-click of 64 cobblestone into the chest", "minecraft:cobblestone", 0),
+            ("shift-click of 32 dirt onto the chest's 16", "minecraft:dirt", 1),
+        ] {
+            let Some(screen) = self.screen().await else { continue };
+            let slot = self.held_or(what, &screen, id, given);
+            self.click(what, &screen, ClickKind::Shift, slot).await;
+            tokio::time::sleep(Duration::from_millis(600)).await;
+        }
+        self.say(&format!("the chest on the server: {}", rcon("data get block 2 -60 0 Items").await));
+        self.show_log("harness-click").await;
+        self.close("the chest").await;
+    }
+
+    /// What the bot sees of its own slots with no screen open.
+    async fn inventory(&self) {
+        self.clean().await;
+        self.give(0, "cobblestone 64").await;
+        self.give(5, "diamond_sword[enchantments={\"minecraft:sharpness\":5,\"minecraft:mending\":1},custom_name={\"text\":\"Blade\",\"color\":\"red\"},lore=[\"Old line\"],damage=100]").await;
+        self.give(9, "potion[potion_contents={potion:\"minecraft:strong_healing\"}]").await;
+        self.give(10, "tipped_arrow[potion_contents={potion:\"minecraft:turtle_master\"}] 12").await;
+        self.give(11, "enchanted_book[stored_enchantments={\"minecraft:mending\":1}]").await;
+        self.give(12, "shulker_box[custom_data={shop:\"tag\"}]").await;
+        self.give(28, "dirt 16").await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if let Ok(seen) = self.session.observe().await {
+            for slot in seen.menu.inventory.slots() {
+                if let Some(held) = slot.item() {
+                    println!("    own slot {:2}: {}", slot.index(), item(held));
+                }
+            }
+        }
+        self.say(&format!("the server has {}", self.server_state().await));
+    }
+
+    /// Point 5 the other way: a chest of 27 stacks taken out with one batch. It needs no slot of
+    /// the bot's to be seen.
+    async fn takeout(&self) {
+        self.clean().await;
+        rcon("setblock 2 -60 0 minecraft:air").await;
+        rcon("setblock 2 -60 0 minecraft:chest[facing=west]").await;
+        for slot in 0..27 {
+            rcon(&format!("item replace block 2 -60 0 container.{slot} with minecraft:cobblestone 64")).await;
+        }
+        rcon(&format!("tp {} 0.5 -60 0.5 -90 0", self.name)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        self.act(GameAction::LookAtPosition(Position::try_new(2.5, -59.5, 0.5).unwrap())).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asked = Instant::now();
+        self.act(GameAction::Tap(Input::Mouse(MouseButton::Right))).await;
+        let Some(screen) = self.opened(asked, "a right-click on a chest", "Chest").await else { return };
+        match ShiftBatch::on(&screen, 0, Some(PerTick::try_from(10).unwrap())) {
+            Ok(batch) => { self.send("batch of 27 out of the chest, per_tick 10", MenuAction::ShiftBatch(Box::new(batch))).await; }
+            Err(refused) => self.say(&format!("batch: refused {refused:?}")),
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.say(&format!("{} of 1728 items arrived in the bot's inventory on the server", self.server_count("cobblestone").await));
+        self.show_clicks().await;
+        self.close("the chest").await;
+    }
+
+    /// The step's clicks as the server handled them: how many, over how long, a tick each.
+    async fn show_clicks(&self) {
+        let clicks = self.log("harness-click").await;
+        let read = |line: &String, field: &str| -> Option<u64> { line.split_once(field)?.1.split(' ').next()?.parse().ok() };
+        let mut nanos: Vec<u64> = clicks.iter().filter_map(|line| read(line, "nanos=")).collect();
+        nanos.sort_unstable();
+        let mut ticks: Vec<u64> = clicks.iter().filter_map(|line| read(line, "tick=")).collect();
+        ticks.sort_unstable();
+        let groups: Vec<usize> = ticks.chunk_by(|a, b| a == b).map(<[u64]>::len).collect();
+        let span = nanos.last().zip(nanos.first()).map(|(last, first)| (last - first) as f64 / 1e6);
+        let cancelled = clicks.iter().filter(|line| line.contains("cancelled=true")).count();
+        self.say(&format!(
+            "the server handled {} clicks ({cancelled} cancelled) in {span:?} ms, over {:?} ticks; a tick {groups:?}",
+            clicks.len(), ticks.last().zip(ticks.first()).map(|(last, first)| last - first + 1)
+        ));
+        for line in clicks.iter().take(4) {
+            println!("    {line}");
+        }
+    }
+
+    /// Point 5: 36 stacks with one `shift_click_all`, `per_tick` 10.
+    async fn batch(&self) {
+        self.clean().await;
+        for slot in 0..36 {
+            self.give(slot, "cobblestone 64").await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let Some(screen) = self.open("/sell", "Sell Items").await else { return };
+        let before = self.server_count("cobblestone").await;
+        let slots = Self::holding(&screen, "minecraft:cobblestone");
+        self.say(&format!("batch: the server has {before} cobblestone on the bot, the bot sees {} stacks", slots.len()));
+        let Some(first) = slots.first().copied() else { return };
+        match ShiftBatch::on(&screen, first, Some(PerTick::try_from(10).unwrap())) {
+            Ok(batch) => {
+                let sent = Instant::now();
+                let watch = async {
+                    let (all, seen) = self.screen_where(|now| filled(now.own().take(45)).0 >= slots.len()).await;
+                    let _ = seen;
+                    self.say(&format!("batch: the bot sees every stack moved={all} after {:?}", sent.elapsed()));
+                };
+                tokio::join!(self.send("batch of 36, per_tick 10", MenuAction::ShiftBatch(Box::new(batch))), watch);
+            }
+            Err(refused) => self.say(&format!("batch: refused {refused:?}")),
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let after = self.server_count("cobblestone").await;
+        self.say(&format!("batch: {} of {before} items arrived in the menu on the server", before - after));
+        self.show_clicks().await;
+        self.close("the sell menu after the batch").await;
+    }
+
+    /// A click the plugin refuses, with nothing opened for it: the fate a script relies on.
+    async fn refused(&self) {
+        self.clean().await;
+        let Some(house) = self.open("/ah", "Auction House").await else { return };
+        for slot in [45, 46, 51] {
+            self.click(&format!("click on the glass pane in slot {slot}"), &house, ClickKind::Left, slot).await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        self.show_log("harness-click").await;
+        self.close("the auction house").await;
+    }
+
+    /// Point 6: a button the plugin answers, a purchase, and a close.
+    async fn button(&self) {
+        self.clean().await;
+        rcon("harness fill 3").await;
+        let Some(house) = self.open("/ah", "Auction House").await else { return };
+        let mark = self.mark();
+        let asked = Instant::now();
+        self.click("click on listing 0", &house, ClickKind::Left, 0).await;
+        if let Some(confirm) = self.opened(asked, "that click", "Confirm Purchase").await {
+            self.click("click on confirm", &confirm, ClickKind::Left, 11).await;
+        }
+        let bought = self.event(mark, |event| matches!(event, SessionEvent::Chat(chat) if chat.text().starts_with("You bought"))).await;
+        self.say(&format!("bought: {bought:?}; {}", rcon(&format!("harness balance {}", self.name)).await));
+        self.show_log("harness-click").await;
+        self.close("the auction house").await;
+        self.show_log("harness-close").await;
+    }
+
+    // --- S7's own menus --------------------------------------------------------------------
+
+    async fn s7(&self, command: &str) -> String {
+        rcon(&format!("s7 {command}")).await
+    }
+
+    /// Every slot of the open screen, a line each, into `target/s7/out/`, to compare the two ways.
+    async fn view(&self, name: &str, screen: &Screen) {
+        let mut lines = String::new();
+        for slot in screen.own().chain(screen.player()) {
+            let what = slot.item().map_or_else(|| "-".to_owned(), |held| {
+                let full = item(held);
+                full.rsplit_once(" data=").map_or(full.clone(), |(text, _)| text.to_owned())
+            });
+            let _ = writeln!(lines, "{} {what}", slot.index());
+        }
+        let path = format!("../../target/s7/out/view-{}-{name}.txt", self.label);
+        let written = std::fs::write(&path, &lines);
+        // The server's own list: which slots hold how much of what.
+        let server = self.s7(&format!("slots {}", self.name)).await;
+        let mut seen = format!("slots={}", screen.own().count() + screen.player().count());
+        for slot in screen.own().chain(screen.player()) {
+            if let Some(held) = slot.item() {
+                let _ = write!(seen, " {}:{}*{}", slot.index(), held.id().as_str().trim_start_matches("minecraft:"), held.count());
+            }
+        }
+        self.say(&format!(
+            "{name}: the menu has {} slots, the bot's own are {}; {} hold something; the same as the server's={} ({})",
+            screen.own().count(), screen.player().count(), filled(screen.own().chain(screen.player())).0, server == seen,
+            written.map_or_else(|error| error.to_string(), |()| path)
+        ));
+        if server != seen {
+            println!("    server {server}\n    bot    {seen}");
+        }
+    }
+
+    async fn stock_some(&self) {
+        self.give(0, "cobblestone 64").await;
+        self.give(5, "diamond_sword[enchantments={\"minecraft:sharpness\":5},custom_name={\"text\":\"Blade\",\"color\":\"red\"},lore=[\"Old line\"]]").await;
+        self.give(9, "potion[potion_contents={potion:\"minecraft:strong_healing\"}]").await;
+        self.give(28, "dirt 16").await;
+        self.give(35, "lime_stained_glass_pane 3").await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+
+    /// Points 1 and 2: a menu of four or six rows, slot by slot, and clicks on the last slots.
+    async fn rows(&self, kind: &str, title: &str, clicks: &[u16]) {
+        self.clean().await;
+        self.stock_some().await;
+        let Some(screen) = self.open(&format!("/menu {kind}"), title).await else { return };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.view(kind, &screen).await;
+        for &slot in clicks {
+            let Some(screen) = self.screen().await else { continue };
+            self.click(&format!("click on slot {slot}"), &screen, ClickKind::Left, slot).await;
+        }
+        self.show_log("harness-click").await;
+        if let Some(screen) = self.screen().await {
+            self.view(&format!("{kind}-after"), &screen).await;
+        }
+        self.close("that menu").await;
+    }
+
+    /// Point 1's menu as it's meant: three stacks go in with shift-clicks, then Confirm.
+    async fn sell(&self) {
+        self.clean().await;
+        self.give(0, "cobblestone 64").await;
+        self.give(1, "dirt 16").await;
+        self.give(28, "cobblestone 5").await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let Some(screen) = self.open("/menu sell4", "Sell Items").await else { return };
+        match ShiftBatch::on(&screen, screen.kind().own_slots(), Some(PerTick::try_from(10).unwrap())) {
+            Ok(batch) => { self.send("the cobblestone goes in", MenuAction::ShiftBatch(Box::new(batch))).await; }
+            Err(refused) => self.say(&format!("batch: refused {refused:?}")),
+        }
+        if let Some(screen) = self.screen().await {
+            self.click("Confirm in slot 35", &screen, ClickKind::Left, 35).await;
+        } else {
+            self.say("Confirm: the menu is gone before it can be clicked");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.show_log("s7-sold").await;
+        self.show_clicks().await;
+        self.say(&format!("on the server: {}", self.s7(&format!("count {} COBBLESTONE", self.name)).await));
+        self.close("that menu").await;
+        self.say(&format!("after it: {}", self.s7(&format!("count {} COBBLESTONE", self.name)).await));
+    }
+
+    /// Point 3: 36 stacks into a menu whose plugin cancels every click and moves the items itself.
+    async fn quick(&self, kind: &str) {
+        self.clean().await;
+        self.s7(&format!("stock {} COBBLESTONE", self.name)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let Some(screen) = self.open(&format!("/menu {kind}"), "Quick Sell").await else { return };
+        let count = || async { self.s7(&format!("count {} COBBLESTONE", self.name)).await };
+        self.say(&format!("{kind}: the bot sees {:?} of its own; the server: {}", filled(screen.player()), count().await));
+        let sent = Instant::now();
+        match ShiftBatch::on(&screen, screen.kind().own_slots(), Some(PerTick::try_from(10).unwrap())) {
+            Ok(batch) => { self.send(&format!("{kind}: batch of 36, per_tick 10"), MenuAction::ShiftBatch(Box::new(batch))).await; }
+            Err(refused) => self.say(&format!("batch: refused {refused:?}")),
+        }
+        // Whether they all get there, and when: 36 moves in the server's log.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut moved = self.log("s7-moved").await;
+        while moved.len() < 36 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            moved = self.log("s7-moved").await;
+        }
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        moved = self.log("s7-moved").await;
+        let into = moved.iter().filter(|line| line.contains(" in to=")).count();
+        self.say(&format!(
+            "{kind}: {into} stacks in, {} back out, {} clicks on nothing, {:?} after the batch; the server: {}",
+            moved.len() - into, self.log("s7-nothing").await.len(), sent.elapsed(), count().await
+        ));
+        self.show_clicks().await;
+        if let Some(screen) = self.screen().await {
+            self.view(&format!("{kind}-after"), &screen).await;
+            self.click("Confirm in slot 49", &screen, ClickKind::Left, 49).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            self.show_log("s7-sold").await;
+        } else {
+            self.say(&format!("{kind}: no screen is left"));
+        }
+        self.close("that menu").await;
+        self.say(&format!("{kind}, at the end: {}", count().await));
+    }
+
+    /// Point 4: five menus one after the other, and one the server closes.
+    async fn five(&self) {
+        self.clean().await;
+        for (kind, title) in [("rows1", "Menu rows1"), ("rows3", "Menu rows3"), ("sell4", "Sell Items"), ("rows5", "Menu rows5"), ("six", "Menu six")] {
+            if let Some(screen) = self.open(&format!("/menu {kind}"), title).await {
+                self.say(&format!("{kind}: {} slots of its own", screen.own().count()));
+            }
+            self.close(kind).await;
+        }
+        let mark = self.mark();
+        if self.open("/menu closes", "Menu closes").await.is_some() {
+            let closed = self.event(mark, |event| matches!(event, SessionEvent::MenuClosed(_))).await;
+            self.say(&format!("the server closes it: seen={}, open on the bot={}", closed.is_some(), self.screen().await.is_some()));
+        }
+        if self.open("/menu rows2", "Menu rows2").await.is_some() {
+            self.close("the one after it").await;
+        }
+        self.show_log("harness-open").await;
+        self.show_log("harness-close").await;
+    }
+
+    /// A menu the server opens again, with the same title, at each click.
+    async fn again(&self) {
+        self.clean().await;
+        let Some(screen) = self.open("/menu again", "Menu again").await else { return };
+        self.click("a click that opens it again", &screen, ClickKind::Left, 2).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let now = self.screen().await;
+        self.say(&format!("then: {:?} (first {:?})", now.as_ref().map(Screen::id), screen.id()));
+        if let Some(screen) = now {
+            self.click("and once more", &screen, ClickKind::Left, 4).await;
+        }
+        self.show_log("harness-click").await;
+        self.close("it").await;
+    }
+
+    /// Point 5: a click on a server that stands still for `delay` ms inside it.
+    async fn slow(&self, delay: u64) {
+        self.clean().await;
+        self.give(0, "cobblestone 64").await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        for (kind, title, what, slot) in [("six", "Menu six", "a cancelled click", 20), ("sell4", "Sell Items", "a click the menu lets through", 36)] {
+            let Some(screen) = self.open(&format!("/menu {kind}"), title).await else { continue };
+            self.s7(&format!("delay {delay}")).await;
+            self.click(&format!("{what}, {delay} ms slow"), &screen, ClickKind::Left, slot).await;
+            self.s7("delay 0").await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            self.close("it").await;
+        }
+        self.show_log("harness-click").await;
+    }
+
+    /// Point 5: clicks that Bedrock has no request for, or that Geyser would make another one of.
+    async fn cannot(&self) {
+        self.clean().await;
+        self.stock_some().await;
+        for (what, kind, slot) in [
+            ("a right-click on a single item", ClickKind::Right, 0),
+            ("a right-click on nine items", ClickKind::Right, 8),
+            ("a left-click on an empty slot", ClickKind::Left, 55),
+            ("Q on nine items", ClickKind::Drop, 8),
+            ("Ctrl+Q on nine items", ClickKind::DropStack, 8),
+            ("number key 1 on nine items", ClickKind::NumberKey(fleet_core::mode::HotbarSlot::try_from(0u8).unwrap()), 8),
+        ] {
+            let Some(screen) = self.open("/menu six", "Menu six").await else { continue };
+            self.click(what, &screen, kind, slot).await;
+            self.close("it").await;
+        }
+        self.show_log("harness-click").await;
+    }
+
+    /// Point 6: a death and the way back, with the bot's own inventory after it.
+    async fn respawn(&self) {
+        self.clean().await;
+        rcon("gamerule keep_inventory true").await;
+        self.stock_some().await;
+        let mark = self.mark();
+        let killed = Instant::now();
+        self.say(&rcon(&format!("kill {}", self.name)).await);
+        // What the bot's actor does two seconds after a death.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        self.say(&format!("respawn: {:?}", self.session.respawn().await));
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        for (at, event) in self.since(mark) {
+            if !matches!(event, SessionEvent::Chat(_) | SessionEvent::MenuUpdated(_)) {
+                self.say(&format!("{:?} after the kill: {event:?}", at - killed));
+            }
+        }
+        self.show_log("s7-respawn").await;
+        self.say(&format!("the server has {} {}", self.server_state().await, rcon(&format!("data get entity {} Health", self.name)).await));
+        if let Ok(seen) = self.session.observe().await {
+            self.say(&format!("the bot is alive={} at {:?} with {} stacks", self.alive(), seen.facts.bot().position, seen.menu.inventory.slots().filter(|slot| slot.item().is_some()).count()));
+        }
+        // It is really back when it can act.
+        self.act(GameAction::Press(Input::Key(Key::Forward))).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.act(GameAction::Release(Input::Key(Key::Forward))).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.say(&format!("after a second's walk: bot {:?}, server {}", self.at().await, rcon(&format!("data get entity {} Pos", self.name)).await));
+        self.rows("six", "Menu six", &[53]).await;
+    }
+}
+
+/// `count` bots at once for `seconds`, for the translator's cost.
+async fn many(connector: &AzaleaConnector, label: &str, address: &str, count: u32, seconds: u64) {
+    let mut bots = Vec::new();
+    for n in 1..=count {
+        if let Some(bot) = connect(connector, address, &format!("AfkBot{n}"), n).await {
+            bots.push(bot);
+        }
+    }
+    println!("S7 {label} {} of {count} bots joined; holding for {seconds} s", bots.len());
+    tokio::time::sleep(Duration::from_secs(seconds)).await;
+    let alive = bots
+        .iter()
+        .filter(|(_, events)| !events.lock().unwrap().iter().any(|(_, event)| matches!(event, SessionEvent::Disconnected(_))))
+        .count();
+    println!("S7 {label} {alive} of {} bots still connected; {}", bots.len(), rcon("list").await);
+    for (session, _) in bots {
+        session.disconnect().await;
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("S7_LOG").unwrap_or_else(|_| "warn".into()))
+        .init();
+    let mut args = std::env::args().skip(1);
+    let (Some(label), Some(address), Some(name)) = (args.next(), args.next(), args.next()) else {
+        eprintln!("s7-bot <label> <address> <name on the server> <step>…");
+        return;
+    };
+    assert!(address.starts_with("127.0.0.1:"), "loopback only");
+    // The rig is on 127.0.0.1, which the line above holds.
+    let connector = AzaleaConnector::new(&McConfig::default()).with_targets(TargetPolicy::Unchecked);
+    let steps: Vec<String> = args.collect();
+    if let Some((count, seconds)) = steps.first().and_then(|step| step.strip_prefix("many:")).and_then(|rest| rest.split_once(':')) {
+        many(&connector, &label, &address, count.parse().unwrap(), seconds.parse().unwrap()).await;
+        return;
+    }
+    let Some((session, events)) = connect(&connector, &address, "AfkBot1", 1).await else {
+        println!("S7 {label} the bot didn't join");
+        std::process::exit(1);
+    };
+    let bot = Bot { label, name, session, events, logged: Default::default() };
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    for step in &steps {
+        println!("--- {step}");
+        bot.logged.store(docker(&["logs", PAPER]).await.lines().count(), std::sync::atomic::Ordering::Relaxed);
+        let (step, number) = step.split_once(':').unwrap_or((step, ""));
+        match step {
+            "identity" => bot.identity().await,
+            "afk" => bot.afk(number.parse().unwrap_or(600)).await,
+            "moves" => bot.moves().await,
+            "chat" => bot.talk(&connector).await,
+            "latency" => bot.latency(number.parse().unwrap_or(40)).await,
+            "menus" => bot.menus().await,
+            "shift" => bot.shift().await,
+            "chest" => bot.chest().await,
+            "batch" => bot.batch().await,
+            "takeout" => bot.takeout().await,
+            "inventory" => bot.inventory().await,
+            "button" => bot.button().await,
+            "refused" => bot.refused().await,
+            "sell4" => bot.rows("sell4", "Sell Items", &[35, 27]).await,
+            "six" => bot.rows("six", "Menu six", &[53, 20, 0]).await,
+            "sell" => bot.sell().await,
+            "quick" => bot.quick(number).await,
+            "five" => bot.five().await,
+            "again" => bot.again().await,
+            "slow" => bot.slow(number.parse().unwrap_or(1500)).await,
+            "cannot" => bot.cannot().await,
+            "respawn" => bot.respawn().await,
+            other => println!("no step {other}"),
+        }
+        if !bot.alive() {
+            bot.say("the session is over");
+            break;
+        }
+    }
+    bot.session.disconnect().await;
+}
