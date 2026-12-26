@@ -37,7 +37,7 @@ COPY --chown=1000:1000 plugins/ /paper/plugins/
 # line for Java 26.4, so without ViaVersion. compose.plugin.yaml starts it.
 FROM paper AS paper-geyser
 RUN rm /paper/plugins/ViaVersion.jar /paper/plugins/ViaBackwards.jar
-# Geyser 2.13.0 build 1357, 2026-12-26: a day old when this was measured.
+# Geyser 2.13.0 build 1357, 2026-12-26: built the day this was measured, against the 7-day rule: test only.
 ADD --chown=1000:1000 --checksum=sha256:ecbb216ab4148f45eff170108ee27f39f1f419381776b3484217e860fd87e947 \
     https://download.geysermc.org/v2/projects/geyser/versions/2.13.0/builds/1357/downloads/spigot \
     /paper/plugins/Geyser-Spigot.jar

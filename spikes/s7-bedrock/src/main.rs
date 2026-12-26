@@ -722,6 +722,33 @@ impl Bot {
         self.say(&format!("after it: {}", self.s7(&format!("count {} COBBLESTONE", self.name)).await));
     }
 
+    /// How long a click's fate takes: `rounds` cancelled clicks in one menu, one after the other.
+    async fn times(&self, rounds: usize) {
+        self.clean().await;
+        let Some(first) = self.open("/menu six", "Menu six").await else { return };
+        let (mut took, mut fates) = (Vec::new(), std::collections::BTreeMap::new());
+        for round in 0..rounds {
+            let screen = self.screen().await.unwrap_or_else(|| first.clone());
+            let Ok(click) = Click::on(&screen, ClickKind::Left, (round % 54) as u16) else { continue };
+            let mark = self.mark();
+            let sent = Instant::now();
+            if let Err(refused) = self.session.menu(MenuCommand::Act(MenuAction::Click(click))).await {
+                *fates.entry(format!("not sent: {refused:?}")).or_insert(0) += 1;
+                break;
+            }
+            if let Some((at, SessionEvent::Clicked(result))) = self.event(mark, |event| matches!(event, SessionEvent::Clicked(_))).await {
+                took.push(at - sent);
+                *fates.entry(result.fate.to_string()).or_insert(0) += 1;
+            }
+            // Not in step with the server's ticks.
+            tokio::time::sleep(Duration::from_millis(60 + (round as u64 * 37) % 50)).await;
+        }
+        took.sort();
+        let pick = |share: usize| took.get(took.len().saturating_sub(1) * share / 100);
+        self.say(&format!("{} clicks: {fates:?}; median {:?}, 90% {:?}, worst {:?}", took.len(), pick(50), pick(90), pick(100)));
+        self.close("that menu").await;
+    }
+
     /// Point 3: 36 stacks into a menu whose plugin cancels every click and moves the items itself.
     async fn quick(&self, kind: &str) {
         self.clean().await;
@@ -763,6 +790,22 @@ impl Bot {
     }
 
     /// Point 4: five menus one after the other, and one the server closes.
+    /// The windows that are no chest: does one open for the bot, and stay open on the server?
+    async fn windows(&self) {
+        for kind in ["anvil", "crafting", "smithing", "stonecutter", "hopper", "dispenser", "furnace"] {
+            self.clean().await;
+            let mark = self.mark();
+            self.chat(&format!("/menu {kind}")).await;
+            let seen = self.event(mark, |event| matches!(event, SessionEvent::MenuOpened(..))).await.is_some();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let shown = self.screen().await.map(|screen| screen.kind().as_str().to_owned());
+            let state = rcon(&format!("harness state {}", self.name)).await;
+            let server = state.split("screen=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap_or("?").to_owned();
+            self.say(&format!("{kind}: opened for the bot={seen}, it shows {shown:?}; the server has {server}"));
+            self.close(kind).await;
+        }
+    }
+
     async fn five(&self) {
         self.clean().await;
         for (kind, title) in [("rows1", "Menu rows1"), ("rows3", "Menu rows3"), ("sell4", "Sell Items"), ("rows5", "Menu rows5"), ("six", "Menu six")] {
@@ -1065,6 +1108,8 @@ async fn main() {
             "sell" => bot.sell().await,
             "quick" => bot.quick(number).await,
             "five" => bot.five().await,
+            "windows" => bot.windows().await,
+            "times" => bot.times(number.parse().unwrap_or(100)).await,
             "again" => bot.again().await,
             "slow" => bot.slow(number.parse().unwrap_or(1500)).await,
             "cannot" => bot.cannot().await,

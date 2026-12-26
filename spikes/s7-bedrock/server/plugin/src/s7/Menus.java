@@ -1,5 +1,7 @@
 package s7;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -7,6 +9,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.HumanEntity;
@@ -22,6 +25,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -82,6 +86,19 @@ public final class Menus extends JavaPlugin implements Listener {
     }
 
     private void open(final Player player, final String kind) {
+        // Windows that are no chest: what a price step or a sign shop uses.
+        switch (kind) {
+            case "anvil" -> player.openAnvil(null, true);
+            case "crafting" -> player.openWorkbench(null, true);
+            case "smithing" -> player.openSmithingTable(null, true);
+            case "stonecutter" -> player.openStonecutter(null, true);
+            case "hopper", "dispenser", "furnace" -> player.openInventory(
+                    Bukkit.createInventory(null, InventoryType.valueOf(kind.toUpperCase(java.util.Locale.ROOT)), Component.text("Menu " + kind)));
+            default -> this.chest(player, kind);
+        }
+    }
+
+    private void chest(final Player player, final String kind) {
         final Holder holder = new Holder(kind);
         final int rows = switch (kind) {
             case "sell4" -> 4;
@@ -321,6 +338,22 @@ public final class Menus extends JavaPlugin implements Listener {
                     }
                     sender.sendMessage(out.toString());
                 }
+            }
+            case "blocks" -> {
+                // Each `setblock x y z state` of a file, without a neighbour's update (world.sh).
+                final World world = Bukkit.getWorlds().getFirst();
+                int placed = 0;
+                try {
+                    for (final String line : Files.readAllLines(Path.of(args[1]))) {
+                        final String[] parts = line.split(" ");
+                        world.getBlockAt(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), Integer.parseInt(parts[3]))
+                                .setBlockData(Bukkit.createBlockData("minecraft:" + parts[4]), false);
+                        placed++;
+                    }
+                } catch (final java.io.IOException unread) {
+                    sender.sendMessage(unread.toString());
+                }
+                sender.sendMessage("placed " + placed);
             }
             case "refuse" -> this.refuses = args[1].equals("on");
             case "delay" -> this.delay = Long.parseLong(args[1]);
