@@ -17,8 +17,8 @@
 //!   ([`HeldLines::report_during`]), never by the layer: a line from inside a
 //!   layer would go through every layer again. A place's first line comes at
 //!   once and the next no sooner than [`BETWEEN_LINES`] later, with the count
-//!   since. So a server that makes azalea write thousands a second makes at
-//!   most one line a minute a place.
+//!   since. So however many azalea writes, the log gets at most one line a
+//!   minute about each place.
 //! - **What's left at the end** is written with [`HeldLines::write_left`].
 
 use core::future::Future;
