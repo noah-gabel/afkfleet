@@ -1,11 +1,12 @@
 // "Play as this bot" (D6): the button turns into how far the person's own game is, in its place, with
 // Cancel beside it. Under the head of the bot's page stands what to do meanwhile, what went wrong, or who's
 // playing: that's a stub, since the takeover's own screens are another topic. The bot goes on with its job
-// until a game has really arrived. A bot's card has the same button, and says who has the bot.
+// until a game has really arrived. A bot's card has the same button, and says who has the bot. Whoever plays can
+// type any command, so it takes Manage (D6-3), and everybody with Manage can take a bot back (D6-4).
 import { GamepadIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Confirm } from "../d9/Confirm";
-import { useControls } from "../frame/rights";
+import { useManages } from "../frame/rights";
 import { useAppWindow } from "../frame/window";
 import { Become } from "../shared/motion/Become";
 import { useShell } from "../shared/shell";
@@ -141,7 +142,7 @@ export function PlayAs({ bot }: { bot: Bot }) {
 export function CardPlay({ bot }: { bot: Bot }) {
   const { act } = useWorld();
   const { openBot } = useShell();
-  const controls = useControls()(bot);
+  const manages = useManages()(bot);
   // Who arrived, and what happens now, is on the bot's page.
   const { awaited, failed, press, sheet } = usePlay(bot, () => openBot(bot.name));
   const [sure, setSure] = useState(false);
@@ -175,10 +176,10 @@ export function CardPlay({ bot }: { bot: Bot }) {
             `Hand ${bot.name} back`,
           )
         : isTheirs
-          ? bot.sharedBy === null
+          ? manages
             ? button("take-back", "Take it back", () => setSure(!sure), `Take ${bot.name} back`)
             : null
-          : !controls
+          : !manages
             ? null
             : awaited !== null || failed
               ? button(
@@ -283,20 +284,22 @@ function Playing({ bot }: { bot: Bot }) {
   );
 }
 
-/** Somebody else has it: everybody who sees the bot sees who, and the account's owner can end it. */
+/** Somebody else has it: everybody who sees the bot sees who, and whoever manages it can end that. */
 function SomebodyPlays({ bot, by }: { bot: Bot; by: string }) {
   const [sure, setSure] = useState(false);
-  const isOwn = bot.sharedBy === null;
+  const manages = useManages()(bot);
   return (
     <Panel name="somebody-plays" title={`${by} is playing as ${bot.name}`}>
       <div className="flex flex-col items-start gap-3">
         <p>
           Its job waits until {by} hands it back.{" "}
-          {isOwn
+          {bot.sharedBy === null
             ? "It's your account, so you can take it back at any time."
-            : `The account is ${bot.sharedBy}'s, who can take it back.`}
+            : manages
+              ? `The account is ${bot.sharedBy}'s, and you manage it, so you can take it back at any time.`
+              : `The account is ${bot.sharedBy}'s. Whoever manages it can take it back.`}
         </p>
-        {isOwn ? (
+        {manages ? (
           <Button data-name="take-back" aria-expanded={sure} onClick={() => setSure(!sure)}>
             Take it back
           </Button>

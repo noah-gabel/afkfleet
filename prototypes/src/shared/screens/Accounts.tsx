@@ -1,6 +1,8 @@
 // The Minecraft accounts: each one's edition, its state and who else may use its bot.
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
+import type { Right } from "../../frame/choices";
+import { RightContext } from "../../frame/rights";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
 import { useActivity, useAddLabel } from "../activity";
 import { BotTile } from "../icons";
@@ -29,10 +31,16 @@ const STATE: Record<AccountState, { word: string; tone: Tone; about: string | nu
   },
 };
 
-/** Who may use the account's bot, in one line. */
-function sharing(account: Account): string {
+const MAY: Readonly<Record<Right, string>> = {
+  view: "see it",
+  control: "control it",
+  manage: "manage it",
+};
+
+/** Who may use the account's bot, in one line; `right`: what the person has on what others shared. */
+function sharing(account: Account, right: Right): string {
   if (account.sharedBy !== null) {
-    return `Shared by ${account.sharedBy}, you may control it`;
+    return `Shared by ${account.sharedBy}, you may ${MAY[right]}`;
   }
   return account.sharedWith.length === 0
     ? "Only you"
@@ -43,6 +51,7 @@ export function Accounts() {
   const { world } = useWorld();
   const { openLink, openBot } = useShell();
   const { note } = useAppWindow();
+  const right = useContext(RightContext);
   const addBot = useAddLabel();
   const setup = useActivity()?.setup;
   const [removing, setRemoving] = useState<string | null>(null);
@@ -83,7 +92,7 @@ export function Accounts() {
                   <span className="text-note text-muted-foreground">
                     {setup !== undefined && account.state === "approval"
                       ? `An admin has to approve it.${hasBot ? " You can set its bot up meanwhile." : ""}`
-                      : (about ?? sharing(account))}
+                      : (about ?? sharing(account, right))}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
