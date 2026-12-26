@@ -298,6 +298,36 @@ Built on 2026-12-25, after both reviews: option D, and in all four options what 
 - On 7 controls the focus outline touches, at some place, a neighbour it doesn't stand out from; the rest of it does. Among them "Show items as they look in Minecraft" and "Use another".
 - What the door takes and refuses: 31 cases, written first and red on the old parser (20 failed, among them two servers, two codes, plain http and an address with a user part).
 
+### The third round: option E and the new first screens
+Built on 2026-12-26, as the user asked after trying A to D.
+
+**What E became:**
+- **The rail has four stages:** Joining, Your account, This PC, Ready. The pages inside a stage are counted ("2 of 5"), not named: twelve names were what read as homework in A. On another PC "Your account" isn't there, since it was read.
+- **"Your account" is one page, "How your account is handled",** which fits 800×600 without scrolling. For that it's shorter than the text it had.
+- **"Later" stands beside each of the two connections,** and "Finish later" at the rail's foot once the door is done. What was put off is under "This PC", and the start card offers it, one thing at a time, once a bot is online.
+- **"Ready" is a page before the welcome:** the one place that says what's set and what was put off. Its button is "Open afkfleet", so the welcome follows something the person did.
+- **The welcome** takes 1.53 s at speed 1: the guide's card grows into the window and dissolves, "Welcome, robin" stands large and goes to its place, then the column, the title, the start card and what's under it are set down in that order. A press or any key ends it within 60 ms and presses nothing. With "Reduce motion" the finished screen fades in.
+- **The connection at "Test it"** is drawn: afkfleet's line reaches out, your Minecraft's comes to meet it, a tick where they meet (about 0.7 s each part). When nothing arrives, the lines go back.
+
+**"Add a bot" begins at Microsoft's code,** in all five options. Where each fact of the old page went:
+
+| The fact | Where it is now |
+|---|---|
+| Which account to use, what the server keeps, who can use the bot, how it's taken away | The page read once: in A and E in the guide; in B, C and D before the very first bot and never again. Always under Accounts |
+| Microsoft's page names another app | At Microsoft's code, one line |
+| Whether the browser is signed in with the right account | At Microsoft's code, as before |
+| What happens if one joins the bot's server oneself | At "Where does it play?" |
+| Who approves | At Start, as before |
+
+**The new first screens** (a switch beside the option): the mark, large and moving a little; one line, "You go to bed. Your bots keep playing Minecraft."; two cards of the same size, "I have an invitation" and "I have a sign-in already". A paste is answered with "You're invited": the field goes and the server's name comes in large. The certificate file is one quiet link until a server needs one.
+
+**The task, counted** in E with the new first screens: a Member or an Admin 20 pages, 20 clicks, 6 fields; the Owner 17, 18, 4.
+- **E isn't shorter than A** (18 pages, 19 clicks): it has the same things in another order. B, C and D are shorter (15 and 16) because nobody is asked about the launcher before "Play as this bot".
+- **The new first screens cost a friend two pages and a click more** (the two ways in, and what was found), or one page for whoever presses Ctrl+V on the first page.
+- **Every later bot is a page and a click shorter** in A to D.
+
+**Not checked yet** (the PC ran out of memory during the long count): the task in A to D and in E with the first screens as they were, on the last commit; everything in the user's own file; the controls check and the contrast of the new screens; D1's, D3's and D9's own checks.
+
 **What the prototype pretends** in this round, beside the table further down: Microsoft's page signs in by itself, and its ends come from "Make it happen", as does an admin's word; every six digits are right but `000000` and the ones just used; the addresses are made up, the releases page's among them; nothing is connected to, downloaded, started or read on the PC.
 
 ## What the reviews found
@@ -385,6 +415,10 @@ Said before any decision, as the track's rule asks. None of it exists today.
 | What the port tells the app | The name the game arrived with, the game's version by its number, and "the port is taken" | New, with the port |
 | The ends of linking | Declined at Microsoft, the code ran out, linked in another fleet account, no Minecraft: Java Edition, too many bots: each as an answer the app can tell apart | To check against the server's answers today |
 | MultiMC | A program picked once, kept in the PC's settings file | New, with "This PC" |
+| "For a Member" on the new first screen | The role in the invitation's text. Today's text names none, and the app can't know it before it has connected | New in the text the app makes; or the tick goes |
+| Where the guide stood (option E) | Per person and PC: the page, what was put off, that the welcome was seen | New, in the PC's settings file |
+| That the page about the account was read | It belongs to the person, not the PC: the server keeps it, or it's read once more on each PC | New on the server, or nothing |
+| Who approves, by name, before the first bot | The names of the fleet's Owner and Admins for a Member who has nothing yet | To check: what a Member may see of other users today |
 
 ## Open questions for the user
 Asked one at a time, after they've tried the prototype.
@@ -418,6 +452,18 @@ Asked one at a time, after they've tried the prototype.
 11. "Too many bots" comes after the six sentences. Should "Add a bot" say it before the first page?
 12. A's rail has twelve steps. Is that still an option to keep?
 13. The name of the app on Microsoft's page, and the way to take the access away there, are checked nowhere. Somebody has to look at the real page once; that's the user's, with their own account.
+
+**From building option E and the new first screens:**
+1. E isn't shorter than A. Should "Ready" go, so that the welcome follows the last connection directly?
+2. Two connections before there's any bot: is that right for a friend who may never play as the bot?
+3. Whoever presses "Finish later" on the page about the account hasn't read it. Should E then show it before the first bot, as B, C and D do?
+4. The welcome also plays after "Finish later". Or only for whoever went to the end?
+5. "For a Member" beside the server's name: the invitation has to say it, or the tick goes.
+6. The first page's line, "You go to bed. Your bots keep playing Minecraft.": keep it, or say it plainer?
+7. The drawn heads at the first page's edge: do they help, or is the mark enough?
+8. With the new first screens and A or E, the rail comes in on the second page. Right, or no rail at the door at all?
+9. "I have a sign-in already" asks for the server's address, also of a friend at a new PC who may not know it any more. Is the hint enough?
+10. "Welcome, robin" stays until one leaves the overview, then it's gone for good. Or for the whole first day?
 
 ## How this will be tested
 Written once an option is approved.
