@@ -25,7 +25,6 @@ const STOP_OF = {
   "sign-in": "sign-in",
   "2fa": "2fa",
   codes: "codes",
-  "next-code": "log-in",
   "log-in": "log-in",
   "log-in-code": "six-digits",
 } as const;
@@ -76,24 +75,9 @@ export function Door({ rail: given }: { rail: Rail }) {
       );
     case "codes":
       return (
+        // The digits that confirmed 2FA signed the person in too (D6-6): nothing more is asked for.
         <PageFrame {...frame} name="door-codes" title="Recovery codes">
-          <RecoveryCodes next="Sign in" onDone={() => change({ step: "next-code" })} />
-        </PageFrame>
-      );
-    case "next-code":
-      return (
-        <PageFrame {...frame} name="door-next-code" title="Sign in">
-          <StepHead
-            title="Type the next six digits"
-            line="A new code: the one before is used up. Your authenticator app shows the next one within 30 seconds."
-          />
-          <Digits
-            key="next"
-            typed={door.code}
-            used={door.used}
-            onType={type}
-            onRight={() => send({ do: "enter" })}
-          />
+          <RecoveryCodes next="Next: your account" onDone={() => send({ do: "enter" })} />
         </PageFrame>
       );
     case "log-in-code":
@@ -638,7 +622,7 @@ function SignIn({ frame, door, change }: { frame: Frame; door: DoorState; change
   );
 }
 
-/** The way back in: at a new PC, after 2FA was never finished, and the Owner's only one. */
+/** The way back in: at a new PC, after 2FA was never finished, and the Owner's only one, also the first time. */
 function LogIn({
   frame,
   door,
@@ -733,7 +717,7 @@ function LogIn({
         </Alert>
       ) : (
         <p className="text-muted-foreground">
-          If you closed afkfleet before your 2FA was set up, that comes next by itself.
+          If your 2FA isn't set up yet, that comes next by itself.
         </p>
       )}
     </PageFrame>

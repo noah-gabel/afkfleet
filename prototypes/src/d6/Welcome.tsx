@@ -224,7 +224,6 @@ function Greeting() {
   // As it was when the guide ended: a first bot that comes while it stands changes nothing about it.
   const [wasBack] = useState(world.bots.length > 0);
   const [isLeft] = useState((setup?.guide.later.length ?? 0) > 0);
-  const [isRead] = useState(setup?.hasRead !== false);
   return (
     <div data-name="greeting" className="flex flex-col items-start gap-0.5">
       <h2 tabIndex={-1} data-motion="welcome-greeting" className="relative z-10 type-hero">
@@ -233,7 +232,6 @@ function Greeting() {
       <p className="text-muted-foreground">
         {wasBack ? "Your bots are where you left them." : "This is where your bots live."}
         {isLeft ? " What you left for later is under Profile, “This PC”." : null}
-        {isRead ? null : " How your account is handled is under Accounts."}
       </p>
     </div>
   );

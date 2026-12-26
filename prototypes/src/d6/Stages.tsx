@@ -1,6 +1,6 @@
-// Option E's rail (D6): four stages and not a list of steps: joining, your account, this PC, ready. The pages
-// inside a stage are only counted, and quietly: the line under its mark fills with them. The one stage that
-// can be left has its way out at the rail's foot. In a window too narrow for a rail the same stands in one
+// The guide's rail (D6): three stages and not a list of steps: joining, your account, this PC. The pages inside
+// a stage are only counted, and quietly: the line under its mark fills with them. The one stage that can be
+// left has its way out at the rail's foot, and the welcome comes straight after it. In a window too narrow for a rail the same stands in one
 // line over the page.
 import { CheckIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
@@ -8,16 +8,15 @@ import { arrive } from "../shared/motion/acts";
 import { drive } from "../shared/motion/engine";
 import { FOREVER, mannerOf } from "../shared/motion/styles";
 import { cx } from "../shared/ui";
-import { useWorld } from "../shared/world/world";
 
-export type StageId = "joining" | "account" | "this-pc" | "ready";
+export type StageId = "joining" | "account" | "this-pc";
 
 const TITLES: Readonly<Record<StageId, string>> = {
   joining: "Joining",
   account: "Your account",
   "this-pc": "This PC",
-  ready: "Ready",
 };
+const STAGES: readonly StageId[] = ["joining", "account", "this-pc"];
 
 /**
  * What one page of the guide leaves to the next, which is put on the page anew: how far each stage's line was,
@@ -36,34 +35,11 @@ interface Here {
   of: number;
 }
 
-/** This guide's stages: whoever has read how the account is handled doesn't get it again on another PC. */
-function useStages(): readonly StageId[] {
-  const { world } = useWorld();
-  return world.setup?.guide.pages.includes("account") === false
-    ? ["joining", "this-pc", "ready"]
-    : ["joining", "account", "this-pc", "ready"];
-}
-
-/** What stands under a stage's title. */
-function useNotes() {
-  const { world } = useWorld();
-  const later = world.setup?.guide.later ?? [];
-  return (stage: StageId, { stage: at, page, of }: Here, isDone: boolean): string | null =>
-    stage === at
-      ? of > 1
-        ? `${page} of ${of}`
-        : null
-      : isDone && stage === "this-pc" && later.length > 0
-        ? later.length > 1
-          ? "Later"
-          : "One for later"
-        : null;
-}
+/** What stands under the title of the stage that's open: which of its pages, where it has more than one. */
+const pageOf = ({ page, of }: Here): string | null => (of > 1 ? `${page} of ${of}` : null);
 
 export function Stages({ brand, leave, ...here }: Here & { brand: ReactNode; leave?: ReactNode }) {
-  const stages = useStages();
-  const noteOf = useNotes();
-  const index = stages.indexOf(here.stage);
+  const index = STAGES.indexOf(here.stage);
   return (
     <nav
       aria-label="The setup's stages"
@@ -72,9 +48,9 @@ export function Stages({ brand, leave, ...here }: Here & { brand: ReactNode; lea
     >
       {brand}
       <ol className="flex flex-col">
-        {stages.map((stage, nth) => {
+        {STAGES.map((stage, nth) => {
           const isDone = nth < index;
-          const note = noteOf(stage, here, isDone);
+          const note = nth === index ? pageOf(here) : null;
           return (
             <li
               key={stage}
@@ -95,7 +71,7 @@ export function Stages({ brand, leave, ...here }: Here & { brand: ReactNode; lea
                   </span>
                 )}
               </span>
-              {nth === stages.length - 1 ? null : (
+              {nth === STAGES.length - 1 ? null : (
                 <Line
                   stage={stage}
                   fill={isDone ? 1 : nth === index ? (here.page - 1) / here.of : 0}
@@ -160,7 +136,7 @@ function Line({ stage, fill }: { stage: StageId; fill: number }) {
 
 /** The same in one line, where the window has no room for the rail. */
 export function StageHere({ leave, ...here }: Here & { leave?: ReactNode }) {
-  const note = useNotes()(here.stage, here, false);
+  const note = pageOf(here);
   return (
     <div
       data-name="stage-here"

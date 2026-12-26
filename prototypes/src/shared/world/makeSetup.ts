@@ -117,7 +117,7 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
     case "last-page":
       return setup.option !== "e"
         ? "Only in option E"
-        : ready && setup.guide.at === "on" && setup.guide.page === "ready"
+        : ready && setup.guide.at === "on" && setup.guide.page === "pictures"
           ? "It's open"
           : null;
   }
@@ -156,7 +156,7 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "half-way":
       return { do: "skip-guide", to: "app" };
     case "last-page":
-      return { do: "skip-guide", to: "ready" };
+      return { do: "skip-guide", to: "last-page" };
     case "held":
       return { do: "held", bot: world.open ?? "", by: OTHER };
     case "held-over":
@@ -184,9 +184,6 @@ function filledIn({ setup, clock }: World) {
       return { name: "robin", password: PASSWORD, again: PASSWORD };
     case "log-in":
       return { name: setup.signIn.name ?? "robin", password: PASSWORD };
-    // The phone shows other digits every 30 seconds.
-    case "next-code":
-      return { code: "135790" };
     default:
       return { code: "246810" };
   }

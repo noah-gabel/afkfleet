@@ -59,9 +59,8 @@ export function AddBot({
   const { world, act } = useWorld();
   const { openPlace } = useShell();
   const { option } = usePc();
-  const hasRead = world.setup?.hasRead ?? true;
   /** Whether there's a page before Microsoft's code, in this sitting. */
-  const [hasPage] = useState(inGuide || (!hasRead && READ_HERE.includes(option)));
+  const [hasPage] = useState(inGuide || READ_HERE.includes(option));
   const [asked, setAsked] = useState(false);
   /** The one it began with was removed here: from then on it's about a new one. */
   const [dropped, setDropped] = useState(false);
@@ -109,14 +108,7 @@ export function AddBot({
         key="open"
         {...plain}
         footer={
-          <Button
-            data-name="get-code"
-            className="flex-1"
-            onClick={() => {
-              act({ type: "setup", step: { do: "read" } });
-              code(true);
-            }}
-          >
+          <Button data-name="get-code" className="flex-1" onClick={() => code(true)}>
             Get Microsoft's code
           </Button>
         }

@@ -41,7 +41,14 @@ export function sourceWords(from: PictureSource): string {
   }
 }
 
-export function GamePictures({ onClose }: { onClose: () => void }) {
+export function GamePictures({
+  onClose,
+  done = "Done",
+}: {
+  onClose: () => void;
+  /** What the way out is called once the pictures are on. */
+  done?: string;
+}) {
   const { world, act } = useWorld();
   const { has } = usePc();
   const pictures = world.setup?.pictures ?? null;
@@ -192,7 +199,7 @@ export function GamePictures({ onClose }: { onClose: () => void }) {
           <Compare comes={wasAsked} />
           <div className="flex flex-col gap-2">
             <Button data-name="done" onClick={onClose}>
-              Done
+              {done}
             </Button>
             <Button
               data-name="keep-drawn"

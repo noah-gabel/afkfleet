@@ -65,14 +65,7 @@ export interface GameRun {
 export type PictureSource = "found" | "download" | "file";
 
 /** `sign-in` makes one, `log-in` uses one that's there: with `log-in-code`, or with 2FA first. */
-export type DoorStep =
-  | "connect"
-  | "sign-in"
-  | "2fa"
-  | "codes"
-  | "next-code"
-  | "log-in"
-  | "log-in-code";
+export type DoorStep = "connect" | "sign-in" | "2fa" | "codes" | "log-in" | "log-in-code";
 
 /** The pages before the app, and what's filled in on them. */
 export interface Door {
@@ -87,16 +80,14 @@ export interface Door {
   again: string;
   /** The phone's six digits. */
   code: string;
-  /** The six digits that were used last: each counts once. */
-  used: string;
   /** The certificate file that was chosen. */
   file: CertificateFile | null;
 }
 
 /** The two steps that can wait. */
 export type Optional = "minecraft" | "pictures";
-/** Option E: the guide's pages after the door. */
-export type StartPage = "account" | Optional | "ready";
+/** The guide's pages after the door. Every run of it has all three. */
+export type StartPage = "account" | Optional;
 
 export interface SetupWorld {
   /** Which of D6's options this is: another one starts anew. */
@@ -105,8 +96,6 @@ export interface SetupWorld {
   door: Door;
   /** The person's sign-in on this fleet: `made` is one whose 2FA was never finished. */
   signIn: { is: "none" | "made" | "finished"; name: string | null };
-  /** Whether the person has read how their account is handled. It's told once, also if that bot goes again. */
-  hasRead: boolean;
   /** Since when Microsoft's code is on the screen; null while none is. */
   codeSince: number | null;
   /** The account that was signed in with the last code. */
@@ -133,14 +122,13 @@ export interface SetupWorld {
   /** Whether the fleet has a certificate of its own, which an invitation then says. */
   ownCa: boolean;
   /**
-   * Options A and E: what was put off, and whether the guide was left or has ended. E's alone: which of its
-   * pages is open, so the app comes back to it, and which it has: how the account is handled is told once.
+   * What was put off, whether the guide was left or has ended, and which of its pages is open, so the app
+   * comes back to it.
    */
   guide: {
     later: readonly Optional[];
     at: "on" | "left" | "over";
     page: StartPage;
-    pages: readonly StartPage[];
   };
   /** Option E: the passage from the guide into the app, once, and then its greeting until the next visit. */
   welcome: "to-come" | "plays" | "stands" | "over";
@@ -167,19 +155,13 @@ const CLOSED: Door = {
   password: "",
   again: "",
   code: "",
-  used: "",
   file: null,
 };
 
 const NOTHING_SET: readonly Optional[] = ["minecraft", "pictures"];
 
-/** Option E's guide from its first page. */
-const guideFrom = (hasRead: boolean): SetupWorld["guide"] => ({
-  later: [],
-  at: "on",
-  page: hasRead ? "minecraft" : "account",
-  pages: [...(hasRead ? [] : ["account" as const]), ...NOTHING_SET, "ready"],
-});
+/** The guide from its first page, which is how an account is handled: also on another PC (D6-9). */
+const FROM_THE_START: SetupWorld["guide"] = { later: [], at: "on", page: "account" };
 
 export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): SetupWorld => ({
   option,
@@ -187,8 +169,6 @@ export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): S
   door: CLOSED,
   // The Owner's sign-in is made on the server's host, before there's anyone to invite them.
   signIn: { is: isReady || role === "Owner" ? "finished" : "none", name: null },
-  // Whoever is in the app already has linked accounts.
-  hasRead: isReady,
   codeSince: null,
   linked: null,
   linkEnd: null,
@@ -203,7 +183,7 @@ export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): S
   end: "works",
   ownCa: false,
   guide: {
-    ...guideFrom(false),
+    ...FROM_THE_START,
     // Whoever had the app before the guide was never asked: the card offers it.
     ...(isReady ? { at: "over", later: option === "e" ? NOTHING_SET : [] } : {}),
   },
@@ -222,8 +202,6 @@ export type SetupAction =
   | { do: "finished-sign-in" }
   /** The door is behind the person: the app opens. */
   | { do: "enter" }
-  /** The person has read how their account is handled, and went on. */
-  | { do: "read" }
   /** Microsoft's code is on the screen, or gone from it. */
   | { do: "code"; shown: boolean }
   /** An account and its bot go; `wrong`: it was the wrong one, linked just now. */
@@ -256,8 +234,8 @@ export type SetupAction =
   /** Option E: out of the guide and into the app; what isn't done by then is for later. */
   | { do: "finish-guide"; at: "left" | "over" }
   | { do: "welcome"; is: SetupWorld["welcome"] }
-  /** Option E, from the prototype's bar: out of it half-way, or on its last page, wherever one is. */
-  | { do: "skip-guide"; to: "app" | "ready" }
+  /** From the prototype's bar: out of the guide half-way, or on its last page, wherever one is. */
+  | { do: "skip-guide"; to: "app" | "last-page" }
   /** Option E: the card has said that the first bot is online. */
   | { do: "told" }
   | { do: "list"; is: SetupWorld["list"] }
@@ -338,17 +316,15 @@ export function setUp(world: World, action: SetupAction): World {
     case "made-sign-in":
       return withSetup(world, {
         signIn: { is: "made", name: setup.door.name.toLowerCase() },
-        door: { ...setup.door, step: "2fa", code: "", used: "", again: "" },
+        door: { ...setup.door, step: "2fa", code: "", again: "" },
       });
     case "finished-sign-in":
       return withSetup(world, {
         signIn: { ...setup.signIn, is: "finished" },
-        door: { ...setup.door, step: "codes", used: setup.door.code, code: "" },
+        door: { ...setup.door, step: "codes", code: "" },
       });
     case "enter":
       return entered(world, setup.door.name.toLowerCase());
-    case "read":
-      return withSetup(world, { hasRead: true });
     case "code":
       return withSetup(world, {
         codeSince: action.shown ? world.clock : null,
@@ -449,18 +425,19 @@ export function setUp(world: World, action: SetupAction): World {
     case "skip-guide": {
       const there = world.ready ? world : entered(world, setup.signIn.name ?? "robin");
       const isApp = action.to === "app";
+      const undone = NOTHING_SET.filter((what) => setup[what] === null);
       return withSetup(there, {
         signIn: { is: "finished", name: setup.signIn.name ?? "robin" },
         codeSince: null,
         game: null,
         guide: {
           ...setup.guide,
-          page: isApp ? "minecraft" : "ready",
+          page: isApp ? "minecraft" : "pictures",
           at: isApp ? "left" : "on",
-          later: NOTHING_SET.filter((what) => setup[what] === null),
+          // On the last page that one is being asked.
+          later: isApp ? undone : undone.filter((what) => what !== "pictures"),
         },
         welcome: isApp ? "plays" : "to-come",
-        hasRead: isApp ? setup.hasRead : true,
         opened: setup.opened + 1,
       });
     }
@@ -507,8 +484,9 @@ export function setUp(world: World, action: SetupAction): World {
     case "new-pc":
       return {
         ...withSetup(emptyPc(world, setup), {
-          // What belongs to the PC is asked for again, and what was read once isn't.
-          ...(setup.option === "e" ? { guide: guideFrom(setup.hasRead), welcome: "to-come" } : {}),
+          // The whole guide again, without an invitation: what belongs to the PC, and what everybody reads.
+          guide: FROM_THE_START,
+          welcome: "to-come",
           door: CLOSED,
           signIn: { is: setup.signIn.is, name: world.me },
           codeSince: null,

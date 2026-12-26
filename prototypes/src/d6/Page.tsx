@@ -45,7 +45,6 @@ export const doorStops = (known: boolean): readonly Stop[] =>
         { id: "sign-in", title: "Your sign-in" },
         { id: "2fa", title: "2FA" },
         { id: "codes", title: "Recovery codes" },
-        LOG_IN,
       ];
 
 /** A guide's steps: the door's, and what comes after it. */
@@ -235,9 +234,12 @@ export function PageFrame({
             <ScreenTitle key={title}>{title}</ScreenTitle>
             {aside}
           </div>
+          {/* Longer than the card and with nothing to press in it, it's a stop of the Tab key itself. Its
+              outline lies in the room around it, where no text runs under it. */}
           <div
             ref={body}
-            className="-mx-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-1 -outline-offset-2 *:shrink-0"
+            data-name="page-body"
+            className="-mx-3 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-sm px-3 pb-1 *:shrink-0"
           >
             {children}
           </div>

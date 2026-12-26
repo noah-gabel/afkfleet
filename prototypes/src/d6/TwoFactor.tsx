@@ -69,23 +69,19 @@ export function ScanIt() {
 /** Six boxes for the phone's six digits. The sixth goes on by itself. */
 export function Digits({
   typed,
-  used = null,
   onType,
   onRight,
 }: {
   typed: string;
-  /** The code that was typed last: each counts once. */
-  used?: string | null;
   onType: (typed: string) => void;
   onRight: () => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const isWrong = typed === WRONG;
-  const isUsed = typed.length === 6 && typed === used;
   // However they came in: typed, pasted, or from the prototype's bar.
   const right = useRef(onRight);
   right.current = onRight;
-  const isRight = typed.length === 6 && !isWrong && !isUsed;
+  const isRight = typed.length === 6 && !isWrong;
   const isLively = useLively();
   useEffect(() => {
     const boxes = row.current;
@@ -141,7 +137,7 @@ export function Digits({
             inputMode="numeric"
             autoComplete="off"
             aria-label={`Digit ${at + 1} of 6`}
-            aria-invalid={isWrong || isUsed}
+            aria-invalid={isWrong}
             data-motion="digit-right"
             data-right={(isLively && isRight) || undefined}
             // One stop for the Tab key: the next box that's empty.
@@ -165,11 +161,7 @@ export function Digits({
         ))}
       </div>
       <p aria-live="polite" className="min-h-5 text-note tone-destructive tone-word">
-        {isWrong
-          ? "That isn't the code. Wait for the next six digits and type those."
-          : isUsed
-            ? "That's the code from before. Wait for the next six digits and type those."
-            : null}
+        {isWrong ? "That isn't the code. Wait for the next six digits and type those." : null}
       </p>
     </fieldset>
   );

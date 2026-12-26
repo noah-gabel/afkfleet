@@ -20,7 +20,6 @@ import { Button, cx } from "../shared/ui";
 import { type Found, foundIn } from "../shared/world/found";
 import { fingerprintOf } from "../shared/world/invitation";
 import type { Door } from "../shared/world/setup";
-import { useWorld } from "../shared/world/world";
 import { Certificate } from "./Certificate";
 import { useConnecting } from "./connecting";
 import { type Change, type Frame, PageFrame, stopsOf } from "./Page";
@@ -157,7 +156,6 @@ function WayIn({
 
 /** The whole message, and then what's in it. */
 function Invitation({ frame, door, change }: Parts) {
-  const { world } = useWorld();
   const found = foundIn(door.text);
   /** Typed by hand it's looked at once the person says so, not in the middle of a word. */
   const [isTyping, setTyping] = useState(false);
@@ -199,18 +197,17 @@ function Invitation({ frame, door, change }: Parts) {
           </p>
         )}
         <TheHost found={found} isSilent={connecting.isSilent} isKnown={isAddress}>
+          {/* No role: the app could only repeat what a pasted text claims (D6-11). */}
           {isAddress ? null : (
-            <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
-              <Fact name="for-role">
-                {world.setup?.role === "Admin" ? "For an Admin" : "For a Member"}
-              </Fact>
-              <Fact name="its-code">
+            <p data-name="its-code" className="flex items-start gap-2 font-semibold">
+              <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+              <span>
                 Its code is in:{" "}
                 <span data-name="invite-code" className="font-mono">
                   {code}
                 </span>
-              </Fact>
-            </ul>
+              </span>
+            </p>
           )}
         </TheHost>
         <OwnCertificate
@@ -449,15 +446,6 @@ function TheHost({
         )}
       </div>
     </section>
-  );
-}
-
-function Fact({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <li data-name={name} className="flex items-start gap-2 font-semibold">
-      <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-      <span>{children}</span>
-    </li>
   );
 }
 

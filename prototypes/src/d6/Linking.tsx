@@ -1,6 +1,6 @@
 // Linking an account (D6): how it's handled, Microsoft's code, and the ends that can come to. How it's handled
-// is read once, and stands under Accounts from then on; what's about the one bot is said at its own step. Who
-// else can use the bot, and who approves it, isn't the same for a Member, an Admin and the Owner.
+// is a page of the guide, and stands under Accounts from then on; what's about the one bot is said at its own
+// step. Who else can use the bot, and who approves it, isn't the same for a Member, an Admin and the Owner.
 import { CopyIcon, ExternalLinkIcon, ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { copyText } from "../frame/copy";
@@ -38,7 +38,7 @@ function sentencesFor(world: World): readonly (readonly [string, string])[] {
   return [
     [
       "The account",
-      "A bot plays on an account that owns Minecraft: Java Edition. Use your second account, not the one you play on. What happens if you join with it yourself is said where you choose the server.",
+      "A bot plays on an account that owns Minecraft: Java Edition. While the bot is online, you can't play on that account yourself: stop the bot first, or use “Play as this bot”. What happens if you join anyway is said where you choose the server.",
     ],
     ["Signing in", "You do that on Microsoft's own page, so afkfleet never sees your password."],
     [
@@ -63,7 +63,7 @@ export const HANDLED = "How your account is handled";
 export function Handled() {
   const { world } = useWorld();
   return (
-    <dl data-name="account-handled" className="flex flex-col gap-2.5">
+    <dl data-name="account-handled" className="flex flex-col gap-2">
       {sentencesFor(world).map(([about, sentence]) => (
         <div key={about}>
           <dt className="inline font-semibold">{about}: </dt>
