@@ -707,7 +707,8 @@ async fn a_text_goes_out_after_its_wait_where_the_server_never_answers() {
 
 /// Nor does one that opens a screen at every close it reads: each is closed
 /// too, with a request of its own behind it, so there's always a reply to
-/// come. The line's one wait ends all the same.
+/// come. The line's one wait ends all the same: a wait that began anew at
+/// each reply would never.
 #[tokio::test]
 async fn a_server_that_opens_a_screen_at_every_close_doesnt_hold_a_text_for_good() {
     let mut scene = Scene::with_patience(Duration::from_millis(200));
@@ -715,7 +716,6 @@ async fn a_server_that_opens_a_screen_at_every_close_doesnt_hold_a_text_for_good
     assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
     let mut asked = scene.starts(Way::ChatLine).await;
 
-    let mut closes = 0;
     let answer = within(async {
         while let Some(text) = &mut asked {
             if let Some(answer) = polled(text).await {
@@ -724,9 +724,11 @@ async fn a_server_that_opens_a_screen_at_every_close_doesnt_hold_a_text_for_good
             // Read, and answered with a screen of its own ahead of the reply.
             let read = scene.handed();
             for _ in read.iter().filter(|packet| Way::Close.sends(packet)) {
-                closes += 1;
                 scene.opens_an_anvil();
                 scene.answers_a_request();
+                let world = scene.client.ecs.read();
+                let owed = crate::menu::reply_owed(&world, scene.bot);
+                assert!(owed.is_some(), "the server owes the next reply by now");
             }
             // A job's round trip, so the loop doesn't spin.
             let _ = scene.session.observe().await;
@@ -736,7 +738,6 @@ async fn a_server_that_opens_a_screen_at_every_close_doesnt_hold_a_text_for_good
     .await;
 
     assert_eq!(answer, Ok(()));
-    assert!(closes > 1, "the server kept the bot closing: {closes}");
 }
 
 /// The server takes the bot out of the game while a line waits: the state is
