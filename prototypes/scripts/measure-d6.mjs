@@ -1,5 +1,5 @@
 // Measures what D6 adds to the motion, at speed 1: the welcome, afkfleet and your Minecraft finding each
-// other, and the smaller ones of the guide and of the new first screens. For each part it says when it begins
+// other, and the smaller ones of the first screens and of the guide. For each part it says when it begins
 // and when it stands, from the press or the event that sets it off, as the middle of three runs, read off the
 // page at every frame. Then it ends the welcome in the middle, by a press and by keys, and looks whether the
 // finished screen is there and stays, and what it is with less motion.
@@ -22,15 +22,14 @@ const say = (line = "") => {
   console.log(line);
 };
 
-/** The page for someone new in option E, and more in `choices`. */
-async function open(choices = {}, reduced = false) {
+/** The page for someone new. */
+async function open(reduced = false) {
   const page = await browser.newPage({
     viewport: { width: 1420, height: 900 },
     reducedMotion: reduced ? "reduce" : "no-preference",
   });
   page.on("pageerror", (error) => failed.push(`the page reported: ${error.message}`));
-  const all = { topic: "d6", o: "e", who: "new", w: 1100, time: "fast", ...choices };
-  await load(page, FILE, all);
+  await load(page, FILE, { topic: "d6", who: "new", w: 1100, time: "fast" });
   await page.waitForTimeout(700);
   return page;
 }
@@ -91,10 +90,10 @@ const middle = (all) =>
  * `lead` goes to the place, `sets` sets it off in the page and answers when that was, and `parts` are
  * followed for `ms`: what's seen of each, a selector, which of them, and in words what it does.
  */
-async function measure(title, { choices, lead, sets, parts, ms }) {
+async function measure(title, { lead, sets, parts, ms }) {
   const found = [];
   for (let run = 0; run < RUNS; run += 1) {
-    const page = await open(choices);
+    const page = await open();
     await lead(page);
     await page.evaluate(
       `(${follow})(${JSON.stringify(parts.map(([name, , selector, nth = 0]) => [name, selector, nth]))})`,
@@ -156,10 +155,12 @@ const appears = (selector) => (page) =>
     selector,
   );
 
+/** The guide's last page, whose answer opens the app (D6-8). */
+const TO_LAST = "Go to the setup's last page";
 const IN_MAIN = '[data-name="main-window"] main > div > ';
-await measure("The welcome, from the press on “Open afkfleet”", {
-  lead: (page) => make(page, "Go to the setup's last page"),
-  sets: pressed("open-app"),
+await measure("The welcome, from the answer on the guide's last page", {
+  lead: (page) => make(page, TO_LAST),
+  sets: pressed("keep-drawn"),
   ms: 2400,
   parts: [
     ["The guide's card", "grows into the window, then dissolves", '[data-name="welcome-window"]'],
@@ -176,12 +177,32 @@ await measure("The welcome, from the press on “Open afkfleet”", {
   ],
 });
 
+/** To the first six digits, with an invitation. */
+const toDigits = async (page) => {
+  await make(page, "Fill in this page");
+  await press(page, "connect");
+  await until(page, "make-sign-in");
+  await make(page, "Fill in this page");
+  await press(page, "make-sign-in");
+  await until(page, "six-digits");
+  await page.waitForTimeout(500);
+};
+/** To the page about the account, through the door. */
+const toAccount = async (page) => {
+  await toDigits(page);
+  await make(page, "Fill in this page");
+  await until(page, "saved-them");
+  await press(page, "saved-them");
+  await press(page, "codes-done");
+  await until(page, "account-handled");
+  await page.waitForTimeout(600);
+};
 const toTest = async (page) => {
-  await make(page, "Go to the setup's last page");
-  await press(page, "set-up-now");
+  await toAccount(page);
+  await press(page, "next");
   await press(page, "choice-card", "Prism");
   await press(page, "next");
-  await press(page, "shortcut-drop");
+  await press(page, "choice-card", "Survival");
   await press(page, "next");
 };
 const CONNECTION = [
@@ -219,9 +240,7 @@ await measure("The connection, once your Minecraft arrives", {
 });
 await measure("The pictures' file, once it's found", {
   lead: async (page) => {
-    await make(page, "Go to the setup's last page");
-    await named(page, "set-up-now").last().click();
-    await page.waitForTimeout(500);
+    await make(page, TO_LAST);
     await pressed("look-here")(page);
   },
   sets: appears('[data-motion="file-found"]'),
@@ -229,18 +248,7 @@ await measure("The pictures' file, once it's found", {
   parts: [["The file", "is put into its place", '[data-motion="file-found"]']],
 });
 
-const FIRST = { first: "new" };
-const toCodes = async (page) => {
-  await make(page, "Fill in this page");
-  await press(page, "connect");
-  await until(page, "make-sign-in");
-  await make(page, "Fill in this page");
-  await press(page, "make-sign-in");
-  await until(page, "six-digits");
-  await page.waitForTimeout(500);
-};
 await measure("From the first screen to the next one", {
-  choices: FIRST,
   lead: async () => {},
   sets: pressed("way-invitation"),
   ms: 1200,
@@ -252,7 +260,7 @@ await measure("From the first screen to the next one", {
 });
 await measure("Six right digits, from the sixth", {
   lead: async (page) => {
-    await toCodes(page);
+    await toDigits(page);
     await named(page, "six-digits").locator("input").first().click();
     await page.keyboard.type("24681");
   },
@@ -270,7 +278,7 @@ await measure("Six right digits, from the sixth", {
 });
 await measure("The recovery codes, from “I've saved them”", {
   lead: async (page) => {
-    await toCodes(page);
+    await toDigits(page);
     await make(page, "Fill in this page");
     await until(page, "saved-them");
     await page.waitForTimeout(600);
@@ -283,16 +291,7 @@ await measure("The recovery codes, from “I've saved them”", {
   ],
 });
 await measure("A stage that's done, from “Next: this PC”", {
-  lead: async (page) => {
-    await toCodes(page);
-    await make(page, "Fill in this page");
-    await until(page, "saved-them");
-    await press(page, "saved-them");
-    await press(page, "codes-done");
-    await make(page, "Fill in this page");
-    await until(page, "account-handled");
-    await page.waitForTimeout(600);
-  },
+  lead: toAccount,
   sets: pressed("next"),
   ms: 1200,
   parts: [
@@ -333,8 +332,8 @@ for (const [name, after, does] of [
   ["nothing at all", 2600, async () => {}],
 ]) {
   const page = await open();
-  await make(page, "Go to the setup's last page");
-  await pressed("open-app")(page);
+  await make(page, TO_LAST);
+  await pressed("keep-drawn")(page);
   await page.waitForTimeout(after);
   const before = await standing(page);
   if (does === null) {
@@ -373,9 +372,9 @@ for (const [name, after, does] of [
   await page.close();
 }
 say();
-const page = await open({}, true);
-await make(page, "Go to the setup's last page");
-await pressed("open-app")(page);
+const page = await open(true);
+await make(page, TO_LAST);
+await pressed("keep-drawn")(page);
 await page.waitForTimeout(40);
 const calm = await standing(page);
 say(
