@@ -1,9 +1,10 @@
 // Screenshots of the D6 prototype (the first run, and a person's own Minecraft) for people who can't run it,
 // with the clicks that led to each picture listed in index.md beside them: the whole way as a new friend, as
 // an Admin, as the Owner and at the Owner's very first time, the first screens in both themes at both sizes
-// with all they refuse, what can go wrong at the door and at Microsoft, recovery codes nobody saved, a refused
-// account, the limit and an admin who raises it, "Your Minecraft" for each thing a PC may have, the test's
-// ends, who may play as a bot, a new Minecraft version, and what an admin sends.
+// with all they refuse, a fleet with its own certificate, what can go wrong at the door and at Microsoft,
+// recovery codes nobody saved, a refused account, a full fleet, the limits a day and altogether and an admin who
+// raises one, "Your Minecraft" for each thing a PC may have, the test's ends, who may play as a bot and who may
+// stop it meanwhile, a new Minecraft version, and what an admin sends.
 //
 // Run `pnpm single` first, then from this folder: `node scripts/shots-d6.mjs`. Words picture only the ways
 // whose title has one of them (`node scripts/shots-d6.mjs door pictures`), and leave the other pictures. Where
@@ -37,6 +38,12 @@ const NEW_PC = make("Sit down at a new PC");
 const NEW_VERSION = make("The bots move to a new Minecraft version");
 const FIRST_TIME = make("The Owner's first time: their sign-in was just made on the host");
 const NO_CODES = make("You closed afkfleet on the recovery codes' page");
+/** New recovery codes ask for it. */
+const PASSWORD = [
+  type("Your afkfleet password", "four words in a row"),
+  press("codes-password-done"),
+  wait("Save your new recovery codes"),
+];
 const WIDE = { width: 1100 };
 const LIGHT = { theme: "light" };
 /** Each size in one of the themes, for what's looked at twice. */
@@ -149,7 +156,11 @@ const ENDS = [
 const LINK_ENDS = [
   ["It's declined at Microsoft", "It was declined at Microsoft", "declined"],
   ["Microsoft's code runs out", "Microsoft's code ran out", "ran-out"],
-  ["The account is linked already, by somebody else", "is linked already", "linked-already"],
+  [
+    "The account is linked in this fleet already",
+    "is already linked in this fleet",
+    "linked-already",
+  ],
   ["The account has no Minecraft: Java Edition", "has no Minecraft: Java Edition", "no-java"],
 ];
 /** What the door refuses to read, as the bar names it. */
@@ -384,6 +395,8 @@ const WAYS = [
       picture("the-same"),
       make("Choose a certificate file that's another one"),
       picture("not-the-same"),
+      make("Choose a certificate file with one more in it"),
+      picture("one-too-many"),
       PASTE,
       press("has-certificate"),
       press("choose-certificate"),
@@ -476,8 +489,16 @@ const WAYS = [
       picture("the-next-visit"),
       ...PROFILE,
       picture("profile-says-it-too"),
+      press("profile-new-codes"),
+      picture("the-password-first-under-profile"),
+      /^Cancel$/,
       BACK,
       press("make-new-codes"),
+      picture("the-password-first"),
+      type("Your afkfleet password", "wrong"),
+      press("codes-password-done"),
+      until("That isn't your password.", "a-wrong-password"),
+      ...PASSWORD,
       picture("new-codes"),
       press("saved-them"),
       picture("they-are-saved"),
@@ -485,6 +506,125 @@ const WAYS = [
       picture("the-card-goes-on"),
     ],
   ]),
+  ...TWICE.map(([name, how]) => [
+    `A sign-in at a fleet with its own certificate${name}`,
+    { role: "owner", ...how },
+    [
+      press("way-sign-in"),
+      make("Type home-fleet.example.com, which has its own certificate"),
+      picture("the-address"),
+      press("connect"),
+      until("This server's certificate isn't trusted", "not-trusted"),
+      press("choose-certificate"),
+      picture("compare-them"),
+      show("fingerprints"),
+      press("compared-fingerprint"),
+      picture("compared"),
+      press("connect"),
+      until("Sign in at home-fleet.example.com", "good-to-see-you"),
+    ],
+  ]),
+  [
+    "A certificate pasted as text",
+    { role: "owner" },
+    [
+      press("way-sign-in"),
+      make("Type home-fleet.example.com, which has its own certificate"),
+      press("connect"),
+      wait("This server's certificate isn't trusted"),
+      press("paste-certificate"),
+      picture("the-field"),
+      type("The certificate's text", "fleet-ca.crt"),
+      picture("not-a-certificate"),
+      type(
+        "The certificate's text",
+        "-----BEGIN CERTIFICATE-----\nDEMO\n-----END CERTIFICATE-----",
+      ),
+      picture("its-fingerprint"),
+    ],
+  ],
+  ...TWICE.map(([name, how]) => [
+    `The ten minutes for 2FA are over${name}`,
+    how,
+    [
+      PASTE,
+      press("connect"),
+      wait(NAME_IT),
+      FILL,
+      press("make-sign-in"),
+      wait(SCAN),
+      make("The ten minutes for your 2FA are over"),
+      FILL,
+      until("This took too long.", "too-late"),
+      press("log-in-again"),
+      picture("sign-in-again"),
+      FILL,
+      press("log-in"),
+      until(SCAN, "the-new-picture"),
+    ],
+  ]),
+  ...TWICE.map(([name, how]) => [
+    `Tries at Microsoft${name}`,
+    how,
+    [
+      make("Leave the setup half-way"),
+      WELCOMED,
+      make("You have 3 tries left at Microsoft today"),
+      press("add-first-bot"),
+      picture("two-more"),
+      make("It's declined at Microsoft"),
+      press("get-code"),
+      picture("one-more"),
+      make("It's declined at Microsoft"),
+      press("get-code"),
+      picture("the-last"),
+      make("It's declined at Microsoft"),
+      picture("none-left"),
+      /^Close$/,
+      press("add-first-bot"),
+      picture("said-before-any-code"),
+    ],
+  ]),
+  [
+    "Linked already, and one's own",
+    USER,
+    [
+      press("add-bot"),
+      make("It's linked already, and it's yours"),
+      picture("it-is-yours"),
+      press("open-accounts"),
+      picture("under-accounts"),
+    ],
+  ],
+  ...TWICE.map(([name, how]) => [
+    `No room for the bot${name}`,
+    how,
+    [
+      make("Leave the setup half-way"),
+      WELCOMED,
+      press("add-first-bot"),
+      ...FROM_CODE,
+      APPROVED,
+      make("No machine of the fleet has room for your bot"),
+      picture("the-card-says-it"),
+      press("see-no-room"),
+      picture("its-page"),
+      make("A machine of the fleet has room again"),
+      until("Online", "it-is-online"),
+    ],
+  ]),
+  [
+    "No room for the Owner's bot",
+    { role: "owner" },
+    [
+      make("Leave the setup half-way"),
+      WELCOMED,
+      press("add-first-bot"),
+      ...FROM_CODE,
+      make("No machine of the fleet has room for your bot"),
+      picture("the-card-says-it"),
+    ],
+  ],
   [
     "Add a bot, the second one",
     USER,
@@ -564,6 +704,8 @@ const WAYS = [
       picture("changing-it-meanwhile"),
       press("job-choice", "Click-farm"),
       picture("its-settings"),
+      show("first-spot"),
+      picture("a-spot-that-is-not-there-yet"),
     ],
   ],
   ...TWICE.map(([name, how]) => [
@@ -830,6 +972,7 @@ const WAYS = [
       picture("its-page"),
       make("sam plays as this bot"),
       picture("sam-has-it"),
+      ...(right === "view" ? [] : [press("power-button"), picture("stop-asks-first"), /^Cancel$/]),
       press("all-bots"),
       show("bot-card", "Miner_2"),
       picture("its-card"),
@@ -838,6 +981,20 @@ const WAYS = [
       picture("under-accounts"),
     ],
   ]),
+  [
+    "Stop ends somebody's game",
+    USER,
+    [
+      press("bot-row", "BerryBot"),
+      make("sam plays as this bot"),
+      press("power-button"),
+      picture("it-asks-first"),
+      press("confirm-yes"),
+      picture("stopped"),
+      show("timeline"),
+      picture("the-log-names-both"),
+    ],
+  ],
   [
     "Whose bot it is, for an Admin",
     { who: "admin", ...WIDE, ...LIGHT },
@@ -901,10 +1058,43 @@ const WAYS = [
       PLAYING,
     ],
   ],
+  ...["official", "atlauncher"].map((pc) => [
+    `A new Minecraft version with ${pc === "official" ? "the official launcher" : "ATLauncher"}`,
+    { ...USER, pc },
+    [
+      ...TO_MINECRAFT,
+      press("choice-card"),
+      press("next"),
+      ...(pc === "official" ? [] : [press("choice-card", "Survival")]),
+      press("next"),
+      press("skip-test"),
+      NEW_VERSION,
+      show("new-version"),
+      picture("the-notice"),
+      press("renew-minecraft"),
+      picture("what-it-needs-now"),
+    ],
+  ]),
   [
-    "The game's pictures",
+    "The game's pictures, with nowhere to look",
     { ...USER, pc: "modrinth" },
     [
+      ...PROFILE,
+      press("change-pictures"),
+      picture("asked"),
+      press("download"),
+      picture("downloading"),
+      press("cancel-waiting"),
+      picture("cancelled"),
+      press("choose-file"),
+      until("Items look as in Minecraft now", "from-a-file"),
+    ],
+  ],
+  [
+    "The game's pictures",
+    USER,
+    [
+      make("Minecraft's own file isn't on this PC yet"),
       /^BerryBot/,
       show("inventory"),
       picture("the-inventory-before"),
@@ -935,8 +1125,6 @@ const WAYS = [
     [
       ...PROFILE,
       press("change-pictures"),
-      press("look-here"),
-      wait("isn't where afkfleet looks"),
       press("download"),
       until("Items look as in Minecraft now", "downloaded"),
       press("keep-drawn"),
