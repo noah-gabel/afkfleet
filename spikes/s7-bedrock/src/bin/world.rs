@@ -19,7 +19,7 @@ use azalea::entity::metadata::CustomName;
 use azalea::entity::{EntityKindComponent, LocalEntity, Position};
 use azalea::local_player::WorldHolder;
 use azalea::BlockPos;
-use fleet_core::mc::{ConnectParams, MinecraftConnector as _, SessionCredentials, SessionEvents as _, SessionHandle as _};
+use fleet_core::mc::{ConnectParams, MinecraftConnector as _, SessionCredentials, SessionEvent, SessionEvents as _, SessionHandle as _};
 use fleet_core::net::TargetPolicy;
 use fleet_mc::{AzaleaConnector, McConfig};
 
@@ -122,9 +122,24 @@ async fn dump(address: &str, player: &str, file: &str) {
         connect_timeout: Duration::from_secs(60),
     };
     let (session, mut events) = connector.connect(params).await.unwrap();
-    let heard = tokio::spawn(async move { while events.next().await.is_some() {} });
+    let heard = tokio::spawn(async move {
+        while let Some(event) = events.next().await {
+            if matches!(event, SessionEvent::Disconnected(_) | SessionEvent::ConnectionFailed(_)) {
+                println!("S7 {event:?}");
+            }
+        }
+    });
     tokio::time::sleep(Duration::from_secs(5)).await;
-    println!("S7 {}", rcon(&format!("tp {player} {} 0 {}", LOW + SIDE / 2, LOW + SIDE / 2)));
+    // The first login after a start of the rig can take longer than that.
+    let mut told = String::new();
+    for _ in 0..30 {
+        told = rcon(&format!("tp {player} {} 0 {}", LOW + SIDE / 2, LOW + SIDE / 2));
+        if told.starts_with("Teleported") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    println!("S7 {told}");
     tokio::time::sleep(Duration::from_secs(15)).await;
     now.store(true, std::sync::atomic::Ordering::Relaxed);
     tokio::time::sleep(Duration::from_secs(5)).await;

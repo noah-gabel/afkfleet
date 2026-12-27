@@ -807,6 +807,9 @@ impl Bot {
             moved.len() - into, self.log("s7-nothing").await.len(), sent.elapsed(), count().await
         ));
         self.show_clicks().await;
+        if kind == "swaps" {
+            self.show_log("s7-late").await; // clicks meant for the first menu that landed in the second
+        }
         if let Some(screen) = self.screen().await {
             self.view(&format!("{kind}-after"), &screen).await;
             self.click("Confirm in slot 49", &screen, ClickKind::Left, 49).await;

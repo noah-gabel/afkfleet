@@ -7,8 +7,9 @@ the workspace, not linted, not tested, never part of a release.
 - `server/`: the Paper harness (`afkfleet-paper:test`) with Floodgate, ViaVersion, ViaBackwards and
   a small plugin with the menus to click in (`plugin/src/s7/Menus.java`): a sell menu of four rows,
   one of six, one that cancels every click and moves the items itself, one that stops cancelling
-  halfway, and others; and a server that stands still in every click, in one, or in a close. The
-  bots' direct way in, 127.0.0.1:25580.
+  halfway, one that puts another menu in its place, and others; a server that stands still in every
+  click, in one, or in a close; and one that fixes how far its players see (`rcon "s7 distance 10
+  5"`). The bots' direct way in, 127.0.0.1:25580.
 - `geyser/`: Geyser beside it, as a program of its own. `Discovery.java` answers, inside the rig,
   for the two public documents Geyser reads at the first login. `en_us.json` has the texts Geyser
   would download.
@@ -45,13 +46,15 @@ $bot direct 127.0.0.1:25580 AfkBot1  sell4 six sell quick:cancel quick:later fiv
 $bot chain  127.0.0.1:25581 .AfkBot1 sell4 six sell quick:cancel quick:later five again cannot respawn
 $bot chain  127.0.0.1:25581 .AfkBot1 slow:1500 times:200 load:10:60
 $bot chain  127.0.0.1:25581 .AfkBot1 closing:700 behind:700 resend:resend resend:resendlater
-bash hands.sh chain; bash sell.sh chain; bash world.sh   # hands and sell also take `direct`
+bash hands.sh chain; bash sell.sh chain                  # both also take `direct`
 bash far.sh far quick:cancel closing:700                 # both ways, from 0 to 150 ms away
 bash takeover.sh chain                                   # and direct
 bash gate.sh                # the address check, with everything it has to refuse
 bash kicks.sh                                            # restarts the rig's Paper
 docker compose down --volumes
 docker compose up -d --wait; bash linked.sh              # needs a fresh rig
+docker compose down --volumes
+docker compose up -d --wait; bash world.sh               # so does this one
 docker compose down --volumes
 ```
 

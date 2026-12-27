@@ -6,6 +6,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 
 import com.viaversion.viaversion.api.minecraft.item.HashedItem;
@@ -30,8 +31,8 @@ import s7.Screens.Place;
  *     of a kind on another in the bot's own slots, and the last one is put back ({@link #tidy}).
  * </ul>
  *
- * The server never gets more clicks in a tick's time than the bot sent in one, but for a single
- * stack that takes two.
+ * The server gets no more clicks in a tick's time than the bot sent in one, but for a single stack
+ * that takes two. The plugin can only go by when the bot's clicks come: a build should be told.
  */
 final class Shifts implements Consumer<Runnable> {
     /** `group` is all of the above; `single` waits for each answer; `naive` never sends one click alone. */
@@ -46,9 +47,13 @@ final class Shifts implements Consumer<Runnable> {
     private final Session session;
     private final Menu menu;
     private final Deque<One> left = new ArrayDeque<>();
-    /** The clicks of the bot's group that came last, and of its largest. */
+    /**
+     * The clicks of the bot's group that came last, and how often each size came before it. The
+     * bot's groups are all of one size but the last one. When this program stands still for a
+     * moment, two come as one, or one comes torn in two.
+     */
     private int group;
-    private int most;
+    private final TreeMap<Integer, Integer> sizes = new TreeMap<>();
     private Runnable done;
     private boolean over;
     private long started;
@@ -63,8 +68,11 @@ final class Shifts implements Consumer<Runnable> {
         final long now = System.currentTimeMillis();
         final boolean joins = session.last instanceof Shifts last && !last.over && last.menu == menu;
         final Shifts shifts = joins ? (Shifts) session.last : new Shifts(session, menu);
-        shifts.group = now - session.shiftCame < APART_MS ? shifts.group + 1 : 1;
-        shifts.most = Math.max(shifts.most, shifts.group);
+        if (now - session.shiftCame >= APART_MS && shifts.group > 0) {
+            shifts.sizes.merge(shifts.group, 1, Integer::sum);
+            shifts.group = 0;
+        }
+        shifts.group++;
         shifts.left.add(new One(slot, expected));
         session.shiftCame = now;
         if (!joins) {
@@ -108,6 +116,19 @@ final class Shifts implements Consumer<Runnable> {
         } else {
             this.first();
         }
+    }
+
+    /** How many clicks may go out together: the size that came most often, and of two such the smaller. */
+    private int limit() {
+        int limit = this.group;
+        int most = 0;
+        for (final Map.Entry<Integer, Integer> size : this.sizes.entrySet()) {
+            if (size.getValue() > most) {
+                limit = size.getKey();
+                most = size.getValue();
+            }
+        }
+        return limit;
     }
 
     private void sent() {
@@ -157,7 +178,7 @@ final class Shifts implements Consumer<Runnable> {
             this.go();
             return;
         }
-        int count = Math.min(this.most, this.left.size());
+        int count = Math.min(this.limit(), this.left.size());
         count -= count > 1 ? count % 2 : 0;
         final List<Move> takes = new ArrayList<>();
         for (int n = 0; n < count; n++) {
@@ -189,7 +210,7 @@ final class Shifts implements Consumer<Runnable> {
                 clicks += clicks(stack, move.count());
                 stack -= move.count();
             }
-            if (spent > 0 && spent + clicks > this.most) {
+            if (spent > 0 && spent + clicks > this.limit()) {
                 break;
             }
             this.left.poll();

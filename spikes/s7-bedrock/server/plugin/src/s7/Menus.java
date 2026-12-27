@@ -29,6 +29,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.Inventory;
@@ -49,6 +50,8 @@ public final class Menus extends JavaPlugin implements Listener {
     private long slowBy;
     /** Refuse /geyser, as a server does that lets its players use only the commands on its list. */
     private boolean refuses;
+    /** The distance it sends to every player; -1: what the client asks for. */
+    private int sends = -1;
 
     /** One open menu and its kind. */
     private static final class Holder implements InventoryHolder {
@@ -113,7 +116,7 @@ public final class Menus extends JavaPlugin implements Listener {
         };
         final String title = switch (kind) {
             case "sell4" -> "Sell Items";
-            case "cancel", "later", "stops", "redraws" -> "Quick Sell";
+            case "cancel", "later", "stops", "redraws", "swaps" -> "Quick Sell";
             default -> "Menu " + kind;
         };
         holder.inventory = Bukkit.createInventory(holder, rows * 9, Component.text(title, NamedTextColor.DARK_GRAY));
@@ -133,7 +136,7 @@ public final class Menus extends JavaPlugin implements Listener {
                 }
             }
             // Five rows for the items, and buttons below.
-            case "cancel", "later", "stops", "redraws" -> holder.inventory.setItem(49, item(Material.LIME_DYE, 1, "Confirm"));
+            case "cancel", "later", "stops", "redraws", "swaps" -> holder.inventory.setItem(49, item(Material.LIME_DYE, 1, "Confirm"));
             default -> {
                 for (int slot = 0; slot < size; slot += 2) {
                     holder.inventory.setItem(slot, item(Material.PAPER, slot + 1, "Slot " + slot));
@@ -180,6 +183,15 @@ public final class Menus extends JavaPlugin implements Listener {
                     this.moves(event.getWhoClicked(), holder.inventory, event.getClickedInventory(), event.getSlot(), raw);
                 }
             }
+            // After 20 clicks another menu stands in its place, which lets the player's clicks through.
+            case "swaps" -> {
+                event.setCancelled(true);
+                this.moves(event.getWhoClicked(), holder.inventory, event.getClickedInventory(), event.getSlot(), raw);
+                if (holder.clicks == 20) {
+                    Bukkit.getScheduler().runTask(this, () -> this.open((Player) event.getWhoClicked(), "after"));
+                }
+            }
+            case "after" -> this.log("s7-late player=" + event.getWhoClicked().getName() + " slot=" + raw + " action=" + event.getAction());
             // Its own slots are buttons, and each click on one sends the whole inventory again, at
             // once or a tick later. The player's slots are free.
             case "resend", "resendlater" -> {
@@ -207,6 +219,13 @@ public final class Menus extends JavaPlugin implements Listener {
                 }
             }
             default -> event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onJoin(final PlayerJoinEvent event) {
+        if (this.sends >= 0) {
+            event.getPlayer().setSendViewDistance(this.sends);
         }
     }
 
@@ -400,6 +419,14 @@ public final class Menus extends JavaPlugin implements Listener {
             case "delay" -> this.delay = Long.parseLong(args[1]);
             // The next tick takes that long, whatever the player does.
             case "stall" -> Bukkit.getScheduler().runTask(this, () -> this.standStill(Long.parseLong(args[1])));
+            // How far the server lets a player see, and with a second number a distance it sends to
+            // everyone on it and to who comes later, whatever a client asks for. A distance set for
+            // the world wouldn't do that: Paper goes by the client's all the same.
+            case "distance" -> {
+                Bukkit.getWorlds().getFirst().setViewDistance(Integer.parseInt(args[1]));
+                this.sends = args.length > 2 ? Integer.parseInt(args[2]) : -1;
+                Bukkit.getOnlinePlayers().forEach(each -> each.setSendViewDistance(this.sends));
+            }
             case "slow" -> {
                 this.slowIn = Integer.parseInt(args[1]);
                 this.slowBy = Long.parseLong(args[2]);
