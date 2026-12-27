@@ -98,6 +98,12 @@ check(
 const whole = foundIn(invitation("https://fleet.example.com", CA));
 check("the code", whole.code === CODE, whole.code);
 check("the fingerprint", whole.fingerprints.join() === CA, whole.fingerprints.join());
+const small = foundIn(invitation("https://fleet.example.com", `${CA.toLowerCase()}\n${CA}`));
+check(
+  "one in small letters is the same one",
+  small.fingerprints.join() === CA,
+  small.fingerprints.join(),
+);
 check(
   "a fingerprint that's cut off is none",
   foundIn(invitation("https://a.example", CA.slice(0, 40))).fingerprints.length === 0,

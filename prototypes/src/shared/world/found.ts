@@ -112,7 +112,10 @@ export function foundIn(text: string): Found {
   const codes = distinct(text.match(/afk_iv_[\w-]+/g) ?? []);
   const found: Found = {
     ...NOTHING,
-    fingerprints: distinct(text.match(/\b(?:[0-9a-f]{2}:){31}[0-9a-f]{2}\b/gi) ?? []),
+    // In capitals, as a file's are shown, so that they can be compared.
+    fingerprints: distinct(
+      (text.match(/\b(?:[0-9a-f]{2}:){31}[0-9a-f]{2}\b/gi) ?? []).map((one) => one.toUpperCase()),
+    ),
   };
   const addresses = addressesIn(text);
   const [address, ...others] = addresses;
