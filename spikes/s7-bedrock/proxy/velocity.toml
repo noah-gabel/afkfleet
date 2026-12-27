@@ -1,0 +1,18 @@
+# Spike S7: what differs from Velocity's defaults (default-velocity.toml at 4.4.1). It takes its own
+# value for every option that isn't here: a limit of one login in 3 s for an address, a second login
+# of an account refused, a player kept when a server goes down and `try` has another.
+config-version = "2.9"
+bind = "0.0.0.0:25565"
+# THE RIG ONLY: no account is involved. A real network has `true` here.
+online-mode = false
+# The way PaperMC's guide sets a network up. Velocity makes the secret at its first start.
+player-info-forwarding-mode = "modern"
+forwarding-secret-file = "/forwarding/secret"
+
+[servers]
+lobby = "paper:25565"
+second = "second:25565"
+# Velocity's own default has one server here too. The image's S7_TRY takes others.
+try = ["lobby"]
+
+[forced-hosts]

@@ -282,12 +282,21 @@ final class Screens {
      * Gives whether there is more to tell behind the answer: what else the server changed.
      */
     static boolean settle(final Session session) {
+        if (!met(session)) {
+            Plugin.log("not as the bot expects: the whole content goes out");
+            whole(session, session.menu());
+        }
+        return !session.changed.isEmpty();
+    }
+
+    /** Whether the menu is as the bot expects it after all its clicks. */
+    static boolean met(final Session session) {
         final Menu menu = session.menu();
         if (menu == null || menu.rows == 0) {
             session.expected.clear();
             session.changed.clear();
             session.refused = false;
-            return false;
+            return true;
         }
         boolean met = !session.refused;
         for (final var expected : session.expected.entrySet()) {
@@ -297,11 +306,7 @@ final class Screens {
             session.changed.remove(slot);
         }
         session.expected.clear();
-        if (!met) {
-            Plugin.log("not as the bot expects: the whole content goes out");
-            whole(session, menu);
-        }
-        return !session.changed.isEmpty();
+        return met;
     }
 
     private static boolean same(final HashedItem expected, final Item item) {

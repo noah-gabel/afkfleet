@@ -40,6 +40,8 @@ final class Answers {
     private static final int STATISTICS = 1;
     /** `S7_ASK=statistics` plays a server that doesn't answer the first question. */
     private static final boolean BY_DISTANCE = !"statistics".equals(System.getenv("S7_ASK"));
+    /** `S7_WAIT=none`: a click goes out though the one before it has no answer yet ({@link #own}). */
+    private static final boolean WAITS = !"none".equals(System.getenv("S7_WAIT"));
     /** How long the server may say nothing about a click before it's asked for the statistics. */
     private static final long SILENCE_MS = 1000;
     /** After the join: when the distance is tried, and how long the server may take. */
@@ -52,7 +54,15 @@ final class Answers {
     private record Waiting(int behind, Runnable then) {
     }
 
+    /** One of several questions that are out: the distance it asks for, and what waits for its answer. */
+    private record Question(int distance, int behind, Runnable then) {
+    }
+
     private final Session session;
+    private final Deque<Question> out = new ArrayDeque<>();
+    /** The clicks up to this one went out on a menu that a "no" has changed since: they read "no" too. */
+    private int spoilt;
+    private long heard;
     /** How many clicks and closes went out, and for how many of them the server has answered. */
     private int sent;
     private int through;
@@ -91,12 +101,16 @@ final class Answers {
             }
             wrapper.cancel();
             final Session session = Session.of(wrapper.user());
+            if (!WAITS && session.answers.answers == Boolean.TRUE) {
+                session.act(done -> {
+                    session.answers.own();
+                    done.run();
+                });
+                return;
+            }
             session.act(done -> session.answers.await(() -> Shifts.tidy(session, () -> {
                 final boolean more = Screens.settle(session);
-                final PacketWrapper statistics = PacketWrapper.create(ClientboundPackets26_4.AWARD_STATS, session.user);
-                statistics.write(Types.VAR_INT, 0); // none: the bot reads none of them
-                statistics.send(BedrockProtocol.class);
-                Plugin.log("the bot has its answer");
+                answer(session);
                 if (more) {
                     Screens.whole(session, session.menu());
                 }
@@ -105,9 +119,70 @@ final class Answers {
         };
     }
 
+    private static void answer(final Session session) {
+        final PacketWrapper statistics = PacketWrapper.create(ClientboundPackets26_4.AWARD_STATS, session.user);
+        statistics.write(Types.VAR_INT, 0); // none: the bot reads none of them
+        statistics.send(BedrockProtocol.class);
+        Plugin.log("the bot has its answer");
+    }
+
+    /**
+     * A question behind this click alone, while others are out. A Paper server answers once a tick
+     * and names only the last distance it was asked for, so three distances take turns: what comes
+     * is the answer to the first question that asked for it, never to a later one. Where two clicks
+     * share a tick of the server's, it can't be told which of them a "no" was for: both read it.
+     */
+    private void own() {
+        final int before = this.out.isEmpty() ? this.distance : this.out.peekLast().distance();
+        final int next = before <= Math.max(2, this.most - 2) ? this.most : before - 1;
+        final Question question = new Question(next, this.sent, () -> {
+            if (this.sent > this.spoilt && !Screens.met(this.session)) {
+                this.spoilt = this.sent;
+            }
+        });
+        this.out.add(question);
+        this.askForDistance(next);
+        this.heard = System.currentTimeMillis();
+        this.session.later(SILENCE_MS, () -> {
+            // The server's last tick answered with the distance it had before: once more.
+            if (this.out.peekLast() == question && System.currentTimeMillis() - this.heard >= SILENCE_MS) {
+                Plugin.log("no answer to " + this.out.size() + " questions: once more");
+                this.own();
+            }
+        });
+    }
+
+    /** The answer to the first question that asked for `now`, and with it to all before that one. */
+    private boolean owned(final int now) {
+        if (this.out.stream().noneMatch(question -> question.distance() == now)) {
+            return false;
+        }
+        this.distance = now;
+        this.heard = System.currentTimeMillis();
+        int fates = 0;
+        for (Question question = null; question == null || question.distance() != now; fates++) {
+            question = this.out.poll();
+            this.through = Math.max(this.through, question.behind());
+            question.then().run();
+            if (question.behind() <= this.spoilt && this.session.menu() != null) {
+                Screens.whole(this.session, this.session.menu());
+            }
+            answer(this.session);
+        }
+        Plugin.log("one answer for " + fates + " clicks, distance " + now);
+        return true;
+    }
+
     /** Whether something went out that the server hasn't answered for. */
     boolean open() {
         return this.through < this.sent;
+    }
+
+    /** A close went out. Where each click has a question of its own, the bot's own behind it is enough. */
+    void closed() {
+        if (WAITS || this.answers != Boolean.TRUE) {
+            this.ask();
+        }
     }
 
     /** Runs `then` once the server has answered for all that was sent, however late that is. */
@@ -214,10 +289,7 @@ final class Answers {
             return;
         }
         this.wanted = this.distance == this.most ? this.most - 1 : this.most;
-        final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.REQUEST_CHUNK_RADIUS, this.session.user);
-        out.write(BedrockTypes.VAR_INT, this.wanted);
-        out.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS);
-        out.sendToServer(BedrockProtocol.class);
+        this.askForDistance(this.wanted);
         final int question = ++this.questions;
         this.session.later(this.answers == null ? TRIAL_MS : LOST_MS, () -> {
             if (this.asked && question == this.questions) {
@@ -231,6 +303,13 @@ final class Answers {
         });
     }
 
+    private void askForDistance(final int distance) {
+        final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.REQUEST_CHUNK_RADIUS, this.session.user);
+        out.write(BedrockTypes.VAR_INT, distance);
+        out.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS);
+        out.sendToServer(BedrockProtocol.class);
+    }
+
     static PacketHandler radius(final PacketHandler before) {
         return wrapper -> {
             final int radius = wrapper.passthrough(BedrockTypes.VAR_INT);
@@ -242,6 +321,9 @@ final class Answers {
     }
 
     private void distanceIs(final int now) {
+        if (!this.out.isEmpty() && this.owned(now)) {
+            return;
+        }
         if (now == this.distance) {
             return; // Geyser says the old one again when the question goes past it: no answer
         }

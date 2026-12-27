@@ -8,10 +8,24 @@
 //! Every wait is bounded, and a step that doesn't work is a line of the output, never an abort:
 //! what doesn't work is what the spike is for.
 
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use azalea::app::{App, Update};
+use azalea::core::tick::GameTick;
+// The `Resource` derive names its crate as `bevy_ecs`.
+use azalea::ecs as bevy_ecs;
+use azalea::ecs::prelude::*;
+use azalea::entity::LocalEntity;
+use azalea::entity::inventory::Inventory;
+use azalea::inventory::operations::ClickType;
+use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
+use azalea::protocol::packets::Packet as _;
+use azalea::protocol::packets::game::s_client_command::{Action as ClientCommand, ServerboundClientCommand};
+use azalea::protocol::packets::game::s_container_click::{HashedStack, ServerboundContainerClick};
+use azalea::protocol::packets::game::ClientboundGamePacket;
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
 use fleet_core::mc::{
@@ -37,7 +51,69 @@ fn out() -> String {
 
 type Events = Arc<Mutex<Vec<(Instant, SessionEvent)>>>;
 
+/// Clicks past fleet-mc's own gate, which lets one out only when the one before has its fate: a
+/// left-click a game tick, each with its statistics request behind it, whether or not the server
+/// has answered for the one before. And what came back, in order: `None` for a reply, else a
+/// correction. fleet-mc knows nothing of either.
+#[derive(Default)]
+struct Raw {
+    clicks: VecDeque<usize>,
+    sent: Vec<Instant>,
+    /// The state the server last gave each window, which every click names.
+    states: std::collections::HashMap<i32, u32>,
+    came: Vec<(Instant, Option<&'static str>)>,
+}
+
+#[derive(Resource, Clone, Default)]
+struct RawClicks(Arc<Mutex<Raw>>);
+
+fn send_raw(raw: Res<RawClicks>, mut me: Query<(Entity, &mut Inventory), With<LocalEntity>>, mut commands: Commands) {
+    let mut raw = raw.0.lock().unwrap();
+    let Ok((bot, mut inventory)) = me.single_mut() else { return };
+    if inventory.id == 0 {
+        raw.clicks.clear(); // the menu is gone
+    }
+    let Some(slot) = raw.clicks.pop_front() else { return };
+    // A whole stack onto the empty cursor, or the cursor's into an empty slot. After a click that was
+    // put back both can hold one: two full stacks of a kind stay where they are.
+    let there = inventory.menu().slot(slot).cloned().unwrap_or_default();
+    let mut changed = Vec::new();
+    if there.is_empty() != inventory.carried.is_empty() {
+        let carried = std::mem::replace(&mut inventory.carried, there);
+        *inventory.menu_mut().slot_mut(slot).unwrap() = carried;
+        changed.push((slot as u16, HashedStack::from_item_stack(inventory.menu().slot(slot).unwrap())));
+    }
+    let click = ServerboundContainerClick {
+        container_id: inventory.id,
+        state_id: raw.states.get(&inventory.id).copied().unwrap_or_default(),
+        slot_num: slot as i16,
+        button_num: 0,
+        click_type: ClickType::Pickup,
+        changed_slots: changed.into_iter().collect(),
+        carried_item: HashedStack::from_item_stack(&inventory.carried),
+    };
+    commands.trigger(SendGamePacketEvent::new(bot, click.into_variant()));
+    commands.trigger(SendGamePacketEvent::new(bot, ServerboundClientCommand { action: ClientCommand::RequestStats }.into_variant()));
+    raw.sent.push(Instant::now());
+}
+
+fn read_raw(raw: Res<RawClicks>, mut packets: MessageReader<ReceiveGamePacketEvent>) {
+    for received in packets.read() {
+        let mut raw = raw.0.lock().unwrap();
+        let what = match &*received.packet {
+            ClientboundGamePacket::AwardStats(_) => None,
+            ClientboundGamePacket::ContainerSetContent(content) => { raw.states.insert(content.container_id, content.state_id); Some("content") }
+            ClientboundGamePacket::ContainerSetSlot(slot) => { raw.states.insert(slot.container_id, slot.state_id); Some("slot") }
+            ClientboundGamePacket::SetCursorItem(_) => Some("cursor"),
+            ClientboundGamePacket::ContainerClose(_) => Some("close"),
+            _ => continue,
+        };
+        raw.came.push((Instant::now(), what));
+    }
+}
+
 struct Bot {
+    raw: RawClicks,
     label: String,
     /// The bot's name on the server.
     name: String,
@@ -742,6 +818,140 @@ impl Bot {
         self.say(&format!("after it: {}", self.s7(&format!("count {} COBBLESTONE", self.name)).await));
     }
 
+    /// The menu that keeps its items until the button (S7.md, "Slot to slot"): each stack from the
+    /// bot's slot into the menu's, the button, the sale, the close. `stacks/way[/what]`:
+    /// - `27` in one opening, or `36`, the other 9 in a second one;
+    /// - `wait`: two left-clicks a stack, each when the one before has its fate, and a game tick
+    ///   after it at the soonest, as a script's clicks go; `flow`: a click a tick, without waiting;
+    ///   `shift` and a number: one `shift_click_all` with so many a tick;
+    /// - `back<n>`: the server puts click number `n` back; `slow<n>`: it takes 400 ms for it.
+    async fn fill(&self, how: &str) {
+        let mut parts = how.split('/');
+        let stacks: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(27);
+        let way = parts.next().unwrap_or("wait");
+        self.clean().await;
+        self.s7(&format!("stock {} COBBLESTONE", self.name)).await;
+        for slot in stacks..36 {
+            // From the hotbar down: the bot's own slots 9 to 35 are the menu's first ones.
+            rcon(&format!("item replace entity {} hotbar.{} with minecraft:air", self.name, slot - 27)).await;
+        }
+        for what in parts {
+            if let Some(n) = what.strip_prefix("back") {
+                self.s7(&format!("cancel {n}")).await;
+            } else if let Some(n) = what.strip_prefix("slow") {
+                self.s7(&format!("slow {n} 400")).await;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let started = Instant::now();
+        let mut told = String::new();
+        for (opening, count) in [27, stacks.saturating_sub(27)].into_iter().enumerate().filter(|(_, count)| *count > 0) {
+            let asked = Instant::now();
+            self.chat("/menu sell4").await;
+            let left = if opening == 0 { stacks } else { count };
+            let (ready, screen) = self.screen_where(|screen| screen.title().as_str() == "Sell Items" && filled(screen.player()).0 == left).await;
+            let Some(screen) = screen.filter(|_| ready) else { self.say(&format!("fill {how}: the menu didn't come")); return };
+            let opened = asked.elapsed();
+            let from = Self::holding(&screen, "minecraft:cobblestone");
+            let clicks: Vec<usize> = from.iter().take(count).enumerate().flat_map(|(to, from)| [usize::from(*from), to]).collect();
+            let filling = Instant::now();
+            let fates = match way {
+                "wait" => self.two_clicks(&clicks).await,
+                "flow" => self.flow(clicks).await,
+                _ => {
+                    let per_tick = way.trim_start_matches("shift").parse().unwrap_or(1i64);
+                    self.fate(MenuAction::ShiftBatch(Box::new(ShiftBatch::on(&screen, from[0], Some(PerTick::try_from(per_tick).unwrap())).unwrap()))).await
+                }
+            };
+            let filled_in = filling.elapsed();
+            let held = self.s7(&format!("count {} COBBLESTONE", self.name)).await;
+            let pressing = Instant::now();
+            let button = match self.screen().await {
+                Some(screen) => self.fate(MenuAction::Click(Click::on(&screen, ClickKind::Left, 35).unwrap())).await,
+                None => "no menu is left".to_owned(),
+            };
+            let pressed = pressing.elapsed();
+            let closing = Instant::now();
+            if let Some(screen) = self.screen().await {
+                let _ = self.session.menu(MenuCommand::Close(screen.id())).await;
+            }
+            let _ = write!(told, "\n    opening {}: open {opened:.2?}, fill {filled_in:.2?} ({fates}), the server then {held}; button {pressed:.2?} ({button})", opening + 1);
+            if stacks == 27 || opening == 1 {
+                self.chat("/balance").await; // the session holds it back until the close is done
+            }
+            let _ = write!(told, ", close {:.2?}", closing.elapsed());
+        }
+        let whole = started.elapsed() ;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let sold: Vec<String> = self.log("s7-sold").await.iter().filter_map(|line| Some(line.split_once("count=")?.1.split(' ').next()?.to_owned())).collect();
+        self.say(&format!(
+            "fill {how}: whole {whole:.2?}; sold {sold:?}; at the end {}; {} clicks on the server{told}",
+            self.s7(&format!("count {} COBBLESTONE", self.name)).await, self.log("harness-click").await.len()
+        ));
+        self.show_clicks().await;
+        // What the server read, in its order: c a click, q the plugin's question behind it.
+        let order: String = docker(&["logs", PAPER]).await.lines().skip(self.logged.load(std::sync::atomic::Ordering::Relaxed))
+            .filter(|line| line.contains(&format!("player={} ", self.name)))
+            .filter_map(|line| if line.contains("harness-click") { Some('c') } else if line.contains("s7-asked") { Some('q') } else { None }).collect();
+        self.say(&format!("fill {how}: the server read {order}"));
+    }
+
+    /// Sends `action` and gives its fate's name.
+    async fn fate(&self, action: MenuAction) -> String {
+        let mark = self.mark();
+        if let Err(refused) = self.session.menu(MenuCommand::Act(action)).await {
+            return format!("not sent: {refused:?}");
+        }
+        match self.event(mark, |event| matches!(event, SessionEvent::Clicked(_))).await {
+            Some((_, SessionEvent::Clicked(result))) => result.fate.to_string(),
+            _ => "no fate".to_owned(),
+        }
+    }
+
+    /// Left-clicks one after the other: each waits for the fate before it, and a game tick at least.
+    async fn two_clicks(&self, clicks: &[usize]) -> String {
+        let (mut fates, mut took) = (Vec::new(), Vec::new());
+        for slot in clicks {
+            let Some(screen) = self.screen().await else { fates.push("no menu is left".to_owned()); break };
+            let Ok(click) = Click::on(&screen, ClickKind::Left, *slot as u16) else { fates.push("no such slot".to_owned()); break };
+            let sent = Instant::now();
+            fates.push(self.fate(MenuAction::Click(click)).await);
+            took.push(sent.elapsed());
+            tokio::time::sleep(Duration::from_millis(50).saturating_sub(sent.elapsed())).await;
+        }
+        took.sort();
+        format!("{}, a fate in {:.0?}, the slowest {:.0?}", runs(&fates), took.get(took.len() / 2).copied().unwrap_or_default(), took.last().copied().unwrap_or_default())
+    }
+
+    /// The same clicks, one a game tick, with no wait for any answer.
+    async fn flow(&self, clicks: Vec<usize>) -> String {
+        let count = clicks.len();
+        {
+            let mut raw = self.raw.0.lock().unwrap();
+            *raw = Raw { clicks: clicks.into(), states: std::mem::take(&mut raw.states), ..Raw::default() };
+        }
+        let replies = |raw: &Raw| raw.came.iter().filter(|(_, what)| what.is_none()).count();
+        until(Duration::from_secs(20), || { let raw = self.raw.0.lock().unwrap(); raw.clicks.is_empty() && replies(&raw) >= raw.sent.len() }).await;
+        let raw = self.raw.0.lock().unwrap();
+        let (mut fates, mut took, mut corrected) = (Vec::new(), Vec::new(), false);
+        for (at, what) in &raw.came {
+            if what.is_some() {
+                corrected = true;
+            } else {
+                took.extend(raw.sent.get(fates.len()).map(|sent| *at - *sent));
+                fates.push(if corrected { "rejected".to_owned() } else { "ok".to_owned() });
+                corrected = false;
+            }
+        }
+        if fates.iter().any(|fate| fate != "ok") {
+            let came: Vec<_> = raw.came.iter().map(|(_, what)| what.unwrap_or("REPLY")).collect();
+            println!("    what came: {}", came.join(" "));
+        }
+        took.sort();
+        format!("{} of {count} sent, {} replies: {}, a fate in {:.0?}, the slowest {:.0?}", raw.sent.len(), fates.len(), runs(&fates),
+            took.get(took.len() / 2).copied().unwrap_or_default(), took.last().copied().unwrap_or_default())
+    }
+
     /// How long a click's fate takes: `rounds` cancelled clicks in one menu, one after the other.
     async fn times(&self, rounds: usize) {
         self.clean().await;
@@ -1049,6 +1259,11 @@ impl Bot {
     }
 }
 
+/// `ok`, `ok`, `rejected` as `2 ok, 1 rejected`, in their order.
+fn runs(fates: &[String]) -> String {
+    fates.chunk_by(|a, b| a == b).map(|run| format!("{} {}", run.len(), run[0])).collect::<Vec<_>>().join(", ")
+}
+
 /// `count` bots at once for `seconds`, for the translator's cost.
 async fn many(connector: &AzaleaConnector, label: &str, address: &str, count: u32, seconds: u64) {
     let mut bots = Vec::new();
@@ -1086,7 +1301,7 @@ async fn load(connector: &AzaleaConnector, label: &str, address: &str, prefix: &
     for n in 1..=count {
         let account = format!("AfkBot{n}");
         if let Some((session, events)) = connect(connector, address, &account, n).await {
-            bots.push(Arc::new(Bot { label: format!("{label}-{n}"), name: format!("{prefix}{account}"), session, events, logged: Default::default() }));
+            bots.push(Arc::new(Bot { label: format!("{label}-{n}"), name: format!("{prefix}{account}"), session, events, logged: Default::default(), raw: RawClicks::default() }));
         }
     }
     println!("S7 {label} {} of {count} bots joined", bots.len());
@@ -1186,7 +1401,11 @@ async fn main() {
     };
     assert!(address.starts_with("127.0.0.1:"), "loopback only");
     // The rig is on 127.0.0.1, which the line above holds.
-    let connector = AzaleaConnector::new(&McConfig::default()).with_targets(TargetPolicy::Unchecked);
+    let raw = RawClicks::default();
+    let for_app = raw.clone();
+    let connector = AzaleaConnector::new(&McConfig::default()).with_targets(TargetPolicy::Unchecked).with_app_hook(move |_, app: &mut App| {
+        app.insert_resource(for_app.clone()).add_systems(GameTick, send_raw).add_systems(Update, read_raw);
+    });
     let steps: Vec<String> = args.collect();
     if let Some((count, seconds)) = steps.first().and_then(|step| step.strip_prefix("many:")).and_then(|rest| rest.split_once(':')) {
         many(&connector, &label, &address, count.parse().unwrap(), seconds.parse().unwrap()).await;
@@ -1201,7 +1420,7 @@ async fn main() {
         println!("S7 {label} the bot didn't join");
         std::process::exit(1);
     };
-    let bot = Bot { label, name, session, events, logged: Default::default() };
+    let bot = Bot { label, name, session, events, logged: Default::default(), raw };
     tokio::time::sleep(Duration::from_secs(3)).await;
     for step in &steps {
         println!("--- {step}");
@@ -1226,6 +1445,7 @@ async fn main() {
             "six" => bot.rows("six", "Menu six", &[53, 20, 0]).await,
             "sell" => bot.sell().await,
             "quick" => bot.quick(number).await,
+            "fill" => bot.fill(number).await,
             "five" => bot.five().await,
             "windows" => bot.windows().await,
             "times" => bot.times(number.parse().unwrap_or(100)).await,

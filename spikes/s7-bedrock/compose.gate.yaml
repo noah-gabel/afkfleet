@@ -10,6 +10,8 @@ services:
       S7_HOSTILE: "${S7_HOSTILE:-0}"
       # A server this many milliseconds away, each way; 25582 is the direct way in, just as far.
       S7_DELAY: "${S7_DELAY:-0}"
+      # Where that goes: `velocity`, with compose.proxy.yaml.
+      S7_JAVA: "${S7_JAVA:-paper}"
     ports:
       - "127.0.0.1:25581:25568"
       - "127.0.0.1:25582:25565"

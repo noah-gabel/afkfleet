@@ -95,7 +95,7 @@ final class Clicks {
                     session.inventory().markPendingClose(container);
                     session.answers.sent(0, false);
                     PacketFactory.sendBedrockContainerClose(session.user, container.containerId(), ContainerType.NONE);
-                    session.answers.ask();
+                    session.answers.closed();
                 }
                 done.run();
             });
@@ -230,6 +230,36 @@ final class Clicks {
         out.sendToServer(BedrockProtocol.class);
     }
 
+    /**
+     * The answer names the stacks the request touched, and from then on a Bedrock client calls them
+     * by that name. Until then it calls them by the request's number, as a stack does here that a
+     * later request has touched meanwhile.
+     */
+    private static void named(final Session session, final PacketWrapper answer, final int request) {
+        final Menu menu = session.menu();
+        for (int containers = answer.read(BedrockTypes.UNSIGNED_VAR_INT); containers > 0; containers--) {
+            final Container container = switch (answer.read(BedrockTypes.FULL_CONTAINER_NAME).name()) {
+                case HotbarContainer, InventoryContainer, CombinedHotbarAndInventoryContainer -> session.inventory().getInventoryContainer();
+                case LevelEntityContainer -> menu;
+                case CursorContainer -> menu == null ? null : menu.cursor;
+                default -> null;
+            };
+            for (int slots = answer.read(BedrockTypes.UNSIGNED_VAR_INT); slots > 0; slots--) {
+                final int slot = answer.read(Types.UNSIGNED_BYTE);
+                answer.read(Types.UNSIGNED_BYTE); // the same again
+                answer.read(Types.UNSIGNED_BYTE); // how many there are
+                final int number = answer.read(Types.BOOLEAN) ? answer.read(BedrockTypes.VAR_INT) : 0;
+                answer.read(BedrockTypes.STRING); // its name, and that once more without foul words
+                answer.read(BedrockTypes.OPTIONAL_STRING);
+                answer.read(BedrockTypes.VAR_INT); // how worn it is
+                final BedrockItem item = container == null || slot >= container.size() ? BedrockItem.empty() : container.getItem(slot);
+                if (number > 0 && !item.isEmpty() && item.netId() != null && item.netId() == request) {
+                    container.setItem(slot, with(item, item.amount(), number));
+                }
+            }
+        }
+    }
+
     private static BedrockItem with(final BedrockItem item, final int amount, final int netId) {
         return item.isEmpty() || amount <= 0 ? BedrockItem.empty() : new BedrockItem(item.identifier(), item.data(), (byte) amount,
                 item.tag(), item.canPlace(), item.canBreak(), item.blockingTicks(), item.blockRuntimeId(), netId);
@@ -241,6 +271,10 @@ final class Clicks {
         wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // answers
         final int result = wrapper.read(Types.BYTE);
         final Session session = Session.of(wrapper.user());
+        final int request = wrapper.read(BedrockTypes.VAR_INT);
+        if (wrapper.read(Types.BOOLEAN)) {
+            named(session, wrapper, request);
+        }
         if (result != 0) {
             session.refused = true;
             Plugin.log("Geyser refused a request, result " + result);

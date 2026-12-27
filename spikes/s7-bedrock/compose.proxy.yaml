@@ -1,0 +1,53 @@
+# Over compose.yaml: a network of servers behind Velocity, as such a server is commonly run
+# (S7.md, "Behind a proxy"). The chain is bot, translator, Geyser, Velocity, Paper; 127.0.0.1:25580 is
+# Velocity now, so the direct way goes through it too.
+#   docker compose -f compose.yaml -f compose.proxy.yaml up -d --build --wait
+# `--profile second` adds a second server, to move to with Velocity's /server.
+services:
+  velocity:
+    build: proxy
+    image: afkfleet-s7-velocity:test
+    environment:
+      # Which servers a player is put on in turn: `lobby,second` has one to fall back to.
+      S7_TRY: "${S7_TRY:-lobby}"
+    ports:
+      - "127.0.0.1:25580:25565"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    volumes: [floodgate-proxy:/velocity/plugins/floodgate, forwarding:/forwarding]
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/25565"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
+  paper: &paper
+    build:
+      context: server
+      target: paper-proxied
+    image: afkfleet-s7-paper-proxied:test
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    ports: !reset []
+    volumes: !override [forwarding:/forwarding:ro]
+    stop_grace_period: 30s
+    depends_on: &velocity
+      velocity:
+        condition: service_healthy
+  second:
+    <<: *paper
+    ports: []
+    volumes: [forwarding:/forwarding:ro]
+    profiles: [second]
+  geyser:
+    command: ["-Xmx1G", "-Djavax.net.ssl.trustStore=/discovery/trust.p12",
+              "-Djavax.net.ssl.trustStorePassword=s7-rig", "-jar", "/Geyser.jar", "--nogui",
+              "--java.address=velocity"]
+    volumes: !override [floodgate-proxy:/floodgate:ro]
+    depends_on:
+      velocity:
+        condition: service_healthy
+volumes:
+  # Floodgate's key, and the secret Velocity and its servers share: both made in the rig, by itself.
+  floodgate-proxy:
+  forwarding:
