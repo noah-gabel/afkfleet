@@ -108,7 +108,7 @@ function SetUp2fa({ frame, door, change }: { frame: Frame; door: DoorState; chan
       footer={
         isOver ? (
           <Button
-            data-name="sign-in-again"
+            data-name="log-in-again"
             size="lg"
             className="flex-1"
             onClick={() => change({ step: "log-in", code: "", password: "" })}

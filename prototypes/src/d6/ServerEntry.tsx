@@ -32,7 +32,6 @@ export function CopyValue({ name, label, value }: { name: string; label: string;
 export const EntryValues = () => (
   <dl
     data-name="entry-values"
-    data-todo
     className="flex flex-col gap-1.5 surface-quiet px-3 py-2 [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:gap-x-3"
   >
     <EntryValue name="entry-name" label="Server Name" value={ENTRY_NAME} />
@@ -95,7 +94,7 @@ export function ServerEntry({
         {...(once === undefined || isAgain ? {} : { line: once })}
       />
       <div data-name="server-entry" className="flex flex-col gap-3">
-        <div data-todo className="flex flex-col gap-1">
+        <div data-name="start-the-game" className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-semibold">1. Start Minecraft {version}</p>
             <OpenLauncher launcher={launcher} version={version} />
@@ -111,7 +110,7 @@ export function ServerEntry({
           <EntryValues />
         </div>
         {/* Before the drawing: in a small window what comes after it is out of sight. */}
-        <div data-name="here-first" data-todo className="flex flex-col gap-0.5 surface-alert">
+        <div data-name="here-first" className="flex flex-col gap-0.5 surface-alert">
           <p className="font-semibold">{HERE_FIRST}</p>
           {isAgain ? null : <p>{NOT_FIRST}</p>}
         </div>

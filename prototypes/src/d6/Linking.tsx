@@ -206,7 +206,8 @@ export function MicrosoftCode() {
 
 /** Why no account was linked, and what to do. `onAccounts`: to the ones the person has. */
 export function LinkEnded({ end, onAccounts }: { end: LinkEnd; onAccounts: () => void }) {
-  const [title, line] = endOfLink(end);
+  const { world } = useWorld();
+  const [title, line] = endOfLink(end, triesLeft(world) > 0);
   return (
     <div data-name="link-ended" className="flex flex-col items-start gap-3">
       <StepHead key={end} title={title} line={line} />
@@ -219,12 +220,13 @@ export function LinkEnded({ end, onAccounts }: { end: LinkEnd; onAccounts: () =>
   );
 }
 
-function endOfLink(end: LinkEnd): readonly [string, string] {
+/** `canGo`: there's another code to be had today. */
+function endOfLink(end: LinkEnd, canGo: boolean): readonly [string, string] {
   switch (end) {
     case "declined":
       return [
         "It was declined at Microsoft",
-        "Nothing was linked, and the server keeps nothing. If you pressed the wrong button there, get a new code.",
+        `Nothing was linked, and the server keeps nothing.${canGo ? " If you pressed the wrong button there, get a new code." : ""}`,
       ];
     case "expired":
       return ["Microsoft's code ran out", "Nothing was linked. A code counts for 15 minutes."];

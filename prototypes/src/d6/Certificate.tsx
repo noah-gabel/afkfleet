@@ -145,35 +145,43 @@ const Compared = ({ isRight, children }: { isRight: boolean; children: ReactNode
 function AsText({ onRight }: { onRight: () => void }) {
   const [text, setText] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const isWrong = text.trim() !== "";
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
+  // In a small window the field, and what's wrong with it, come under the page's edge.
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: isWrong ? "end" : "nearest" });
+  }, [isWrong]);
   return (
-    <Field
-      name="certificate-text"
-      label="The certificate's text"
-      problem={text.trim() === "" ? null : `That's no certificate. It begins with ${BEGINS}.`}
-    >
-      {({ id, describedBy, invalid }) => (
-        <textarea
-          ref={field}
-          id={id}
-          rows={2}
-          spellCheck={false}
-          autoComplete="off"
-          placeholder={BEGINS}
-          aria-describedby={describedBy}
-          aria-invalid={invalid}
-          value={text}
-          onChange={(event) => {
-            const typed = event.target.value;
-            setText(typed);
-            if (typed.trim().startsWith(BEGINS)) {
-              onRight();
-            }
-          }}
-          className={cx(INPUT, "h-auto w-full resize-none py-2 font-mono text-note")}
-        />
-      )}
-    </Field>
+    <div ref={box} className="w-full scroll-mb-3">
+      <Field
+        name="certificate-text"
+        label="The certificate's text"
+        problem={isWrong ? `That's no certificate. It begins with ${BEGINS}.` : null}
+      >
+        {({ id, describedBy, invalid }) => (
+          <textarea
+            ref={field}
+            id={id}
+            rows={2}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={BEGINS}
+            aria-describedby={describedBy}
+            aria-invalid={invalid}
+            value={text}
+            onChange={(event) => {
+              const typed = event.target.value;
+              setText(typed);
+              if (typed.trim().startsWith(BEGINS)) {
+                onRight();
+              }
+            }}
+            className={cx(INPUT, "h-auto w-full resize-none py-2 font-mono text-note")}
+          />
+        )}
+      </Field>
+    </div>
   );
 }
 

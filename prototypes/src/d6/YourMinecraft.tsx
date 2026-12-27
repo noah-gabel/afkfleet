@@ -374,7 +374,7 @@ function Needs({
       {/* What's done in the launcher comes before the choice, which "Next" waits for: under it, it could lie
           below the window's edge while "Next" is lit already. */}
       {also === undefined ? null : (
-        <div data-name="in-the-launcher" data-todo className="flex flex-col gap-2">
+        <div data-name="in-the-launcher" className="flex flex-col gap-2">
           <p>{also}</p>
           {launcher === "atlauncher" ? (
             <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
