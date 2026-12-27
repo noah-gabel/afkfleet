@@ -1030,6 +1030,13 @@ impl Bot {
         };
         self.say(&format!("move {how}: the bot sees {}", see().await));
         self.say(&format!("move {how}: the server has {} {}", self.server_state().await, rcon(&format!("data get entity {} Pos", self.name)).await));
+        // Where they disagree about the place, does a walk put it right?
+        self.act(GameAction::Press(Input::Key(Key::Left))).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        self.act(GameAction::Release(Input::Key(Key::Left))).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let bot = self.session.observe().await.map(|seen| seen.facts.bot().position);
+        self.say(&format!("move {how}, half a second's walk from there: the bot is at {bot:?}; the server {}", rcon(&format!("data get entity {} Pos", self.name)).await));
         rcon(&place).await;
         rcon("setblock 2 -60 2 minecraft:diamond_block").await;
         self.clean().await;
@@ -1054,8 +1061,12 @@ impl Bot {
     }
 
     /// Plan.md P18.36, only measured: another slot selected and `/ah sell` right behind it. Which
-    /// item does the server offer? `rounds` times each way round.
-    async fn hand(&self, rounds: usize) {
+    /// item does the server offer? `rounds` times each way round. `rounds/ms` waits in between, to
+    /// tell the chain's part in it from the bot's.
+    async fn hand(&self, how: &str) {
+        let (rounds, wait) = how.split_once('/').unwrap_or((how, "0"));
+        let rounds: usize = rounds.parse().unwrap_or(20);
+        let wait = Duration::from_millis(wait.parse().unwrap_or(0));
         self.clean().await;
         self.give(27, "diamond 1").await;
         self.give(28, "emerald 1").await;
@@ -1066,6 +1077,9 @@ impl Bot {
         for _ in 0..rounds {
             for (slot, want) in [(1, "emerald"), (0, "diamond")] {
                 self.act(select(slot)).await;
+                if !wait.is_zero() {
+                    tokio::time::sleep(wait).await;
+                }
                 self.chat("/ah sell 5").await;
                 let (ready, screen) = self.screen_where(|screen| screen.title().as_str() == "Confirm Listing" && filled(screen.own()).0 > 0).await;
                 let offered = screen.filter(|_| ready).map_or("nothing", |screen| {
@@ -1079,7 +1093,7 @@ impl Bot {
                 tokio::time::sleep(Duration::from_millis(1100)).await;
             }
         }
-        self.say(&format!("another slot and /ah sell behind it: {tally:?}"));
+        self.say(&format!("another slot and /ah sell {wait:?} behind it: {tally:?}"));
     }
 
     /// How long a click's fate takes: `rounds` cancelled clicks in one menu, one after the other.
@@ -1577,7 +1591,7 @@ async fn main() {
             "quick" => bot.quick(number).await,
             "fill" => bot.fill(number).await,
             "move" => bot.moving(number).await,
-            "hand" => bot.hand(number.parse().unwrap_or(20)).await,
+            "hand" => bot.hand(number).await,
             "five" => bot.five().await,
             "windows" => bot.windows().await,
             "times" => bot.times(number.parse().unwrap_or(100)).await,

@@ -35,7 +35,7 @@ the workspace, not linted, not tested, never part of a release.
 (`validate-bedrock-login: false`) belongs in this rig alone. Everything listens on 127.0.0.1, and
 the containers can't call out.
 
-Every download is pinned by its checksum, and 9 to 11 days old when it was measured (2026-12-26),
+Every download is pinned by its checksum, and 9 to 12 days old when it was measured (2026-12-26/27),
 but for Geyser 2.13.0 build 1357 of the second variant below: that one was built the same day.
 
 ```sh
@@ -49,8 +49,8 @@ $bot chain  127.0.0.1:25581 .AfkBot1 sell4 six sell quick:cancel quick:later fiv
 $bot chain  127.0.0.1:25581 .AfkBot1 slow:1500 times:200 load:10:60
 $bot chain  127.0.0.1:25581 .AfkBot1 closing:700 behind:700 resend:resend resend:resendlater
 bash hands.sh chain; bash sell.sh chain                  # both also take `direct`
-$bot chain  127.0.0.1:25581 .AfkBot1 fill:27/wait fill:36/wait fill:27/shift10 hand:20
-bash sell.sh chain fill                                  # the same menu, by a real script
+$bot chain  127.0.0.1:25581 .AfkBot1 fill:27/wait fill:36/wait fill:27/shift1 hand:20 hand:20/50
+bash sell.sh chain fill; bash sell.sh chain quick        # the same menu, by a real script
 bash far.sh far quick:cancel closing:700                 # both ways, from 0 to 150 ms away
 bash takeover.sh chain                                   # and direct
 bash gate.sh                # the address check, with everything it has to refuse

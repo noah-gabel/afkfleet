@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# sell.sh <direct|chain> [sell|fill]: a whole sell macro by fleet-agent's own script engine, three
+# sell.sh <direct|chain> [sell|fill|quick]: a whole sell macro by fleet-agent's own script engine, three
 # rounds. `sell` moves 36 stacks with one batch into the menu that takes them itself, `fill` 27 of
-# them with two left-clicks each into the one that keeps them until the button. The rig must be up.
+# them with two left-clicks each into the one that keeps them until the button, `quick` the same with
+# one batch of a stack a tick. The rig must be up.
 cd "$(dirname "$0")" || exit 1
 out=${S7_OUT:-../../target/s7/out}; mkdir -p "$out"
 case $1 in direct) port=${S7_DIRECT:-25580} player=AfkBot1 ;; chain) port=25581 player=.AfkBot1 ;; *) echo "sell.sh <direct|chain>"; exit 2 ;; esac
-what=${2:-sell}; case $what in sell) menu=cancel ;; fill) menu=sell4 ;; esac # scripts/$what.rhai
+what=${2:-sell}; case $what in sell) menu=cancel ;; fill|quick) menu=sell4 ;; esac # scripts/$what.rhai
 rc() { MSYS_NO_PATHCONV=1 docker exec afkfleet-s7-paper-1 rcon "$1" 2> /dev/null; }
 cat > "$out/$what-$1.toml" <<END
 name = "s7"
@@ -23,7 +24,7 @@ from=$(docker logs afkfleet-s7-paper-1 2>&1 | wc -l)
 NO_COLOR=1 S7_LOG=info,fleet_agent=debug ./target/debug/s7-bedrock agent "$out/$what-$1.toml" > "$out/$what-agent-$1.txt" 2>&1 & bot=$!
 # Stock for each round: at the join, and whenever the last one was sold.
 rounds=0
-for _ in $(seq 80); do
+for _ in $(seq 200); do
   sleep 0.5
   sold=$(docker logs afkfleet-s7-paper-1 2>&1 | tail -n +$((from + 1)) | grep -c "s7-sold player=$player ")
   if [ "$rounds" -le "$sold" ] && [ "$rounds" -lt 3 ] && rc list | grep -q "$player"; then sleep 1; rc "s7 stock $player COBBLESTONE" > /dev/null; rounds=$((rounds + 1)); fi
