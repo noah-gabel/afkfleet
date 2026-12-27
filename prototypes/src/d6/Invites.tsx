@@ -130,15 +130,16 @@ function InviteSomeone({ onClose }: { onClose: () => void }) {
         title="Send this to them"
         line="The whole message, only to the person it's for. They paste it into afkfleet. Its code is shown only now."
       />
+      {/* Before the text: a fleet with its own certificate makes it long, and the button must stay in sight. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyOut name="copy-invitation" label="Copy the invitation" text={text} shown />
+      </div>
       <p
         data-name="invitation-text"
         className="surface-quiet p-3 text-note wrap-anywhere whitespace-pre-line select-text"
       >
         {text}
       </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <CopyOut name="copy-invitation" label="Copy the invitation" text={text} shown />
-      </div>
       <p className="text-muted-foreground">
         Whoever has it can join as {role === "Admin" ? "an Admin" : "a Member"}, once, until then.
         “Take back” in the list ends it earlier. If you lose the message, take it back and make a

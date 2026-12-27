@@ -52,8 +52,13 @@ function addressesIn(text: string): readonly string[] {
     : [];
 }
 
-/** This PC by its two names: what's sent to a server on it never leaves it, so it may be plain http. */
-const THIS_PC: readonly string[] = ["127.0.0.1", "localhost"];
+/**
+ * Whether `hostname` is this PC by its address, 127.x.x.x or [::1]: what's sent to a server on it never
+ * leaves it, so it may be plain http. Never by a name, `localhost` too, since a name can be made to
+ * lead elsewhere. It's the rule of the app's own client (fleet-client's `url.rs`).
+ */
+const isThisPc = (hostname: string): boolean =>
+  hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
 
 /**
  * `address` by the rules of a server's address: https, or plain http to this PC, no name in front, and
@@ -74,7 +79,7 @@ function readAddress(address: string): { url: URL } | { unusable: Unusable } {
       },
     };
   }
-  const isPlainHere = url.protocol === "http:" && THIS_PC.includes(url.hostname);
+  const isPlainHere = url.protocol === "http:" && isThisPc(url.hostname);
   if (url.protocol !== "https:" && !isPlainHere) {
     return {
       unusable: { what: "A server's address begins with https://. This one doesn't.", tries: ASK },

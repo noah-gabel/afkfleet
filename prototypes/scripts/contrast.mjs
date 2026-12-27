@@ -240,10 +240,13 @@ function probe({ typed }) {
     // A line or a mark against what's beside it, from the page as it is.
     const beside = (element, kind, inside, outside, text) => {
       const box = element.getBoundingClientRect();
-      if (hidden(element) || inSight(box, element) === null || about(element).seen < 0.02) {
+      const part = hidden(element) ? null : inSight(box, element);
+      // Its left line has scrolled out of sight: there's nothing of it to measure.
+      if (part === null || part[0] > box.left + inside || about(element).seen < 0.02) {
         return;
       }
-      const y = box.top + box.height / 2;
+      // At the middle of what's in sight: a page that scrolls can hide the rest under its title.
+      const y = (part[1] + part[3]) / 2;
       // Something that floats lies over it.
       const top = document.elementFromPoint(box.left + box.width / 2, y);
       if (top !== null && !element.contains(top) && !top.contains(element)) {
