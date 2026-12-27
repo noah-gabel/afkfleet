@@ -162,8 +162,7 @@ export function made(name: string, many: number): Item {
     return { icon: "spawner", name, count: many, about: "Bought with stars" };
   }
   return {
-    icon: knownItem(name)?.icon ?? "paper",
-    name,
+    ...itemLook(name),
     count: many,
     about: `Sells for ${priceOf(name)} each at the shop`,
   };

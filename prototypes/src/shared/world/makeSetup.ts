@@ -1,7 +1,7 @@
 // What the prototype's "Make it happen" does to D6: it fills in a page of the door, lets the wait for an
 // admin or for Microsoft end, says what comes of the next game that's waited for, and what others do.
 import { type Pasted, pastedText } from "./invitation";
-import { type End, isAwaited, type LinkEnd, pendingOf, type SetupAction } from "./setup";
+import { type End, isAtLimit, isAwaited, type LinkEnd, pendingOf, type SetupAction } from "./setup";
 import type { World } from "./types";
 
 type Paste = Exclude<Pasted, "good">;
@@ -11,11 +11,16 @@ export type MadeSetup =
   | `paste-${Paste}`
   | "other-certificate"
   | "unfinished"
+  | "first-time"
+  | "closed-on-codes"
   | "own-ca"
+  | "no-instances"
   | "signed-in"
   | LinkEnd
   | "approved"
   | "refused"
+  | "at-limit"
+  | "raised"
   | End
   | "new-version"
   | "held"
@@ -62,20 +67,38 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
         : setup.signIn.is === "made"
           ? "It is unfinished"
           : null;
+    case "first-time":
+      return setup.role !== "Owner"
+        ? "Only for the Owner, whose sign-in is made on the host"
+        : ready
+          ? "Only at the door"
+          : setup.signIn.is === "made"
+            ? "It is their first time"
+            : null;
+    case "closed-on-codes":
+      return ready ? "Only at the door" : null;
     case "own-ca":
       return ready ? null : "Only in the app. At the door, paste its invitation";
+    case "no-instances":
+      return null;
     case "signed-in":
     case "declined":
     case "expired":
     case "taken":
     case "no-java":
       return setup.codeSince === null ? "Only while Microsoft's code is shown" : null;
-    case "too-many":
+    case "at-limit":
       return setup.role !== "Member"
         ? "Only a Member has a limit"
-        : setup.codeSince === null
-          ? "Only while Microsoft's code is shown"
-          : null;
+        : !ready
+          ? "Only in the app"
+          : setup.codeSince !== null
+            ? "Not while Microsoft's code is shown"
+            : isAtLimit(world)
+              ? "You have as many as you may"
+              : null;
+    case "raised":
+      return isAtLimit(world) ? null : "Only when you have as many accounts as you may";
     case "approved":
     case "refused":
       return pendingOf(world) === null ? "No account of yours waits for an admin" : null;
@@ -109,17 +132,11 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
     case "new-pc":
       return ready ? null : "Only in the app";
     case "half-way":
-      return setup.option !== "e"
-        ? "Only in option E"
-        : ready && setup.guide.at !== "on"
-          ? "Only before the setup is over"
-          : null;
+      return ready && setup.guide.at !== "on" ? "Only before the setup is over" : null;
     case "last-page":
-      return setup.option !== "e"
-        ? "Only in option E"
-        : ready && setup.guide.at === "on" && setup.guide.page === "ready"
-          ? "It's open"
-          : null;
+      return ready && setup.guide.at === "on" && setup.guide.page === "pictures"
+        ? "It's open"
+        : null;
   }
 }
 
@@ -141,9 +158,14 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "signed-in":
     case "approved":
     case "refused":
+    case "at-limit":
+    case "raised":
     case "own-ca":
+    case "no-instances":
     case "new-version":
     case "unfinished":
+    case "first-time":
+    case "closed-on-codes":
     case "new-pc":
     case "reopen":
       return { do: what };
@@ -151,12 +173,11 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "expired":
     case "taken":
     case "no-java":
-    case "too-many":
       return { do: "link-end", is: what };
     case "half-way":
       return { do: "skip-guide", to: "app" };
     case "last-page":
-      return { do: "skip-guide", to: "ready" };
+      return { do: "skip-guide", to: "last-page" };
     case "held":
       return { do: "held", bot: world.open ?? "", by: OTHER };
     case "held-over":
@@ -184,9 +205,6 @@ function filledIn({ setup, clock }: World) {
       return { name: "robin", password: PASSWORD, again: PASSWORD };
     case "log-in":
       return { name: setup.signIn.name ?? "robin", password: PASSWORD };
-    // The phone shows other digits every 30 seconds.
-    case "next-code":
-      return { code: "135790" };
     default:
       return { code: "246810" };
   }

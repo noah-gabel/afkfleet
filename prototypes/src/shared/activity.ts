@@ -3,7 +3,7 @@
 // Workshop show them without knowing which option is open.
 import { type ComponentType, createContext, useContext } from "react";
 import { jobLine, jobOf } from "./world/jobs";
-import type { Bot, World } from "./world/types";
+import type { Bot, Person, World } from "./world/types";
 import { useWorld } from "./world/world";
 
 /** D9: what a server's preset is to a person, in the places other screens have for it. */
@@ -29,7 +29,7 @@ export interface PresetParts {
 }
 
 /** D6: the first run and the person's own Minecraft, in the places other screens have for them. */
-export interface SetupParts {
+interface SetupParts {
   /** The sheet that takes a bot from nothing to running, or on from where it is: `bot`. */
   AddBot: ComponentType<{
     bot: string | null;
@@ -37,10 +37,8 @@ export interface SetupParts {
     /** It was started just now. */
     onStarted: (bot: string) => void;
   }>;
-  /** What the overview opens with, over the bots: a list, a card, a way back into the guide, or nothing. */
-  Home?: ComponentType;
-  /** The empty overview's one action. */
-  addFirst: string;
+  /** What the overview opens with, over the bots: the greeting and the start card. */
+  Home: ComponentType;
   /** On a bot's page, in the place of everything else: it waits for an admin, was refused, or isn't set up. */
   NotYet: ComponentType<{ bot: Bot }>;
   /** The same on its card. */
@@ -57,16 +55,14 @@ export interface SetupParts {
   AtMicrosoft: ComponentType;
   /** Under that, also while there's no account: how one is handled, to read whenever somebody wants to. */
   HowHandled: ComponentType;
-  /** Under an inventory: one quiet line that offers the game's own pictures. */
-  UnderInventory?: ComponentType;
   /** In Profile: what's kept on this PC. */
   ThisPc: ComponentType;
   /** In Admin: the invitations as texts to send, and how to make one. */
   Invites: ComponentType;
+  /** On a Member's row there: how many accounts they have, and how to let them have more. */
+  PersonLimit: ComponentType<{ person: Person }>;
   /** Whether the app opens on the overview, also with a single bot: something there leads on. */
   opensHome: (world: World) => boolean;
-  /** Whether the overview is where the person goes on once their bot is started. */
-  staysHome: (world: World) => boolean;
 }
 
 export interface Activity {

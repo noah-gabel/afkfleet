@@ -1,10 +1,9 @@
 // The fake fleet D6 starts with. A new friend stands before the door, as a Member or an Admin whose accounts
 // somebody above them approves, or as the Owner, whose accounts nobody has to. The two others are in the app
-// already, with D9's bots, and have never told it about their Minecraft. Each option starts from the same
-// state, so they can be compared.
+// already, with D9's bots, and have never told it about their Minecraft.
 import { startPresets } from "../d9/start";
-import type { NewRole, SetupOption } from "../frame/choices";
-import { freshSetup, type Role } from "../shared/world/setup";
+import type { NewRole } from "../frame/choices";
+import { FLEET_LIMIT, freshSetup, type Role, type SetupWorld } from "../shared/world/setup";
 import type { Persona, World } from "../shared/world/types";
 
 /** Nothing happens by itself in the middle of the task somebody tries: no kick, no restart. */
@@ -15,8 +14,19 @@ const NEW: Readonly<Record<NewRole, Role>> = { member: "Member", admin: "Admin",
 const roleOf = (persona: Persona, newRole: NewRole): Role =>
   persona === "admin" ? "Admin" : persona === "new" ? NEW[newRole] : "Member";
 
+/** The fleet's other Members, for whoever is an admin there: the last of them is at their limit. */
+function membersOf({ people, me }: World): SetupWorld["others"] {
+  const members = people.filter(({ name, role }) => role === "Member" && name !== me);
+  return Object.fromEntries(
+    members.map(({ name }, at) => [
+      name,
+      { accounts: at === members.length - 1 ? FLEET_LIMIT : 1, limit: FLEET_LIMIT },
+    ]),
+  );
+}
+
 /** The world `persona` starts D6 in. */
-export function startSetup(persona: Persona, newRole: NewRole, option: SetupOption): World {
+export function startSetup(persona: Persona, newRole: NewRole): World {
   const world = startPresets(persona);
   const role = roleOf(persona, newRole);
   const isNew = persona === "new";
@@ -34,11 +44,18 @@ export function startSetup(persona: Persona, newRole: NewRole, option: SetupOpti
             people: world.people.map((one) => (one.name === world.me ? { ...one, role } : one)),
             approvals: [],
           };
+  const next = { ...world, ...people };
+  const others = membersOf(next);
   return {
-    ...world,
+    ...next,
     persona: isNew && role !== "Member" ? "admin" : persona,
-    ...people,
+    // What stands about them has to agree with how many they have.
+    people: next.people.map((one) =>
+      others[one.name]?.accounts === FLEET_LIMIT
+        ? { ...one, bots: `Owns ${FLEET_LIMIT} bots` }
+        : one,
+    ),
     life: { ...world.life, kickAt: QUIET_FOR, restartAt: QUIET_FOR },
-    setup: freshSetup(role, !isNew, option),
+    setup: { ...freshSetup(role, !isNew), others },
   };
 }

@@ -37,27 +37,24 @@ export function Overview() {
   const isOffered = useOffered("overview");
   const setup = useActivity()?.setup;
   if (world.bots.length === 0) {
-    // Where something over it leads on, its button isn't here a second time.
-    const leads = setup?.opensHome(world) === true;
     return (
       <div className="flex flex-col gap-3">
         <ScreenHead title="Bots" />
-        {setup?.Home === undefined ? null : <setup.Home />}
+        {setup === undefined ? null : <setup.Home />}
         <Empty
           title="No bots yet"
           action={
-            leads ? null : (
+            // In D6 the card over it has it.
+            setup === undefined ? (
               <Button data-name="add-first-bot" onClick={openLink}>
-                {setup?.addFirst ?? addBot}
+                {addBot}
               </Button>
-            )
+            ) : null
           }
         >
           {setup === undefined
             ? "Every bot plays with a Minecraft account of its own. Link one, and its bot appears here."
-            : leads
-              ? "They show here once you've added one."
-              : "A bot plays Minecraft while you're away, on an account of its own. It shows here once you've added it."}
+            : "They show here once you've added one."}
         </Empty>
       </div>
     );
@@ -74,7 +71,7 @@ export function Overview() {
           {addBot}
         </Button>
       </ScreenHead>
-      {setup?.Home === undefined ? null : <setup.Home />}
+      {setup === undefined ? null : <setup.Home />}
       <dl
         data-name="overview-summary"
         className="flex flex-wrap items-baseline gap-x-6 gap-y-1 surface-card pad-card"

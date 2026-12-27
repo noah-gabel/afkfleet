@@ -52,12 +52,15 @@ const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "paste-own-ca", label: "Paste one of a fleet with its own certificate" },
   { what: "other-certificate", label: "Choose a certificate file that's another one" },
   { what: "unfinished", label: "You closed afkfleet before your 2FA was set up" },
+  { what: "closed-on-codes", label: "You closed afkfleet on the recovery codes' page" },
+  { what: "first-time", label: "The Owner's first time: their sign-in was just made on the host" },
   { what: "signed-in", label: "You sign in at Microsoft now" },
   { what: "declined", label: "It's declined at Microsoft" },
   { what: "expired", label: "Microsoft's code runs out" },
   { what: "taken", label: "The account is linked already, by somebody else" },
   { what: "no-java", label: "The account has no Minecraft: Java Edition" },
-  { what: "too-many", label: "Too many bots for a Member" },
+  { what: "at-limit", label: "You have as many accounts as you may: 10" },
+  { what: "raised", label: "An admin raises your limit" },
   { what: "approved", label: "An admin approves your bot" },
   { what: "refused", label: "An admin refuses your bot" },
   { what: "reopen", label: "Close afkfleet and open it again" },
@@ -73,6 +76,7 @@ const AT_PLAY: readonly { what: MadeSetup; label: string }[] = [
   { what: "versions", label: "Its number means two versions" },
   { what: "nothing", label: "No Minecraft arrives" },
   { what: "port", label: "The port is taken" },
+  { what: "no-instances", label: "Your launcher's instances were moved" },
   { what: "new-version", label: "The bots move to a new Minecraft version" },
   { what: "held", label: "sam plays as this bot" },
   { what: "held-over", label: "sam hands it back" },
@@ -141,7 +145,8 @@ export function MakeItHappen({
                     why={(what) => cannotMakeSetup(world, what)}
                     isNext={(what) =>
                       (what === world.setup?.end && what !== "works") ||
-                      (what === "own-ca" && world.setup?.ownCa === true)
+                      (what === "own-ca" && world.setup?.ownCa === true) ||
+                      (what === "no-instances" && world.setup?.noInstances === true)
                     }
                     onMake={(what) => {
                       act({ type: "setup", step: makeSetup(world, what) });

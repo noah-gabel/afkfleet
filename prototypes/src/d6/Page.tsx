@@ -1,22 +1,16 @@
-// The frame every page before the app has: the door's in each option, and in A and E the guide's after it. The
-// card stays where it is and as high as it is from page to page, and what's longer scrolls in it. Beside it
-// stands a rail: in A all the steps, in E a few stages (Stages.tsx). In the others the door's steps are short
-// bars over the page; with the new first screens they're smaller, beside the name.
+// The frame every page before the app has, the door's and the guide's after it. The card stays where it is and as
+// high as it is from page to page, and what's longer scrolls in it. Beside it stands a rail with a few stages
+// (Stages.tsx).
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { Logo, Wordmark } from "../shared/Brand";
-import { arrive, arriveInOrder } from "../shared/motion/acts";
-import { cx, ScreenTitle } from "../shared/ui";
+import { arriveInOrder } from "../shared/motion/acts";
+import { ScreenTitle } from "../shared/ui";
 import type { Door } from "../shared/world/setup";
-import { useLively } from "./lively";
-import { PassageContext, StageHere, type StageId, Stages, StopMark } from "./Stages";
+import { PassageContext, StageHere, type StageId, Stages } from "./Stages";
 import { Travels } from "./Travels";
-
-/** What says where one is: every step in a rail, a few stages in one, or bars over the page, large or small. */
-export type Rail = "steps" | "stages" | "bars" | "pips";
 
 /** What the door's pages hand on to their frame. */
 export interface Frame {
-  rail: Rail;
   stops: readonly Stop[];
   /** Which of them the page belongs to. */
   at: string;
@@ -45,24 +39,7 @@ export const doorStops = (known: boolean): readonly Stop[] =>
         { id: "sign-in", title: "Your sign-in" },
         { id: "2fa", title: "2FA" },
         { id: "codes", title: "Recovery codes" },
-        LOG_IN,
       ];
-
-/** A guide's steps: the door's, and what comes after it. */
-export const guideStops = (known: boolean): readonly Stop[] => [
-  ...doorStops(known),
-  { id: "first-bot", title: "Your first bot" },
-  { id: "where", title: "Where it plays" },
-  { id: "what", title: "What it does" },
-  { id: "starts", title: "It starts" },
-  { id: "minecraft", title: "Your Minecraft" },
-  { id: "pictures", title: "Items as in Minecraft" },
-  { id: "ready", title: "Ready" },
-];
-
-/** The steps a page at the door counts itself among. */
-export const stopsOf = (isKnown: boolean, rail: Rail): readonly Stop[] =>
-  rail === "steps" ? guideStops(isKnown) : doorStops(isKnown);
 
 export function PageFrame({
   name,
@@ -70,8 +47,6 @@ export function PageFrame({
   page,
   stops,
   at,
-  later = [],
-  rail,
   stage = "joining",
   aside,
   leave,
@@ -86,10 +61,7 @@ export function PageFrame({
   stops: readonly Stop[];
   /** Which of them this page belongs to. */
   at: string;
-  /** The steps that were put off. */
-  later?: readonly string[];
-  rail: Rail;
-  /** Option E: which stage `stops` are the pages of. */
+  /** Which stage `stops` are the pages of. */
   stage?: StageId;
   /** What stands at the title's right. */
   aside?: ReactNode;
@@ -101,16 +73,11 @@ export function PageFrame({
 }) {
   const index = stops.findIndex((stop) => stop.id === at);
   const body = useRef<HTMLDivElement>(null);
-  const isLively = useLively();
   // Only what comes is seen coming: a page may show a secret, so nothing of it is left behind (D2-7).
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page is a reason to come in anew
   useLayoutEffect(() => {
     if (body.current !== null) {
-      if (isLively) {
-        arriveInOrder(body.current.children);
-      } else {
-        arrive(body.current);
-      }
+      arriveInOrder(body.current.children);
     }
   }, [page]);
   const card = useRef<HTMLElement>(null);
@@ -135,51 +102,8 @@ export function PageFrame({
   const here = { stage, page: index + 1, of: stops.length };
   return (
     <div className="@container/page flex h-full">
-      <div
-        className={cx(
-          "m-auto flex h-[42rem] max-h-full w-full items-stretch justify-center gap-6 p-4",
-          rail === "bars" || rail === "pips" ? "max-w-xl" : "max-w-4xl",
-        )}
-      >
-        {rail === "stages" ? <Stages {...here} brand={<Brand />} leave={leave} /> : null}
-        {rail === "steps" ? (
-          <nav
-            aria-label="The setup's steps"
-            data-name="guide-rail"
-            className="hidden w-48 shrink-0 flex-col gap-4 pt-5 @min-[40rem]/page:flex"
-          >
-            <Brand />
-            <ol className="flex flex-col gap-0.5">
-              {stops.map((stop, nth) => (
-                <li
-                  key={stop.id}
-                  data-name="guide-stop"
-                  aria-current={nth === index ? "step" : undefined}
-                  className="flex h-7 items-center gap-2 text-muted-foreground aria-[current=step]:font-semibold aria-[current=step]:text-foreground"
-                >
-                  <StopMark
-                    is={
-                      later.includes(stop.id) && nth !== index
-                        ? "later"
-                        : nth < index
-                          ? "done"
-                          : nth === index
-                            ? "now"
-                            : "next"
-                    }
-                  />
-                  {stop.title}
-                  {nth < index ? (
-                    <span className={later.includes(stop.id) ? "text-note" : "sr-only"}>
-                      {later.includes(stop.id) ? "later" : ", done"}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ol>
-            {leave}
-          </nav>
-        ) : null}
+      <div className="m-auto flex h-[42rem] max-h-full w-full max-w-4xl items-stretch justify-center gap-6 p-4">
+        <Stages {...here} brand={<Brand />} leave={leave} />
         <main
           ref={card}
           data-name={name}
@@ -192,52 +116,17 @@ export function PageFrame({
           }}
           className="relative m-0! flex w-full min-w-0 max-w-lg flex-col gap-4 surface-sheet p-5 outline-none"
         >
-          {rail === "stages" ? <StageHere {...here} leave={leave} /> : null}
-          {rail !== "pips" ? null : (
-            <div className="flex items-center justify-between gap-3">
-              <Brand />
-              <span data-name="first-run-steps" className="flex gap-1">
-                <span className="sr-only">
-                  Page {index + 1} of {stops.length}
-                </span>
-                {stops.map((stop, nth) => (
-                  <span
-                    key={stop.id}
-                    aria-hidden="true"
-                    className={cx("h-1 w-4 rounded-full", nth <= index ? "bg-primary" : "bg-muted")}
-                  />
-                ))}
-              </span>
-            </div>
-          )}
-          {rail !== "bars" ? null : (
-            <div className="flex items-center gap-3">
-              <Brand />
-              <span className="ml-auto text-note text-muted-foreground">
-                {index + 1} of {stops.length}: {stops[index]?.title}
-              </span>
-            </div>
-          )}
-          {rail !== "bars" ? null : (
-            <div data-name="first-run-steps" aria-hidden="true" className="flex gap-1">
-              {stops.map((stop, nth) => (
-                <span
-                  key={stop.id}
-                  className={cx(
-                    "h-1 flex-1 rounded-full",
-                    nth <= index ? "bg-primary" : "bg-muted",
-                  )}
-                />
-              ))}
-            </div>
-          )}
+          <StageHere {...here} leave={leave} />
           <div className="flex min-h-8 items-center justify-between gap-3">
             <ScreenTitle key={title}>{title}</ScreenTitle>
             {aside}
           </div>
+          {/* Longer than the card and with nothing to press in it, it's a stop of the Tab key itself. Its
+              outline lies in the room around it, where no text runs under it. */}
           <div
             ref={body}
-            className="-mx-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-1 -outline-offset-2 *:shrink-0"
+            data-name="page-body"
+            className="-mx-3 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-sm px-3 pb-1 *:shrink-0"
           >
             {children}
           </div>
@@ -250,7 +139,7 @@ export function PageFrame({
   );
 }
 
-/** The name over every page. With the new first screens it comes here from the first one, where it's large. */
+/** The name over every page. It comes here from the first screen, where it's large. */
 const Brand = () => (
   <span className="flex items-center gap-2 text-base tracking-tight">
     <Travels name="mark">

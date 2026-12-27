@@ -1,6 +1,6 @@
 // Linking an account (D6): how it's handled, Microsoft's code, and the ends that can come to. How it's handled
-// is read once, and stands under Accounts from then on; what's about the one bot is said at its own step. Who
-// else can use the bot, and who approves it, isn't the same for a Member, an Admin and the Owner.
+// is a page of the guide, and stands under Accounts from then on; what's about the one bot is said at its own
+// step. Who else can use the bot, and who approves it, isn't the same for a Member, an Admin and the Owner.
 import { CopyIcon, ExternalLinkIcon, ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { copyText } from "../frame/copy";
@@ -17,8 +17,6 @@ import { useWorld } from "../shared/world/world";
 const CODE = "DEMO-2468";
 /** How long Microsoft's code counts, in the clock's seconds. */
 const COUNTS_FOR = 15 * 60;
-/** How many accounts a Member may link, unless the fleet's host says else. */
-const FOR_A_MEMBER = 3;
 
 const HOST = FLEET.replace("https://", "");
 
@@ -38,7 +36,7 @@ function sentencesFor(world: World): readonly (readonly [string, string])[] {
   return [
     [
       "The account",
-      "A bot plays on an account that owns Minecraft: Java Edition. Use your second account, not the one you play on. What happens if you join with it yourself is said where you choose the server.",
+      "A bot plays on an account that owns Minecraft: Java Edition. While the bot is online, you can't play on that account yourself: stop the bot first, or use “Play as this bot”. What happens if you join anyway is said where you choose the server.",
     ],
     ["Signing in", "You do that on Microsoft's own page, so afkfleet never sees your password."],
     [
@@ -63,7 +61,7 @@ export const HANDLED = "How your account is handled";
 export function Handled() {
   const { world } = useWorld();
   return (
-    <dl data-name="account-handled" className="flex flex-col gap-2.5">
+    <dl data-name="account-handled" className="flex flex-col gap-2">
       {sentencesFor(world).map(([about, sentence]) => (
         <div key={about}>
           <dt className="inline font-semibold">{about}: </dt>
@@ -71,16 +69,6 @@ export function Handled() {
         </div>
       ))}
     </dl>
-  );
-}
-
-/** Before the first account is linked: the one time it's put in somebody's way. */
-export function BeforeLinking() {
-  return (
-    <>
-      <StepHead key="before" title={HANDLED} line="You read this once. It stays under Accounts." />
-      <Handled />
-    </>
   );
 }
 
@@ -189,13 +177,9 @@ export function MicrosoftCode() {
   );
 }
 
-/** Whether another code can lead on after `end`. */
-export const canTryAgain = (end: LinkEnd): boolean => end !== "too-many";
-
 /** Why no account was linked, and what to do. */
 export function LinkEnded({ end }: { end: LinkEnd }) {
-  const { world } = useWorld();
-  const [title, line] = endOfLink(end, approversLine(world));
+  const [title, line] = endOfLink(end);
   return (
     <div data-name="link-ended">
       <StepHead key={end} title={title} line={line} />
@@ -203,7 +187,7 @@ export function LinkEnded({ end }: { end: LinkEnd }) {
   );
 }
 
-function endOfLink(end: LinkEnd, approvers: string): readonly [string, string] {
+function endOfLink(end: LinkEnd): readonly [string, string] {
   switch (end) {
     case "declined":
       return [
@@ -221,11 +205,6 @@ function endOfLink(end: LinkEnd, approvers: string): readonly [string, string] {
       return [
         "This account has no Minecraft: Java Edition",
         `A bot needs it, and Bedrock Edition isn't enough. If you signed in with the wrong account: ${OUT_FIRST}`,
-      ];
-    case "too-many":
-      return [
-        "You can't link another account",
-        `A Member can link ${FOR_A_MEMBER} accounts here. Remove one under Accounts, or ask ${approvers} for more.`,
       ];
   }
 }

@@ -110,6 +110,7 @@ function Header({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const { note } = useAppWindow();
   const controls = useControls()(bot);
+  const manages = useManages()(bot);
   const activity = useActivity();
   const PresetLine = activity?.presets?.Line;
   const PlayAs = activity?.setup?.PlayAs;
@@ -154,9 +155,9 @@ function Header({ bot }: { bot: Bot }) {
               <GamepadIcon aria-hidden />
               Take over
             </Button>
-          ) : (
+          ) : manages ? (
             <PlayAs bot={bot} />
-          )}
+          ) : null}
           {bot.state === "taken" ? null : <PowerButton bot={bot} />}
         </div>
       ) : (

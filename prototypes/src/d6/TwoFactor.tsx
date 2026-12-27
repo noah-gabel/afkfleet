@@ -1,6 +1,6 @@
 // 2FA (D6): the picture for the phone, the six boxes, then the recovery codes. The picture is drawn here
-// and leads nowhere, and every key and code is made up. In option E, and with the new first screens, one sees
-// that the digits are right before the page goes on, and that the codes are safe once the person says so.
+// and leads nowhere, and every key and code is made up. One sees that the digits are right before the page
+// goes on, and that the codes are safe once the person says so.
 import { CheckIcon } from "lucide-react";
 import {
   type ClipboardEvent,
@@ -18,7 +18,6 @@ import { drive } from "../shared/motion/engine";
 import { mannerOf } from "../shared/motion/styles";
 import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
-import { useLively } from "./lively";
 import { Tick } from "./Tick";
 
 const KEY = "DEMO DEMO DEMO DEMO";
@@ -69,31 +68,26 @@ export function ScanIt() {
 /** Six boxes for the phone's six digits. The sixth goes on by itself. */
 export function Digits({
   typed,
-  used = null,
   onType,
   onRight,
 }: {
   typed: string;
-  /** The code that was typed last: each counts once. */
-  used?: string | null;
   onType: (typed: string) => void;
   onRight: () => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const isWrong = typed === WRONG;
-  const isUsed = typed.length === 6 && typed === used;
   // However they came in: typed, pasted, or from the prototype's bar.
   const right = useRef(onRight);
   right.current = onRight;
-  const isRight = typed.length === 6 && !isWrong && !isUsed;
-  const isLively = useLively();
+  const isRight = typed.length === 6 && !isWrong;
   useEffect(() => {
     const boxes = row.current;
     if (!isRight || boxes === null) {
       return;
     }
     const manner = mannerOf(boxes);
-    if (!isLively || manner.reduced) {
+    if (manner.reduced) {
       right.current();
       return;
     }
@@ -103,7 +97,7 @@ export function Digits({
     }
     const timer = window.setTimeout(() => right.current(), manner.beat(SEEN_RIGHT));
     return () => window.clearTimeout(timer);
-  }, [isRight, isLively]);
+  }, [isRight]);
   const focus = (at: number) =>
     row.current?.querySelectorAll("input")[Math.max(0, Math.min(5, at))]?.focus();
   /** `digits` go in from the box `at` on. */
@@ -141,9 +135,9 @@ export function Digits({
             inputMode="numeric"
             autoComplete="off"
             aria-label={`Digit ${at + 1} of 6`}
-            aria-invalid={isWrong || isUsed}
+            aria-invalid={isWrong}
             data-motion="digit-right"
-            data-right={(isLively && isRight) || undefined}
+            data-right={isRight || undefined}
             // One stop for the Tab key: the next box that's empty.
             tabIndex={at === Math.min(typed.length, 5) ? 0 : -1}
             value={typed.charAt(at)}
@@ -165,11 +159,7 @@ export function Digits({
         ))}
       </div>
       <p aria-live="polite" className="min-h-5 text-note tone-destructive tone-word">
-        {isWrong
-          ? "That isn't the code. Wait for the next six digits and type those."
-          : isUsed
-            ? "That's the code from before. Wait for the next six digits and type those."
-            : null}
+        {isWrong ? "That isn't the code. Wait for the next six digits and type those." : null}
       </p>
     </fieldset>
   );
@@ -215,9 +205,12 @@ function FakeQr() {
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz234567";
 
+/** Which made-up codes: the first ones, and the ones that take their place. */
+const SEEDS = { first: 2_468, again: 9_753 } as const;
+
 /** Ten codes of 20 letters, the same every time: made up, and shaped as the server's are. */
-function fakeCodes(): readonly string[] {
-  let state = 2_468;
+function fakeCodes(which: keyof typeof SEEDS): readonly string[] {
+  let state: number = SEEDS[which];
   const next = () => {
     state = (state * 1_103 + 12_345) % 65_536;
     // Its last bits go round in a small circle; the ones above them don't.
@@ -228,11 +221,18 @@ function fakeCodes(): readonly string[] {
   );
 }
 
-/** Shown once: the way in without the phone. */
-export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => void }) {
-  const codes = useMemo(fakeCodes, []);
+/** Shown once: the way in without the phone. `which`: the first ones, or new ones in their place. */
+export function RecoveryCodes({
+  which = "first",
+  next,
+  onDone,
+}: {
+  which?: keyof typeof SEEDS;
+  next: string;
+  onDone: () => void;
+}) {
+  const codes = useMemo(() => fakeCodes(which), [which]);
   const [saved, setSaved] = useState(false);
-  const isLively = useLively();
   const list = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
     if (saved) {
@@ -244,22 +244,25 @@ export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => vo
   return (
     <>
       <StepHead
-        title="Save your recovery codes"
-        line="Without your phone, each of them signs you in once. They're shown only now. Keep them in a password manager, or on paper, and not only on the phone they stand in for."
+        title={which === "first" ? "Save your recovery codes" : "Save your new recovery codes"}
+        line={`${which === "first" ? "" : "The ones before don't count any more. "}Without your phone, each of them signs you in once. They're shown only now. Keep them in a password manager, or on paper, and not only on the phone they stand in for.`}
       />
       <ol
         ref={list}
         data-name="recovery-codes"
-        className="grid gap-x-6 gap-y-1 surface-quiet p-3 font-mono text-note select-text @min-[34rem]/page:grid-cols-2"
+        className="grid gap-x-2 gap-y-1 surface-quiet px-2 py-3 font-mono text-note select-text @min-[34rem]/page:grid-cols-2"
       >
         {codes.map((code) => (
-          <li key={code} className="flex items-center justify-between gap-2">
+          <li key={code} className="flex items-center gap-1 whitespace-nowrap">
             {code}
-            {saved && isLively ? (
-              <span data-motion="code-saved" className="inline-flex text-success select-none">
-                <CheckIcon aria-hidden className="size-4" />
-              </span>
-            ) : null}
+            {/* Its tick has its place from the start: nothing moves when it comes. */}
+            <span className="inline-flex size-3.5 shrink-0 text-success select-none">
+              {saved ? (
+                <span data-motion="code-saved" className="inline-flex">
+                  <CheckIcon aria-hidden className="size-3.5" />
+                </span>
+              ) : null}
+            </span>
           </li>
         ))}
       </ol>
@@ -276,15 +279,9 @@ export function RecoveryCodes({ next, onDone }: { next: string; onDone: () => vo
         className="mt-auto w-full"
         onClick={onDone}
       >
-        {isLively ? (
-          <Become as={saved ? "saved" : "first"} back={!saved}>
-            {saved ? next : "Save them first"}
-          </Become>
-        ) : saved ? (
-          next
-        ) : (
-          "Save them first"
-        )}
+        <Become as={saved ? "saved" : "first"} back={!saved}>
+          {saved ? next : "Save them first"}
+        </Become>
       </Button>
     </>
   );

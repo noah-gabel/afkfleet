@@ -1,16 +1,16 @@
-// Does D6's task in each option, as a Member, as an Admin and as the Owner: "Your friend invited you. Get a
-// bot online on HugoSMP, and then play as it yourself once." By mouse at both sizes, counting the pages one
-// has to do something on, the clicks and the fields; and by keyboard alone at both sizes, where every stop of
-// the Tab key on the way has to show its focus whole. The friends' file is dark at 800×600 and light at
-// 1100×720, the user's own the other way round, so both together have each size in each theme. What isn't the
-// person's own doing (the admin's word) is done for them and counts nothing. Nobody invites the Owner: they
-// type their server's address and sign in. All of that is with the first screens as they were, and then once
-// more with the new ones: in the friends' file for E, in the user's own for D.
+// Does D6's task as a Member, as an Admin and as the Owner: "Your friend invited you. Get a bot online on
+// HugoSMP, and then play as it yourself once." By mouse at both sizes, counting the pages one has to do
+// something on, the clicks and the fields; and by keyboard alone at both sizes, where every stop of the Tab
+// key on the way has to show its focus whole. The friends' file is dark at 800×600 and light at 1100×720, the
+// user's own the other way round, so both together have each size in each theme. What isn't the person's own
+// doing (the admin's word) is done for them and counts nothing. Nobody invites the Owner: they type their
+// server's address and sign in; and once more for the very first time, when their sign-in was just made on the
+// host and their 2FA and their recovery codes come first.
 //
 // Run `pnpm single` first, then from this folder: `node scripts/task-d6.mjs`; with `mine`, in the user's own
-// file; with `a`, `b`, `c`, `d` or `e`, only that option, and with `new` beside it only the new first screens.
-// It writes target/shots/d6/task.md, unless it's asked for some options alone, and ends with 1 if the task
-// couldn't be done somewhere. About forty minutes.
+// file; with `member`, `admin`, `owner` or `first-time`, only that one. It writes target/shots/d6/task.md
+// (`task-mine.md`; with some of them alone their names behind it), and ends with 1 if the task couldn't be
+// done somewhere. About three minutes for each of them.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -24,8 +24,7 @@ const INVITATION = `You're invited to afkfleet.
 Server: https://fleet.example.com
 Invite code: afk_iv_DEMO-7Q2M`;
 const isMine = process.argv.includes("mine");
-const isNew = process.argv.includes("new");
-const given = process.argv.slice(2).filter((one) => one !== "mine" && one !== "new");
+const given = process.argv.slice(2).filter((one) => one !== "mine");
 const file = isMine ? MINE : FILE;
 if (!existsSync(file)) {
   throw new Error(`${file} isn't there: run pnpm ${isMine ? "mine" : "single"} first`);
@@ -40,98 +39,69 @@ const paste = (into, text) => ({ ...type(into, text), isPasted: true });
 const ADMIN = { admin: true };
 /** Until the bot is seen online, before anything else is asked. */
 const ONLINE = { online: true };
+/** The Owner's sign-in was just made on the host: chosen in the bar, as the admin's word is given there. */
+const JUST_MADE = { make: "The Owner's first time: their sign-in was just made on the host" };
 
 const PASSWORD = "four words in a row";
+/** The six digits, and what they lead to when 2FA is new: they sign the person in too. */
+const TO_THE_CODES = [type("six-digits", "246810"), press("saved-them"), press("codes-done")];
 const DOOR = [
+  press("way-invitation"),
   paste("invitation-field", INVITATION),
   press("connect"),
   type("sign-in-name", "robin"),
   type("sign-in-password", PASSWORD),
   type("sign-in-again", PASSWORD),
   press("make-sign-in"),
-  type("six-digits", "246810"),
-  press("saved-them"),
-  press("codes-done"),
-  type("six-digits", "135790"),
+  ...TO_THE_CODES,
 ];
-/** Their sign-in was made on the server, with its 2FA. */
-const OWNERS_DOOR = [
+/** To the Owner's six digits: their sign-in was made on the host. */
+const TO_LOG_IN = [
+  press("way-sign-in"),
   type("invitation-field", "https://fleet.example.com"),
   press("connect"),
   type("sign-in-name", "robin"),
   type("sign-in-password", PASSWORD),
   press("log-in"),
-  type("six-digits", "246810"),
 ];
-/** The same doors through the new first screens. */
-const NEW_DOOR = [press("way-invitation"), ...DOOR];
-const OWNERS_NEW_DOOR = [press("way-sign-in"), ...OWNERS_DOOR];
+/** The guide: how the account is handled, then their Minecraft with its test. The pictures wait. */
+const GUIDE = [
+  press("next"),
+  press("choice-card", "Prism"),
+  press("next"),
+  press("choice-card", "Survival"),
+  press("next"),
+  press("test-it"),
+  press("done"),
+  press("later"),
+];
 /** In one sitting. After it an admin approves it, and the bot begins by itself. */
-const bot = (waits, hasPage = true) => [
-  // How the account is handled: in E the guide has said it.
-  ...(hasPage ? [press("get-code")] : []),
+const bot = (waits) => [
+  press("add-first-bot"),
   press("open-microsoft"),
   press("plays-on-hugo"),
   press("job-choice", "AFK"),
   press("start-it"),
   ...(waits ? [ADMIN] : []),
   ONLINE,
+  press("play-as"),
 ];
-const PRISM = [
-  press("choice-card", "Prism"),
-  press("next"),
-  press("shortcut-drop"),
-  press("next"),
-  press("test-it"),
-];
-/** What a person does in each option, the way the option itself leads. */
+/** Who does it, with their role and all they do. */
 const TASKS = {
-  a: (door, waits) => [
-    ...door,
-    ...bot(waits),
-    press("next"),
-    ...PRISM,
-    press("done"),
-    press("later"),
-    press("open-app"),
-    press("play-as"),
-  ],
-  b: (door, waits) => [
-    ...door,
-    { role: "button", name: /^Add a bot/, within: "getting-started" },
-    ...bot(waits),
-    press("play-as"),
-    ...PRISM,
-  ],
-  c: (door, waits) => [...door, press("add-first-bot"), ...bot(waits), press("play-as"), ...PRISM],
-  d: (door, waits) => [...door, press("add-first-bot"), ...bot(waits), press("play-as"), ...PRISM],
-  e: (door, waits) => [
-    ...door,
-    press("next"),
-    ...PRISM,
-    press("done"),
-    press("later"),
-    press("open-app"),
-    press("add-first-bot"),
-    ...bot(waits, false),
-    press("play-as"),
-  ],
+  member: { as: "Member", role: "member", steps: [...DOOR, ...GUIDE, ...bot(true)] },
+  admin: { as: "Admin", role: "admin", steps: [...DOOR, ...GUIDE, ...bot(true)] },
+  owner: {
+    as: "Owner",
+    role: "owner",
+    steps: [...TO_LOG_IN, type("six-digits", "246810"), ...GUIDE, ...bot(false)],
+  },
+  "first-time": {
+    as: "Owner, the very first time",
+    role: "owner",
+    steps: [JUST_MADE, ...TO_LOG_IN, ...TO_THE_CODES, ...GUIDE, ...bot(false)],
+  },
 };
-const OPTIONS = {
-  a: "A, one guide",
-  b: "B, a list",
-  c: "C, when needed",
-  d: "D, one card",
-  e: "E, a guide, then a card",
-};
-const asked = askedOf(Object.keys(OPTIONS), given);
-/** Each option with the first screens it's tried with. */
-const ROUNDS = isNew
-  ? asked.map((o) => ({ o, first: "new" }))
-  : [
-      ...asked.map((o) => ({ o, first: "old" })),
-      ...(given.length === 0 ? [{ o: isMine ? "d" : "e", first: "new" }] : []),
-    ];
+const asked = askedOf(Object.keys(TASKS), given);
 
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ channel: "msedge" });
@@ -144,15 +114,12 @@ async function front(page) {
   return open > 0 ? sheets.nth(open - 1) : app(page);
 }
 /** What `step` works on, once it's there and can be pressed. */
-async function find(page, { role, name, words, within }) {
+async function find(page, { name, words }) {
   for (let i = 0; i < 160; i += 1) {
     const scope = await front(page);
-    const one = (
-      role === undefined
-        ? scope.locator(`[data-name="${name}"]:not([data-ghost] *)`).filter({ hasText: words })
-        : scope.locator(`[data-name="${within}"]`).getByRole(role, { name })
-    )
-      .filter({ visible: true })
+    const one = scope
+      .locator(`[data-name="${name}"]:not([data-ghost] *)`)
+      .filter({ hasText: words, visible: true })
       .first();
     if ((await one.count()) > 0 && (await one.isEnabled())) {
       return one;
@@ -171,7 +138,14 @@ const pageNow = async (page) =>
     const isStep = scope.matches('[role="dialog"]') || scope.querySelector("main.surface-sheet");
     return heads.slice(0, isStep ? 2 : 1).join(": ");
   });
-/** The admin's word, given in the bar without a press there, so the focus stays where the person has it. */
+/** Something out of the bar, without a press there, so the focus stays where the person has it. */
+async function make(page, what) {
+  const menu = page.locator('[data-slot="make-it-happen"]');
+  for (const name of ["Make it happen", what]) {
+    await menu.getByRole("button", { name, exact: true }).evaluate((one) => one.click());
+  }
+}
+/** The admin's word. */
 async function approve(page) {
   // In a small window the column holds the same words without showing them.
   await app(page)
@@ -179,10 +153,7 @@ async function approve(page) {
     .filter({ visible: true })
     .first()
     .waitFor({ timeout: 40_000 });
-  const menu = page.locator('[data-slot="make-it-happen"]');
-  for (const name of ["Make it happen", "An admin approves your bot"]) {
-    await menu.getByRole("button", { name, exact: true }).evaluate((one) => one.click());
-  }
+  await make(page, "An admin approves your bot");
 }
 const online = (page) =>
   app(page)
@@ -192,6 +163,20 @@ const online = (page) =>
     .waitFor({ timeout: 40_000 });
 const over = (page) =>
   app(page).getByText("You're playing as").first().waitFor({ timeout: 40_000 });
+
+/** What isn't the person's own doing; false for a step of theirs. */
+async function isDoneForThem(page, step) {
+  if (step.make !== undefined) {
+    await make(page, step.make);
+  } else if (step.admin) {
+    await approve(page);
+  } else if (step.online) {
+    await online(page);
+  } else {
+    return false;
+  }
+  return true;
+}
 
 /** What's pasted comes in as from the clipboard, which stays as it is; the rest is typed, key by key. */
 const write = (page, { text, isPasted }) =>
@@ -212,8 +197,7 @@ async function byMouse(page, steps) {
   const pages = [];
   const count = { clicks: 0, fields: 0 };
   for (const step of steps) {
-    if (step.admin || step.online) {
-      await (step.admin ? approve(page) : online(page));
+    if (await isDoneForThem(page, step)) {
       continue;
     }
     const one = await find(page, step);
@@ -247,8 +231,7 @@ async function byKeys(page, steps, where) {
     one.focus({ preventScroll: true });
   });
   for (const step of steps) {
-    if (step.admin || step.online) {
-      await (step.admin ? approve(page) : online(page));
+    if (await isDoneForThem(page, step)) {
       continue;
     }
     const one = await find(page, step);
@@ -305,7 +288,7 @@ async function run(where, choices, does) {
     const what = `${where}: ${String(error.message).split("\n")[0]} (on ${await pageNow(page)})`;
     console.log(`FAILED ${what}`);
     failed.push(what);
-    await app(page).screenshot({ path: join(OUT, `failed-task-${choices.o}.png`) });
+    await app(page).screenshot({ path: join(OUT, `failed-task-${choices.role}.png`) });
     return null;
   } finally {
     await page.close();
@@ -329,38 +312,32 @@ const WINDOWS = isMine
 const said = [`# D6's task${isMine ? ", in the user's own file" : ""}`, ""];
 const named = WINDOWS.map(([w, t]) => `${w === 800 ? "800×600" : "1100×720"}, ${t}`);
 said.push(
-  `| Option | As | Pages | Clicks | Fields | ${["By mouse", "By keys"].flatMap((by) => named.map((one) => `${by} at ${one}`)).join(" | ")} |`,
+  `| As | Pages | Clicks | Fields | ${["By mouse", "By keys"].flatMap((by) => named.map((one) => `${by} at ${one}`)).join(" | ")} |`,
 );
-said.push("|---|---|---|---|---|---|---|---|---|");
+said.push("|---|---|---|---|---|---|---|---|");
 const lists = [];
-for (const { o, first } of ROUNDS) {
-  const option = `${OPTIONS[o]}${first === "new" ? ", new first screens" : ""}`;
-  const [door, ownersDoor] = first === "new" ? [NEW_DOOR, OWNERS_NEW_DOOR] : [DOOR, OWNERS_DOOR];
-  for (const role of ["member", "admin", "owner"]) {
-    const isOwner = role === "owner";
-    const steps = TASKS[o](isOwner ? ownersDoor : door, !isOwner);
-    const where = `${option}, ${role}`;
-    let mouse = null;
-    const done = [];
-    for (const [w, t] of WINDOWS) {
-      const at = `${where}, by mouse at ${w}`;
-      const found = await run(at, { o, first, role, w, t }, (page) => byMouse(page, steps));
-      done.push(found === null ? "not done" : "done");
-      if (mouse !== null && found !== null && counted(mouse) !== counted(found)) {
-        failed.push(`${at}: ${counted(found)}, but ${counted(mouse)} in the other window`);
-      }
-      mouse ??= found;
+for (const who of asked) {
+  const { as: where, role, steps } = TASKS[who];
+  let mouse = null;
+  const done = [];
+  for (const [w, t] of WINDOWS) {
+    const at = `${where}, by mouse at ${w}`;
+    const found = await run(at, { role, w, t }, (page) => byMouse(page, steps));
+    done.push(found === null ? "not done" : "done");
+    if (mouse !== null && found !== null && counted(mouse) !== counted(found)) {
+      failed.push(`${at}: ${counted(found)}, but ${counted(mouse)} in the other window`);
     }
-    for (const [w, t] of WINDOWS) {
-      const at = `${where}, by keys at ${w}`;
-      const tabs = await run(at, { o, first, role, w, t }, (page) => byKeys(page, steps, at));
-      done.push(tabs === null ? "not done" : `done, ${tabs} × Tab`);
-    }
-    said.push(
-      `| ${option} | ${role} | ${mouse?.pages.length ?? "not done"} | ${mouse?.clicks ?? ""} | ${mouse?.fields ?? ""} | ${done.join(" | ")} |`,
-    );
-    lists.push("", `## ${where}`, "", ...(mouse?.pages ?? []).map((one, i) => `${i + 1}. ${one}`));
+    mouse ??= found;
   }
+  for (const [w, t] of WINDOWS) {
+    const at = `${where}, by keys at ${w}`;
+    const tabs = await run(at, { role, w, t }, (page) => byKeys(page, steps, at));
+    done.push(tabs === null ? "not done" : `done, ${tabs} × Tab`);
+  }
+  said.push(
+    `| ${where} | ${mouse?.pages.length ?? "not done"} | ${mouse?.clicks ?? ""} | ${mouse?.fields ?? ""} | ${done.join(" | ")} |`,
+  );
+  lists.push("", `## ${where}`, "", ...(mouse?.pages ?? []).map((one, i) => `${i + 1}. ${one}`));
 }
 await browser.close();
 said.push(
@@ -371,11 +348,9 @@ said.push(
   "",
   ...(failed.length === 0 ? ["Nothing failed."] : failed.map((one) => `- FAILED ${one}`)),
 );
-if (given.length === 0) {
-  writeFileSync(
-    join(OUT, `task${isMine ? "-mine" : ""}.md`),
-    `${[...said, ...lists].join("\n")}\n`,
-  );
-}
+writeFileSync(
+  join(OUT, `${["task", ...(isMine ? ["mine"] : []), ...given].join("-")}.md`),
+  `${[...said, ...lists].join("\n")}\n`,
+);
 console.log([...said, ...lists].join("\n"));
 process.exitCode = failed.length === 0 ? 0 : 1;

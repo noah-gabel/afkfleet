@@ -1,5 +1,5 @@
 // Connecting to a fleet (D6): what has to be settled before anything is sent, the waiting for its answer, and
-// that nobody answers. Both kinds of first screens go by it.
+// that nobody answers.
 import { useEffect, useState } from "react";
 import type { Found } from "../shared/world/found";
 import { fingerprintOf, isSilent } from "../shared/world/invitation";

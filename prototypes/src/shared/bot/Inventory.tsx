@@ -5,7 +5,6 @@
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useControls } from "../../frame/rights";
 import { useTip } from "../../frame/window";
-import { useActivity } from "../activity";
 import { ItemIcon } from "../icons";
 import { Rolling } from "../motion/Rolling";
 import { useStackLeaving, useStacks } from "../motion/useStacks";
@@ -42,7 +41,6 @@ export function Inventory({ bot }: { bot: Bot }) {
   const used = bot.slots.filter((item) => item !== null).length;
   const grid = useRef<HTMLDivElement>(null);
   const row = useSlots();
-  const Under = useActivity()?.setup?.UnderInventory;
   const { world, act } = useWorld();
   const own = wasAsked(world, [bot]);
   const controls = useControls()(bot);
@@ -114,7 +112,6 @@ export function Inventory({ bot }: { bot: Bot }) {
           </>
         )}
       </p>
-      {Under === undefined ? null : <Under />}
     </Panel>
   );
 }

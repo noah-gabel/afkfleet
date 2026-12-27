@@ -1,4 +1,4 @@
-// The new first screens (D6), a choice of their own beside the options. The first one has the name, alive and
+// The first screens (D6), before anybody is signed in. The first one has the name, alive and
 // large, one line that says what this is, and two ways in that weigh the same. Each leads to a page with one
 // thing on it. A pasted invitation is answered at once: the field gives way to what was found in it, and
 // everything else, a certificate, whom to trust, stands there once it's needed. What the door takes and refuses
@@ -20,10 +20,9 @@ import { Button, cx } from "../shared/ui";
 import { type Found, foundIn } from "../shared/world/found";
 import { fingerprintOf } from "../shared/world/invitation";
 import type { Door } from "../shared/world/setup";
-import { useWorld } from "../shared/world/world";
 import { Certificate } from "./Certificate";
 import { useConnecting } from "./connecting";
-import { type Change, type Frame, PageFrame, stopsOf } from "./Page";
+import { type Change, doorStops, type Frame, PageFrame } from "./Page";
 import { Travels } from "./Travels";
 
 interface Parts {
@@ -157,7 +156,6 @@ function WayIn({
 
 /** The whole message, and then what's in it. */
 function Invitation({ frame, door, change }: Parts) {
-  const { world } = useWorld();
   const found = foundIn(door.text);
   /** Typed by hand it's looked at once the person says so, not in the middle of a word. */
   const [isTyping, setTyping] = useState(false);
@@ -181,7 +179,7 @@ function Invitation({ frame, door, change }: Parts) {
       <PageFrame
         {...frame}
         page={page}
-        stops={stopsOf(isAddress, frame.rail)}
+        stops={doorStops(isAddress)}
         name="door-found"
         title={isAddress ? "There's no invite code in it" : "You're invited"}
         footer={
@@ -199,18 +197,17 @@ function Invitation({ frame, door, change }: Parts) {
           </p>
         )}
         <TheHost found={found} isSilent={connecting.isSilent} isKnown={isAddress}>
+          {/* No role: the app could only repeat what a pasted text claims (D6-11). */}
           {isAddress ? null : (
-            <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
-              <Fact name="for-role">
-                {world.setup?.role === "Admin" ? "For an Admin" : "For a Member"}
-              </Fact>
-              <Fact name="its-code">
+            <p data-name="its-code" className="flex items-start gap-2 font-semibold">
+              <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+              <span>
                 Its code is in:{" "}
                 <span data-name="invite-code" className="font-mono">
                   {code}
                 </span>
-              </Fact>
-            </ul>
+              </span>
+            </p>
           )}
         </TheHost>
         <OwnCertificate
@@ -234,7 +231,7 @@ function Invitation({ frame, door, change }: Parts) {
     <PageFrame
       {...frame}
       page={page}
-      stops={stopsOf(false, frame.rail)}
+      stops={doorStops(false)}
       name="door-paste"
       title="Paste your invitation"
       footer={
@@ -308,7 +305,7 @@ function Address({ frame, door, change }: Parts) {
     <PageFrame
       {...frame}
       page="address"
-      stops={stopsOf(true, frame.rail)}
+      stops={doorStops(true)}
       name="door-address"
       title="Where's your sign-in?"
       footer={
@@ -449,15 +446,6 @@ function TheHost({
         )}
       </div>
     </section>
-  );
-}
-
-function Fact({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <li data-name={name} className="flex items-start gap-2 font-semibold">
-      <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-      <span>{children}</span>
-    </li>
   );
 }
 

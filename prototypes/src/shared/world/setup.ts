@@ -3,7 +3,6 @@
 // PC is made up: nothing here looks at a real one. Its times go by the world's clock, so "Fast" shortens
 // every wait. An account that needs an admin's word doesn't hold anything up: its bot is set up and started
 // meanwhile, and begins by itself once it's approved.
-import type { SetupOption } from "../../frame/choices";
 import { isOn } from "../bot/state";
 import { happened, withBot } from "./change";
 import { type CertificateFile, FLEET, INVITE_LIVES } from "./invitation";
@@ -18,6 +17,7 @@ export type PcId =
   | "prism"
   | "official"
   | "modrinth"
+  | "curseforge"
   | "lunar"
   | "norisk"
   | "atlauncher"
@@ -33,11 +33,11 @@ export type BotStep = "server" | "job" | "start";
 export type End = "works" | "version" | "versions" | "nothing" | "port";
 
 /** What came of Microsoft's code in the place of an account. */
-export type LinkEnd = "declined" | "expired" | "taken" | "no-java" | "too-many";
+export type LinkEnd = "declined" | "expired" | "taken" | "no-java";
 
-/** Which instance or profile a launcher starts. */
+/** Which instance or profile a launcher starts: one from its list, or a name the person typed. */
 export interface Instance {
-  by: "shortcut" | "name";
+  by: "list" | "name";
   name: string;
 }
 
@@ -65,19 +65,12 @@ export interface GameRun {
 export type PictureSource = "found" | "download" | "file";
 
 /** `sign-in` makes one, `log-in` uses one that's there: with `log-in-code`, or with 2FA first. */
-export type DoorStep =
-  | "connect"
-  | "sign-in"
-  | "2fa"
-  | "codes"
-  | "next-code"
-  | "log-in"
-  | "log-in-code";
+export type DoorStep = "connect" | "sign-in" | "2fa" | "codes" | "log-in" | "log-in-code";
 
 /** The pages before the app, and what's filled in on them. */
 export interface Door {
   step: DoorStep;
-  /** The new first screens: which of the two ways in was chosen; null while neither is. */
+  /** Which of the two ways in was chosen; null while neither is. */
   way: "invitation" | "sign-in" | null;
   /** The pasted invitation, or an address alone. */
   text: string;
@@ -87,26 +80,24 @@ export interface Door {
   again: string;
   /** The phone's six digits. */
   code: string;
-  /** The six digits that were used last: each counts once. */
-  used: string;
   /** The certificate file that was chosen. */
   file: CertificateFile | null;
 }
 
 /** The two steps that can wait. */
 export type Optional = "minecraft" | "pictures";
-/** Option E: the guide's pages after the door. */
-export type StartPage = "account" | Optional | "ready";
+/** The guide's pages after the door. Every run of it has all three. */
+export type StartPage = "account" | Optional;
 
 export interface SetupWorld {
-  /** Which of D6's options this is: another one starts anew. */
-  option: SetupOption;
   role: Role;
   door: Door;
   /** The person's sign-in on this fleet: `made` is one whose 2FA was never finished. */
   signIn: { is: "none" | "made" | "finished"; name: string | null };
-  /** Whether the person has read how their account is handled. It's told once, also if that bot goes again. */
-  hasRead: boolean;
+  /** Whether the person has said that they saved their recovery codes (D6-22). */
+  codes: "saved" | "unsaved";
+  /** That they haven't was put off, until there's nothing else to say or until the next visit. */
+  codesLater: boolean;
   /** Since when Microsoft's code is on the screen; null while none is. */
   codeSince: number | null;
   /** The account that was signed in with the last code. */
@@ -115,6 +106,10 @@ export interface SetupWorld {
   linkEnd: LinkEnd | null;
   /** The accounts that weren't the ones the person meant, and were removed at once. */
   notThese: readonly string[];
+  /** How many accounts the person may link, if they're a Member. */
+  limit: number;
+  /** The same for the fleet's other Members, with how many they have. */
+  others: Readonly<Record<string, { accounts: number; limit: number }>>;
   /** What each new bot wants next, by its name. */
   wants: Readonly<Record<string, BotStep>>;
   /** Who refused which of the person's accounts, by its bot. */
@@ -123,34 +118,39 @@ export interface SetupWorld {
   version: string;
   /** What's kept on this PC and not with the account. */
   minecraft: MyMinecraft | null;
-  /** Option D: "No thanks" to playing as a bot. */
+  /** "No thanks" to playing as a bot. */
   noThanks: boolean;
   /** `declined`: "No, keep the drawn ones". */
   pictures: PictureSource | "declined" | null;
+  /** The Minecraft version they came from; null while they're off. */
+  picturesVersion: string | null;
   game: GameRun | null;
   /** What the next game that's waited for comes to: the bar's choice, for that one time. */
   end: End;
   /** Whether the fleet has a certificate of its own, which an invitation then says. */
   ownCa: boolean;
+  /** The bar's: the launcher's instances were moved, so there's none to list. */
+  noInstances: boolean;
   /**
-   * Options A and E: what was put off, and whether the guide was left or has ended. E's alone: which of its
-   * pages is open, so the app comes back to it, and which it has: how the account is handled is told once.
+   * What was put off, whether the guide was left or has ended, and which of its pages is open, so the app
+   * comes back to it.
    */
   guide: {
     later: readonly Optional[];
     at: "on" | "left" | "over";
     page: StartPage;
-    pages: readonly StartPage[];
   };
-  /** Option E: the passage from the guide into the app, once, and then its greeting until the next visit. */
+  /** The passage from the guide into the app, once, and then its greeting until the next visit. */
   welcome: "to-come" | "plays" | "stands" | "over";
-  /** Option E: the person has seen that their first bot is online, and how to play as it. */
+  /** The person has seen that their first bot is online, and how to play as it. */
   isTold: boolean;
-  /** Option B: whether the person put the list away or asked for it. */
-  list: "itself" | "away" | "asked";
   /** How often the app was opened: another number is another start of it. */
   opened: number;
 }
+
+/** How many accounts a Member may link by default, and the most an admin can raise that to (D6-23). */
+export const FLEET_LIMIT = 10;
+export const MOST_ACCOUNTS = 100;
 
 /** The address the person's own game joins, the same every time. */
 export const LOCAL_ADDRESS = "127.0.0.1:25599";
@@ -167,49 +167,48 @@ const CLOSED: Door = {
   password: "",
   again: "",
   code: "",
-  used: "",
   file: null,
 };
 
+/** The app keeps the server's address, and whoever has a sign-in there is asked for that. */
+const AT_SIGN_IN: Door = { ...CLOSED, step: "log-in", way: "sign-in", text: FLEET };
+
 const NOTHING_SET: readonly Optional[] = ["minecraft", "pictures"];
 
-/** Option E's guide from its first page. */
-const guideFrom = (hasRead: boolean): SetupWorld["guide"] => ({
-  later: [],
-  at: "on",
-  page: hasRead ? "minecraft" : "account",
-  pages: [...(hasRead ? [] : ["account" as const]), ...NOTHING_SET, "ready"],
-});
+/** The guide from its first page, which is how an account is handled: also on another PC (D6-9). */
+const FROM_THE_START: SetupWorld["guide"] = { later: [], at: "on", page: "account" };
 
-export const freshSetup = (role: Role, isReady: boolean, option: SetupOption): SetupWorld => ({
-  option,
+export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   role,
   door: CLOSED,
   // The Owner's sign-in is made on the server's host, before there's anyone to invite them.
   signIn: { is: isReady || role === "Owner" ? "finished" : "none", name: null },
-  // Whoever is in the app already has linked accounts.
-  hasRead: isReady,
+  codes: "saved",
+  codesLater: false,
   codeSince: null,
   linked: null,
   linkEnd: null,
   notThese: [],
+  limit: FLEET_LIMIT,
+  others: {},
   wants: {},
   refusedBy: {},
   version: BOTS_VERSION,
   minecraft: null,
   noThanks: false,
   pictures: null,
+  picturesVersion: null,
   game: null,
   end: "works",
   ownCa: false,
+  noInstances: false,
   guide: {
-    ...guideFrom(false),
+    ...FROM_THE_START,
     // Whoever had the app before the guide was never asked: the card offers it.
-    ...(isReady ? { at: "over", later: option === "e" ? NOTHING_SET : [] } : {}),
+    ...(isReady ? { at: "over", later: NOTHING_SET } : {}),
   },
   welcome: isReady ? "over" : "to-come",
   isTold: isReady,
-  list: "itself",
   opened: 0,
 });
 
@@ -222,8 +221,9 @@ export type SetupAction =
   | { do: "finished-sign-in" }
   /** The door is behind the person: the app opens. */
   | { do: "enter" }
-  /** The person has read how their account is handled, and went on. */
-  | { do: "read" }
+  /** New recovery codes were made and are saved; or that's put off. */
+  | { do: "codes-saved" }
+  | { do: "codes-later" }
   /** Microsoft's code is on the screen, or gone from it. */
   | { do: "code"; shown: boolean }
   /** An account and its bot go; `wrong`: it was the wrong one, linked just now. */
@@ -250,17 +250,17 @@ export type SetupAction =
   | { do: "take-back"; bot: string }
   | { do: "pictures"; from: SetupWorld["pictures"] }
   | { do: "later"; what: Optional }
-  | { do: "guide"; at: SetupWorld["guide"]["at"] }
-  /** Option E: another page of the guide. */
+  /** Another page of the guide. */
   | { do: "guide-page"; page: StartPage }
-  /** Option E: out of the guide and into the app; what isn't done by then is for later. */
+  /** Out of the guide and into the app; what isn't done by then is for later. */
   | { do: "finish-guide"; at: "left" | "over" }
   | { do: "welcome"; is: SetupWorld["welcome"] }
-  /** Option E, from the prototype's bar: out of it half-way, or on its last page, wherever one is. */
-  | { do: "skip-guide"; to: "app" | "ready" }
-  /** Option E: the card has said that the first bot is online. */
+  /** From the prototype's bar: out of the guide half-way, or on its last page, wherever one is. */
+  | { do: "skip-guide"; to: "app" | "last-page" }
+  /** The card has said that the first bot is online. */
   | { do: "told" }
-  | { do: "list"; is: SetupWorld["list"] }
+  /** An admin lets the Member `who` link more accounts than the fleet's others. */
+  | { do: "raise-limit"; who: string; to: number }
   | { do: "invite"; role: "Admin" | "Member" }
   /** Another PC: what belongs to one is gone, the account and its bots are as they were. */
   | { do: "other-pc" }
@@ -270,13 +270,22 @@ export type SetupAction =
   | { do: "link-end"; is: LinkEnd }
   | { do: "approved" }
   | { do: "refused" }
+  /** The person has as many accounts as they may; and an admin lets them have more. */
+  | { do: "at-limit" }
+  | { do: "raised" }
   /** The fleet gets a certificate of its own, or gives it up. */
   | { do: "own-ca" }
+  /** The launcher's instances lie somewhere else, or where they were again. */
+  | { do: "no-instances" }
   | { do: "new-version" }
   /** Somebody else begins to play as `bot`, or hands it back. */
   | { do: "held"; bot: string; by: string | null }
   /** The sign-in is there, and its 2FA was never set up. */
   | { do: "unfinished" }
+  /** The Owner's very first time: their sign-in was made on the host, and it has no 2FA yet. */
+  | { do: "first-time" }
+  /** afkfleet was closed on the recovery codes' page: 2FA is on, and nobody saved them. */
+  | { do: "closed-on-codes" }
   | { do: "new-pc" }
   | { do: "reopen" };
 
@@ -302,6 +311,14 @@ export const pendingOf = (world: World): string | null =>
     : (world.accounts.find((one) => one.state === "approval" && one.sharedBy === null)?.name ??
       null);
 
+/** How many accounts the person has linked themselves. */
+export const ownAccounts = (world: World): number =>
+  world.accounts.filter((one) => one.sharedBy === null).length;
+
+/** Whether the person can't link another one. Only a Member has a limit. */
+export const isAtLimit = (world: World): boolean =>
+  world.setup?.role === "Member" && ownAccounts(world) >= world.setup.limit;
+
 /** Who may approve the person's accounts: the Owner, and for a Member the admins too. */
 export const approversOf = ({ people, me, setup }: World): readonly string[] =>
   people
@@ -322,6 +339,10 @@ export const gameNameOf = ({ me }: World): string =>
 export const isOutdated = ({ minecraft, version }: SetupWorld): boolean =>
   minecraft !== null && minecraft.version !== version;
 
+/** The same for the game's pictures: the old ones stay in use until the new ones are here (D6-25). */
+export const hasOldPictures = ({ picturesVersion, version }: SetupWorld): boolean =>
+  picturesVersion !== null && picturesVersion !== version;
+
 export function setUp(world: World, action: SetupAction): World {
   const { setup } = world;
   if (setup === null) {
@@ -338,17 +359,28 @@ export function setUp(world: World, action: SetupAction): World {
     case "made-sign-in":
       return withSetup(world, {
         signIn: { is: "made", name: setup.door.name.toLowerCase() },
-        door: { ...setup.door, step: "2fa", code: "", used: "", again: "" },
+        door: { ...setup.door, step: "2fa", code: "", again: "" },
       });
     case "finished-sign-in":
       return withSetup(world, {
         signIn: { ...setup.signIn, is: "finished" },
-        door: { ...setup.door, step: "codes", used: setup.door.code, code: "" },
+        // Until the person says that they saved them.
+        codes: "unsaved",
+        door: { ...setup.door, step: "codes", code: "" },
       });
     case "enter":
-      return entered(world, setup.door.name.toLowerCase());
-    case "read":
-      return withSetup(world, { hasRead: true });
+      return entered(
+        setup.door.step === "codes" ? withSetup(world, { codes: "saved" }) : world,
+        setup.door.name.toLowerCase(),
+      );
+    case "codes-saved":
+      return happened(withSetup(world, { codes: "saved" }), {
+        kind: "sign-in",
+        phrase: "made new recovery codes",
+        bot: null,
+      });
+    case "codes-later":
+      return withSetup(world, { codesLater: true });
     case "code":
       return withSetup(world, {
         codeSince: action.shown ? world.clock : null,
@@ -360,6 +392,25 @@ export function setUp(world: World, action: SetupAction): World {
       return withSetup(world, { codeSince: null, linkEnd: action.is });
     case "remove":
       return removed(world, action.bot, action.wrong === true);
+    case "raise-limit": {
+      const known = setup.others[action.who];
+      return known === undefined
+        ? world
+        : happened(
+            withSetup(world, {
+              others: { ...setup.others, [action.who]: { ...known, limit: action.to } },
+            }),
+            {
+              kind: "people",
+              phrase: `set ${action.who}'s limit to ${action.to} accounts`,
+              bot: null,
+            },
+          );
+    }
+    case "at-limit":
+      return filledUp(world, setup);
+    case "raised":
+      return withSetup(world, { limit: Math.min(MOST_ACCOUNTS, setup.limit + 10) });
     case "approved":
       return approved(world);
     case "refused":
@@ -423,13 +474,14 @@ export function setUp(world: World, action: SetupAction): World {
     case "held":
       return held(world, action.bot, action.by);
     case "pictures":
-      return withSetup(world, { pictures: action.from });
+      return withSetup(world, {
+        pictures: action.from,
+        picturesVersion: action.from === null || action.from === "declined" ? null : setup.version,
+      });
     case "later":
       return withSetup(world, {
         guide: { ...setup.guide, later: [...new Set([...setup.guide.later, action.what])] },
       });
-    case "guide":
-      return withSetup(world, { guide: { ...setup.guide, at: action.at } });
     case "guide-page":
       return withSetup(world, { guide: { ...setup.guide, page: action.page } });
     case "finish-guide":
@@ -449,23 +501,22 @@ export function setUp(world: World, action: SetupAction): World {
     case "skip-guide": {
       const there = world.ready ? world : entered(world, setup.signIn.name ?? "robin");
       const isApp = action.to === "app";
+      const undone = NOTHING_SET.filter((what) => setup[what] === null);
       return withSetup(there, {
         signIn: { is: "finished", name: setup.signIn.name ?? "robin" },
         codeSince: null,
         game: null,
         guide: {
           ...setup.guide,
-          page: isApp ? "minecraft" : "ready",
+          page: isApp ? "minecraft" : "pictures",
           at: isApp ? "left" : "on",
-          later: NOTHING_SET.filter((what) => setup[what] === null),
+          // On the last page that one is being asked.
+          later: isApp ? undone : undone.filter((what) => what !== "pictures"),
         },
         welcome: isApp ? "plays" : "to-come",
-        hasRead: isApp ? setup.hasRead : true,
         opened: setup.opened + 1,
       });
     }
-    case "list":
-      return withSetup(world, { list: action.is });
     case "invite":
       return happened(
         {
@@ -491,6 +542,8 @@ export function setUp(world: World, action: SetupAction): World {
       return emptyPc(world, setup);
     case "own-ca":
       return withSetup(world, { ownCa: !setup.ownCa });
+    case "no-instances":
+      return withSetup(world, { noInstances: !setup.noInstances });
     case "new-version":
       return happened(withSetup(world, { version: NEXT_VERSION }), {
         kind: "server",
@@ -504,11 +557,26 @@ export function setUp(world: World, action: SetupAction): World {
         : withSetup(world, { end: action.is });
     case "unfinished":
       return withSetup(world, { signIn: { ...setup.signIn, is: "made" } });
+    case "first-time":
+      return withSetup(world, {
+        signIn: { is: "made", name: null },
+        door: CLOSED,
+        opened: setup.opened + 1,
+      });
+    case "closed-on-codes":
+      return withSetup(world, {
+        signIn: { is: "finished", name: setup.signIn.name ?? "robin" },
+        codes: "unsaved",
+        codesLater: false,
+        door: AT_SIGN_IN,
+        opened: setup.opened + 1,
+      });
     case "new-pc":
       return {
         ...withSetup(emptyPc(world, setup), {
-          // What belongs to the PC is asked for again, and what was read once isn't.
-          ...(setup.option === "e" ? { guide: guideFrom(setup.hasRead), welcome: "to-come" } : {}),
+          // The whole guide again, without an invitation: what belongs to the PC, and what everybody reads.
+          guide: FROM_THE_START,
+          welcome: "to-come",
           door: CLOSED,
           signIn: { is: setup.signIn.is, name: world.me },
           codeSince: null,
@@ -520,19 +588,10 @@ export function setUp(world: World, action: SetupAction): World {
       return withSetup(world, {
         opened: setup.opened + 1,
         codeSince: null,
+        codesLater: false,
         welcome: setup.welcome === "to-come" ? "to-come" : "over",
         game: setup.game?.state === "playing" ? setup.game : null,
-        // The app keeps the server's address, and with a sign-in made there it asks for that.
-        ...(world.ready
-          ? {}
-          : {
-              door: {
-                ...CLOSED,
-                ...(setup.signIn.is === "none"
-                  ? {}
-                  : { step: "log-in", way: "sign-in", text: FLEET }),
-              },
-            }),
+        ...(world.ready ? {} : { door: setup.signIn.is === "none" ? CLOSED : AT_SIGN_IN }),
       });
   }
 }
@@ -543,11 +602,12 @@ const emptyPc = (world: World, setup: SetupWorld): World =>
     minecraft: null,
     noThanks: false,
     pictures: null,
+    picturesVersion: null,
     game: null,
     guide: {
       ...setup.guide,
-      // In option E the card offers what was left, and on another PC that's all of it.
-      later: setup.option === "e" && setup.guide.at !== "on" ? NOTHING_SET : [],
+      // The card offers what was left, and on another PC that's all of it.
+      later: setup.guide.at !== "on" ? NOTHING_SET : [],
     },
   });
 
@@ -602,6 +662,31 @@ function signedIn(world: World): World {
       bot: name,
     },
   );
+}
+
+/** The person with as many accounts as they may have: each of the new ones is approved and has its bot. */
+function filledUp(world: World, { limit, notThese }: SetupWorld): World {
+  let next = world;
+  while (ownAccounts(next) < limit) {
+    const name = nextName(next, notThese);
+    const bot = { ...newBot(name, next.playsOn, next.clock, next.bots.length), ...next.fresh };
+    next = {
+      ...next,
+      bots: [...next.bots, bot],
+      accounts: [
+        ...next.accounts,
+        {
+          name,
+          edition: bot.edition,
+          tile: bot.tile,
+          state: "linked",
+          sharedBy: null,
+          sharedWith: [],
+        },
+      ],
+    };
+  }
+  return next;
 }
 
 /** How long a bot takes to join, in real seconds. */
@@ -740,9 +825,10 @@ function held(world: World, name: string, by: string | null): World {
   );
 }
 
-/** Whether the app itself starts the game with `launcher`; with the others the person does. */
-export const isDirect = (launcher: LauncherId): boolean =>
-  launcher !== "official" && launcher !== "other";
+/** The person starts these themselves, and picks the saved entry in the game. */
+const BY_HAND: readonly LauncherId[] = ["official", "modrinth", "curseforge", "other"];
+/** Whether the app itself starts the game with `launcher`. */
+export const isDirect = (launcher: LauncherId): boolean => !BY_HAND.includes(launcher);
 
 /** In the clock's seconds: until the launcher is up, until the game has arrived, and until nobody waits. */
 const STARTS = 30;
