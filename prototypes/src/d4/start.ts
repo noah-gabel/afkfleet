@@ -89,14 +89,19 @@ const BAG: readonly (Item | null)[] = Array.from({ length: 27 }, (_, at) =>
           : null,
 );
 
-/** The one with two stacks of the same that both have room: put onto each other, they change places. */
+/**
+ * The one with two stacks of the same that both have room: put onto each other, they change places. The
+ * second lies where its iron was, so its quarry fills as many slots as before.
+ */
 const TWO_STACKS = "Miner_2";
-const inTwoStacks = (slots: Bot["slots"]): Bot["slots"] => {
-  const at = slots.findLastIndex((slot) => slot?.name === "Coal" && slot.count === 64);
-  return slots.map((slot, where) =>
-    where === at && slot !== null ? { ...slot, count: 20 } : slot,
+const inTwoStacks = (slots: Bot["slots"]): Bot["slots"] =>
+  slots.map((slot) =>
+    slot?.name === "Coal"
+      ? { ...slot, count: 20 }
+      : slot?.name === "Iron ingot"
+        ? made("Coal", 38)
+        : slot,
   );
-};
 
 const equipped = (bot: Bot): Bot =>
   bot.name === OPENS
