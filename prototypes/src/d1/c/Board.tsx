@@ -99,7 +99,8 @@ function Totals({ server, bots }: { server: ServerId; bots: readonly Bot[] }) {
   const { name, preset } = serverOf(server);
   const goesTo = online.includes(target) ? [target] : online;
   const toAll = goesTo.length !== 1 || !online.includes(target);
-  const total = bots.reduce((sum, bot) => sum + bot.balance, 0);
+  // One that was never online has no balance yet.
+  const total = bots.reduce((sum, bot) => sum + (bot.unseen === true ? 0 : bot.balance), 0);
   const earned = bots.reduce((sum, bot) => sum + bot.earned, 0);
   return (
     <div
@@ -193,7 +194,7 @@ function Row({ bot, current, onOpen }: { bot: Bot; current: boolean; onOpen: () 
           {problem ?? `${word} ${stateSince(bot, world.clock)}`}
         </span>
       </span>
-      {hasPreset(bot) ? (
+      {hasPreset(bot) && bot.unseen !== true ? (
         <span data-name="balance" className="shrink-0 font-mono font-semibold">
           <Rolling value={bot.balance} own={wasAsked(world, [bot])} format={money} />
         </span>

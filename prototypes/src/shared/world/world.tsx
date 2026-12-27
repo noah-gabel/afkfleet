@@ -14,6 +14,7 @@ import {
 } from "react";
 import type { Own } from "../../d3/own";
 import { chatted, happened, withBot } from "./change";
+import { type MadeFact, type Move, madeFact, sendMove } from "./facts";
 import { jobOf, serverOf } from "./jobs";
 import { type Made, made } from "./make";
 import { type MadeToServer, madeToServer } from "./makeServer";
@@ -121,6 +122,10 @@ export type Action =
   | { type: "now"; bot: string; task: string }
   /** A person moves a stack by hand; what lies in the other slot comes back. */
   | { type: "move-stack"; bot: string; from: number; to: number }
+  /** D4: the same, sent to the bot and answered. */
+  | ({ type: "move-item"; bot: string } & Pick<Move, "from" | "to" | "rule">)
+  /** D4: the bar makes something happen to what's told of a bot. */
+  | { type: "make-fact"; what: MadeFact; bot: string }
   /** D6: the first run, and what belongs to this PC. */
   | { type: "setup"; step: SetupAction }
   /** The tuning panel shows a motion. */
@@ -392,6 +397,10 @@ function reduce(world: World, action: Action): World {
               : slot,
         ),
       }));
+    case "move-item":
+      return sendMove(world, action.bot, action);
+    case "make-fact":
+      return madeFact(world, action.what, action.bot);
     case "setup":
       return setUp(world, action.step);
     case "show":

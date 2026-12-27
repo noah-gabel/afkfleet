@@ -63,25 +63,29 @@ function Sales({
   );
 }
 
-export function Chat({
-  bot,
-  lines,
-  clock,
-}: {
+/** What a chat shows: `lines`, all of it or what was there when the updates were paused, at `clock`. */
+interface Shown {
   bot: Bot;
-  /** What's shown of its chat: all of it, or what was there when the updates were paused. */
   lines: readonly ChatLine[];
   /** When that was, on the world's clock. */
   clock: number;
-}) {
-  const { act } = useWorld();
+}
+
+export function Chat(shown: Shown) {
+  return (
+    <Panel name="chat" title="Chat">
+      <ChatLines {...shown} className="h-52" />
+      <ChatSay bot={shown.bot} />
+    </Panel>
+  );
+}
+
+/** The lines themselves, which follow the chat until somebody scrolls up to read. */
+export function ChatLines({ bot, lines, clock, className }: Shown & { className: string }) {
   const words = useChatWords(bot);
-  const controls = useControls()(bot);
   /** The hours whose sales are shown one by one. */
   const [opened, setOpened] = useState<readonly number[]>([]);
-  const [text, setText] = useState("");
   const list = useRef<HTMLOListElement>(null);
-  const online = isHere(bot);
   const last = lines.at(-1)?.id;
   // Whoever has scrolled up reads: only a list that's at its end follows the chat.
   const follows = useRef(true);
@@ -92,7 +96,9 @@ export function Chat({
     const element = list.current;
     const before = known.current;
     known.current = last;
-    if (element === null || before === last || !follows.current) {
+    // What the bot itself says, somebody just wrote here: they want to see it.
+    const isOwn = before !== undefined && lines.at(-1)?.from === bot.name;
+    if (element === null || before === last || !(follows.current || isOwn)) {
       return;
     }
     const was = element.scrollTop;
@@ -108,7 +114,7 @@ export function Chat({
         relocate(line, { x: 0, y: up });
       }
     }
-  }, [last]);
+  }, [last, lines, bot.name]);
   /** The hour whose sales were just opened: they may be below what the list shows. */
   const toShow = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -123,90 +129,98 @@ export function Chat({
     }
   }, [opened]);
   return (
-    <Panel name="chat" title="Chat">
-      <ol
-        ref={list}
-        aria-label={`Chat of ${bot.name}`}
-        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
-          follows.current = scrollHeight - scrollTop - clientHeight < 24;
-        }}
-        className="relative flex h-52 scroll-m-2 flex-col gap-0.5 overflow-y-auto rounded-md bg-console-bg p-2 font-mono text-xs leading-5 text-console-fg"
-      >
-        {last === undefined ? (
-          <li className="text-console-muted">
-            {isOnline(bot) ? "Nothing yet." : "Nothing yet. Start the bot to read the chat."}
-          </li>
-        ) : null}
-        {lines.map((line) => (
-          <li
-            data-name="chat-line"
-            key={line.id}
-            data-line={line.id}
-            data-hour={line.many?.from}
-            className={cx("break-words", line.many !== undefined && "flex gap-[1ch]")}
-          >
-            <span className="text-console-muted">{line.time}</span>{" "}
-            {line.many !== undefined ? (
-              <Sales
-                line={line}
-                many={line.many}
-                clock={clock}
-                open={opened.includes(line.many.from)}
-                onOpen={(from) => {
-                  toShow.current = from;
-                  setOpened((now) =>
-                    now.includes(from) ? now.filter((one) => one !== from) : [...now, from],
-                  );
-                }}
-              />
-            ) : line.from === null ? (
-              <span className="text-console-accent">{words(line)}</span>
-            ) : (
-              <>
-                <span className={line.from === bot.name ? "font-semibold" : undefined}>
-                  {line.from}:
-                </span>{" "}
-                {line.text}
-              </>
-            )}
-          </li>
-        ))}
-      </ol>
-      {controls ? (
-        <form
-          className="mt-2 flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const said = text.trim();
-            if (said !== "" && bot.state === "online") {
-              follows.current = true;
-              act({ type: "say", bot: bot.name, text: said });
-              setText("");
-            }
-          }}
-        >
-          <input
-            type="text"
-            aria-label={`Say something as ${bot.name}`}
-            placeholder={online ? `Say something as ${bot.name}` : "Only while it's online"}
-            disabled={!online}
-            value={text}
-            maxLength={256}
-            onChange={(event) => setText(event.target.value)}
-            data-name="chat-input"
-            className="h-8 w-full min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-60"
-          />
-          <button
-            type="submit"
-            data-name="chat-send"
-            aria-label="Send"
-            disabled={!online || text.trim() === ""}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground control-size motion-fade hover:bg-primary/90 disabled:opacity-50"
-          >
-            <SendHorizontalIcon aria-hidden className="size-4" />
-          </button>
-        </form>
+    <ol
+      ref={list}
+      aria-label={`Chat of ${bot.name}`}
+      onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
+        follows.current = scrollHeight - scrollTop - clientHeight < 24;
+      }}
+      className={cx(
+        "relative flex scroll-m-2 flex-col gap-0.5 overflow-y-auto rounded-md bg-console-bg p-2 font-mono text-xs leading-5 text-console-fg",
+        className,
+      )}
+    >
+      {last === undefined ? (
+        <li className="text-console-muted">
+          {isOnline(bot) ? "Nothing yet." : "Nothing yet. Start the bot to read the chat."}
+        </li>
       ) : null}
-    </Panel>
+      {lines.map((line) => (
+        <li
+          data-name="chat-line"
+          key={line.id}
+          data-line={line.id}
+          data-hour={line.many?.from}
+          className={cx("break-words", line.many !== undefined && "flex gap-[1ch]")}
+        >
+          <span className="text-console-muted">{line.time}</span>{" "}
+          {line.many !== undefined ? (
+            <Sales
+              line={line}
+              many={line.many}
+              clock={clock}
+              open={opened.includes(line.many.from)}
+              onOpen={(from) => {
+                toShow.current = from;
+                setOpened((now) =>
+                  now.includes(from) ? now.filter((one) => one !== from) : [...now, from],
+                );
+              }}
+            />
+          ) : line.from === null ? (
+            <span className="text-console-accent">{words(line)}</span>
+          ) : (
+            <>
+              <span className={line.from === bot.name ? "font-semibold" : undefined}>
+                {line.from}:
+              </span>{" "}
+              {line.text}
+            </>
+          )}
+        </li>
+      ))}
+    </ol>
   );
+}
+
+/** The line to say something back, for who controls the bot. */
+export function ChatSay({ bot }: { bot: Bot }) {
+  const { act } = useWorld();
+  const controls = useControls()(bot);
+  const [text, setText] = useState("");
+  const online = isHere(bot);
+  return controls ? (
+    <form
+      className="mt-2 flex gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const said = text.trim();
+        if (said !== "" && bot.state === "online") {
+          act({ type: "say", bot: bot.name, text: said });
+          setText("");
+        }
+      }}
+    >
+      <input
+        type="text"
+        aria-label={`Say something as ${bot.name}`}
+        placeholder={online ? `Say something as ${bot.name}` : "Only while it's online"}
+        disabled={!online}
+        value={text}
+        maxLength={256}
+        onChange={(event) => setText(event.target.value)}
+        data-name="chat-input"
+        className="h-8 w-full min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-60"
+      />
+      <button
+        type="submit"
+        data-name="chat-send"
+        aria-label="Send"
+        disabled={!online || text.trim() === ""}
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground control-size motion-fade hover:bg-primary/90 disabled:opacity-50"
+      >
+        <SendHorizontalIcon aria-hidden className="size-4" />
+      </button>
+    </form>
+  ) : null;
 }

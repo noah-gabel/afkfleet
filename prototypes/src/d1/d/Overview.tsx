@@ -5,9 +5,11 @@
 import { PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useAlternative } from "../../frame/alternatives";
+import { usePageSwitches } from "../../frame/page";
 import { useControls } from "../../frame/rights";
 import { useIsCompact } from "../../frame/window";
 import { useActivity, useAddLabel, useDoing } from "../../shared/activity";
+import { useShowsEdition } from "../../shared/bot/edition";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { QuickAction } from "../../shared/bot/QuickAction";
@@ -168,6 +170,7 @@ function BotCard({
   const isCompact = useIsCompact();
   const tight = useAlternative("tight") && isCompact;
   const isUnset = activity?.setup !== undefined && isUnfinished(bot);
+  const showsEdition = useShowsEdition();
   /** Stop was pressed while somebody plays as it: whose game that ends is said first. */
   const [ends, setEnds] = useState(false);
   return (
@@ -191,7 +194,7 @@ function BotCard({
                 {bot.name}
               </button>
             </h2>
-            <EditionMark edition={bot.edition} />
+            {showsEdition ? <EditionMark edition={bot.edition} /> : null}
             {bot.sharedBy === null ? null : (
               <Badge>{bot.byRole ? `${bot.sharedBy}'s` : "Shared"}</Badge>
             )}
@@ -237,6 +240,7 @@ function CardParts({ bot, isNew }: { bot: Bot; isNew: boolean }) {
   const isCompact = useIsCompact();
   const tight = useAlternative("tight") && isCompact;
   const textured = useTextures();
+  const page = usePageSwitches();
   return (
     <>
       {/* Two lines in any case: one that's longer for a moment would move everything under it. */}
@@ -247,8 +251,10 @@ function CardParts({ bot, isNew }: { bot: Bot; isNew: boolean }) {
       <CardProblem bot={bot} shown={needsYou && !isNew} />
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         {/* A row of the game's hearts is wide, and says by itself what it is. */}
-        <Vitals bot={bot} short nameless={tight && textured} />
-        {reads.balance ? (
+        {page?.vitals === "off" ? null : <Vitals bot={bot} short nameless={tight && textured} />}
+        {activity?.CardValues !== undefined ? (
+          <activity.CardValues bot={bot} />
+        ) : reads.balance ? (
           <span data-name="balance" className="ml-auto flex flex-col items-end">
             <span className="text-note text-muted-foreground">Balance</span>
             <span className="type-figure">

@@ -76,6 +76,8 @@ export interface Activity {
   short?: (bot: Bot) => string;
   /** How it's going, in one line. `speed`: how many of the clock's seconds pass in a real one. */
   line: (bot: Bot, clock: number, speed: number) => string;
+  /** D4: the values a bot's card shows, as the tuning panel chooses them, in the place of its balance. */
+  CardValues?: ComponentType<{ bot: Bot }>;
   /** The cards on the bot's page, in place of D1's "Job" and "Quick actions". */
   Cards: ComponentType<{ bot: Bot }>;
   /** What a card on the overview can do right away, in place of D1's quick actions. */
@@ -93,6 +95,8 @@ export interface Activity {
     Example: ComponentType;
     Faults?: ComponentType;
   };
+  /** D4: the open option's page of a bot, in the place of the board every other topic has. */
+  BotPage?: ComponentType<{ bot: Bot }>;
   /** Only in D9: the other topics have one preset, which D3 has a switch for. */
   presets?: PresetParts;
   /** Only in D6. */

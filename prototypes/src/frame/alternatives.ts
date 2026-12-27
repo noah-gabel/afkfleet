@@ -64,6 +64,10 @@ export const ALTERNATIVES: readonly Alternative[] = [
   },
 ];
 
+/** In D4 the board itself is the answer to where the inventory stands, so that entry is gone there. */
+export const alternativesIn = (topic: string): readonly Alternative[] =>
+  ALTERNATIVES.filter(({ id }) => topic !== "d4" || id !== "inventory");
+
 export const isAlternative = (value: unknown): value is AlternativeId =>
   ALTERNATIVES.some(({ id }) => id === value);
 

@@ -61,7 +61,8 @@
     "Iron leggings": "item/iron_leggings",
     "Iron boots": "item/iron_boots",
     "Shop voucher": "item/paper",
-    "Star shard": "item/nether_star"
+    "Star shard": "item/nether_star",
+    "Potion of Strength": "item/potion"
   },
   "screens": { "font": "font/ascii", "chest": "gui/container/generic_54" },
   "vitals": {

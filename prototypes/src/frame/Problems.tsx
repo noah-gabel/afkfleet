@@ -1,13 +1,16 @@
 // The tuning panel's "Problems and alternatives": what goes wrong with the user's own values, a button that
 // leads to the screen it shows on, and one that switches between their version and another one (D2-6).
-import { ALTERNATIVES, type AlternativeId, inOrder, type Visit } from "./alternatives";
+import { type AlternativeId, alternativesIn, inOrder, type Visit } from "./alternatives";
 import { BarButton } from "./BarButton";
 
 export function Problems({
+  topic,
   on,
   onChange,
   onVisit,
 }: {
+  /** The one that's open: not every entry is about each. */
+  topic: string;
   /** The alternatives that are on. */
   on: readonly AlternativeId[];
   onChange: (on: readonly AlternativeId[]) => void;
@@ -15,7 +18,7 @@ export function Problems({
 }) {
   return (
     <ul className="flex flex-col gap-2">
-      {ALTERNATIVES.map(({ id, title, problem, instead, visit }) => {
+      {alternativesIn(topic).map(({ id, title, problem, instead, visit }) => {
         const isOn = on.includes(id);
         return (
           <li

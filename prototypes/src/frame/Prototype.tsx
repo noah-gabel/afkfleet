@@ -1,11 +1,13 @@
 // The whole page: the prototype's bar, and under it the app window with the chosen option for the
 // chosen person. D1's options share one fake world, so the same bots can be compared five times. D3's
 // each start from the same state: switching the option there starts over, as another person or Start over
-// does in every topic. D6 and D9 are one thing each, without options.
+// does in every topic, and D4's do as well. D6 and D9 are one thing each, without options.
 import { useCallback, useEffect, useState } from "react";
 import { OptionApp } from "../d1/OptionApp";
 import { D3App } from "../d3/D3App";
 import { startActivity } from "../d3/start";
+import { D4App } from "../d4/D4App";
+import { OPENS, startPage } from "../d4/start";
 import { D6App } from "../d6/D6App";
 import { startSetup } from "../d6/start";
 import { D9App } from "../d9/D9App";
@@ -18,16 +20,20 @@ import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
 import { type Visit, VisitContext } from "./alternatives";
 import { Bar } from "./Bar";
-import { activityOption, SPEEDS, useChoices } from "./choices";
+import { activityOption, pageOption, SPEEDS, useChoices } from "./choices";
 import { LookQuestion } from "./LookQuestion";
 import { BLUR, designedOf, type LookId } from "./looks";
 import { NamePicker } from "./NamePicker";
+import { BotPageContext } from "./page";
 import { PcContext } from "./pc";
 import { PresetContext } from "./preset";
 import { RightContext } from "./rights";
 import { TuningPanel } from "./TuningPanel";
 import { ThemeContext } from "./theme";
 import { changedFrom } from "./tuning";
+
+/** D4 opens on the page it's about. */
+const AT_ITS_PAGE = { bot: OPENS, nth: 0 };
 
 export function Prototype() {
   const [choices, change] = useChoices();
@@ -49,7 +55,8 @@ export function Prototype() {
       nth: (now?.nth ?? 0) + 1,
     }));
   };
-  const visited = visit?.app === opened ? visit : null;
+  const visited =
+    visit?.app === opened ? visit : topic === "d4" && who !== "new" ? AT_ITS_PAGE : null;
 
   // How many times slower the motions go, to look at them; not a setting anybody hands on.
   const [slow, setSlow] = useState(1);
@@ -78,6 +85,9 @@ export function Prototype() {
   const startD9 = useCallback(() => startPresets(who), [who, run, topic]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D3
   const startD6 = useCallback(() => startSetup(who, role), [who, role, run, topic]);
+  // D4's options start alike too, each time one is opened: the task begins again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: so is another option
+  const startD4 = useCallback(() => startPage(who, role), [who, role, run, topic, option]);
   return (
     <ThemeContext
       value={{
@@ -95,7 +105,7 @@ export function Prototype() {
       >
         <RightContext value={choices.right}>
           <WorldProvider
-            starts={{ d1: startD1, d3: startD3, d6: startD6, d9: startD9 }}
+            starts={{ d1: startD1, d3: startD3, d4: startD4, d6: startD6, d9: startD9 }}
             at={topic}
             speed={inD1 ? SPEEDS.real : SPEEDS[time]}
           >
@@ -111,7 +121,10 @@ export function Prototype() {
                   }
                 }}
                 onMoves={(next) => change({ moves: next })}
-                onStartOver={() => setRun((now) => now + 1)}
+                onStartOver={() => {
+                  setRun((now) => now + 1);
+                  change({ room: null });
+                }}
               />
               {asked === null ? null : (
                 <LookQuestion
@@ -149,6 +162,18 @@ export function Prototype() {
                             <OptionApp option={option} />
                           ) : topic === "d3" ? (
                             <D3App option={activity} />
+                          ) : topic === "d4" ? (
+                            <PcContext value={{ has: pc }}>
+                              <BotPageContext
+                                value={{
+                                  page: choices.page,
+                                  room: choices.room,
+                                  setRoom: (room) => change({ room }),
+                                }}
+                              >
+                                <D4App option={pageOption(option)} />
+                              </BotPageContext>
+                            </PcContext>
                           ) : topic === "d6" ? (
                             <PcContext value={{ has: pc }}>
                               <D6App />

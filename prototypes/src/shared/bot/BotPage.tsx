@@ -24,31 +24,39 @@ import { nameOfPreset } from "../world/known";
 import type { Bot, FleetEvent } from "../world/types";
 import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
+import { useShowsEdition } from "./edition";
 import { Inventory } from "./Inventory";
 import { JobCard } from "./JobCard";
 import { LastPayout } from "./LastPayout";
 import { PowerButton } from "./PowerButton";
 import { accountProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
-import { isHere, isOnline, isUnfinished, stateOf, stateSince } from "./state";
+import { isHere, isOnline, isUnfinished, NEVER_ONLINE, stateOf, stateSince } from "./state";
 import { Vitals } from "./Vitals";
 import { useEventWords } from "./wording";
 
+/** The page of `bot`: the open option's in D4, and the board in every other topic. */
 export function BotPage({ bot }: { bot: Bot }) {
-  const { world, act } = useWorld();
-  const activity = useActivity();
-  const isCompact = useIsCompact();
-  const inventoryFirst = useAlternative("inventory") && isCompact;
-  const isNew = isUnfinished(bot);
+  const { act } = useWorld();
+  const Page = useActivity()?.BotPage ?? BoardPage;
   // The prototype's bar makes things happen to the bot that's open.
   useEffect(() => {
     act({ type: "open", bot: bot.name });
     return () => act({ type: "open", bot: null });
   }, [act, bot.name]);
+  return <Page bot={bot} />;
+}
+
+function BoardPage({ bot }: { bot: Bot }) {
+  const { world } = useWorld();
+  const activity = useActivity();
+  const isCompact = useIsCompact();
+  const inventoryFirst = useAlternative("inventory") && isCompact;
+  const isNew = isUnfinished(bot);
   return (
     <div data-name="bot-page" className="@container/bot">
       <Moves className="flex flex-col gap-cards">
-        <Header bot={bot} />
+        <BotHeader bot={bot} />
         {activity?.setup === undefined ? null : <activity.setup.Game bot={bot} />}
         {/* In D3 a card shows its own problems only; the account's stands over them. */}
         {activity !== null && !isNew && accountProblem(bot, world) !== null ? (
@@ -106,7 +114,15 @@ function Said({
   );
 }
 
-function Header({ bot }: { bot: Bot }) {
+/** Who it is, how it is and where it plays, with playing as it and Stop. */
+export function BotHeader({
+  bot,
+  dense = false,
+}: {
+  bot: Bot;
+  /** In two lines, where a small window has other things to show. */
+  dense?: boolean;
+}) {
   const { world } = useWorld();
   const { note } = useAppWindow();
   const controls = useControls()(bot);
@@ -117,18 +133,29 @@ function Header({ bot }: { bot: Bot }) {
   /** Stop was pressed while somebody plays as it: whose game that ends is said first. */
   const [ends, setEnds] = useState(false);
   const isNew = isUnfinished(bot);
+  const showsEdition = useShowsEdition();
   const { word, tone } = stateOf(bot);
   return (
     <header
       data-name="bot-header"
       data-key="bot-header"
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 surface-card pad-card"
+      className={cx(
+        "flex flex-wrap items-center gap-x-3 gap-y-2 surface-card pad-card",
+        dense && "py-2!",
+      )}
     >
-      <BotTile name={bot.name} colour={bot.tile} size="lg" />
-      <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
+      <BotTile name={bot.name} colour={bot.tile} size={dense ? "md" : "lg"} />
+      <div
+        className={cx(
+          "flex min-w-0 flex-1 basis-56",
+          dense ? "flex-wrap items-center gap-x-3" : "flex-col gap-0.5",
+        )}
+      >
         <div className="flex flex-wrap items-center gap-2">
-          <ScreenTitle className="font-mono">{bot.name}</ScreenTitle>
-          <EditionMark edition={bot.edition} />
+          <ScreenTitle className={dense ? "font-mono text-lg!" : "font-mono"}>
+            {bot.name}
+          </ScreenTitle>
+          {showsEdition ? <EditionMark edition={bot.edition} /> : null}
           {bot.sharedBy === null ? null : (
             <Badge>
               {bot.byRole
@@ -230,12 +257,18 @@ function Has({ bot }: { bot: Bot }) {
       name="status"
       title="Status"
       aside={
-        isOnline(bot) ? null : <span className="text-note text-muted-foreground">Last known</span>
+        isOnline(bot) || bot.unseen === true ? null : (
+          <span className="text-note text-muted-foreground">Last known</span>
+        )
       }
     >
       <div className="flex flex-col gap-3">
         <Vitals bot={bot} />
-        {preset === "off" ? (
+        {bot.unseen === true ? (
+          <p data-name="never-online" className="rule-t pt-2.5 text-muted-foreground">
+            {NEVER_ONLINE}
+          </p>
+        ) : preset === "off" ? (
           <div className="rule-t pt-2.5">
             <PresetOff bot={bot} why="to see its balance and stars" />
           </div>
@@ -282,7 +315,7 @@ function Has({ bot }: { bot: Bot }) {
 }
 
 /** What just came to a balance or left it, beside it for a moment. */
-function Moved({ amount }: { amount: number }) {
+export function Moved({ amount }: { amount: number }) {
   const words = useComing<HTMLSpanElement>();
   return (
     <span
@@ -295,16 +328,15 @@ function Moved({ amount }: { amount: number }) {
   );
 }
 
-const SHOWN = 10;
+/** How many of its events a bot's page has. */
+export const SHOWN = 10;
 
 /** What a bot did by itself, on its own page: `is back online` reads `Back online`. */
 function ownPhrase(phrase: string): string {
   return capital(phrase.replace(/^(?:is|was) /, ""));
 }
 
-function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetEvent[] }) {
-  const { world } = useWorld();
-  const words = useEventWords();
+export function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetEvent[] }) {
   const More = useActivity()?.More;
   return (
     <Panel
@@ -312,6 +344,17 @@ function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetEvent[] 
       title="Timeline"
       {...(More === undefined ? {} : { aside: <More bot={bot} /> })}
     >
+      <EventList events={events} />
+    </Panel>
+  );
+}
+
+/** The timeline's lines alone. */
+export function EventList({ events }: { events: readonly FleetEvent[] }) {
+  const { world } = useWorld();
+  const words = useEventWords();
+  return (
+    <>
       {events.length === 0 ? <p className="text-muted-foreground">Nothing happened yet.</p> : null}
       <Moves as="ol" className="flex flex-col gap-1.5">
         {events.map((event) => (
@@ -331,6 +374,6 @@ function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetEvent[] 
           </li>
         ))}
       </Moves>
-    </Panel>
+    </>
   );
 }

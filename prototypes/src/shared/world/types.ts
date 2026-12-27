@@ -1,5 +1,6 @@
 // The fake fleet's types. They're the prototype's own and mirror nothing of the server's API.
 import type { ItemIconName } from "../itemDrawings";
+import type { FactsWorld } from "./facts";
 import type { Life } from "./life";
 import type { PresetWorld } from "./presets";
 import type { SetupWorld } from "./setup";
@@ -38,6 +39,15 @@ export interface Item {
   count: number;
   /** What the panel under the grid adds about it. */
   about: string;
+  /** D4: what somebody named it. */
+  title?: string;
+  /** D4: how many go into one slot, where that isn't 64. */
+  stack?: number;
+  enchantments?: readonly string[];
+  /** D4: the lines under its name, a server's text. */
+  lore?: readonly string[];
+  /** D4: how many uses it has left, and how many a new one has. */
+  uses?: { left: number; most: number };
 }
 
 export interface ChatLine {
@@ -67,6 +77,8 @@ export interface Bot {
    */
   byRole?: true;
   state: BotState;
+  /** It was never online: nothing is known of what it has, and nothing is shown. */
+  unseen?: true;
   /** D6: who plays as it while it's `taken`; left out where that's the person themselves. */
   playedBy?: string;
   /** D6: it's `waiting` since no machine of the fleet has room for it, and not for its agent. */
@@ -229,6 +241,8 @@ export interface World {
   presets: PresetWorld | null;
   /** D6: the first run and this PC; null in the other topics. */
   setup: SetupWorld | null;
+  /** D4: what's told of the bots from moment to moment; null in the other topics. */
+  facts: FactsWorld | null;
   /** D3: what a newly linked bot has, carries and starts with. */
   fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

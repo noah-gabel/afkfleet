@@ -6,6 +6,7 @@ import { PULL, settlesAt, springAt } from "../shared/motion/spring";
 import { isMoves, type MovesId, STYLES } from "../shared/motion/styles";
 import { type AlternativeId, inOrder, isAlternative } from "./alternatives";
 import { designedOf, type LookId } from "./looks";
+import { formatPage, PAGE_START, type PageSwitches, parsePage, unreadPage } from "./page";
 
 export type Tint = "cool" | "neutral" | "warm";
 
@@ -192,13 +193,16 @@ export interface Handed {
   theme: string;
   tuning: Tuning;
   alternatives: readonly AlternativeId[];
+  /** D4's: the switches of the bot's page. In the text only where one isn't as at the start. */
+  page: PageSwitches;
 }
 
 /** Density goes by the window alone (D2-4); the texts handed around say so. */
 const DENSITY = "auto";
 
 /** `handed` as one line of JSON, every value in it. */
-export function writeSettings({ look, moves, theme, tuning, alternatives }: Handed): string {
+export function writeSettings({ look, moves, theme, tuning, alternatives, page }: Handed): string {
+  const switched = formatPage(page);
   return JSON.stringify({
     look: Number(look),
     motion: Number(moves),
@@ -206,6 +210,7 @@ export function writeSettings({ look, moves, theme, tuning, alternatives }: Hand
     theme,
     ...tuning,
     alternatives,
+    ...(switched === "" ? {} : { page: switched }),
   });
 }
 
@@ -223,6 +228,7 @@ export function readSettings(
   theme: unknown;
   tuning: Tuning;
   alternatives: readonly AlternativeId[];
+  page: PageSwitches;
   skipped: string[];
 } | null {
   // A chat may have put quotes or a sentence around it.
@@ -245,6 +251,7 @@ export function readSettings(
     density,
     theme,
     alternatives = [],
+    page: switched = "",
     ...rest
   } = given as Record<string, unknown>;
   // The first tuning panel's texts had no look and no motion yet.
@@ -254,6 +261,8 @@ export function readSettings(
   const skipped: string[] = density === undefined || density === DENSITY ? [] : ["density"];
   const on: readonly unknown[] = Array.isArray(alternatives) ? alternatives : [alternatives];
   skipped.push(...on.filter((one) => !isAlternative(one)).map(String));
+  const page = typeof switched === "string" ? switched : "";
+  skipped.push(...unreadPage(page));
   for (const [key, value] of Object.entries(rest)) {
     if (key === "tint" && isTint(value)) {
       tuning = { ...tuning, tint: value };
@@ -265,5 +274,13 @@ export function readSettings(
       skipped.push(key);
     }
   }
-  return { look, moves, theme, tuning, alternatives: inOrder(on.filter(isAlternative)), skipped };
+  return {
+    look,
+    moves,
+    theme,
+    tuning,
+    alternatives: inOrder(on.filter(isAlternative)),
+    page: page === "" ? PAGE_START : parsePage(page),
+    skipped,
+  };
 }

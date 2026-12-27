@@ -57,6 +57,10 @@ export function stateSince(bot: Bot, clock: number): string {
   }
 }
 
+/** What stands where a bot has nothing to show: it was never online, so nobody knows any of it. */
+export const NEVER_ONLINE =
+  "Nothing yet. Its health and what it carries show once it's online for the first time.";
+
 /** Whether the bot is on, or on its way: then its control is Stop. */
 export function isOn(bot: Bot): boolean {
   return !["stopped", "stopping", "approval", "refused", "unset"].includes(bot.state);
