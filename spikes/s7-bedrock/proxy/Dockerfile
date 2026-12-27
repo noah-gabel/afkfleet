@@ -1,4 +1,4 @@
-# Spike S7 (Plan.md P18.40): Velocity in front of the rig's server, as a network of servers runs it,
+# Spike S7 (S7.md, "Behind a proxy"): Velocity in front of the rig's server, as a network runs it,
 # with Floodgate on it. Test-only, never pushed. compose.proxy.yaml starts it.
 
 # Eclipse Temurin, by the Paper harness's own pin (deploy/docker/paper.Dockerfile).
