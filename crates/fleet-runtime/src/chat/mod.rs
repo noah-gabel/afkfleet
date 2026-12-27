@@ -19,12 +19,14 @@
 //!   queue fails what's still queued with [`ChatFailure::Disconnected`].
 
 mod bucket;
+mod order;
 mod queue;
 mod ticket;
 
 use fleet_core::mc::SessionError;
 
 pub use bucket::ChatBucket;
+pub(crate) use order::LineOrder;
 pub(crate) use queue::SendOutcome;
 pub use queue::{ChatDelivery, ChatQueue, ModeChat};
 pub use ticket::{ChatTicket, ChatTickets};

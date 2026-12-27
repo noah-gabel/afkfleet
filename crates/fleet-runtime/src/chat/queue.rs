@@ -1,6 +1,7 @@
 //! [`ChatQueue`]: a bot's outbound chat, and [`ChatDelivery`], the task that
 //! sends it.
 
+use core::convert::Infallible;
 use core::num::NonZeroUsize;
 
 use chrono::{DateTime, Utc};
@@ -9,7 +10,7 @@ use fleet_core::id::BotId;
 use fleet_core::mc::{SessionError, SessionHandle};
 use fleet_core::script::{Ident, SendId};
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
@@ -27,7 +28,11 @@ enum Outgoing {
         message: ChatMessage,
     },
     /// Chat from the bot's mode.
-    Mode { message: ChatMessage },
+    Mode {
+        message: ChatMessage,
+        /// Dropped once it's delivered ([`Queued`]).
+        way: oneshot::Sender<Infallible>,
+    },
     /// A declared message of the bot's script, whose runner hears what
     /// became of it.
     Script {
@@ -35,7 +40,28 @@ enum Outgoing {
         key: Ident,
         message: ChatMessage,
         report: mpsc::Sender<SendOutcome>,
+        /// Dropped once it's delivered ([`Queued`]).
+        way: oneshot::Sender<Infallible>,
     },
+}
+
+/// A mode's message on its way through the queue: it's over once the session
+/// sent it or gave it up, or the queue is closed.
+#[derive(Debug)]
+pub(crate) struct Queued(oneshot::Receiver<Infallible>);
+
+impl Queued {
+    /// A message's way, and what ends it when it's dropped.
+    fn new() -> (oneshot::Sender<Infallible>, Self) {
+        let (way, over) = oneshot::channel();
+        (way, Self(over))
+    }
+
+    /// Waits until the message was delivered. Cancel-safe.
+    pub(super) async fn delivered(&mut self) {
+        // Nothing is ever sent: the sender's end is the news.
+        let _ = (&mut self.0).await;
+    }
 }
 
 /// What became of a declared message a script asked to send
@@ -200,8 +226,15 @@ impl ModeChat {
     /// As for [`ChatQueue::send`]: [`ChatError::NotOnline`] once the queue
     /// is closed, [`ChatError::QueueFull`] and [`ChatError::RateLimited`].
     pub fn send(&self, message: ChatMessage) -> Result<(), ChatError> {
-        admit(&self.sender, &self.bucket)?.send(Outgoing::Mode { message });
-        Ok(())
+        self.queue(message).map(drop)
+    }
+
+    /// The same, and hands out the message's way, for a selection behind it
+    /// ([`LineOrder`](super::LineOrder)).
+    pub(crate) fn queue(&self, message: ChatMessage) -> Result<Queued, ChatError> {
+        let (way, queued) = Queued::new();
+        admit(&self.sender, &self.bucket)?.send(Outgoing::Mode { message, way });
+        Ok(queued)
     }
 
     /// Queues a declared message of the bot's script, at the bot's own
@@ -217,14 +250,16 @@ impl ModeChat {
         key: Ident,
         message: ChatMessage,
         report: &mpsc::Sender<SendOutcome>,
-    ) -> Result<(), ChatError> {
+    ) -> Result<Queued, ChatError> {
+        let (way, queued) = Queued::new();
         admit(&self.sender, &self.bucket)?.send(Outgoing::Script {
             send,
             key,
             message,
             report: report.clone(),
+            way,
         });
-        Ok(())
+        Ok(queued)
     }
 
     /// Takes one message's worth of the bot's chat rate, for a message
@@ -289,9 +324,11 @@ impl<S: SessionHandle> ChatDelivery<S> {
                 };
                 self.publish(kind);
             }
-            Outgoing::Mode { message } => {
+            Outgoing::Mode { message, way } => {
                 // One copy goes to the session, the other into the event.
-                match self.session.send_chat(message.clone()).await {
+                let sent = self.session.send_chat(message.clone()).await;
+                drop(way);
+                match sent {
                     Ok(()) => self.publish(FleetEventKind::ModeChatSent { message }),
                     // fleet-mc already warns about `ChatUnavailable` once per
                     // session. `Closed` only means the session has ended,
@@ -311,8 +348,10 @@ impl<S: SessionHandle> ChatDelivery<S> {
                 key,
                 message,
                 report,
+                way,
             } => {
                 let result = self.session.send_chat(message.clone()).await;
+                drop(way);
                 if result.is_ok() {
                     self.publish(FleetEventKind::ModeChatSent {
                         message: message.clone(),
@@ -358,6 +397,7 @@ impl<S: SessionHandle> ChatDelivery<S> {
                     key,
                     message,
                     report,
+                    way: _,
                 } => Self::report(
                     &report,
                     SendOutcome {

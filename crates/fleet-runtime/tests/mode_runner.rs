@@ -475,6 +475,66 @@ async fn mode_chat_goes_through_the_chat_queue() {
     );
 }
 
+/// Selects slot 2 every 30 s, as `chat_step`'s line goes out.
+fn select_step() -> Step {
+    let action = Action::SelectHotbarSlot { slot: slot(2) };
+    step(action, every(ms(30_000), Duration::ZERO))
+}
+
+const fn selection(slot: HotbarSlot) -> Performed {
+    action(GameAction::SelectHotbarSlot { slot })
+}
+
+/// A line is meant for the slot the bot has when its step runs, however long
+/// the session holds it (Plan.md P18.36).
+#[tokio::test(start_paused = true)]
+async fn a_slot_step_behind_a_chat_step_of_the_same_tick_waits_for_the_line() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step()])).await;
+    runner.controller.delay_chat(ms(400));
+
+    advance(30_000).await;
+    let while_it_waits = runner.log();
+    advance(400).await;
+
+    assert_eq!(while_it_waits, []);
+    assert_eq!(
+        runner.log(),
+        [Performed::Chat(message("/spawn")), selection(slot(2))]
+    );
+}
+
+/// Nobody knows which slot the bot has then: the line behind it waits for its
+/// next turn.
+#[tokio::test(start_paused = true)]
+async fn a_chat_step_behind_a_slot_step_that_failed_is_skipped() {
+    let runner = Runner::start(mode(vec![select_step(), chat_step("/spawn")])).await;
+    runner.controller.fail_performs(SessionError::TimedOut);
+
+    advance(30_000).await;
+    let without_the_slot = runner.log();
+    runner.controller.succeed_performs();
+    advance(30_000).await;
+
+    let line = Performed::Chat(message("/spawn"));
+    assert!(!without_the_slot.contains(&line), "{without_the_slot:?}");
+    assert!(runner.log().contains(&line), "the next one is sent");
+}
+
+/// The wait for a line ends with the runner.
+#[tokio::test(start_paused = true)]
+async fn a_runner_whose_slot_waits_behind_a_line_is_cancelled_at_once() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step()])).await;
+    runner.controller.delay_chat(ms(60_000));
+    advance(30_000).await;
+    assert!(!runner.task.is_finished());
+
+    runner.cancel.cancel();
+    settle().await;
+
+    assert!(runner.task.is_finished());
+    assert_eq!(runner.log(), []);
+}
+
 #[tokio::test(start_paused = true)]
 async fn rate_limited_mode_chat_is_skipped_and_runs_again_on_schedule() {
     let levels = Levels::default();

@@ -107,6 +107,9 @@ struct State {
     /// How long the answer to an action is on its way after it was carried
     /// out.
     performed_delay: Duration,
+    /// How long a chat message waits in [`SessionHandle::send_chat`] before
+    /// it's sent.
+    chat_delay: Duration,
     frozen_tick: Option<Instant>,
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
@@ -506,7 +509,13 @@ impl SessionHandle for FakeSession {
         message: ChatMessage,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
-        async move { shared.run(Performed::Chat(message)) }
+        async move {
+            let delay = shared.lock().chat_delay;
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            shared.run(Performed::Chat(message))
+        }
     }
 
     fn facts(
@@ -936,6 +945,13 @@ impl SessionController {
         self.shared.lock().performed_delay = delay;
     }
 
+    /// Makes every later [`SessionHandle::send_chat`] send its message `delay`
+    /// after it was asked, on tokio's clock, as one that waits for the
+    /// server's reply does: what the session does in between comes before it.
+    pub fn delay_chat(&self, delay: Duration) {
+        self.shared.lock().chat_delay = delay;
+    }
+
     /// Returns what the code under test did in this session, in order.
     #[must_use]
     pub fn log(&self) -> Vec<Performed> {
@@ -1213,6 +1229,33 @@ mod tests {
         assert_eq!(sent.elapsed(), Duration::from_millis(50));
         assert_eq!(down, [RIGHT]);
         assert_eq!(controller.held(), [left]);
+    }
+
+    /// A message that waits in the session goes out after what came meanwhile.
+    #[tokio::test(start_paused = true)]
+    async fn a_chat_message_that_waits_is_sent_after_what_came_meanwhile() {
+        let (session, controller) = holding().await;
+        controller.delay_chat(Duration::from_millis(50));
+        let asked = tokio::time::Instant::now();
+        let before = controller.log().len();
+
+        let (sent, pressed) = tokio::join!(
+            session.send_chat("hello".parse().unwrap()),
+            session.perform(GameAction::Jump)
+        );
+
+        assert_eq!((sent, pressed), (Ok(()), Ok(())));
+        assert_eq!(asked.elapsed(), Duration::from_millis(50));
+        assert_eq!(
+            controller.log().get(before..),
+            Some(
+                [
+                    Performed::Action(GameAction::Jump),
+                    Performed::Chat("hello".parse().unwrap())
+                ]
+                .as_slice()
+            )
+        );
     }
 
     /// What came of a press is the session's to know: down, down already, or

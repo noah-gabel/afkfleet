@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat};
 use fleet_core::id::BotId;
 use fleet_core::mc::{Guards, MenuCommand, MenuError, MenuView, SessionError, SessionHandle};
-use fleet_core::mode::{GameAction, ModeDefinition};
+use fleet_core::mode::{GameAction, HotbarSlot, ModeDefinition};
 use fleet_core::script::menu::{MenuAction, MenuRefusal, ScreenId};
 use fleet_core::script::{
     ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Leash, Observed, Position, Refusal,
@@ -29,7 +29,7 @@ use tracing::{debug, info, warn};
 use super::event::{NotSent, ScriptEvent, ScriptLog, ScriptStatus};
 use super::feed::{Fed, Life, ScriptInbox};
 use super::slot::{ScriptPrograms, ScriptSlot, ScriptTurns};
-use crate::chat::{ChatError, ChatFailure, ModeChat, SendOutcome};
+use crate::chat::{ChatError, ChatFailure, LineOrder, ModeChat, SendOutcome};
 use crate::clock::RuntimeClock;
 use crate::event::{FleetEvent, FleetEventKind};
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
@@ -1045,21 +1045,32 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// Performs what a hook asked for, in order. A failed action is
     /// skipped; a held input the session didn't take is the script's to
     /// know. Breaks when the session has ended.
+    ///
+    /// The hook's chat lines and hotbar selections keep their order, and a line
+    /// behind a selection that wasn't made isn't sent ([`LineOrder`]).
     async fn perform(&mut self, actions: Vec<Action>, stopping: bool) -> ControlFlow<Ended> {
-        // The sends of this hook that the chat queue refused at once.
+        // The sends of this hook that never reached the chat queue.
         let mut unsent: Vec<SendId> = Vec::new();
+        let mut order = LineOrder::default();
         for action in actions {
             match action {
                 Action::Log(line) => self.log(ScriptLog::Line(line)),
+                Action::Send { id, key, .. } if let Some(error) = order.refusal() => {
+                    unsent.push(id);
+                    self.not_sent(id, key, NotSent::Failed(ChatFailure::from(error)));
+                }
                 Action::Send { id, key, message } => {
                     if stopping {
                         self.send_now(key, message).await?;
-                    } else if let Err(error) =
-                        self.chat
-                            .send_script(id, key.clone(), message, &self.report)
-                    {
-                        unsent.push(id);
-                        self.not_sent(id, key, NotSent::Refused(error));
+                        continue;
+                    }
+                    let queued = (self.chat).send_script(id, key.clone(), message, &self.report);
+                    match queued {
+                        Ok(line) => order.queued(line),
+                        Err(error) => {
+                            unsent.push(id);
+                            self.not_sent(id, key, NotSent::Refused(error));
+                        }
                     }
                 }
                 Action::Expect {
@@ -1081,6 +1092,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                     }
                 }
                 Action::Menu(command) => self.menu(command).await?,
+                Action::SelectHotbar(slot) => self.select(slot, &mut order, stopping).await?,
                 input => self.act(&input).await?,
             }
         }
@@ -1259,6 +1271,40 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         self.keep(screen);
     }
 
+    /// Selects a hotbar slot, behind the lines the hook asked for before it.
+    ///
+    /// A line may take seconds, as while the bot's chat can't be signed yet, so
+    /// the end of the session or an orderly stop ends the wait: the slot isn't
+    /// selected then. `on_stop` itself runs after the stop was asked for.
+    async fn select(
+        &mut self,
+        slot: HotbarSlot,
+        order: &mut LineOrder,
+        stopping: bool,
+    ) -> ControlFlow<Ended> {
+        let action = GameAction::SelectHotbarSlot { slot };
+        let session = self.session;
+        let selected = tokio::select! {
+            biased;
+            // Every branch is cancel-safe: nothing is lost of a wait that's
+            // dropped, and a selection the session has by then is made or not,
+            // which no line of this hook relies on.
+            () = self.cancel.cancelled() => None,
+            () = self.parts.stop.cancelled(), if !stopping => None,
+            selected = async {
+                order.lines_delivered().await;
+                session.perform(action).await
+            } => Some(selected),
+        };
+        let Some(selected) = selected else {
+            debug!("a hotbar slot wasn't selected: the script's time in the session ended");
+            order.selected(Err(SessionError::Closed));
+            return ControlFlow::Continue(());
+        };
+        order.selected(selected);
+        self.acted(action, None, selected)
+    }
+
     /// Performs one of a script's inputs in the session.
     async fn act(&mut self, action: &Action) -> ControlFlow<Ended> {
         let Some((game, held)) = game_action(action) else {
@@ -1268,10 +1314,22 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         // that's gone by now, and an opening of theirs heard later is no
         // let-go of it (ADR-0061).
         let gone = self.parts.inbox.gone();
-        match self.session.perform(game).await {
+        let performed = self.session.perform(game).await;
+        self.acted(game, held.map(|input| (input, gone)), performed)
+    }
+
+    /// What the session answered to one of the script's inputs: `held` is the
+    /// input it holds down, and how many screens were gone when it went out.
+    fn acted(
+        &mut self,
+        game: GameAction,
+        held: Option<(Input, u64)>,
+        performed: Result<(), SessionError>,
+    ) -> ControlFlow<Ended> {
+        match performed {
             Ok(()) => {
                 self.released = game == GameAction::ReleaseAll;
-                if let Some(input) = held {
+                if let Some((input, gone)) = held {
                     self.parts
                         .slot
                         .turn(|instance, _| instance.went_down(input, gone));
@@ -1288,7 +1346,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 // While an opening is kept, the script hears of its let-go
                 // yet, and what it holds by then is pressed again: this
                 // press isn't lost.
-                if let Some(input) = held
+                if let Some((input, _)) = held
                     && self.kept.is_none()
                 {
                     // The session doesn't hold it, so the script doesn't.
@@ -1465,7 +1523,6 @@ async fn sleep_until(deadline: Option<Instant>) {
 
 #[cfg(test)]
 mod tests {
-    use fleet_core::mode::HotbarSlot;
     use fleet_core::script::{Identifier, Key, MouseButton};
 
     use super::*;

@@ -1157,6 +1157,111 @@ async fn on_stops_one_message_goes_out_before_the_session_ends() {
     );
 }
 
+// --- A line and the slot in the bot's hand (Plan.md P18.36) ---
+
+const HELLO: &str = "Hello there";
+
+/// The slot `hotbar.select(4)` selects.
+fn selection() -> Performed {
+    let slot = HotbarSlot::try_from(3).unwrap();
+    Performed::Action(GameAction::SelectHotbarSlot { slot })
+}
+
+/// A bot whose script does `calls` in one hook, a second after its join.
+async fn after_a_second(calls: &str) -> (Harness, SessionController) {
+    let source = format!(
+        "fn on_join(first) {{\n  timer.after(1000, \"go\");\n}}\nfn on_timer(name) {{\n{calls}\n}}"
+    );
+    online(balance(&source)).await
+}
+
+/// `chat.send` hands the line to the bot's chat queue, and the session may
+/// hold it for a while. It's meant for the slot the bot has then.
+#[tokio::test(start_paused = true)]
+async fn a_slot_selected_behind_a_line_of_the_same_hook_waits_for_the_line() {
+    let (_harness, controller) = after_a_second("chat.send(\"hello\");\nhotbar.select(4);").await;
+    let before = done(&controller).len();
+    controller.delay_chat(ms(400));
+
+    pass(ms(1_300)).await;
+    let while_it_waits = done(&controller).split_off(before);
+    pass(ms(200)).await;
+    let afterwards = done(&controller).split_off(before);
+
+    assert_eq!(while_it_waits, []);
+    assert_eq!(afterwards, [Performed::Chat(message(HELLO)), selection()]);
+}
+
+/// A line that wasn't sent holds the selection no longer.
+#[tokio::test(start_paused = true)]
+async fn a_slot_selected_behind_a_line_that_isnt_sent_is_selected_all_the_same() {
+    let (_harness, controller) = after_a_second("chat.send(\"hello\");\nhotbar.select(4);").await;
+    let before = done(&controller).len();
+    controller.fail_chat(SessionError::TimedOut);
+
+    pass(ms(1_100)).await;
+
+    assert!(
+        done(&controller).split_off(before).contains(&selection()),
+        "{:?}",
+        controller.log()
+    );
+}
+
+/// Nobody knows which slot the bot has then, so the line behind it isn't sent
+/// either, and the script's log says why.
+#[tokio::test(start_paused = true)]
+async fn a_line_behind_a_selection_that_failed_isnt_sent_and_the_log_says_so() {
+    let (mut harness, controller) =
+        after_a_second("hotbar.select(4);\nchat.send(\"hello\");\ntimer.after(30000, \"go\");")
+            .await;
+    controller.fail_performs(SessionError::TimedOut);
+    let _ = logged(&mut harness);
+
+    pass(ms(1_100)).await;
+    let without_the_slot = (done(&controller), logged(&mut harness));
+    controller.succeed_performs();
+    // Longer than the script's own chat rate.
+    pass(secs(30)).await;
+
+    let line = Performed::Chat(message(HELLO));
+    assert!(!without_the_slot.0.contains(&line), "{without_the_slot:?}");
+    assert_eq!(
+        without_the_slot.1,
+        [ScriptLog::NotSent {
+            key: key("hello"),
+            reason: NotSent::Failed(ChatFailure::TimedOut),
+        }]
+    );
+    let next = logged(&mut harness);
+    assert!(
+        done(&controller).contains(&line),
+        "the next hook's: {next:?}"
+    );
+}
+
+/// A line may wait for seconds, as for the bot's chat to be signed. A script
+/// that's asked to end meanwhile ends.
+#[tokio::test(start_paused = true)]
+async fn a_slot_that_waits_behind_a_line_holds_up_no_end() {
+    let calls = "chat.send(\"hello\");\nhotbar.select(4);\n}\nfn on_stop() {\n  log.info(\"bye\");";
+    let (mut harness, controller) = after_a_second(calls).await;
+    controller.delay_chat(secs(30));
+    pass(ms(1_100)).await;
+    let _ = lines(&mut harness);
+
+    harness
+        .apply(BotSpec {
+            desired: DesiredRunState::Stopped,
+            ..scripted(balance("fn on_join(first) {}"))
+        })
+        .await;
+    pass(ms(100)).await;
+
+    assert_eq!(lines(&mut harness), ["bye"]);
+    assert!(!done(&controller).contains(&selection()));
+}
+
 // --- Status, error and log (Plan.md P15.18) ---
 
 #[tokio::test(start_paused = true)]

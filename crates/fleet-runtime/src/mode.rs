@@ -11,7 +11,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
-use crate::chat::{ChatError, ModeChat};
+use crate::chat::{ChatError, LineOrder, ModeChat};
 use crate::clock::RuntimeClock;
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
 use crate::script::{Borrowed, Next, ScriptParts, ScriptRunner};
@@ -288,23 +288,40 @@ impl<S: SessionHandle> ModeRunner<S> {
         }
     }
 
-    /// Runs each action and skips the ones that fail.
+    /// Runs each action and skips the ones that fail. A hotbar slot waits for
+    /// the chat before it, and chat behind a slot that wasn't selected is
+    /// skipped: a command is run with the item in the bot's hand ([`LineOrder`]).
     async fn perform_all(&mut self, actions: Vec<PlannedAction>) -> ControlFlow<()> {
+        let mut order = LineOrder::default();
         for action in actions {
             match action {
-                PlannedAction::Game(action) => match self.session.perform(action).await {
-                    Ok(()) => {}
-                    Err(SessionError::Closed) => {
-                        debug!("the session has ended; the mode stops");
-                        return ControlFlow::Break(());
+                PlannedAction::Game(action) => {
+                    let selects = matches!(action, GameAction::SelectHotbarSlot { .. });
+                    if selects {
+                        order.lines_delivered().await;
                     }
-                    Err(error) => {
-                        let level = self.failures.level(FailureKind::Session(error));
-                        warn_or_debug!(level, ?action, %error, "a mode action failed; skipped");
+                    let performed = self.session.perform(action).await;
+                    if selects {
+                        order.selected(performed);
                     }
-                },
-                PlannedAction::Chat(message) => match self.chat.send(message) {
-                    Ok(()) => {}
+                    match performed {
+                        Ok(()) => {}
+                        Err(SessionError::Closed) => {
+                            debug!("the session has ended; the mode stops");
+                            return ControlFlow::Break(());
+                        }
+                        Err(error) => {
+                            let level = self.failures.level(FailureKind::Session(error));
+                            warn_or_debug!(level, ?action, %error, "a mode action failed; skipped");
+                        }
+                    }
+                }
+                PlannedAction::Chat(_) if let Some(error) = order.refusal() => {
+                    // The selection's failure was logged as itself.
+                    debug!(%error, "mode chat skipped: the hotbar slot before it wasn't selected");
+                }
+                PlannedAction::Chat(message) => match self.chat.queue(message) {
+                    Ok(line) => order.queued(line),
                     // The queue closes when the session goes, so this is no
                     // fault worth a warning (ADR-0013).
                     Err(error @ ChatError::NotOnline) => {
