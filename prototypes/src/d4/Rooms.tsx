@@ -49,7 +49,7 @@ export function Rooms({ bot }: { bot: Bot }) {
 
 /** The band: in a wide window in one row, in a small one the values take a row of their own. */
 function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
-  const [, setRoom] = useRoom();
+  const [room, setRoom] = useRoom();
   return (
     <section
       data-name="glance"
@@ -71,7 +71,11 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
         <Values bot={bot} form="line" />
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 rule-t pt-1.5">
-        <JobLine bot={bot} onOpen={() => setRoom("job")} className="flex-1 basis-52" />
+        <JobLine
+          bot={bot}
+          onOpen={room === "job" ? null : () => setRoom("job")}
+          className="flex-1 basis-52"
+        />
         <Place bot={bot} told={told} />
       </div>
     </section>
@@ -272,5 +276,9 @@ function ViewRoom({ bot }: { bot: Bot }) {
 
 /** A room that's longer than its place scrolls by itself, and the band stays. */
 function Scrolls({ children }: { children: ReactNode }) {
-  return <div className={cx("-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-1")}>{children}</div>;
+  return (
+    <div className={cx("-mx-4 -mt-1.5 min-h-0 flex-1 overflow-y-auto px-4 pt-1.5 pb-1.5")}>
+      {children}
+    </div>
+  );
 }

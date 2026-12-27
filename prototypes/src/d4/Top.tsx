@@ -113,7 +113,10 @@ function SlimLine({ bot }: { bot: Bot }) {
   );
 }
 
-/** What it does and how that goes, in one line that leads to all of it. */
+/**
+ * What it does and how that goes, in one line that leads to all of it. `onOpen` is null where all of it is in
+ * sight already: then it's no button.
+ */
 export function JobLine({
   bot,
   onOpen,
@@ -121,7 +124,7 @@ export function JobLine({
   className,
 }: {
   bot: Bot;
-  onOpen: () => void;
+  onOpen: (() => void) | null;
   /** Where it opens something over the page. */
   expanded?: boolean;
   className?: string;
@@ -129,21 +132,28 @@ export function JobLine({
   const { world } = useWorld();
   const { name, line } = useDoing(bot);
   const problem = openProblem(bot, world) !== null || bot.turns?.fault != null;
-  return (
-    <button
-      type="button"
-      data-name="job-line"
-      aria-expanded={expanded}
-      title={`${name} · ${line}`}
-      onClick={onOpen}
-      className={cx(
-        "min-w-0 truncate rounded-sm text-left underline-offset-4 hover:underline",
-        problem && "tone-warning tone-word",
-        className,
-      )}
-    >
+  const shared = {
+    "data-name": "job-line",
+    title: `${name} · ${line}`,
+    className: cx("min-w-0 truncate text-left", problem && "tone-warning tone-word", className),
+  };
+  const words = (
+    <>
       <span className="font-semibold">{name}</span>
       <span className={problem ? undefined : "text-muted-foreground"}> · {line}</span>
+    </>
+  );
+  return onOpen === null ? (
+    <p {...shared}>{words}</p>
+  ) : (
+    <button
+      type="button"
+      {...shared}
+      aria-expanded={expanded}
+      onClick={onOpen}
+      className={cx(shared.className, "rounded-sm underline-offset-4 hover:underline")}
+    >
+      {words}
     </button>
   );
 }

@@ -660,7 +660,7 @@ async function controls() {
           one.getBoundingClientRect().width > 0 &&
           one.closest("[inert]") === null &&
           !one.matches(
-            ':disabled, [aria-disabled=true], [aria-pressed=true], [aria-current], [aria-checked=true][role="radio"]',
+            ':disabled, [aria-disabled=true], [aria-pressed=true], [aria-current], [aria-checked=true][role="radio"], [aria-selected=true][role="tab"]',
           ),
       );
     };

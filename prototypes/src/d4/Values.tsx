@@ -66,7 +66,9 @@ function Value({ bot, reading, form }: { bot: Bot; reading: Reading; form: Form 
       </dt>
       <dd
         className={cx(
-          "flex items-baseline gap-2 whitespace-nowrap",
+          "flex items-baseline gap-2",
+          // A server's own text may be longer than the sidebar is wide.
+          form === "sidebar" ? "min-w-0 justify-end text-right break-words" : "whitespace-nowrap",
           form === "figures" ? "type-figure" : "font-mono text-xs font-semibold",
         )}
       >
@@ -108,7 +110,9 @@ export function Said({
           says={`${reading.text}, the server's own text`}
           why="It can't be read for certain: this is the server's own text"
         >
-          <span className={cx(quieter, form === "figures" && "text-sm")}>{reading.text}</span>
+          <span className={cx("min-w-0", quieter, form === "figures" && "text-sm")}>
+            {reading.text}
+          </span>
         </Reason>
       );
     case "missing":
