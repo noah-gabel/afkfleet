@@ -1,0 +1,37 @@
+# The rig with the address check outside the translator: the translator's network leads to the gate
+# and nowhere else, and only the gate dials the server (gate/Gate.java; S7.md, "The address check").
+#   docker compose -f compose.yaml -f compose.gate.yaml up -d --build --wait
+services:
+  gate:
+    build: gate
+    image: afkfleet-s7-gate:test
+    environment:
+      S7_ALLOW: "${S7_ALLOW-geyser}"
+      S7_HOSTILE: "${S7_HOSTILE:-0}"
+      # A server this many milliseconds away, each way; 25582 is the direct way in, just as far.
+      S7_DELAY: "${S7_DELAY:-0}"
+    ports:
+      - "127.0.0.1:25581:25568"
+      - "127.0.0.1:25582:25565"
+    dns: ["127.0.0.1"]
+    networks: [rig, inner]
+    depends_on:
+      geyser:
+        condition: service_healthy
+  translator:
+    command: ["--bind-address", "0.0.0.0:25568", "--backend-address", "gate:19132",
+              "--backend-version", "Bedrock 1.26.70", "--auth-method", "NONE"]
+    environment:
+      # What ViaBedrock's list of servers is asked about, as the translator dials the gate.
+      S7_SERVER_NAME: "${S7_SERVER_NAME:-mc.example.com}"
+    ports: !reset []
+    networks: !override [inner]
+    depends_on: !override
+      gate:
+        condition: service_started
+networks:
+  inner:
+    internal: true
+    driver_opts:
+      # Not even the host has an address in it.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

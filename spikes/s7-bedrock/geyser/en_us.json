@@ -1,0 +1,21 @@
+{
+  "chat.type.text": "<%s> %s",
+  "chat.type.announcement": "[%s] %s",
+  "commands.message.display.incoming": "%s whispers to you: %s",
+  "multiplayer.player.joined": "%s joined the game",
+  "multiplayer.player.left": "%s left the game",
+  "death.attack.genericKill": "%1$s was killed",
+  "multiplayer.disconnect.banned": "You are banned from this server",
+  "multiplayer.disconnect.banned.reason": "You are banned from this server.\nReason: %s",
+  "multiplayer.disconnect.banned_ip.reason": "Your IP address is banned from this server.\nReason: %s",
+  "multiplayer.disconnect.ip_banned": "You have been IP banned from this server",
+  "multiplayer.disconnect.not_whitelisted": "You are not white-listed on this server!",
+  "multiplayer.disconnect.duplicate_login": "You logged in from another location",
+  "multiplayer.disconnect.server_shutdown": "Server closed",
+  "multiplayer.disconnect.kicked": "Kicked by an operator",
+  "multiplayer.disconnect.server_full": "The server is full!",
+  "multiplayer.disconnect.idling": "You have been idle for too long!",
+  "multiplayer.disconnect.generic": "Disconnected",
+  "disconnect.spam": "Kicked for spamming",
+  "multiplayer.disconnect.banned.reason.default": "Banned by an operator."
+}

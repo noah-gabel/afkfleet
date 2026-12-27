@@ -1,0 +1,76 @@
+# Spike S7 (Plan.md P18.39): the Bedrock chain on this PC alone. Test-only.
+#   docker compose -f spikes/s7-bedrock/compose.yaml up --build --wait
+#   docker compose -f spikes/s7-bedrock/compose.yaml down --volumes
+# afkfleet-paper:test comes first, from `just paper-image`.
+name: afkfleet-s7
+
+services:
+  paper:
+    build: server
+    image: afkfleet-s7-paper:test
+    ports:
+      - "127.0.0.1:25580:25565"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    volumes: [floodgate:/paper/plugins/floodgate]
+    stop_grace_period: 30s
+  # The two public documents Geyser reads before its first login (geyser/Discovery.java).
+  discovery:
+    build: geyser
+    image: afkfleet-s7-geyser:test
+    command: ["-Xmx64M", "-cp", "/discovery", "Discovery", "/discovery/own.p12", "s7-rig"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 443
+    dns: ["127.0.0.1"]
+    networks:
+      rig:
+        aliases: [client.discovery.minecraft-services.net]
+  geyser:
+    build: geyser
+    image: afkfleet-s7-geyser:test
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    volumes: [floodgate:/floodgate:ro]
+    depends_on:
+      discovery:
+        condition: service_started
+      paper:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/19132"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
+  translator:
+    build: translator
+    # S7_ARCH=arm64 runs it under Docker's emulation (S7.md, point 9).
+    image: "afkfleet-s7-translator-${S7_ARCH:-amd64}:test"
+    platform: "linux/${S7_ARCH:-amd64}"
+    environment:
+      S7_LOG: "1"
+      # How a batch goes on in a menu that cancels its clicks: group, single or naive (Shifts.java).
+      S7_SHIFT: "${S7_SHIFT:-group}"
+      # What the plugin asks the server with: distance, or statistics alone (Answers.java).
+      S7_ASK: "${S7_ASK:-distance}"
+    ports:
+      - "127.0.0.1:25581:25568"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    depends_on:
+      geyser:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/25568"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
+volumes:
+  # The key Floodgate made for itself at its first start: it never leaves the rig.
+  floodgate:
+
+networks:
+  # Nothing in the rig calls out: no address translation to the outside, and (`dns` above) no
+  # names but the services' own. `internal: true` would also take the published ports away.
+  rig:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

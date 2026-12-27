@@ -1,0 +1,19 @@
+# Over compose.yaml, for Geyser as a plugin in the server instead of beside it (S7.md):
+#   docker compose -f compose.yaml -f compose.plugin.yaml up --build --wait
+services:
+  paper:
+    build:
+      context: server
+      target: paper-geyser
+    image: afkfleet-s7-paper-geyser:test
+    networks:
+      rig:
+        aliases: [geyser]
+    depends_on:
+      discovery:
+        condition: service_started
+  geyser: !reset null
+  translator:
+    depends_on: !override
+      paper:
+        condition: service_healthy

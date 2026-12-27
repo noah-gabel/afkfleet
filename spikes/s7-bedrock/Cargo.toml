@@ -1,0 +1,42 @@
+[package]
+name = "s7-bedrock"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+default-run = "s7-bedrock"
+description = "Spike S7 (Plan.md P18.39): a bot of fleet-mc's own session code, driven once on a direct connection and once through ViaProxy with a plugin of ours, ViaBedrock and Geyser. Throwaway (ADR-0060, T2)."
+
+# A workspace of its own, as spikes/toolchain-check and fuzz/ are: the repository's root
+# excludes `spikes`, and cargo would otherwise look further up and take the main checkout's
+# root for this crate's workspace.
+[workspace]
+
+[dependencies]
+# By path, as fuzz/ takes fleet-fuzz: the menu code under test is the code that ships.
+# The agent's own code, which runs a real script file (`script:` step).
+fleet-agent = { path = "../../crates/fleet-agent" }
+fleet-core = { path = "../../crates/fleet-core" }
+# `fault-injection`: its App hook lets `world` read azalea's own world (src/bin/world.rs).
+fleet-mc = { path = "../../crates/fleet-mc", features = ["fault-injection"] }
+# The root's pin, for that hook.
+azalea = { git = "https://github.com/azalea-rs/azalea", rev = "b6c40c373424ebbf5bf721a81862f6570651f5f3", version = "=0.17.0", default-features = false }
+# What the agent's own `main.rs` starts a run with.
+chrono = { version = "0.4", default-features = false, features = ["now"] }
+rustls = { version = "0.23", default-features = false }
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "process", "rt-multi-thread", "time"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt"] }
+
+# As the root's: azalea from git takes simdnbt 0.11.0 from crates.io (ADR-0055).
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# As the root's (ADR-0057): a script's hooks are held to a hook's real time.
+[profile.dev.package.rhai]
+opt-level = 3
+
+[profile.dev.package.fleet-script]
+opt-level = 3
