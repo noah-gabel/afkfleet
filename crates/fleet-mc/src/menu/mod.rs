@@ -57,6 +57,10 @@
 //!   its action ([`reply_owed`], `actions::chat`): a server may run a
 //!   command ahead of them, and the command's screen would then be one that
 //!   opened before the reply.
+//! - **A chat line and the slot in the bot's hand keep their order**
+//!   ([`line`]): a line behind a selection waits until the server has said
+//!   that it read the slot's name, and a selection behind a line until it has
+//!   read the line.
 //! - **Keys and buttons** (M8): a screen opening lets go of all of them,
 //!   and none goes down while it's open ([`screen_open`]). A sign editor
 //!   holds none back: the server never sees a client's sign screen.
@@ -81,6 +85,7 @@
 
 mod canon;
 mod hand;
+mod line;
 mod lost;
 mod own;
 #[cfg(test)]
@@ -115,6 +120,7 @@ use azalea::ecs::system::{Commands, Query, Res};
 use azalea::ecs::world::World;
 use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
+use azalea::entity::metadata::Health;
 use azalea::interact::handle_start_use_item_queued;
 use azalea::inventory::{Menu, Player};
 use azalea::loading::player_loaded_packet;
@@ -138,6 +144,8 @@ use tokio::sync::watch;
 use tracing::debug;
 
 pub(crate) use self::hand::{Dropped, drop_from_the_hand, name_before_an_action};
+use self::line::Hand;
+pub(crate) use self::line::{HandForALine, hand_for_a_line, selected_by_the_fleet, unread_line};
 pub(crate) use self::lost::placed;
 use self::own::OwnSlots;
 pub(crate) use self::own::own_slots;
@@ -195,8 +203,11 @@ pub(crate) struct Menus {
     /// facts.
     own: OwnSlots,
     /// Told of each barrier's reply, for a chat line that waits for one
-    /// ([`reply_owed`]).
+    /// ([`reply_owed`], [`hand_for_a_line`]) and a selection behind a line.
     replies: watch::Sender<()>,
+    /// The slot the fleet selected, and the last chat line: which goes ahead
+    /// of the other ([`line`]).
+    hand: Hand,
 }
 
 /// How many of the bot's slots a screen shows: its inventory's 27 and its
@@ -279,7 +290,16 @@ impl Menus {
             batch: None,
             own: OwnSlots::default(),
             replies: watch::Sender::new(()),
+            hand: Hand::default(),
         }
+    }
+
+    /// The bot enters a world, or the server configures it anew: whatever the
+    /// two said of its slots, its hand and its lines before is over.
+    fn entered_a_world(&mut self) {
+        self.own.entered_a_world();
+        self.gate.entered_a_world();
+        self.hand.entered_a_world();
     }
 
     /// Ends a batch spread over ticks, if one is kept: nothing more of it
@@ -669,8 +689,8 @@ impl Plugin for MenuPlugin {
             // The bot names its selected hotbar slot to the server, whoever
             // selected it: azalea sends it in the next tick, unless it named
             // the same one last, and then `hand` does where it must. And it
-            // says when its client has loaded. azalea sends a packet only in
-            // the game.
+            // says when its client has loaded. A chat line goes out here too,
+            // whoever sent it. azalea sends a packet only in the game.
             .add_observer(
                 |sent: On<SendGamePacketEvent>, mut bots: Query<&mut Menus, With<InGameState>>| {
                     let Ok(mut menus) = bots.get_mut(sent.sent_by) else {
@@ -678,8 +698,11 @@ impl Plugin for MenuPlugin {
                     };
                     match &sent.packet {
                         ServerboundGamePacket::SetCarriedItem(held) => {
-                            menus.own.held_named(held.slot);
+                            menus.slot_named(held.slot);
                         }
+                        ServerboundGamePacket::Chat(_)
+                        | ServerboundGamePacket::ChatCommand(_)
+                        | ServerboundGamePacket::ChatCommandSigned(_) => menus.line_sent(),
                         ServerboundGamePacket::PlayerLoaded(_) => menus.own.told_the_load(),
                         _ => {}
                     }
@@ -738,6 +761,7 @@ fn read_packets(
     mut packets: MessageReader<ReceiveGamePacketEvent>,
     unread: Res<Unread>,
     mut bots: Query<Screens, With<LocalEntity>>,
+    healths: Query<&Health, With<LocalEntity>>,
 ) {
     let mut lost = unread.into_inner().places().peekable();
     for (before, received) in packets.read().enumerate() {
@@ -750,7 +774,7 @@ fn read_packets(
         // away already, and gives it one of empty slots at the
         // configuration's end, before the next server has said anything.
         if let ClientboundGamePacket::StartConfiguration(_) = &*received.packet {
-            menus.own.entered_a_world();
+            menus.entered_a_world();
         }
         let Some(mut inventory) = inventory else {
             continue;
@@ -822,7 +846,8 @@ fn read_packets(
                 menus.reports.menu(MenuReport::SignOpened(editor));
             }
             ClientboundGamePacket::AwardStats(_) => {
-                if let Some(result) = menus.gate.barrier_answered() {
+                let alive = healths.get(bot).is_ok_and(|health| **health > 0.0);
+                if let Some(result) = menus.answered(alive) {
                     debug!(fate = %result.fate, slot = ?result.slot, "a click's barrier was answered");
                     menus.own.ended(result.fate);
                     menus.reports.menu(MenuReport::Clicked(result));
@@ -831,7 +856,7 @@ fn read_packets(
             }
             ClientboundGamePacket::Login(_) => {
                 ended(&mut menus, &mut commands, bot);
-                menus.own.entered_a_world();
+                menus.entered_a_world();
             }
             ClientboundGamePacket::Respawn(respawn) => {
                 ended(&mut menus, &mut commands, bot);
@@ -1108,9 +1133,11 @@ pub(crate) fn pace(
     }
 }
 
-/// An action whose barrier had no reply in time is unanswered.
+/// An action whose barrier had no reply in time is unanswered, and a
+/// selection grows a tick older.
 fn expire(mut bots: Query<&mut Menus, With<LocalEntity>>) {
     for mut menus in &mut bots {
+        menus.hand.tick();
         if !menus.gate.is_pending() {
             continue;
         }

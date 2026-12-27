@@ -1,0 +1,366 @@
+//! A chat line or a command right behind a hotbar selection (Plan.md P18.36;
+//! ADR-0065's amendment of 2026-12-27): with which item in its hand does the
+//! server run it?
+//!
+//! Two different items lie in two hotbar slots. The bot holds the other one,
+//! selects the wanted one and sends a command that takes what's in the hand:
+//! `/ah sell <price>` on Paper, where the harness lists at once (`harness
+//! confirm off`), and `/data modify … from entity @s SelectedItem.id` on
+//! vanilla, which only an operator may run. A vanilla server has no command
+//! for everyone that reads the hand.
+//!
+//! **The two servers take a command and a packet from two queues,** the
+//! command as a task of the server's, the slot's name as a packet, so the
+//! order they were sent in says nothing. The `MEASURE` lines say how many of
+//! each order's tries met which item. Each order runs on a server with
+//! nothing to do and on one that lags.
+
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+use fleet_core::chat::ChatMessage;
+use fleet_core::mc::{SessionError, SessionHandle as _};
+use fleet_core::mode::{GameAction, HotbarSlot};
+
+use crate::checks::ticks_pass;
+use crate::harness::{Mode, Server, WITHIN, within};
+use crate::live::{at, replace, selects, the_servers_held, until};
+use crate::screens::{Bench, FEET, NAME};
+
+/// The slots the two items lie in, and what they are.
+const WANTED: u8 = 2;
+const OTHER: u8 = 5;
+const WANTED_ITEM: &str = "minecraft:diamond";
+const OTHER_ITEM: &str = "minecraft:cobblestone";
+/// How often each order is tried.
+const TRIES: usize = 20;
+/// The first slot of the hotbar in window 0.
+const HOTBAR: u16 = 36;
+/// The chest east of the bot, on vanilla.
+const CHEST: (i32, i32, i32) = (2, FEET, 0);
+
+/// The orders a script's calls can have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Order {
+    /// `hotbar.select(wanted); chat.send(…)`.
+    SelectLine,
+    /// `menu.close(); hotbar.select(wanted); chat.send(…)`.
+    CloseSelectLine,
+    /// `menu.close(); chat.send(…); hotbar.select(other)`: the line waits
+    /// for the close's reply, and is meant for the slot before.
+    CloseLineSelect,
+    /// `chat.send(…); hotbar.select(other)`: the line has nothing to wait
+    /// for and goes out at once.
+    LineSelect,
+}
+
+/// Which of the servers it is: the command that takes what's in the hand,
+/// and where its record is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Vanilla,
+    Paper,
+}
+
+impl Kind {
+    fn line(self, number: usize) -> String {
+        match self {
+            Self::Paper => format!("/ah sell {number}"),
+            Self::Vanilla => format!(
+                "/data modify storage afkfleet:hand met.t{number} set from entity @s SelectedItem.id"
+            ),
+        }
+    }
+
+    /// What each line met so far, by its number.
+    async fn met(self, bench: &Bench) -> BTreeMap<usize, String> {
+        match self {
+            Self::Paper => (bench.server.log().await.lines())
+                .filter_map(|line| {
+                    let (_, record) = line.split_once("harness-listed ")?;
+                    let field = |name: &str| {
+                        (record.split(' '))
+                            .find_map(|field| field.strip_prefix(name)?.strip_prefix('='))
+                    };
+                    // "7" or "7.00": the harness keeps the price as it was typed.
+                    let price = field("price")?.split('.').next()?.parse().ok()?;
+                    Some((price, field("item")?.to_owned()))
+                })
+                .collect(),
+            Self::Vanilla => (bench.rcon("data get storage afkfleet:hand met").await)
+                .split_once('{')
+                .map_or("", |(_, met)| met)
+                .trim_end_matches('}')
+                .split(", ")
+                .filter_map(|entry| {
+                    let (number, item) = entry.split_once(": ")?;
+                    let number = number.trim_matches('"').strip_prefix('t')?;
+                    Some((number.parse().ok()?, item.trim_matches('"').to_owned()))
+                })
+                .collect(),
+        }
+    }
+
+    async fn opens_a_screen(self, bench: &Bench) {
+        match self {
+            Self::Paper => {
+                bench.rcon(&format!("harness open {NAME} ah")).await;
+                bench.screen("Auction House").await;
+            }
+            Self::Vanilla => {
+                let (x, y, z) = CHEST;
+                let (x, y, z) = (f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5);
+                bench.use_at(x, y, z).await;
+                bench.screen("Chest").await;
+            }
+        }
+    }
+}
+
+fn select(slot: u8) -> GameAction {
+    let slot = HotbarSlot::try_from(slot).unwrap();
+    GameAction::SelectHotbarSlot { slot }
+}
+
+fn message(text: &str) -> ChatMessage {
+    ChatMessage::try_from(text).unwrap()
+}
+
+/// The two items are where they belong, and the bot holds `held`.
+async fn is_ready(bench: &Bench, held: u8) {
+    let missing = |known: &_, slot: u8, item: &str| {
+        at(known, HOTBAR + u16::from(slot)).as_deref() != Some(&format!("1 {item}"))
+    };
+    let known = until(bench, "the hotbar", |_| true).await;
+    for (slot, item) in [(WANTED, WANTED_ITEM), (OTHER, OTHER_ITEM)] {
+        if missing(&known, slot, item) {
+            replace(bench, &format!("hotbar.{slot}"), &format!("{item} 1")).await;
+        }
+    }
+    until(bench, "the two items", |known| {
+        !missing(known, WANTED, WANTED_ITEM) && !missing(known, OTHER, OTHER_ITEM)
+    })
+    .await;
+    selects(bench, held).await;
+    let deadline = Instant::now() + WITHIN;
+    while the_servers_held(bench).await != held {
+        assert!(Instant::now() < deadline, "the server has another slot");
+    }
+}
+
+/// Tries `order` [`TRIES`] times, the lines numbered from `first`. Returns
+/// how many of them met each item, and the lines the session didn't send.
+async fn tries(
+    bench: &Bench,
+    kind: Kind,
+    order: Order,
+    first: usize,
+) -> (BTreeMap<String, usize>, usize) {
+    let mut met = BTreeMap::new();
+    let mut unsent = 0;
+    for number in first..first + TRIES {
+        let held = match order {
+            Order::CloseLineSelect | Order::LineSelect => WANTED,
+            Order::SelectLine | Order::CloseSelectLine => OTHER,
+        };
+        is_ready(bench, held).await;
+        if matches!(order, Order::CloseSelectLine | Order::CloseLineSelect) {
+            kind.opens_a_screen(bench).await;
+            bench.close().await;
+        }
+        let line = bench.session.send_chat(message(&kind.line(number)));
+        let sent = match order {
+            Order::CloseLineSelect | Order::LineSelect => {
+                let (sent, ()) = within("a line and a selection", async {
+                    tokio::join!(biased; line, bench.perform(select(OTHER)))
+                })
+                .await;
+                sent
+            }
+            Order::SelectLine | Order::CloseSelectLine => {
+                bench.perform(select(WANTED)).await;
+                within("a line", line).await
+            }
+        };
+        if sent.is_err() {
+            assert_eq!(sent, Err(SessionError::TimedOut));
+            unsent += 1;
+            continue;
+        }
+        let item = within("the line's record", async {
+            loop {
+                if let Some(item) = kind.met(bench).await.remove(&number) {
+                    return item;
+                }
+                ticks_pass(&bench.session, 1).await;
+            }
+        })
+        .await;
+        if kind == Kind::Paper {
+            // The bot sees it gone too, or the next try would believe it's there.
+            let slot = if item == WANTED_ITEM { WANTED } else { OTHER };
+            until(bench, "the listed item gone", |known| {
+                at(known, HOTBAR + u16::from(slot)).as_deref() == Some("")
+            })
+            .await;
+        }
+        *met.entry(item).or_insert(0) += 1;
+    }
+    (met, unsent)
+}
+
+/// Every order on this server as it is now, `load` naming it: what went
+/// wrong, one line each.
+async fn every_order(bench: &Bench, kind: Kind, load: &str, first: &mut usize) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for order in [
+        Order::SelectLine,
+        Order::CloseSelectLine,
+        Order::CloseLineSelect,
+        Order::LineSelect,
+    ] {
+        let (met, unsent) = tries(bench, kind, order, *first).await;
+        *first += TRIES;
+        let line = format!(
+            "{} {load}: {order:?}: met {met:?}, not sent {unsent}",
+            bench.name
+        );
+        eprintln!("MEASURE {line}");
+        if met != BTreeMap::from([(WANTED_ITEM.to_owned(), TRIES)]) {
+            wrong.push(line);
+        }
+    }
+    wrong
+}
+
+/// The numbers of the lines that met an item, up to now.
+async fn records(bench: &Bench, kind: Kind) -> Vec<usize> {
+    kind.met(bench).await.into_keys().collect()
+}
+
+/// A server that stands still says nothing, so nobody knows which slot a line
+/// would meet: it isn't sent, not then and not once the server goes on. The
+/// next one is.
+async fn a_server_that_stands_still(bench: &Bench, kind: Kind, first: usize) {
+    is_ready(bench, OTHER).await;
+    bench.freeze().await;
+    let answer = within("a selection and a line", async {
+        // The selection itself waits a moment at most, for the last line.
+        let selected = bench.session.perform(select(WANTED)).await;
+        assert_eq!(selected, Ok(()));
+        bench.session.send_chat(message(&kind.line(first))).await
+    })
+    .await;
+    bench.thaw();
+
+    assert_eq!(answer, Err(SessionError::TimedOut));
+    // A line that was sent would have been run by the time a later one is.
+    let next = first + 1;
+    let sent = within("the next line", async {
+        // The server may still catch up.
+        loop {
+            let sent = bench.session.send_chat(message(&kind.line(next))).await;
+            if sent != Err(SessionError::TimedOut) {
+                return sent;
+            }
+        }
+    })
+    .await;
+    assert_eq!(sent, Ok(()));
+    within("the next line's record", async {
+        while !records(bench, kind).await.contains(&next) {
+            ticks_pass(&bench.session, 1).await;
+        }
+    })
+    .await;
+    let met = kind.met(bench).await;
+    assert_eq!(met.get(&next).map(String::as_str), Some(WANTED_ITEM));
+    assert!(!met.contains_key(&first), "{met:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_a_line_behind_a_selection_the_server_doesnt_take_isnt_sent() {
+    let vanilla = Bench::new(Server::start(Mode::Offline).await, "vanilla").await;
+    vanilla.rcon(&format!("op {NAME}")).await;
+    a_server_that_stands_still(&vanilla, Kind::Vanilla, 1).await;
+    within("disconnect", vanilla.session.disconnect()).await;
+    drop(vanilla);
+
+    let paper = Bench::new(Server::start_paper().await, "paper").await;
+    paper.rcon("harness reset").await;
+    paper.rcon("harness confirm off").await;
+    a_server_that_stands_still(&paper, Kind::Paper, 1).await;
+
+    // A plugin that refuses the slot: the server names the old one again.
+    is_ready(&paper, OTHER).await;
+    paper.rcon("harness holds cancel").await;
+    paper.perform(select(WANTED)).await;
+    let refused = within(
+        "a line",
+        paper.session.send_chat(message(&Kind::Paper.line(11))),
+    )
+    .await;
+    paper.rcon("harness holds allow").await;
+    assert_eq!(refused, Err(SessionError::TimedOut));
+    assert_eq!(the_servers_held(&paper).await, OTHER);
+
+    // Selected again, it's taken.
+    paper.perform(select(WANTED)).await;
+    let taken = within(
+        "a line",
+        paper.session.send_chat(message(&Kind::Paper.line(12))),
+    )
+    .await;
+    assert_eq!(taken, Ok(()));
+    within("the line's record", async {
+        while !records(&paper, Kind::Paper).await.contains(&12) {
+            ticks_pass(&paper.session, 1).await;
+        }
+    })
+    .await;
+    let met = Kind::Paper.met(&paper).await;
+    assert_eq!(met.get(&12).map(String::as_str), Some(WANTED_ITEM));
+    assert!(!met.contains_key(&11), "{met:?}");
+    within("disconnect", paper.session.disconnect()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_a_line_behind_a_selection_on_paper() {
+    let bench = Bench::new(Server::start_paper().await, "paper").await;
+    bench.rcon("harness reset").await;
+    bench.rcon("harness confirm off").await;
+    // An operator isn't kicked for so many commands in a row.
+    bench.rcon(&format!("op {NAME}")).await;
+    let mut first = 1;
+
+    let mut wrong = every_order(&bench, Kind::Paper, "idle", &mut first).await;
+    // Nearly a whole tick: what comes in meanwhile is taken together, in the
+    // wait for the next one.
+    bench.rcon("harness busy 45").await;
+    wrong.extend(every_order(&bench, Kind::Paper, "busy", &mut first).await);
+    // Longer than a tick may take: the server never waits for its next one.
+    bench.rcon("harness busy 60").await;
+    wrong.extend(every_order(&bench, Kind::Paper, "lagging", &mut first).await);
+
+    assert_eq!(wrong, Vec::<String>::new());
+    within("disconnect", bench.session.disconnect()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_a_line_behind_a_selection_on_vanilla() {
+    let bench = Bench::new(Server::start(Mode::Offline).await, "vanilla").await;
+    bench.rcon(&format!("op {NAME}")).await;
+    let (x, y, z) = CHEST;
+    bench
+        .rcon(&format!("setblock {x} {y} {z} minecraft:chest"))
+        .await;
+    let mut first = 1;
+
+    let mut wrong = every_order(&bench, Kind::Vanilla, "idle", &mut first).await;
+    // Four ticks a second: a packet waits for the next, a command doesn't.
+    bench.rcon("tick rate 4").await;
+    wrong.extend(every_order(&bench, Kind::Vanilla, "slowed", &mut first).await);
+
+    assert_eq!(wrong, Vec::<String>::new());
+    within("disconnect", bench.session.disconnect()).await;
+}

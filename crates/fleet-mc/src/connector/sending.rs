@@ -32,7 +32,8 @@ use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::s_client_command::Action as ClientCommand;
 use azalea::protocol::packets::game::{
     ClientboundAwardStats, ClientboundGamePacket, ClientboundOpenScreen, ClientboundOpenSignEditor,
-    ClientboundStartConfiguration, ServerboundGamePacket,
+    ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundStartConfiguration,
+    ServerboundGamePacket,
 };
 use azalea::registry::builtin::{EntityKind, MenuKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
@@ -53,13 +54,14 @@ use super::app::{build_app, event_channel};
 use super::driver::ClientSlot;
 use super::session::{McSession, Parts, REPLY_PATIENCE};
 use crate::actions::Chatted;
+use crate::actions::Turn;
 use crate::command_tree::MessageCommands;
 use crate::config::McConfig;
 use crate::events::{EventSink, LivenessStamps, McEvents, RespawnWatchPlugin, bridge};
 use crate::host::McHostPool;
 use crate::script::Held;
-use crate::signing::{SigningPlugin, SigningState};
-use crate::testing::{Wire, sent};
+use crate::signing::{Signing, SigningPlugin, SigningState};
+use crate::testing::{Wire, respawn, sent};
 
 const BOT: MinecraftEntityId = MinecraftEntityId(7);
 const FEET: Vec3 = Vec3::new(2.5, 64.0, -1.5);
@@ -81,6 +83,8 @@ struct Scene {
     events: McEvents,
     /// The window of the screen the server opened last.
     window: i32,
+    /// Where the session's chat signing is.
+    signing: Arc<watch::Sender<SigningState>>,
     /// What lives as long as the session.
     _kept: Kept,
 }
@@ -111,6 +115,7 @@ impl Scene {
         sink.forward(&Event::Spawn);
         let control = sink.control();
         let (signing_tx, signing) = watch::channel(SigningState::new(false));
+        let signing_tx = Arc::new(signing_tx);
         let (commands_tx, commands) = watch::channel(MessageCommands::default());
         let handed = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&handed);
@@ -119,7 +124,7 @@ impl Scene {
             event_channel().0,
             SigningPlugin {
                 online: false,
-                state: Arc::new(signing_tx),
+                state: Arc::clone(&signing_tx),
                 commands: Arc::new(commands_tx),
             },
             RespawnWatchPlugin(control.clone()),
@@ -181,6 +186,7 @@ impl Scene {
             handed,
             events,
             window: 0,
+            signing: signing_tx,
             _kept: (pool, sink, stopped, ended, Box::new(world)),
         };
         scene.frames(3);
@@ -279,6 +285,29 @@ impl Scene {
         read
     }
 
+    /// The server says which hotbar slot is selected, as one does at a join
+    /// and one that takes a selection back.
+    fn holds(&mut self, slot: u32) {
+        self.receives(&ClientboundGamePacket::SetHeldSlot(
+            ClientboundSetHeldSlot { slot },
+        ));
+    }
+
+    /// The server says how much health the bot has.
+    fn has_health(&mut self, health: f32) {
+        self.receives(&ClientboundGamePacket::SetHealth(ClientboundSetHealth {
+            health,
+            food: 20,
+            saturation: 5.0,
+        }));
+    }
+
+    /// The bot selects slot 4, and the server doesn't hear of it by itself:
+    /// no game tick runs.
+    async fn selects(&self) {
+        assert_eq!(Way::HotbarSlot.ask(self).of(&self.session).await, Ok(()));
+    }
+
     /// The server's reply to a statistics request.
     fn answers_a_request(&mut self) {
         self.receives(&reply());
@@ -326,6 +355,14 @@ async fn polled(asked: &mut Asked) -> Option<Result<(), SessionError>> {
         biased;
         answer = asked => Some(answer),
         () = ready(()) => None,
+    }
+}
+
+/// `asked` as far as it is by now: still waiting, or its answer.
+async fn now(mut asked: Asked) -> Result<Asked, Result<(), SessionError>> {
+    match polled(&mut asked).await {
+        Some(answer) => Err(answer),
+        None => Ok(asked),
     }
 }
 
@@ -571,7 +608,9 @@ async fn a_line_right_before_a_configuration_is_on_the_wire_before_it(#[case] wa
 fn a_refused_text_isnt_sent_and_its_reason_comes_back() {
     let mut scene = Scene::in_the_game();
 
-    let sent = crate::actions::chat(&scene.client, "hello there", true, || Err("unsigned"));
+    let sent = crate::actions::chat(&scene.client, "hello there", Turn::FIRST, || {
+        Err("unsigned")
+    });
     scene.frames(3);
 
     assert!(matches!(sent, Ok(Chatted::Refused("unsigned"))), "{sent:?}");
@@ -586,7 +625,9 @@ fn outside_the_game_state_no_other_reason_is_asked_for() {
     let mut scene = Scene::in_the_game();
     scene.is_configured_anew();
 
-    let sent = crate::actions::chat(&scene.client, "hello there", true, || Err("unsigned"));
+    let sent = crate::actions::chat(&scene.client, "hello there", Turn::FIRST, || {
+        Err("unsigned")
+    });
 
     assert!(matches!(sent, Err(SessionError::NotInWorld)), "{sent:?}");
 }
@@ -805,4 +846,500 @@ async fn a_text_that_waits_when_a_configuration_starts_is_refused_and_not_sent()
 #[test]
 fn a_text_waits_a_second_at_most() {
     assert_eq!(REPLY_PATIENCE, Duration::from_secs(1));
+}
+
+// --- A text and the hotbar slot in the bot's hand (P18.36) ---
+
+/// How many of `packets` are what `way` sends.
+fn count(packets: &[ServerboundGamePacket], way: Way) -> usize {
+    packets.iter().filter(|packet| way.sends(packet)).count()
+}
+
+/// Where the first packet `is` finds is among `packets`.
+fn place(
+    packets: &[ServerboundGamePacket],
+    is: impl Fn(&ServerboundGamePacket) -> bool,
+) -> Option<usize> {
+    packets.iter().position(is)
+}
+
+/// A command that uses the item in the hand is run with the slot the server
+/// has selected. It takes the slot's name and the command from two queues, so
+/// the text waits for its word that it has read the name.
+#[rstest]
+#[tokio::test]
+async fn a_text_right_behind_a_selection_waits_until_the_server_has_read_the_slot(
+    #[values(Way::Command, Way::ChatLine)] text: Way,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.selects().await;
+
+    let asked = scene.starts(text).await;
+    let read = scene.paper_answers();
+
+    assert_eq!(count(&read, text), 0, "it overtakes the slot: {read:?}");
+    let named = place(&read, |packet| Way::HotbarSlot.sends(packet));
+    let question = place(&read, asks_for_statistics);
+    assert!(named.is_some() && named < question, "{read:?}");
+    let asked = asked.expect("the text waits for the server's reply");
+    assert_eq!(within(asked).await, Ok(()));
+    let handed = scene.handed();
+    assert_eq!(count(&handed, text), 1, "sent once: {handed:?}");
+}
+
+/// Once the server has said so, no later text waits or asks, however many
+/// come, nor does one behind a selection of the slot it has already.
+#[tokio::test]
+async fn a_text_with_no_new_slot_before_it_costs_nothing() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    let first = scene.starts(Way::Command).await;
+    scene.paper_answers();
+    let first = within(first.expect("it waits for the slot's reply")).await;
+    scene.frames(3);
+    scene.handed();
+
+    let second = within(Way::Command.ask(&scene).of(&scene.session)).await;
+    let after_the_second = scene.handed();
+    scene.selects().await;
+    scene.frames(3);
+    let third = within(Way::Command.ask(&scene).of(&scene.session)).await;
+    let after_the_third = scene.handed();
+
+    assert_eq!([first, second, third], [Ok(()); 3]);
+    for sent in [after_the_second, after_the_third] {
+        assert_eq!(count(&sent, Way::Command), 1, "{sent:?}");
+        assert_eq!(count(&sent, Way::HotbarSlot), 0, "{sent:?}");
+        assert!(!sent.iter().any(asks_for_statistics), "{sent:?}");
+    }
+}
+
+/// A script closes a screen, selects a slot and sends a command, in one hook:
+/// the slot goes out while the close's reply is still to come, so the text
+/// waits for one round trip, not for two.
+#[tokio::test]
+async fn a_text_behind_a_close_and_a_selection_waits_for_both_together() {
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.selects().await;
+
+    let asked = scene.starts(Way::Command).await;
+    let first_trip = scene.handed();
+    // The close's reply, and the slot's.
+    scene.answers_a_request();
+    let _ = scene.session.observe().await;
+    let after_the_closes = scene.handed();
+    scene.answers_a_request();
+    let answer = within(asked.expect("the text waits for the server's replies")).await;
+
+    let named = place(&first_trip, |packet| Way::HotbarSlot.sends(packet));
+    let questions = first_trip
+        .iter()
+        .filter(|packet| asks_for_statistics(packet));
+    assert!(named.is_some(), "{first_trip:?}");
+    assert_eq!(questions.count(), 2, "{first_trip:?}");
+    assert_eq!(count(&after_the_closes, Way::Command), 0);
+    assert_eq!(answer, Ok(()));
+    assert_eq!(count(&scene.handed(), Way::Command), 1);
+}
+
+/// Where the server never says so, nobody knows what the command would meet:
+/// it isn't sent, and its caller hears that no answer came in time. Once the
+/// word is there, the next one goes out.
+#[rstest]
+#[tokio::test]
+async fn a_text_isnt_sent_where_the_server_never_says_that_it_read_the_slot(
+    #[values(Way::Command, Way::ChatLine)] text: Way,
+) {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.selects().await;
+
+    let refused = within(text.ask(&scene).of(&scene.session)).await;
+    scene.frames(3);
+    let handed = scene.handed();
+    scene.answers_a_request();
+    let next = within(text.ask(&scene).of(&scene.session)).await;
+
+    assert_eq!(refused, Err(SessionError::TimedOut));
+    assert_eq!(count(&handed, text), 0, "{handed:?}");
+    assert_eq!(next, Ok(()));
+    assert_eq!(count(&scene.handed(), text), 1);
+}
+
+/// A statistics reply that got lost leaves every later one a request behind
+/// (P18.37). A text behind a selection asks once more then, and goes out: it
+/// isn't refused until the bot reconnects.
+#[tokio::test]
+async fn a_text_behind_a_selection_gets_over_a_lost_reply() {
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(Way::Close);
+    // The reply to this close never comes.
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.handed();
+    scene.selects().await;
+    let mut asked = scene.starts(Way::Command).await;
+    let mut trips = 0;
+
+    let answer = within(async {
+        while let Some(text) = &mut asked {
+            if let Some(answer) = polled(text).await {
+                return answer;
+            }
+            let read = scene.handed();
+            for _ in read.iter().filter(|packet| asks_for_statistics(packet)) {
+                trips += 1;
+                scene.answers_a_request();
+            }
+            // A job's round trip, so the loop doesn't spin.
+            let _ = scene.session.observe().await;
+        }
+        Ok(())
+    })
+    .await;
+
+    assert_eq!(answer, Ok(()));
+    assert_eq!(
+        trips, 2,
+        "its own question, and one more for the lost reply"
+    );
+}
+
+/// When a server takes a selection back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TakenBack {
+    BeforeTheText,
+    WhileItWaits,
+    /// The same, on a server that reads the selection only then, seconds after
+    /// it was made.
+    WhileItWaitsAndLate,
+}
+
+/// A plugin may take a selection back: the server names the old slot again,
+/// before or after the text was asked for. The text was meant for the slot the
+/// script selected, so it isn't sent.
+#[rstest]
+#[tokio::test]
+async fn a_text_isnt_sent_where_the_server_took_the_selection_back(
+    #[values(
+        TakenBack::BeforeTheText,
+        TakenBack::WhileItWaits,
+        TakenBack::WhileItWaitsAndLate
+    )]
+    when: TakenBack,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    if when == TakenBack::WhileItWaitsAndLate {
+        scene.frames(100);
+    }
+    let answer = if when == TakenBack::BeforeTheText {
+        scene.frames(1);
+        scene.holds(0);
+        within(Way::Command.ask(&scene).of(&scene.session)).await
+    } else {
+        let asked = scene.starts(Way::Command).await;
+        scene.holds(0);
+        scene.answers_a_request();
+        within(asked.expect("the text waits for the server's reply")).await
+    };
+    scene.frames(3);
+
+    assert_eq!(answer, Err(SessionError::TimedOut));
+    assert_eq!(count(&scene.handed(), Way::Command), 0);
+}
+
+/// A Paper server doesn't take a slot's name from a dead player, and says
+/// nothing of it: the reply behind the name means nothing then. So the slot is
+/// named again, and the text waits until a reply finds the bot alive.
+#[tokio::test]
+async fn a_text_behind_a_slot_that_was_read_from_a_dead_bot_waits_on() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    let asked = scene.starts(Way::Command).await;
+    let mut asked = asked.expect("the text waits for the server's reply");
+    scene.handed();
+
+    scene.has_health(0.0);
+    scene.answers_a_request();
+    let while_dead = polled(&mut asked).await;
+    let _ = scene.session.observe().await;
+    let named_again = scene.handed();
+    scene.has_health(20.0);
+    scene.answers_a_request();
+    let answer = match while_dead {
+        Some(answer) => answer,
+        None => within(asked).await,
+    };
+
+    assert_eq!(while_dead, None);
+    assert_eq!(count(&named_again, Way::Command), 0, "{named_again:?}");
+    let named = place(&named_again, |packet| Way::HotbarSlot.sends(packet));
+    let question = place(&named_again, asks_for_statistics);
+    assert!(named.is_some() && named < question, "{named_again:?}");
+    assert_eq!(answer, Ok(()));
+    assert_eq!(count(&scene.handed(), Way::Command), 1);
+}
+
+/// By then a script has seen which slot it has, and a text it sends is meant
+/// for that one.
+#[tokio::test]
+async fn a_while_after_the_server_took_a_selection_back_a_text_goes_out() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    scene.frames(1);
+    scene.holds(0);
+    let at_once = within(Way::Command.ask(&scene).of(&scene.session)).await;
+
+    scene.frames(5);
+    let mut asked = scene.starts(Way::Command).await;
+    let answer = within(async {
+        loop {
+            scene.paper_answers();
+            scene.frames(10);
+            match &mut asked {
+                None => return Ok(()),
+                Some(text) => match polled(text).await {
+                    Some(Ok(())) => return Ok(()),
+                    // Refused, and asked for again.
+                    Some(Err(_)) => asked = scene.starts(Way::Command).await,
+                    None => {
+                        let _ = scene.session.observe().await;
+                    }
+                },
+            }
+        }
+    })
+    .await;
+
+    assert_eq!(at_once, Err(SessionError::TimedOut));
+    assert_eq!(answer, Ok::<(), SessionError>(()));
+}
+
+/// A server that selects a slot by itself later is a server's own business:
+/// a text goes out at once, as before.
+#[tokio::test]
+async fn a_slot_the_server_selects_holds_no_text() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.holds(3);
+    scene.frames(3);
+    scene.handed();
+
+    let asked = within(Way::Command.ask(&scene).of(&scene.session)).await;
+
+    assert_eq!(asked, Ok(()));
+    let handed = scene.handed();
+    assert_eq!(handed.len(), 1, "the command alone: {handed:?}");
+}
+
+/// After a death a vanilla server says nothing of the slot it has selected,
+/// and it isn't always the bot's (ADR-0063, B4). A text that comes before the
+/// bot's own tick names it.
+#[tokio::test]
+async fn a_text_after_a_death_waits_until_the_server_has_read_the_slot_again() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    let first = scene.starts(Way::Command).await;
+    scene.paper_answers();
+    let first = within(first.expect("it waits for the slot's reply")).await;
+    scene.frames(1);
+    scene.receives(&respawn());
+    scene.handed();
+
+    let asked = scene.starts(Way::Command).await;
+    let read = scene.paper_answers();
+
+    assert_eq!(first, Ok(()));
+    assert_eq!(count(&read, Way::Command), 0, "{read:?}");
+    assert_eq!(count(&read, Way::HotbarSlot), 1, "{read:?}");
+    let asked = asked.expect("the text waits for the server's reply");
+    assert_eq!(within(asked).await, Ok(()));
+}
+
+/// In another world nothing that was selected before it counts: the server
+/// names its slot there, and a text costs nothing.
+#[tokio::test]
+async fn a_selection_before_a_configuration_holds_no_text_after_it() {
+    let mut scene = Scene::in_the_game();
+    scene.selects().await;
+    scene.frames(1);
+    scene.is_configured_anew();
+    scene
+        .client
+        .ecs
+        .write()
+        .entity_mut(scene.bot)
+        .insert(JoinedClientBundle::default());
+    scene.handed();
+
+    let asked = within(Way::Command.ask(&scene).of(&scene.session)).await;
+
+    assert_eq!(asked, Ok(()));
+    let handed = scene.handed();
+    assert_eq!(handed.len(), 1, "the command alone: {handed:?}");
+}
+
+/// `menu.close(); chat.send(…); hotbar.select(n)`: the text waits for the
+/// close's reply, and is meant for the slot before. So the selection waits
+/// behind the text, and until the server has said that it has read it: a
+/// server may take the slot's name ahead of a command that went out before.
+#[tokio::test]
+async fn a_selection_behind_a_text_that_waits_goes_out_once_the_server_has_read_the_text() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    let text = scene.starts(Way::Command).await;
+    let selection = scene.starts(Way::HotbarSlot).await;
+    let selection = now(selection.expect("a selection is a job of the host's")).await;
+    let selection = selection.expect("the selection waits behind the text");
+    scene.frames(3);
+    let before_the_reply = scene.handed();
+
+    // The close's reply: the text goes out, and nothing of the selection.
+    scene.answers_a_request();
+    let text = within(text.expect("the text waits for the close's reply")).await;
+    let selection = now(selection).await;
+    let selection = selection.expect("the selection waits for the server's word");
+    let _ = scene.session.observe().await;
+    scene.frames(3);
+    let behind_the_text = scene.handed();
+    // The reply behind the text.
+    scene.answers_a_request();
+    let selection = within(selection).await;
+    scene.frames(3);
+    let at_last = scene.handed();
+
+    assert_eq!(count(&before_the_reply, Way::HotbarSlot), 0);
+    assert_eq!(text, Ok(()));
+    let sent = place(&behind_the_text, |packet| Way::Command.sends(packet));
+    let question = place(&behind_the_text, asks_for_statistics);
+    assert!(sent.is_some() && sent < question, "{behind_the_text:?}");
+    assert_eq!(count(&behind_the_text, Way::HotbarSlot), 0);
+    assert_eq!(selection, Ok(()));
+    assert_eq!(count(&at_last, Way::HotbarSlot), 1, "{at_last:?}");
+}
+
+/// The same behind a text that waits for the bot's chat to be signed.
+#[tokio::test]
+async fn a_selection_behind_a_line_that_waits_for_its_signature_waits_too() {
+    let mut scene = Scene::in_the_game();
+    let joined = Some(tokio::time::Instant::now());
+    let signs = |signing| {
+        scene.signing.send_replace(SigningState {
+            signing,
+            in_game_since: joined,
+        });
+    };
+    signs(Signing::Pending);
+    let line = scene.starts(Way::ChatLine).await;
+    let selection = scene.starts(Way::HotbarSlot).await;
+    let selection = now(selection.expect("a selection is a job of the host's")).await;
+    let selection = selection.expect("the selection waits behind the line");
+    let too_early = scene.handed();
+
+    signs(Signing::Ready);
+    let line = within(line.expect("the line waits for its signature")).await;
+    let sent = scene.handed();
+    let selection = now(selection).await;
+    let selection = selection.expect("the selection waits for the server's word");
+    let _ = scene.session.observe().await;
+    scene.answers_a_request();
+    let selection = within(selection).await;
+
+    assert_eq!(too_early, []);
+    assert_eq!(line, Ok(()));
+    assert_eq!(count(&sent, Way::ChatLine), 1, "{sent:?}");
+    assert_eq!(selection, Ok(()));
+}
+
+/// A text behind that selection keeps its place behind it: it's meant for the
+/// new slot.
+#[tokio::test]
+async fn texts_and_a_selection_between_them_keep_their_order() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    let mut waiting: Vec<Asked> = Vec::new();
+    for way in [Way::Command, Way::HotbarSlot, Way::ChatLine] {
+        waiting.extend(scene.starts(way).await);
+    }
+    let mut sent = Vec::new();
+
+    within(async {
+        while !waiting.is_empty() {
+            let read = scene.handed();
+            for _ in read.iter().filter(|packet| asks_for_statistics(packet)) {
+                scene.answers_a_request();
+            }
+            sent.extend(read);
+            let mut still = Vec::new();
+            for mut asked in core::mem::take(&mut waiting) {
+                match polled(&mut asked).await {
+                    Some(answer) => assert_eq!(answer, Ok(())),
+                    None => still.push(asked),
+                }
+            }
+            waiting = still;
+            let _ = scene.session.observe().await;
+        }
+    })
+    .await;
+    sent.extend(scene.handed());
+
+    let of = |way: Way| place(&sent, |packet| way.sends(packet));
+    let (command, slot, line) = (of(Way::Command), of(Way::HotbarSlot), of(Way::ChatLine));
+    assert!(
+        command.is_some() && command < slot && slot < line,
+        "{sent:?}"
+    );
+}
+
+/// Only a name that goes out can overtake the text. The slot the server has
+/// already goes out in none, and a selection long after the text overtakes
+/// nothing: here no time counts as short.
+#[rstest]
+#[case::of_the_slot_it_has(Duration::from_secs(20), 4)]
+#[case::long_after_the_text(Duration::ZERO, 0)]
+#[tokio::test]
+async fn a_selection_that_cant_overtake_a_text_costs_nothing(
+    #[case] patience: Duration,
+    #[case] held: u32,
+) {
+    let mut scene = Scene::with_patience(patience);
+    scene.holds(held);
+    assert_eq!(Way::Command.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.handed();
+
+    let selected = within(Way::HotbarSlot.ask(&scene).of(&scene.session)).await;
+
+    assert_eq!(selected, Ok(()));
+    let handed = scene.handed();
+    assert!(!handed.iter().any(asks_for_statistics), "{handed:?}");
+}
+
+/// A server that never answers holds no selection for longer than a text's own
+/// wait, counted from when the text went out.
+#[tokio::test]
+async fn a_selection_behind_a_text_goes_out_after_the_wait_where_the_server_never_answers() {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    assert_eq!(Way::Command.ask(&scene).of(&scene.session).await, Ok(()));
+
+    let selected = within(Way::HotbarSlot.ask(&scene).of(&scene.session)).await;
+    scene.frames(3);
+
+    assert_eq!(selected, Ok(()));
+    let handed = scene.handed();
+    assert!(
+        handed.iter().any(asks_for_statistics),
+        "it asked: {handed:?}"
+    );
+    assert_eq!(count(&handed, Way::HotbarSlot), 1, "{handed:?}");
 }

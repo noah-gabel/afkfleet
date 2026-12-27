@@ -496,7 +496,7 @@ impl Bench {
 
     /// Freezes the server's container right after a keep-alive came, so
     /// the server's 15 s keep-alive check never sees the pause.
-    async fn freeze(&self) {
+    pub(crate) async fn freeze(&self) {
         let before = lock(&self.wire).keep_alives;
         within("a keep-alive", async {
             while lock(&self.wire).keep_alives == before {
@@ -507,7 +507,7 @@ impl Bench {
         self.server.frozen(true);
     }
 
-    fn thaw(&self) {
+    pub(crate) fn thaw(&self) {
         self.server.frozen(false);
     }
 

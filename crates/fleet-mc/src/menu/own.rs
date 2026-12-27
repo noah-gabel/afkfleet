@@ -272,6 +272,17 @@ impl OwnSlots {
         }
     }
 
+    /// Nobody knows any more which hotbar slot the server has selected.
+    pub(super) const fn held_unknown(&mut self) {
+        self.held = None;
+    }
+
+    /// Whether `slot` is the one that was named last, by the server or to it.
+    pub(super) fn is_held(&self, slot: impl TryInto<u8>) -> bool {
+        let slot = slot.try_into().ok();
+        self.held.is_some() && slot == self.held.map(HotbarSlot::get)
+    }
+
     /// The server named the hotbar slot `held` as selected, or the bot named
     /// it to the server. One no hotbar has changes nothing: a vanilla client
     /// and azalea leave it out.

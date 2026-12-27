@@ -24,7 +24,9 @@
 //! an attack, a swap of the hands, a drop and a release of the use button go
 //! out at once. The slot goes ahead of each ([`name_before_an_action`]). A use
 //! needs none of it: it's queued, and azalea sends it behind the slot it
-//! names in the same tick (`connector::app`'s tests hold that).
+//! names in the same tick (`connector::app`'s tests hold that). A chat line
+//! needs more than that, since a server doesn't take the two in the order they
+//! went out in ([`line`](super::line)).
 //!
 //! **What the drop key takes** ([`drop_from_the_hand`]) leaves the bot's own
 //! copy at once, as on a vanilla client. The server says nothing of a drop it
@@ -128,6 +130,22 @@ pub(super) fn name_the_slot(
 /// heard that the bot's client has loaded too (measured on vanilla and Paper
 /// 26.4.1).
 pub(crate) fn name_before_an_action(world: &mut World, bot: Entity) {
+    name_if(world, bot, |menus, selected| {
+        menus.own.wants_named(selected, true)
+    });
+}
+
+/// The same for a chat line behind a slot the fleet selected: that one is
+/// named wherever nobody knows which one the server has.
+pub(super) fn name_for_a_line(world: &mut World, bot: Entity) {
+    name_if(world, bot, |menus, selected| {
+        !menus.own.is_held(selected.get())
+    });
+}
+
+/// Names the hotbar slot `bot` holds, if azalea named another one last or
+/// `wanted` says so.
+fn name_if(world: &mut World, bot: Entity, wanted: impl FnOnce(&Menus, HotbarSlot) -> bool) {
     if world.get::<InGameState>(bot).is_none() {
         return;
     }
@@ -138,9 +156,7 @@ pub(crate) fn name_before_an_action(world: &mut World, bot: Entity) {
     let last_sent = world.get::<LastSentSelectedHotbarSlot>(bot);
     let wanted = HotbarSlot::try_from(inventory.selected_hotbar_slot)
         .ok()
-        .filter(|selected| {
-            is_unsaid(*selected, last_sent) || menus.own.wants_named(*selected, true)
-        });
+        .filter(|selected| is_unsaid(*selected, last_sent) || wanted(menus, *selected));
     if let Some(selected) = wanted {
         world.trigger(naming(bot, selected));
         world.entity_mut(bot).insert(said(selected));
