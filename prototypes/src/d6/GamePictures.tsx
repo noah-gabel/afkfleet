@@ -282,9 +282,9 @@ const WhereItLooks = ({ version, places }: { version: string; places: readonly s
 /** The same on a PC with neither of the two launchers it looks at. */
 const NowhereToLook = () => (
   <p data-name="nowhere-to-look">
-    They come from Minecraft's own file. afkfleet looks for it at the Minecraft Launcher and at
-    Prism, and neither is on this PC: download it from Mojang, who makes the game, or choose the
-    file. The pictures never leave this PC.
+    They come from the game's own file, made by Mojang. afkfleet looks for it at the Minecraft
+    Launcher and at Prism, and neither is on this PC: download it, or choose it. The pictures never
+    leave this PC.
   </p>
 );
 

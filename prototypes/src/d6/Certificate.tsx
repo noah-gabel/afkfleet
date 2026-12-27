@@ -204,7 +204,7 @@ function Fingerprints({
         <dd key={one} data-name="fingerprint" className="font-mono text-note break-all select-text">
           {one}
           {unnamed?.(one) === true ? (
-            <span className="font-sans font-semibold"> (not in the invitation)</span>
+            <span className="font-sans font-semibold break-normal"> (not in the invitation)</span>
           ) : null}
         </dd>
       ))}
