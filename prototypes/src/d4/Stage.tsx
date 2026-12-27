@@ -293,7 +293,7 @@ function OverStage({
           data-name={`over-${what}`}
           className="flex max-h-full min-h-0 w-full flex-col surface-sheet m-0! outline-none"
         >
-          <div className="flex shrink-0 items-center justify-between gap-3 px-3.5 pt-1.5 pb-0.5">
+          <div className="flex shrink-0 items-center justify-between gap-3 px-3.5 pt-1.5">
             <h2 className="flex items-center gap-2 type-section">
               <Icon aria-hidden className="size-4 text-muted-foreground" />
               {name}
@@ -308,7 +308,7 @@ function OverStage({
               <XIcon aria-hidden />
             </Button>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 pt-0.5 pb-1.5">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 pt-1 pb-1.5">
             {children}
           </div>
         </section>
