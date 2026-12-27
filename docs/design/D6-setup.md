@@ -3,7 +3,7 @@
 - **Status:** decided on 2026-12-26: option E with the new first screens, and 24 open points (D6-1 to D6-25 in [decisions.md](decisions.md)). The options and the recommendations below are left as they were written, as the record; where a decision went another way, the decision counts.
 - **Date:** 2026-12-25
 - **Builds on:** [D1](D1-structure.md) (the column, "Add a bot", Connection reachable before signing in), [D2](D2-look-and-motion.md) (sheets for choosing, inline for confirming), [D3](D3-modes.md) (a job in a few steps), [D9](D9-presets.md) (D9-3: "Where do your bots play?" only says where the first bot will play), and the build track's spikes [S4](../spikes/S4.md) (the launchers) and [S1](../spikes/S1.md) (the takeover).
-- **Prototype:** the options below, clickable, inside the decided structure and look, on the design track's local branch.
+- **Prototype:** the chosen way, clickable, inside the decided structure and look, on the design track's local branch. Until 2026-12-26 it held all five options below; a build of that state is kept beside it, outside git.
 
 ## The problem
 Two things are asked of a person once, and neither has a design.
@@ -335,6 +335,43 @@ Built on 2026-12-26, as the user asked after trying A to D.
 **Not checked,** by the user's word: the task in A to D and in E with the first screens as they were, on the last commit; the buttons of the 23 screens only A, B, C or D have.
 
 **What the prototype pretends** in this round, beside the table further down: Microsoft's page signs in by itself, and its ends come from "Make it happen", as does an admin's word; every six digits are right but `000000` and the ones just used; the addresses are made up, the releases page's among them; nothing is connected to, downloaded, started or read on the PC.
+
+### The fourth round: the prototype as it was decided
+Built on 2026-12-26 and 27, after D6-1 to D6-25. **The prototype shows one way now:** option E with the new first screens, and every answer in it. Options A to D, the first screens as they were, the page for the next six digits, the "Ready" page and the dropped shortcut are gone from it; an old link to one of them opens D6 as it is.
+
+**The task, counted again:**
+
+| As | Pages | Clicks | Fields | By keys alone | Before |
+|---|---|---|---|---|---|
+| Member, Admin | 18 | 19 | 5 | 50 × Tab | 20, 20, 6 |
+| Owner | 16 | 17 | 4 | 46 × Tab | 17, 18, 4 |
+| Owner, the very first time (new) | 17 | 19 | 4 | 50 × Tab | - |
+
+The pages that went are the next six digits (D6-6) and "Ready" (D6-8).
+
+**What building it showed:**
+- **CurseForge is a choice of its own** in "Which Minecraft do you use?" (D6-17), with the saved entry, as the official launcher has it.
+- **The list of instances** (D6-18): "Mine isn't in the list" is its last card. Under the list one quiet line says where the names come from: "afkfleet read the names of the folders in Prism's instances folder. It opened no file, so one you renamed may still have its first name here." **A folder's name says nothing certain about the Minecraft version in it,** so the list can't warn about a wrong one; that shows in the test. An empty list can't say why it's empty, so its sentence names both reasons.
+- **The typed name asks for the instance's folder,** with how to find it in the launcher, since the list shows folder names too.
+- **"You have 10 of 10 accounts" stands before the first page of "Add a bot"** (D6-23), so "too many bots" is no end after Microsoft's sign-in any more. If an admin raises the limit while the note is open, it says so and its button becomes "Add a bot".
+- **Raising a limit** is one line in a Member's row on the admin's people screen: "10 of 10 accounts", "Raise the limit", a number from 11 to 100 and an inline yes. A raised limit can go back to 10. D5 draws that screen properly.
+- **"Start when approved"** (D6-20): when the approval comes while that page is open, the button becomes "Start AfkBot1", and the line under it changes in its place, so nothing moves (D2-8).
+- **"No recovery codes saved"** (D6-22) is the card's first thing, before the first bot. "Later" puts it behind the other things; it comes back when nothing else is due, and at the next visit. Profile's 2FA row says it too. New codes come in a sheet. **Not shown:** whether making new codes asks for the password again; the build track has to say how that works today.
+- **The notice after a new Minecraft version** (D6-25) has a line and a button only for what applies: whoever never fetched the pictures reads nothing about them.
+- **The Owner's first time,** when their sign-in was just made on the host, is shown: their 2FA and their recovery codes come first, then the same guide.
+- **Two faults found by looking at the pictures:** ticking the recovery codes moved them at the large size (fixed), and on "How your account is handled" the part that scrolled took the focus (fixed: nothing there scrolls now).
+
+**The helper's eighteen small decisions** where the answers left something open are among these; none changes a D6-n.
+
+**Checked on 2026-12-27,** on the last commit, each run alone:
+- **The task,** as a Member, an Admin, the Owner and the Owner at their very first time, by mouse and by keys alone at both sizes, in the friends' file and in the user's own: 32 runs, nothing failed.
+- **The pictures:** every way walked without a failure, 409 pictures. The ones looked at show what was decided.
+- **Every button and every stop of the Tab key:** the helper's run of all 83 screens of D6, in the three looks at both sizes, one small commit before the last (which only draws an axe as an axe): no dead button, every focus shown whole. Run again on the last commit for the guide's 7 screens and the 18 of "Your Minecraft": the same.
+- **The contrast** of the same 83 screens, in both files, both themes and both sizes, by the helper: nothing below its limit. On the admin's people screen the focus outline of two older buttons touches a neighbour at one place; neither is D6's.
+- **What the door takes and refuses:** 31 cases hold.
+- **D1's, D3's and D9's own checks** (`check-d2.mjs`): all 18 hold. Their pictures, by the helper: D1's and D3's ways walked without a failure. In D9's one click ran out of time while the PC went to sleep in the middle of the run; the same ways walked twice afterwards without a failure. The sleep is the likely cause, not a proven one.
+
+**Not checked:** the contrast in the two looks that weren't chosen; `measure-d2.mjs`'s measurements of time and motion, since the motion didn't change.
 
 ## What the reviews found
 Two reviewers who hadn't seen the work, on 2026-12-25, from 185 screenshots without the game's textures. What they showed to be false in this document is left standing above, as the record, and named here.
