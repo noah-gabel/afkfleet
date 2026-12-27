@@ -16,14 +16,21 @@ const LOOK: Record<BotState, string> = {
   taken: "rounded-[2px] bg-info",
 };
 
-export function StateDot({ state }: { state: BotState }) {
+export function StateDot({
+  state,
+  isLast = false,
+}: {
+  state: BotState;
+  /** Only what it was is known: there's no connection to the fleet. */
+  isLast?: boolean;
+}) {
   return (
     <span
       data-name="state-dot"
       aria-hidden="true"
       className="absolute -right-1 -bottom-1 inline-flex size-3.5 items-center justify-center rounded-full bg-background"
     >
-      <span className={cx("size-2.5 motion-fade", LOOK[state])} />
+      <span className={cx("size-2.5 motion-fade", LOOK[isLast ? "stopped" : state])} />
     </span>
   );
 }

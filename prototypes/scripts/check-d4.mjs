@@ -101,14 +101,17 @@ async function openMiner(page) {
   await cell(page, 0).evaluate((one) => one.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
 }
-/** The bar's right is the one on a bot somebody else shared: from its first filled slot to its last empty one. */
+/**
+ * The bar's right is the one on a bot somebody else shared: from its first filled slot to its last empty one,
+ * without the first of all, which its job uses.
+ */
 async function dragOnShared(page) {
   await openMiner(page);
   const labels = [];
   for (let at = 0; at < 36; at += 1) {
     labels.push(await labelOf(page, at));
   }
-  const from = labels.findIndex((one) => !one.endsWith("empty"));
+  const from = labels.findIndex((one, at) => at > 0 && !one.endsWith("empty"));
   const to = labels.findLastIndex((one) => one.endsWith("empty"));
   const [name] = labels[from].split(",");
   await drag(page, from, to);
@@ -603,11 +606,8 @@ const CHECKS = {
       const was = before.map((one) => one.replace(/\d+ of 36/, ""));
       expect(String(during) === String(was), `it changed to "${during}"`);
       await page.waitForTimeout(10_500);
+      await says(page, "Its armor and offhand aren't known while it has a menu open.");
       const worn = await wordsOf(page, "worn");
-      expect(
-        worn.includes("Its armor and offhand aren't known while it has a menu open."),
-        `it says "${worn}"`,
-      );
       expect(/\d+ of 36 slots used/.test(worn), "the count is gone, and all 36 are known");
     },
   },

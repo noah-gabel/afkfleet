@@ -4,12 +4,15 @@
 // or quick actions has no such card (D3-4).
 import { MapPinIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
+import { usePlaceShown } from "../../frame/page";
 import { useControls, useManages } from "../../frame/rights";
 import { type Activity, useActivity } from "../../shared/activity";
 import { openProblem, Problem } from "../../shared/bot/Problem";
+import { isOnline } from "../../shared/bot/state";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { usePreset } from "../../shared/preset";
 import { Button, Panel } from "../../shared/ui";
+import { isLost, isPlaceKnown } from "../../shared/world/facts";
 import { isOnSpot, postHere } from "../../shared/world/post";
 import type { Bot, JobId } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
@@ -165,25 +168,51 @@ function withOwnSpots(other: JobSetup, own: JobSetup, bot: Bot): JobSetup {
   return next;
 }
 
-/** Whether the bot is on its spot, and for who manages it where that is. */
+/**
+ * Whether the bot is on its spot, and for who manages it where that is, unless they keep that behind a button
+ * on its page (D4). What isn't known now isn't said as if it were.
+ */
 function SpotLine({ bot }: { bot: Bot }) {
+  const { world } = useWorld();
   const manages = useManages()(bot);
+  const isShown = usePlaceShown();
   const { turns } = bot;
   const post = turns?.plan.post;
   if (turns === null || post === undefined) {
     return null;
   }
   // Somebody without Manage is told whether, never where.
-  const where = manages ? placeWords(post) : null;
+  const where = manages && isShown ? placeWords(post) : null;
   const isOn = isOnSpot(turns);
+  const isKnown = isPlaceKnown(world, bot);
+  if (!isKnown && !isLost(world) && isOnline(bot)) {
+    return (
+      <p data-name="spot-line" className="flex items-start gap-1.5 text-note text-muted-foreground">
+        <MapPinIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+        Whether it's on its spot isn't known right now
+      </p>
+    );
+  }
+  if (!isKnown && where === null) {
+    return null;
+  }
+  const says = !isKnown
+    ? "Its spot"
+    : isLost(world)
+      ? isOn
+        ? "Was on its spot"
+        : "Wasn't on its spot"
+      : isOn
+        ? "On its spot"
+        : "Not on its spot";
   return (
     <p data-name="spot-line" className="flex items-start gap-1.5 text-note text-muted-foreground">
       <MapPinIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="min-w-0">
-        {isOn ? "On its spot" : "Not on its spot"}
+        {says}
         {where === null ? null : (
           <>
-            {isOn ? ": " : ", which is "}
+            {isOn || !isKnown ? ": " : ", which is "}
             <span className="font-mono text-xs">{where}</span>
           </>
         )}

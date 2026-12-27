@@ -13,7 +13,14 @@ import { useShowsEdition } from "../../shared/bot/edition";
 import { PowerButton } from "../../shared/bot/PowerButton";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { QuickAction } from "../../shared/bot/QuickAction";
-import { isHere, isOnline, isUnfinished, stateOf, stateSince } from "../../shared/bot/state";
+import {
+  isGone,
+  isHere,
+  isOnline,
+  isUnfinished,
+  stateOf,
+  stateSince,
+} from "../../shared/bot/state";
 import { Vitals } from "../../shared/bot/Vitals";
 import { money, plural } from "../../shared/format";
 import { BotTile } from "../../shared/icons";
@@ -25,6 +32,7 @@ import { usePreset, useReads } from "../../shared/preset";
 import { useShell } from "../../shared/shell";
 import { Badge, Button, cx, EditionMark, Empty, ScreenHead, StatusLine } from "../../shared/ui";
 import { wasAsked } from "../../shared/world/change";
+import { isLost } from "../../shared/world/facts";
 import { serverNameOf } from "../../shared/world/jobs";
 import type { ActionId, Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
@@ -163,7 +171,7 @@ function BotCard({
 }) {
   const { world } = useWorld();
   const { openBot } = useShell();
-  const { word, tone } = stateOf(bot);
+  const { word, tone } = stateOf(bot, isLost(world));
   const activity = useActivity();
   const controls = useControls()(bot);
   const fixFirst = useAlternative("fix");
@@ -251,7 +259,9 @@ function CardParts({ bot, isNew }: { bot: Bot; isNew: boolean }) {
       <CardProblem bot={bot} shown={needsYou && !isNew} />
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         {/* A row of the game's hearts is wide, and says by itself what it is. */}
-        {page?.vitals === "off" ? null : <Vitals bot={bot} short nameless={tight && textured} />}
+        {page?.vitals === "off" || (page?.stopped === "gone" && isGone(bot)) ? null : (
+          <Vitals bot={bot} short nameless={tight && textured} />
+        )}
         {activity?.CardValues !== undefined ? (
           <activity.CardValues bot={bot} />
         ) : reads.balance ? (

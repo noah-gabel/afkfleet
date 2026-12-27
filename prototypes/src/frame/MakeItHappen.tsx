@@ -37,10 +37,12 @@ const TOLD: readonly { what: MadeFact; label: string }[] = [
   { what: "fleet-lost", label: "The connection to the fleet drops" },
   { what: "fleet-back", label: "The connection to the fleet is back" },
   { what: "unread", label: "Its balance can't be read: the server's own text" },
+  { what: "long-value", label: "The balance's line is very long" },
   { what: "no-stars", label: "The sidebar has no line “Stars” any more" },
   { what: "readable", label: "Every value can be read again" },
   { what: "job-uses", label: "The job uses the inventory now, for 12 seconds" },
   { what: "refuse-next", label: "The server refuses the next move" },
+  { what: "lose-next", label: "The next move's answer gets lost" },
 ];
 
 const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
@@ -112,6 +114,9 @@ const AT_PLAY: readonly { what: MadeSetup; label: string }[] = [
   { what: "held-over", label: "sam hands it back" },
   { what: "own-ca", label: "The fleet has a certificate of its own" },
 ];
+
+/** The two of them that change what can be done on a bot's page, for D4. */
+const BY_OTHERS = AT_PLAY.filter(({ what }) => what === "held" || what === "held-over");
 
 export function MakeItHappen({
   servers,
@@ -195,13 +200,24 @@ export function MakeItHappen({
                 all={TOLD}
                 why={(what) => cannotMakeFact(world, what, bot)}
                 isNext={(what) =>
-                  what === "refuse-next" && world.facts?.bots[bot]?.refuses === true
+                  (what === "refuse-next" && world.facts?.bots[bot]?.refuses === true) ||
+                  (what === "lose-next" && world.facts?.bots[bot]?.loses === true)
                 }
                 onMake={(what) => {
                   act({ type: "make-fact", what, bot });
                   setOpen(false);
                 }}
               />
+              {world.setup === null ? null : (
+                <Entries
+                  all={BY_OTHERS}
+                  why={(what) => cannotMakeSetup(world, what)}
+                  onMake={(what) => {
+                    act({ type: "setup", step: makeSetup(world, what) });
+                    setOpen(false);
+                  }}
+                />
+              )}
             </>
           ) : null}
           {servers ? (

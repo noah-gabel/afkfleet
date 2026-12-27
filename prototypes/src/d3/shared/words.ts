@@ -122,8 +122,21 @@ export function doingLine(bot: Bot): string {
 
 export type Phase = "running" | "waiting" | "next" | "asked" | "away";
 
+/** Which of the bot's numbers are known now. Only D4 has any that aren't. */
+export interface Knows {
+  balance: boolean;
+  stars: boolean;
+  hunger: boolean;
+}
+const KNOWS_ALL: Knows = { balance: true, stars: true, hunger: true };
+
 /** How it is with the task `key` of `bot`: its phase, and that in words. */
-export function taskState(bot: Bot, key: string, clock: number): { phase: Phase; text: string } {
+export function taskState(
+  bot: Bot,
+  key: string,
+  clock: number,
+  knows = KNOWS_ALL,
+): { phase: Phase; text: string } {
   const { turns } = bot;
   const task = turns?.plan.tasks.find((one) => one.key === key);
   if (turns === null || task === undefined) {
@@ -171,7 +184,7 @@ export function taskState(bot: Bot, key: string, clock: number): { phase: Phase;
     case "every":
       return { phase: "next", text: `next in ${next}` };
     case "level":
-      return { phase: "next", text: levelWords(bot, task, task.when.value, next) };
+      return { phase: "next", text: levelWords(bot, task, task.when.value, next, knows) };
     case "full":
       return { phase: "next", text: "when the inventory is full" };
     case "schedule":
@@ -200,17 +213,25 @@ export function nextWords(due: number, clock: number, zone: string): string {
   return `${momentWords(at, zone)} (${cityOf(zone)}), ${awayWords(at, now, zone)}`;
 }
 
-/** How far a bot is from the level a task waits for; `next` is when it may act. */
-function levelWords(bot: Bot, task: Task, level: number, next: string): string {
+/**
+ * How far a bot is from the level a task waits for; `next` is when it may act. How much it has is said only
+ * while that's known.
+ */
+function levelWords(bot: Bot, task: Task, level: number, next: string, knows: Knows): string {
   switch (task.kind) {
     case "payout":
+      if (!knows.balance) {
+        return `pays out from ${amount(level)} on. How much it has isn't known now`;
+      }
       return bot.balance > level
         ? `has ${money(bot.balance)}, pays out in ${next}`
         : `has ${money(bot.balance)} of ${amount(level)}`;
     case "eat":
-      return `hunger ${bot.hunger}, eats below ${level}`;
+      return knows.hunger ? `hunger ${bot.hunger}, eats below ${level}` : `eats below ${level}`;
     case "stars":
-      return `has ${count(bot.stars)} of ${count(level)} stars`;
+      return knows.stars
+        ? `has ${count(bot.stars)} of ${count(level)} stars`
+        : `buys once it has ${count(level)} stars`;
     default:
       return "";
   }

@@ -36,10 +36,14 @@ export const SWITCHES = {
   editions: ["always", "both"],
   /** Which right moves an item. */
   moving: ["control", "manage"],
-  /** The job uses the inventory just then: it wins, the move waits, or the job is paused for it. */
-  busy: ["refuse", "wait", "pause"],
+  /** The job uses the inventory just then: the move waits, the job wins, or it's paused for the move. */
+  busy: ["wait", "refuse", "pause"],
   /** Where the bot stands: in sight, or behind a press. */
   place: ["sight", "asked"],
+  /** A bot that has left its server: only that it isn't online, or what it had then. */
+  stopped: ["gone", "last"],
+  /** Who gets the live view of a bot somebody shared: it shows where the bot stands. */
+  viewers: ["manage", "everyone"],
   /** Whether the live view is on when the page opens. */
   view: ["off", "on"],
   ground: ["moving", "dark", "bright"],
@@ -63,8 +67,10 @@ export const PAGE_START: PageSwitches = {
   cards: ["balance"],
   editions: "always",
   moving: "control",
-  busy: "refuse",
+  busy: "wait",
   place: "sight",
+  stopped: "gone",
+  viewers: "manage",
   view: "off",
   ground: "moving",
   vitals: "on",
@@ -134,3 +140,15 @@ export function useRoom(): [RoomId, (room: RoomId) => void] {
   const held = useContext(BotPageContext);
   return [held?.room ?? "job", held?.setRoom ?? (() => {})];
 }
+
+/**
+ * Whether where the bot stands is in sight on its page, which one press decides for all of it: the line of
+ * its own, and the spot on its job's card. Null outside D4's page, where nothing hides it.
+ */
+export const PlaceContext = createContext<{
+  isShown: boolean;
+  setShown: (shown: boolean) => void;
+} | null>(null);
+
+/** Whether the coordinates may be in sight here. */
+export const usePlaceShown = (): boolean => useContext(PlaceContext)?.isShown ?? true;

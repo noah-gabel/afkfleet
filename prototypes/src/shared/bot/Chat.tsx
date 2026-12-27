@@ -5,6 +5,7 @@ import { useControls } from "../../frame/rights";
 import { arrive, relocate } from "../motion/acts";
 import { cx, Panel } from "../ui";
 import { hourOf } from "../world/change";
+import { isLost } from "../world/facts";
 import type { Bot, ChatLine } from "../world/types";
 import { useWorld } from "../world/world";
 import { isHere, isOnline } from "./state";
@@ -98,7 +99,12 @@ export function ChatLines({ bot, lines, clock, className }: Shown & { className:
     known.current = last;
     // What the bot itself says, somebody just wrote here: they want to see it.
     const isOwn = before !== undefined && lines.at(-1)?.from === bot.name;
-    if (element === null || before === last || !(follows.current || isOwn)) {
+    if (element === null || !(follows.current || isOwn)) {
+      return;
+    }
+    if (before === last) {
+      // Nothing new, and what's there may have become longer.
+      element.scrollTop = element.scrollHeight;
       return;
     }
     const was = element.scrollTop;
@@ -115,6 +121,22 @@ export function ChatLines({ bot, lines, clock, className }: Shown & { className:
       }
     }
   }, [last, lines, bot.name]);
+  // It's at its end also where nothing new came: the list got another width or height, or its letters did.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element === null) {
+      return;
+    }
+    const toEnd = () => {
+      if (follows.current) {
+        element.scrollTop = element.scrollHeight;
+      }
+    };
+    const watch = new ResizeObserver(toEnd);
+    watch.observe(element);
+    void document.fonts.ready.then(toEnd);
+    return () => watch.disconnect();
+  }, []);
   /** The hour whose sales were just opened: they may be below what the list shows. */
   const toShow = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -185,17 +207,18 @@ export function ChatLines({ bot, lines, clock, className }: Shown & { className:
 
 /** The line to say something back, for who controls the bot. */
 export function ChatSay({ bot }: { bot: Bot }) {
-  const { act } = useWorld();
+  const { world, act } = useWorld();
   const controls = useControls()(bot);
   const [text, setText] = useState("");
-  const online = isHere(bot);
+  const lost = isLost(world);
+  const online = isHere(bot) && !lost;
   return controls ? (
     <form
       className="mt-2 flex gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         const said = text.trim();
-        if (said !== "" && bot.state === "online") {
+        if (said !== "" && bot.state === "online" && !lost) {
           act({ type: "say", bot: bot.name, text: said });
           setText("");
         }
@@ -204,7 +227,13 @@ export function ChatSay({ bot }: { bot: Bot }) {
       <input
         type="text"
         aria-label={`Say something as ${bot.name}`}
-        placeholder={online ? `Say something as ${bot.name}` : "Only while it's online"}
+        placeholder={
+          online
+            ? `Say something as ${bot.name}`
+            : lost
+              ? "Only with a connection to the fleet"
+              : "Only while it's online"
+        }
         disabled={!online}
         value={text}
         maxLength={256}

@@ -4,17 +4,19 @@ import { VALUE_NAMES } from "../frame/page";
 import { Badge } from "../shared/ui";
 import { serverNameOf } from "../shared/world/jobs";
 import type { Bot } from "../shared/world/types";
-import { useReadable, useReadings, useSwitches } from "./told";
+import { useReadable, useReadings, useSwitches, useTold } from "./told";
 import { Said } from "./Values";
 
 export function CardValues({ bot }: { bot: Bot }) {
   const { cards } = useSwitches();
   const ids = useReadable(bot, cards);
   const readings = useReadings(bot, ids ?? []);
+  const { isHidden } = useTold(bot);
   if (ids === null) {
     return <Badge>{serverNameOf(bot)}</Badge>;
   }
-  return readings.length === 0 ? null : (
+  // Of a bot that isn't there: its state says so, and dashes would say no more.
+  return readings.length === 0 || isHidden ? null : (
     <dl
       data-name="card-values"
       className="ml-auto flex flex-wrap items-end justify-end gap-x-4 gap-y-1"

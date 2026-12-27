@@ -12,13 +12,14 @@ import { isUnfinished } from "../shared/bot/state";
 import { Moves } from "../shared/motion/Moves";
 import { PauseUpdates, useUpdates } from "../shared/pause";
 import { cx } from "../shared/ui";
+import { isLost } from "../shared/world/facts";
 import type { Bot, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { Health } from "./Health";
+import { Health, NotOnline } from "./Health";
 import { Place } from "./Place";
 import { Slots } from "./Slots";
 import { JobLine, Top } from "./Top";
-import { type BotTold, quietWords, useTold } from "./told";
+import { type BotTold, useTold } from "./told";
 import { Values } from "./Values";
 import { useView, ViewFrame, ViewSwitch } from "./View";
 
@@ -50,6 +51,18 @@ export function Rooms({ bot }: { bot: Bot }) {
 /** The band: in a wide window in one row, in a small one the values take a row of their own. */
 function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
   const [room, setRoom] = useRoom();
+  if (told.isHidden) {
+    return (
+      <section
+        data-name="glance"
+        aria-label="At a glance"
+        className="flex shrink-0 flex-col gap-2 surface-card pad-card"
+      >
+        <NotOnline bot={bot} told={told} />
+        <JobLine bot={bot} onOpen={room === "job" ? null : () => setRoom("job")} />
+      </section>
+    );
+  }
   return (
     <section
       data-name="glance"
@@ -63,20 +76,21 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
           <Slots bot={bot} told={told} only="hotbar" />
         </div>
       </div>
-      {told.quiet === "never-online" ? (
-        <p data-name="never-online" className="text-muted-foreground">
-          {quietWords(told.quiet, bot)}
-        </p>
-      ) : (
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 empty:hidden">
         <Values bot={bot} form="line" />
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 rule-t pt-1.5">
+        <Place bot={bot} told={told} />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rule-t pt-2">
         <JobLine
           bot={bot}
           onOpen={room === "job" ? null : () => setRoom("job")}
-          className="flex-1 basis-52"
+          className="flex-1 basis-72"
         />
-        <Place bot={bot} told={told} />
+        {told.quiet === "offline" ? (
+          <span className="text-note text-muted-foreground">
+            Last known, from when it was online
+          </span>
+        ) : null}
       </div>
     </section>
   );
@@ -188,6 +202,7 @@ function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
 
 function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
   const Cards = useActivity()?.Cards;
+  const { world } = useWorld();
   const isCompact = useIsCompact();
   const updates = useUpdates(bot, (event) => event.bot === bot.name);
   switch (room) {
@@ -195,7 +210,11 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
       return (
         <Scrolls>
           <div className="grid gap-cards @min-[42rem]/bot:grid-cols-2">
-            <Moves className="flex min-w-0 flex-col gap-cards">
+            <Moves
+              as="fieldset"
+              disabled={isLost(world)}
+              className="flex min-w-0 flex-col gap-cards"
+            >
               {Cards === undefined ? null : <Cards bot={bot} />}
             </Moves>
             <Moves className="flex min-w-0 flex-col gap-cards">
@@ -209,12 +228,16 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
       return (
         <Scrolls>
           <section aria-label="Inventory" data-name="inventory" className="surface-card pad-card">
-            <Slots
-              bot={bot}
-              told={told}
-              large={!isCompact}
-              beside={(details, line) => <Beside line={line}>{details}</Beside>}
-            />
+            {told.isHidden ? (
+              <NotOnline bot={bot} told={told} />
+            ) : (
+              <Slots
+                bot={bot}
+                told={told}
+                large={!isCompact}
+                beside={(details, line) => <Beside line={line}>{details}</Beside>}
+              />
+            )}
           </section>
         </Scrolls>
       );
@@ -271,7 +294,7 @@ function ViewRoom({ bot }: { bot: Bot }) {
       className="flex min-h-0 flex-1 flex-col gap-2 surface-card pad-card"
     >
       <ViewSwitch view={view} />
-      <ViewFrame on={view.on} className="min-h-0 flex-1" />
+      {view.needs === null ? <ViewFrame on={view.on} className="min-h-0 flex-1" /> : null}
     </section>
   );
 }

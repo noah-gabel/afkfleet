@@ -21,14 +21,22 @@ const QUESTIONS: { readonly [K in SwitchId]: { title: string; names: Record<stri
   busy: {
     title: "When the job is using the inventory",
     names: {
-      refuse: "The move is refused",
       wait: "The move waits",
+      refuse: "The move is refused",
       pause: "The job is paused",
     },
   },
   place: {
     title: "Where it stands",
     names: { sight: "Always in sight", asked: "Behind a button" },
+  },
+  stopped: {
+    title: "A stopped bot shows",
+    names: { gone: "That it isn't online", last: "What it last carried" },
+  },
+  viewers: {
+    title: "The live view on a shared bot",
+    names: { manage: "Needs Manage", everyone: "For everyone who sees the bot" },
   },
   view: { title: "The live view opens", names: { off: "Off", on: "On" } },
   ground: {

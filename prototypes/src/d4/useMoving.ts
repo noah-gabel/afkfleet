@@ -1,13 +1,13 @@
-// Moving an item, by hand or by the keys. It isn't moved here: it's sent to the bot, and until the answer
-// comes the item stays lifted over its goal. Then it lands (motion/useStacks.ts sees it in its new slot) or
-// it goes back to where it was, so a move always ends. While something is held, what the bot does meanwhile
-// changes the held stack's number and the other slots where they are, and moves nothing under the pointer
-// (D2-8); a stack the bot has used up is gone from the hand too, and a line says so.
+// Moving an item, by hand or by the keys. It isn't moved here: once it's let go it goes back to its own slot,
+// and where it should go is told to whoever asked, which sends it to the bot. It's drawn at its goal only once
+// it's there (motion/useStacks.ts sees it in its new slot), so nothing on the page is ahead of the bot. While
+// something is held, what the bot does meanwhile changes the held stack's number and the other slots where
+// they are, and moves nothing under the pointer (D2-8); a stack the bot has used up is gone from the hand too,
+// and a line says so.
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { drive, holdAt, settle } from "../shared/motion/engine";
 import { mannerOf } from "../shared/motion/styles";
 import { between } from "../shared/motion/useStacks";
-import { cannotLie, isSame, type Move } from "../shared/world/facts";
 import type { Item } from "../shared/world/types";
 
 /** How far a pointer goes before it moves a stack: less is a press. */
@@ -47,32 +47,31 @@ export function useMoving(
   {
     slots,
     can,
-    move,
-    said,
+    cannotTake,
+    cannotPut,
     onTake,
-    onSend,
+    onPut,
     onFail,
   }: {
     slots: readonly (Item | null)[];
-    /** Whether the person can move anything now. */
+    /** Whether the person can move anything now, and no move is on its way. */
     can: boolean;
-    /** The move that's on its way. */
-    move: Move | null;
-    /** Another number once a move has ended. */
-    said: number | null;
+    /** Why what lies there can't be taken; null if it can. */
+    cannotTake: (from: number) => string | null;
+    /** Why it can't be put there; null if it can. */
+    cannotPut: (from: number, to: number) => string | null;
     /** The pointer has taken one. */
     onTake: () => void;
-    onSend: (from: number, to: number) => void;
-    /** It went back before anything was sent, and why. */
+    /** It should go there. By now it's on its way back to its own slot. */
+    onPut: (from: number, to: number) => void;
+    /** It stays where it is, and why. */
     onFail: (text: string) => void;
   },
 ): Moving {
   const [lifted, setLifted] = useState<number | null>(null);
   const hand = useRef<Hand | null>(null);
-  /** The stack that's over its goal, by the keys or on its way. */
-  const carried = useRef<{ stack: HTMLElement; name: string } | null>(null);
-  const now = useRef({ slots, can, move, onTake, onSend, onFail });
-  now.current = { slots, can, move, onTake, onSend, onFail };
+  const now = useRef({ cannotTake, cannotPut, onTake, onPut, onFail });
+  now.current = { cannotTake, cannotPut, onTake, onPut, onFail };
 
   const cellAt = useCallback(
     (at: number) => grid.current?.querySelector<HTMLElement>(`[data-cell="${at}"]`) ?? null,
@@ -95,7 +94,6 @@ export function useMoving(
   }, []);
   const putBack = useCallback((stack: HTMLElement) => {
     delete stack.dataset.held;
-    delete stack.dataset.into;
     // In another slot by now, or gone: then it isn't this one's to move.
     if (stack.isConnected && stack.dataset.moved === undefined) {
       settle(
@@ -136,64 +134,25 @@ export function useMoving(
         }
       }
       if (cell !== null && at !== null) {
-        cell.dataset.goal = cannotLie(now.current.slots, from, at) === null ? "yes" : "no";
+        cell.dataset.goal = now.current.cannotPut(from, at) === null ? "yes" : "no";
       }
     },
     [grid, cellAt],
   );
 
-  /** Sends what lies in `from` to `to`, if it can lie there; `stack` goes back if not. */
-  const send = useCallback(
-    (stack: HTMLElement, name: string, from: number, to: number) => {
-      const cannot = cannotLie(now.current.slots, from, to);
-      if (cannot !== null) {
-        putBack(stack);
-        now.current.onFail(cannot);
-        return;
-      }
-      if (isSame(now.current.slots[from], now.current.slots[to])) {
-        stack.dataset.into = "";
-      }
-      if (cellAt(to) === null) {
-        // Its goal is in the page's other grid, which shows it on its way.
-        putBack(stack);
+  /** `stack` goes back to its slot `from`, and whoever asked hears that it should go to `to`. */
+  const put = useCallback(
+    (stack: HTMLElement, from: number, to: number) => {
+      putBack(stack);
+      const cannot = now.current.cannotPut(from, to);
+      if (cannot === null) {
+        now.current.onPut(from, to);
       } else {
-        carried.current = { stack, name };
-        carry(stack, from, to);
+        now.current.onFail(cannot);
       }
-      now.current.onSend(from, to);
     },
-    [carry, putBack, cellAt],
+    [putBack],
   );
-
-  // A move that's on its way holds its item over the goal, also in a grid it wasn't sent from.
-  const from = move?.from;
-  const to = move?.to;
-  useLayoutEffect(() => {
-    if (from === undefined || to === undefined) {
-      return;
-    }
-    const stack = stackAt(from);
-    if (stack === null || cellAt(to) === null) {
-      return;
-    }
-    raise(stack);
-    carry(stack, from, to);
-    return () => {
-      // In its new slot, or back: useStacks ran before this and has taken over what moved.
-      requestAnimationFrame(() => putBack(stack));
-    };
-  }, [from, to, stackAt, cellAt, raise, carry, putBack]);
-
-  // Refused before it was on its way.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another answer is the reason
-  useEffect(() => {
-    const held = carried.current;
-    if (held !== null && now.current.move === null) {
-      carried.current = null;
-      putBack(held.stack);
-    }
-  }, [said, putBack]);
 
   // What the hand or the keys have is used up, or something else lies there now.
   useLayoutEffect(() => {
@@ -223,6 +182,12 @@ export function useMoving(
     }
   }, [lifted, stackAt, putBack, markGoal]);
 
+  useEffect(() => {
+    if (!can) {
+      leave();
+    }
+  }, [can, leave]);
+
   useLayoutEffect(() => {
     const element = grid.current;
     if (element === null || !can) {
@@ -232,7 +197,7 @@ export function useMoving(
       const cell =
         event.target instanceof Element ? event.target.closest<HTMLElement>("[data-cell]") : null;
       const stack = cell?.querySelector<HTMLElement>(":scope > button > [data-stack]");
-      if (event.button !== 0 || cell === null || stack == null || now.current.move !== null) {
+      if (event.button !== 0 || cell === null || stack == null) {
         return;
       }
       const { left, top } = cell.getBoundingClientRect();
@@ -280,6 +245,12 @@ export function useMoving(
         if (Math.hypot(event.clientX - held.start.x, event.clientY - held.start.y) < SLACK) {
           return;
         }
+        const cannot = now.current.cannotTake(held.from);
+        if (cannot !== null) {
+          hand.current = null;
+          now.current.onFail(cannot);
+          return;
+        }
         held.isMoving = true;
         raise(held.stack);
         element.setPointerCapture(event.pointerId);
@@ -314,7 +285,7 @@ export function useMoving(
         putBack(held.stack);
         return;
       }
-      send(held.stack, held.name, held.from, at);
+      put(held.stack, held.from, at);
     };
     const scrolled = () => {
       if (hand.current?.isMoving === true) {
@@ -333,16 +304,29 @@ export function useMoving(
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       window.removeEventListener("scroll", scrolled, true);
+      // Nothing can be moved any more, in the middle of it: it goes back, and the line says why.
+      const held = hand.current;
+      hand.current = null;
+      if (held?.isMoving === true) {
+        markGoal(null);
+        putBack(held.stack);
+      }
     };
-  }, [grid, can, cellAt, raise, putBack, markGoal, send]);
+  }, [grid, can, cellAt, raise, putBack, markGoal, put]);
 
   return {
     lifted,
     lift: (at) => {
       const stack = stackAt(at);
-      if (stack !== null && can && move === null) {
+      if (stack === null || !can) {
+        return;
+      }
+      const cannot = cannotTake(at);
+      if (cannot === null) {
         raise(stack);
         setLifted(at);
+      } else {
+        onFail(cannot);
       }
     },
     over: (at) => {
@@ -365,7 +349,7 @@ export function useMoving(
       if (at === lifted) {
         putBack(stack);
       } else {
-        send(stack, stack.dataset.stack ?? "", lifted, at);
+        put(stack, lifted, at);
       }
     },
     leave,

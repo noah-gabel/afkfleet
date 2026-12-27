@@ -1,7 +1,7 @@
 // What stands over every option's page: the head, and under it what the person has to know first, such as
 // a game on its way, a problem with the account, or that nothing new comes. In a small window the head's
 // name, state and Stop stay in sight as one line while the page scrolls.
-import { CloudOffIcon, CpuIcon } from "lucide-react";
+import { ChevronRightIcon, CloudOffIcon, CpuIcon } from "lucide-react";
 import { type RefObject, useEffect, useState } from "react";
 import { useControls } from "../frame/rights";
 import { useIsCompact } from "../frame/window";
@@ -14,9 +14,10 @@ import { BotTile } from "../shared/icons";
 import { Moves } from "../shared/motion/Moves";
 import { useComing } from "../shared/motion/useComing";
 import { cx, StatusLine } from "../shared/ui";
+import { isLost } from "../shared/world/facts";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { type BotTold, quietWords } from "./told";
+import { type BotTold, quietWords, useNotAtWork } from "./told";
 
 export function Top({
   bot,
@@ -45,8 +46,9 @@ export function Top({
 }
 
 /** That nothing new comes, where that's nobody's wish: the machine is too old, or the fleet is out of reach. */
-function NothingNew({ bot, told: { quiet } }: { bot: Bot; told: BotTold }) {
+function NothingNew({ bot, told }: { bot: Bot; told: BotTold }) {
   const coming = useComing<HTMLDivElement>();
+  const { quiet } = told;
   if (quiet !== "too-old" && quiet !== "no-fleet") {
     return null;
   }
@@ -60,7 +62,7 @@ function NothingNew({ bot, told: { quiet } }: { bot: Bot; told: BotTold }) {
       className="flex items-start gap-2 surface-alert"
     >
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-      <p className="min-w-0 flex-1">{quietWords(quiet, bot)}</p>
+      <p className="min-w-0 flex-1">{quietWords(told, bot)}</p>
     </div>
   );
 }
@@ -94,7 +96,8 @@ export function SlimHead({ bot, page }: { bot: Bot; page: RefObject<HTMLElement 
 function SlimLine({ bot }: { bot: Bot }) {
   const controls = useControls()(bot);
   const coming = useComing<HTMLDivElement>();
-  const { word, tone } = stateOf(bot);
+  const { world } = useWorld();
+  const { word, tone } = stateOf(bot, isLost(world));
   return (
     <div
       ref={coming}
@@ -114,46 +117,59 @@ function SlimLine({ bot }: { bot: Bot }) {
 }
 
 /**
- * What it does and how that goes, in one line that leads to all of it. `onOpen` is null where all of it is in
- * sight already: then it's no button.
+ * What it does and how that goes, which leads to all of it. It goes on in a second line rather than being cut
+ * off. `onOpen` is null where all of it is in sight already: then it's no button.
  */
 export function JobLine({
   bot,
   onOpen,
   expanded,
+  steady = false,
   className,
 }: {
   bot: Bot;
   onOpen: (() => void) | null;
   /** Where it opens something over the page. */
   expanded?: boolean;
+  /** Where it's so narrow in a small window that it takes two lines most of the time: it always does. */
+  steady?: boolean;
   className?: string;
 }) {
   const { world } = useWorld();
   const { name, line } = useDoing(bot);
-  const problem = openProblem(bot, world) !== null || bot.turns?.fault != null;
-  const shared = {
-    "data-name": "job-line",
-    title: `${name} · ${line}`,
-    className: cx("min-w-0 truncate text-left", problem && "tone-warning tone-word", className),
-  };
+  const rests = useNotAtWork(bot);
+  const isCompact = useIsCompact();
+  const problem = openProblem(bot, world) !== null || (rests !== null && !rests.goesOn);
+  const tone = problem ? "tone-warning tone-word" : rests === null ? null : "tone-info tone-word";
+  const room = cx("min-w-0 text-left leading-5", steady && isCompact && "min-h-10");
   const words = (
     <>
       <span className="font-semibold">{name}</span>
-      <span className={problem ? undefined : "text-muted-foreground"}> · {line}</span>
+      <span className={tone === null ? "text-muted-foreground" : undefined}>
+        {" "}
+        · {rests === null ? line : `${rests.why}. ${rests.means}`}
+      </span>
     </>
   );
   return onOpen === null ? (
-    <p {...shared}>{words}</p>
+    <p data-name="job-line" className={cx(room, tone, className)}>
+      {words}
+    </p>
   ) : (
     <button
       type="button"
-      {...shared}
+      data-name="job-line"
       aria-expanded={expanded}
       onClick={onOpen}
-      className={cx(shared.className, "rounded-sm underline-offset-4 hover:underline")}
+      className={cx(
+        "flex items-center gap-2 rounded-md border control-plain px-2 py-1 motion-fade",
+        className,
+      )}
     >
-      {words}
+      <span className={cx("flex flex-1 items-center", room, tone)}>
+        <span className="min-w-0">{words}</span>
+      </span>
+      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     </button>
   );
 }
