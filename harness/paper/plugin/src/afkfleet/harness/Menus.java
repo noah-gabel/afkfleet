@@ -434,6 +434,30 @@ final class Menus {
         openConfirmListing(player, price, hand.clone(), player.getInventory().getHeldItemSlot());
     }
 
+    /**
+     * {@code /ah sell <price>} on a server that asks for no confirm ({@code harness confirm off}, Plan.md
+     * P18.36): what's in the player's hand as the command runs is listed.
+     */
+    void listHand(Player player, BigDecimal price) {
+        int slot = player.getInventory().getHeldItemSlot();
+        ItemStack hand = player.getInventory().getItem(slot);
+        if (hand == null || hand.getType().isAir()) {
+            player.sendMessage(Component.text("Hold the item you want to sell.", NamedTextColor.RED));
+            return;
+        }
+        list(player, price, hand.clone(), slot);
+    }
+
+    /** Takes {@code item} out of slot {@code slot} and lists it. */
+    private void list(Player player, BigDecimal price, ItemStack item, int slot) {
+        player.getInventory().setItem(slot, null);
+        Market.Listing listing = market.list(player.getName(), item, price, Bukkit.getCurrentTick());
+        plugin.getLogger().info("harness-listed id=" + listing.id() + " seller=" + player.getName()
+                + " price=" + listing.price().toPlainString() + " item=" + Market.sellKey(listing.item()));
+        marketChanged();
+        player.sendMessage(Component.text("Listed for " + Market.money(price) + ".", NamedTextColor.GREEN));
+    }
+
     /** The final confirm of a listing of {@code item}, which is in slot {@code slot} of the inventory. */
     private void openConfirmListing(Player player, BigDecimal price, ItemStack item, int slot) {
         ConfirmListing screen = new ConfirmListing();
@@ -788,14 +812,7 @@ final class Menus {
             if (hand == null || !hand.isSimilar(screen.inHand) || hand.getAmount() != screen.inHand.getAmount()) {
                 player.sendMessage(Component.text("The item in your hand changed.", NamedTextColor.RED));
             } else {
-                player.getInventory().setItem(screen.handSlot, null);
-                Market.Listing listing = market.list(player.getName(), screen.inHand, screen.price,
-                        Bukkit.getCurrentTick());
-                plugin.getLogger().info("harness-listed id=" + listing.id() + " seller=" + player.getName()
-                        + " price=" + listing.price().toPlainString());
-                marketChanged();
-                player.sendMessage(Component.text("Listed for " + Market.money(screen.price) + ".",
-                        NamedTextColor.GREEN));
+                list(player, screen.price, screen.inHand, screen.handSlot);
             }
             Bukkit.getScheduler().runTask(plugin, () -> player.closeInventory());
         } else if (slot == 15) {
