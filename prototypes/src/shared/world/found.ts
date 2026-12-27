@@ -21,6 +21,12 @@ export interface Found {
   unusable: Unusable | null;
 }
 
+/**
+ * How many characters a pasted text may have. An invitation has about 900, and one with ten fingerprints and
+ * a few words around it stays far below this; anything longer isn't one, so nothing is looked for in it.
+ */
+export const LONGEST = 8_000;
+
 const ASK = "Ask the person who sent it, another way than this message.";
 
 const distinct = (all: readonly string[]): readonly string[] => [...new Set(all)];
@@ -46,7 +52,13 @@ function addressesIn(text: string): readonly string[] {
     : [];
 }
 
-/** `address` by the rules of a server's address: https, no name in front, and nothing behind the host. */
+/** This PC by its two names: what's sent to a server on it never leaves it, so it may be plain http. */
+const THIS_PC: readonly string[] = ["127.0.0.1", "localhost"];
+
+/**
+ * `address` by the rules of a server's address: https, or plain http to this PC, no name in front, and
+ * nothing behind the host.
+ */
 function readAddress(address: string): { url: URL } | { unusable: Unusable } {
   const url = URL.canParse(address) ? new URL(address) : null;
   if (url === null || url.host === "") {
@@ -62,7 +74,8 @@ function readAddress(address: string): { url: URL } | { unusable: Unusable } {
       },
     };
   }
-  if (url.protocol !== "https:") {
+  const isPlainHere = url.protocol === "http:" && THIS_PC.includes(url.hostname);
+  if (url.protocol !== "https:" && !isPlainHere) {
     return {
       unusable: { what: "A server's address begins with https://. This one doesn't.", tries: ASK },
     };
@@ -78,14 +91,31 @@ function readAddress(address: string): { url: URL } | { unusable: Unusable } {
   return { url };
 }
 
+const NOTHING: Found = {
+  address: null,
+  host: null,
+  code: null,
+  fingerprints: [],
+  unusable: null,
+};
+
 export function foundIn(text: string): Found {
+  if (text.length > LONGEST) {
+    return {
+      ...NOTHING,
+      unusable: {
+        what: "This text is too long for an invitation.",
+        tries: "Paste only the message your admin sent, from its first line to its last.",
+      },
+    };
+  }
   const codes = distinct(text.match(/afk_iv_[\w-]+/g) ?? []);
   const found: Found = {
-    address: null,
-    host: null,
-    code: null,
-    fingerprints: distinct(text.match(/\b(?:[0-9a-f]{2}:){31}[0-9a-f]{2}\b/gi) ?? []),
-    unusable: null,
+    ...NOTHING,
+    // In capitals, as a file's are shown, so that they can be compared.
+    fingerprints: distinct(
+      (text.match(/\b(?:[0-9a-f]{2}:){31}[0-9a-f]{2}\b/gi) ?? []).map((one) => one.toUpperCase()),
+    ),
   };
   const addresses = addressesIn(text);
   const [address, ...others] = addresses;

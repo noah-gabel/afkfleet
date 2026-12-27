@@ -72,6 +72,19 @@ const TO_LOG_IN = [press("way-sign-in"), FILL, press("connect"), until("log-in")
 const TO_DIGITS = [...TO_LOG_IN, FILL, press("log-in"), until("six-digits")];
 /** Out of the guide with everything on this PC left for later, and into the app, which stands still. */
 const HALF_WAY = [make("Leave the setup half-way"), until("add-first-bot"), wait(1800)];
+const HOME = [
+  press("way-sign-in"),
+  make("Type home-fleet.example.com, which has its own certificate"),
+  press("connect"),
+  until("not-trusted"),
+];
+/** Where new codes are asked for: `wrong` is refused, and any other password is right. */
+const PASSWORD = (text) => [
+  (page) => app(page).getByLabel("Your afkfleet password", { exact: true }).fill(text),
+  press("codes-password-done"),
+  // The server answers.
+  wait(1_500),
+];
 const NO_CODES = [
   make("You closed afkfleet on the recovery codes' page"),
   FILL,
@@ -95,6 +108,7 @@ const INSTANCES = [pick("choice-card", "Prism"), press("next")];
 const PRISM = [...INSTANCES, pick("choice-card", "Survival"), press("next")];
 const SET_UP = [...TO_MINECRAFT, ...PRISM, press("skip-test")];
 const BY_HAND = [...TO_MINECRAFT, press("next"), press("next"), press("skip-test")];
+const OTHER_LAUNCHER = [...TO_MINECRAFT, pick("choice-card", "Mine isn't listed"), press("next")];
 const TESTED = [...TO_MINECRAFT, ...PRISM, press("test-it"), until("it-works"), press("done")];
 const FAILS = (end) => [
   ...TO_MINECRAFT,
@@ -136,6 +150,31 @@ const D6 = [
     ],
   ],
   [
+    "D6 door, a certificate too many",
+    d6New(),
+    [
+      make("Paste one of a fleet with its own certificate"),
+      make("Choose a certificate file with one more in it"),
+      show("fingerprints-compared"),
+    ],
+  ],
+  ["D6 door, a certificate that isn't trusted", d6New("owner"), HOME],
+  [
+    "D6 door, a certificate as text",
+    d6New("owner"),
+    [...HOME, press("paste-certificate"), show("certificate-text")],
+  ],
+  [
+    "D6 door, a certificate to compare by oneself",
+    d6New("owner"),
+    [...HOME, press("choose-certificate"), show("compared-fingerprint")],
+  ],
+  [
+    "D6 door, a certificate one compared",
+    d6New("owner"),
+    [...HOME, press("choose-certificate"), press("compared-fingerprint")],
+  ],
+  [
     "D6 door, nobody answers",
     d6New(),
     [make("Paste one whose server doesn't answer"), press("connect"), until("no-answer")],
@@ -154,6 +193,16 @@ const D6 = [
     ],
   ],
   ["D6 door, 2FA", d6New(), [...TO_2FA, press("key-as-text")]],
+  [
+    "D6 door, 2FA too late",
+    d6New(),
+    [
+      ...TO_2FA,
+      make("The ten minutes for your 2FA are over"),
+      (page) => named(page, "six-digits").locator("input").first().fill("246810"),
+      until("too-late"),
+    ],
+  ],
   ["D6 door, the recovery codes", d6New(), TO_CODES],
   ["D6 door, saved codes", d6New(), [...TO_CODES, press("saved-them")]],
   ["D6 door, an address to type", d6New("owner"), [press("way-sign-in"), FILL]],
@@ -199,18 +248,53 @@ const D6 = [
   ],
   ["D6 card, the welcome", d6New(), HALF_WAY],
   ["D6 card, no codes saved", d6New(), NO_CODES],
-  ["D6 card, new codes", d6New(), [...NO_CODES, press("make-new-codes")]],
+  ["D6 card, new codes ask for the password", d6New(), [...NO_CODES, press("make-new-codes")]],
+  [
+    "D6 card, new codes and a wrong password",
+    d6New(),
+    [...NO_CODES, press("make-new-codes"), ...PASSWORD("wrong")],
+  ],
+  [
+    "D6 card, new codes",
+    d6New(),
+    [...NO_CODES, press("make-new-codes"), ...PASSWORD("four words in a row")],
+  ],
   [
     "D6 card, new codes saved",
     d6New(),
-    [...NO_CODES, press("make-new-codes"), press("saved-them")],
+    [...NO_CODES, press("make-new-codes"), ...PASSWORD("four words in a row"), press("saved-them")],
+  ],
+  [
+    "D6 card, new codes under Profile",
+    d6New(),
+    [...NO_CODES, press("user-menu"), /^Profile$/, until("profile-new-codes")],
   ],
   ["D6 card, it waits", d6New(), STARTED],
   ["D6 card, after a day", d6New(), [...STARTED, bar("Skip a day"), until("copy-reminder")]],
   ["D6 card, refused", d6New(), [...STARTED, REFUSED]],
   ["D6 card, an offer", d6New(), [...STARTED, APPROVED, until("no-thanks")]],
+  [
+    "D6 card, no room for it",
+    d6New(),
+    [
+      ...STARTED,
+      APPROVED,
+      make("No machine of the fleet has room for your bot"),
+      until("see-no-room"),
+    ],
+  ],
   ["D6 card, for a user", d6(), []],
   ["D6 bot, the code", d6New(), TO_CODE],
+  [
+    "D6 bot, few tries left",
+    d6New(),
+    [...HALF_WAY, make("You have 3 tries left at Microsoft today"), press("add-first-bot")],
+  ],
+  [
+    "D6 bot, no tries left",
+    d6New(),
+    [...HALF_WAY, make("You have no tries left at Microsoft today"), press("add-first-bot")],
+  ],
   ["D6 bot, where it plays", d6New(), SIGNED_IN],
   ["D6 bot, the wrong account", d6New(), [...SIGNED_IN, press("wrong-account")]],
   ["D6 bot, another server", d6New(), [...SIGNED_IN, press("plays-elsewhere")]],
@@ -220,7 +304,17 @@ const D6 = [
   ["D6 bot, ready for the Owner", d6New("owner"), TO_START],
   ["D6 bot, its page waits", d6New(), [...STARTED, press("see-waiting")]],
   ["D6 bot, its page is refused", d6New(), [...STARTED, REFUSED, press("see-refused")]],
-  ["D6 bot, linked already", d6New(), ENDS("The account is linked already, by somebody else")],
+  ["D6 bot, linked already", d6New(), ENDS("The account is linked in this fleet already")],
+  [
+    "D6 bot, linked already and one's own",
+    d6(),
+    [press("add-bot"), make("It's linked already, and it's yours"), until("link-ended")],
+  ],
+  [
+    "D6 bot, a spot before it was ever online",
+    d6New(),
+    [...TO_JOB, pick("job-choice", "Click-farm"), show("first-spot")],
+  ],
   [
     "D6 bot, at the limit",
     d6(),
@@ -237,6 +331,7 @@ const D6 = [
   ],
   ["D6 bot, how it's handled", d6(), [press("nav-accounts"), press("how-handled")]],
   ["D6 bot, the accounts", d6(), [press("nav-accounts"), press("remove-account")]],
+  ["D6 bot, an Admin's accounts", { ...d6Admin }, [press("nav-accounts")]],
   ["D6 Minecraft, which one", d6(), TO_MINECRAFT],
   ["D6 Minecraft, which instance", d6(), [...TO_MINECRAFT, ...INSTANCES]],
   [
@@ -244,6 +339,8 @@ const D6 = [
     d6(),
     [...TO_MINECRAFT, ...INSTANCES, pick("choice-card", "Mine isn't in"), show("what-was-read")],
   ],
+  ["D6 Minecraft, a launcher that isn't listed", d6("nothing"), OTHER_LAUNCHER],
+  ["D6 Minecraft, a version to choose in Lunar", d6("lunar"), [...TO_MINECRAFT, press("next")]],
   [
     "D6 Minecraft, an empty list",
     d6(),
@@ -291,11 +388,27 @@ const D6 = [
     d6(),
     [...SET_UP, NEW_VERSION, press("renew-minecraft")],
   ],
-  ["D6 pictures, asked", d6("modrinth"), [...TO_MINECRAFT.slice(0, 2), press("change-pictures")]],
+  [
+    "D6 Minecraft, by hand for a new version",
+    d6("official"),
+    [...BY_HAND, NEW_VERSION, press("renew-minecraft")],
+  ],
+  ["D6 pictures, asked", d6(), [...TO_MINECRAFT.slice(0, 2), press("change-pictures")]],
+  [
+    "D6 pictures, asked with nowhere to look",
+    d6("modrinth"),
+    [...TO_MINECRAFT.slice(0, 2), press("change-pictures"), until("nowhere-to-look")],
+  ],
   [
     "D6 pictures, not found",
-    d6("modrinth"),
-    [...TO_MINECRAFT.slice(0, 2), press("change-pictures"), press("look-here"), until("download")],
+    d6(),
+    [
+      make("Minecraft's own file isn't on this PC yet"),
+      ...TO_MINECRAFT.slice(0, 2),
+      press("change-pictures"),
+      press("look-here"),
+      until("download"),
+    ],
   ],
   [
     "D6 pictures, found",
@@ -332,6 +445,26 @@ const D6 = [
     "D6 play, somebody else",
     d6(),
     [/^BerryBot/, make("sam plays as this bot"), press("take-back")],
+  ],
+  [
+    "D6 play, Stop ends a game",
+    d6(),
+    [/^BerryBot/, make("sam plays as this bot"), press("power-button"), until("ends-game")],
+  ],
+  [
+    "D6 play, Stop on a card ends a game",
+    d6(),
+    [
+      /^BerryBot/,
+      make("sam plays as this bot"),
+      press("all-bots"),
+      (page) =>
+        named(page, "bot-card")
+          .filter({ hasText: "BerryBot" })
+          .locator('[data-name="power-button"]')
+          .click(),
+      until("ends-game"),
+    ],
   ],
   [
     "D6 play, a card says who",

@@ -69,6 +69,8 @@ export interface Bot {
   state: BotState;
   /** D6: who plays as it while it's `taken`; left out where that's the person themselves. */
   playedBy?: string;
+  /** D6: it's `waiting` since no machine of the fleet has room for it, and not for its agent. */
+  noRoom?: true;
   /** While starting, stopping or reconnecting: when that's done, on the world's clock. */
   settlesAt: number;
   /** Since when it's in its state, on the world's clock; negative before today. */

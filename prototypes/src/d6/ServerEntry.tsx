@@ -25,11 +25,33 @@ export function CopyValue({ name, label, value }: { name: string; label: string;
   );
 }
 
-/** Both values: on the page that asks for them, and on the next one, where the game is open. */
+/**
+ * Both values: on the page that asks for them, and on the next one, where the game is open. One line each, so
+ * that both and what's done after them are seen at once in a small window.
+ */
 export const EntryValues = () => (
-  <div data-name="entry-values" className="flex flex-col gap-2">
-    <CopyValue name="entry-name" label="Server Name" value={ENTRY_NAME} />
-    <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
+  <dl
+    data-name="entry-values"
+    className="flex flex-col gap-1.5 surface-quiet px-3 py-2 [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:gap-x-3"
+  >
+    <EntryValue name="entry-name" label="Server Name" value={ENTRY_NAME} />
+    <EntryValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
+  </dl>
+);
+
+const EntryValue = ({ name, label, value }: { name: string; label: string; value: string }) => (
+  <div data-name={name}>
+    <dt className="basis-24 text-note text-muted-foreground">{label}</dt>
+    <dd className="contents">
+      <span className="min-w-0 flex-1 font-mono font-semibold select-text">{value}</span>
+      <CopyOut
+        name={`copy-${name}`}
+        label={`Copy ${label.toLowerCase()}`}
+        text={value}
+        shown
+        short
+      />
+    </dd>
   </div>
 );
 
@@ -54,36 +76,54 @@ export function OpenLauncher({ launcher, version }: { launcher: LauncherId; vers
 export const PORT_LINE =
   "Only programs on this PC can reach it, and only while afkfleet waits for your game.";
 
-export function ServerEntry({ launcher, version }: { launcher: LauncherId; version: string }) {
+/** `isAgain`: it was done for an older version, so the entry may be there already. */
+export function ServerEntry({
+  launcher,
+  version,
+  isAgain,
+}: {
+  launcher: LauncherId;
+  version: string;
+  isAgain: boolean;
+}) {
   const { once, start, later } = launchersAt(version)[launcher];
   return (
     <>
-      <StepHead title="Add a server in Minecraft" {...(once === undefined ? {} : { line: once })} />
-      <div data-name="server-entry" className="flex flex-col gap-4">
-        <div className="flex flex-col items-start gap-2">
-          <p className="font-semibold">1. Start Minecraft {version}</p>
+      <StepHead
+        title={isAgain ? `Look for ${ENTRY_NAME} in Minecraft` : "Add a server in Minecraft"}
+        {...(once === undefined || isAgain ? {} : { line: once })}
+      />
+      <div data-name="server-entry" className="flex flex-col gap-3">
+        <div data-name="start-the-game" className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold">1. Start Minecraft {version}</p>
+            <OpenLauncher launcher={launcher} version={version} />
+          </div>
           {start === undefined ? null : <p>{start}</p>}
-          <OpenLauncher launcher={launcher} version={version} />
-          {later === undefined ? null : (
-            <p data-name="comes-later" className="text-note text-muted-foreground">
-              {later}
-            </p>
-          )}
         </div>
-        <div className="flex flex-col gap-2">
-          <p className="font-semibold">2. In the game: Multiplayer, then Add Server</p>
+        <div className="flex flex-col gap-1.5">
+          <p className="font-semibold">
+            {isAgain
+              ? `2. Multiplayer. No ${ENTRY_NAME} there? Add Server:`
+              : "2. In the game: Multiplayer, then Add Server"}
+          </p>
           <EntryValues />
         </div>
         {/* Before the drawing: in a small window what comes after it is out of sight. */}
-        <div data-name="here-first" className="flex flex-col gap-1.5 surface-alert">
-          <p className="text-base font-semibold">{HERE_FIRST}</p>
-          <p>{NOT_FIRST}</p>
+        <div data-name="here-first" className="flex flex-col gap-0.5 surface-alert">
+          <p className="font-semibold">{HERE_FIRST}</p>
+          {isAgain ? null : <p>{NOT_FIRST}</p>}
         </div>
         <div className="flex flex-col gap-2">
           <AddServer />
           <p className="text-note text-muted-foreground">
             The address is this PC itself, and it stays the same. {PORT_LINE}
           </p>
+          {later === undefined ? null : (
+            <p data-name="comes-later" className="text-note text-muted-foreground">
+              {later}
+            </p>
+          )}
         </div>
       </div>
     </>

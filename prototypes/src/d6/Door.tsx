@@ -14,6 +14,7 @@ import { useWorld } from "../shared/world/world";
 import { ANSWERS } from "./connecting";
 import { FirstScreens } from "./FirstScreens";
 import { type Change, doorStops, type Frame, PageFrame } from "./Page";
+import { PasswordField } from "./PasswordField";
 import { Digits, RecoveryCodes, ScanIt } from "./TwoFactor";
 
 /** Which of the door's steps a page belongs to. */
@@ -51,17 +52,7 @@ export function Door() {
     case "log-in":
       return <LogIn frame={frame} door={door} change={change} />;
     case "2fa":
-      return (
-        <PageFrame {...frame} name="door-2fa" title="2FA">
-          <ScanIt />
-          <Digits
-            key="first"
-            typed={door.code}
-            onType={type}
-            onRight={() => send({ do: "finished-sign-in" })}
-          />
-        </PageFrame>
-      );
+      return <SetUp2fa frame={frame} door={door} change={change} />;
     case "codes":
       return (
         // The digits that confirmed 2FA signed the person in too (D6-6): nothing more is asked for.
@@ -101,6 +92,56 @@ export function Door() {
   }
 }
 
+/**
+ * 2FA's setup. The server gives it ten minutes from the sign-in on, and six digits that come after that count
+ * for nothing: then it begins again with the sign-in, and with another picture.
+ */
+function SetUp2fa({ frame, door, change }: { frame: Frame; door: DoorState; change: Change }) {
+  const { act } = useWorld();
+  const [isOver, setOver] = useState(false);
+  return (
+    <PageFrame
+      {...frame}
+      page={isOver ? "too-late" : frame.page}
+      name="door-2fa"
+      title="2FA"
+      footer={
+        isOver ? (
+          <Button
+            data-name="log-in-again"
+            size="lg"
+            className="flex-1"
+            onClick={() => change({ step: "log-in", code: "", password: "" })}
+          >
+            Sign in again
+          </Button>
+        ) : undefined
+      }
+    >
+      {isOver ? (
+        <Alert name="too-late" title="This took too long.">
+          <p>Sign in again, and scan the new picture.</p>
+          <p className="text-muted-foreground">
+            What your phone shows for the old one doesn't count: delete that entry in its app.
+          </p>
+        </Alert>
+      ) : (
+        <>
+          <ScanIt picture={door.picture} />
+          <Digits
+            key="first"
+            typed={door.code}
+            onType={(code) => change({ code })}
+            onRight={() =>
+              door.isLate ? setOver(true) : act({ type: "setup", step: { do: "finished-sign-in" } })
+            }
+          />
+        </>
+      )}
+    </PageFrame>
+  );
+}
+
 /** The way in without the phone, which the recovery codes are for. */
 function NoPhone() {
   const { note } = useAppWindow();
@@ -129,56 +170,6 @@ function Alert({ name, title, children }: { name: string; title: ReactNode; chil
 
 const NAME = /^[a-z0-9][a-z0-9_.-]{2,31}$/i;
 const SHORTEST = 12;
-
-/** A password's field, with a way to see what was typed. */
-function PasswordField({
-  name,
-  label,
-  hint,
-  problem,
-  shown,
-  onShow,
-  value,
-  onChange,
-}: {
-  name: string;
-  label: string;
-  hint?: string;
-  problem: string | null;
-  shown: boolean;
-  /** Left out where another field's button shows this one too. */
-  onShow?: () => void;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Field name={name} label={label} hint={hint} problem={problem}>
-      {({ id, describedBy, invalid }) => (
-        <span className="flex gap-2">
-          <input
-            id={id}
-            type={shown ? "text" : "password"}
-            autoComplete="off"
-            aria-describedby={describedBy}
-            aria-invalid={invalid}
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            className={cx(INPUT, "flex-1")}
-          />
-          {onShow === undefined ? null : (
-            <Button
-              variant="outline"
-              aria-label={shown ? "Hide the password" : "Show the password"}
-              onClick={onShow}
-            >
-              {shown ? "Hide" : "Show"}
-            </Button>
-          )}
-        </span>
-      )}
-    </Field>
-  );
-}
 
 function NameField({
   hint,

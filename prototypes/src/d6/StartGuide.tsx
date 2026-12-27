@@ -6,7 +6,6 @@
 // into the app (D6-8).
 import { type ComponentProps, createContext, type ReactNode, useContext } from "react";
 import { PageContext, type Sheet } from "../shared/Sheet";
-import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
 import type { Optional, StartPage } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
@@ -82,15 +81,21 @@ export function StartGuide() {
             : null,
         leave:
           page === "account" ? null : (
-            <Button
-              data-name="finish-later"
-              variant="ghost"
-              size="sm"
-              className="-ml-2.5 self-start"
-              onClick={() => finish("left")}
-            >
-              Finish later
-            </Button>
+            <div className="flex flex-col items-start gap-0.5">
+              <Button
+                data-name="finish-later"
+                variant="ghost"
+                size="sm"
+                className="-ml-2.5"
+                onClick={() => finish("left")}
+              >
+                Finish later
+              </Button>
+              {/* Beside "Later", which puts off one thing. */}
+              <p data-name="what-finish-later-does" className="text-note text-muted-foreground">
+                Leaves the guide. The rest waits under Profile.
+              </p>
+            </div>
           ),
       }}
     >
@@ -115,7 +120,7 @@ function Account({ onNext }: { onNext: () => void }) {
   return (
     <GuidePage
       name="guide-account"
-      title="Your account"
+      title={HANDLED}
       onClose={() => {}}
       footer={
         <Button data-name="next" size="lg" className="flex-1" onClick={onNext}>
@@ -123,8 +128,10 @@ function Account({ onNext }: { onNext: () => void }) {
         </Button>
       }
     >
-      <StepHead title={HANDLED} line="It stays under Accounts, to read again." />
-      <Handled />
+      <div className="flex flex-col gap-1.5">
+        <Handled />
+        <p className="text-note text-muted-foreground">It stays under Accounts, to read again.</p>
+      </div>
     </GuidePage>
   );
 }

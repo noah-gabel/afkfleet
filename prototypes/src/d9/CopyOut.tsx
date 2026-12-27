@@ -10,12 +10,15 @@ export function CopyOut({
   label,
   text,
   shown = false,
+  short = false,
 }: {
   name: string;
   label: string;
   text: string;
   /** The text is on the screen anyway, so it isn't repeated. */
   shown?: boolean;
+  /** What it copies stands beside it, so the button only says "Copy". Read aloud it's still `label`. */
+  short?: boolean;
 }) {
   const [copied, setCopied] = useState<boolean | null>(null);
   return (
@@ -24,10 +27,11 @@ export function CopyOut({
         data-name={name}
         variant="outline"
         size="sm"
+        {...(short ? { "aria-label": label } : {})}
         onClick={() => void copyText(text).then(setCopied)}
       >
         {copied === true ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-        {label}
+        {short ? "Copy" : label}
       </Button>
       <output className="order-last basis-full text-note text-muted-foreground empty:hidden">
         {copied === null ? null : (

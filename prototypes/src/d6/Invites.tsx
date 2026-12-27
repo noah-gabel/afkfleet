@@ -102,7 +102,7 @@ function InviteSomeone({ onClose }: { onClose: () => void }) {
           <p className="text-muted-foreground">
             {role === "Member"
               ? "Runs bots of their own. An admin approves each account they add."
-              : "Also sees everybody's bots, approves accounts and invites people."}
+              : "Also manages Members' bots, approves their accounts and invites people."}
           </p>
         </div>
       </Sheet>

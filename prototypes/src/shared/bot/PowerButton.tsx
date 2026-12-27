@@ -1,5 +1,6 @@
 // Start or Stop, whichever applies, the same control on a card and on the bot's page. While the bot is on
-// its way the button is quiet and only says what's happening; a press still turns it around at once.
+// its way the button is quiet and only says what's happening; a press still turns it around at once. In D6
+// somebody may be playing as the bot: then Stop would end their game, and that's asked first.
 import { PlayIcon, SquareIcon } from "lucide-react";
 import { Become } from "../motion/Become";
 import { Button } from "../ui";
@@ -11,11 +12,14 @@ export function PowerButton({
   bot,
   size = "default",
   quiet = false,
+  asks,
 }: {
   bot: Bot;
   size?: "default" | "sm";
   /** Start isn't the one thing to do here. */
   quiet?: boolean;
+  /** Where Stop is asked about while somebody plays as the bot, and whether that's open. Only in D6. */
+  asks?: { isOpen: boolean; toggle: () => void };
 }) {
   const { act } = useWorld();
   const on = isOn(bot);
@@ -23,6 +27,7 @@ export function PowerButton({
     bot.state === "starting" ? "Starting…" : bot.state === "stopping" ? "Stopping…" : null;
   const Icon = on ? SquareIcon : PlayIcon;
   const does = on ? "Stop" : "Start";
+  const isPlayed = asks !== undefined && bot.state === "taken";
   return (
     <Button
       data-name="power-button"
@@ -31,7 +36,10 @@ export function PowerButton({
       className={busy === null ? undefined : "text-muted-foreground"}
       // It begins with the words that are seen.
       aria-label={busy === null ? `${does} ${bot.name}` : `${busy} ${does} ${bot.name} instead`}
-      onClick={() => act({ type: on ? "stop" : "start", bot: bot.name })}
+      aria-expanded={isPlayed ? asks.isOpen : undefined}
+      onClick={() =>
+        isPlayed ? asks.toggle() : act({ type: on ? "stop" : "start", bot: bot.name })
+      }
     >
       <Become as={busy ?? does}>
         {busy === null ? <Icon aria-hidden /> : null}

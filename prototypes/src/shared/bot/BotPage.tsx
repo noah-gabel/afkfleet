@@ -2,7 +2,7 @@
 // what's said around it. Two columns where its own width allows, one where it doesn't: it measures
 // itself, so it fits beside a sidebar, a rail or the board's rows. Its real design is D4's.
 import { GamepadIcon } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useAlternative } from "../../frame/alternatives";
 import { useControls, useManages } from "../../frame/rights";
 import { useAppWindow, useIsCompact } from "../../frame/window";
@@ -113,7 +113,9 @@ function Header({ bot }: { bot: Bot }) {
   const manages = useManages()(bot);
   const activity = useActivity();
   const PresetLine = activity?.presets?.Line;
-  const PlayAs = activity?.setup?.PlayAs;
+  const setup = activity?.setup;
+  /** Stop was pressed while somebody plays as it: whose game that ends is said first. */
+  const [ends, setEnds] = useState(false);
   const isNew = isUnfinished(bot);
   const { word, tone } = stateOf(bot);
   return (
@@ -146,7 +148,7 @@ function Header({ bot }: { bot: Bot }) {
       </div>
       {isNew ? null : controls ? (
         <div className="flex flex-wrap gap-2">
-          {PlayAs === undefined ? (
+          {setup === undefined ? (
             <Button
               data-name="take-over"
               variant="outline"
@@ -156,15 +158,25 @@ function Header({ bot }: { bot: Bot }) {
               Take over
             </Button>
           ) : manages ? (
-            <PlayAs bot={bot} />
-          ) : null}
-          {bot.state === "taken" ? null : <PowerButton bot={bot} />}
+            <setup.PlayAs bot={bot} />
+          ) : bot.state === "taken" ? null : (
+            <p
+              data-name="play-needs-manage"
+              className="self-center text-note text-muted-foreground"
+            >
+              Playing as it needs Manage.
+            </p>
+          )}
+          <PowerButton bot={bot} asks={{ isOpen: ends, toggle: () => setEnds(!ends) }} />
         </div>
       ) : (
         <p data-name="only-view" className="text-note text-muted-foreground">
           You can see it, not control it.
         </p>
       )}
+      {setup !== undefined && ends && bot.state === "taken" ? (
+        <setup.EndsGame bot={bot} onDone={() => setEnds(false)} />
+      ) : null}
     </header>
   );
 }

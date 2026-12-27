@@ -37,7 +37,7 @@ import {
   takenBack,
   tookOver,
 } from "./servers";
-import { isPending, type SetupAction, setUp } from "./setup";
+import { gameOver, isPending, noLongerWaits, type SetupAction, setUp } from "./setup";
 import { type Shown, shown } from "./show";
 import {
   commandLeft,
@@ -173,15 +173,22 @@ function reduce(world: World, action: Action): World {
             { kind: "bot", phrase: `started ${action.bot}`, bot: action.bot },
           );
     }
-    case "stop":
+    case "stop": {
+      // D6: with somebody playing as it, that ends their game, and the audit log says whose.
+      const { world: next, whose } = gameOver(world, action.bot);
       return happened(
-        withBot(world, action.bot, (bot) => ({
-          ...bot,
+        withBot(next, action.bot, (bot) => ({
+          ...noLongerWaits(bot),
           state: "stopping",
           settlesAt: world.clock + SETTLES * world.speed,
         })),
-        { kind: "bot", phrase: `stopped ${action.bot}`, bot: action.bot },
+        {
+          kind: "bot",
+          phrase: `stopped ${action.bot}${whose === null ? "" : `, which ended ${whose} game`}`,
+          bot: action.bot,
+        },
       );
+    }
     case "make-server":
       return madeToServer(world, action.what);
     case "correct":

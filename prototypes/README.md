@@ -137,7 +137,7 @@ What isn't yours to do in it:
 - **Microsoft's page** signs you in by itself after a few seconds.
 - **The admin's word:** once you've pressed **Start when approved**, press **Make it happen**, **An admin approves your bot**. The bot goes online by itself, wherever you are in the app then. Try **Close afkfleet and open it again** before, too: it goes on where it was.
 - **Your Minecraft** arrives by itself, five seconds after the click. Which launcher the PC has is **This PC has** in the bar.
-- **Fill in this page** types a name and a password, or the six digits, always the ones that fit the page.
+- **Fill in this page** types a name and a password, or the six digits, always the ones that fit the page. Where new recovery codes ask for the password, any is right but `wrong`.
 
 ### What to look at on the way
 - **The door** has a first page with two ways in; you can also paste right there. An invitation is answered at once, a wrong one stays in the field with what's wrong under it. The six digits that switch 2FA on sign you in too.
@@ -155,9 +155,11 @@ At the door:
 |---|---|
 | What the door doesn't take | **Paste an address that hides another one**, and the three below it. Each says what's wrong and leaves the text as it was |
 | An address alone, a used invitation, a server that doesn't answer | **Paste only the address**, and the two below it |
-| A fleet with its own certificate | **Paste one of a fleet with its own certificate**, then **Choose the file**: the two fingerprints are compared. **Choose a certificate file that's another one** shows them differ |
+| A fleet with its own certificate | **Paste one of a fleet with its own certificate**, then **Choose the certificate file**: the file's fingerprints are compared with the invitation's. **Choose a certificate file that's another one** shows them differ, and **Choose a certificate file with one more in it** one the invitation doesn't name: neither is taken |
+| Signing in at such a fleet | **I have a sign-in already**, then **Type home-fleet.example.com, which has its own certificate** and **Connect**: its certificate isn't trusted. Choose the file or paste it as text (whatever begins with `-----BEGIN CERTIFICATE-----`), and compare the fingerprints yourself |
 | Getting back in | **You closed afkfleet before your 2FA was set up**, or, at “Scan this”, **Close afkfleet and open it again** |
-| Recovery codes nobody saved | **You closed afkfleet on the recovery codes' page**, then sign in: the start card says it first, and makes new ones. **Later** puts it behind the other things, until the next visit |
+| Six digits that come too late | At “Scan this”, **The ten minutes for your 2FA are over**, then the digits: you sign in again, and there's a new picture |
+| Recovery codes nobody saved | **You closed afkfleet on the recovery codes' page**, then sign in: the start card says it first, and makes new ones once you've typed your password. Under **Profile** you can too. **Later** puts it behind the other things, until the next visit |
 | The Owner's very first time | **As: Owner** in the bar, then **The Owner's first time: their sign-in was just made on the host**: signing in leads to their 2FA and their recovery codes, and then into the guide |
 | The end of the guide | **Go to the setup's last page**, and **Leave the setup half-way** straight into the app |
 
@@ -165,14 +167,17 @@ Once you're in the app:
 
 | To see | Do this |
 |---|---|
-| What Microsoft's code can come to | At the code: **It's declined at Microsoft**, and the three below it |
+| What Microsoft's code can come to | At the code: **It's declined at Microsoft**, and the entries below it, down to **The account has no Minecraft: Java Edition**. **It's linked already, and it's yours** needs an account of your own, so be the **User** |
+| The tries a day | **You have 3 tries left at Microsoft today**, then **Add a bot**: each code is one, used or not. **You have no tries left at Microsoft today**: it's said before any code |
 | As many accounts as you may have | As a Member: **You have as many accounts as you may: 10**, then **Add a bot**: it's said before the code. **An admin raises your limit** while that stands there |
 | Refused by an admin | **An admin refuses your bot**, then what to do about it |
+| A full fleet | Once the bot is approved, **No machine of the fleet has room for your bot**: the start card says whom to ask, or as the **Owner** what to do. **A machine of the fleet has room again** ends it |
 | Another PC | As the **User**, **Sit down at a new PC**: the whole guide again, without an invitation, and “Welcome back” at its end |
 | An empty list of instances | **Your launcher's instances were moved**, then set up Prism: it says that it found none, and asks for the name |
+| The game's file isn't there | **Minecraft's own file isn't on this PC yet**, as before a new version's first start, then **Look on this PC** at the pictures |
 | The test's ends | **Your Minecraft is the wrong version**, **Its number means two versions**, **No Minecraft arrives**, **The port is taken**, then **Test it** or **Play as this bot**. A chosen end counts once |
 | The bots move to a new Minecraft | **The bots move to a new Minecraft version**, with your Minecraft and the pictures set up: “This PC” says in one notice what's to do for each. The old pictures stay until the new ones are here |
-| Somebody else has the bot | On a bot's page, **sam plays as this bot**. Whoever manages it has **Take it back** |
+| Somebody else has the bot | On a bot's page, **sam plays as this bot**. Its owner and the fleet's admins have **Take it back**. **Stop** asks first, since it ends sam's game, and the **Timeline** then names both |
 
 And without it:
 
@@ -182,14 +187,14 @@ And without it:
 | The wrong account | At “Where does it play?”, **Not this one? Remove it** |
 | Another server | **Another server** at the same place, such as `play.example.org` |
 | A day of waiting | After **Start when approved**, **Skip a day** in the bar: the card then offers a text to send to an admin |
-| Who may play as a bot | **Right on a shared bot** in the bar, then `Miner_2`: **Play as this bot** and **Take it back** are there with **Manage** alone |
+| Who may play as a bot | **Right on a shared bot** in the bar, then `Miner_2`: **Play as this bot** and **Take it back** are there with **Manage** alone. With **Control** it says so, and **Stop** is there |
 | An admin raises a limit | As the **Admin**, **Admin**, **People**: `robin` has 10 of 10. **Raise the limit** |
-| What the invitation is made of | The same place, **Invite someone**. With **The fleet has a certificate of its own** the text also holds its fingerprint |
+| What the invitation is made of | The same place, **Invite someone**. With **The fleet has a certificate of its own** the text also holds its fingerprints |
 | What each launcher needs | As the **User**, under your name **Profile**, “This PC”, **Set it up**, for each **This PC has** |
 | Doing it by hand | **This PC has: Only the official launcher**, **Modrinth** or **CurseForge**: the saved entry, the rule beside it, and what stands on the bot's page after the click |
 | Playing from the overview | Once your Minecraft is set up, **Play as this bot** is on the card of each bot you manage |
 | Taking an account away | **Accounts**, **Remove**: afterwards it says what's left at Microsoft |
-| The game's pictures | “This PC” in **Profile**. **Prism** and the official launcher have the file; with the others it isn't found: **Download from Mojang** and **Choose a file**. Only the user's own file really changes the pictures |
+| The game's pictures | “This PC” in **Profile**. **Prism** and the official launcher have the file. With the others there's nowhere to look, and it says so: **Download from Mojang** and **Choose a file**. Only the user's own file really changes the pictures |
 
 What a program on a real PC would do is pretended: the instances are made-up names, no folder is read, no launcher is started, and nothing is downloaded.
 
@@ -382,16 +387,16 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D9: what the bot sees | `sidebar-sheet`, `game-sidebar`, `game-sidebar-title`, `sidebar-line`, `menu-sheet`, `menu-opens`, `menu-waits`, `off-its-spot`, `game-menu`, `game-menu-title`, `menu-button`, `answers-sheet`, `server-answer`, `use-with-blanks`, `look-refused` |
 | D9: on a bot's screens | `bot-preset`, `only-the-name`, `newer-version`, `newer-version-sheet`, `preset-deleted`, `keep-deleted`, `pick-another`, `own-deleted`, `use-another`, `pick-preset`, `pick-means`, `use-this`, `preset-changed`, `accept-change`, `keep-old`, `held-job`, `put-it-right`, `tell-who-fixes`, `copied-text`, `unsure-payout`, `unsure-said`, `it-arrived`, `leave-stopped`, `add-the-answer`, `types-on-account`, `command-names`, `rules-note`, `use-a-preset`, `not-known`, `only-view` |
 | D6: the first screens | `door-hello`, `what-it-is`, `way-invitation`, `way-sign-in`, `first-heads`, `door-paste`, `to-hello`, `look-at-it`, `door-found`, `its-code`, `connect-back`, `door-address` |
-| D6: the door | `invitation-field`, `found-in-invitation`, `cant-use-it`, `fleet-address`, `invite-code`, `has-sign-in`, `only-known-fleets`, `no-answer`, `certificate`, `has-certificate`, `choose-certificate`, `fingerprint`, `fingerprints`, `fingerprints-compared`, `compared-fingerprint`, `connect`, `cancel-waiting`, `door-sign-in`, `sign-in-name`, `sign-in-password`, `sign-in-again`, `invite-filled-in`, `invite-refused`, `sign-in-instead`, `another-invitation`, `make-sign-in`, `door-log-in`, `log-in`, `log-in-wrong`, `door-2fa`, `qr-code`, `key-as-text`, `copy-key`, `six-digits`, `no-phone`, `door-codes`, `recovery-codes`, `copy-recovery`, `saved-them`, `codes-done`, `door-log-in-code` |
-| D6: the guide | `guide-rail`, `guide-stage`, `stage-note`, `stage-here`, `page-body`, `guide-account`, `later`, `finish-later`, `main-window`, `welcome-window`, `greeting` |
-| D6: the start card | `next-thing`, `add-first-bot`, `ready-already`, `go-on`, `see-waiting`, `copy-reminder`, `see-refused`, `set-it-up`, `no-thanks`, `see-online`, `make-new-codes`, `codes-later`, `new-codes` |
+| D6: the door | `invitation-field`, `found-in-invitation`, `cant-use-it`, `fleet-address`, `invite-code`, `has-sign-in`, `only-known-fleets`, `no-answer`, `certificate`, `has-certificate`, `choose-certificate`, `fingerprint`, `fingerprints`, `fingerprints-compared`, `compared-fingerprint`, `connect`, `cancel-waiting`, `door-sign-in`, `sign-in-name`, `sign-in-password`, `sign-in-again`, `invite-filled-in`, `invite-refused`, `sign-in-instead`, `another-invitation`, `make-sign-in`, `door-log-in`, `log-in`, `log-in-wrong`, `door-2fa`, `qr-code`, `key-as-text`, `copy-key`, `six-digits`, `no-phone`, `door-codes`, `recovery-codes`, `copy-recovery`, `saved-them`, `codes-done`, `door-log-in-code`, `not-trusted`, `paste-certificate`, `certificate-text`, `too-late`, `log-in-again`, `can-close` |
+| D6: the guide | `guide-rail`, `guide-stage`, `stage-note`, `stage-here`, `page-body`, `guide-account`, `later`, `finish-later`, `main-window`, `welcome-window`, `greeting`, `what-finish-later-does` |
+| D6: the start card | `next-thing`, `add-first-bot`, `ready-already`, `go-on`, `see-waiting`, `copy-reminder`, `see-refused`, `set-it-up`, `no-thanks`, `see-online`, `make-new-codes`, `codes-later`, `new-codes`, `see-no-room`, `codes-password`, `codes-password-done`, `profile-new-codes` |
 | D6: how the account is handled | `how-handled`, `handled-sheet`, `account-handled` |
-| D6: adding a bot | `add-bot-sheet`, `at-limit`, `limit-close`, `limit-go-on`, `get-code`, `code-back`, `microsoft-code`, `another-app`, `right-browser`, `open-microsoft`, `own-code-only`, `link-ended`, `open-accounts`, `signed-in-as`, `wrong-account`, `wrong-account-confirm`, `plays-on-hugo`, `plays-elsewhere`, `server-address`, `take-address`, `ready-summary`, `steps-aside`, `steps-aside-unsure`, `starts-later`, `goes-on`, `start-it`, `who-approves` |
-| D6: a person's own Minecraft | `your-minecraft`, `found-launchers`, `own-account-stays`, `old-version`, `next`, `what-was-read`, `empty-list`, `right-click-drawing`, `instance-name`, `no-instance`, `server-entry`, `entry-values`, `entry-name`, `entry-address`, `comes-later`, `here-first`, `add-server-drawing`, `failed-to-connect-drawing`, `test-it`, `skip-test`, `meanwhile`, `open-launcher`, `it-works`, `game-line`, `test-failed`, `keep-waiting`, `other-version`, `by-hand`, `try-again`, `done`, `connection` |
+| D6: adding a bot | `add-bot-sheet`, `at-limit`, `limit-close`, `limit-go-on`, `get-code`, `code-back`, `microsoft-code`, `another-app`, `right-browser`, `open-microsoft`, `own-code-only`, `link-ended`, `open-accounts`, `signed-in-as`, `wrong-account`, `wrong-account-confirm`, `plays-on-hugo`, `plays-elsewhere`, `server-address`, `take-address`, `ready-summary`, `steps-aside`, `steps-aside-unsure`, `starts-later`, `goes-on`, `start-it`, `who-approves`, `tries-left`, `no-tries`, `no-tries-line`, `rules-note`, `first-spot` |
+| D6: a person's own Minecraft | `your-minecraft`, `found-launchers`, `own-account-stays`, `old-version`, `next`, `what-was-read`, `empty-list`, `right-click-drawing`, `instance-name`, `no-instance`, `server-entry`, `entry-values`, `entry-name`, `entry-address`, `comes-later`, `here-first`, `add-server-drawing`, `failed-to-connect-drawing`, `test-it`, `skip-test`, `meanwhile`, `open-launcher`, `it-works`, `game-line`, `test-failed`, `keep-waiting`, `other-version`, `by-hand`, `try-again`, `done`, `connection`, `not-found-launchers`, `in-the-launcher`, `start-the-game` |
 | D6: a bot that isn't there yet | `not-yet`, `go-on`, `change-waiting`, `remove-bot`, `remove-bot-confirm`, `was-refused`, `see-refused`, `add-again` |
-| D6: playing as a bot | `play-as`, `card-play`, `on-its-way`, `play-failed`, `change-minecraft`, `leave-it`, `playing`, `see-game`, `hand-back`, `somebody-plays`, `take-back`, `take-back-confirm` |
+| D6: playing as a bot | `play-as`, `card-play`, `on-its-way`, `play-failed`, `change-minecraft`, `leave-it`, `playing`, `see-game`, `hand-back`, `somebody-plays`, `take-back`, `take-back-confirm`, `ends-game`, `play-needs-manage` |
 | D6: the accounts | `remove-account`, `remove-account-confirm`, `at-microsoft` |
-| D6: this PC and the pictures | `this-pc`, `set-up-minecraft`, `test-minecraft`, `new-version`, `renew-minecraft`, `renew-pictures`, `keep-old`, `change-pictures`, `game-pictures`, `compare-pictures`, `no-pictures-here`, `look-here`, `keep-drawn`, `download`, `download-progress`, `choose-file`, `the-file` |
+| D6: this PC and the pictures | `this-pc`, `set-up-minecraft`, `test-minecraft`, `new-version`, `renew-minecraft`, `renew-pictures`, `keep-old`, `change-pictures`, `game-pictures`, `compare-pictures`, `no-pictures-here`, `look-here`, `keep-drawn`, `download`, `download-progress`, `choose-file`, `the-file`, `where-it-looks`, `nowhere-to-look` |
 | D6: what an admin sends | `invites`, `invite-someone`, `invite-sheet`, `make-invitation`, `invitation-text`, `copy-invitation` |
 | D6: how many accounts a Member may have | `person-limit`, `limit-now`, `raise-limit`, `raise-limit-confirm`, `limit-field` |
 | Workshop | `workshop`, `script-row`, `script`, `script-text`, `script-example-row`, `script-example`, `script-declares`, `friend-sees` |

@@ -48,7 +48,10 @@ export function Profile() {
   const { world } = useWorld();
   const { theme, setTheme, blur, setBlur } = useTheme();
   const { note } = useAppWindow();
-  const ThisPc = useActivity()?.setup?.ThisPc;
+  const parts = useActivity()?.setup;
+  const [makes, setMakes] = useState(false);
+  const { setup } = world;
+  const sessions = setup?.sessions ?? 2;
   const stub = (what: string) => () => note(`${what}: ${NOT_HERE.toLowerCase()}`);
   return (
     <div data-name="profile" className="flex flex-col gap-3">
@@ -71,7 +74,7 @@ export function Profile() {
         >
           <Switch label="Blur behind windows" on={blur} onChange={setBlur} />
         </Setting>
-        <Setting name="Password" now="Changed on 18 December">
+        <Setting name="Password" now={setup?.isNew ? "Chosen today" : "Changed on 18 December"}>
           <Button variant="outline" size="sm" onClick={stub("Changing the password")}>
             Change password
           </Button>
@@ -79,18 +82,30 @@ export function Profile() {
         <Setting
           name="2FA"
           now={
-            world.setup === null
+            setup === null
               ? "On, with 8 recovery codes left"
-              : world.setup.codes === "unsaved"
+              : setup.codes === "unsaved"
                 ? "On, but you have no recovery codes saved"
                 : "On, with 10 recovery codes left"
           }
         >
+          {parts !== undefined && setup?.codes === "unsaved" ? (
+            <Button data-name="profile-new-codes" size="sm" onClick={() => setMakes(true)}>
+              Make new codes
+            </Button>
+          ) : null}
           <Button variant="outline" size="sm" onClick={stub("Setting up 2FA again")}>
             Set up again
           </Button>
         </Setting>
-        <Setting name="Sessions" now="This PC, and one more">
+        <Setting
+          name="Sessions"
+          now={
+            sessions === 1
+              ? "This PC"
+              : `This PC, and ${sessions === 2 ? "one" : sessions - 1} more`
+          }
+        >
           <Button variant="outline" size="sm" onClick={stub("The sessions")}>
             Show sessions
           </Button>
@@ -104,7 +119,8 @@ export function Profile() {
           </Button>
         </Setting>
       </Rows>
-      {ThisPc === undefined ? null : <ThisPc />}
+      {parts === undefined ? null : <parts.ThisPc />}
+      {parts !== undefined && makes ? <parts.NewCodes onClose={() => setMakes(false)} /> : null}
     </div>
   );
 }

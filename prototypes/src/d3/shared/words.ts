@@ -74,7 +74,9 @@ export function notOnline(bot: Bot): string | null {
     case "reconnecting":
       return "Goes on as soon as it's back";
     case "waiting":
-      return `Goes on when ${bot.agent} is back`;
+      return bot.noRoom === true
+        ? "Begins when the fleet has a free place"
+        : `Goes on when ${bot.agent} is back`;
     case "starting":
       return "Begins when the bot is online";
     case "stopping":

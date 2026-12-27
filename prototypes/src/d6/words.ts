@@ -49,7 +49,7 @@ export interface Launcher {
 }
 
 /** What's true of every bot once it's started. */
-export const GOES_ON = "It goes on when you close afkfleet, or turn this PC off.";
+export const GOES_ON = "It keeps running when you close afkfleet, or turn this PC off.";
 /** What an account that still needs an admin's word means for its bot. */
 export const startsLater = (bot: string): string =>
   `${bot} starts by itself once an admin has approved it. You can close afkfleet.`;
@@ -131,9 +131,9 @@ export const launchersAt = (version: string): Readonly<Record<LauncherId, Launch
   lunar: {
     name: "Lunar Client",
     short: "Lunar",
-    line: "One click. It wasn't tried with this PC's own address yet, so test it",
+    line: "One click. Test it once",
     needs: "version",
-    also: `Choose ${version} in Lunar once. afkfleet can't choose it for you: Lunar starts the version you last picked.`,
+    also: `Choose ${version} in Lunar before you play as a bot: Lunar starts the version you last picked.`,
     version: `Choose ${version} in Lunar. It starts the version you last picked. ${WORLDS}`,
     silent: "Lunar may be updating, or asking you to sign in again. Look at its window.",
   },
@@ -149,7 +149,7 @@ export const launchersAt = (version: string): Readonly<Record<LauncherId, Launch
       hint: "As ATLauncher shows it.",
       example: `Survival ${version}`,
     },
-    also: "In ATLauncher, open the instance's settings and enter this as the server it joins:",
+    also: "In ATLauncher, open your instance's settings and enter this as the server it joins:",
     version: `Choose an instance with ${version}, or add one in ATLauncher. ${WORLDS}`,
     silent:
       "ATLauncher may be asking you to sign in again, or the instance doesn't have the address yet. Look at its window.",
@@ -217,17 +217,17 @@ export function instancesOf(
         ];
 }
 
-/** Whether the game's file lies at one of the two places where the app looks. */
-export const HAS_JAR: Readonly<Record<PcId, boolean>> = {
-  prism: true,
-  official: true,
-  modrinth: false,
-  curseforge: false,
-  lunar: false,
-  norisk: false,
-  atlauncher: false,
-  multimc: false,
-  nothing: false,
+/** The places on each PC where the game's own file may lie: those of the two launchers the app looks at. */
+export const LOOKS_IN: Readonly<Record<PcId, readonly string[]>> = {
+  prism: ["the Minecraft Launcher's folder", "Prism's"],
+  official: ["the Minecraft Launcher's folder"],
+  modrinth: [],
+  curseforge: [],
+  lunar: [],
+  norisk: [],
+  atlauncher: [],
+  multimc: [],
+  nothing: [],
 };
 
 /** The version the prototype's wrong game has, and a number that two versions share. */
@@ -239,7 +239,7 @@ export const byHandLine = (version: string): string =>
   `Start Minecraft ${version}, choose Multiplayer, and pick “${ENTRY_NAME}”.`;
 
 /** The one rule of the saved entry, which nobody may miss. */
-export const HERE_FIRST = `Press “Play as this bot” here first, every time. Only then pick ${ENTRY_NAME} in the game.`;
+export const HERE_FIRST = `From now on, press “Play as this bot” in afkfleet first, every time. Only then pick ${ENTRY_NAME} in the game.`;
 /** What the game shows where that was forgotten: its own page, since nobody answers it (D6-7). */
 export const NOT_FIRST = "Without that, the game says it couldn't connect.";
 
@@ -258,6 +258,21 @@ export function otherVersionWords(launcher: LauncherId, version: string): string
       return `Choose ${version} in ${short}`;
     case "entry":
       return `How to pick ${version}`;
+  }
+}
+
+/** What the notice about a new version leads to, on its button: what has to be done before the test. */
+export function renewWords(launcher: LauncherId, version: string): string {
+  const { needs, short } = launchersAt(version)[launcher];
+  switch (needs) {
+    case "instance":
+      return "Choose the instance and test it";
+    case "profile":
+      return "Choose the profile and test it";
+    case "version":
+      return `Choose ${version} in ${short} and test it`;
+    case "entry":
+      return `See how to start ${version}, and test it`;
   }
 }
 
@@ -290,7 +305,7 @@ export function endWords(
     case "port":
       return {
         what: `Another program uses this PC's port ${LOCAL_PORT}.`,
-        tries: `Your Minecraft joins the bot through it, at ${LOCAL_ADDRESS}, so only afkfleet may have it. Restart the PC, then try again.`,
+        tries: `Your Minecraft joins the bot through it, at ${LOCAL_ADDRESS}, so only afkfleet may have it. Try again in a minute. If it's still taken then, restart the PC.`,
       };
   }
 }

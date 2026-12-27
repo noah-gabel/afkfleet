@@ -145,17 +145,16 @@ export function YourMinecraft({
           }
         />
         <p data-name="own-account-stays">
-          Stay signed in with your own account in the launcher. You'll play as {bot ?? "your bot"}{" "}
-          all the same.
-        </p>
-        <p data-name="found-launchers" className="text-muted-foreground">
-          {found.length === 0
-            ? "afkfleet found no launcher on this PC. That doesn't mean there's none: some leave no trace."
-            : found.length === 1
-              ? "Found on this PC:"
-              : "Found on this PC, the easiest first:"}
+          Whichever account your launcher is signed in with, you'll play as {bot ?? "your bot"}.
         </p>
         <div className="flex flex-col gap-2">
+          <p data-name="found-launchers" className="text-muted-foreground">
+            {found.length === 0
+              ? "afkfleet found no launcher on this PC. That doesn't mean there's none: some leave no trace."
+              : found.length === 1
+                ? "Found on this PC:"
+                : "Found on this PC, the easiest first:"}
+          </p>
           {found.map((one) => (
             <ChoiceCard
               key={one}
@@ -165,6 +164,12 @@ export function YourMinecraft({
               onChoose={() => take(one)}
             />
           ))}
+          {/* What follows wasn't found: it stands under a line of its own. */}
+          {found.length === 0 ? null : (
+            <p data-name="not-found-launchers" className="text-muted-foreground">
+              Yours isn't there?
+            </p>
+          )}
           {found.includes("prism") ? null : (
             <ChoiceCard
               title={
@@ -174,7 +179,7 @@ export function YourMinecraft({
               }
               about={
                 shownProgram === null
-                  ? "Show afkfleet its program once. Prototype: a press stands for that"
+                  ? "Show afkfleet its program once. Here: just press"
                   : `The program you showed afkfleet. ${launchers[shownProgram].line}`
               }
               chosen={shownProgram !== null}
@@ -217,7 +222,12 @@ export function YourMinecraft({
             {minecraftLine(saved)} was set up for {saved.version}.
           </p>
         ) : null}
-        <Needs launcher={launcher} instance={instance} onInstance={setInstance} />
+        <Needs
+          launcher={launcher}
+          instance={instance}
+          onInstance={setInstance}
+          isAgain={isOld && saved?.launcher === launcher}
+        />
       </Sheet>
     );
   }
@@ -323,16 +333,26 @@ function Needs({
   launcher,
   instance,
   onInstance,
+  isAgain,
 }: {
   launcher: LauncherId;
   instance: Instance | null;
   onInstance: (instance: Instance | null) => void;
+  /** It was done for an older version: what they know by now is left out. */
+  isAgain: boolean;
 }) {
   const { world } = useWorld();
   const version = botsVersion(world);
   const { short, needs, also, what, none } = launchersAt(version)[launcher];
   if (needs === "entry") {
-    return <ServerEntry key={`needs ${launcher}`} launcher={launcher} version={version} />;
+    return (
+      <ServerEntry
+        key={`needs ${launcher}`}
+        launcher={launcher}
+        version={version}
+        isAgain={isAgain}
+      />
+    );
   }
   return (
     <>
@@ -347,18 +367,26 @@ function Needs({
         }
         {...(what === undefined
           ? {}
-          : { line: `${what} It has to be one with ${version}, the version the bots play on.` })}
+          : {
+              line: `${isAgain ? "" : `${what} `}It has to be one with ${version}, the version the bots play on.`,
+            })}
       />
+      {/* What's done in the launcher comes before the choice, which "Next" waits for: under it, it could lie
+          below the window's edge while "Next" is lit already. */}
+      {also === undefined ? null : (
+        <div data-name="in-the-launcher" className="flex flex-col gap-2">
+          <p>{also}</p>
+          {launcher === "atlauncher" ? (
+            <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
+          ) : null}
+        </div>
+      )}
+      <InstanceChoice launcher={launcher} instance={instance} onChange={onInstance} />
       {none === undefined ? null : (
         <p data-name="no-instance" className="text-muted-foreground">
           {none}
         </p>
       )}
-      <InstanceChoice launcher={launcher} instance={instance} onChange={onInstance} />
-      {also === undefined ? null : <p>{also}</p>}
-      {launcher === "atlauncher" ? (
-        <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
-      ) : null}
     </>
   );
 }
@@ -396,8 +424,8 @@ function BeforeTest({
         <OpenLauncher launcher={launcher} version={version} />
       </div>
       {bot === null ? (
-        <div className="flex flex-col items-start gap-2 surface-quiet p-3">
-          <p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 surface-quiet p-3">
+          <p className="min-w-0 flex-1 basis-48">
             It's saved already. Without the test you only see it work, or not, when you want to
             play.
           </p>

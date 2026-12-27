@@ -1,5 +1,6 @@
 // The game's own pictures (D6, Plan.md P18.9): asked once, then one file in two known places, a download
-// from Mojang, or a file the person picks. Everything here is made up: the prototype looks nowhere, loads
+// from Mojang, or a file the person picks. On a PC with neither of those places there's nowhere to look, so it
+// says that and offers the other two at once. Everything here is made up: the prototype looks nowhere, loads
 // nothing and opens no file. In the user's own file the pictures then really change; the friends' file has
 // none, and says so.
 import { CircleCheckIcon, FileIcon } from "lucide-react";
@@ -16,7 +17,7 @@ import { made } from "../shared/world/items";
 import { botsVersion } from "../shared/world/jobs";
 import { hasOldPictures, type PictureSource, type SetupWorld } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
-import { HAS_JAR, SHOW_ITEMS } from "./words";
+import { LOOKS_IN, SHOW_ITEMS } from "./words";
 
 /** How large the download is, and how long it takes on the world's clock. */
 const MEGABYTES = 43;
@@ -65,7 +66,12 @@ export function GamePictures({
   const [isRenewed] = useState(phase === "renew");
   /** Since when it loads, on the world's clock. */
   const [since, setSince] = useState(0);
-  const hasJar = HAS_JAR[has];
+  const places = LOOKS_IN[has];
+  const canLook = places.length > 0;
+  const hasJar = canLook && world.setup?.noJar !== true;
+  const start: Phase = isRenewed ? "renew" : "ask";
+  /** What the download and the file are chosen on. */
+  const ways: Phase = canLook ? "missing" : start;
   const set = (from: SetupWorld["pictures"]) =>
     act({ type: "setup", step: { do: "pictures", from } });
 
@@ -114,6 +120,22 @@ export function GamePictures({
       Choose a file
     </Button>
   );
+  /** The ways without a place to look at. */
+  const elsewhere = (
+    <div className="flex flex-col gap-2">
+      <Button
+        data-name="download"
+        onClick={() => {
+          setSince(world.clock);
+          setPhase("loading");
+        }}
+      >
+        Download from Mojang ({MEGABYTES} MB)
+      </Button>
+      {no}
+      {file}
+    </div>
+  );
   const isLooking = phase === "looking" || phase === "checking" || phase === "loading";
   return (
     <Sheet name="game-pictures" title="Items as in Minecraft" onClose={onClose}>
@@ -125,32 +147,48 @@ export function GamePictures({
             title={`Get the pictures of Minecraft ${version}`}
             line={`Yours are ${old ?? "an older version"}'s. They stay until the new ones are here.`}
           />
-          <div className="flex flex-col gap-2">
-            <Button data-name="look-here" onClick={() => setPhase("looking")}>
-              Look on this PC
-            </Button>
-            {no}
-            <Button data-name="keep-drawn" variant="ghost" onClick={keepDrawn}>
-              Go back to the drawn ones
-            </Button>
-          </div>
-          <WhereItLooks version={version} />
+          {canLook ? (
+            <div className="flex flex-col gap-2">
+              <Button data-name="look-here" onClick={() => setPhase("looking")}>
+                Look on this PC
+              </Button>
+              {no}
+            </div>
+          ) : (
+            <>
+              <NowhereToLook />
+              {elsewhere}
+            </>
+          )}
+          <Button data-name="keep-drawn" variant="ghost" onClick={keepDrawn}>
+            Go back to the drawn ones
+          </Button>
+          {canLook ? <WhereItLooks version={version} places={places} /> : null}
         </>
       ) : phase === "ask" ? (
         <>
           <StepHead
             key="ask"
             title={`${SHOW_ITEMS}?`}
-            line="afkfleet draws items, hearts and food itself. It can show the game's own pictures instead, from the Minecraft on this PC."
+            line={`afkfleet draws items, hearts and food itself. It can show the game's own pictures instead${canLook ? ", from the Minecraft on this PC" : ""}.`}
           />
           <Compare />
-          <div className="flex flex-col gap-2">
-            <Button data-name="look-here" onClick={() => setPhase("looking")}>
-              Look on this PC
-            </Button>
-            {no}
-          </div>
-          <WhereItLooks version={version} />
+          {canLook ? (
+            <>
+              <div className="flex flex-col gap-2">
+                <Button data-name="look-here" onClick={() => setPhase("looking")}>
+                  Look on this PC
+                </Button>
+                {no}
+              </div>
+              <WhereItLooks version={version} places={places} />
+            </>
+          ) : (
+            <>
+              <NowhereToLook />
+              {elsewhere}
+            </>
+          )}
         </>
       ) : phase === "looking" || phase === "checking" ? (
         <>
@@ -162,7 +200,7 @@ export function GamePictures({
           <Button
             data-name="cancel-waiting"
             variant="outline"
-            onClick={() => setPhase(phase === "checking" ? "missing" : isRenewed ? "renew" : "ask")}
+            onClick={() => setPhase(phase === "checking" ? ways : start)}
           >
             Cancel
           </Button>
@@ -174,19 +212,7 @@ export function GamePictures({
             title={`Minecraft ${version} isn't where afkfleet looks`}
             line="It may still be on this PC. The pictures can also come from Mojang, who makes the game."
           />
-          <div className="flex flex-col gap-2">
-            <Button
-              data-name="download"
-              onClick={() => {
-                setSince(world.clock);
-                setPhase("loading");
-              }}
-            >
-              Download from Mojang ({MEGABYTES} MB)
-            </Button>
-            {no}
-            {file}
-          </div>
+          {elsewhere}
         </>
       ) : phase === "loading" ? (
         <>
@@ -209,7 +235,7 @@ export function GamePictures({
               {Math.round(loaded * MEGABYTES)} of {MEGABYTES} MB
             </p>
           </div>
-          <Button data-name="cancel-waiting" variant="outline" onClick={() => setPhase("missing")}>
+          <Button data-name="cancel-waiting" variant="outline" onClick={() => setPhase(ways)}>
             Cancel
           </Button>
         </>
@@ -244,11 +270,20 @@ export function GamePictures({
   );
 }
 
-/** What it opens on this PC, said before it does. */
-const WhereItLooks = ({ version }: { version: string }) => (
-  <p className="text-note text-muted-foreground">
-    It looks for one file, Minecraft {version} itself, at its usual place in the Minecraft
-    Launcher's folder and in Prism's. That's the only file it opens there, and the pictures never
+/** What it opens on this PC, said before it does: only the places that this PC has. */
+const WhereItLooks = ({ version, places }: { version: string; places: readonly string[] }) => (
+  <p data-name="where-it-looks" className="text-note text-muted-foreground">
+    It looks for one file, Minecraft {version} itself, at its usual place in{" "}
+    {places.join(" and in ")}. That's the only file it opens there, and the pictures never leave
+    this PC.
+  </p>
+);
+
+/** The same on a PC with neither of the two launchers it looks at. */
+const NowhereToLook = () => (
+  <p data-name="nowhere-to-look">
+    They come from the game's own file, made by Mojang. afkfleet looks for it at the Minecraft
+    Launcher and at Prism, and neither is on this PC: download it, or choose it. The pictures never
     leave this PC.
   </p>
 );
