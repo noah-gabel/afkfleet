@@ -104,6 +104,18 @@ pub enum Lost {
     Opening,
 }
 
+/// What the bot says outside its screens and wants the server to have read
+/// before it says the next thing ([`ClickGate::said`]; Plan.md P18.36).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Word {
+    /// The hotbar slot it has selected: a chat line behind it is run with the
+    /// item in the hand.
+    Slot,
+    /// A chat line or a command: a slot named behind it is meant for what
+    /// comes after the line.
+    Line,
+}
+
 /// What the bot's own close sends, in this order
 /// ([`ClickGate::send_close`]): every barrier the gate counted goes out in
 /// the order it counted them, or the server's replies are counted against
@@ -163,6 +175,14 @@ pub struct Closing {
 ///   server:** an opening before that close's reply is
 ///   [`Opening::CloseToo`].
 ///
+/// **What the bot says outside its screens** ([`Word`]; Plan.md P18.36): the
+/// slot in its hand, and a chat line. A server may take a command and a
+/// packet from two queues, so the order they went out in says nothing, and
+/// the reply to a barrier between them does. [`said`](Self::said) notes a
+/// word, any barrier counted after it says that it's read once it's answered
+/// ([`is_unread`](Self::is_unread)), and [`ask`](Self::ask) counts one where
+/// none would go out.
+///
 /// **A batch of shift-clicks** ([`ShiftBatch`](super::ShiftBatch); ADR-0058)
 /// is one action: one pending, one barrier, one fate. One whose moves fit
 /// one group ([`ShiftBatch::fits_one_group`](super::ShiftBatch::fits_one_group))
@@ -174,7 +194,8 @@ pub struct Closing {
 /// batch's is owed:** the bot's own close counts the batch's first and says
 /// so ([`Closing`]), no other action is let out before the batch's fate,
 /// and no batch is let out while a close of the bot's is unanswered, the
-/// one time a server's opening would count a barrier of its own. To the
+/// one time a server's opening would count a barrier of its own. Nor does
+/// [`ask`](Self::ask) count one then. To the
 /// gate every slot of the batch's screen is one it predicted, and its wait
 /// for [`ClickFate::Unanswered`] starts at its barrier.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -197,6 +218,11 @@ pub struct ClickGate {
     /// What the server sent about the bot's screens and the bot couldn't
     /// read, until it came again.
     lost: Option<Lost>,
+    /// How many barriers had gone out when the bot last named its hotbar
+    /// slot, while none behind it is answered ([`Word::Slot`]).
+    slot_unread: Option<u64>,
+    /// The same for the last chat line ([`Word::Line`]).
+    line_unread: Option<u64>,
 }
 
 /// What came for a pending action's window before its barrier's reply,
@@ -349,6 +375,57 @@ impl ClickGate {
     fn next_barrier(&mut self) -> u64 {
         self.barriers_sent = self.barriers_sent.saturating_add(1);
         self.barriers_sent
+    }
+
+    /// The bot says `word` to the server: until the server has answered a
+    /// barrier sent behind it, it's unread ([`is_unread`](Self::is_unread)).
+    pub const fn said(&mut self, word: Word) {
+        *self.unread_mut(word) = Some(self.barriers_sent);
+    }
+
+    /// Where the gate keeps how many barriers went out before `word`.
+    const fn unread_mut(&mut self, word: Word) -> &mut Option<u64> {
+        match word {
+            Word::Slot => &mut self.slot_unread,
+            Word::Line => &mut self.line_unread,
+        }
+    }
+
+    /// Whether the server may not have read the last `word` yet.
+    #[must_use]
+    pub const fn is_unread(&self, word: Word) -> bool {
+        match word {
+            Word::Slot => self.slot_unread.is_some(),
+            Word::Line => self.line_unread.is_some(),
+        }
+    }
+
+    /// Asks the server for its word that it has read what the bot said so
+    /// far: a barrier of its own is counted, and fleet-mc sends it now. Its
+    /// reply is no action's fate, and no close waits for it.
+    ///
+    /// Returns whether it's counted: `false` while a batch's barrier is owed
+    /// ([`owes_batch_barrier`](Self::owes_batch_barrier)), which goes out
+    /// behind the word too.
+    ///
+    /// Whoever waits for the reply asks again after each reply that leaves
+    /// the word unread. The replies carry no name, so after one that got
+    /// lost each is taken for the one before it, for good (Plan.md P18.37):
+    /// one more question makes up for it, where waiting never would.
+    #[must_use = "a barrier the gate counted must go out"]
+    pub fn ask(&mut self) -> bool {
+        if self.owes_batch_barrier() {
+            return false;
+        }
+        self.next_barrier();
+        true
+    }
+
+    /// The bot enters a world, or the server configures it anew: nothing the
+    /// bot said before is unread there. The count goes on.
+    pub const fn entered_a_world(&mut self) {
+        self.slot_unread = None;
+        self.line_unread = None;
     }
 
     /// Whether `seen` is the screen that's open.
@@ -592,8 +669,11 @@ impl ClickGate {
         }
         self.barriers_answered += 1;
         let answered = self.barriers_answered;
-        // The server answers in order: by this reply, it has read the close.
+        // The server answers in order: by this reply, it has read the close,
+        // and whatever went out before the barrier it answers.
         self.closing.take_if(|closing| *closing <= answered);
+        self.slot_unread.take_if(|before| *before < answered);
+        self.line_unread.take_if(|before| *before < answered);
         let pending = self
             .pending
             .take_if(|pending| pending.barrier == Some(answered))?;
@@ -2196,6 +2276,203 @@ mod tests {
             for (result, landed) in connection.fates.iter().zip(&connection.landed) {
                 if result.fate == ClickFate::Ok {
                     prop_assert_eq!(*landed, Some(true), "{:?}", connection.fates);
+                }
+            }
+        }
+    }
+
+    // --- What the bot says outside its screens (P18.36) ---
+
+    #[rstest]
+    #[case::a_slot(Word::Slot, Word::Line)]
+    #[case::a_line(Word::Line, Word::Slot)]
+    fn a_word_is_read_at_the_reply_to_a_barrier_behind_it(#[case] word: Word, #[case] other: Word) {
+        let mut gate = ClickGate::new();
+        assert!(!gate.is_unread(word), "nothing was said yet");
+
+        gate.said(word);
+        let before = gate.is_unread(word);
+        let asked = gate.ask();
+        let waiting = gate.is_unread(word);
+        let answer = gate.barrier_answered();
+
+        assert!(before && asked && waiting);
+        assert_eq!(answer, None, "it's no click's answer");
+        assert!(!gate.is_unread(word));
+        assert!(!gate.is_unread(other), "the other one was never said");
+    }
+
+    /// The reply to what went out before it says nothing of it.
+    #[test]
+    fn a_reply_to_a_barrier_before_a_word_leaves_it_unread() {
+        let (mut gate, screen) = open_chest();
+        let _ = gate.send_close(screen.id(), at(0)).unwrap();
+        gate.said(Word::Slot);
+        assert!(gate.ask());
+
+        gate.barrier_answered();
+        let after_the_closes = (gate.closing(), gate.is_unread(Word::Slot));
+        gate.barrier_answered();
+
+        assert_eq!(after_the_closes, (false, true));
+        assert!(!gate.is_unread(Word::Slot));
+    }
+
+    /// Any barrier behind it does: a click's and a close's too.
+    #[test]
+    fn the_barrier_of_a_click_or_a_close_behind_a_word_says_that_its_read() {
+        let (mut gate, screen) = open_chest();
+
+        gate.said(Word::Slot);
+        click(&mut gate, &screen, 0).unwrap();
+        gate.barrier_answered();
+        let behind_a_click = gate.is_unread(Word::Slot);
+        gate.said(Word::Slot);
+        let said_again = gate.is_unread(Word::Slot);
+        let _ = gate.send_close(screen.id(), at(10)).unwrap();
+        gate.barrier_answered();
+
+        assert!(!behind_a_click);
+        assert!(said_again);
+        assert!(!gate.is_unread(Word::Slot));
+    }
+
+    /// A question of its own changes no click's fate and no close's wait.
+    #[test]
+    fn a_clicks_fate_and_a_closes_wait_keep_their_own_replies() {
+        let (mut gate, screen) = open_chest();
+        click(&mut gate, &screen, 0).unwrap();
+        gate.said(Word::Slot);
+        assert!(gate.ask());
+        let _ = gate.send_close(screen.id(), at(10)).unwrap();
+
+        let clicks = fate(gate.barrier_answered());
+        let own = (fate(gate.barrier_answered()), gate.closing());
+        let closes = (fate(gate.barrier_answered()), gate.closing());
+
+        assert_eq!(clicks, Some(ClickFate::Replaced));
+        assert_eq!(own, (None, true));
+        assert_eq!(closes, (None, false));
+    }
+
+    /// No barrier goes out between a batch's groups: the batch's own, which
+    /// is still to come, is behind the word too.
+    #[test]
+    fn while_a_batchs_barrier_is_owed_no_other_is_counted_and_the_batchs_answers() {
+        let (mut gate, screen) = open_sell_chest(2);
+        gate.send(&batch(&screen, Some(1)), Some(&screen), &[], at(0))
+            .unwrap();
+        assert!(gate.owes_batch_barrier());
+
+        gate.said(Word::Slot);
+        let asked = gate.ask();
+        assert!(gate.end_batch(at(100), true));
+        let waiting = gate.is_unread(Word::Slot);
+        gate.barrier_answered();
+
+        assert!(!asked);
+        assert!(waiting);
+        assert!(!gate.is_unread(Word::Slot));
+    }
+
+    /// A reply that never came (Plan.md P18.37) leaves every later one a
+    /// barrier behind. One more question makes up for it.
+    #[test]
+    fn a_lost_reply_costs_one_more_question() {
+        let (mut gate, screen) = open_chest();
+        let _ = gate.send_close(screen.id(), at(0)).unwrap();
+        gate.said(Word::Slot);
+        assert!(gate.ask());
+
+        // The close's reply was lost: this one is the question's.
+        gate.barrier_answered();
+        let after_one = gate.is_unread(Word::Slot);
+        assert!(gate.ask());
+        gate.barrier_answered();
+
+        assert!(after_one);
+        assert!(!gate.is_unread(Word::Slot));
+    }
+
+    /// Another world, or a server that configures the bot anew: whatever was
+    /// said before is over.
+    #[test]
+    fn nothing_said_before_a_world_is_unread_in_it() {
+        let mut gate = ClickGate::new();
+        gate.said(Word::Slot);
+        gate.said(Word::Line);
+        let before = (gate.is_unread(Word::Slot), gate.is_unread(Word::Line));
+
+        gate.entered_a_world();
+
+        assert_eq!(before, (true, true));
+        assert!(!gate.is_unread(Word::Slot));
+        assert!(!gate.is_unread(Word::Line));
+    }
+
+    /// What the bot sends and what comes back, for the property below.
+    #[derive(Debug, Clone, Copy)]
+    enum Talk {
+        Say(Word),
+        Ask,
+        /// The server reads what the bot sent next. Its reply to a question
+        /// may get lost.
+        Read {
+            loses_the_reply: bool,
+        },
+        /// The bot hears of the next reply.
+        Hear,
+    }
+
+    fn any_talk() -> impl Strategy<Value = Talk> {
+        prop_oneof![
+            Just(Talk::Say(Word::Slot)),
+            Just(Talk::Say(Word::Line)),
+            Just(Talk::Ask),
+            Just(Talk::Ask),
+            prop::bool::weighted(0.1).prop_map(|loses_the_reply| Talk::Read { loses_the_reply }),
+            Just(Talk::Hear),
+            Just(Talk::Hear),
+        ]
+    }
+
+    proptest! {
+        /// Whatever is said, asked, read and lost: a word that isn't unread
+        /// has been read by the server. Never the other way round.
+        #[test]
+        fn what_isnt_unread_the_server_has_read(
+            talk in proptest::collection::vec(any_talk(), 1..60),
+        ) {
+            let mut gate = ClickGate::new();
+            // On its way to the server: a word, or `None` for a question.
+            let mut on_its_way: Vec<Option<Word>> = Vec::new();
+            let mut replies = 0_u32;
+            for step in talk {
+                match step {
+                    Talk::Say(word) => {
+                        gate.said(word);
+                        on_its_way.push(Some(word));
+                        prop_assert!(gate.is_unread(word));
+                    }
+                    Talk::Ask => {
+                        prop_assert!(gate.ask());
+                        on_its_way.push(None);
+                    }
+                    Talk::Read { loses_the_reply } if !on_its_way.is_empty() => {
+                        if on_its_way.remove(0).is_none() && !loses_the_reply {
+                            replies += 1;
+                        }
+                    }
+                    Talk::Hear if replies > 0 => {
+                        replies -= 1;
+                        prop_assert_eq!(gate.barrier_answered(), None);
+                    }
+                    Talk::Read { .. } | Talk::Hear => {}
+                }
+                for word in [Word::Slot, Word::Line] {
+                    if !gate.is_unread(word) {
+                        prop_assert!(!on_its_way.contains(&Some(word)), "{:?}", word);
+                    }
                 }
             }
         }
