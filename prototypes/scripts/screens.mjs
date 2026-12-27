@@ -82,6 +82,8 @@ const HOME = [
 const PASSWORD = (text) => [
   (page) => app(page).getByLabel("Your afkfleet password", { exact: true }).fill(text),
   press("codes-password-done"),
+  // The server answers.
+  wait(1_500),
 ];
 const NO_CODES = [
   make("You closed afkfleet on the recovery codes' page"),

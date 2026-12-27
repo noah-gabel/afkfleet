@@ -169,6 +169,8 @@ function AsText({ onRight }: { onRight: () => void }) {
             placeholder={BEGINS}
             aria-describedby={describedBy}
             aria-invalid={invalid}
+            // The Tab key brings only its first line into sight, and the outline needs room under it.
+            onFocus={() => box.current?.scrollIntoView({ block: "nearest" })}
             value={text}
             onChange={(event) => {
               const typed = event.target.value;
