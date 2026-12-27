@@ -424,7 +424,7 @@ function SlotCell({
           // As in the game, the hand it doesn't use shows a shield while it's empty.
           <ShieldIcon
             aria-hidden
-            className="absolute inset-0 m-auto size-1/2 text-muted-foreground opacity-60"
+            className="absolute inset-0 m-auto size-1/2 text-muted-foreground opacity-80"
           />
         ) : is === "never" ? (
           <span
