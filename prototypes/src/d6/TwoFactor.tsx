@@ -20,7 +20,8 @@ import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
 import { Tick } from "./Tick";
 
-const KEY = "DEMO DEMO DEMO DEMO";
+/** Each picture has a key of its own. */
+const keyOf = (picture: number) => `DEMO DEMO DEMO DEM${LETTERS.charAt(picture)}`.toUpperCase();
 /** The one code the prototype refuses. */
 const WRONG = "000000";
 const BOXES = [0, 1, 2, 3, 4, 5] as const;
@@ -28,17 +29,18 @@ const BOXES = [0, 1, 2, 3, 4, 5] as const;
 const NOD = 0.16;
 const SEEN_RIGHT = 420;
 
-/** What the phone needs, and the picture for it. */
-export function ScanIt() {
+/** What the phone needs, and the picture for it: the `picture`th that was shown. */
+export function ScanIt({ picture }: { picture: number }) {
   const [asText, setAsText] = useState(false);
+  const key = keyOf(picture);
   return (
     <>
       <StepHead
         title="Scan this with an authenticator app"
-        line="That's an app on your phone that shows six digits, new ones every 30 seconds. Your phone's camera alone won't do. If you have none, install one from your phone's app store first. From now on afkfleet asks for the digits when you sign in."
+        line="That's any app for time-based codes: it shows six digits on your phone, new ones every 30 seconds. Your phone's camera alone won't do. If you have none, install one from your phone's app store first. From now on afkfleet asks for the digits when you sign in."
       />
       <div className="flex flex-wrap items-center gap-4">
-        <FakeQr />
+        <FakeQr picture={picture} />
         <div className="flex min-w-0 flex-1 basis-48 flex-col items-start gap-2">
           <p className="text-note text-muted-foreground">
             Prototype: a picture of ours, it leads nowhere. Any six digits work but 000000.
@@ -55,10 +57,13 @@ export function ScanIt() {
           </Button>
           {asText ? (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono select-text">{KEY}</span>
-              <CopyOut name="copy-key" label="Copy" text={KEY} shown />
+              <span className="font-mono select-text">{key}</span>
+              <CopyOut name="copy-key" label="Copy" text={key} shown />
             </div>
           ) : null}
+          <p data-name="can-close" className="text-note text-muted-foreground">
+            You can close afkfleet meanwhile. Signing in leads back here.
+          </p>
         </div>
       </div>
     </>
@@ -169,7 +174,7 @@ const SIDE = 25;
 const CELLS = Array.from({ length: SIDE * SIDE }, (_, at) => at);
 
 /** Whether the cell `x`, `y` is dark: the three corner marks, and a pattern that means nothing. */
-function isDark(x: number, y: number): boolean {
+function isDark(x: number, y: number, picture: number): boolean {
   for (const [left, top] of [
     [0, 0],
     [SIDE - 7, 0],
@@ -181,11 +186,11 @@ function isDark(x: number, y: number): boolean {
       return ring === 3 || ring <= 1;
     }
   }
-  return ((x * 7 + y * 13 + x * y * 3) ^ (x * 5 + y)) % 5 < 2;
+  return ((x * 7 + y * 13 + x * y * (2 + picture)) ^ (x * 5 + y)) % 5 < 2;
 }
 
 /** Looks like a code for a phone's camera, and is none. Dark on light in both themes, as those have to be. */
-function FakeQr() {
+function FakeQr({ picture }: { picture: number }) {
   return (
     <svg
       data-name="qr-code"
@@ -197,7 +202,7 @@ function FakeQr() {
     >
       {CELLS.map((at) => {
         const [x, y] = [at % SIDE, Math.floor(at / SIDE)];
-        return isDark(x, y) ? <rect key={at} x={x} y={y} width="1" height="1" /> : null;
+        return isDark(x, y, picture) ? <rect key={at} x={x} y={y} width="1" height="1" /> : null;
       })}
     </svg>
   );

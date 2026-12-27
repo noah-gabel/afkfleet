@@ -145,8 +145,7 @@ export function YourMinecraft({
           }
         />
         <p data-name="own-account-stays">
-          Stay signed in with your own account in the launcher. You'll play as {bot ?? "your bot"}{" "}
-          all the same.
+          Whichever account your launcher is signed in with, you'll play as {bot ?? "your bot"}.
         </p>
         <p data-name="found-launchers" className="text-muted-foreground">
           {found.length === 0
@@ -165,6 +164,12 @@ export function YourMinecraft({
               onChoose={() => take(one)}
             />
           ))}
+          {/* What follows wasn't found: it stands under a line of its own. */}
+          {found.length === 0 ? null : (
+            <p data-name="not-found-launchers" className="mt-1 text-muted-foreground">
+              Yours isn't there?
+            </p>
+          )}
           {found.includes("prism") ? null : (
             <ChoiceCard
               title={
@@ -349,16 +354,22 @@ function Needs({
           ? {}
           : { line: `${what} It has to be one with ${version}, the version the bots play on.` })}
       />
+      {/* What's done in the launcher comes before the choice, which "Next" waits for: under it, it could lie
+          below the window's edge while "Next" is lit already. */}
+      {also === undefined ? null : (
+        <div data-name="in-the-launcher" data-todo className="flex flex-col gap-2">
+          <p>{also}</p>
+          {launcher === "atlauncher" ? (
+            <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
+          ) : null}
+        </div>
+      )}
+      <InstanceChoice launcher={launcher} instance={instance} onChange={onInstance} />
       {none === undefined ? null : (
         <p data-name="no-instance" className="text-muted-foreground">
           {none}
         </p>
       )}
-      <InstanceChoice launcher={launcher} instance={instance} onChange={onInstance} />
-      {also === undefined ? null : <p>{also}</p>}
-      {launcher === "atlauncher" ? (
-        <CopyValue name="entry-address" label="Server Address" value={LOCAL_ADDRESS} />
-      ) : null}
     </>
   );
 }

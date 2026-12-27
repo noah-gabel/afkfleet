@@ -5,6 +5,7 @@
 // meanwhile, and begins by itself once it's approved.
 import { isOn } from "../bot/state";
 import { happened, withBot } from "./change";
+import { foundIn } from "./found";
 import { type CertificateFile, FLEET, INVITE_LIVES } from "./invitation";
 import { BOTS_VERSION } from "./jobs";
 import { newBot, nextName } from "./seed";
@@ -32,8 +33,8 @@ export type BotStep = "server" | "job" | "start";
 /** What comes of waiting for the person's Minecraft; `versions`: its number stands for more than one. */
 export type End = "works" | "version" | "versions" | "nothing" | "port";
 
-/** What came of Microsoft's code in the place of an account. */
-export type LinkEnd = "declined" | "expired" | "taken" | "no-java";
+/** What came of Microsoft's code in the place of an account. `yours`: the person has linked it themselves. */
+export type LinkEnd = "declined" | "expired" | "taken" | "yours" | "no-java";
 
 /** Which instance or profile a launcher starts: one from its list, or a name the person typed. */
 export interface Instance {
@@ -82,6 +83,10 @@ export interface Door {
   code: string;
   /** The certificate file that was chosen. */
   file: CertificateFile | null;
+  /** How often 2FA's picture was shown: each one is another, and only the last counts. */
+  picture: number;
+  /** The bar's: the ten minutes for 2FA are over, so the next six digits come too late. */
+  isLate: boolean;
 }
 
 /** The two steps that can wait. */
@@ -92,8 +97,14 @@ export type StartPage = "account" | Optional;
 export interface SetupWorld {
   role: Role;
   door: Door;
+  /** The fleet's host, as the door showed it. */
+  fleet: string;
   /** The person's sign-in on this fleet: `made` is one whose 2FA was never finished. */
   signIn: { is: "none" | "made" | "finished"; name: string | null };
+  /** Their first day here: the sign-in was made today. */
+  isNew: boolean;
+  /** At how many PCs they're signed in. */
+  sessions: number;
   /** Whether the person has said that they saved their recovery codes (D6-22). */
   codes: "saved" | "unsaved";
   /** That they haven't was put off, until there's nothing else to say or until the next visit. */
@@ -104,6 +115,8 @@ export interface SetupWorld {
   linked: string | null;
   /** What came of the last code, where that's no account. */
   linkEnd: LinkEnd | null;
+  /** How many sign-ins at Microsoft the person can still start on `day`; another day has all of them. */
+  tries: { day: number; left: number };
   /** The accounts that weren't the ones the person meant, and were removed at once. */
   notThese: readonly string[];
   /** How many accounts the person may link, if they're a Member. */
@@ -131,6 +144,8 @@ export interface SetupWorld {
   ownCa: boolean;
   /** The bar's: the launcher's instances were moved, so there's none to list. */
   noInstances: boolean;
+  /** The bar's: the game's own file isn't where the app looks for it, as before a new version's first start. */
+  noJar: boolean;
   /**
    * What was put off, whether the guide was left or has ended, and which of its pages is open, so the app
    * comes back to it.
@@ -152,6 +167,11 @@ export interface SetupWorld {
 export const FLEET_LIMIT = 10;
 export const MOST_ACCOUNTS = 100;
 
+/** How many sign-ins at Microsoft a person may start in a day (D6-31): every code is one, used or not. */
+export const TRIES_A_DAY = 20;
+/** From so few on, the app says how many are left. */
+export const FEW_TRIES = 3;
+
 /** The address the person's own game joins, the same every time. */
 export const LOCAL_ADDRESS = "127.0.0.1:25599";
 export const LOCAL_PORT = "25599";
@@ -168,6 +188,8 @@ const CLOSED: Door = {
   again: "",
   code: "",
   file: null,
+  picture: 0,
+  isLate: false,
 };
 
 /** The app keeps the server's address, and whoever has a sign-in there is asked for that. */
@@ -181,13 +203,17 @@ const FROM_THE_START: SetupWorld["guide"] = { later: [], at: "on", page: "accoun
 export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   role,
   door: CLOSED,
+  fleet: FLEET.replace("https://", ""),
   // The Owner's sign-in is made on the server's host, before there's anyone to invite them.
   signIn: { is: isReady || role === "Owner" ? "finished" : "none", name: null },
+  isNew: !isReady,
+  sessions: isReady ? 2 : 1,
   codes: "saved",
   codesLater: false,
   codeSince: null,
   linked: null,
   linkEnd: null,
+  tries: { day: 0, left: TRIES_A_DAY },
   notThese: [],
   limit: FLEET_LIMIT,
   others: {},
@@ -202,6 +228,7 @@ export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   end: "works",
   ownCa: false,
   noInstances: false,
+  noJar: false,
   guide: {
     ...FROM_THE_START,
     // Whoever had the app before the guide was never asked: the card offers it.
@@ -270,6 +297,11 @@ export type SetupAction =
   | { do: "link-end"; is: LinkEnd }
   | { do: "approved" }
   | { do: "refused" }
+  /** So many sign-ins at Microsoft are left today. */
+  | { do: "tries-left"; are: number }
+  /** No machine of the fleet has room for the person's bot; and one has again. */
+  | { do: "no-room" }
+  | { do: "room" }
   /** The person has as many accounts as they may; and an admin lets them have more. */
   | { do: "at-limit" }
   | { do: "raised" }
@@ -277,6 +309,8 @@ export type SetupAction =
   | { do: "own-ca" }
   /** The launcher's instances lie somewhere else, or where they were again. */
   | { do: "no-instances" }
+  /** The game's own file isn't on this PC, or is again. */
+  | { do: "no-jar" }
   | { do: "new-version" }
   /** Somebody else begins to play as `bot`, or hands it back. */
   | { do: "held"; bot: string; by: string | null }
@@ -304,6 +338,12 @@ export const isPending = (world: World, name: string): boolean =>
   world.setup !== null &&
   world.accounts.some((one) => one.name === name && one.state === "approval");
 
+/** Whether the bot `name` has never been online: it's on its way through "Add a bot", or waits for an admin. */
+export const wasNeverOnline = ({ setup, bots }: World, name: string): boolean =>
+  setup !== null &&
+  (setup.wants[name] !== undefined ||
+    bots.some((bot) => bot.name === name && bot.state === "approval"));
+
 /** The person's own account that waits for an admin; null while none does. */
 export const pendingOf = (world: World): string | null =>
   world.setup === null
@@ -318,6 +358,17 @@ export const ownAccounts = (world: World): number =>
 /** Whether the person can't link another one. Only a Member has a limit. */
 export const isAtLimit = (world: World): boolean =>
   world.setup?.role === "Member" && ownAccounts(world) >= world.setup.limit;
+
+/** The day the world's `clock` is in: 0 is the one the prototype opened on. */
+const dayOf = (clock: number): number => Math.floor(clock / (24 * 3_600));
+
+/** How many sign-ins at Microsoft the person can still start today. */
+export const triesLeft = ({ setup, clock }: World): number =>
+  setup === null || setup.tries.day !== dayOf(clock) ? TRIES_A_DAY : setup.tries.left;
+
+/** The bot that waits for a free place in the fleet, one of the person's own; null while none does. */
+export const waitsForRoom = ({ bots }: World): string | null =>
+  bots.find((bot) => bot.noRoom === true && bot.sharedBy === null)?.name ?? null;
 
 /** Who may approve the person's accounts: the Owner, and for a Member the admins too. */
 export const approversOf = ({ people, me, setup }: World): readonly string[] =>
@@ -359,7 +410,14 @@ export function setUp(world: World, action: SetupAction): World {
     case "made-sign-in":
       return withSetup(world, {
         signIn: { is: "made", name: setup.door.name.toLowerCase() },
-        door: { ...setup.door, step: "2fa", code: "", again: "" },
+        door: {
+          ...setup.door,
+          step: "2fa",
+          code: "",
+          again: "",
+          picture: setup.door.picture + 1,
+          isLate: false,
+        },
       });
     case "finished-sign-in":
       return withSetup(world, {
@@ -384,12 +442,24 @@ export function setUp(world: World, action: SetupAction): World {
     case "code":
       return withSetup(world, {
         codeSince: action.shown ? world.clock : null,
-        ...(action.shown ? { linked: null, linkEnd: null } : {}),
+        ...(action.shown
+          ? {
+              linked: null,
+              linkEnd: null,
+              tries: { day: dayOf(world.clock), left: Math.max(0, triesLeft(world) - 1) },
+            }
+          : {}),
       });
     case "signed-in":
       return setup.codeSince === null ? world : signedIn(world);
     case "link-end":
       return withSetup(world, { codeSince: null, linkEnd: action.is });
+    case "tries-left":
+      return withSetup(world, { tries: { day: dayOf(world.clock), left: action.are } });
+    case "no-room":
+      return withoutRoom(world);
+    case "room":
+      return withRoom(world);
     case "remove":
       return removed(world, action.bot, action.wrong === true);
     case "raise-limit": {
@@ -544,6 +614,8 @@ export function setUp(world: World, action: SetupAction): World {
       return withSetup(world, { ownCa: !setup.ownCa });
     case "no-instances":
       return withSetup(world, { noInstances: !setup.noInstances });
+    case "no-jar":
+      return withSetup(world, { noJar: !setup.noJar });
     case "new-version":
       return happened(withSetup(world, { version: NEXT_VERSION }), {
         kind: "server",
@@ -579,6 +651,7 @@ export function setUp(world: World, action: SetupAction): World {
           welcome: "to-come",
           door: CLOSED,
           signIn: { is: setup.signIn.is, name: world.me },
+          sessions: setup.sessions + 1,
           codeSince: null,
           opened: setup.opened + 1,
         }),
@@ -614,8 +687,13 @@ const emptyPc = (world: World, setup: SetupWorld): World =>
 /** The door is behind the person, who's called `name` from now on. */
 function entered(world: World, name: string): World {
   const me = name === "" ? world.me : name;
+  const { host } = foundIn(world.setup?.door.text ?? "");
   return {
-    ...withSetup(world, { door: CLOSED, signIn: { is: "finished", name: me } }),
+    ...withSetup(world, {
+      door: CLOSED,
+      signIn: { is: "finished", name: me },
+      ...(host === null ? {} : { fleet: host }),
+    }),
     ready: true,
     me,
     people: world.people.map((one) => (one.name === world.me ? { ...one, name: me } : one)),
@@ -755,6 +833,64 @@ function refused(world: World): World {
   );
 }
 
+/** The person's bot that can wait for a free place: started, and nobody plays as it. */
+export const canWaitForRoom = ({ bots }: World): string | null =>
+  bots.find(
+    ({ sharedBy, state }) =>
+      sharedBy === null && (state === "starting" || state === "online" || state === "reconnecting"),
+  )?.name ?? null;
+
+/** What stands on the bot while it waits, and what takes its place once it doesn't. */
+const NO_ROOM = "No machine of the fleet has a free place. It starts by itself once one has.";
+
+/** Every machine of the fleet has as many bots as it can run: the person's bot waits. */
+function withoutRoom(world: World): World {
+  const name = canWaitForRoom(world);
+  return name === null
+    ? world
+    : happened(
+        withBot(world, name, (bot) => ({
+          ...bot,
+          state: "waiting",
+          since: world.clock,
+          noRoom: true,
+          problem: NO_ROOM,
+        })),
+        {
+          kind: "bot",
+          phrase: "waits: no machine of the fleet has a free place",
+          bot: name,
+          byItself: true,
+        },
+      );
+}
+
+/** The bot `name` as it is once it doesn't wait for a free place any more. */
+export function noLongerWaits({ noRoom, ...bot }: Bot): Bot {
+  return noRoom === true ? { ...bot, problem: null } : bot;
+}
+
+/** One has a free place again, and the bot takes it. */
+function withRoom(world: World): World {
+  const name = waitsForRoom(world);
+  return name === null
+    ? world
+    : happened(
+        withBot(world, name, (bot) => ({
+          ...noLongerWaits(bot),
+          state: "starting",
+          since: world.clock,
+          settlesAt: world.clock + JOINS * world.speed,
+        })),
+        {
+          kind: "bot",
+          phrase: "started by itself: a machine of the fleet has a free place",
+          bot: name,
+          byItself: true,
+        },
+      );
+}
+
 /** The account `name` and its bot are gone. */
 function removed(world: World, name: string, wrong: boolean): World {
   const { setup } = world;
@@ -778,6 +914,21 @@ function removed(world: World, name: string, wrong: boolean): World {
     ),
     { kind: "account", phrase: `removed the account ${name}`, bot: null },
   );
+}
+
+/**
+ * `world` with the game that's played as the bot `name` over, since the bot stops: nothing is handed back.
+ * `whose`, for the audit log: whose game that was; null while nobody plays.
+ */
+export function gameOver(world: World, name: string): { world: World; whose: string | null } {
+  const bot = world.bots.find((one) => one.name === name);
+  if (bot?.state !== "taken") {
+    return { world, whose: null };
+  }
+  const next = withBot(world, name, ({ playedBy: _by, ...one }) => one);
+  return bot.playedBy === undefined
+    ? { world: withSetup(next, { game: null }), whose: "their own" }
+    : { world: next, whose: `${bot.playedBy}'s` };
 }
 
 /** The bot `name` with nobody playing as it: its job goes on. */

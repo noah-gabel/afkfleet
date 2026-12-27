@@ -14,8 +14,9 @@ import { areOn } from "./GamePictures";
 import { Invites } from "./Invites";
 import { PersonLimit } from "./Limit";
 import { HowHandled } from "./Linking";
+import { NewCodes } from "./NewCodes";
 import { Next, NotYet } from "./NotYet";
-import { CardPlay, Game, PlayAs } from "./PlayAs";
+import { CardPlay, EndsGame, Game, PlayAs } from "./PlayAs";
 import { nextThing } from "./progress";
 import { type Passage, PassageContext } from "./Stages";
 import { StartGuide } from "./StartGuide";
@@ -39,6 +40,8 @@ const ACTIVITY: Activity = {
     RemoveAccount,
     AtMicrosoft,
     HowHandled,
+    EndsGame,
+    NewCodes,
     ThisPc,
     Invites,
     PersonLimit,

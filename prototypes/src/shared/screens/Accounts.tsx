@@ -8,6 +8,7 @@ import { useActivity, useAddLabel } from "../activity";
 import { BotTile } from "../icons";
 import { useShell } from "../shell";
 import { Button, EditionMark, Empty, Rows, ScreenHead, StatusLine, type Tone } from "../ui";
+import type { Role } from "../world/setup";
 import type { Account, AccountState } from "../world/types";
 import { useWorld } from "../world/world";
 import { SignInAgain } from "./LinkAccount";
@@ -37,13 +38,23 @@ const MAY: Readonly<Record<Right, string>> = {
   manage: "manage it",
 };
 
-/** Who may use the account's bot, in one line; `right`: what the person has on what others shared. */
-function sharing(account: Account, right: Right): string {
+/** Who can use the bot of an account nobody shared: whoever is above its owner can too (D6-5). */
+const ONLY: Readonly<Record<Role, string>> = {
+  Member: "You, and the fleet's owner and its admins",
+  Admin: "You, and the fleet's owner",
+  Owner: "Only you",
+};
+
+/**
+ * Who may use the account's bot, in one line; `right`: what the person has on what others shared, and `role`
+ * theirs in the fleet, in D6.
+ */
+function sharing(account: Account, right: Right, role: Role | undefined): string {
   if (account.sharedBy !== null) {
     return `Shared by ${account.sharedBy}, you may ${MAY[right]}`;
   }
   return account.sharedWith.length === 0
-    ? "Only you"
+    ? ONLY[role ?? "Owner"]
     : `Shared with ${account.sharedWith.map((one) => `${one.who}, who may ${one.may}`).join("; ")}`;
 }
 
@@ -92,7 +103,7 @@ export function Accounts() {
                   <span className="text-note text-muted-foreground">
                     {setup !== undefined && account.state === "approval"
                       ? `An admin has to approve it.${hasBot ? " You can set its bot up meanwhile." : ""}`
-                      : (about ?? sharing(account, right))}
+                      : (about ?? sharing(account, right, world.setup?.role))}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">

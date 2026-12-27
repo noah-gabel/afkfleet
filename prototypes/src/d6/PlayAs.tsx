@@ -2,7 +2,8 @@
 // Cancel beside it. Under the head of the bot's page stands what to do meanwhile, what went wrong, or who's
 // playing: that's a stub, since the takeover's own screens are another topic. The bot goes on with its job
 // until a game has really arrived. A bot's card has the same button, and says who has the bot. Whoever plays can
-// type any command, so it takes Manage (D6-3), and everybody with Manage can take a bot back (D6-4).
+// type any command, so it takes Manage (D6-3), and everybody with Manage can take a bot back (D6-4). Stop takes
+// Control as ever, and says first whose game it ends (D6-27).
 import { GamepadIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Confirm } from "../d9/Confirm";
@@ -228,6 +229,24 @@ function TakeBack({ bot, onDone }: { bot: Bot; onDone: () => void }) {
   );
 }
 
+/** What Stop does while somebody plays as `bot`: said first, and then it's stopped, with its job (D6-27). */
+export function EndsGame({ bot, onDone }: { bot: Bot; onDone: () => void }) {
+  const { act } = useWorld();
+  return (
+    <Confirm
+      name="ends-game"
+      yes="Stop it"
+      onYes={() => {
+        act({ type: "stop", bot: bot.name });
+        onDone();
+      }}
+      onNo={onDone}
+    >
+      This ends {bot.playedBy === undefined ? "your" : `${bot.playedBy}'s`} game.
+    </Confirm>
+  );
+}
+
 export function Game({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
   const [changing, setChanging] = useState<MinecraftStep | null>(null);
@@ -297,7 +316,7 @@ function SomebodyPlays({ bot, by }: { bot: Bot; by: string }) {
             ? "It's your account, so you can take it back at any time."
             : manages
               ? `The account is ${bot.sharedBy}'s, and you manage it, so you can take it back at any time.`
-              : `The account is ${bot.sharedBy}'s. Whoever manages it can take it back.`}
+              : `The account is ${bot.sharedBy}'s. Its owner and the fleet's admins can take it back.`}
         </p>
         {manages ? (
           <Button data-name="take-back" aria-expanded={sure} onClick={() => setSure(!sure)}>

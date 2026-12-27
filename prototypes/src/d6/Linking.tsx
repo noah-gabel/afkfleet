@@ -9,8 +9,7 @@ import { timeOfDay } from "../shared/format";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
-import { FLEET } from "../shared/world/invitation";
-import { approversOf, type LinkEnd, type Role } from "../shared/world/setup";
+import { approversOf, FEW_TRIES, type LinkEnd, type Role, triesLeft } from "../shared/world/setup";
 import type { World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 
@@ -18,16 +17,25 @@ const CODE = "DEMO-2468";
 /** How long Microsoft's code counts, in the clock's seconds. */
 const COUNTS_FOR = 15 * 60;
 
-const HOST = FLEET.replace("https://", "");
+/** The fleet's host, wherever it's said where an account is kept. */
+const hostOf = ({ setup }: World): string => setup?.fleet ?? "";
 
 /** Who approves the person's accounts: `sam or alex`. */
 export const approversLine = (world: World): string => approversOf(world).join(" or ");
 
 const OTHERS: Readonly<Record<Role, string>> = {
   Member:
-    "The fleet's owner and its admins can start it, stop it, send commands and play as it, as you can.",
-  Admin: "The fleet's owner can start it, stop it, send commands and play as it, as you can.",
+    "The fleet's owner and its admins can start it, stop it, send commands and play as it, as you can. They can also share it, send it to another server and remove it.",
+  Admin:
+    "The fleet's owner can start it, stop it, send commands and play as it, as you can. They can also share it, send it to another server and remove it.",
   Owner: "Nobody but you, until you share it.",
+};
+
+/** What a refusal does to what the server keeps, where somebody has to approve the account. */
+const IF_REFUSED: Readonly<Record<Role, string>> = {
+  Member: ", and deletes it if an admin refuses the account",
+  Admin: ", and deletes it if the fleet's owner refuses the account",
+  Owner: "",
 };
 
 /** What becomes of a linked account, each with what it's about. True of any server a bot may play on. */
@@ -36,14 +44,15 @@ function sentencesFor(world: World): readonly (readonly [string, string])[] {
   return [
     [
       "The account",
-      "A bot plays on an account that owns Minecraft: Java Edition. While the bot is online, you can't play on that account yourself: stop the bot first, or use “Play as this bot”. What happens if you join anyway is said where you choose the server.",
+      "A bot plays on an account that owns Minecraft: Java Edition. While the bot is online, you can't play on that account yourself, or the bot steps aside for you: that depends on the server. Stop the bot first, or use “Play as this bot”. What happens if you join anyway is said where you choose the server.",
     ],
     ["Signing in", "You do that on Microsoft's own page, so afkfleet never sees your password."],
     [
       "What the server keeps",
-      `The server ${HOST} keeps the sign-in, so the bot can come back by itself. With it the server can sign in to Minecraft as that account. It can't read your mail or change your password.`,
+      `The server ${hostOf(world)} keeps the sign-in from the moment you link the account${IF_REFUSED[role]}. With it the bot can come back by itself: the server can sign in to Minecraft as that account. It can't read your mail or change your password.`,
     ],
     ["Who can use the bot", OTHERS[role]],
+    ["Chat", "Private messages to that account can be read by everyone who may see the bot."],
     [
       "Taking it away",
       "Remove the account under Accounts here, and at Microsoft too. Accounts says how.",
@@ -113,6 +122,17 @@ export const WaitsForMicrosoft = () => (
   </p>
 );
 
+/** How many tries are left after the one with this code (D6-31); null while there are enough. */
+function triesWords(left: number): string | null {
+  return left > FEW_TRIES
+    ? null
+    : left === 0
+      ? "This is your last try today."
+      : left === 1
+        ? "1 more try today."
+        : `${left} more tries today.`;
+}
+
 /** Microsoft's code. The page goes on by itself once the account is signed in there. */
 export function MicrosoftCode() {
   const { world } = useWorld();
@@ -120,12 +140,13 @@ export function MicrosoftCode() {
   const [copied, setCopied] = useState(false);
   const wrong = world.setup?.notThese.at(-1);
   const since = world.setup?.codeSince ?? world.clock;
+  const tries = triesWords(triesLeft(world));
   return (
     <>
       <StepHead
         key="code"
         title="Sign in at Microsoft"
-        line="Enter Microsoft's code on Microsoft's page, and sign in with the account the bot plays on."
+        line={`Enter Microsoft's code on Microsoft's page, and sign in with the account the bot plays on. It's linked at ${hostOf(world)}.`}
       />
       <div
         data-name="microsoft-code"
@@ -136,6 +157,11 @@ export function MicrosoftCode() {
             Microsoft's code, until {timeOfDay(since + COUNTS_FOR)}
           </span>
           <span className="font-mono text-xl font-semibold tracking-widest">{CODE}</span>
+          {tries === null ? null : (
+            <span data-name="tries-left" className="text-note font-semibold">
+              {tries}
+            </span>
+          )}
         </span>
         <Button
           variant="outline"
@@ -177,12 +203,17 @@ export function MicrosoftCode() {
   );
 }
 
-/** Why no account was linked, and what to do. */
-export function LinkEnded({ end }: { end: LinkEnd }) {
+/** Why no account was linked, and what to do. `onAccounts`: to the ones the person has. */
+export function LinkEnded({ end, onAccounts }: { end: LinkEnd; onAccounts: () => void }) {
   const [title, line] = endOfLink(end);
   return (
-    <div data-name="link-ended">
+    <div data-name="link-ended" className="flex flex-col items-start gap-3">
       <StepHead key={end} title={title} line={line} />
+      {end === "yours" ? (
+        <Button data-name="open-accounts" variant="outline" size="sm" onClick={onAccounts}>
+          Open Accounts
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -198,8 +229,13 @@ function endOfLink(end: LinkEnd): readonly [string, string] {
       return ["Microsoft's code ran out", "Nothing was linked. A code counts for 15 minutes."];
     case "taken":
       return [
-        "This Minecraft account is linked already",
-        `Somebody else in this fleet has linked it, and it can be linked only once. Ask them to share its bot with you, or use another account. If your browser is still signed in with this one: ${OUT_FIRST}`,
+        "This account is already linked in this fleet",
+        `It can be linked only once, so use another one. If your browser is still signed in with this one: ${OUT_FIRST}`,
+      ];
+    case "yours":
+      return [
+        "This account is already linked in this fleet",
+        `It's yours: you find it under Accounts. To link another one while your browser is signed in with this one: ${OUT_FIRST}`,
       ];
     case "no-java":
       return [

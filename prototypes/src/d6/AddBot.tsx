@@ -2,22 +2,24 @@
 // one, in one sitting: an account that needs an admin's word is set up and started all the same, and its bot
 // begins by itself after that. Where it is stands in the fake world and not in the sheet, so closed at any
 // step it goes on from there. It begins at Microsoft's code, since the guide has said how an account is
-// handled, and for whoever may not link another one with that instead (D6-23).
+// handled, and for whoever may not link another one, or not today, with that instead (D6-23, D6-31).
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { jobInfo } from "../d3/a/declared";
 import { SetUpJob } from "../d3/a/SetUpJob";
 import { Field, INPUT } from "../d3/shared/fields";
 import { setupOf } from "../d3/shared/useSetup";
+import { RulesNote } from "../d9/Account";
 import { Confirm } from "../d9/Confirm";
 import { BotTile, ServerMark } from "../shared/icons";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
+import { useShell } from "../shared/shell";
 import { Button, cx } from "../shared/ui";
 import { SERVERS, serverNameOf } from "../shared/world/jobs";
-import { isAtLimit, isPending } from "../shared/world/setup";
+import { isAtLimit, isPending, triesLeft } from "../shared/world/setup";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { AtLimit } from "./Limit";
+import { AtLimit, NO_TRIES, NoTries } from "./Limit";
 import { approversLine, LinkEnded, MicrosoftCode, WaitsForMicrosoft } from "./Linking";
 import { WasRefused } from "./NotYet";
 import { askThem, GOES_ON, startsLater } from "./words";
@@ -38,8 +40,12 @@ export function AddBot({
   onStarted: (bot: string) => void;
 }) {
   const { world, act } = useWorld();
+  const { openPlace } = useShell();
+  const hasTries = triesLeft(world) > 0;
   /** They can't add one, as it stood when they asked: linking the last one they may changes nothing here. */
   const [isFull, setFull] = useState(given === null && isAtLimit(world));
+  /** They asked for a code, and there are none left today. */
+  const [isOut, setOut] = useState(given === null && !hasTries);
   const [asked, setAsked] = useState(false);
   /** The one it began with was removed here: from then on it's about a new one. */
   const [dropped, setDropped] = useState(false);
@@ -54,8 +60,10 @@ export function AddBot({
     },
     [act],
   );
+  /** Asks for a code, if there's still one to be had today. */
+  const askCode = () => (hasTries ? code(true) : setOut(true));
   // It begins at the code, which is asked for before anything is painted.
-  const begins = useRef(given === null && !isFull);
+  const begins = useRef(given === null && !isFull && !isOut);
   useLayoutEffect(() => {
     if (begins.current) {
       begins.current = false;
@@ -71,7 +79,7 @@ export function AddBot({
   const another = (gone: string, wrong: boolean) => {
     act({ type: "setup", step: { do: "remove", bot: gone, wrong } });
     setDropped(true);
-    code(true);
+    askCode();
   };
   const step: AddStep = bot === undefined ? "code" : (wants ?? "start");
   const mark = `Step ${STEPS.indexOf(step) + 1} of ${STEPS.length}`;
@@ -84,10 +92,13 @@ export function AddBot({
         onClose={onClose}
         onGoOn={() => {
           setFull(false);
-          code(true);
+          askCode();
         }}
       />
     );
+  }
+  if (isOut) {
+    return <NoTries onClose={leave} />;
   }
   if (bot === undefined && !asked) {
     // For no more than a moment, before the code is asked for.
@@ -102,16 +113,34 @@ export function AddBot({
           {...frame}
           footer={
             <>
-              <Button data-name="code-back" variant="outline" onClick={leave}>
+              <Button
+                data-name="code-back"
+                variant="outline"
+                className={hasTries ? undefined : "flex-1"}
+                onClick={leave}
+              >
                 Close
               </Button>
-              <Button data-name="get-code" className="flex-1" onClick={() => code(true)}>
-                Get a new code
-              </Button>
+              {hasTries ? (
+                <Button data-name="get-code" className="flex-1" onClick={askCode}>
+                  Get a new code
+                </Button>
+              ) : null}
             </>
           }
         >
-          <LinkEnded end={end} />
+          <LinkEnded
+            end={end}
+            onAccounts={() => {
+              leave();
+              openPlace("accounts");
+            }}
+          />
+          {hasTries ? null : (
+            <p data-name="no-tries-line" className="font-semibold">
+              {NO_TRIES}
+            </p>
+          )}
         </Sheet>
       );
     }
@@ -146,7 +175,7 @@ export function AddBot({
   if (step === "server") {
     return (
       <Sheet key="open" {...frame}>
-        <SignedInAs bot={bot} onWrong={() => another(bot.name, true)} />
+        <SignedInAs bot={bot} hasTries={hasTries} onWrong={() => another(bot.name, true)} />
         <Server bot={bot} />
       </Sheet>
     );
@@ -242,7 +271,16 @@ function Summary({ name, value }: { name: string; value: string }) {
 }
 
 /** Whom Microsoft signed in, large: a browser takes the account it knows, and that may be another one. */
-function SignedInAs({ bot, onWrong }: { bot: Bot; onWrong: () => void }) {
+function SignedInAs({
+  bot,
+  hasTries,
+  onWrong,
+}: {
+  bot: Bot;
+  /** There's another code to be had today. */
+  hasTries: boolean;
+  onWrong: () => void;
+}) {
   const [sure, setSure] = useState(false);
   return (
     <div data-name="signed-in-as" className="flex flex-wrap items-center gap-3 surface-quiet p-3">
@@ -268,7 +306,8 @@ function SignedInAs({ bot, onWrong }: { bot: Bot; onWrong: () => void }) {
           onYes={onWrong}
           onNo={() => setSure(false)}
         >
-          {bot.name} is taken out of this fleet again, and you get a new code.
+          {bot.name} is taken out of this fleet again
+          {hasTries ? ", and you get a new code." : `. ${NO_TRIES}`}
         </Confirm>
       ) : null}
     </div>
@@ -361,6 +400,7 @@ function Server({ bot }: { bot: Bot }) {
           </span>
         </button>
       </div>
+      <RulesNote />
       {other ? (
         <form
           className="flex flex-col gap-2"

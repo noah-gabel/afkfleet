@@ -1,13 +1,13 @@
 // How many accounts a Member may link (D6-23): 10, unless an admin has raised it for them. Whoever is at
 // their limit reads that before anything else when they add a bot, so nobody signs in at Microsoft for
-// nothing. The fleet's Owner and its Admins raise it on the person's row under Admin.
+// nothing, and so does whoever has started as many sign-ins there as a day has (D6-31). The fleet's Owner and its Admins raise it on the person's row under Admin.
 import { useId, useRef, useState } from "react";
 import { INPUT } from "../d3/shared/fields";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
 import { useShell } from "../shared/shell";
 import { Button, cx } from "../shared/ui";
-import { FLEET_LIMIT, MOST_ACCOUNTS, ownAccounts } from "../shared/world/setup";
+import { FLEET_LIMIT, MOST_ACCOUNTS, ownAccounts, TRIES_A_DAY } from "../shared/world/setup";
 import type { Person } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { approversLine } from "./Linking";
@@ -57,6 +57,28 @@ export function AtLimit({ onClose, onGoOn }: { onClose: () => void; onGoOn: () =
             ? "Your limit was raised, so you can add another bot now."
             : `Every bot plays on an account of its own. Ask ${approversLine(world)} to raise your limit, or remove an account you don't need under Accounts.`
         }
+      />
+    </Sheet>
+  );
+}
+
+/** The same for whoever has no try left at Microsoft today (D6-31): there's no code to be had. */
+export const NO_TRIES = "No more tries today. Tomorrow you can add another.";
+export function NoTries({ onClose }: { onClose: () => void }) {
+  return (
+    <Sheet
+      name="no-tries"
+      title="Add a bot"
+      onClose={onClose}
+      footer={
+        <Button data-name="limit-close" variant="outline" className="flex-1" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <StepHead
+        title={NO_TRIES}
+        line={`Every code from Microsoft is a try, used or not. There are ${TRIES_A_DAY} a day.`}
       />
     </Sheet>
   );

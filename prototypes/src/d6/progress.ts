@@ -1,6 +1,7 @@
 // How far the setup is, read from what there is: a bot, its server, its job, an admin's word, and what this
 // PC knows. Nothing is ticked by hand, and nothing is kept twice.
 import { isOnline, isUnfinished } from "../shared/bot/state";
+import { waitsForRoom } from "../shared/world/setup";
 import type { Bot, World } from "../shared/world/types";
 
 /** The person's own bots, those others shared left out. */
@@ -63,6 +64,8 @@ export type NextThing =
   | { is: "unfinished"; bot: string }
   /** `isLong`: for more than a day. */
   | { is: "waits"; bot: string; isLong: boolean }
+  /** No machine of the fleet has a free place for it. */
+  | { is: "no-room"; bot: string }
   | { is: "joins"; bot: string }
   /** Once: it runs, and nothing was left for later. */
   | { is: "online"; bot: string }
@@ -99,6 +102,10 @@ function nextOfTheSetup(world: World): NextThing | null {
   const [own] = ownBots(world).filter((one) => one.name === bot);
   if (waits) {
     return { is: "waits", bot, isLong: own !== undefined && world.clock - own.since >= DAY };
+  }
+  const noRoom = waitsForRoom(world);
+  if (noRoom !== null) {
+    return { is: "no-room", bot: noRoom };
   }
   const online = ownBots(world).find(isOnline);
   // It offers what was put off in the guide and nothing else, and all of it only once a bot runs.

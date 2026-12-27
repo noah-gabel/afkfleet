@@ -82,15 +82,21 @@ export function StartGuide() {
             : null,
         leave:
           page === "account" ? null : (
-            <Button
-              data-name="finish-later"
-              variant="ghost"
-              size="sm"
-              className="-ml-2.5 self-start"
-              onClick={() => finish("left")}
-            >
-              Finish later
-            </Button>
+            <div className="flex flex-col items-start gap-0.5">
+              <Button
+                data-name="finish-later"
+                variant="ghost"
+                size="sm"
+                className="-ml-2.5"
+                onClick={() => finish("left")}
+              >
+                Finish later
+              </Button>
+              {/* Beside "Later", which puts off one thing. */}
+              <p data-name="what-finish-later-does" className="text-note text-muted-foreground">
+                Leaves the guide. The rest waits under Profile.
+              </p>
+            </div>
           ),
       }}
     >

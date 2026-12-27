@@ -231,7 +231,9 @@ function Greeting() {
       </h2>
       <p className="text-muted-foreground">
         {wasBack ? "Your bots are where you left them." : "This is where your bots live."}
-        {isLeft ? " What you left for later is under Profile, “This PC”." : null}
+        {isLeft
+          ? " What you left for later is under your name at the bottom left, in “This PC”."
+          : null}
       </p>
     </div>
   );

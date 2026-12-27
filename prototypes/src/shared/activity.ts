@@ -55,6 +55,10 @@ interface SetupParts {
   AtMicrosoft: ComponentType;
   /** Under that, also while there's no account: how one is handled, to read whenever somebody wants to. */
   HowHandled: ComponentType;
+  /** In Profile, while no recovery codes are saved: the sheet that makes new ones. */
+  NewCodes: ComponentType<{ onClose: () => void }>;
+  /** On a bot somebody plays as, before Stop is taken: whose game that ends. */
+  EndsGame: ComponentType<{ bot: Bot; onDone: () => void }>;
   /** In Profile: what's kept on this PC. */
   ThisPc: ComponentType;
   /** In Admin: the invitations as texts to send, and how to make one. */

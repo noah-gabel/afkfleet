@@ -18,7 +18,7 @@ import { BotHead } from "../shared/icons";
 import { arrive, arriveInOrder } from "../shared/motion/acts";
 import { Button, cx } from "../shared/ui";
 import { type Found, foundIn } from "../shared/world/found";
-import { fingerprintOf } from "../shared/world/invitation";
+import { fingerprintsOf } from "../shared/world/invitation";
 import type { Door } from "../shared/world/setup";
 import { Certificate } from "./Certificate";
 import { useConnecting } from "./connecting";
@@ -191,18 +191,18 @@ function Invitation({ frame, door, change }: Parts) {
           <p className="text-muted-foreground">
             {isAddress
               ? "That's right if you have a sign-in there. If you don't, go back and paste the whole message."
-              : connecting.isSilent
+              : connecting.isSilent || connecting.isUntrusted
                 ? "This is what's in the message."
                 : "This is what's in the message. Nothing was sent yet."}
           </p>
         )}
-        <TheHost found={found} isSilent={connecting.isSilent} isKnown={isAddress}>
+        <TheHost found={found} is={connecting} isKnown={isAddress}>
           {/* No role: the app could only repeat what a pasted text claims (D6-11). */}
           {isAddress ? null : (
             <p data-name="its-code" className="flex items-start gap-2 font-semibold">
               <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
               <span>
-                Its code is in:{" "}
+                Invite code found:{" "}
                 <span data-name="invite-code" className="font-mono">
                   {code}
                 </span>
@@ -326,7 +326,7 @@ function Address({ frame, door, change }: Parts) {
         <Field
           name="invitation-field"
           label="The server's address"
-          hint="Like https://fleet.example.com. It stood in your invitation, or you gave it to your own server."
+          hint="Like https://fleet.example.com. It stood in your invitation, or ask your admin: it's under Connection in their afkfleet. If the server is yours, you gave it that address."
           problem={
             isEmpty || address !== null || unusable !== null
               ? null
@@ -344,14 +344,15 @@ function Address({ frame, door, change }: Parts) {
               aria-describedby={describedBy}
               aria-invalid={invalid || unusable !== null}
               value={door.text}
-              onChange={(event) => change({ text: event.target.value })}
+              // Another address is another server: the file was for the one before.
+              onChange={(event) => change({ text: event.target.value, file: null })}
               className={cx(INPUT, "w-full font-mono")}
             />
           )}
         </Field>
       </form>
       <CantUseIt found={found} />
-      {address === null ? null : <TheHost found={found} isSilent={connecting.isSilent} isKnown />}
+      {address === null ? null : <TheHost found={found} is={connecting} isKnown />}
       {address === null ? null : (
         <OwnCertificate
           connecting={connecting}
@@ -391,20 +392,24 @@ function CantUseIt({ found: { unusable } }: { found: Found }) {
   );
 }
 
-/** The server that's connected to, large, and beside it whom to trust. The same place says that it's silent. */
+/**
+ * The server that's connected to, large, and beside it whom to trust. The same place says that it's silent, or
+ * that its certificate isn't trusted: then the certificate under it is what's to be done.
+ */
 function TheHost({
   found: { host },
-  isSilent,
+  is: { isSilent, isUntrusted },
   isKnown,
   children = null,
 }: {
   found: Found;
-  isSilent: boolean;
+  is: Pick<Connecting, "isSilent" | "isUntrusted">;
   /** Whoever connects has a sign-in there. */
   isKnown: boolean;
   children?: ReactNode;
 }) {
   const box = useRef<HTMLElement>(null);
+  const isWrong = isUntrusted || isSilent;
   // It's the answer to what was pasted: the server's name first, then the rest.
   useLayoutEffect(() => {
     if (box.current !== null) {
@@ -415,19 +420,28 @@ function TheHost({
   return (
     <section
       ref={box}
-      data-name={isSilent ? "no-answer" : "found-in-invitation"}
+      data-name={isUntrusted ? "not-trusted" : isSilent ? "no-answer" : "found-in-invitation"}
       aria-live="polite"
-      className={cx("flex flex-col gap-3", isSilent ? "surface-alert" : "surface-quiet p-4")}
+      className={cx("flex flex-col gap-3", isWrong ? "surface-alert" : "surface-quiet p-4")}
     >
       <div>
-        <p className={isSilent ? "font-semibold" : "text-note text-muted-foreground"}>
-          {isSilent ? "Nobody answers at" : "You connect to"}
+        <p className={isWrong ? "font-semibold" : "text-note text-muted-foreground"}>
+          {isUntrusted
+            ? "This server's certificate isn't trusted"
+            : isSilent
+              ? "Nobody answers at"
+              : "You connect to"}
         </p>
         <p data-name="fleet-address" className="font-mono type-hero break-all">
           {host}
         </p>
       </div>
-      {isSilent ? (
+      {isUntrusted ? (
+        <p>
+          It answers, but this PC can't tell that it's the right one. A fleet with a certificate of
+          its own has a file for that.
+        </p>
+      ) : isSilent ? (
         <p>
           {isKnown
             ? "Check your internet, and that the server is running."
@@ -436,15 +450,18 @@ function TheHost({
       ) : (
         children
       )}
-      <div data-name="only-known-fleets" className="flex flex-col gap-1 rule-t pt-3">
-        <p>
-          Only connect to a fleet run by someone you know{isKnown ? ", or your own" : ""}. It will
-          keep a sign-in for your bot's Minecraft account.
-        </p>
-        {isKnown ? null : (
-          <p>If you didn't expect this invitation, ask the person who sent it another way.</p>
-        )}
-      </div>
+      {/* It was read before the server was asked, and stands here again once its certificate is settled. */}
+      {isUntrusted ? null : (
+        <div data-name="only-known-fleets" className="flex flex-col gap-1 rule-t pt-3">
+          <p>
+            Only connect to a fleet run by someone you know{isKnown ? ", or your own" : ""}. It will
+            keep a sign-in for your bot's Minecraft account.
+          </p>
+          {isKnown ? null : (
+            <p>If you didn't expect this invitation, ask the person who sent it another way.</p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -480,15 +497,17 @@ function OwnCertificate({
       <div ref={box} className="empty:hidden">
         <Certificate
           is={certificate}
-          of={door.file === null ? null : fingerprintOf(door.file)}
+          of={door.file === null ? null : fingerprintsOf(door.file)}
           inInvitation={inInvitation}
           whose={whose}
-          compared={connecting.compared}
-          onCompared={connecting.setCompared}
+          isPasted={connecting.isPasted}
+          onAccept={connecting.accept}
           onChoose={connecting.chooseFile}
+          onPaste={connecting.pasteText}
         />
       </div>
-      {inInvitation.length > 0 ? null : (
+      {/* A server that isn't trusted has shown that it needs one. */}
+      {inInvitation.length > 0 || connecting.isUntrusted ? null : (
         <Button
           data-name="has-certificate"
           variant="link"
@@ -554,14 +573,16 @@ function Connecting({
             : certificate === "wanted"
               ? "Choose the certificate file first"
               : certificate === "uncompared"
-                ? "Compare the fingerprint first"
+                ? "Compare the fingerprints first"
                 : certificate === "other"
                   ? "That's another certificate"
-                  : isSilent
-                    ? "Try again"
-                    : toLogIn
-                      ? "Connect and sign in"
-                      : "Connect"}
+                  : certificate === "more"
+                    ? "There's one too many in the file"
+                    : isSilent
+                      ? "Try again"
+                      : toLogIn
+                        ? "Connect and sign in"
+                        : "Connect"}
       </Button>
     </>
   );

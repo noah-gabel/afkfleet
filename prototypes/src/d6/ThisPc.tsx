@@ -5,7 +5,7 @@ import { Button, Rows } from "../shared/ui";
 import { hasOldPictures, isOutdated, type SetupWorld } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
 import { areOn, GamePictures, sourceWords } from "./GamePictures";
-import { minecraftLine, SHOW_ITEMS } from "./words";
+import { minecraftLine, renewWords, SHOW_ITEMS } from "./words";
 import { type MinecraftStep, YourMinecraft } from "./YourMinecraft";
 
 export function ThisPc() {
@@ -117,10 +117,10 @@ function NewVersion({
           <p className="min-w-0 flex-1 basis-56">
             Your Minecraft has to be tested again:{" "}
             {minecraft.workedAt === null ? "it was set up for" : "it was tested with"}{" "}
-            {minecraft.version}.
+            {minecraft.version}. Until then, “Play as this bot” asks for the test first.
           </p>
           <Button data-name="renew-minecraft" size="sm" onClick={() => onOpen("needs")}>
-            Test it again
+            {renewWords(minecraft.launcher, version)}
           </Button>
         </div>
       )}

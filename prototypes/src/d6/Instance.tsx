@@ -2,7 +2,7 @@
 // instance in a folder of its own, so the app lists the folders' names; it opens no file of a launcher's and
 // looks at nothing else there. Where there's none to list, or the right one isn't in it, the person types the
 // name, and a typo only shows in the test. The names in the prototype are made up: it looks at no real PC.
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Field, INPUT } from "../d3/shared/fields";
 import { usePc } from "../frame/pc";
 import { ChoiceCard, cx } from "../shared/ui";
@@ -39,15 +39,23 @@ export function InstanceChoice({
 }) {
   const { world } = useWorld();
   const about = useId();
+  const typing = useRef<HTMLDivElement>(null);
   const names = useInstances(launcher);
   const version = botsVersion(world);
   const { short, named } = launchersAt(version)[launcher];
+  const typed = instance?.by === "name" ? instance.name : null;
+  const isTyped = typed !== null;
+  // "Mine isn't in the list" was pressed: the field it brings may come under the window's edge.
+  useEffect(() => {
+    if (isTyped) {
+      typing.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [isTyped]);
+  // Only those two have tiles and a menu on them.
+  const hasMenu = launcher === "prism" || launcher === "multimc";
   if (named === undefined) {
     return null;
   }
-  const typed = instance?.by === "name" ? instance.name : null;
-  // Only those two have tiles and a menu on them.
-  const hasMenu = launcher === "prism" || launcher === "multimc";
   const field = (
     <Field name="instance-name" label={named.label} hint={named.hint}>
       {({ id, describedBy }) => (
@@ -93,12 +101,13 @@ export function InstanceChoice({
         ))}
         <ChoiceCard
           title="Mine isn't in the list"
-          about="You type its name"
+          // ATLauncher asks for the name it shows, which isn't a folder's.
+          about={hasMenu ? "You type its folder's name" : "You type its name"}
           chosen={typed !== null}
           onChoose={() => onChange({ by: "name", name: typed ?? "" })}
         />
       </fieldset>
-      {typed === null ? null : field}
+      {typed === null ? null : <div ref={typing}>{field}</div>}
       <p id={about} data-name="what-was-read" className="text-note text-muted-foreground">
         afkfleet read the names of the folders in {short}'s instances folder. It opened no file, so
         one you renamed may still have its first name here.

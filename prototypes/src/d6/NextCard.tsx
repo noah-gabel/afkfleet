@@ -1,5 +1,5 @@
 // The start card (D6): one small card on the overview that says only the next thing: add a bot, wait for an
-// admin, and once a bot is online what was left for later in the guide, one at a time, and at the end once that
+// admin or for a free place in the fleet, and once a bot is online what was left for later in the guide, one at a time, and at the end once that
 // the bot is online and how to play as it. Before all of that it says that no recovery codes are saved, where
 // that's so. It keeps its height from one to the next, and what it said last stays until the next visit:
 // nothing goes away under the pointer.
@@ -110,6 +110,12 @@ export function NextCard() {
             Open {next.bot}
           </Button>
         );
+      case "no-room":
+        return (
+          <Button data-name="see-no-room" variant="outline" onClick={() => openBot(next.bot)}>
+            Open {next.bot}
+          </Button>
+        );
       case "minecraft":
       case "pictures":
         return (
@@ -193,7 +199,7 @@ function wordsOf(
     case undefined:
       return {
         title: "That's all",
-        line: "Your own Minecraft and how items look are under Profile, “This PC”, whenever you want them.",
+        line: "Your own Minecraft and how items look are under your name at the bottom left, in “This PC”, whenever you want them.",
       };
     case "no-codes":
       return {
@@ -226,6 +232,14 @@ function wordsOf(
             title: "Waiting for an admin",
             line: `${next.bot} starts by itself. Ask ${approvers} to approve it.`,
           };
+    case "no-room":
+      return {
+        title: "The fleet is full",
+        line: `${next.bot} waits for a free place in the fleet. ${
+          // Nobody stands above the Owner, whose machines they are.
+          approvers === "" ? "Stop another bot, or add a machine." : `Ask ${approvers}.`
+        }`,
+      };
     case "joins":
       return { title: `${next.bot} joins its server`, line: "That takes a moment." };
     case "online":
@@ -233,8 +247,8 @@ function wordsOf(
         title: `${next.bot} is online`,
         line:
           world.setup?.minecraft == null
-            ? "It goes on when you close afkfleet. To play as it yourself, set up your Minecraft under Profile, “This PC”."
-            : "It goes on when you close afkfleet. To play as it yourself, press “Play as this bot”: your Minecraft joins in its place.",
+            ? "It keeps running when you close afkfleet. To play as it yourself, set up your Minecraft: it's under your name at the bottom left, in “This PC”."
+            : "It keeps running when you close afkfleet. To play as it yourself, press “Play as this bot”: your Minecraft joins in its place.",
       };
     case "minecraft":
       return {

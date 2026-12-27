@@ -1,6 +1,7 @@
 // Where a job belongs (D3-10). It's filled in with where the bot stands, so there's nothing to do; one
 // press takes the place it's at now. The coordinates are shown to who manages the bot, the rest see only
-// whether there's a spot and whether the bot is on it. It says plainly that no bot walks back.
+// whether there's a spot and whether the bot is on it. It says plainly that no bot walks back. A bot that was
+// never online stands nowhere yet (D6): its first place becomes its spot.
 import { CheckIcon, ChevronDownIcon, MapPinIcon } from "lucide-react";
 import { useState } from "react";
 import { useManages } from "../../frame/rights";
@@ -8,8 +9,10 @@ import { plural } from "../../shared/format";
 import { useComing } from "../../shared/motion/useComing";
 import { Button, cx } from "../../shared/ui";
 import { hereOf, postHere } from "../../shared/world/post";
+import { wasNeverOnline } from "../../shared/world/setup";
 import type { Post, Spot } from "../../shared/world/turnTypes";
 import type { Bot } from "../../shared/world/types";
+import { useWorld } from "../../shared/world/world";
 import { NumberField } from "../shared/fields";
 
 const axis = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
@@ -34,7 +37,9 @@ export function SpotField({
   post: Post | null;
   onChange: (post: Post) => void;
 }) {
+  const { world } = useWorld();
   const manages = useManages()(bot);
+  const isNowhere = wasNeverOnline(world, bot.name);
   const [open, setOpen] = useState(false);
   const more = useComing<HTMLDivElement>();
   const { turns } = bot;
@@ -50,7 +55,13 @@ export function SpotField({
         <MapPinIcon aria-hidden className="size-4 shrink-0 text-primary" />
         <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <span className="text-note font-semibold">{label}</span>
-          {manages ? (
+          {isNowhere ? (
+            <span data-name="first-spot" className="text-note text-muted-foreground">
+              {block
+                ? "The block it looks at when it's online for the first time. You can change it then."
+                : "Where it stands when it's online for the first time. You can change it then."}
+            </span>
+          ) : manages ? (
             <span className="font-mono text-xs">{placeWords(now)}</span>
           ) : (
             <span className="text-note text-muted-foreground">
@@ -58,25 +69,27 @@ export function SpotField({
             </span>
           )}
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          aria-disabled={taken}
-          onClick={() => {
-            if (!taken) {
-              onChange({ ...now, ...here, block });
-            }
-          }}
-        >
-          {taken ? <CheckIcon aria-hidden /> : null}
-          {taken
-            ? block
-              ? "The block it's looking at"
-              : "Where it stands"
-            : block
-              ? "Use the block it's looking at"
-              : "Use current position"}
-        </Button>
+        {isNowhere ? null : (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-disabled={taken}
+            onClick={() => {
+              if (!taken) {
+                onChange({ ...now, ...here, block });
+              }
+            }}
+          >
+            {taken ? <CheckIcon aria-hidden /> : null}
+            {taken
+              ? block
+                ? "The block it's looking at"
+                : "Where it stands"
+              : block
+                ? "Use the block it's looking at"
+                : "Use current position"}
+          </Button>
+        )}
       </div>
       <button
         type="button"

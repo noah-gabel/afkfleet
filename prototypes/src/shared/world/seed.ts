@@ -344,7 +344,7 @@ export function seed(persona: Persona): World {
     persona === "new"
       ? []
       : [
-          accountOf(BERRY_BOT, { sharedWith: [{ who: "sam", may: "control it" }] }),
+          accountOf(BERRY_BOT, { sharedWith: [{ who: "robin", may: "control it" }] }),
           // It stays online until it has to sign in again: the one thing here that needs its person.
           accountOf(AFK_BOT, { state: "sign-in" }),
           accountOf(SPARE_ALT),

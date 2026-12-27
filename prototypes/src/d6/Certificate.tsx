@@ -1,11 +1,16 @@
-// A fleet with a certificate of its own (D6): the file is chosen, and its fingerprint compared with the one the
-// invitation names, or by the person where it names none. Nothing connects before that's settled.
+// A fleet with a certificate of its own (D6): the file is chosen, or its text pasted, and every fingerprint in
+// it is compared with the ones the invitation names, or by the person where it names none. Nothing connects
+// before that's settled.
 import { CircleCheckIcon, FileIcon, TriangleAlertIcon } from "lucide-react";
-import { Button } from "../shared/ui";
-import { Tick } from "./Tick";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Field, INPUT } from "../d3/shared/fields";
+import { Button, cx } from "../shared/ui";
 
-/** Whether the fleet's own certificate is settled, or what's missing for that. */
-export type CertificateIs = "none" | "wanted" | "uncompared" | "other" | "same";
+/**
+ * Whether the fleet's own certificate is settled, or what's missing for that. `more`: the file has every one the
+ * invitation names, and one it doesn't.
+ */
+export type CertificateIs = "none" | "wanted" | "uncompared" | "other" | "more" | "same";
 
 /** Whose server it is: somebody else's, or theirs or the person's own where the app can't know. */
 type Whose = "theirs" | "either";
@@ -15,10 +20,9 @@ const CHOOSE: Readonly<Record<Whose, string>> = {
   either:
     "Only choose a file your admin gave you, or the one from your own server. afkfleet then trusts this server by it.",
 };
-const COMPARED: Readonly<Record<Whose, string>> = {
-  theirs: "I've compared it with my admin's, and it's the same",
-  either: "I've compared it with my admin's or my server's, and it's the same",
-};
+
+/** What a certificate's text begins with. */
+const BEGINS = "-----BEGIN CERTIFICATE-----";
 
 /** For a server with a certificate of its own: once it's asked for, or where the invitation says so. */
 export function Certificate({
@@ -26,20 +30,25 @@ export function Certificate({
   of,
   inInvitation,
   whose,
-  compared,
-  onCompared,
+  isPasted,
+  onAccept,
   onChoose,
+  onPaste,
 }: {
   is: CertificateIs;
-  /** The chosen file's fingerprint; null while there's none. */
-  of: string | null;
+  /** The fingerprints of the chosen file; null while there's none. */
+  of: readonly string[] | null;
   inInvitation: readonly string[];
   whose: Whose;
-  compared: boolean;
-  onCompared: (on: boolean) => void;
+  /** It came as text, not as a file. */
+  isPasted: boolean;
+  /** The person has compared the fingerprints, where the invitation names none. */
+  onAccept: () => void;
   onChoose: () => void;
+  onPaste: () => void;
 }) {
   const isTold = inInvitation.length > 0;
+  const [asText, setAsText] = useState(false);
   if (is === "none") {
     return null;
   }
@@ -47,41 +56,68 @@ export function Certificate({
     <div data-name="certificate" className="flex flex-col items-start gap-2 surface-quiet p-3">
       {isTold ? <p className="font-semibold">This server has a certificate of its own</p> : null}
       <p>{CHOOSE[whose]}</p>
-      <Button
-        data-name="choose-certificate"
-        variant="outline"
-        size="sm"
-        aria-label={of === null ? undefined : "fleet-ca.crt: choose another file"}
-        onClick={onChoose}
-      >
-        <FileIcon aria-hidden />
-        {of === null ? "Choose the file" : "fleet-ca.crt"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button
+          data-name="choose-certificate"
+          variant="outline"
+          size="sm"
+          aria-label={of === null || isPasted ? undefined : "fleet-ca.crt: choose another file"}
+          onClick={() => {
+            setAsText(false);
+            onChoose();
+          }}
+        >
+          <FileIcon aria-hidden />
+          {of === null || isPasted ? "Choose the certificate file" : "fleet-ca.crt"}
+        </Button>
+        <Button
+          data-name="paste-certificate"
+          variant="link"
+          size="sm"
+          className="px-0!"
+          aria-expanded={asText}
+          onClick={() => setAsText(!asText)}
+        >
+          {isPasted ? "Pasted as text" : "Paste it as text"}
+        </Button>
+      </div>
+      {asText ? (
+        <AsText
+          onRight={() => {
+            setAsText(false);
+            onPaste();
+          }}
+        />
+      ) : null}
       {of === null ? null : (
         <>
           <dl data-name="fingerprints" className="flex w-full flex-col gap-2">
-            <Fingerprint name="The file's fingerprint" of={[of]} />
-            {isTold ? <Fingerprint name="The invitation's fingerprint" of={inInvitation} /> : null}
+            <Fingerprints
+              name="The file's fingerprints"
+              of={of}
+              unnamed={isTold ? (one) => !inInvitation.includes(one) : undefined}
+            />
+            {isTold ? (
+              <Fingerprints name="The invitation's fingerprints" of={inInvitation} />
+            ) : null}
           </dl>
           {isTold ? (
-            <p
-              data-name="fingerprints-compared"
-              aria-live="polite"
-              className="flex items-start gap-2 font-semibold"
-            >
-              {is === "same" ? (
-                <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-              ) : (
-                <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-              )}
+            <Compared isRight={is === "same"}>
               {is === "same"
                 ? "They're the same."
-                : "They're not the same. Don't use this file. Ask who sent it, another way than this message."}
-            </p>
+                : is === "more"
+                  ? "This file holds a certificate the invitation doesn't name. Don't use it. Ask who sent it, another way than this message."
+                  : "They're not the same. Don't use this file. Ask who sent it, another way than this message."}
+            </Compared>
+          ) : is === "same" ? (
+            <Compared isRight>You compared them. afkfleet trusts this server by them.</Compared>
           ) : (
-            <Tick name="compared-fingerprint" on={compared} onChange={onCompared}>
-              {COMPARED[whose]}
-            </Tick>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <p className="font-semibold">Compare them with what your admin sent you.</p>
+              <Button data-name="compared-fingerprint" size="sm" onClick={onAccept}>
+                They're the same
+              </Button>
+            </div>
           )}
         </>
       )}
@@ -89,13 +125,77 @@ export function Certificate({
   );
 }
 
-function Fingerprint({ name, of }: { name: string; of: readonly string[] }) {
+/** What came of comparing them. */
+const Compared = ({ isRight, children }: { isRight: boolean; children: ReactNode }) => (
+  <p
+    data-name="fingerprints-compared"
+    aria-live="polite"
+    className="flex items-start gap-2 font-semibold"
+  >
+    {isRight ? (
+      <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+    ) : (
+      <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+    )}
+    <span>{children}</span>
+  </p>
+);
+
+/** The certificate as text, for whoever got it in a message and not as a file. */
+function AsText({ onRight }: { onRight: () => void }) {
+  const [text, setText] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => field.current?.focus({ preventScroll: true }), []);
+  return (
+    <Field
+      name="certificate-text"
+      label="The certificate's text"
+      problem={text.trim() === "" ? null : `That's no certificate. It begins with ${BEGINS}.`}
+    >
+      {({ id, describedBy, invalid }) => (
+        <textarea
+          ref={field}
+          id={id}
+          rows={2}
+          spellCheck={false}
+          autoComplete="off"
+          placeholder={BEGINS}
+          aria-describedby={describedBy}
+          aria-invalid={invalid}
+          value={text}
+          onChange={(event) => {
+            const typed = event.target.value;
+            setText(typed);
+            if (typed.trim().startsWith(BEGINS)) {
+              onRight();
+            }
+          }}
+          className={cx(INPUT, "h-auto w-full resize-none py-2 font-mono text-note")}
+        />
+      )}
+    </Field>
+  );
+}
+
+function Fingerprints({
+  name,
+  of,
+  unnamed,
+}: {
+  name: string;
+  of: readonly string[];
+  /** Whether the invitation doesn't name one of them. */
+  unnamed?: ((one: string) => boolean) | undefined;
+}) {
   return (
     <div className="flex flex-col">
       <dt className="text-note text-muted-foreground">{name}</dt>
       {of.map((one) => (
         <dd key={one} data-name="fingerprint" className="font-mono text-note break-all select-text">
           {one}
+          {unnamed?.(one) === true ? (
+            <span className="font-sans font-semibold"> (not in the invitation)</span>
+          ) : null}
         </dd>
       ))}
     </div>

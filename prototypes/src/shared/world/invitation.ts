@@ -3,25 +3,34 @@
 import { timeOfDay } from "../format";
 import { dateOf } from "./events";
 
-/** The fleet everything here is about, and one where nobody answers. */
+/**
+ * The fleet everything here is about, one where nobody answers, and one with a certificate of its own, which
+ * no PC trusts by itself.
+ */
 export const FLEET = "https://fleet.example.com";
 const SILENT_FLEET = "https://old-fleet.example.com";
+const HOME_FLEET = "https://home-fleet.example.com";
 /** Where the installer is, by its full address. */
 const RELEASES = "https://example.com/afkfleet/releases/latest";
 const INSTALLER = "afkfleet_0.4.1_x64-setup.exe";
 
 const CODES = { good: "afk_iv_DEMO-7Q2M", refused: "afk_iv_DEMO-OLD1" };
 
-/** The SHA-256 fingerprint of the fleet's own certificate, and one of a file that's another one. */
+/** The SHA-256 fingerprint of the fleet's own certificate, and one of another certificate. */
 const OWN_CA =
   "DE:40:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC";
 const OTHER_CA =
   "0B:AD:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC";
 
-/** A certificate file the person can choose: the fleet's, or another one. */
-export type CertificateFile = "same" | "other";
-export const fingerprintOf = (file: CertificateFile): string =>
-  file === "same" ? OWN_CA : OTHER_CA;
+/** A certificate file the person can choose: the fleet's, another one, or the fleet's with one more in it. */
+export type CertificateFile = "same" | "other" | "more";
+const IN_FILE: Readonly<Record<CertificateFile, readonly string[]>> = {
+  same: [OWN_CA],
+  other: [OTHER_CA],
+  more: [OWN_CA, OTHER_CA],
+};
+/** The fingerprint of every certificate in `file`. */
+export const fingerprintsOf = (file: CertificateFile): readonly string[] => IN_FILE[file];
 
 /** How long the server lets an invite live, in the clock's seconds: 72 hours, unless its host says else. */
 export const INVITE_LIVES = 72 * 3_600;
@@ -79,6 +88,7 @@ export type Pasted =
   | "own-ca"
   | "refused"
   | "silent"
+  | "home"
   | "user"
   | "path"
   | "two-addresses"
@@ -98,6 +108,8 @@ export function pastedText(what: Pasted, clock: number): string {
       return invitationText({ code: CODES.refused, expiresAt: clock - 11 * 24 * 3_600 });
     case "silent":
       return invitationText({ ...good, address: SILENT_FLEET });
+    case "home":
+      return HOME_FLEET;
     case "user":
       return invitationText({ ...good, address: `${FLEET}@evil.example` });
     case "path":
@@ -111,6 +123,10 @@ export function pastedText(what: Pasted, clock: number): string {
 
 /** Whether nobody answers at `address`. */
 export const isSilent = (address: string): boolean => address === SILENT_FLEET;
+
+/** Whether this PC trusts the server at `address` by what the person chose: the one with its own certificate. */
+export const isTrusted = (address: string, file: CertificateFile | null): boolean =>
+  address !== HOME_FLEET || (file !== null && fingerprintsOf(file).includes(OWN_CA));
 
 /** Whether the server refuses `code`. It doesn't say why: used, taken back, expired or not complete. */
 export const isRefused = (code: string): boolean => code === CODES.refused;

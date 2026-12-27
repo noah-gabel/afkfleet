@@ -1,7 +1,19 @@
 // What the prototype's "Make it happen" does to D6: it fills in a page of the door, lets the wait for an
 // admin or for Microsoft end, says what comes of the next game that's waited for, and what others do.
 import { type Pasted, pastedText } from "./invitation";
-import { type End, isAtLimit, isAwaited, type LinkEnd, pendingOf, type SetupAction } from "./setup";
+import {
+  canWaitForRoom,
+  type End,
+  FEW_TRIES,
+  isAtLimit,
+  isAwaited,
+  type LinkEnd,
+  ownAccounts,
+  pendingOf,
+  type SetupAction,
+  triesLeft,
+  waitsForRoom,
+} from "./setup";
 import type { World } from "./types";
 
 type Paste = Exclude<Pasted, "good">;
@@ -10,17 +22,24 @@ export type MadeSetup =
   | "fill"
   | `paste-${Paste}`
   | "other-certificate"
+  | "more-certificates"
+  | "too-late"
   | "unfinished"
   | "first-time"
   | "closed-on-codes"
   | "own-ca"
   | "no-instances"
+  | "no-jar"
   | "signed-in"
   | LinkEnd
   | "approved"
   | "refused"
+  | "few-tries"
+  | "no-tries"
   | "at-limit"
   | "raised"
+  | "no-room"
+  | "room"
   | End
   | "new-version"
   | "held"
@@ -38,6 +57,7 @@ const PASTES: Readonly<Record<`paste-${Paste}`, Paste>> = {
   "paste-own-ca": "own-ca",
   "paste-refused": "refused",
   "paste-silent": "silent",
+  "paste-home": "home",
   "paste-user": "user",
   "paste-path": "path",
   "paste-two-addresses": "two-addresses",
@@ -59,7 +79,14 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
   switch (what) {
     case "fill":
       return ready || step === "codes" ? "Only at the door, where something is typed" : null;
+    case "too-late":
+      return ready || step !== "2fa"
+        ? "Only on 2FA's page"
+        : setup.door.isLate
+          ? "They're over. Type the six digits"
+          : null;
     case "other-certificate":
+    case "more-certificates":
       return ready || step !== "connect" ? "Only on the door's first page" : null;
     case "unfinished":
       return ready || (step !== "connect" && step !== "sign-in" && step !== "log-in")
@@ -80,6 +107,7 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
     case "own-ca":
       return ready ? null : "Only in the app. At the door, paste its invitation";
     case "no-instances":
+    case "no-jar":
       return null;
     case "signed-in":
     case "declined":
@@ -87,6 +115,20 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
     case "taken":
     case "no-java":
       return setup.codeSince === null ? "Only while Microsoft's code is shown" : null;
+    case "yours":
+      return setup.codeSince === null
+        ? "Only while Microsoft's code is shown"
+        : ownAccounts(world) === 0
+          ? "You have linked none yet"
+          : null;
+    case "few-tries":
+      return !ready ? "Only in the app" : triesLeft(world) === FEW_TRIES ? "They are" : null;
+    case "no-tries":
+      return !ready ? "Only in the app" : triesLeft(world) === 0 ? "There are none" : null;
+    case "no-room":
+      return canWaitForRoom(world) === null ? "Only while a bot of yours runs" : null;
+    case "room":
+      return waitsForRoom(world) === null ? "Only while a bot of yours waits for one" : null;
     case "at-limit":
       return setup.role !== "Member"
         ? "Only a Member has a limit"
@@ -145,7 +187,12 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
   if (isPaste(what)) {
     return {
       do: "door",
-      change: { text: pastedText(PASTES[what], world.clock), file: null },
+      change: {
+        text: pastedText(PASTES[what], world.clock),
+        file: null,
+        // Nobody was invited there: it's where they have a sign-in.
+        ...(what === "paste-home" ? { way: "sign-in" as const } : {}),
+      },
       // Whoever has one that's used closed afkfleet in the middle, the last time.
       wasUsed: what === "paste-refused",
     };
@@ -155,13 +202,24 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
       return { do: "door", change: filledIn(world) };
     case "other-certificate":
       return { do: "door", change: { file: "other" } };
+    case "more-certificates":
+      return { do: "door", change: { file: "more" } };
+    case "too-late":
+      return { do: "door", change: { isLate: true } };
+    case "few-tries":
+      return { do: "tries-left", are: FEW_TRIES };
+    case "no-tries":
+      return { do: "tries-left", are: 0 };
     case "signed-in":
     case "approved":
     case "refused":
+    case "no-room":
+    case "room":
     case "at-limit":
     case "raised":
     case "own-ca":
     case "no-instances":
+    case "no-jar":
     case "new-version":
     case "unfinished":
     case "first-time":
@@ -172,6 +230,7 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "declined":
     case "expired":
     case "taken":
+    case "yours":
     case "no-java":
       return { do: "link-end", is: what };
     case "half-way":

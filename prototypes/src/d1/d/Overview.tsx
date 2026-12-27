@@ -3,7 +3,7 @@
 // the person is on it, no card changes its place or its height by itself: a bot that begins to need them
 // says so with a mark on its head, and a line at the top offers the new order.
 import { PlusIcon, TriangleAlertIcon } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useAlternative } from "../../frame/alternatives";
 import { useControls } from "../../frame/rights";
 import { useIsCompact } from "../../frame/window";
@@ -168,6 +168,8 @@ function BotCard({
   const isCompact = useIsCompact();
   const tight = useAlternative("tight") && isCompact;
   const isUnset = activity?.setup !== undefined && isUnfinished(bot);
+  /** Stop was pressed while somebody plays as it: whose game that ends is said first. */
+  const [ends, setEnds] = useState(false);
   return (
     <article
       data-name="bot-card"
@@ -201,12 +203,20 @@ function BotCard({
             </span>
           </span>
         </div>
-        {controls && !isUnset && bot.state !== "taken" ? (
+        {controls && !isUnset ? (
           <span className="relative">
-            <PowerButton bot={bot} size="sm" quiet={fixFirst} />
+            <PowerButton
+              bot={bot}
+              size="sm"
+              quiet={fixFirst}
+              asks={{ isOpen: ends, toggle: () => setEnds(!ends) }}
+            />
           </span>
         ) : null}
       </div>
+      {activity?.setup !== undefined && ends && bot.state === "taken" ? (
+        <activity.setup.EndsGame bot={bot} onDone={() => setEnds(false)} />
+      ) : null}
       {activity?.setup !== undefined && isUnset ? (
         <activity.setup.Next bot={bot} />
       ) : (

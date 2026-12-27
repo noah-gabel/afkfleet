@@ -50,19 +50,27 @@ const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "paste-two-addresses", label: "Paste one with two addresses" },
   { what: "paste-two-codes", label: "Paste one with two codes" },
   { what: "paste-own-ca", label: "Paste one of a fleet with its own certificate" },
+  { what: "paste-home", label: "Type home-fleet.example.com, which has its own certificate" },
   { what: "other-certificate", label: "Choose a certificate file that's another one" },
+  { what: "more-certificates", label: "Choose a certificate file with one more in it" },
+  { what: "too-late", label: "The ten minutes for your 2FA are over" },
   { what: "unfinished", label: "You closed afkfleet before your 2FA was set up" },
   { what: "closed-on-codes", label: "You closed afkfleet on the recovery codes' page" },
   { what: "first-time", label: "The Owner's first time: their sign-in was just made on the host" },
   { what: "signed-in", label: "You sign in at Microsoft now" },
   { what: "declined", label: "It's declined at Microsoft" },
   { what: "expired", label: "Microsoft's code runs out" },
-  { what: "taken", label: "The account is linked already, by somebody else" },
+  { what: "taken", label: "The account is linked in this fleet already" },
+  { what: "yours", label: "It's linked already, and it's yours" },
   { what: "no-java", label: "The account has no Minecraft: Java Edition" },
+  { what: "few-tries", label: "You have 3 tries left at Microsoft today" },
+  { what: "no-tries", label: "You have no tries left at Microsoft today" },
   { what: "at-limit", label: "You have as many accounts as you may: 10" },
   { what: "raised", label: "An admin raises your limit" },
   { what: "approved", label: "An admin approves your bot" },
   { what: "refused", label: "An admin refuses your bot" },
+  { what: "no-room", label: "No machine of the fleet has room for your bot" },
+  { what: "room", label: "A machine of the fleet has room again" },
   { what: "reopen", label: "Close afkfleet and open it again" },
   { what: "new-pc", label: "Sit down at a new PC" },
   { what: "half-way", label: "Leave the setup half-way" },
@@ -77,6 +85,7 @@ const AT_PLAY: readonly { what: MadeSetup; label: string }[] = [
   { what: "nothing", label: "No Minecraft arrives" },
   { what: "port", label: "The port is taken" },
   { what: "no-instances", label: "Your launcher's instances were moved" },
+  { what: "no-jar", label: "Minecraft's own file isn't on this PC yet" },
   { what: "new-version", label: "The bots move to a new Minecraft version" },
   { what: "held", label: "sam plays as this bot" },
   { what: "held-over", label: "sam hands it back" },
@@ -146,7 +155,8 @@ export function MakeItHappen({
                     isNext={(what) =>
                       (what === world.setup?.end && what !== "works") ||
                       (what === "own-ca" && world.setup?.ownCa === true) ||
-                      (what === "no-instances" && world.setup?.noInstances === true)
+                      (what === "no-instances" && world.setup?.noInstances === true) ||
+                      (what === "no-jar" && world.setup?.noJar === true)
                     }
                     onMake={(what) => {
                       act({ type: "setup", step: makeSetup(world, what) });
