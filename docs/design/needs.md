@@ -341,4 +341,15 @@ From the architecture review of option E and D6-1 to D6-25, and the answers to i
 
 **The agent:** ending a game from the server's side at once, with the bot's job going on after it. P18.8 has the pause and the hand-back only for when the player leaves.
 
-**In the app alone:** the invitation's parser gets a length limit and its rule for "one address" written down (the address after "Server:" counts); the door takes plain `http` for `127.0.0.1`, as the app's own rules for a server's address do; an Admin's line in the invitation says what an Admin can do, not "sees everybody's bots".
+**In the app alone:** the invitation's parser gets a length limit and its rule for "one address" written down (the address after "Server:" counts); the door takes plain `http` for this PC's address alone (`127.x.x.x` and `[::1]`, never the name `localhost`), which is the rule of the app's own client (fleet-client's `url.rs`), so nothing has to change there; an Admin's line in the invitation says what an Admin can do, not "sees everybody's bots".
+
+### What building the answers added (2026-12-27)
+From the prototype after D6-26 to D6-31 and the review's fixes. Short, since most of what it shows is listed above.
+- **Trust by a person's own comparison.** At a sign-in on a new PC at a fleet with its own certificate, and wherever an invitation names no fingerprint, the person compares the file's fingerprints with what their admin sent and presses "They're the same". Nothing else makes afkfleet trust that file. The build track records it with its ADR: what's pinned afterwards (that file's set alone), and that the page shows the fingerprints whole, in capitals, and takes small letters as the same.
+- **Which certificate isn't named:** when a file holds one more than the invitation names, the page marks that one. The comparison of the sets (above) has to give back which, not only "they differ".
+- **A bot that waits for a free place:** a state of its own on the card and the bot's page ("The fleet is full"), with whom to ask; it ends by itself, with an event, once a machine has room. **To check:** whether a bot that no machine runs can be played as ("Play as this bot" is offered there today; D7).
+- **The tries left today** (D6-31): the app needs the number before a code is fetched, since with none left it fetches none. Every code counts, used or not; the page says so.
+- **The setup's ten minutes:** the prototype shows a new picture and a new key at the next attempt. That's what the server does today: every enrollment makes a new secret (`app/mfa.rs`, `enroll`). Nothing to build.
+- **Stop by the player themselves** reads "This ends your game.": the app has to know that the one who plays is the person at this PC.
+- **Profile, on the first day:** when the password was chosen ("Chosen today") and how many sessions the person has. Both exist today (`password_changed_at` in `GET /me`, and `GET /me/sessions`). Nothing to build.
+- **The invitation's parser** takes at most 8,000 characters and reads nothing of a longer text.
