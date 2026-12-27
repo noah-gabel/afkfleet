@@ -54,7 +54,8 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
     <section
       data-name="glance"
       aria-label="At a glance"
-      className="flex shrink-0 flex-col gap-2 surface-card pad-card"
+      // What's dragged out of its hotbar goes over the room below it.
+      className="relative flex shrink-0 flex-col gap-2 surface-card pad-card has-data-held:z-10"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <Health bot={bot} told={told} />

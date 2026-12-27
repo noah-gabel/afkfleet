@@ -2,10 +2,11 @@
 
 Clickable prototypes for the design track. They exist to choose between ways of building the app, by clicking through them. **Nothing here ships:** no part of the app imports this folder, all data is fake and in memory, and nothing is requested from any network.
 
-It holds four topics:
+It holds five topics:
 
 - **D1, structure and navigation:** five ways to structure the app, as [docs/design/D1-structure.md](../docs/design/D1-structure.md) describes them. Option E was chosen.
 - **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E. Option A was chosen; B and C stay as they were.
+- **D4, a bot's page:** three ways to lay it out, as [docs/design/D4-bot-page.md](../docs/design/D4-bot-page.md) describes them, inside D1's option E, D3's option A, D6 and D9. Nothing is chosen yet.
 - **D6, the first run:** how a new friend gets from the installer to a running bot, and sets up their own Minecraft for “Play as this bot”, inside D1's option E, D3's option A and D9. It's one version, built as the user decided it (D6-1 to D6-25). The five options they chose from are described in [docs/design/D6-setup.md](../docs/design/D6-setup.md) and aren't built here any more.
 - **D9, server presets:** what a bot knows about a server, as [docs/design/D9-presets.md](../docs/design/D9-presets.md) describes it, inside D1's option E and D3's option A. It's one version, built as the user decided it (D9-1 to D9-14). **A link without a topic opens it.**
 
@@ -37,6 +38,9 @@ Then open `http://localhost:5190`.
 | `node scripts/measure-blur.mjs` | Measures what the blur costs on this PC, into `target/shots/d2/blur.md` (below) |
 | `node scripts/shots.mjs` | D1's screenshots, into `target/shots/d1/` |
 | `node scripts/shots-d3.mjs` | D3's screenshots, into `target/shots/d3/` |
+| `node scripts/shots-d4.mjs` | D4's screenshots, into `target/shots/d4/`; words take only the ways with one of them in their title, such as `"in b"`. With the user's own file there, the task is walked in it too (`…-mine-…`) |
+| `node scripts/task-d4.mjs` | Does D4's task in each option, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, into `target/shots/d4/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone. About three minutes |
+| `node scripts/check-d4.mjs` | Checks that a move always ends, landed or back where it was, whatever happens meanwhile, what each right may do, and that nothing is made up or called empty because it stopped being known. About two minutes |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`, and leave the other pictures. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
 | `node scripts/task-d6.mjs` | Does D6's task as a Member, an Admin, the Owner and the Owner at their very first time, by mouse and by keyboard alone, in both windows, counts its pages and clicks, and checks that every stop on the way shows its focus, into `target/shots/d6/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `member`, `admin`, `owner` or `first-time` that one alone. About ten minutes |
 | `node scripts/measure-d6.mjs` | Measures the welcome, the connection and what else D6 adds to the motion: when each part begins and stands at speed 1. Then it ends the welcome by a press and by keys. Into `target/shots/d6/measured.md` |
@@ -65,8 +69,8 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 
 | Parameter | Values | What it chooses |
 |---|---|---|
-| `topic` | `d1`, `d3`, `d6`, `d9` | The topic: Structure, What a bot does, First run, or Presets. Without it, D9 |
-| `o` | D1: `a` to `e`; D3: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. D6 and D9 have none |
+| `topic` | `d1`, `d3`, `d4`, `d6`, `d9` | The topic: Structure, What a bot does, The bot's page, First run, or Presets. Without it, D9 |
+| `o` | D1: `a` to `e`; D3 and D4: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. In D4: The board, The game's screen, One glance, then rooms. D6 and D9 have none |
 | `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
 | `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 2 |
 | `lab` | `open` | The motion lab is open instead of the app (below) |
@@ -76,8 +80,10 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | `w` | `800`, `1100`, `fill` | The app window: 800×600, 1100×720, or the rest of the page |
 | `t` | `light`, `dark` | The theme. Without it, dark |
 | `p` | `on`, `off` | D3: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch there. D9 has none: a preset applies by itself |
-| `right` | `control`, `manage`; D6 and D9 also `view` | D3, D6 and D9: what the person may do with `Miner_2`, which `sam` shares with them: the admin, and in D6 and D9 the user too. Without it, Control |
-| `time` | `fast`, `real` | D3, D6 and D9: how fast the fake world's clock goes (below) |
+| `right` | `control`, `manage`; D4, D6 and D9 also `view` | D3, D4, D6 and D9: what the person may do with `Miner_2`, which `sam` shares with them: the admin, and in D4, D6 and D9 the user too. Without it, Control |
+| `page` | such as `values:balance.ping,view:on` | D4: what the tuning panel's “The bot's page” changed (below); without it, everything is as proposed |
+| `room` | `job`, `inventory`, `chat`, `view` | D4, option C: the room that's open. Without it, the job's |
+| `time` | `fast`, `real` | D3, D4, D6 and D9: how fast the fake world's clock goes (below) |
 | `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
 | `alt` | such as `tight,fix` | Which alternatives of the tuning panel are on: `tight`, `inventory`, `fix`, `labels` |
 | `panel` | `open` | The tuning panel is open |
@@ -91,7 +97,7 @@ For example `#topic=d9&who=admin&w=1100&t=dark`, or `#topic=d3&only=a&who=new&w=
 **Start over**, or another person, makes new data. Switching the option differs between the topics:
 
 - **D1 keeps it:** its options share one fake world, so the same bots can be compared in all five.
-- **D3 starts over,** as Start over does. So all its options are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
+- **D3 and D4 start over,** as Start over does. So all its options are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
 
 ## The looks and the motion
 **Look** in the bar changes every screen of all topics at once, without losing your place:
@@ -126,6 +132,39 @@ What may move, and when (D2-7, D2-8):
 **Back**, over every screen but the first, leads one screen back, as in the app today. **Alt+Left** and the mouse's side button do the same. Under an open sheet nothing goes back.
 
 **Motion lab** in the bar opens a page with the three styles side by side, at the look that's on: a sheet, an item that arrives, one that moves between slots (also by dragging it), hearts and hunger, “Pay out now” in its button, and a line in a list. Each row plays one or all three, there and back, in a loop, or five times slower. Below them stands the inventory's slot, in the grid and alone.
+
+## Trying the bot's page
+Choose **D4 · The bot's page** in the bar, or open the file with `#topic=d4`. It opens BerryBot's page, as its owner.
+
+**The task: “BerryBot is selling. Is it healthy? How much money does it have? Put its bread into the hand it doesn't use. And what did the server last tell it?”** Do it in **A**, in **B** and in **C**; each starts from the same moment, and so does **Start over**. The bread is in the bag, and the hand it doesn't use is the slot with the shield.
+
+An item is moved in three ways:
+
+- **Drag it** to another slot.
+- **By the keys:** the Tab key stops at the grid once, and the arrows go from slot to slot. **Enter** lifts the item, the arrows carry it, **Enter** puts it down, and **Escape** leaves it where it was.
+- **Press it,** then **Move it**, then press the slot it should go to.
+
+It hangs over its goal until the server has answered, and goes back if it's refused. Everything about an item stands beside it when you point at it or reach it by the keys. A press keeps that open.
+
+### What to look at on the way
+- **The switches** are in the tuning panel under **The bot's page**: which of the nine values show, on the page and on the overview's cards, who may move items and what happens while the job uses the inventory, where the bot stands, the live view and its ground, the edition, and health on the cards. They change the page at once.
+- **In B** everything without a place on the stage opens over it, one at a time: the inventory, the chat with its history, the job (press the job's line over the stage) and the timeline. Escape, × and a press beside it close it.
+- **In C** the rooms are one stop for the Tab key, and the left and right arrows change the room. A dot on a room's name says something new happened there: a line of the server's or one with the bot's name in the chat, an event that isn't another sale, a new kind of item. A link can open a room: `#topic=d4&o=c&room=inventory`.
+- **SproutBot** was never online, and **Miner_2** is `sam`'s: what you may do with it is **Your right** in the bar.
+- By itself, BerryBot farms, sells, eats, gets hurt now and then, and opens a chest for a few seconds about once a minute.
+
+### What “Make it happen” offers
+| To see | Do this |
+|---|---|
+| Armor and offhand that aren't known, and how they fade after ten seconds | **It opens a chest for 15 seconds** |
+| Hearts that go and come back | **It takes damage**, **It dies and comes back** |
+| Ten hearts that are worth 40 | **The server raises its health to 40** |
+| A slot, or everything, that isn't known any more | **One slot isn't known any more**, **It changed worlds** |
+| A bot from which nothing comes | **Its machine is too old for live facts** |
+| Everything as last known | **The connection to the fleet drops**. The whole fake world stands still until it's back |
+| A value in the server's own words, and one that's gone from the sidebar | **Its balance can't be read**, **The sidebar has no line “Stars” any more** |
+| A move that's refused, waits, or pauses the job | **The job uses the inventory now**, with the switch **When the job is using the inventory** |
+| A move the server takes back | **The server refuses the next move**, then move something |
 
 ## Trying the first run
 Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.
@@ -321,7 +360,7 @@ A payout always says what caused it: its schedule, "2 days were over", "it had m
 ## Time
 | In the bar | What it does |
 |---|---|
-| **Time: Fast** | The clock of D3, D6 and D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
+| **Time: Fast** | The clock of D3, D4, D6 and D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
 | **Time: Real** | A minute is a minute. D1 always goes at this pace |
 | **Skip a day** | A day passes at once, with every sale and payout that came due on the way. Its sales stand in the timeline by the hour |
 | **Skip to the next payout** | Time passes up to three seconds before the next payout of the bot whose page is open, so it's seen to happen; one from an amount has just been paid. If there's none, the button says why |
@@ -335,6 +374,7 @@ By itself, too, the world moves: chat comes in, a farm fills the inventory, hung
 
 | Part | What it changes |
 |---|---|
+| **The bot's page** | D4 alone: what the page and the overview's cards show, and how moving an item, the live view and the bot's place behave (above) |
 | **Problems and alternatives** | What goes wrong with the user's own values (below) |
 | **Motions** | Every motion of the app with a **Play** button, which plays it in the app on the left. The arrow beside some turns it around half way. **Slow, 5×** makes all of them five times slower |
 | **How it moves** | How long a motion takes, the spring's bounce and stiffness, and reduced motion |
@@ -352,7 +392,7 @@ Each entry says what goes wrong with the user's values. **Go there** opens the s
 | Entry | What goes wrong | The alternative |
 |---|---|---|
 | Two whole bots at 800×600 (`tight`) | The overview shows two bots whole; the third's card is cut off, and an admin has five | Less room in and around the cards: a normal user sees all three, an admin four of five. The type stays. In the user's own file the hearts and the food stand there without the words "Health" and "Hunger" |
-| No inventory at 800×600 (`inventory`) | A bot's page shows nothing of the inventory without scrolling | In a small window it stands first at the right, over the live view |
+| No inventory at 800×600 (`inventory`), not in D4, whose options answer it | A bot's page shows nothing of the inventory without scrolling | In a small window it stands first at the right, over the live view |
 | “Start” is the loudest (`fix`) | The only button in the accent on the overview is "Start" on a bot that was stopped on purpose | The accent is on "Sign in again" and "See the agents"; "Start" on a card is quiet |
 | Labels look like buttons (`labels`) | "Java", "Stopped" and "HugoSMP preset" have the buttons' grey ground | What can't be pressed has no ground |
 
@@ -368,6 +408,10 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | The column | `column`, `column-fold`, `all-bots`, `bot-row`, `add-bot`, `user-menu`, `nav-accounts`, `nav-servers`, `nav-workshop`, `nav-admin` |
 | The overview | `overview`, `overview-summary`, `bot-card`, `bot-doing`, `power-button`, `quick-action`, `vitals`, `health`, `hunger` |
 | A bot's page | `bot-page`, `bot-parts`, `bot-header`, `take-over`, `sign-in-button`, `live-view`, `chat`, `chat-line`, `chat-input`, `chat-send`, `timeline`, `event`, `status`, `stars`, `last-payout`, `inventory`, `item-slot`, `lone-slot`, `quick-actions`, `status-line`, `progress`, `settings-button`, `set-up-like`, `set-up-like-window`, `set-up-like-choice`, `set-up-like-note`, `preset-off`, `no-preset` |
+| D4, in every option | `slim-head`, `nothing-new`, `never-online`, `job-line`, `values`, `value-balance`, `value-gems`, `value-stars`, `value-kills`, `value-deaths`, `value-clan`, `value-ping`, `value-keyall`, `value-played`, `value-reason`, `no-values`, `card-values`, `not-known`, `place`, `copy-place`, `show-place`, `hide-place`, `view-switch`, `view-frame`, `view-ground` |
+| D4: the inventory | `inventory-grid`, `worn`, `bag`, `hotbar-row`, `hotbar`, `wear`, `move-line`, `item-tip`, `item-details`, `item-enchantments`, `item-lore`, `item-uses`, `item-uncertain`, `move-item`, `unpin-item` |
+| D4, option B | `job-strip`, `game-stage`, `stage-chat`, `stage-sidebar`, `open-chat`, `open-inventory`, `open-timeline`, `over-stage`, `over-inventory`, `over-chat`, `over-job`, `over-timeline`, `close-over`, `beside-it` |
+| D4, option C | `glance`, `rooms`, `room-job`, `room-inventory`, `room-chat`, `room-view`, `room-news`, `in-job`, `in-inventory`, `in-chat`, `in-view`, `item-beside` |
 | D3, option A: the job | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `job-needs-you`, `set-by-owner`, `item-field` |
 | D3, option A: its spot | `spot`, `spot-line`, `spot-room`, `off-its-spot`, `use-position` |
 | D3, option A: tasks and time | `background-tasks`, `background-task`, `task-state`, `task-settings`, `payout-to`, `comes-back`, `schedule`, `weekdays`, `time-picker`, `time-wheel`, `zone-picker`, `next-line` |
@@ -426,6 +470,8 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/shared/world/servers.ts` | D9: what people do about it: a correction, somebody's own preset, picking and deleting one, a look through a bot |
 | `src/shared/world/suggest.ts` | D9: what one person suggests and another one takes: a payout's answer, a command |
 | `src/shared/world/makeServer.ts` | D9: what “Make it happen” does to a server and to the presets |
+| `src/shared/world/facts.ts` | D4: what the app is told of a bot while it's online, slot by slot, what isn't known, and a move with its answer |
+| `src/frame/page.ts` | D4: the page's switches, as the tuning panel and the hash have them |
 | `src/shared/world/setup.ts` | D6: how far a new friend is, what their PC is set to, and a game that's waited for |
 | `src/shared/world/makeSetup.ts` | D6: what “Make it happen” does in the first run |
 | `src/shared/world/invitation.ts` | D6: the invitation's text, until when it holds, and what gets pasted at the door |
@@ -435,8 +481,9 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/d1/` | D1's five shells: `a/` to `e/` |
 | `src/d3/` | D3's three ways to say what a bot does: `a/`, `b/` and `c/`. Each turns its own setup into the same kind of plan for the fake bot. `shared/` holds what they have in common, such as the item window |
 | `src/d9/` | D9's screens: the list of servers, the shipped preset, one's own, the preset maker (`Maker.tsx`) with its sheets (`Looks.tsx`), the sidebar and the menu as the game draws them, and what a bot's screens say |
+| `src/d4/` | D4's page of a bot: `Board.tsx` (A), `Stage.tsx` (B) and `Rooms.tsx` (C) lay out the same parts. `told.ts` is all they know of a bot, `Slots.tsx` the inventory, `useMoving.ts` how an item is moved |
 | `src/d6/` | D6's screens: the door (`FirstScreens.tsx`, `Door.tsx`, `TwoFactor.tsx`), the guide (`StartGuide.tsx`, with its rail in `Stages.tsx`), the passage into the app (`Welcome.tsx`), the start card (`NextCard.tsx`), adding a bot (`AddBot.tsx`, `Linking.tsx`, `Limit.tsx`), “Your Minecraft” with its instances (`YourMinecraft.tsx`, `Instance.tsx`), the game's pictures, playing as a bot, and “This PC” |
-| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D6 and D9 are made of |
+| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D4, D6 and D9 are made of |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
 
 ## How the motion works
@@ -459,9 +506,9 @@ A script that's given a setting the prototype doesn't know stops with an error; 
 3. The result is `target/shots/d2/blur.md`: how many frames came late, with the blur and without.
 
 ## Adding a later topic
-1. Give it a folder beside `d1/`, such as `d4/`, with a component for each option.
+1. Give it a folder beside `d1/`, such as `d5/`, with a component for each option.
 2. Reuse `shared/`. A shell tells the shared screens how to get around through `ShellContext` (`shared/shell.ts`).
-3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App`, `D6App` and `D9App` now.
+3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App`, `D4App`, `D6App` and `D9App` now.
 4. If it changes what the shared screens say about a bot, give them its words through a context, as D3 does (`shared/activity.ts`).
 5. Add its screens to `scripts/screens.mjs`, so the contrast and every control are checked there too.
 

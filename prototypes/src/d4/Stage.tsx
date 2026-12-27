@@ -66,7 +66,7 @@ export function Stage({ bot }: { bot: Bot }) {
           data-name="game-stage"
           aria-label={`${bot.name}'s screen`}
           inert={over !== null}
-          className="dark isolate absolute inset-0 surface-stage"
+          className="dark isolate absolute inset-0"
         >
           <ViewGround on={view.on} />
           <OnStage bot={bot} told={told} view={view} onOpen={toggle} />
@@ -146,7 +146,7 @@ function OnStage({
   const never = told.quiet === "never-online";
   const ids = useReadable(bot, useSwitches().values);
   return (
-    <div className="absolute inset-0 flex flex-col p-2.5">
+    <div className="absolute inset-0 flex flex-col surface-stage p-2.5">
       <div className="flex flex-wrap items-start gap-1.5">
         <ViewSwitch view={view} onStage />
         <Place bot={bot} told={told} onStage />

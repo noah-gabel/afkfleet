@@ -492,6 +492,113 @@ const D6 = [
 ];
 
 /** The screens a look is measured on: a name, what to open, and the buttons to press. */
+/**
+ * D4 in each of its options, by the option's letter: the page as it opens, what isn't known, a move, and what
+ * each right leaves. The rights are those on a bot somebody else shared.
+ */
+const ALL_NINE = "values:balance.gems.stars.kills.deaths.clan.ping.keyall.played";
+const d4 = (o, page) => ({ topic: "d4", o, ...(page === undefined ? {} : { page }) });
+/** The option's whole inventory, in sight. */
+const INVENTORY = {
+  a: [show("inventory-grid")],
+  b: [press("open-inventory"), wait(400)],
+  c: [press("room-inventory"), wait(400)],
+};
+/** A slot of the whole inventory, by its number. */
+const slotAt = (at) => (page) =>
+  app(page).locator(`[data-name="inventory-grid"] [data-slot-at="${at}"]`);
+const BREAD = slotAt(30);
+const keys =
+  (...all) =>
+  async (page) => {
+    for (const key of all) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(60);
+    }
+  };
+const LIFTED = [(page) => BREAD(page).focus(), keys("Enter", "ArrowRight")];
+const D4 = [
+  ...["a", "b", "c"].flatMap((o) => {
+    const name = `D4 ${o.toUpperCase()}`;
+    const whole = INVENTORY[o];
+    return [
+      [`${name}, the page`, d4(o), []],
+      [`${name}, all nine values`, d4(o, ALL_NINE), []],
+      [`${name}, no value and its place behind a button`, d4(o, "values:none,place:asked"), []],
+      [
+        `${name}, a chest is open`,
+        d4(o),
+        [...whole, make("It opens a chest for 15 seconds"), wait(11_500)],
+      ],
+      [
+        `${name}, nothing is known`,
+        d4(o),
+        [...whole, make("It changed worlds: nothing is known"), wait(11_500)],
+      ],
+      [
+        `${name}, its machine is too old`,
+        d4(o),
+        [make("Its machine is too old for live facts"), wait(700)],
+      ],
+      [
+        `${name}, no connection to the fleet`,
+        d4(o),
+        [make("The connection to the fleet drops"), wait(700)],
+      ],
+      [
+        `${name}, values that can't be read`,
+        d4(o),
+        [
+          make("Its balance can't be read"),
+          make("The sidebar has no line “Stars” any more"),
+          make("The server raises its health to 40"),
+          wait(700),
+        ],
+      ],
+      [`${name}, an item is pinned`, d4(o), [...whole, (page) => slotAt(7)(page).click()]],
+      [`${name}, an item is lifted`, d4(o), [...whole, ...LIFTED]],
+      [
+        `${name}, a refused move`,
+        d4(o),
+        [
+          ...whole,
+          make("The job uses the inventory now, for 12 seconds"),
+          ...LIFTED,
+          keys("Enter"),
+          wait(1200),
+        ],
+      ],
+      ...["view", "control", "manage"].map((right) => [
+        `${name}, a shared bot with ${right}`,
+        { ...d4(o), right },
+        [/^Miner_2/],
+      ]),
+      [`${name}, a bot that was never online`, d4(o), [/^SproutBot/]],
+      [`${name}, the edition only where there are both`, d4(o, "editions:both"), []],
+    ];
+  }),
+  ["D4 A, the head as one line", d4("a"), [show("timeline")]],
+  ["D4 A, the live view is on", d4("a", "view:on"), [show("live-view")]],
+  ["D4 B, the inventory over the stage", d4("b"), INVENTORY.b],
+  ["D4 B, the chat over the stage", d4("b"), [press("open-chat"), wait(400)]],
+  ["D4 B, the job over the stage", d4("b"), [press("job-line"), wait(400)]],
+  ["D4 B, the timeline over the stage", d4("b"), [press("open-timeline"), wait(400)]],
+  ...["dark", "bright", "moving"].map((ground) => [
+    `D4 B, over a ${ground} view`,
+    d4("b", `${ALL_NINE},view:on,ground:${ground}`),
+    [],
+  ]),
+  ["D4 C, the inventory's room", d4("c"), INVENTORY.c],
+  ["D4 C, the chat's room", d4("c"), [press("room-chat"), wait(400)]],
+  ["D4 C, the live view's room", d4("c", "view:on"), [press("room-view"), wait(400)]],
+  [
+    "D4, the overview with more values",
+    d4("a", "cards:balance.stars.ping.played"),
+    [press("all-bots"), wait(300)],
+  ],
+  ["D4, the overview without health", d4("a", "vitals:off"), [press("all-bots"), wait(300)]],
+];
+
 export const WALKS = [
   ["overview", { topic: "d1", o: "e" }, []],
   ["bot page", { topic: "d1", o: "e" }, [/^BerryBot/]],
@@ -637,6 +744,7 @@ export const WALKS = [
   ["D9, what a job types", d9, [/^BerryBot/, /^Change job/, /^Sell/]],
   ["D9, with View alone", { ...d9, right: "view" }, [/^Miner_2/]],
   ...D6,
+  ...D4,
 ];
 
 const d1 = { topic: "d1", o: "e" };

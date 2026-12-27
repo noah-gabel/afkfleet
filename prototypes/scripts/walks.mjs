@@ -31,6 +31,8 @@ export const keys = (...all) => ({ keys: all });
 /** A button of the prototype's own bar. */
 export const bar = (button) => ({ bar: button });
 /** The app's own Back. */
+/** Whatever else: `act` gets the page and the app's window, and `says` is how the list calls it. */
+export const does = (says, act) => ({ says, act });
 export const BACK = /^Back/;
 
 /**
@@ -133,6 +135,10 @@ export async function startWalks(topic, title, first = {}) {
             .getByRole("button", { name: step.bar, exact: true })
             .click({ timeout: 4000 });
           said.push(`${step.bar} (in the bar)`);
+          await page.waitForTimeout(300);
+        } else if (step.act !== undefined) {
+          await step.act(page, win);
+          said.push(step.says);
           await page.waitForTimeout(300);
         } else if (step.keys !== undefined) {
           for (const key of step.keys) {

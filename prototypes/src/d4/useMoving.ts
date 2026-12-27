@@ -14,6 +14,10 @@ import type { Item } from "../shared/world/types";
 const SLACK = 4;
 const LIFT = 1.12;
 
+/** The bot's page a grid is on. Option C has two: the hotbar in its band, and the whole inventory. */
+const pageOf = (grid: HTMLElement | null) =>
+  grid?.closest<HTMLElement>('[data-name="bot-page"]') ?? null;
+
 interface Hand {
   stack: HTMLElement;
   name: string;
@@ -122,14 +126,15 @@ export function useMoving(
     },
     [cellAt],
   );
+  /** Marks the slot it would go to; `its` is that slot, where it's in another grid of the page. */
   const markGoal = useCallback(
-    (at: number | null, from = -1) => {
-      for (const cell of grid.current?.querySelectorAll<HTMLElement>("[data-goal]") ?? []) {
-        if (Number(cell.dataset.cell) !== at) {
-          delete cell.dataset.goal;
+    (at: number | null, from = -1, its: HTMLElement | null = null) => {
+      const cell = at === null || at === from ? null : (its ?? cellAt(at));
+      for (const one of pageOf(grid.current)?.querySelectorAll<HTMLElement>("[data-goal]") ?? []) {
+        if (one !== cell) {
+          delete one.dataset.goal;
         }
       }
-      const cell = at === null || at === from ? null : cellAt(at);
       if (cell !== null && at !== null) {
         cell.dataset.goal = cannotLie(now.current.slots, from, at) === null ? "yes" : "no";
       }
@@ -149,11 +154,16 @@ export function useMoving(
       if (isSame(now.current.slots[from], now.current.slots[to])) {
         stack.dataset.into = "";
       }
-      carried.current = { stack, name };
-      carry(stack, from, to);
+      if (cellAt(to) === null) {
+        // Its goal is in the page's other grid, which shows it on its way.
+        putBack(stack);
+      } else {
+        carried.current = { stack, name };
+        carry(stack, from, to);
+      }
       now.current.onSend(from, to);
     },
-    [carry, putBack],
+    [carry, putBack, cellAt],
   );
 
   // A move that's on its way holds its item over the goal, also in a grid it wasn't sent from.
@@ -238,10 +248,14 @@ export function useMoving(
       };
     };
     const targetAt = (x: number, y: number) =>
-      [...element.querySelectorAll<HTMLElement>("[data-cell]")].find((cell) => {
-        const { left, right, top, bottom } = cell.getBoundingClientRect();
-        return x >= left && x < right && y >= top && y < bottom;
-      });
+      [...(pageOf(element) ?? element).querySelectorAll<HTMLElement>("[data-cell]")].find(
+        (cell) => {
+          const { left, right, top, bottom } = cell.getBoundingClientRect();
+          return (
+            x >= left && x < right && y >= top && y < bottom && cell.closest("[inert]") === null
+          );
+        },
+      );
     /** Under the pointer, wherever its slot has gone since. */
     const follow = (held: Hand) => {
       const { left = held.cell.x, top = held.cell.y } =
@@ -277,7 +291,7 @@ export function useMoving(
       held.last = { x: event.clientX, y: event.clientY, at: event.timeStamp };
       follow(held);
       const over = targetAt(event.clientX, event.clientY);
-      markGoal(over === undefined ? null : Number(over.dataset.cell), held.from);
+      markGoal(over === undefined ? null : Number(over.dataset.cell), held.from, over);
     };
     const up = (event: PointerEvent) => {
       const held = hand.current;
