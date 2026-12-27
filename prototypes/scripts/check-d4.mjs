@@ -113,6 +113,48 @@ const CHECKS = {
       await isIn(page, OFFHAND, "Bread, 12");
     },
   },
+  // So quick that the first the page hears of it is far from the grid it began in.
+  "a-flick": {
+    async does(page) {
+      const beside = await app(page).locator("main").boundingBox();
+      await page.mouse.move(...(await middle(page, BREAD)));
+      await page.mouse.down();
+      await page.mouse.move(beside.x + beside.width - 30, beside.y + 60);
+      expect((await amiss(page)).length > 0, "the item stayed in its slot");
+      await page.mouse.move(...(await middle(page, OFFHAND)));
+      await page.mouse.up();
+      await isAtRest(page);
+      await isIn(page, OFFHAND, "Bread, 12");
+    },
+  },
+  "a-flick-let-go-beside": {
+    async does(page) {
+      const beside = await app(page).locator("main").boundingBox();
+      await page.mouse.move(...(await middle(page, BREAD)));
+      await page.mouse.down();
+      await page.mouse.move(beside.x + beside.width - 30, beside.y + 60);
+      await page.mouse.up();
+      // Back over the grid without a button: nothing may hang on the pointer.
+      await page.mouse.move(...(await middle(page, FREE)), { steps: 5 });
+      await isAtRest(page);
+      await isIn(page, BREAD, "Bread");
+    },
+  },
+  "from-the-band": {
+    option: "c",
+    async does(page) {
+      const band = app(page).locator('[data-name="hotbar"]');
+      const { x, y, width, height } = await band.locator('[data-cell="6"]').boundingBox();
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(...(await middle(page, OFFHAND)), { steps: 3 });
+      await page.mouse.up();
+      await isAtRest(page);
+      await isIn(page, OFFHAND, "Potion of Strength");
+      const left = await band.locator('[data-slot-at="6"]').getAttribute("aria-label");
+      expect(!left.startsWith("Potion"), `the band still says "${left}"`);
+    },
+  },
   swaps: {
     async does(page) {
       await drag(page, PICKAXE, VOUCHER);
@@ -335,6 +377,7 @@ for (const name of asked) {
       o: option,
       w: 1100,
       right,
+      ...(option === "c" ? { room: "inventory" } : {}),
       ...(switches === undefined ? {} : { page: switches }),
       ...(tune === undefined ? {} : { tune }),
     });

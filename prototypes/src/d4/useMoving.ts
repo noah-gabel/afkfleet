@@ -271,6 +271,11 @@ export function useMoving(
       if (held === null) {
         return;
       }
+      if ((event.buttons & 1) === 0) {
+        // Let go where the page didn't hear of it, such as outside the window.
+        up(event);
+        return;
+      }
       if (!held.isMoving) {
         if (Math.hypot(event.clientX - held.start.x, event.clientY - held.start.y) < SLACK) {
           return;
@@ -295,11 +300,14 @@ export function useMoving(
     };
     const up = (event: PointerEvent) => {
       const held = hand.current;
-      hand.current = null;
-      markGoal(null);
-      if (held === null || !held.isMoving) {
+      if (held === null) {
         return;
       }
+      hand.current = null;
+      if (!held.isMoving) {
+        return;
+      }
+      markGoal(null);
       const goal = targetAt(event.clientX, event.clientY);
       const at = goal === undefined ? held.from : Number(goal.dataset.cell);
       if (event.type !== "pointerup" || at === held.from) {
@@ -314,15 +322,16 @@ export function useMoving(
       }
     };
     element.addEventListener("pointerdown", down);
-    element.addEventListener("pointermove", go);
-    element.addEventListener("pointerup", up);
-    element.addEventListener("pointercancel", up);
+    // On the window: a quick hand has left the grid before the first move is told.
+    window.addEventListener("pointermove", go);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
     window.addEventListener("scroll", scrolled, true);
     return () => {
       element.removeEventListener("pointerdown", down);
-      element.removeEventListener("pointermove", go);
-      element.removeEventListener("pointerup", up);
-      element.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointermove", go);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       window.removeEventListener("scroll", scrolled, true);
     };
   }, [grid, can, cellAt, raise, putBack, markGoal, send]);
