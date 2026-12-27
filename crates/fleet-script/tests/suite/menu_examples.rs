@@ -582,6 +582,45 @@ fn the_auction_lister_lists_at_the_middle_of_the_three_cheapest_of_others_and_co
     );
 }
 
+/// The harness lists what's in the hand at `/ah sell`, and the bot holds
+/// another item: the potion is selected behind the auction house's close and
+/// ahead of the line, in one hook. The session keeps the two in that order
+/// (Plan.md P18.36).
+#[test]
+fn the_lister_selects_its_potion_ahead_of_the_line_that_lists_it() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    // Something else in the slot the bot holds, the potion in slot 6.
+    world.menu.inventory = inventory(&[
+        (36, named("minecraft:diamond_pickaxe", "Diamond Pickaxe")),
+        (41, turtle_master()),
+    ]);
+    let mut instance = instance_of("auction_lister");
+    world.run(&mut instance, &HookEvent::Join { first: true });
+    world.pass(&mut instance, Duration::from_secs(30));
+    let from = world.performed.len();
+    show(
+        &mut world,
+        &mut instance,
+        potions_listed(
+            &mut gate,
+            &[(500, "Seller1"), (450, "Seller2"), (400, "Seller3")],
+        ),
+    );
+
+    let listing: Vec<&str> = (world.performed.iter().skip(from))
+        .filter_map(|action| match action {
+            Action::Menu(MenuCommand::Close(_)) => Some("close"),
+            Action::SelectHotbar(slot) if slot.get() == 5 => Some("select the potion"),
+            Action::SelectHotbar(_) => Some("select another slot"),
+            Action::Send { .. } => Some("send"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(listing, ["close", "select the potion", "send"]);
+    assert_eq!(world.sent, ["/ah", "/ah sell 450"]);
+}
+
 fn auction_house_titled(gate: &mut ClickGate, title: &str, items: &[(usize, Item)]) -> Screen {
     let mut items: Vec<(usize, Item)> = items.to_vec();
     items.extend((45..54).map(|slot| (slot, named("minecraft:black_stained_glass_pane", " "))));

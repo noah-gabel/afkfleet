@@ -12,7 +12,9 @@
 //! - **The farm that sells** never drinks a potion: the potions it carried
 //!   are the ones the harness bought, and it farms on with its own item.
 //! - **The auction lister** never lists below its floor for bait, skips its
-//!   own listings and collects its expired ones.
+//!   own listings and collects its expired ones. And it lists the potion
+//!   every time, whatever the bot held, where the server asks first and where
+//!   it lists what's in the hand at once (P18.36).
 //! - **The anvil lister** never clicks the trap renamed "Create", and stops
 //!   with a line at a price the plugin refuses, a step that never answers
 //!   and a screen opened unasked, before it lists.
@@ -23,11 +25,11 @@ use std::rc::Rc;
 use crate::harness::agent::Agent;
 use crate::harness::paper::{KICKED_BY_AN_OPERATOR, Paper, Record, items, of_kind};
 use crate::harness::world::World;
-use crate::slow_scripts::{entries, example, until_logged};
+use crate::slow_scripts::{entries, example, started, until_logged};
 
 use super::{
-    NAME, OTHER, agent, fits, give, harness, kick, on_paper, quiet, rcon, scripted_bot, state,
-    the_other_player, until_records, world,
+    NAME, OTHER, agent, fits, give, harness, kick, on_paper, online_state, quiet, rcon,
+    scripted_bot, state, the_other_player, until_records, world,
 };
 
 /// A Turtle Master potion of each strength, in the game's syntax.
@@ -425,6 +427,90 @@ async fn auction_lister(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
     // The one it listed went; the expired one came back.
     assert_eq!(potions(&after_it), 1);
     quiet(&paper, &[KICKED_BY_AN_OPERATOR]).await;
+    (agent, ())
+}
+
+const HANDS_STEPS: Duration = Duration::from_secs(300);
+const _: () = assert!(fits(HANDS_STEPS));
+
+#[tokio::test]
+async fn slow_the_auction_lister_lists_the_potion_whatever_the_bot_held() {
+    on_paper(world().await, HANDS_STEPS, whatever_it_held).await;
+}
+
+/// The bot joins again and again, each time with another item in the slot it
+/// holds and the potion in another one. `/ah sell` takes what's in the hand:
+/// first onto a screen that asks, then at once.
+async fn whatever_it_held(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
+    const EACH: usize = 3;
+    // The slot the bot holds at a join is the one it had when it left.
+    const SLOTS: [u8; 2 * EACH + 1] = [0, 2, 5, 1, 7, 3, 6];
+    let agent = agent(&world).await;
+    for (seller, price) in [("Seller1", 400), ("Seller2", 500), ("Seller3", 600)] {
+        potion_listed(&paper, seller, price).await;
+    }
+    let mode = example(&world, "auction_lister").await;
+    let bot = scripted_bot(&world, &paper, &agent, mode, 1).await;
+
+    let mut held = Vec::new();
+    for (round, slots) in SLOTS.windows(2).enumerate() {
+        let &[other, potion] = slots else {
+            unreachable!("two slots");
+        };
+        if round == EACH {
+            rcon(&paper, "harness confirm off").await;
+        }
+        give(
+            &paper,
+            NAME,
+            &format!("hotbar.{other}"),
+            "minecraft:cobblestone",
+        )
+        .await;
+        give(&paper, NAME, &format!("hotbar.{potion}"), TURTLE).await;
+        let before = state(&paper, NAME).await;
+        held.push(before.get("held").map(str::to_owned));
+        if round > 0 {
+            // It lists soon after every join. Stopped and started, and never
+            // kicked: a kicked bot waits longer each time before it's back.
+            world.owner.stop(bot).await;
+            world
+                .logs
+                .until("the bot gone", async || {
+                    online_state(&paper, NAME).await.is_none()
+                })
+                .await;
+            world.owner.start(bot).await;
+            started(&world, round + 1).await;
+        }
+        until_records(&world, &paper, "the next listing", |records| {
+            listed_by_the_bot(records).len() > round
+        })
+        .await;
+    }
+    let seen = harness(&paper).await;
+    let after_it = state(&paper, NAME).await;
+
+    let hands: Vec<Option<String>> = (SLOTS.iter().take(2 * EACH))
+        .map(|slot| Some((slot + 1).to_string()))
+        .collect();
+    assert_eq!(held, hands, "it held another slot than the potion's");
+    let items_listed: Vec<Option<&str>> = (seen.iter())
+        .filter(|record| record.kind == "listed" && record.get("seller") == Some(NAME))
+        .map(|record| record.get("item"))
+        .collect();
+    assert_eq!(
+        items_listed,
+        [Some(POTIONS[0]); 2 * EACH],
+        "{}",
+        told(&seen)
+    );
+    // The first three were asked for, the others weren't.
+    assert_eq!(clicks_on(&seen, "Confirm Listing").len(), EACH);
+    let left = items(&after_it);
+    assert_eq!(potions(&after_it), 0);
+    assert_eq!(left.get("minecraft:cobblestone"), Some(&6), "{left:?}");
+    quiet(&paper, &[]).await;
     (agent, ())
 }
 

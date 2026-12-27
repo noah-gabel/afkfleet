@@ -1092,7 +1092,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                     }
                 }
                 Action::Menu(command) => self.menu(command).await?,
-                Action::SelectHotbar(slot) => self.select(slot, &mut order, stopping).await?,
+                Action::SelectHotbar(slot) => self.select(slot, &mut order).await?,
                 input => self.act(&input).await?,
             }
         }
@@ -1275,13 +1275,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     ///
     /// A line may take seconds, as while the bot's chat can't be signed yet, so
     /// the end of the session or an orderly stop ends the wait: the slot isn't
-    /// selected then. `on_stop` itself runs after the stop was asked for.
-    async fn select(
-        &mut self,
-        slot: HotbarSlot,
-        order: &mut LineOrder,
-        stopping: bool,
-    ) -> ControlFlow<Ended> {
+    /// selected then. `on_stop` itself can select none.
+    async fn select(&mut self, slot: HotbarSlot, order: &mut LineOrder) -> ControlFlow<Ended> {
         let action = GameAction::SelectHotbarSlot { slot };
         let session = self.session;
         let selected = tokio::select! {
@@ -1290,7 +1285,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             // dropped, and a selection the session has by then is made or not,
             // which no line of this hook relies on.
             () = self.cancel.cancelled() => None,
-            () = self.parts.stop.cancelled(), if !stopping => None,
+            () = self.parts.stop.cancelled() => None,
             selected = async {
                 order.lines_delivered().await;
                 session.perform(action).await
