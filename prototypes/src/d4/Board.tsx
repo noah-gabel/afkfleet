@@ -70,7 +70,7 @@ function Status({ bot, told }: { bot: Bot; told: BotTold }) {
       name="status"
       title="Status"
       aside={
-        told.quiet === null || never ? null : (
+        told.quiet === null || never || told.quiet === "too-old" ? null : (
           <span className="text-note text-muted-foreground">Last known</span>
         )
       }

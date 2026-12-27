@@ -15,7 +15,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { QuickButtons } from "../d3/a/QuickActions";
 import { useControls } from "../frame/rights";
 import { useActivity } from "../shared/activity";
-import { BotTimeline, SHOWN } from "../shared/bot/BotPage";
+import { EventList, SHOWN } from "../shared/bot/BotPage";
 import { ChatLines, ChatSay } from "../shared/bot/Chat";
 import { isUnfinished } from "../shared/bot/state";
 import { useChatWords } from "../shared/bot/wording";
@@ -66,7 +66,7 @@ export function Stage({ bot }: { bot: Bot }) {
           data-name="game-stage"
           aria-label={`${bot.name}'s screen`}
           inert={over !== null}
-          className="dark absolute inset-0 surface-stage"
+          className="dark isolate absolute inset-0 surface-stage"
         >
           <ViewGround on={view.on} />
           <OnStage bot={bot} told={told} view={view} onOpen={toggle} />
@@ -125,16 +125,6 @@ function Strip({
           <QuickButtons bot={bot} />
         </div>
       ) : null}
-      <Button
-        data-name="open-timeline"
-        variant="ghost"
-        size="sm"
-        aria-expanded={over === "timeline"}
-        onClick={() => onOpen("timeline")}
-      >
-        <HistoryIcon aria-hidden />
-        Timeline
-      </Button>
     </section>
   );
 }
@@ -160,6 +150,15 @@ function OnStage({
       <div className="flex flex-wrap items-start gap-1.5">
         <ViewSwitch view={view} onStage />
         <Place bot={bot} told={told} onStage />
+        <button
+          type="button"
+          data-name="open-timeline"
+          onClick={() => onOpen("timeline")}
+          className={cx(ON_STAGE, "ml-auto h-7!")}
+        >
+          <HistoryIcon aria-hidden className="size-3.5" />
+          Timeline
+        </button>
       </div>
       <p className="mx-auto mt-3 w-max rounded-md bg-stage-panel px-2.5 py-1 text-note">
         {never ? quietWords(told.quiet, bot) : "Live view, designed later (D7)"}
@@ -319,7 +318,7 @@ function OverStage({
 }
 
 function Opened({ what, bot, told }: { what: Over; bot: Bot; told: BotTold }) {
-  const Cards = useActivity()?.Cards;
+  const { Cards, More } = useActivity() ?? {};
   const updates = useUpdates(bot, (event) => event.bot === bot.name);
   switch (what) {
     case "inventory":
@@ -350,8 +349,13 @@ function Opened({ what, bot, told }: { what: Over; bot: Bot; told: BotTold }) {
     case "timeline":
       return (
         <div className="flex flex-col gap-2">
-          <PauseUpdates paused={updates} />
-          <BotTimeline bot={bot} events={updates.events.slice(0, SHOWN)} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <PauseUpdates paused={updates} />
+            {More === undefined ? null : <More bot={bot} />}
+          </div>
+          <div data-name="timeline" className="rule-t pt-2.5">
+            <EventList events={updates.events.slice(0, SHOWN)} />
+          </div>
         </div>
       );
   }

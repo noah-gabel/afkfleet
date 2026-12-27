@@ -71,16 +71,10 @@ interface Shown {
   clock: number;
 }
 
-export function Chat({
-  fills = false,
-  ...shown
-}: Shown & {
-  /** It takes the height there is, where a layout has a place of its own for it. */
-  fills?: boolean;
-}) {
+export function Chat(shown: Shown) {
   return (
-    <Panel name="chat" title="Chat" className={fills ? "flex min-h-0 flex-1 flex-col" : ""}>
-      <ChatLines {...shown} className={fills ? "min-h-0 flex-1" : "h-52"} />
+    <Panel name="chat" title="Chat">
+      <ChatLines {...shown} className="h-52" />
       <ChatSay bot={shown.bot} />
     </Panel>
   );

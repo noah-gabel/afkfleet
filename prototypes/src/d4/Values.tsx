@@ -39,7 +39,7 @@ export function Values({ bot, form }: { bot: Bot; form: Form }) {
     <dl
       data-name="values"
       className={cx(
-        form === "figures" && "flex flex-wrap items-end gap-x-6 gap-y-2",
+        form === "figures" && "flex flex-wrap items-start gap-x-6 gap-y-2",
         form === "line" && "flex flex-wrap items-baseline gap-x-4 gap-y-0.5",
         form === "sidebar" && "flex flex-col",
       )}

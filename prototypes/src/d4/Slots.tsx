@@ -83,10 +83,10 @@ export function Slots({
   /** The hotbar without the rest. */
   only?: "hotbar";
   /**
-   * What says what an item is, where the layout has a place for it beside the grid. Without it that's a box
-   * at the slot.
+   * What says what an item is and how a move goes, where the layout has a place for it beside the grid.
+   * Without it that's a box at the slot and a line under the grid.
    */
-  beside?: (details: ReactNode) => ReactNode;
+  beside?: (details: ReactNode, line: ReactNode) => ReactNode;
   /** It lies over the live view: the slots keep a ground of their own. */
   onStage?: boolean;
   /** Half as large again, where there's the room for it. */
@@ -233,6 +233,22 @@ export function Slots({
   );
   const used = items.slice(0, WORN_FROM).filter((item) => item !== null).length;
   const line = lineOf({ bot, told, lifted, failed, cannot });
+  const status = (
+    <p
+      role="status"
+      data-name="move-line"
+      className={cx(
+        only === "hotbar"
+          ? "sr-only"
+          : beside === undefined
+            ? "min-h-[2lh] text-note"
+            : "text-note",
+        line.strong ? "font-semibold" : "text-muted-foreground",
+      )}
+    >
+      {line.text}
+    </p>
+  );
   return (
     <div
       data-name={only === "hotbar" ? "hotbar" : "inventory-grid"}
@@ -241,7 +257,7 @@ export function Slots({
       <div
         className={cx(
           "flex w-full min-w-0 flex-col gap-2",
-          large ? "max-w-[31rem]" : "max-w-[26rem]",
+          large ? "max-w-[31rem]" : beside === undefined ? "max-w-[26rem]" : "max-w-[22.5rem]",
         )}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
@@ -280,28 +296,14 @@ export function Slots({
             {HOTBAR.map(cell)}
           </div>
         </div>
-        {only === "hotbar" ? (
-          <p role="status" className="sr-only">
-            {line.text}
-          </p>
-        ) : (
-          <p
-            role="status"
-            data-name="move-line"
-            className={cx(
-              "min-h-[2lh] text-note",
-              line.strong ? "font-semibold" : "text-muted-foreground",
-            )}
-          >
-            {line.text}
-          </p>
-        )}
+        {beside === undefined ? status : null}
       </div>
       {beside !== undefined ? (
         beside(
           details === null ? null : (
             <Details told={details} isChestOpen={isChestOpen} actions={actions} />
           ),
+          status,
         )
       ) : details === null ? null : (
         <ItemTip

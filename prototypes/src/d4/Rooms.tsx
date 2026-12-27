@@ -7,11 +7,11 @@ import { ROOM_IDS, type RoomId, useRoom } from "../frame/page";
 import { useIsCompact } from "../frame/window";
 import { useActivity } from "../shared/activity";
 import { BotTimeline, SHOWN } from "../shared/bot/BotPage";
-import { Chat } from "../shared/bot/Chat";
+import { ChatLines, ChatSay } from "../shared/bot/Chat";
 import { isUnfinished } from "../shared/bot/state";
 import { Moves } from "../shared/motion/Moves";
 import { PauseUpdates, useUpdates } from "../shared/pause";
-import { cx, Panel } from "../shared/ui";
+import { cx } from "../shared/ui";
 import type { Bot, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Health } from "./Health";
@@ -206,36 +206,51 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
               bot={bot}
               told={told}
               large={!isCompact}
-              beside={(details) => <Beside>{details}</Beside>}
+              beside={(details, line) => <Beside line={line}>{details}</Beside>}
             />
           </section>
         </Scrolls>
       );
     case "chat":
       return (
-        <>
-          <Chat bot={bot} lines={updates.chat} clock={updates.clock} fills />
-          <PauseUpdates paused={updates} className="mt-1 shrink-0 px-1" />
-        </>
+        // The room's name says what it is: its height is the lines'.
+        <section
+          data-name="chat"
+          aria-label="Chat"
+          className="flex min-h-0 flex-1 flex-col surface-card pad-card"
+        >
+          <ChatLines
+            bot={bot}
+            lines={updates.chat}
+            clock={updates.clock}
+            className="min-h-0 flex-1"
+          />
+          <ChatSay bot={bot} />
+          <PauseUpdates paused={updates} className="mt-2 shrink-0" />
+        </section>
       );
     case "view":
       return <ViewRoom bot={bot} />;
   }
 }
 
-/** Beside the grid, the item that's pointed at. It keeps its room, so nothing moves as the pointer goes by. */
-function Beside({ children }: { children: ReactNode }) {
+/**
+ * Beside the grid, the item that's pointed at, and under it how a move goes. It keeps its room, so nothing
+ * moves as the pointer goes by.
+ */
+function Beside({ line, children }: { line: ReactNode; children: ReactNode }) {
   return (
     <aside
       data-name="item-beside"
       aria-label="The item"
-      className="min-h-32 min-w-48 flex-1 self-stretch border-l pl-5"
+      className="flex min-h-32 min-w-44 flex-1 flex-col justify-between gap-3 self-stretch border-l pl-4"
     >
       {children ?? (
         <p className="text-note text-muted-foreground">
           Point at an item, or go to it with the arrows, and this says what it is.
         </p>
       )}
+      {line}
     </aside>
   );
 }
@@ -243,14 +258,14 @@ function Beside({ children }: { children: ReactNode }) {
 function ViewRoom({ bot }: { bot: Bot }) {
   const view = useView(bot);
   return (
-    <Panel
-      name="live-view"
-      title="Live view"
-      aside={<ViewSwitch view={view} />}
-      className="flex min-h-0 flex-1 flex-col"
+    <section
+      data-name="live-view"
+      aria-label="Live view"
+      className="flex min-h-0 flex-1 flex-col gap-2 surface-card pad-card"
     >
+      <ViewSwitch view={view} />
       <ViewFrame on={view.on} className="min-h-0 flex-1" />
-    </Panel>
+    </section>
   );
 }
 

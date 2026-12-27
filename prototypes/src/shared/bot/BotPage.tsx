@@ -337,8 +337,6 @@ function ownPhrase(phrase: string): string {
 }
 
 export function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetEvent[] }) {
-  const { world } = useWorld();
-  const words = useEventWords();
   const More = useActivity()?.More;
   return (
     <Panel
@@ -346,6 +344,17 @@ export function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetE
       title="Timeline"
       {...(More === undefined ? {} : { aside: <More bot={bot} /> })}
     >
+      <EventList events={events} />
+    </Panel>
+  );
+}
+
+/** The timeline's lines alone. */
+export function EventList({ events }: { events: readonly FleetEvent[] }) {
+  const { world } = useWorld();
+  const words = useEventWords();
+  return (
+    <>
       {events.length === 0 ? <p className="text-muted-foreground">Nothing happened yet.</p> : null}
       <Moves as="ol" className="flex flex-col gap-1.5">
         {events.map((event) => (
@@ -365,6 +374,6 @@ export function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetE
           </li>
         ))}
       </Moves>
-    </Panel>
+    </>
   );
 }

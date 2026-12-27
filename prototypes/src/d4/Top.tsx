@@ -88,7 +88,7 @@ function useIsOut(page: RefObject<HTMLElement | null>): boolean {
 export function SlimHead({ bot, page }: { bot: Bot; page: RefObject<HTMLElement | null> }) {
   const isCompact = useIsCompact();
   const isOut = useIsOut(page) && isCompact;
-  return <div className="sticky top-0 z-10 h-0">{isOut ? <SlimLine bot={bot} /> : null}</div>;
+  return <div className="sticky -top-1 z-10 h-0">{isOut ? <SlimLine bot={bot} /> : null}</div>;
 }
 
 function SlimLine({ bot }: { bot: Bot }) {
