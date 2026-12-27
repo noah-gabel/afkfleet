@@ -102,7 +102,7 @@ export function PageFrame({
   const here = { stage, page: index + 1, of: stops.length };
   return (
     <div className="@container/page flex h-full">
-      <div className="m-auto flex h-[42rem] max-h-full w-full max-w-4xl items-stretch justify-center gap-6 p-4">
+      <div className="m-auto flex h-[45rem] max-h-full w-full max-w-4xl items-stretch justify-center gap-6 p-4">
         <Stages {...here} brand={<Brand />} leave={leave} />
         <main
           ref={card}
