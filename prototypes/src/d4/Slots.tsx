@@ -216,7 +216,6 @@ export function Slots({
       tabStop={at === stop}
       onStage={onStage}
       large={large}
-      onPoint={(on) => setPointed(on ? at : null)}
       onReach={() => {
         setStop(at);
         setPointed(at);
@@ -264,6 +263,14 @@ export function Slots({
         <div
           ref={grid}
           onKeyDown={onKeyDown}
+          // Here and not on each slot: a stack that lands under the pointer leaves the slot it came from
+          // without the pointer ever leaving that.
+          onPointerOver={({ target }) => {
+            const its =
+              target instanceof Element ? target.closest<HTMLElement>("[data-cell]") : null;
+            setPointed(its === null ? null : Number(its.dataset.cell));
+          }}
+          onPointerLeave={() => setPointed(null)}
           onBlur={({ currentTarget, relatedTarget }) => {
             if (!(relatedTarget instanceof Node) || !currentTarget.contains(relatedTarget)) {
               setPointed(null);
@@ -371,7 +378,6 @@ function SlotCell({
   tabStop,
   onStage,
   large,
-  onPoint,
   onReach,
   onPress,
 }: {
@@ -385,20 +391,13 @@ function SlotCell({
   tabStop: boolean;
   onStage: boolean;
   large: boolean;
-  onPoint: (on: boolean) => void;
   onReach: () => void;
   onPress: () => void;
 }) {
   const { at, item, is } = told;
   const isIdle = item === null && !lifting;
   return (
-    <span
-      data-cell={at}
-      data-known={is}
-      className="group/cell relative block aspect-square"
-      onPointerEnter={() => onPoint(true)}
-      onPointerLeave={() => onPoint(false)}
-    >
+    <span data-cell={at} data-known={is} className="group/cell relative block aspect-square">
       <button
         type="button"
         data-name="item-slot"
