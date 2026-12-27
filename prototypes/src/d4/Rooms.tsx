@@ -143,7 +143,9 @@ function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
         className="flex shrink-0 self-start segment-box p-0.5"
       >
         {ROOM_IDS.map((id) => {
-          const isNew = id !== room && seen[id] !== news[id];
+          // That nothing is known of what it carries is said above the rooms, and nothing new in there.
+          const isKnown = id !== "inventory" || told.slots.some(({ is }) => is !== "never");
+          const isNew = id !== room && isKnown && seen[id] !== news[id];
           return (
             <button
               key={id}
@@ -277,8 +279,6 @@ function ViewRoom({ bot }: { bot: Bot }) {
 /** A room that's longer than its place scrolls by itself, and the band stays. */
 function Scrolls({ children }: { children: ReactNode }) {
   return (
-    <div className={cx("-mx-4 -mt-1.5 min-h-0 flex-1 overflow-y-auto px-4 pt-1.5 pb-1.5")}>
-      {children}
-    </div>
+    <div className={cx("-mx-4 -my-1.5 min-h-0 flex-1 overflow-y-auto px-4 py-1.5")}>{children}</div>
   );
 }

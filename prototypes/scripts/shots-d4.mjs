@@ -214,6 +214,7 @@ WAYS.push(
       picture("view-off"),
       does("the switch", (_, win) => win.getByRole("switch", { name: "Live view" }).click()),
       picture("view-on"),
+      make("The server restarts: into the lobby and back"),
       pause(9000),
       picture("something-new-in-a-room"),
     ],

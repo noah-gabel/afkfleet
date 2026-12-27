@@ -89,7 +89,7 @@ export function Slots({
   beside?: (details: ReactNode, line: ReactNode) => ReactNode;
   /** It lies over the live view: the slots keep a ground of their own. */
   onStage?: boolean;
-  /** Half as large again, where there's the room for it. */
+  /** Larger, as far as all of it still stands in a window that isn't a small one. */
   large?: boolean;
 }) {
   const { act } = useWorld();
@@ -215,7 +215,6 @@ export function Slots({
       canMove={cannot === null}
       tabStop={at === stop}
       onStage={onStage}
-      large={large}
       onReach={() => {
         setStop(at);
         setPointed(at);
@@ -256,7 +255,7 @@ export function Slots({
       <div
         className={cx(
           "flex w-full min-w-0 flex-col gap-2",
-          large ? "max-w-[31rem]" : beside === undefined ? "max-w-[26rem]" : "max-w-[22.5rem]",
+          large ? "max-w-[27rem]" : beside === undefined ? "max-w-[26rem]" : "max-w-[22.5rem]",
         )}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
@@ -291,7 +290,11 @@ export function Slots({
                     ? "Not known while a chest is open"
                     : told.quiet === "never-online" || told.quiet === "too-old"
                       ? null
-                      : `${used} of 36 slots used`}
+                      : slots.every(({ is }) => is !== "known")
+                        ? told.quiet === null
+                          ? "Not known right now"
+                          : "Last known"
+                        : `${used} of 36 slots used`}
                 </p>
               </div>
               <div data-name="bag" className={row}>
@@ -377,7 +380,6 @@ function SlotCell({
   canMove,
   tabStop,
   onStage,
-  large,
   onReach,
   onPress,
 }: {
@@ -390,7 +392,6 @@ function SlotCell({
   canMove: boolean;
   tabStop: boolean;
   onStage: boolean;
-  large: boolean;
   onReach: () => void;
   onPress: () => void;
 }) {
@@ -431,16 +432,14 @@ function SlotCell({
             className="absolute inset-0 m-auto size-1.5 rounded-full bg-muted-foreground opacity-60"
           />
         ) : null}
-        {item === null ? null : (
-          <Stack key={item.name} item={item} faded={is === "faded"} large={large} />
-        )}
+        {item === null ? null : <Stack key={item.name} item={item} faded={is === "faded"} />}
       </button>
     </span>
   );
 }
 
 /** What lies in a slot: its picture, how many, and how worn it is. */
-function Stack({ item, faded, large }: { item: Item; faded: boolean; large: boolean }) {
+function Stack({ item, faded }: { item: Item; faded: boolean }) {
   const leaving = useStackLeaving(item.name);
   const { uses } = item;
   return (
@@ -451,7 +450,7 @@ function Stack({ item, faded, large }: { item: Item; faded: boolean; large: bool
     >
       {/* Only the picture fades: how many there were stays readable. */}
       <span className={cx("contents", faded && "[&>*]:opacity-45")}>
-        <ItemIcon item={item} big={large} className="size-3/5" />
+        <ItemIcon item={item} className="size-3/5" />
       </span>
       {item.count === 1 ? null : (
         <span className="absolute right-0.5 bottom-0 font-mono text-tiny leading-3.5 font-semibold text-rimmed">
