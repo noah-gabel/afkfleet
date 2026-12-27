@@ -10,6 +10,7 @@
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,11 +38,15 @@ use fleet_core::net::TargetPolicy;
 use fleet_core::script::menu::{
     Click, ClickKind, Item, MenuAction, PerTick, Screen, ShiftBatch, Slot,
 };
-use fleet_core::script::{Input, Key, MouseButton, Position};
+use fleet_core::script::{BlockPosition, Input, Key, MouseButton, Position};
 use fleet_mc::{AzaleaConnector, McConfig, McSession};
 
-/// The rig's server container (compose project `afkfleet-s7`).
-const PAPER: &str = "afkfleet-s7-paper-1";
+/// The rig's server container (compose project `afkfleet-s7`): the one the bot is on, of the two
+/// behind the proxy (compose.proxy.yaml).
+fn paper() -> &'static str {
+    if ON_SECOND.load(Relaxed) { "afkfleet-s7-second-1" } else { "afkfleet-s7-paper-1" }
+}
+static ON_SECOND: AtomicBool = AtomicBool::new(false);
 const WITHIN: Duration = Duration::from_secs(12);
 
 /// Where the raw output goes: not into git.
@@ -138,7 +143,7 @@ async fn docker(args: &[&str]) -> String {
 }
 
 async fn rcon(command: &str) -> String {
-    docker(&["exec", PAPER, "rcon", command]).await
+    docker(&["exec", paper(), "rcon", command]).await
 }
 
 /// Connects account number `n` and collects its events for as long as the process runs.
@@ -374,9 +379,9 @@ impl Bot {
 
     /// What the harness logged of the bot in this step, a line each.
     async fn log(&self, what: &str) -> Vec<String> {
-        let out = docker(&["logs", PAPER]).await;
+        let out = docker(&["logs", paper()]).await;
         out.lines()
-            .skip(self.logged.load(std::sync::atomic::Ordering::Relaxed))
+            .skip(self.logged.load(Relaxed))
             .filter(|line| line.contains(what) && line.contains(&format!("player={} ", self.name)))
             .map(|line| line.split_once("harness-").map_or(line, |(_, rest)| rest).to_owned())
             .collect()
@@ -464,7 +469,7 @@ impl Bot {
                 self.say(&format!("heard kind={} sender={:?} text={:?}", chat.kind().as_str(), chat.sender().map(|sender| sender.name().to_owned()), chat.text()));
             }
         }
-        let out = docker(&["logs", "--since", "15s", PAPER]).await;
+        let out = docker(&["logs", "--since", "15s", paper()]).await;
         for line in out.lines().filter(|line| line.contains("hello from the bot") || line.contains("issued server command")) {
             self.say(&format!("server log: {line}"));
         }
@@ -890,7 +895,7 @@ impl Bot {
         ));
         self.show_clicks().await;
         // What the server read, in its order: c a click, q the plugin's question behind it.
-        let order: String = docker(&["logs", PAPER]).await.lines().skip(self.logged.load(std::sync::atomic::Ordering::Relaxed))
+        let order: String = docker(&["logs", paper()]).await.lines().skip(self.logged.load(Relaxed))
             .filter(|line| line.contains(&format!("player={} ", self.name)))
             .filter_map(|line| if line.contains("harness-click") { Some('c') } else if line.contains("s7-asked") { Some('q') } else { None }).collect();
         self.say(&format!("fill {how}: the server read {order}"));
@@ -950,6 +955,127 @@ impl Bot {
         took.sort();
         format!("{} of {count} sent, {} replies: {}, a fate in {:.0?}, the slowest {:.0?}", raw.sent.len(), fates.len(), runs(&fates),
             took.get(took.len() / 2).copied().unwrap_or_default(), took.last().copied().unwrap_or_default())
+    }
+
+    /// A proxy's move to the other server: `/server`, with what the bot reads of it and whether its
+    /// first clicks there are answered. `what[/distance][/flip]`:
+    /// - `none`: no menu is open; `open`: one is; `click`: a click is on its way, on a server that
+    ///   takes 1.5 s for it;
+    /// - a number: how far the other server lets a player see;
+    /// - `flip`: two clicks before it, so that the plugin's next question is the other one.
+    async fn moving(&self, how: &str) {
+        let parts: Vec<&str> = how.split('/').collect();
+        let what = parts[0];
+        let place = format!("tp {} 0.5 -60 0.5 0 0", self.name);
+        self.s7("delay 0").await;
+        self.clean().await;
+        self.stock_some().await;
+        rcon("setblock 2 -60 2 minecraft:gold_block").await;
+        rcon(&place).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if parts.contains(&"flip") {
+            if self.open("/menu six", "Menu six").await.is_some() {
+                for slot in [3, 4] {
+                    let Some(screen) = self.screen().await else { break };
+                    self.click("a click before the move", &screen, ClickKind::Left, slot).await;
+                }
+            }
+            self.close("that menu").await;
+        }
+        let onto = if ON_SECOND.load(Relaxed) { "lobby" } else { "second" };
+        // How far the other server lets a player see, before the bot comes.
+        ON_SECOND.fetch_xor(true, Relaxed);
+        if let Some(distance) = parts.iter().find_map(|part| part.parse::<u32>().ok()) {
+            self.s7(&format!("distance {distance}")).await;
+        }
+        ON_SECOND.fetch_xor(true, Relaxed);
+        if what != "none" {
+            let Some(screen) = self.open("/menu six", "Menu six").await else { return };
+            if what == "click" {
+                self.s7("delay 1500").await;
+                let click = Click::on(&screen, ClickKind::Left, 5).unwrap();
+                self.say(&format!("a click on a slow server: {:?}", self.session.menu(MenuCommand::Act(MenuAction::Click(click))).await));
+            }
+        }
+        // Velocity takes a command each 50 ms, and hands a quicker one on to the server.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (mark, asked) = (self.mark(), Instant::now());
+        self.chat(&format!("/server {onto}")).await;
+        // From here on the rig asks the other server.
+        ON_SECOND.fetch_xor(true, Relaxed);
+        self.logged.store(docker(&["logs", paper()]).await.lines().count(), Relaxed);
+        until_some(|| async { rcon("list").await.contains(&self.name) }).await;
+        self.say(&format!("move {how} to {onto}: there after {:?}: {}", asked.elapsed(), rcon("list").await));
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        for (at, event) in self.since(mark) {
+            match event {
+                SessionEvent::Chat(chat) => println!("    {:?} after the command: chat {:?}", at - asked, chat.text()),
+                SessionEvent::MenuUpdated(_) => {}
+                other => println!("    {:?} after the command: {other:?}", at - asked),
+            }
+        }
+        let see = || async {
+            let Ok(seen) = self.session.observe().await else { return "nothing".to_owned() };
+            let bot = seen.facts.bot();
+            let held: Vec<String> = seen.menu.inventory.slots().filter_map(|slot| Some(format!("{}:{}*{}", slot.index(), slot.item()?.id().as_str().trim_start_matches("minecraft:"), slot.item()?.count()))).collect();
+            format!(
+                "at {:.1} {:.1} {:.1} in {}, a menu open={}, the marker {:?}, the ground {:?}, health {}, own {held:?}", bot.position.x(), bot.position.y(), bot.position.z(), bot.dimension.as_str(),
+                seen.menu.screen.is_some(), seen.facts.blocks().get(BlockPosition { x: 2, y: -60, z: 2 }).map(|id| id.as_str().to_owned()),
+                seen.facts.blocks().get(BlockPosition { x: 0, y: -61, z: 0 }).map(|id| id.as_str().to_owned()), bot.health
+            )
+        };
+        self.say(&format!("move {how}: the bot sees {}", see().await));
+        self.say(&format!("move {how}: the server has {} {}", self.server_state().await, rcon(&format!("data get entity {} Pos", self.name)).await));
+        rcon(&place).await;
+        rcon("setblock 2 -60 2 minecraft:diamond_block").await;
+        self.clean().await;
+        self.stock_some().await;
+        self.say(&format!("move {how}, given its things there: the bot sees {}", see().await));
+        self.act(GameAction::Press(Input::Key(Key::Forward))).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        self.act(GameAction::Release(Input::Key(Key::Forward))).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        self.say(&format!("move {how}, half a second's walk: the bot sees {}; the server {}", see().await, rcon(&format!("data get entity {} Pos", self.name)).await));
+        for round in 1..=3 {
+            if let Some(screen) = self.open("/menu six", "Menu six").await {
+                self.click(&format!("move {how}: click {round} there"), &screen, ClickKind::Left, 7).await;
+            }
+            if let Some(screen) = self.screen().await {
+                let _ = self.session.menu(MenuCommand::Close(screen.id())).await;
+            }
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+        }
+        self.fill("27/shift10").await;
+        self.s7("delay 0").await;
+    }
+
+    /// Plan.md P18.36, only measured: another slot selected and `/ah sell` right behind it. Which
+    /// item does the server offer? `rounds` times each way round.
+    async fn hand(&self, rounds: usize) {
+        self.clean().await;
+        self.give(27, "diamond 1").await;
+        self.give(28, "emerald 1").await;
+        let select = |slot: u8| GameAction::SelectHotbarSlot { slot: fleet_core::mode::HotbarSlot::try_from(slot).unwrap() };
+        self.act(select(0)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let mut tally = std::collections::BTreeMap::new();
+        for _ in 0..rounds {
+            for (slot, want) in [(1, "emerald"), (0, "diamond")] {
+                self.act(select(slot)).await;
+                self.chat("/ah sell 5").await;
+                let (ready, screen) = self.screen_where(|screen| screen.title().as_str() == "Confirm Listing" && filled(screen.own()).0 > 0).await;
+                let offered = screen.filter(|_| ready).map_or("nothing", |screen| {
+                    let has = |id: &str| screen.own().filter_map(Slot::item).any(|item| item.id().as_str().ends_with(id));
+                    if has("emerald") { "emerald" } else if has("diamond") { "diamond" } else { "something else" }
+                });
+                *tally.entry(format!("selected {want}: offered {offered}")).or_insert(0) += 1;
+                if let Some(screen) = self.screen().await {
+                    let _ = self.session.menu(MenuCommand::Close(screen.id())).await;
+                }
+                tokio::time::sleep(Duration::from_millis(1100)).await;
+            }
+        }
+        self.say(&format!("another slot and /ah sell behind it: {tally:?}"));
     }
 
     /// How long a click's fate takes: `rounds` cancelled clicks in one menu, one after the other.
@@ -1424,7 +1550,7 @@ async fn main() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     for step in &steps {
         println!("--- {step}");
-        bot.logged.store(docker(&["logs", PAPER]).await.lines().count(), std::sync::atomic::Ordering::Relaxed);
+        bot.logged.store(docker(&["logs", paper()]).await.lines().count(), Relaxed);
         let (step, number) = step.split_once(':').unwrap_or((step, ""));
         match step {
             "identity" => bot.identity().await,
@@ -1446,6 +1572,8 @@ async fn main() {
             "sell" => bot.sell().await,
             "quick" => bot.quick(number).await,
             "fill" => bot.fill(number).await,
+            "move" => bot.moving(number).await,
+            "hand" => bot.hand(number.parse().unwrap_or(20)).await,
             "five" => bot.five().await,
             "windows" => bot.windows().await,
             "times" => bot.times(number.parse().unwrap_or(100)).await,

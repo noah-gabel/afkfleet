@@ -26,8 +26,9 @@ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
  * <li><b>The view distance.</b> The plugin asks for one chunk less than the bot has, or for the full
  *     distance again. Geyser hands that on as the client's settings, a Paper server takes it in its
  *     turn and names the new distance in the same tick, and Geyser passes that on. Nothing else in
- *     the bot's session changes, and an open menu stays open. It's tried once after the join: a
- *     server whose distance doesn't follow the client's never answers.
+ *     the bot's session changes, and an open menu stays open. It's tried once after the join and
+ *     after each change of the world, which behind a proxy may be another server: one whose
+ *     distance doesn't follow the client's never answers.
  * <li><b>The statistics,</b> where the distance doesn't answer. `/geyser statistics` asks the Java
  *     server for them, and Geyser shows a form when they come. But Geyser closes an open menu before
  *     it shows a form. So behind a click they're asked for only when the server has said nothing
@@ -47,6 +48,8 @@ final class Answers {
     /** After the join: when the distance is tried, and how long the server may take. */
     private static final long TRIAL_AFTER_MS = 2000;
     private static final long TRIAL_MS = 5000;
+    /** After so long without an answer the plugin asks for one chunk less than the bot has now. */
+    private static final long AGAIN_MS = 1000;
     /** Later on: after so long the answer won't come any more. */
     private static final long LOST_MS = 30000;
 
@@ -76,6 +79,11 @@ final class Answers {
     private int distance;
     private int most;
     private int wanted;
+    /** The one asked for behind it, when no answer came, and the last one asked for at all. 0: none. */
+    private int lower;
+    private int last;
+    /** How many worlds the bot was in. */
+    private int worlds;
     /** Whether the server answers with the distance; null until it's tried. */
     private Boolean answers;
 
@@ -289,13 +297,24 @@ final class Answers {
             return;
         }
         this.wanted = this.distance == this.most ? this.most - 1 : this.most;
+        this.lower = 0;
         this.askForDistance(this.wanted);
         final int question = ++this.questions;
+        // The server may let the bot see less far by now, or a change of servers swallowed it.
+        this.session.later(AGAIN_MS, () -> {
+            if (this.asked && question == this.questions && this.distance > 2) {
+                this.lower = this.distance - 1;
+                Plugin.log("no answer to distance " + this.wanted + ": distance " + this.lower);
+                this.askForDistance(this.lower);
+            }
+        });
         this.session.later(this.answers == null ? TRIAL_MS : LOST_MS, () -> {
             if (this.asked && question == this.questions) {
                 Plugin.log("the distance doesn't answer: the statistics from now on");
                 this.answers = false;
                 this.asked = false;
+                this.wanted = 0;
+                this.lower = 0;
                 if (this.open()) {
                     this.ask();
                 }
@@ -303,7 +322,37 @@ final class Answers {
         });
     }
 
+    /** The bot is in another world, and behind a proxy maybe on another server. */
+    static PacketHandler world(final PacketHandler before) {
+        return wrapper -> {
+            final Answers answers = Session.of(wrapper.user()).answers;
+            before.handle(wrapper);
+            answers.worldChanged();
+        };
+    }
+
+    /**
+     * What is out may never be answered: the server it went to is gone, or the proxy dropped it. The
+     * bot counts one answer for each time it asks, for as long as it's on, so each still gets one.
+     * By then its menu has ended with the old world, and the answer can't be an "ok" any more.
+     */
+    private void worldChanged() {
+        this.out.forEach(question -> this.waiting.add(new Waiting(question.behind(), () -> answer(this.session))));
+        this.out.clear();
+        this.asked = false;
+        this.wanted = 0;
+        this.lower = 0;
+        this.answers = null;
+        final int world = ++this.worlds;
+        this.session.later(AGAIN_MS, () -> {
+            if (world == this.worlds) {
+                this.ask();
+            }
+        });
+    }
+
     private void askForDistance(final int distance) {
+        this.last = distance;
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.REQUEST_CHUNK_RADIUS, this.session.user);
         out.write(BedrockTypes.VAR_INT, distance);
         out.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS);
@@ -328,14 +377,22 @@ final class Answers {
             return; // Geyser says the old one again when the question goes past it: no answer
         }
         final boolean first = this.distance == 0;
+        final int before = this.distance;
         this.distance = now;
-        if (now == this.wanted) {
+        if (this.asked && (now == this.wanted || now == this.lower)) {
+            if (now != this.wanted) {
+                this.most = before; // the server doesn't give what it was asked for first
+            }
             this.wanted = 0;
             this.answers = true;
             this.asked = false;
             Plugin.log("the server answers for " + this.askedBehind + " of " + this.sent + ", distance " + now);
             this.through(this.askedBehind);
             return;
+        }
+        if (now == this.last) {
+            Plugin.log("the distance is " + now + ", as it was asked for before");
+            return; // a late answer, or what a proxy told the next server for the bot
         }
         this.most = now; // the server's own doing: a question that is out may never be answered now
         Plugin.log("the distance is " + now);
