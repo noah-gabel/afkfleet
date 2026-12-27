@@ -247,6 +247,10 @@ function probe({ typed }) {
       }
       // At the middle of what's in sight: a page that scrolls can hide the rest under its title.
       const y = (part[1] + part[3]) / 2;
+      // Where only an end of it is left in sight, that's its rounded corner, not its line.
+      if (Math.abs(y - (box.top + box.height / 2)) > box.height / 4) {
+        return;
+      }
       // Something that floats lies over it.
       const top = document.elementFromPoint(box.left + box.width / 2, y);
       if (top !== null && !element.contains(top) && !top.contains(element)) {
