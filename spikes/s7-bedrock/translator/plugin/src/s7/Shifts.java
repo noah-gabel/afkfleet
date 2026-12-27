@@ -26,8 +26,10 @@ import s7.Screens.Place;
  * <li><b>It puts the stack back:</b> one click is the whole act. The clicks of a group go out
  *     together, without waiting for each answer, as one request that takes each stack in turn.
  *     Geyser checks all of it before it clicks once: every stack is the one the bot saw, and the
- *     cursor is empty. No Bedrock client sends such a request, but the server sees left-clicks as
- *     from any other. Should the menu let the stacks go after all, each click only puts one stack
+ *     cursor is empty. No Bedrock client sends such a request. A plugin on the server sees
+ *     left-clicks as from any other, but they come closer together than a player's, and by Geyser's
+ *     code their packets name a stack too large as the result (S7.md says what a server could tell
+ *     it by). Should the menu let the stacks go after all, each click only puts one stack
  *     of a kind on another in the bot's own slots, and the last one is put back ({@link #tidy}).
  * </ul>
  *
