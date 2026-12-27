@@ -235,7 +235,8 @@ const MINER: Bot = {
   job: "mine",
   done: 24_310,
   health: 14,
-  hunger: 12,
+  // It eats below 14 and has bread, so it's never hungrier than that for long.
+  hunger: 16,
   problem: "Lost the connection at 12:09. It was back after 44 s.",
   slots: slots(
     [
