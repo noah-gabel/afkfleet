@@ -526,7 +526,7 @@ const D4 = [
       [`${name}, all nine values`, d4(o, ALL_NINE), []],
       [`${name}, no value and its place behind a button`, d4(o, "values:none,place:asked"), []],
       [
-        `${name}, a chest is open`,
+        `${name}, a menu is open`,
         d4(o),
         [...whole, make("It opens a chest for 15 seconds"), wait(11_500)],
       ],
@@ -558,7 +558,7 @@ const D4 = [
       [`${name}, an item is pinned`, d4(o), [...whole, (page) => slotAt(7)(page).click()]],
       [`${name}, an item is lifted`, d4(o), [...whole, ...LIFTED]],
       [
-        `${name}, a refused move`,
+        `${name}, a move that waits`,
         d4(o),
         [
           ...whole,
@@ -567,6 +567,36 @@ const D4 = [
           keys("Enter"),
           wait(1200),
         ],
+      ],
+      [
+        `${name}, one slot isn't known`,
+        d4(o),
+        [...whole, make("One slot isn't known any more"), wait(11_500)],
+      ],
+      [
+        `${name}, before its helmet comes off`,
+        d4(o),
+        [
+          ...whole,
+          (page) => slotAt(36)(page).focus(),
+          keys("Enter", "ArrowDown", "Enter"),
+          (page) => app(page).locator('[data-name="worn-question"]').waitFor(),
+        ],
+      ],
+      [
+        `${name}, in the lobby`,
+        d4(o),
+        [make("The server restarts: into the lobby and back"), wait(700)],
+      ],
+      ...["gone", "last"].map((stopped) => [
+        `${name}, a stopped bot, ${stopped}`,
+        d4(o, `stopped:${stopped}`),
+        [press("power-button"), wait(5000)],
+      ]),
+      [
+        `${name}, a very long value`,
+        d4(o, "values:balance.stars.clan"),
+        [make("The balance's line is very long"), wait(700)],
       ],
       ...["view", "control", "manage"].map((right) => [
         `${name}, a shared bot with ${right}`,
