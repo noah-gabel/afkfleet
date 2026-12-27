@@ -41,7 +41,7 @@ final class Answers {
     private static final int STATISTICS = 1;
     /** `S7_ASK=statistics` plays a server that doesn't answer the first question. */
     private static final boolean BY_DISTANCE = !"statistics".equals(System.getenv("S7_ASK"));
-    /** `S7_WAIT=none`: a click goes out though the one before it has no answer yet ({@link #own}). */
+    /** `S7_WAIT=none`: a click goes out though those before it have no answer yet ({@link #own}). */
     private static final boolean WAITS = !"none".equals(System.getenv("S7_WAIT"));
     /** How long the server may say nothing about a click before it's asked for the statistics. */
     private static final long SILENCE_MS = 1000;
@@ -57,8 +57,8 @@ final class Answers {
     private record Waiting(int behind, Runnable then) {
     }
 
-    /** One of several questions that are out: the distance it asks for, and what waits for its answer. */
-    private record Question(int distance, int behind, Runnable then) {
+    /** One of several questions that are out: the distance it asks for, and whether the bot waits for it. */
+    private record Question(int distance, int behind, boolean bots) {
     }
 
     private final Session session;
@@ -66,6 +66,9 @@ final class Answers {
     /** The clicks up to this one went out on a menu that a "no" has changed since: they read "no" too. */
     private int spoilt;
     private long heard;
+    private boolean watched;
+    /** What goes on when a distance is free for another question. */
+    private Runnable held;
     /** How many clicks and closes went out, and for how many of them the server has answered. */
     private int sent;
     private int through;
@@ -111,8 +114,9 @@ final class Answers {
             final Session session = Session.of(wrapper.user());
             if (!WAITS && session.answers.answers == Boolean.TRUE) {
                 session.act(done -> {
-                    session.answers.own();
-                    done.run();
+                    session.answers.own(true);
+                    session.answers.held = done;
+                    session.answers.room();
                 });
                 return;
             }
@@ -136,28 +140,72 @@ final class Answers {
 
     /**
      * A question behind this click alone, while others are out. A Paper server answers once a tick
-     * and names only the last distance it was asked for, so three distances take turns: what comes
-     * is the answer to the first question that asked for it, never to a later one. Where two clicks
-     * share a tick of the server's, it can't be told which of them a "no" was for: both read it.
+     * and names only the last distance it was asked for. So each question that is out asks for a
+     * distance of its own, none of them the one the bot has: then each answer belongs to one
+     * question, and to all before it. When no distance is left, the next click waits. Where two
+     * clicks share a tick of the server's, it can't be told which of them a "no" was for: both
+     * read it.
      */
-    private void own() {
-        final int before = this.out.isEmpty() ? this.distance : this.out.peekLast().distance();
-        final int next = before <= Math.max(2, this.most - 2) ? this.most : before - 1;
-        final Question question = new Question(next, this.sent, () -> {
-            if (this.sent > this.spoilt && !Screens.met(this.session)) {
-                this.spoilt = this.sent;
-            }
-        });
-        this.out.add(question);
+    private void own(final boolean bots) {
+        if (this.session.refused) {
+            this.spoilt = this.sent;
+            this.session.refused = false;
+        }
+        final int free = this.free();
+        final int next = free > 0 ? free : this.distance > 2 ? this.distance - 1 : this.most;
+        this.out.add(new Question(next, this.sent, bots));
         this.askForDistance(next);
         this.heard = System.currentTimeMillis();
-        this.session.later(SILENCE_MS, () -> {
-            // The server's last tick answered with the distance it had before: once more.
-            if (this.out.peekLast() == question && System.currentTimeMillis() - this.heard >= SILENCE_MS) {
-                Plugin.log("no answer to " + this.out.size() + " questions: once more");
-                this.own();
+        if (!this.watched) {
+            this.watched = true;
+            this.session.later(SILENCE_MS, this::watch);
+        }
+    }
+
+    /**
+     * The server says otherwise of a slot than the clicks that are out would leave it. The plugin
+     * can't tell which of them that is about, and those behind it went out on what was no longer
+     * so: none of them reads "ok".
+     */
+    void no() {
+        if (!this.out.isEmpty()) {
+            this.spoilt = this.sent;
+        }
+    }
+
+    /** The highest distance that no question is out for, so that the bot's view changes little; 0: none. */
+    private int free() {
+        for (int distance = this.most; distance >= 2; distance--) {
+            final int each = distance;
+            if (each != this.distance && this.out.stream().noneMatch(question -> question.distance() == each)) {
+                return each;
             }
-        });
+        }
+        return 0;
+    }
+
+    private void room() {
+        if (this.held != null && this.free() > 0) {
+            final Runnable next = this.held;
+            this.held = null;
+            next.run();
+        }
+    }
+
+    /** The server shows less far than was asked for, or a question was lost: then once more. */
+    private void watch() {
+        this.watched = false;
+        if (this.out.isEmpty()) {
+            return;
+        }
+        final long left = this.heard + SILENCE_MS - System.currentTimeMillis();
+        if (left <= 0) {
+            Plugin.log("no answer to " + this.out.size() + " questions: once more");
+            this.own(false);
+        } else {
+            this.watched = true;
+            this.session.later(left, this::watch);
+        }
     }
 
     /** The answer to the first question that asked for `now`, and with it to all before that one. */
@@ -168,16 +216,23 @@ final class Answers {
         this.distance = now;
         this.heard = System.currentTimeMillis();
         int fates = 0;
-        for (Question question = null; question == null || question.distance() != now; fates++) {
+        for (Question question = null; question == null || question.distance() != now; ) {
             question = this.out.poll();
             this.through = Math.max(this.through, question.behind());
-            question.then().run();
+            if (!question.bots()) {
+                continue;
+            }
+            fates++;
+            if (this.out.isEmpty() && !Screens.met(this.session)) {
+                this.spoilt = this.sent;
+            }
             if (question.behind() <= this.spoilt && this.session.menu() != null) {
                 Screens.whole(this.session, this.session.menu());
             }
             answer(this.session);
         }
         Plugin.log("one answer for " + fates + " clicks, distance " + now);
+        this.room();
         return true;
     }
 
@@ -337,8 +392,10 @@ final class Answers {
      * By then its menu has ended with the old world, and the answer can't be an "ok" any more.
      */
     private void worldChanged() {
-        this.out.forEach(question -> this.waiting.add(new Waiting(question.behind(), () -> answer(this.session))));
+        this.out.stream().filter(Question::bots)
+                .forEach(question -> this.waiting.add(new Waiting(question.behind(), () -> answer(this.session))));
         this.out.clear();
+        this.room();
         this.asked = false;
         this.wanted = 0;
         this.lower = 0;
@@ -370,19 +427,15 @@ final class Answers {
     }
 
     private void distanceIs(final int now) {
+        if (now == this.distance) {
+            return; // Geyser says the old one again when a question goes past it: no answer
+        }
         if (!this.out.isEmpty() && this.owned(now)) {
             return;
         }
-        if (now == this.distance) {
-            return; // Geyser says the old one again when the question goes past it: no answer
-        }
         final boolean first = this.distance == 0;
-        final int before = this.distance;
         this.distance = now;
         if (this.asked && (now == this.wanted || now == this.lower)) {
-            if (now != this.wanted) {
-                this.most = before; // the server doesn't give what it was asked for first
-            }
             this.wanted = 0;
             this.answers = true;
             this.asked = false;

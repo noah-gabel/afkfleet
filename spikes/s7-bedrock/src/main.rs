@@ -164,6 +164,10 @@ async fn connect(connector: &AzaleaConnector, address: &str, account: &str, n: u
             if !matches!(event, SessionEvent::Chat(_) | SessionEvent::MenuUpdated(_)) {
                 println!("  [{who}] event {event:?}");
             }
+            // S7_CHAT: what a proxy says when it moves the bot on.
+            if let (SessionEvent::Chat(chat), true) = (&event, std::env::var_os("S7_CHAT").is_some()) {
+                println!("  [{who}] chat {:?}", chat.text());
+            }
             // What the runtime would make of it.
             match &event {
                 SessionEvent::Disconnected(reason) => println!("  [{who}] class {:?}", reason.classify()),

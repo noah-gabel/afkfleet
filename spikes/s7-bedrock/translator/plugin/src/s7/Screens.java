@@ -166,6 +166,7 @@ final class Screens {
         if (menu.rows > 0 && session.answers.open() && (old.identifier() != now.identifier() || old.data() != now.data()
                 || old.amount() != now.amount() || !Objects.equals(old.tag(), now.tag()))) {
             session.changed.add(slot);
+            session.answers.no();
         }
     }
 
@@ -241,6 +242,9 @@ final class Screens {
             if (menu != null && container == inventory.getHudContainer() && slot == 0) {
                 wrapper.cancel();
                 Plugin.log("the cursor is " + item.amount());
+                if (menu.cursor.getItem(0).amount() != item.amount()) {
+                    session.answers.no();
+                }
                 menu.cursor.setItem(0, item);
                 if (menu.rows > 0 && !session.answers.open()) {
                     session.expected.remove(CURSOR);

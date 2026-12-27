@@ -232,8 +232,8 @@ final class Clicks {
 
     /**
      * The answer names the stacks the request touched, and from then on a Bedrock client calls them
-     * by that name. Until then it calls them by the request's number, as a stack does here that a
-     * later request has touched meanwhile.
+     * by that name, and has as many of them as it says. Until then it calls them by the request's
+     * number, as a stack does here that a later request has touched meanwhile.
      */
     private static void named(final Session session, final PacketWrapper answer, final int request) {
         final Menu menu = session.menu();
@@ -247,14 +247,17 @@ final class Clicks {
             for (int slots = answer.read(BedrockTypes.UNSIGNED_VAR_INT); slots > 0; slots--) {
                 final int slot = answer.read(Types.UNSIGNED_BYTE);
                 answer.read(Types.UNSIGNED_BYTE); // the same again
-                answer.read(Types.UNSIGNED_BYTE); // how many there are
+                final int count = answer.read(Types.UNSIGNED_BYTE);
                 final int number = answer.read(Types.BOOLEAN) ? answer.read(BedrockTypes.VAR_INT) : 0;
                 answer.read(BedrockTypes.STRING); // its name, and that once more without foul words
                 answer.read(BedrockTypes.OPTIONAL_STRING);
                 answer.read(BedrockTypes.VAR_INT); // how worn it is
                 final BedrockItem item = container == null || slot >= container.size() ? BedrockItem.empty() : container.getItem(slot);
-                if (number > 0 && !item.isEmpty() && item.netId() != null && item.netId() == request) {
-                    container.setItem(slot, with(item, item.amount(), number));
+                if (!item.isEmpty() && item.netId() != null && item.netId() == request) {
+                    if (count != item.amount()) {
+                        session.answers.no();
+                    }
+                    container.setItem(slot, with(item, count, number));
                 }
             }
         }
