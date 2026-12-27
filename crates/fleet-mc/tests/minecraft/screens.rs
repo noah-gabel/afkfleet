@@ -443,6 +443,15 @@ impl Bench {
         .await;
     }
 
+    /// The last `count` packets the bot sent, for a failure's message.
+    pub(crate) fn last_sent(&self, count: usize) -> Vec<String> {
+        let wire = lock(&self.wire);
+        let skipped = wire.sent.len().saturating_sub(count);
+        (wire.sent.iter().skip(skipped))
+            .map(|packet| format!("{packet:?}"))
+            .collect()
+    }
+
     fn clicks_sent(&self) -> usize {
         lock(&self.wire)
             .sent

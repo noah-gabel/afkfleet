@@ -15,17 +15,19 @@
 //! each order's tries met which item. Each order runs on a server with
 //! nothing to do and on one that lags.
 
+use core::time::Duration;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
 use fleet_core::chat::ChatMessage;
 use fleet_core::mc::{SessionError, SessionHandle as _};
 use fleet_core::mode::{GameAction, HotbarSlot};
+use tokio::time::timeout;
 
 use crate::checks::ticks_pass;
 use crate::harness::{Mode, Server, WITHIN, within};
 use crate::live::{at, replace, selects, the_servers_held, until};
-use crate::screens::{Bench, FEET, NAME};
+use crate::screens::{Bench, FEET, NAME, lock};
 
 /// The slots the two items lie in, and what they are.
 const WANTED: u8 = 2;
@@ -38,6 +40,10 @@ const TRIES: usize = 20;
 const HOTBAR: u16 = 36;
 /// The chest east of the bot, on vanilla.
 const CHEST: (i32, i32, i32) = (2, FEET, 0);
+/// How long a click on the chest may take to open it, at four ticks a second
+/// too.
+const A_CLICKS_SCREEN: Duration = Duration::from_secs(5);
+const CLICKS_AT_MOST: usize = 3;
 
 /// The orders a script's calls can have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +107,13 @@ impl Kind {
         }
     }
 
+    /// Forgets vanilla's records: RCON cuts an answer off that got too long.
+    async fn starts_anew(self, bench: &Bench) {
+        if self == Self::Vanilla {
+            bench.rcon("data remove storage afkfleet:hand met").await;
+        }
+    }
+
     async fn opens_a_screen(self, bench: &Bench) {
         match self {
             Self::Paper => {
@@ -110,8 +123,35 @@ impl Kind {
             Self::Vanilla => {
                 let (x, y, z) = CHEST;
                 let (x, y, z) = (f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5);
-                bench.use_at(x, y, z).await;
-                bench.screen("Chest").await;
+                for _ in 0..CLICKS_AT_MOST {
+                    let before = lock(&bench.wire).talk.len();
+                    bench.use_at(x, y, z).await;
+                    if timeout(A_CLICKS_SCREEN, bench.screen("Chest"))
+                        .await
+                        .is_ok()
+                    {
+                        return;
+                    }
+                    // Once in some 2,000 clicks no screen came, and it isn't
+                    // known why. A click that opened nothing is made again, as
+                    // a player would. A screen that came and that the bot
+                    // doesn't show is the bot's fault.
+                    let talk: Vec<_> = (lock(&bench.wire).talk.iter().skip(before))
+                        .map(|(tick, line)| format!("{tick} {line}"))
+                        .collect();
+                    let near = bench
+                        .rcon(&format!(
+                            "execute at {NAME} as @e[distance=..6] run data get entity @s Pos"
+                        ))
+                        .await;
+                    let sent = bench.last_sent(12);
+                    eprintln!("NO SCREEN: {talk:#?}\nsent last: {sent:#?}\nnear: {near}");
+                    assert!(
+                        !talk.iter().any(|line| line.contains("opens")),
+                        "the server opened a screen, and the bot has none: {talk:#?}"
+                    );
+                }
+                panic!("no chest opened after {CLICKS_AT_MOST} clicks");
             }
         }
     }
@@ -158,6 +198,7 @@ async fn tries(
 ) -> (BTreeMap<String, usize>, usize) {
     let mut met = BTreeMap::new();
     let mut unsent = 0;
+    kind.starts_anew(bench).await;
     for number in first..first + TRIES {
         let held = match order {
             Order::CloseLineSelect | Order::LineSelect => WANTED,
