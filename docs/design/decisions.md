@@ -563,6 +563,46 @@ Asked because a finished setup is out of date in two ways after a version bump, 
 - **Not chosen:** the launcher alone.
 - **What it binds:** until the new pictures are fetched the old ones stay in use, and an item they don't have shows the app's own drawing. "This PC" keeps the version the pictures came from, beside the version the test passed with.
 
+### D6-26. "Make new codes" asks for the password again (2026-12-27)
+Asked because the review of the decided way found that D6-22's button is a new way to replace a login credential: in the prototype one press made ten new recovery codes and made the saved ones worthless. Whoever sits at an unlocked PC, or holds a stolen session, would get ten valid codes.
+- **Chosen:** the password again, as replacing the authenticator asks for it.
+- **Not chosen:** sending the person through "Replace authenticator" (safe, and much more work for someone who only closed a page too early); one press, as built.
+- **What it binds:** a third action that steps up. **It changes the rule of ADR-0028** ("exactly two routes step up"; a new one needs the user's word, and this is it). The build track writes it down, with the route's limit class and audit entry, whether other sessions end, and what "saved" is on the server. It answers D6-22's "to check": today the server keeps no such mark and has no route for codes alone.
+
+### D6-27. Stop works while somebody plays as the bot, and says whose game it ends (2026-12-27)
+Asked because Stop and Restart need only Control, while playing and "Take it back" need Manage (D6-3, D6-4): someone with Control could end a game they couldn't start, and nobody had decided that.
+- **Chosen:** Stop works for everyone with Control. Before it stops, the button says inline whose game it ends ("This ends sam's game"), and the audit log names both.
+- **Not chosen:** Stop under Manage while somebody plays; nobody but the player.
+- **Why:** a bot that's misused can always be stopped.
+- **The design track's readings, not asked:** Restart is the same. "Take it back" stays under Manage (D6-4): it ends the game and lets the bot go on, where Stop ends both.
+
+### D6-28. Names are shown as built: who plays, who shared, who approves (2026-12-27)
+Asked because the prototype shows names that the server hides today. Below Manage nobody learns who owns an account or who sent a line (ADR-0018, ADR-0020), and a Member can't read who the admins are. These are login names.
+- **Chosen:** names everywhere, as built. Everyone who may see a bot reads who plays as it and who shared it; everyone in the fleet reads who approves.
+- **Not chosen:** names only for who can act on them (the design track's recommendation: approvers for everyone, the player from Control up, the owner hidden below Manage as today); no names below Manage.
+- **What it changes:** ADR-0018's and ADR-0020's rule on who reads an owner's name, and the threat model's row about it. A View grant on one bot then tells who shared it, and a new Member reads who the fleet's Owner and Admins are. The lockout and 2FA stand behind a known name. The build track records it as a control that's loosened.
+- **The design track's reading, not asked:** who *sent a command* (ADR-0020, U3) isn't part of this; it stays as it is.
+
+### D6-29. The account's sentence stays, with "or the bot steps aside" (2026-12-27)
+Asked because the review called D6-21's sentence false ("you can't play on that account yourself": joining works, and the bot is thrown out or steps aside), and the newcomer never learned whether one account is enough.
+- **Chosen, in the user's words:** "keep it the way it is and add an or the bot steps aside. This depends on the server the player plays on because for example HugoSMP doesn't let you join while your account is online. So the statement is true and is enough for users. The reviewer is too nitpicky about that."
+- **Not chosen:** "don't join with that account: you and the bot would throw each other out", with or without "One account is enough" (the design track's recommendation).
+- **The wording, to be shown in the prototype:** "A bot plays on an account that owns Minecraft: Java Edition. While the bot is online, you can't play on that account yourself, or the bot steps aside for you: that depends on the server. Stop the bot first, or use 'Play as this bot'. What happens if you join anyway is said where you choose the server."
+- **What follows:** the fifth acceptance criterion and the friend's question about it say the same. The review's case of a bot that joins on approval while its person plays on that account is covered by this sentence, and gets no line of its own.
+
+### D6-30. afkfleet opens CurseForge on a click (2026-12-27)
+Asked because the prototype has "Open CurseForge" and nobody had been asked. CurseForge's terms forbid using its services "with any automated means" (S4).
+- **Chosen:** keep the button. afkfleet starts CurseForge's program when the person clicks, and nothing more; the game is joined through the saved entry.
+- **Not chosen:** no button (the design track's recommendation: the person opens it themselves).
+- **What it rests on:** the reading that a click by the user isn't "automated means". S4 says the terms don't allow it in words; the user accepts that.
+
+### D6-31. The daily cap on link tries becomes 20, and "Add a bot" says what's left (2026-12-27)
+Asked because the server's cap on sign-in tries at Microsoft is 10 a person and day by default (`link_flows_per_user_per_day`), and counts failed and repeated ones. With a limit of 10 accounts (D6-23), one mistyped try refuses the tenth account that day.
+- **Chosen:** the default becomes 20, and when few tries are left today, "Add a bot" says so before the code.
+- **Not chosen:** the cap at 10 with the note alone; no change.
+- **What it changes:** a rate limit is loosened, which the build track records as such, beside D6-23's own loosening (the default from 3 to 10, and an admin going past the host's value).
+- **The design track's reading, not asked:** "few" is three or fewer.
+
 ### D6: settled without a question (2026-12-26)
 Open points of `D6-setup.md` that an answer above settled, or that only concerned an option not chosen:
 - **Which option; the invitation as one text to paste; whether the first run mentions the game's pictures:** D6-1. "This PC" lives under Profile, as built.
@@ -573,3 +613,19 @@ Open points of `D6-setup.md` that an answer above settled, or that only concerne
 - **Only for options not chosen:** whether B and C nudge after a day, D's first offer on the card, A's rail of twelve steps.
 - **Decided by the design track:** the Owner's very first sign-in (2FA, recovery codes) is shown in the joined prototype; it's the guide's own pages without the invitation.
 - **Left with the user:** the name of the app on Microsoft's real page, and the way to take the access away there, are checked nowhere. Somebody has to look at the real page once, with their own account.
+
+### D6: settled without a question, after the review (2026-12-27)
+The design track's own decisions on what the two reviews of the decided way found. Each is shown in the prototype before it counts.
+- **When the person is signed in (D6-6):** after "I've saved them" on the recovery codes' page, as the pictures show. Closing the app on that page asks for name, password and six digits again, and D6-22's card follows. The record said both; this one counts.
+- **"They're the same" (D6-24) compares the whole set:** every certificate in the file against the invitation's fingerprints. A file with one more isn't "the same".
+- **A sign-in at a fleet with its own certificate:** "I have a sign-in already" tells "this server's certificate isn't trusted" apart from "nobody answers", and offers "Choose the certificate file" with its fingerprints to compare by hand. Without it a friend at a new PC couldn't get back in. Pasting a certificate as text stays possible, as today.
+- **The page about the account (D6-5, D6-9) says three more things,** since each is true and a friend would want to know: the sign-in is kept from the moment of linking, and deleted if an admin refuses; private messages to that account can be read by everyone who may see the bot; the fleet's owner and its admins can also share the bot, send it to another server and remove it. The page still fits the small window without scrolling.
+- **The fleet's address is named again at Microsoft's code:** "It's linked at fleet.example.com."
+- **An account that's linked already** reads "This account is already linked in this fleet", and "it's yours" only where the server says so. Never "somebody else".
+- **"Only you" under Accounts** becomes true: the fleet's owner and its admins are named there too (D6-5).
+- **With Control and no play button,** the bot's page says why: playing as it needs Manage (D6-3).
+- **The folder rule (D6-18) is written tightly in `needs.md`:** the exact folder per launcher, no links followed, a pattern for names, a cap, a time limit, and "Mine isn't in the list" beside a full list too.
+- **The small window:** nothing a person has to do lies below the edge while "Next" is lit (ATLauncher's address; "Press 'Play as this bot' here first").
+- **The setup's ten minutes:** if the six digits come too late, the page says "This took too long. Sign in again, and scan the new picture."
+- **Not changed, though the newcomer would have:** the launcher and the pictures stay in the guide, before the first bot. That order is the user's own (D6-1).
+- **Still with the user:** which name Microsoft's real page shows. The newcomer read "names another app, that's right" as what a scam would say.

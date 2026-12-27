@@ -255,13 +255,13 @@ Decided on 2026-12-26 (D6-1 to D6-25): option E, a guide for the door and this P
 |---|---|---|
 | **Playing as a bot needs Manage** (D6-3) | The takeover is an action under Manage. With Control the server refuses it | **It changes Plan.md's P18.8,** whose note of 2026-12-23 puts it under Control. Not built yet |
 | **Confirming 2FA signs the person in** (D6-6) | Confirming and signing in are one step with one code. The confirming code's step is still recorded as used, so it can't sign in a second time | **It changes a rule of ADR-0016,** by which the server asks for the next code after the setup. It needs an ADR. Until it's built the app keeps the page |
-| **A Member's limit is 10 accounts, and an admin can raise it per person** (D6-23) | The default 10. A limit per person, which the fleet's Owner or an Admin sets above the fleet's default, with an audit entry, a limit class and its rows in the authorization matrix. The app gets the person's own limit and count | One value for the whole fleet, `max_per_member`, 3 by default, 1 to 100, set by the host. Nothing per person |
+| **A Member's limit is 10 accounts, and an admin can raise it per person** (D6-23) | The default 10. A limit per person, which the fleet's Owner or an Admin sets above the fleet's default, with an audit entry, a limit class and its rows in the authorization matrix. A raised limit can go back down to the fleet's default, not below it. The app gets the person's own limit and count, and learns that the limit changed while "Add a bot" is open (a live event, or asked again) | One value for the whole fleet, `max_per_member`, 3 by default, 1 to 100, set by the host. Nothing per person |
 | Who plays as a bot, and "Take it back" (D6-4) | For everyone who may see the bot: who plays as it, live. For everyone with Manage: an action that ends that game and lets the bot go on, audited | P18.8's decision promises the account's owner the view; the action is planned nowhere |
 | A refused link (D6-2, the card) | That an account was refused, and by whom, kept until its owner has seen it | The account just goes, and no reason exists |
-| Who approves, by name | The names of the fleet's Owner and Admins, for a Member or an Admin who has nothing yet | To check: what a Member may see of other users |
-| Recovery codes never saved (D6-22) | Whether the person confirmed the codes as saved, and a way to make new ones | To check: whether it's kept, and how new codes are made today |
-| The ends of linking | Declined at Microsoft, the code ran out, linked in another fleet account, no Minecraft: Java Edition, at the limit: each as an answer the app can tell apart | To check against today's answers |
-| "Approved" by itself | The account's status as a live event, or asked again every minute | To check |
+| Who approves, by name | The names of the fleet's Owner and Admins, for a Member or an Admin who has nothing yet | **New, and a control loosened** (D6-28): a Member who asks about another user gets 404 today |
+| Recovery codes never saved (D6-22) | Whether the person confirmed the codes as saved, and a way to make new ones | **New** (D6-26): the server keeps no such mark and has no route for codes alone; today's only way is replacing the authenticator, with the password. The new route steps up, which changes ADR-0028's rule |
+| The ends of linking | Declined at Microsoft, the code ran out, linked in another fleet account, no Minecraft: Java Edition, at the limit: each as an answer the app can tell apart | Exist: `declined`, `expired`, `taken`, `over_quota`, `refused` with one of nine reasons, `failed`, `linked`. New: for `taken`, whether the account is the person's own |
+| "Approved" by itself | The account's status as a live event, or asked again every minute | Exists: approving tells the live socket about the bot |
 | Start before approval (D6-2) | Nothing new: the server lets a bot be set up and started while its account waits, and starts it on approval | Exists (ADR-0019, S50) |
 | A way back in | Nothing new: logging in with 2FA unfinished leads into its setup | Exists |
 | Not needed, by decision | A role in the invitation or an answer about a code before it's used (D6-11); who has read the page about the account (D6-9: it comes in every run of the guide) | - |
@@ -279,9 +279,10 @@ One fixed port for every launcher (D6-7), as P18.8 plans.
 |---|---|
 | A settings file of the app's own on the PC | The launcher; the instance; a program's path for a portable install; the Minecraft version the test passed with; the version the pictures came from; per person: where the guide stood, what was put off, that the welcome was seen. Not `localStorage`, and no secret in it. A new PC starts empty |
 | Finding the launchers | Without opening a file in their folders (P18.12) |
-| **The list of instances** (D6-18) | The names of the folders inside a launcher's `instances` folder: Prism, MultiMC, ATLauncher. **It widens P18.12's rule:** no file there is opened, and nothing else of the launcher's folder is looked at; the sign-in tokens lie beside `instances`, not in it (S4). A folder that is a link isn't followed. A name is untrusted text, checked against a strict pattern before it's handed to the launcher |
+| **The list of instances** (D6-18) | The names of the folders inside a launcher's `instances` folder: Prism, MultiMC, ATLauncher. **It widens P18.12's rule:** no file there is opened, and nothing else of the launcher's folder is looked at; the sign-in tokens lie beside `instances`, not in it (S4). A folder that is a link isn't followed. A name is untrusted text, checked against a strict pattern before it's handed to the launcher. **What the list can't know:** why it's empty (the screen names both reasons, a moved folder and a portable install), which Minecraft version an instance has (a wrong one shows in the test), and a name the person gave the instance later. ATLauncher's start takes the folder's name (read in its source at S4's version, not run) |
 | NoRisk | **To try** (the user's word): S4 found its profiles in one file, which this rule doesn't open. If they also lie as folders whose names its start accepts, the same list; otherwise the typed name |
 | The typed name | For an empty list: a moved instances folder, a portable install |
+| CurseForge (D6-17) | Found like the others. S4 found no way to start one of its profiles straight into a server, so the saved entry, as with the official launcher. The app opens CurseForge's program on the person's click, and nothing more (D6-30: the user accepts the reading that a click isn't the "automated means" its terms forbid) |
 | Modrinth | The saved entry for now. **Noted to fix later:** a way to learn its instance's ID, which S4 found only in a shortcut or in the file that holds its sign-in |
 | Starting a launcher | S4's list: fixed arguments and no shell; Lunar and the Store launcher have ways of their own (P18.12) |
 | A certificate file's fingerprints | Reading the file and answering its fingerprints before a profile is saved |
@@ -306,3 +307,38 @@ One fixed port for every launcher (D6-7), as P18.8 plans.
 - **The first page's drawn heads** are the app's own drawings (D6-13).
 - **The welcome and the guide's small motions** run on the decided motion (D2-1) and stand still with less motion; any click or key ends the welcome.
 - **The page about the account** is in the guide and under Accounts, never in "Add a bot" (D6-1, D6-9).
+
+### What the review of the decided way added (2026-12-27)
+From the architecture review of option E and D6-1 to D6-25, and the answers to it (D6-26 to D6-31). Each item names the decision it belongs to.
+
+**Controls that are loosened,** each for the build track to record as such, with its ADR and the threat model's row:
+- **Names** (D6-28): everyone who may see a bot reads who plays as it and who shared it; everyone in the fleet reads who the Owner and the Admins are. It changes ADR-0018's and ADR-0020's rule on an owner's name. Who sent a command stays as it is.
+- **The limit** (D6-23): the default from 3 to 10, and the Owner or an Admin going past the host's own value for one person, up to 100.
+- **The daily link tries** (D6-31): `link_flows_per_user_per_day` from 10 to 20 by default.
+- **A third step-up route** (D6-26) tightens rather than loosens, and still changes ADR-0028's "exactly two".
+
+**The fleet's server**
+- **New recovery codes** (D6-26): a route of its own behind the password, with a limit class and an audit entry; whether other sessions end; the "saved" mark as a time on the user's row, set by a call of its own and cleared when new codes are made.
+- **The confirm that signs in** (D6-6): only at the first setup, never when an authenticator is replaced; the login's audit entry beside the setup's, in one transaction; the login's own checks (disabled, a changed password, the attempt counter) and its limit class, so wrong codes count toward the lockout; a lost answer mustn't leave a session nobody holds; an old app at a new server and the other way round. The app keeps the session only after "I've saved them", and ends the one it drops. The test that the confirming code can't log in afterwards stays and passes.
+- **Playing and taking back** (D6-3, D6-4, D6-27): a limit class, the matrix's rows, 401/403/404/409/429, and audit entries for the start, the end and the taking back, each naming whose game it was. The right is judged while the game runs: it ends when the grant is lowered or taken, the user is disabled, the session ends, the account is removed, or the server or the agent restarts. Two presses at once: the first wins, the second reads who has it. Stop and Restart work under Control during a game, and their audit entry names the player.
+- **The limit per person** (D6-23): who sets whose (an Admin a Member's, the Owner everyone's, as with managing users); the larger of the person's value and the fleet's default counts; lowering leaves the accounts someone has and allows no new one; what becomes of it when a Member turns Admin and back. The app gets the tries left today beside the limit and the count (D6-31).
+- **A refused link** (D6-2): something has to stay for "refused, and by whom": the Minecraft name, when, and who. Never the sign-in. It counts toward no limit, stops no new try, and goes once it's been seen or after a set time. Today refusing deletes the account, its sign-in, its grants and its bot in one step.
+- **The setup's ten minutes:** an answer the app can tell apart from wrong digits, for "This took too long".
+- **A bot no agent has room for,** or whose agent is too old: the card needs a line for each state the bot can wait in.
+
+**The local port** (D6-7, D6-19)
+- **The risk, for the threat model:** the join authenticates nobody, so whatever logs in first after the click is the player, with all that Manage can do; `127.0.0.1` isn't separated by Windows user. The name shown afterwards is the game's own claim: it detects, it doesn't prevent.
+- **Rules beside the ones above:** a cap on connections that haven't finished logging in; a second login while one plays is refused; the launcher is started only after the port is bound; a status answer names no bot, no fleet and no user; every reason a bind fails has an answer, not only "taken".
+- **"Exclusively" is a goal, not a flag:** no second program can take the port on `127.0.0.1` while afkfleet listens, and closing and opening again at once works. Windows' own option for exclusive use can keep the port taken after a game, and the socket crate in use has no safe call for it. The build track picks the way and tests both.
+- **The text for a taken port** says "try again in a minute" first; the likeliest holder is afkfleet itself.
+
+**This PC**
+- **The folder rule, tightly** (D6-18): the exact folder per launcher, known for MultiMC and portable installs only from the program the person picks; neither `instances` itself nor an entry in it is followed if it's a link; a name passes only with letters, digits, spaces and a short list of signs, a length limit, and no leading `-` or `.`; a refused name is left out and counted aloud ("2 have names afkfleet can't pass on"); a cap on how many are read and a time limit; a folder isn't always an instance (Prism keeps a hidden `.tmp` there). "Mine isn't in the list" stands beside a full list too: a moved folder often leaves the old one behind.
+- **A file picker** for a portable launcher's program, which the app doesn't have today. The picked program is one the app will start, so it comes with an ADR.
+- **"Per person" means per fleet and person:** two fleets can each have a `robin`.
+- **Certificates** (D6-24): a file's fingerprints compared as a whole set; a certificate pasted as text, as today; "this certificate isn't trusted" as an answer of its own at the door, with "Choose the certificate file" for a sign-in at a new PC.
+- **Each new command** needs its line in the app's capability and its build file, which widens a control and is listed as such.
+
+**The agent:** ending a game from the server's side at once, with the bot's job going on after it. P18.8 has the pause and the hand-back only for when the player leaves.
+
+**In the app alone:** the invitation's parser gets a length limit and its rule for "one address" written down (the address after "Server:" counts); the door takes plain `http` for `127.0.0.1`, as the app's own rules for a server's address do; an Admin's line in the invitation says what an Admin can do, not "sees everybody's bots".
