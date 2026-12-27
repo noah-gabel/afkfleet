@@ -34,11 +34,14 @@ const OTHERS: Readonly<Record<Role, string>> = {
 /** What a refusal does to what the server keeps, where somebody has to approve the account. */
 const IF_REFUSED: Readonly<Record<Role, string>> = {
   Member: ", and deletes it if an admin refuses the account",
-  Admin: ", and deletes it if the fleet's owner refuses the account",
+  Admin: ", and deletes it if the owner refuses the account",
   Owner: "",
 };
 
-/** What becomes of a linked account, each with what it's about. True of any server a bot may play on. */
+/**
+ * What becomes of a linked account, each with what it's about. True of any server a bot may play on. All of it is
+ * seen at once in the small window: a longer sentence here needs a shorter one beside it.
+ */
 function sentencesFor(world: World): readonly (readonly [string, string])[] {
   const role = world.setup?.role ?? "Member";
   return [
@@ -46,17 +49,14 @@ function sentencesFor(world: World): readonly (readonly [string, string])[] {
       "The account",
       "A bot plays on an account that owns Minecraft: Java Edition. While the bot is online, you can't play on that account yourself, or the bot steps aside for you: that depends on the server. Stop the bot first, or use “Play as this bot”. What happens if you join anyway is said where you choose the server.",
     ],
-    ["Signing in", "You do that on Microsoft's own page, so afkfleet never sees your password."],
+    ["Signing in", "At Microsoft. afkfleet never sees your password."],
     [
       "What the server keeps",
-      `The server ${hostOf(world)} keeps the sign-in from the moment you link the account${IF_REFUSED[role]}. With it the bot can come back by itself: the server can sign in to Minecraft as that account. It can't read your mail or change your password.`,
+      `${hostOf(world)} keeps the sign-in from the moment of linking${IF_REFUSED[role]}. With it the server brings the bot back: it can sign in to Minecraft as that account, not read your mail or change your password.`,
     ],
     ["Who can use the bot", OTHERS[role]],
     ["Chat", "Private messages to that account can be read by everyone who may see the bot."],
-    [
-      "Taking it away",
-      "Remove the account under Accounts here, and at Microsoft too. Accounts says how.",
-    ],
+    ["Taking it away", "Here and at Microsoft. Accounts says how."],
     ...(role === "Owner"
       ? []
       : [["Approval", `${approversLine(world)} approves it before the bot can start.`] as const]),
@@ -70,7 +70,7 @@ export const HANDLED = "How your account is handled";
 export function Handled() {
   const { world } = useWorld();
   return (
-    <dl data-name="account-handled" className="flex flex-col gap-2">
+    <dl data-name="account-handled" className="flex flex-col gap-1.5">
       {sentencesFor(world).map(([about, sentence]) => (
         <div key={about}>
           <dt className="inline font-semibold">{about}: </dt>
@@ -98,6 +98,7 @@ export function HowHandled() {
         <Sheet
           name="handled-sheet"
           title={HANDLED}
+          wide
           onClose={() => setOpen(false)}
           footer={
             <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>
