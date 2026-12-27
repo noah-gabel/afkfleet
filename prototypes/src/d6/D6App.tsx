@@ -69,8 +69,10 @@ function GuideThenApp() {
   );
 }
 
-export function D6App() {
+/** `more`: what another topic built on this one has in its place. */
+export function D6App({ more }: { more?: Partial<Activity> }) {
   const { world, act } = useWorld();
+  const activity = useMemo(() => ({ ...ACTIVITY, ...more }), [more]);
   const { has } = usePc();
   const { setup } = world;
   // Another PC in the bar: what was kept on the last one isn't on this one.
@@ -82,7 +84,7 @@ export function D6App() {
     }
   }, [has, act]);
   return (
-    <ActivityContext value={ACTIVITY}>
+    <ActivityContext value={activity}>
       <PicturesContext value={areOn(setup?.pictures)}>
         <GuideThenApp key={setup?.opened ?? 0} />
       </PicturesContext>

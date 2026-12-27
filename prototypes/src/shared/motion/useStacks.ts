@@ -16,7 +16,7 @@ const centre = ({ left, top, width, height }: DOMRect): Way => ({
   x: left + width / 2,
   y: top + height / 2,
 });
-const between = (from: DOMRect, to: DOMRect): Way => {
+export const between = (from: DOMRect, to: DOMRect): Way => {
   const [one, other] = [centre(from), centre(to)];
   return { x: one.x - other.x, y: one.y - other.y };
 };
@@ -39,7 +39,8 @@ export function useStackLeaving(name: string): RefCallback<HTMLElement> {
           into: cell,
           key: name,
           what: "item",
-          way: { x: 0, y: -16 },
+          // Laid onto the same thing, it's in that stack now and goes nowhere.
+          way: element.dataset.into === undefined ? { x: 0, y: -16 } : { x: 0, y: 0 },
           wait: Math.min(4, going) * ONE_BY_ONE,
         });
         going += 1;

@@ -41,7 +41,8 @@ export function useReads(): (bot: Bot) => { balance: boolean; stars: boolean } {
   const presetOf = usePreset();
   const { world } = useWorld();
   return (bot) => {
-    if (presetOf(bot) !== "on") {
+    // One that was never online has shown nothing yet.
+    if (presetOf(bot) !== "on" || bot.unseen === true) {
       return { balance: false, stars: false };
     }
     const { known, real } = serverFor(world, bot) ?? { known: NO_DETAILS, real: null };

@@ -93,7 +93,7 @@ function BotCard({ bot }: { bot: Bot }) {
       {problem === null ? null : <p className="text-note tone-warning tone-word">{problem}</p>}
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <Vitals bot={bot} short />
-        {preset ? (
+        {preset && bot.unseen !== true ? (
           <span data-name="balance" className="flex flex-col items-end">
             <span className="text-note text-muted-foreground">Balance</span>
             <span className="type-figure">

@@ -8,7 +8,9 @@ import { drive } from "../motion/engine";
 import { mannerOf } from "../motion/styles";
 import { Pixels, useTextures, VITALS } from "../pictures/Pixels";
 import { cx } from "../ui";
+import { bodyOf } from "../world/facts";
 import type { Bot } from "../world/types";
+import { useWorld } from "../world/world";
 import { isOnline } from "./state";
 
 const PLACES = Array.from({ length: 10 }, (_, index) => index);
@@ -183,16 +185,24 @@ function Pips({ kind, value, faded }: { kind: Kind; value: number; faded: boolea
   );
 }
 
+/** How many of the twenty halves `value` fills; one that's alive has at least one. */
+const halvesOf = (value: number | null, most: number): number =>
+  value === null || value <= 0 ? 0 : Math.max(1, Math.round((value / most) * 20));
+
 /** One of the two rows, with its number. */
 export function VitalRow({
   kind,
   value,
+  most = 20,
   short = false,
   faded = false,
   nameless = false,
 }: {
   kind: Kind;
-  value: number;
+  /** Null while it isn't known, which is never a zero. */
+  value: number | null;
+  /** What it's counted against: always ten of them, each worth more where a server raised it. */
+  most?: number;
   short?: boolean;
   faded?: boolean;
   nameless?: boolean;
@@ -202,18 +212,25 @@ export function VitalRow({
       <span className={nameless ? "sr-only" : "w-14 shrink-0 text-note text-muted-foreground"}>
         {NAMES[kind]}
       </span>
-      <Pips kind={kind} value={value} faded={faded} />
-      <span className="font-mono text-xs whitespace-nowrap">
-        {value}
-        <span className={short ? "sr-only" : "text-muted-foreground"}> of 20</span>
-      </span>
+      <Pips kind={kind} value={halvesOf(value, most)} faded={faded} />
+      {value === null ? (
+        <span data-name="not-known" className="text-note whitespace-nowrap text-muted-foreground">
+          not known
+        </span>
+      ) : (
+        <span className="font-mono text-xs whitespace-nowrap">
+          {value}
+          <span className={short ? "sr-only" : "text-muted-foreground"}> of {most}</span>
+        </span>
+      )}
     </div>
   );
 }
 
 /**
  * `bot`'s health and hunger; `short` leaves out what they're counted of, and `nameless` their names,
- * which are still said. A bot that isn't online shows them faded: they're the last known.
+ * which are still said. A bot that isn't online shows them faded: they're the last known. One that never
+ * was has none.
  */
 export function Vitals({
   bot,
@@ -224,11 +241,20 @@ export function Vitals({
   short?: boolean;
   nameless?: boolean;
 }) {
-  const faded = !isOnline(bot);
+  const { world } = useWorld();
+  const { health, hunger, most, isOld } = bodyOf(world, bot);
+  const faded = !isOnline(bot) || isOld;
   return (
     <div data-name="vitals" className="flex flex-col gap-1">
-      <VitalRow kind="health" value={bot.health} short={short} faded={faded} nameless={nameless} />
-      <VitalRow kind="hunger" value={bot.hunger} short={short} faded={faded} nameless={nameless} />
+      <VitalRow
+        kind="health"
+        value={health}
+        most={most}
+        short={short}
+        faded={faded}
+        nameless={nameless}
+      />
+      <VitalRow kind="hunger" value={hunger} short={short} faded={faded} nameless={nameless} />
     </div>
   );
 }

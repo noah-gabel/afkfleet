@@ -6,6 +6,7 @@ import { span } from "../format";
 import { chatted, happened, withBot } from "./change";
 import { CHATTER } from "./chatter";
 import { type Dice, diceAt } from "./dice";
+import { factsOf } from "./facts";
 import { countOf, FOOD, without } from "./items";
 import { SERVERS } from "./jobs";
 import { inLobby } from "./post";
@@ -65,7 +66,7 @@ export function live(world: World, real: number): World {
   const dice = diceAt(world.life.dice);
   const now = world.life.now + real;
   let next: World = { ...world, life: { ...world.life, now } };
-  next = { ...next, bots: next.bots.map((bot) => body(bot, dice, real)) };
+  next = { ...next, bots: next.bots.map((bot) => body(bot, dice, real, mostOf(world, bot))) };
   for (const { id } of SERVERS) {
     next = talk(next, id, dice);
   }
@@ -134,21 +135,33 @@ function works(bot: Bot): boolean {
   return bot.turns === null ? bot.job !== "afk" : bot.turns.plan.main.kind !== "stand";
 }
 
+/** The most health the server gives `bot`; 0 while it's dead. */
+function mostOf(world: World, bot: Bot): number {
+  const facts = factsOf(world, bot.name);
+  return facts === null ? 20 : facts.deadUntil !== null ? 0 : facts.most;
+}
+
+/** `bot` once it was online: from then on something is known of it. */
+function seen({ unseen: _never, ...bot }: Bot): Bot {
+  return bot;
+}
+
 /** Its hunger falls, a scratch now and then, and it heals while it isn't hungry. */
-function body(bot: Bot, dice: Dice, real: number): Bot {
+function body(before: Bot, dice: Dice, real: number, most: number): Bot {
   // Rolled for every bot, so one that's stopped doesn't change what happens to the others.
   const hungry = dice.within(real, HUNGER);
   const hurt = dice.within(real, HURT);
   const heals = dice.within(real, HEAL);
   const hit = dice.roll() < 0.5 ? 1 : 2;
-  if (bot.state !== "online") {
-    return bot;
+  if (before.state !== "online") {
+    return before;
   }
+  const bot = before.unseen === true ? seen(before) : before;
   let { health } = bot;
   if (hurt && works(bot)) {
-    health = Math.max(12, health - hit);
+    health = Math.min(health, Math.max(12, health - hit));
   } else if (heals && bot.hunger > 9) {
-    health = Math.min(20, health + 1);
+    health = Math.min(most, health + 1);
   }
   const next = health === bot.health ? bot : { ...bot, health };
   return hungry ? hungrier(next) : next;

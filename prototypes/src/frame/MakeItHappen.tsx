@@ -4,6 +4,7 @@
 // way back here.
 import { ChevronDownIcon, ZapIcon } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { cannotMakeFact, type MadeFact } from "../shared/world/facts";
 import { cannotMake, type Made } from "../shared/world/make";
 import { cannotMakeToServer, type MadeToServer } from "../shared/world/makeServer";
 import { cannotMakeSetup, type MadeSetup, makeSetup } from "../shared/world/makeSetup";
@@ -20,6 +21,26 @@ const ALL: readonly { what: Made; label: string }[] = [
   { what: "no-answer", label: "The server doesn't answer a payout" },
   { what: "kick", label: "A kick" },
   { what: "stop-over", label: "Stop it over a due payout" },
+];
+
+/** D4: what's told of the bot, and the move of an item. */
+const TOLD: readonly { what: MadeFact; label: string }[] = [
+  { what: "chest", label: "It opens a chest for 15 seconds" },
+  { what: "hurt", label: "It takes damage" },
+  { what: "dies", label: "It dies and comes back" },
+  { what: "more-health", label: "The server raises its health to 40" },
+  { what: "less-health", label: "Its health is back to 20" },
+  { what: "slot-lost", label: "One slot isn't known any more, for 20 seconds" },
+  { what: "all-lost", label: "It changed worlds: nothing is known, for 14 seconds" },
+  { what: "too-old", label: "Its machine is too old for live facts" },
+  { what: "new-enough", label: "Its machine was updated" },
+  { what: "fleet-lost", label: "The connection to the fleet drops" },
+  { what: "fleet-back", label: "The connection to the fleet is back" },
+  { what: "unread", label: "Its balance can't be read: the server's own text" },
+  { what: "no-stars", label: "The sidebar has no line “Stars” any more" },
+  { what: "readable", label: "Every value can be read again" },
+  { what: "job-uses", label: "The job uses the inventory now, for 12 seconds" },
+  { what: "refuse-next", label: "The server refuses the next move" },
 ];
 
 const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
@@ -139,7 +160,7 @@ export function MakeItHappen({
       </BarButton>
       {open ? (
         <span className="absolute top-full left-0 z-20 mt-1.5 flex max-h-[calc(100vh-8rem)] w-76 flex-col overflow-y-auto rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
-          {world.setup === null
+          {world.setup === null || world.facts !== null
             ? null
             : (
                 [
@@ -165,6 +186,24 @@ export function MakeItHappen({
                   />
                 </Fragment>
               ))}
+          {world.facts !== null && bot !== null ? (
+            <>
+              <span className="px-2 py-1 text-frame-muted">
+                What's told of {bot}, and its items
+              </span>
+              <Entries
+                all={TOLD}
+                why={(what) => cannotMakeFact(world, what, bot)}
+                isNext={(what) =>
+                  what === "refuse-next" && world.facts?.bots[bot]?.refuses === true
+                }
+                onMake={(what) => {
+                  act({ type: "make-fact", what, bot });
+                  setOpen(false);
+                }}
+              />
+            </>
+          ) : null}
           {servers ? (
             <>
               <span className="px-2 py-1 text-frame-muted">To the servers and the presets</span>

@@ -27,6 +27,15 @@ const LABELS: Record<ActionId, string> = {
 };
 
 export function QuickActions({ bot }: { bot: Bot }) {
+  return (
+    <Panel name="quick-actions" title="Quick actions">
+      <QuickButtons bot={bot} />
+    </Panel>
+  );
+}
+
+/** The same without a card around it, for D4's strip over the stage. */
+export function QuickButtons({ bot }: { bot: Bot }) {
   const { act } = useWorld();
   const [setup, change] = useSetup(bot, "a");
   const preset = usePreset()(bot);
@@ -36,21 +45,15 @@ export function QuickActions({ bot }: { bot: Bot }) {
   const [asking, setAsking] = useState(false);
   const buttons = useRef<HTMLDivElement>(null);
   if (preset !== "on") {
-    return (
-      <Panel name="quick-actions" title="Quick actions">
-        {preset === "none" ? (
-          <NoPreset bot={bot} what="They" />
-        ) : (
-          <PresetOff bot={bot} why="to sell and pay out" />
-        )}
-      </Panel>
+    return preset === "none" ? (
+      <NoPreset bot={bot} what="They" />
+    ) : (
+      <PresetOff bot={bot} why="to sell and pay out" />
     );
   }
   if (!isHere(bot)) {
     return (
-      <Panel name="quick-actions" title="Quick actions">
-        <p className="text-muted-foreground">Sell, pay out and check while the bot is online.</p>
-      </Panel>
+      <p className="text-muted-foreground">Sell, pay out and check while the bot is online.</p>
     );
   }
   const { turns } = bot;
@@ -67,7 +70,7 @@ export function QuickActions({ bot }: { bot: Bot }) {
   const waits = turns?.waiting.find((one) => one.clicked);
   const waiting = turns?.plan.tasks.find((task) => task.key === waits?.key);
   return (
-    <Panel name="quick-actions" title="Quick actions">
+    <>
       <div ref={buttons}>
         <Moves className="flex flex-wrap gap-2">
           {actions.map((id) =>
@@ -123,7 +126,7 @@ export function QuickActions({ bot }: { bot: Bot }) {
           }}
         />
       ) : null}
-    </Panel>
+    </>
   );
 }
 

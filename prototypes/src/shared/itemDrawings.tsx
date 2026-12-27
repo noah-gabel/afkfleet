@@ -96,6 +96,18 @@ const PICTURES = {
   ),
   coal: <path d="M6 9L12 5L18.5 8.5L19 15L13 19.5L5.5 16Z" className="fill-item-dark" />,
   bar: <path d="M7.5 8H18.5L20.5 16.5H3.5Z" className="fill-item-metal" />,
+  potion: (
+    <>
+      <path
+        d="M10 4H14V9L18.5 15.5C20 18 18.5 20.5 16 20.5H8C5.5 20.5 4 18 5.5 15.5L10 9Z"
+        className="fill-item-metal"
+      />
+      <path
+        d="M8.2 14H15.8L17 16C17.8 17.6 17 19 15.6 19H8.4C7 19 6.2 17.6 7 16Z"
+        className="fill-item-red"
+      />
+    </>
+  ),
   star: (
     <path
       d="M12 3.5L14.6 9.2L20.8 9.9L16.2 14.1L17.5 20.2L12 17.1L6.5 20.2L7.8 14.1L3.2 9.9L9.4 9.2Z"

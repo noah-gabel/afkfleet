@@ -373,6 +373,7 @@ export function seed(persona: Persona): World {
     faults: [],
     presets: null,
     setup: null,
+    facts: null,
     ready: persona !== "new",
     playsOn: "hugo",
     fresh: null,
@@ -393,7 +394,10 @@ export function nextName(world: World, not: readonly string[] = []): string {
   return `AfkBot${number}`;
 }
 
-/** The bot a newly linked account becomes: stopped, with nothing done yet. */
+/**
+ * The bot a newly linked account becomes: stopped, with nothing done yet. What it has shows once it was
+ * online: until then nobody knows it.
+ */
 export function newBot(name: string, server: ServerId, clock: number, at: number): Bot {
   return {
     ...PLAIN,
@@ -403,6 +407,7 @@ export function newBot(name: string, server: ServerId, clock: number, at: number
     tile: tileFor(at),
     balance: 1_000,
     slots: slots([bread(8)], []),
+    unseen: true,
   };
 }
 

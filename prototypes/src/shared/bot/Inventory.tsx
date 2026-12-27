@@ -13,6 +13,7 @@ import { cx, Panel } from "../ui";
 import { wasAsked } from "../world/change";
 import type { Bot, Item } from "../world/types";
 import { useWorld } from "../world/world";
+import { NEVER_ONLINE } from "./state";
 
 const WORN = ["Head", "Chest", "Legs", "Feet", "Offhand"];
 
@@ -24,7 +25,11 @@ export interface Slot {
   item: Item | null;
 }
 
-export function Inventory({ bot }: { bot: Bot }) {
+export function Inventory({ bot: given }: { bot: Bot }) {
+  const never = given.unseen === true;
+  const bot = never
+    ? { ...given, slots: given.slots.map(() => null), worn: given.worn.map(() => null) }
+    : given;
   const slots: Slot[] = [
     ...bot.slots.map((item, at) => ({
       at,
@@ -88,7 +93,11 @@ export function Inventory({ bot }: { bot: Bot }) {
     <Panel
       name="inventory"
       title="Inventory"
-      aside={<span className="text-note text-muted-foreground">{used} of 36 slots used</span>}
+      aside={
+        never ? null : (
+          <span className="text-note text-muted-foreground">{used} of 36 slots used</span>
+        )
+      }
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only the arrow keys between its buttons */}
       <div
@@ -101,7 +110,9 @@ export function Inventory({ bot }: { bot: Bot }) {
         <div className={cx(row, "rule-t pt-2")}>{hotbar.map(cell)}</div>
       </div>
       <p className="mt-2 min-h-5 text-note text-muted-foreground">
-        {named === null || named.item === null ? (
+        {never ? (
+          NEVER_ONLINE
+        ) : named === null || named.item === null ? (
           "Pick a slot to see what's in it."
         ) : (
           <>

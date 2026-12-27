@@ -15,7 +15,8 @@ import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { NumberField } from "../shared/fields";
 
-const axis = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
+/** One of a place's three numbers: `131,5`. */
+export const axis = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
 
 /** `farmworld, x 131,5 y 64 z -297,5`, where a line ends between two of them at most. */
 export const placeWords = ({ world, spot }: { world: string; spot: Spot }) =>

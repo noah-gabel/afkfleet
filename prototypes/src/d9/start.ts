@@ -119,9 +119,10 @@ function membersBot(clock: number): Bot {
     known: ["afk", "sell"],
     sell: { ...PLAIN_JOBS.sell, spot, items: ["Kelp"] },
   } as const;
-  const { slots } = newBot("KelpBot", "hugo", clock, 0);
+  const { unseen: _never, ...bot } = newBot("KelpBot", "hugo", clock, 0);
+  const { slots } = bot;
   return {
-    ...newBot("KelpBot", "hugo", clock, 0),
+    ...bot,
     tile: 6,
     sharedBy: "kim",
     byRole: true,

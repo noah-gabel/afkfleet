@@ -85,6 +85,18 @@
     scale: 1.12;
   }
 }
+/* D4: the live view's made-up ground, while it's on: large soft shapes that drift by, at the panel's speed. */
+@utility ground-drifts {
+  animation: ground-drifts calc(var(--motion-pace, 1) * 18s) ease-in-out infinite alternate;
+}
+@keyframes ground-drifts {
+  from {
+    transform: translate(-14%, -6%);
+  }
+  to {
+    transform: translate(16%, 8%);
+  }
+}
 /* What the column's fold uncovers, worked out from how far it is open (`--fold`, motion/useFold.ts): a
    name comes once there's room for it and goes before there's none; a mark on a head's corner stands in
    for it while it's folded. */
@@ -144,6 +156,15 @@
   border: 1px solid var(--slot-line);
   border-radius: var(--corner-small);
   box-shadow: var(--slot-sink);
+}
+/* D4's stage: a dark ground in both themes, with what lies on it as in the dark. */
+@utility surface-stage {
+  color: var(--game-fg);
+  --slot: #1c1e21;
+  --slot-line: #4a5057;
+  --muted-foreground: #d3d7dc;
+  --card: #1c1e21;
+  --ring: var(--game-fg);
 }
 @utility surface-card {
   background-color: var(--card-ground);
@@ -290,7 +311,7 @@
 @utility segment {
   border-radius: max(0px, var(--corner-control) - 2px);
   @apply motion-fade;
-  &[aria-pressed="true"] {
+  &:is([aria-pressed="true"], [aria-selected="true"]) {
     background-color: var(--segment-on);
     box-shadow: var(--segment-lift);
     color: var(--chosen);
@@ -446,6 +467,15 @@
   --color-game-scene: var(--game-scene);
   --color-scan-ground: var(--scan-ground);
   --color-scan-ink: var(--scan-ink);
+  --color-wear: var(--wear);
+  --color-stage-panel: var(--stage-panel);
+  --color-stage-head: var(--stage-head);
+  --color-view-off: var(--view-off);
+  --color-view-dark: var(--view-dark);
+  --color-view-dark-soft: var(--view-dark-soft);
+  --color-view-bright: var(--view-bright);
+  --color-view-bright-soft: var(--view-bright-soft);
+  --color-view-middle: var(--view-middle);
   --color-game-panel: var(--game-panel);
   --color-game-head: var(--game-head);
   --color-game-fg: var(--game-fg);
@@ -548,6 +578,18 @@
   /* The server's sidebar and menu as the game draws them: their own colours, the same in both themes but the
      world behind them. */
   --game-scene: #55665b;
+  /* D4: what's left of a tool's bar, and the live view's made-up grounds: soft shapes of ours. Off, it's a
+     still, quiet one. What's written on it stands on a ground of its own, darker than the game's, so it can be
+     read over all three. */
+  --wear: #30353b;
+  --view-off: #4a5650;
+  --stage-panel: rgb(0 0 0 / 0.72);
+  --stage-head: rgb(0 0 0 / 0.86);
+  --view-dark: #161d1b;
+  --view-dark-soft: #2a3733;
+  --view-bright: #dcebf0;
+  --view-bright-soft: #f5efd8;
+  --view-middle: #7d9a8b;
   --game-panel: rgb(0 0 0 / 0.55);
   --game-head: rgb(0 0 0 / 0.65);
   --game-fg: #ffffff;
@@ -663,6 +705,18 @@
   --console-muted: #a1a7ae;
   --console-accent: #9eb8e7;
   --game-scene: #2c3831;
+  /* D4: what's left of a tool's bar, and the live view's made-up grounds: soft shapes of ours. Off, it's a
+     still, quiet one. What's written on it stands on a ground of its own, darker than the game's, so it can be
+     read over all three. */
+  --wear: #0a0b0d;
+  --view-off: #232b28;
+  --stage-panel: rgb(0 0 0 / 0.72);
+  --stage-head: rgb(0 0 0 / 0.86);
+  --view-dark: #161d1b;
+  --view-dark-soft: #2a3733;
+  --view-bright: #dcebf0;
+  --view-bright-soft: #f5efd8;
+  --view-middle: #7d9a8b;
   --game-panel: rgb(0 0 0 / 0.55);
   --game-head: rgb(0 0 0 / 0.65);
   --game-fg: #ffffff;
@@ -1564,7 +1618,7 @@
 [data-motion="reduce"] {
   --live-rise: 0px;
 }
-[data-motion="reduce"] :is(.mark-sways, .mark-breathes) {
+[data-motion="reduce"] :is(.mark-sways, .mark-breathes, .ground-drifts) {
   animation: none;
 }
 [data-motion="reduce"] .motion-knob,

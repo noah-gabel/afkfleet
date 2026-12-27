@@ -12,6 +12,7 @@ import {
   soldMore,
   withBot,
 } from "./change";
+import { factsTick } from "./facts";
 import { countOf, withMore, without } from "./items";
 import { serverFor } from "./known";
 import { live, liveSkipping } from "./life";
@@ -37,9 +38,13 @@ const PAYOUT = 5_000_000;
 
 /** `world` after `real` seconds at `speed`. */
 export function tick(before: World, real: number, speed: number): World {
+  if (before.facts?.lostSince != null) {
+    // D4: without a connection to the fleet nothing new comes. What's shown is what came last.
+    return { ...before, life: { ...before.life, now: before.life.now + real } };
+  }
   const world = paced(before, speed);
   const seconds = real * speed;
-  let next = setupTick(live(onward(world, seconds, null), real));
+  let next = factsTick(setupTick(live(onward(world, seconds, null), real)));
   for (const [key, running] of Object.entries(world.running)) {
     const over = next.clock - running.doneAt;
     if (running.result === null && over >= 0) {

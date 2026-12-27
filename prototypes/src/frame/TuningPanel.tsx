@@ -9,7 +9,9 @@ import { type Choices, DECIDED, known, THEMES } from "./choices";
 import { copyText } from "./copy";
 import { designedOf, LOOK_NAMES } from "./looks";
 import { Motions } from "./Motions";
+import { PageGroup } from "./PageGroup";
 import { Problems } from "./Problems";
+import { PAGE_START } from "./page";
 import {
   easingOf,
   RANGES,
@@ -40,7 +42,7 @@ export function TuningPanel({
   onVisit: (to: Visit) => void;
   onClose: () => void;
 }) {
-  const { look, moves, tuning, theme, alternatives } = choices;
+  const { look, moves, tuning, theme, alternatives, topic, page } = choices;
   const designed = designedOf(look);
   const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
   const row = { designed, tuning, onChange: set };
@@ -68,8 +70,15 @@ export function TuningPanel({
       </div>
 
       <Settings
-        text={writeSettings({ look, moves, theme, tuning, alternatives })}
-        onReset={() => onChange({ ...DECIDED, tuning: designedOf(DECIDED.look), alternatives: [] })}
+        text={writeSettings({ look, moves, theme, tuning, alternatives, page })}
+        onReset={() =>
+          onChange({
+            ...DECIDED,
+            tuning: designedOf(DECIDED.look),
+            alternatives: [],
+            page: PAGE_START,
+          })
+        }
         onPaste={(text) => {
           const read = readSettings(text, { look, moves });
           if (read === null) {
@@ -80,6 +89,7 @@ export function TuningPanel({
             moves: read.moves,
             tuning: read.tuning,
             alternatives: read.alternatives,
+            page: read.page,
             theme: known(THEMES, read.theme) ?? theme,
           });
           return read.skipped.length === 0
@@ -88,8 +98,15 @@ export function TuningPanel({
         }}
       />
 
+      {topic === "d4" ? (
+        <Group title="The bot's page">
+          <PageGroup page={page} onChange={(next) => onChange({ page: next })} />
+        </Group>
+      ) : null}
+
       <Group title="Problems and alternatives">
         <Problems
+          topic={topic}
           on={alternatives}
           onChange={(next) => onChange({ alternatives: next })}
           onVisit={onVisit}

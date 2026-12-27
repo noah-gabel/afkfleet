@@ -8,17 +8,28 @@ import type { PcId } from "../shared/world/setup";
 import type { Persona } from "../shared/world/types";
 import { type AlternativeId, inOrder, isAlternative } from "./alternatives";
 import { LOOK_NAMES, type LookId, PC_REDUCES } from "./looks";
+import {
+  formatPage,
+  PAGE_START,
+  type PageSwitches,
+  parsePage,
+  ROOM_IDS,
+  type RoomId,
+  unreadPage,
+} from "./page";
 import { formatTuning, parseTuning, type Tuning, unreadTuning } from "./tuning";
 
 /**
- * What's shown: D1's structures and D3's ways to say what a bot does, each to be chosen between, or D6's
- * first run and D9's server presets, which are decided and have no options.
+ * What's shown: D1's structures, D3's ways to say what a bot does and D4's bot page, each to be chosen
+ * between, or D6's first run and D9's server presets, which are decided and have no options.
  */
-export type Topic = "d1" | "d3" | "d6" | "d9";
+export type Topic = "d1" | "d3" | "d4" | "d6" | "d9";
 /** The structures of D1: the first three, D, the mix their reviews pointed to, and E, the user's. */
 export type OptionId = "a" | "b" | "c" | "d" | "e";
 /** D3's three options, all inside D1's option E. */
 export type ActivityOption = "a" | "b" | "c";
+/** D4's three, all inside D1's option E and with D3's option A. */
+export type PageOption = "a" | "b" | "c";
 /** D6: what a new friend is on the server. Only the Owner's accounts need nobody's approval. */
 export type NewRole = "member" | "admin" | "owner";
 /** The app window's size. */
@@ -57,6 +68,9 @@ export interface Choices {
   /** D6's alone: who the new friend is, and what their PC has. */
   role: NewRole;
   pc: PcId;
+  /** D4's alone: the switches of the bot's page, and the room of option C a link opens. */
+  page: PageSwitches;
+  room: RoomId | null;
   /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
   tuning: Tuning;
   /** Which of the panel's alternatives to the user's own version are on, in its order. */
@@ -75,6 +89,7 @@ export type Values<T extends string> = readonly { value: T; label: string }[];
 export const TOPICS: Values<Topic> = [
   { value: "d1", label: "D1 · Structure" },
   { value: "d3", label: "D3 · What a bot does" },
+  { value: "d4", label: "D4 · The bot's page" },
   { value: "d6", label: "D6 · First run" },
   { value: "d9", label: "D9 · Presets" },
 ];
@@ -91,6 +106,11 @@ export const ACTIVITY_OPTIONS: Values<ActivityOption> = [
   { value: "a", label: "A · Jobs" },
   { value: "b", label: "B · Templates" },
   { value: "c", label: "C · Routine" },
+];
+export const PAGE_OPTIONS: Values<PageOption> = [
+  { value: "a", label: "A · The board" },
+  { value: "b", label: "B · The game's screen" },
+  { value: "c", label: "C · One glance, then rooms" },
 ];
 export const ROLES: Values<NewRole> = [
   { value: "member", label: "Member" },
@@ -137,8 +157,9 @@ const RIGHTS: Values<Right> = [
 ];
 const RIGHTS_IN_D9: Values<Right> = [{ value: "view", label: "View" }, ...RIGHTS];
 
-/** Whether `topic` has D9's presets in it, and with them every right on a shared bot: D6 is built on it. */
-export const hasPresets = (topic: Topic): boolean => topic === "d9" || topic === "d6";
+/** Whether `topic` has D9's presets in it, and with them every right on a shared bot: D6 and D4 are built on it. */
+export const hasPresets = (topic: Topic): boolean =>
+  topic === "d9" || topic === "d6" || topic === "d4";
 
 /** The rights `topic` has screens for. */
 export const rightsOf = (topic: Topic): Values<Right> =>
@@ -158,7 +179,7 @@ export function known<T extends string>(values: Values<T>, raw: unknown): T | nu
 
 /** The options `topic` offers; none where it's decided. */
 export function optionsOf(topic: Topic): Values<OptionId> {
-  return { d1: OPTIONS, d3: ACTIVITY_OPTIONS, d6: [], d9: [] }[topic];
+  return { d1: OPTIONS, d3: ACTIVITY_OPTIONS, d4: PAGE_OPTIONS, d6: [], d9: [] }[topic];
 }
 
 /** `option` as one of D3's, the first where it's only D1's. */
@@ -166,11 +187,18 @@ export function activityOption(option: OptionId): ActivityOption {
   return known(ACTIVITY_OPTIONS, option) ?? "a";
 }
 
+/** `option` as one of D4's. */
+export function pageOption(option: OptionId): PageOption {
+  return known(PAGE_OPTIONS, option) ?? "a";
+}
+
 /** Who `topic` opens for where nobody is named: the first run is a new friend's. */
 const firstPersonOf = (topic: Topic): Persona => (topic === "d6" ? "new" : "user");
 
 /** What a link without a hash opens, and what Reset goes back to. */
 export const DECIDED = { look: "2", moves: "2", theme: "dark" } as const;
+
+const asRoom = (raw: string | null): RoomId | null => ROOM_IDS.find((one) => one === raw) ?? null;
 
 /** The choices `hash` names. */
 export function parseChoices(hash: string): Choices {
@@ -193,6 +221,8 @@ export function parseChoices(hash: string): Choices {
     time: known(PACES, given.get("time")) ?? "fast",
     role: known(ROLES, given.get("role")) ?? "member",
     pc: known(PCS, given.get("pc")) ?? "prism",
+    page: topic === "d4" ? parsePage(given.get("page")) : PAGE_START,
+    room: topic === "d4" ? asRoom(given.get("room")) : null,
     tuning: parseTuning(given.get("tune"), look),
     alternatives: inOrder((given.get("alt") ?? "").split(",").filter(isAlternative)),
     panel: given.get("panel") === "open",
@@ -215,6 +245,8 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
   time: (value) => known(PACES, value) !== null,
   role: (value, topic) => topic === "d6" && known(ROLES, value) !== null,
   pc: (value, topic) => topic === "d6" && known(PCS, value) !== null,
+  page: (value, topic) => topic === "d4" && unreadPage(value).length === 0,
+  room: (value, topic) => topic === "d4" && asRoom(value) !== null,
   tune: (value) => unreadTuning(value).length === 0,
   alt: (value) => value.split(",").every(isAlternative),
   lab: (value) => value === "open",
@@ -237,7 +269,7 @@ export function unreadOf(hash: string): readonly string[] {
 /** `choices` as the URL's hash. */
 export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
-  const { panel, names, right, alternatives, role, pc } = choices;
+  const { panel, names, right, alternatives, role, pc, room } = choices;
   const first =
     optionsOf(topic).length === 0 ? "" : only === null ? `&o=${option}` : `&only=${only}`;
   const last =
@@ -246,10 +278,14 @@ export function formatChoices(choices: Choices): string {
       : `${hasPresets(topic) ? "" : `&p=${preset}`}&right=${right}&time=${time}${
           topic === "d6" ? `&role=${role}&pc=${pc}` : ""
         }`;
+  const switched = topic === "d4" ? formatPage(choices.page) : "";
+  const page = `${switched === "" ? "" : `&page=${switched}`}${
+    topic === "d4" && room !== null ? `&room=${room}` : ""
+  }`;
   const tune = formatTuning(look, choices.tuning);
   const alt = alternatives.length === 0 ? "" : `&alt=${alternatives.join(",")}`;
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
-  return `#topic=${topic}${first}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${
+  return `#topic=${topic}${first}&look=${look}&m=${moves}&who=${who}&w=${size}&t=${theme}${last}${page}${
     tune === "" ? "" : `&tune=${tune}`
   }${alt}${frame}`;
 }
@@ -284,8 +320,15 @@ export function useChoices(): [Choices, (change: Partial<Choices>) => void] {
       // Another topic starts on its first option, unless it has the one that was open.
       return {
         ...next,
-        // D6 is about somebody new, whoever was looking at the topic before.
-        who: isNew && next.topic === "d6" ? "new" : next.who,
+        // D6 is about somebody new, whoever was looking at the topic before, and D4 about a bot that's there.
+        who:
+          isNew && next.topic === "d6"
+            ? "new"
+            : isNew && next.topic === "d4" && next.who === "new"
+              ? "user"
+              : next.who,
+        // Another option starts the task again, on the first room.
+        room: next.topic === "d4" && next.option === now.option ? next.room : null,
         option: known(optionsOf(next.topic), next.option) ?? "a",
         right: known(rightsOf(next.topic), next.right) ?? "control",
       };
