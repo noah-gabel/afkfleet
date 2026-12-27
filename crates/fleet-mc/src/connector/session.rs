@@ -272,7 +272,7 @@ impl McSession {
 impl SessionHandle for McSession {
     /// Skips an action with a non-finite angle and logs it, as a safety net
     /// behind mode validation (ADR-0010). A hotbar slot waits behind the texts
-    /// before it ([`select`](Self::select)).
+    /// before it (`McSession::select`).
     fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
         let finite = actions::has_finite_angles(&action);
         if !finite {
