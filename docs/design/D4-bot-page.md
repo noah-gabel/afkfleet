@@ -1,9 +1,9 @@
 # D4: the bot's page
 
-- **Status:** draft, 2026-12-27. Nothing here is decided. The options are being built as prototypes; the user tries all of them with one task before any question is asked (T-3).
+- **Status:** draft, 2026-12-27. Nothing here is decided. The three options are built as prototypes and being reviewed; the user tries all of them with one task before any question is asked (T-3).
 - **Date:** 2026-12-27
 - **Builds on:** [D1](D1-structure.md) (the bots' column, the row over the content), [D2](D2-look-and-motion.md) (look 2, motion 2, sheets for choosing, nothing moves by itself under the pointer), [D3](D3-modes.md) (the job's card, its tasks, quick actions), [D9](D9-presets.md) (what a preset reads), [D6](D6-setup.md) (who plays as a bot, Stop during a game), the build track's [ui-contract.md](../ui-contract.md) ("A bot's live facts") and its spikes [S5](../spikes/S5.md) (the sidebar's values) and [S3](../spikes/S3.md) (the live view).
-- **Prototype:** to come, inside the decided structure and look.
+- **Prototype:** `prototypes/`, "D4 · The bot's page", options A, B and C inside the decided structure and look.
 
 ## The problem
 The bot's page is the one screen a person opens to look after one bot. Three questions bring them there:
@@ -102,6 +102,55 @@ A band under the head that never scrolls away: hearts, hunger, the preset's valu
 | New to a Minecraft player | little | nothing | little |
 | To build | least | most | medium |
 
+## What building the prototypes showed
+All three options are built in `prototypes/` as "D4 · The bot's page", on made-up live facts that follow the contract. The task below can be done in each, in both windows and both themes, by mouse and by the keys alone.
+
+### The task, counted
+The same numbers in the friends' file and in the user's own (`node scripts/task-d4.mjs`).
+
+| Option | Window | Clicks | Drags | Scrolled | By keys: Tab | By keys: other keys |
+|---|---|---|---|---|---|---|
+| A, the board | 800×600 | 0 | 1 | 600 px | 20 | 11 |
+| A, the board | 1100×720 | 0 | 1 | 720 px | 20 | 11 |
+| B, the game's screen | both | 2 | 1 | 0 px | 16 | 13 |
+| C, glance and rooms | both | 2 | 1 | 0 px | 9 | 13 |
+
+A needs no click and a whole window's height of scrolling; B and C need two clicks and none. By the keys C is the shortest by far.
+
+### What the small window showed
+- **A:** health, money and the job stand there at once, and the inventory's first rows. The hotbar and the bread's row are below the edge, and the chat is a second screen further down: the page is 1447 px long in a window that shows 560. Texts wrap a lot in the half-width columns.
+- **B:** everything stands without scrolling, all nine values included. While the view is off, the stage's middle is a dark, empty field, as the draft feared; in the light theme it's the one dark part of the page. **With a notice over the page** (the machine is too old, no connection) the stage slides down, and the hotbar and the buttons Chat and Inventory are half below the edge. The job's card, its tasks and "Change job" are one press away behind the job's line, which doesn't look like a button until it's pointed at.
+- **C:** the band is 141 px high, and 162 with all nine values. That leaves a room 248 or 227 px of the window's 600. The inventory just fits, with an item's details beside it; the chat shows six lines; the job's room shows a third of itself and scrolls. While the inventory's room is open the hotbar is there twice, in the band and in the grid.
+- **In all three** the job's line is cut off after "25,0M per hour" or sooner.
+
+### What the draft left open, and how it was built
+Each of these is the prototype's answer, not a decision.
+- **One inventory grid, the same in all three:** armor and offhand in a row over the bag, the offhand set apart, with a shield in it while it's empty. Never known is a dashed slot with a dot. Known a while ago fades only the picture; the count stays readable.
+- **By the keys:** the grid is one Tab stop and the arrows go over all 41 slots. The draft had "pressing pins" and "Enter lifts" on the same slot. Built: a click and Space pin, Enter lifts where one may move. A pinned item has "Move it", then a press on a slot: a way without dragging, for a touchpad.
+- **A move** is answered after 0.7 s. One that waits for the job gives up after 25 s, so a move always ends. What can't lie somewhere (bread on its head) is said at once and never sent. A slot that changes during a drag changes where it is, and nothing moves under the pointer (D2-8).
+- **"The job is paused for it"** can't mean a sale that's running: that can't be cut in half. Built: the move waits for the sale's end.
+- **A quick drag was lost at first,** and the item then hung on the pointer. Three checks went red on it and pass since the fix; a real app needs the same check.
+- **Option B:** the timeline, the chat's history and the job's card open over the stage, one at a time. Under the stage they made the page scroll. The stage's words have a darker ground than the game's (72 % black): at the game's 55 % the quieter words were below 4.5:1 over a bright view.
+- **Option C:** a room's mark means something new of a kind not seen before (a line that isn't another sale, a new kind of item). With everything counted, every mark was always on. The open room stays open from one bot to the next.
+- **A value the sidebar doesn't have** is a dash with a small "?" that says why; a value that can't be read shows the server's own text (S5).
+- **A bot that was never online** shows no balance, no hearts and no items, and the line "Nothing yet. Its health and what it carries show once it's online for the first time.", on its page and its card, in every topic. This mends the fault D6 left.
+- **The overview's rows got no values:** the column's rows have room for about nine letters. The switches change the cards.
+
+### What the prototype pretends
+Beyond the list under "What the build track would have to deliver":
+- **A move's answer:** which slot went to which, whether it swapped, was laid onto a stack or was refused, and why ("busy with its job", "the server put it back").
+- **Who has the inventory now** (the job, a chest), as a state the app can see, and a way to hold a move until the job is done.
+- **What may lie where** (only a helmet on its head): the prototype knows four pictures, the server decides it in the game.
+- **"A chest is open"** as a reason. The contract tells only that the five worn slots aren't known; the page says "while a chest is open" when exactly these five are unknown.
+- **An item's enchantments, lore, given name and uses left,** as texts. They are a server's: untrusted, shown as plain text.
+- **Which way it faces** ("facing north") is a fixed text here.
+- **While the connection to the fleet is lost** the made-up world stands still, so everything is right again at once. In a real app everything has changed meanwhile.
+
+### Checked on 2026-12-27
+On the merged build, one at a time: `pnpm typecheck`, `pnpm single` ("Nothing of Mojang's in it", 518 pieces of 69 textures compared), `pnpm mine`, `npx biome ci prototypes` (275 files), `task-d4.mjs` in both files ("Nothing failed."), `check-d4.mjs` (24 checks of moving an item), `check-d2.mjs` ("All of it holds."), `task-d6.mjs` ("Nothing failed.": the first run still works on the changed bot page), `shots-d4.mjs` (208 pictures, of which the design track looked at 16 in the small window). The helper that built it measured the contrast of every D4 screen in both themes and both windows, and pressed every button of most of them; which ones it didn't press again after its last fixes is in its report.
+
+One shared check is laxer by one case: the button check no longer presses a tab that's already chosen, as it already leaves out a chosen radio button and a pressed button.
+
 ## Recommendation
 **C,** with B's hotbar in the band. The page's first duty is the three questions, and C is the only option that answers all of them in the small window without scrolling. It also gives the two things the user asked for by name, a richer inventory and moving items in it, the room they need. B is the most attractive and the one most likely to disappoint: for most visits its centre would be empty.
 
@@ -117,6 +166,15 @@ Asked one at a time, after the options were tried.
 5. **The edition:** "Java" on every bot today says nothing, since every bot is Java. Show it only once a fleet has both, or always.
 6. **The live view:** off when the page opens (proposed), or on.
 7. **Where the bot stands:** always in sight for Manage, or behind a click, since a screen can be shared or filmed.
+
+Added by building:
+
+8. **Enter on a slot:** lifts the item (built), or pins it like a click, with "Move it" as the one way to lift by keys.
+9. **Moving under Control** lets somebody take the bot's tool out of its hand, and its job fails. The job's own rules don't stop them. This belongs to question 3.
+10. **Where it stands, twice:** the job's card shows the bot's spot to who has Manage, whatever question 7 answers. Should "behind a click" hide that one too?
+11. **A machine too old for live facts:** balance and stars are dashes, but the job's card still shows "Sold today" and "Earned today", which the server counts itself. Is that right, or does it confuse?
+12. **Only if C is chosen:** whether the band leaves its hotbar out while the inventory's room is open, and whether the head's line for the preset is needed in a small window, where the band and the head leave the room 227 px.
+13. **Only if B is chosen:** whether the job needs a button of its own beside "Timeline", and what the stage shows while the view is off.
 
 ## What the build track would have to deliver
 To be written into [needs.md](needs.md) once an option is chosen. Already clear:
