@@ -13,7 +13,8 @@
 //! - **A line behind a selection** ([`hand_for_a_line`]) goes out once the
 //!   server has said that it read the slot's name. If it doesn't say so in
 //!   time, the line isn't sent: nobody knows what it would do. Nor is one
-//!   that's meant for another slot than the bot has.
+//!   that's meant for another slot than the bot has, once the fleet selected
+//!   one in this session ([`Hand::ever_chosen`]).
 //! - **A selection behind a line** ([`unread_line`]) goes out once the server
 //!   has said that it read the line, or after the same wait. The reply says
 //!   that the command is in the server's hands, not that it ran. As a rule it
@@ -34,6 +35,15 @@
 //! **Only what the fleet selected in this world counts** ([`Hand::chosen`]).
 //! For a bot that selected nothing, no line waits for a slot, and none asks for
 //! a reply.
+//!
+//! **Between a configuration's end and the next login nothing is asked**
+//! ([`Hand::login_due`]). The bot is in the game again a moment before a server
+//! has placed it. A proxy may drop a question there, and the lost reply would
+//! leave every later one a question behind; a server that hasn't placed the bot
+//! says nothing, as a lobby that keeps no hand does. So a line that needs the
+//! slot waits for the login. What the bot says there, the server may read behind
+//! the login: a slot's name, azalea's own among them, and a line stay unread
+//! over it.
 //!
 //! **A dead or a sleeping bot's reply proves nothing** ([`Menus::answered`]):
 //! Paper takes no slot's name from either, and answers all the same.
@@ -68,6 +78,8 @@ pub(super) struct Hand {
     asked: Option<Duration>,
     /// Whether the fleet selected a slot.
     chosen: bool,
+    /// Whether it ever selected one in this session.
+    ever_chosen: bool,
     /// Whether the server configured the bot anew and hasn't placed it in a
     /// world since. Never before the first login: a session does nothing before
     /// its bot is in a world.
@@ -84,6 +96,7 @@ impl Hand {
     /// only once a server has placed it there.
     pub(super) fn starts_anew(&mut self) {
         *self = Self {
+            ever_chosen: self.ever_chosen,
             login_due: true,
             ..Self::default()
         };
@@ -100,6 +113,7 @@ impl Hand {
             server,
             chosen: self.chosen && self.login_due,
             line: self.line.filter(|_| self.login_due),
+            ever_chosen: self.ever_chosen,
             ..Self::default()
         };
     }
@@ -270,7 +284,11 @@ pub(crate) enum HandForALine {
 /// [`Turn::meant`] is the slot the line is meant for, wherever it waited
 /// since: a mode's line for the one the mode saw or selected before it. If the
 /// bot has another one by now, the line is too late. A line that's meant for
-/// none, as one a user typed, goes with the slot the bot has.
+/// none, as one a user typed, goes with the slot the bot has. So does every
+/// line of a session in which the fleet never selected a slot: whatever the
+/// server puts the bot on, a mode that never touches the hotbar loses no line
+/// for it. A slot selected before a proxy moved the bot counts on: a line may
+/// have waited for longer than the move took.
 ///
 /// Before the next login nobody has the bot, and nothing is asked: the line
 /// waits, and the login wakes it.
@@ -280,10 +298,13 @@ pub(crate) enum HandForALine {
 /// and no wait makes up for it.
 pub(crate) fn hand_for_a_line(world: &mut World, bot: Entity, turn: Turn) -> HandForALine {
     let selected = selected(world, bot);
-    if turn.meant.is_some() && turn.meant != selected {
+    let (chosen, ever_chosen) = (world.get::<Menus>(bot))
+        .map(|menus| (menus.hand.chosen, menus.hand.ever_chosen))
+        .unwrap_or_default();
+    if ever_chosen && turn.meant.is_some() && turn.meant != selected {
         return HandForALine::Another;
     }
-    if !(world.get::<Menus>(bot)).is_some_and(|menus| menus.hand.chosen) {
+    if !chosen {
         return HandForALine::Sure;
     }
     hand::name_for_a_line(world, bot);
@@ -335,6 +356,7 @@ pub(crate) fn unread_line(
 pub(crate) fn selected_by_the_fleet(world: &mut World, bot: Entity) {
     if let Some(mut menus) = world.get_mut::<Menus>(bot) {
         menus.hand.chosen = true;
+        menus.hand.ever_chosen = true;
     }
 }
 

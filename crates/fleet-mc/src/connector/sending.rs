@@ -1188,24 +1188,68 @@ fn command_for(scene: &Scene, slot: u8) -> Ask {
     Way::Command.ask(scene).meant_for(slot)
 }
 
-/// Nobody has to have selected anything: a text that was asked for with one
-/// slot in the bot's hand isn't sent with another, and costs no question.
+/// Once the fleet selected a slot, a text that was asked for with one slot in
+/// the bot's hand isn't sent with another, and costs no question.
 #[tokio::test]
 async fn a_text_meant_for_another_slot_than_the_bots_isnt_sent() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    scene.frames(1);
+    scene.holds(3);
+    scene.frames(3);
+    scene.handed();
+
+    let for_another = within(command_for(&scene, 4).of(&scene.session)).await;
+    let nothing = scene.handed();
+
+    assert_eq!(for_another, Err(SessionError::AnotherSlot));
+    assert_eq!(nothing, []);
+}
+
+/// Where the fleet never selected one, the slot is nobody's question: a lobby's
+/// plugin that puts the bot on a slot of its own costs a script that never
+/// touches the hotbar no line.
+#[tokio::test]
+async fn a_text_goes_out_where_the_server_moved_a_slot_nobody_selected() {
     let mut scene = Scene::in_the_game();
     scene.holds(0);
     scene.holds(3);
     scene.frames(3);
     scene.handed();
 
-    let for_another = within(command_for(&scene, 0).of(&scene.session)).await;
-    let nothing = scene.handed();
-    let for_its_own = within(command_for(&scene, 3).of(&scene.session)).await;
+    let answer = within(command_for(&scene, 0).of(&scene.session)).await;
 
-    assert_eq!(for_another, Err(SessionError::AnotherSlot));
-    assert_eq!(nothing, []);
-    assert_eq!(for_its_own, Ok(()));
-    assert_eq!(scene.handed().len(), 1, "the command alone");
+    assert_eq!(answer, Ok(()));
+    let handed = scene.handed();
+    assert_eq!(handed.len(), 1, "the command alone: {handed:?}");
+}
+
+/// A text may wait in the bot's chat queue while a proxy moves the bot: one
+/// that's meant for a slot the fleet selected before the move isn't sent with
+/// the slot the next server gives.
+#[rstest]
+#[tokio::test]
+async fn a_text_for_a_slot_from_before_a_move_isnt_sent_with_the_next_servers(
+    #[values(true, false)] logged_in: bool,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    scene.frames(1);
+    scene.is_configured_anew();
+    if logged_in {
+        scene.joins_the_next_world();
+        scene.holds(0);
+    } else {
+        scene.waits_for_the_next_login();
+    }
+    scene.handed();
+
+    let answer = within(command_for(&scene, 4).of(&scene.session)).await;
+
+    assert_eq!(answer, Err(SessionError::AnotherSlot));
+    assert_eq!(count(&scene.handed(), Way::Command), 0);
 }
 
 // --- A world whose server keeps no hand (P18.36, the review's finding 1) ---
