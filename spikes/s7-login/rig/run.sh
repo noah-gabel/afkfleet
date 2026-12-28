@@ -153,7 +153,7 @@ moved() {
     sleep 12; rc "gamemode survival $player" > /dev/null; finish; gone
     has "$here/screen.txt" 'World 1 of 2, which the bot was moved out of: 4 of 4' "the first world is counted by itself"
     if [ "$how" = answers ]; then has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4 questions in the last of the 2 worlds' "yes for the second one, after four questions there"
-    else has "$here/screen.txt" 'question\?:\*\* \*\*no\*\*, asked twice in the last of the 2 worlds' "no, though the first world answered"; fi
+    else has "$here/screen.txt" 'question\?:\*\* \*\*the worlds differ\*\*.*The last of the 2 it was in didn.t answer \(asked twice' "no yes, though the first world answered"; fi
     rc "s7 distance 10" > /dev/null
   done
 }
@@ -163,7 +163,7 @@ neither() {
   has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4' "the question was answered, four times"
   rc "s7 distance 8 8" > /dev/null; rc "s7 refuse on" > /dev/null; visit neither --server "$server" --stay 40; gone
   has "$here/screen.txt" 'question\?:\*\* \*\*no\*\*' "the question wasn't answered"
-  has "$here/screen.txt" 'reserve.*nothing came' "neither way works, and it says so"
+  has "$here/screen.txt" 'reserve.*nothing had come' "neither way works, and it says so"
   rc "s7 refuse off" > /dev/null; rc "s7 distance 10" > /dev/null
 }
 # Stacks into a menu and back: one that lets clicks through, and one that cancels them and moves the
@@ -321,7 +321,7 @@ lobby() {
     start "lobby-$how" --server "$server" --stay 70; inside; until_in "$(now)" 'Answered.*'; sleep 20; rc "kick $player To the game" > /dev/null; finish; gone
     has "$here/screen.txt" 'World 1 of 2, which the bot was moved out of: 4 of 4' "the lobby is counted by itself"
     if [ "$how" = answers ]; then has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4 questions in the last of the 2 worlds' "yes for the server behind it"
-    else has "$here/screen.txt" 'question\?:\*\* \*\*no\*\*, asked twice in the last of the 2 worlds' "no, though the lobby answered"; fi
+    else has "$here/screen.txt" 'question\?:\*\* \*\*the worlds differ\*\*.*The last of the 2 it was in didn.t answer \(asked twice' "no yes, though the lobby answered"; fi
   done
   MSYS_NO_PATHCONV=1 docker exec "$project-second-1" rcon "s7 distance 10" > /dev/null
 }

@@ -357,8 +357,7 @@ mod tests {
         );
         assert_eq!(rig.orders(), [Order::Ask, Order::Ask, Order::Again]);
         assert!(
-            rig.text()
-                .contains("**no**, asked twice in the last of the 2 worlds"),
+            rig.text().contains("**the worlds differ**") && rig.text().contains("asked twice"),
             "{}",
             rig.text()
         );

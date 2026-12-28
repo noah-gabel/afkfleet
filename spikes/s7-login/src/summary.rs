@@ -57,10 +57,21 @@ impl World {
         }
     }
 
+    /// What the summary makes of it. One question alone can be lost: a proxy may already have taken the
+    /// server away from the bot, and nothing here sees that.
+    fn verdict(&self) -> Answer {
+        match self.answer() {
+            Answer::No if self.asked.len() == 1 => Answer::Unclear,
+            answer => answer,
+        }
+    }
+
     /// What the way in reserve did here, if it was tried.
     fn reserve(&self) -> String {
         match self.statistics.len() {
-            0 if self.open_statistics.is_some() => "; the way in reserve brought nothing".into(),
+            0 if self.open_statistics.is_some() => {
+                "; nothing had come by the way in reserve".into()
+            }
             0 => String::new(),
             count => format!("; the way in reserve worked {}", times(count)),
         }
@@ -137,14 +148,43 @@ impl Questions {
             // Asked once more for want of an answer: still the same question.
             Said::Asks => now.open = now.open.or(Some(nanos)),
             Said::Answered => now.asked.extend(now.open.take().map(after)),
-            Said::NoAnswer => {
-                now.open = None;
-                now.asked.push(Outcome::None);
-            }
+            // Only for a question that is out here: the plugin's timer of one from the world before runs on.
+            Said::NoAnswer => now.asked.extend(now.open.take().map(|_| Outcome::None)),
             Said::AsksStatistics => now.open_statistics = now.open_statistics.or(Some(nanos)),
             Said::Statistics => now.statistics.extend(now.open_statistics.take().map(after)),
             _ => {}
         }
+    }
+
+    /// The answer's words when the worlds don't agree. The last one may be a lobby that the game server
+    /// threw the bot back to, so its answer alone is neither a yes nor a no.
+    fn no_one_answer(&self) -> Option<String> {
+        let last = self.now.verdict();
+        let others = |answer| self.before.iter().any(|world| world.verdict() == answer);
+        let words = match last {
+            Answer::Yes if others(Answer::No) => "the worlds differ",
+            Answer::No if others(Answer::Yes) => "the worlds differ",
+            Answer::Yes if others(Answer::Unasked) || others(Answer::Unclear) => {
+                "not known for every world"
+            }
+            _ => return None,
+        };
+        let found = if last == Answer::Yes {
+            format!(
+                "answered {} of {} questions, and that may be only a lobby the bot was put back to",
+                answered(&self.now.asked).len(),
+                self.now.asked.len()
+            )
+        } else {
+            format!(
+                "didn't answer (asked {}, each time for five seconds), and another one did",
+                times(self.now.asked.len())
+            )
+        };
+        Some(format!(
+            "**{words}**, so go by the line for each world below. The last of the {} it was in {found}",
+            self.moves() + 1
+        ))
     }
 
     /// How often the bot was put into another world.
@@ -411,13 +451,17 @@ impl Findings {
             0 => String::new(),
             moves => format!(" in the last of the {} worlds it was in", moves + 1),
         };
-        let words = match now.answer() {
+        if let Some(words) = questions.no_one_answer() {
+            return words + &self.worlds();
+        }
+        let words = match now.verdict() {
             Answer::Yes => {
                 let alone = if answered(&now.asked).len() == 1 { ". One answer alone can be chance: a server that changes its distance by itself just then looks the same" } else { "" };
                 format!("**yes**, {} of {} questions{place}; an answer took {}{alone}", answered(&now.asked).len(), now.asked.len(), took(&now.asked))
             }
             Answer::No => format!("**no**, asked {}{place}, each time for five seconds", times(now.asked.len())),
             Answer::Unclear if now.open.is_some() => format!("**unclear**: {}{place} when the visit ended", now.count()),
+            Answer::Unclear if now.asked.len() == 1 => format!("**unclear**: asked only once{place}, and nothing came for five seconds. One question alone can be lost"),
             Answer::Unclear => format!("**unclear**: {}{place}, and the last one wasn't", now.count()),
             Answer::Unasked if self.joined.is_none() => "not asked: the bot never came into the world".into(),
             Answer::Unasked if questions.moves() > 0 => "**not known** for the world the visit ended in: the bot was moved there, and nothing was asked before the end".into(),
@@ -460,9 +504,10 @@ impl Findings {
         if asked.is_empty() {
             return match self.questions.now.answer() {
                 _ if self.questions.now.open_statistics.is_some() => {
-                    "was tried, and nothing came".into()
+                    "was tried, and nothing had come at the end".into()
                 }
                 Answer::No => "not tried: the visit ended before it".into(),
+                Answer::Yes if self.questions.moves() > 0 => "not needed in the last world".into(),
                 Answer::Yes => "not needed".into(),
                 Answer::Unasked | Answer::Unclear => "not tried".into(),
             };
@@ -801,14 +846,15 @@ mod tests {
             (Said::Asks, &[9][..], 21 * SECOND),
             (Said::NoAnswer, &[], 26 * SECOND),
         ]);
+        lines.extend(unanswered_at(30));
         let text = answer(&found(&lines));
         assert!(
-            text.contains("**no**") && !text.contains("**yes**"),
+            text.contains("**the worlds differ**") && !text.contains("**yes**"),
             "{text}"
         );
         assert!(
             text.contains("World 1 of 2, which the bot was moved out of: 4 of 4")
-                && text.contains("World 2 of 2, where the visit ended: 0 of 1"),
+                && text.contains("World 2 of 2, where the visit ended: 0 of 2"),
             "{text}"
         );
         // Moved, and answered there too.
@@ -818,6 +864,99 @@ mod tests {
         let text = answer(&found(&lines));
         assert!(
             text.contains("**yes**, 2 of 2 questions in the last of the 2 worlds"),
+            "{text}"
+        );
+    }
+
+    /// Asked at `at` seconds, and given up after five.
+    fn unanswered_at(at: u64) -> [(Said, &'static [u64], u64); 2] {
+        [
+            (Said::Asks, &[9], at * SECOND),
+            (Said::NoAnswer, &[], (at + 5) * SECOND),
+        ]
+    }
+
+    /// Behind a proxy a game server that throws the bot out often sends it back to the lobby.
+    #[test]
+    fn a_lobby_the_bot_was_thrown_back_to_makes_no_yes_and_no_no() {
+        let mut lines = vec![(Said::Distance, &[10][..], 0)];
+        lines.extend(answered_at(1));
+        lines.push((Said::World, &[], 10 * SECOND));
+        lines.extend(unanswered_at(11));
+        lines.extend(unanswered_at(19));
+        // The last world is the one that doesn't answer.
+        let text = answer(&found(&lines));
+        assert!(
+            text.contains("**the worlds differ**") && text.contains("each world below"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("**yes**") && !text.contains("**no**"),
+            "{text}"
+        );
+        // And back in the lobby, which answers.
+        lines.push((Said::World, &[], 30 * SECOND));
+        lines.extend(answered_at(31));
+        lines.extend(answered_at(35));
+        let text = answer(&found(&lines));
+        assert!(
+            text.contains("**the worlds differ**") && text.contains("each world below"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("**yes**") && text.contains("lobby"),
+            "{text}"
+        );
+        assert!(
+            text.contains("World 2 of 3, which the bot was moved out of: 0 of 2"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_world_that_threw_the_bot_out_before_the_first_question_makes_no_yes_either() {
+        let mut lines = vec![(Said::Distance, &[10][..], 0)];
+        lines.extend(answered_at(1));
+        lines.push((Said::World, &[], 10 * SECOND));
+        lines.push((Said::World, &[], 13 * SECOND));
+        lines.extend(answered_at(14));
+        let text = answer(&found(&lines));
+        assert!(
+            !text.contains("**yes**") && text.contains("**not known for every world**"),
+            "{text}"
+        );
+        assert!(
+            text.contains("each world below") && text.contains("lobby"),
+            "{text}"
+        );
+    }
+
+    /// One that the proxy had already taken away from the bot can't answer, and that isn't seen.
+    #[test]
+    fn one_question_alone_without_an_answer_is_unclear() {
+        let mut lines = vec![(Said::Distance, &[10][..], 0)];
+        lines.extend(unanswered_at(1));
+        let text = answer(&found(&lines));
+        assert!(
+            !text.contains("**no**") && text.contains("**unclear**") && text.contains("only once"),
+            "{text}"
+        );
+        lines.extend(unanswered_at(9));
+        let text = answer(&found(&lines));
+        assert!(text.contains("**no**, asked twice"), "{text}");
+    }
+
+    /// The plugin's timer of a question from the world before runs on.
+    #[test]
+    fn a_timer_that_runs_out_without_a_question_here_counts_for_nothing() {
+        let text = answer(&found(&[
+            (Said::Distance, &[10], 0),
+            (Said::Asks, &[9], SECOND),
+            (Said::World, &[], 2 * SECOND),
+            (Said::NoAnswer, &[], 6 * SECOND),
+        ]));
+        assert!(
+            text.contains("World 2 of 2, where the visit ended: no question was asked"),
             "{text}"
         );
     }
@@ -990,6 +1129,8 @@ mod tests {
             (Said::NoAnswer, &[], 6 * SECOND),
             (Said::AsksStatistics, &[], 7 * SECOND),
             (Said::Statistics, &[], 7 * SECOND + 80_000_000),
+            (Said::Asks, &[9], 9 * SECOND),
+            (Said::NoAnswer, &[], 14 * SECOND),
         ]);
         let text = found.write();
         assert!(

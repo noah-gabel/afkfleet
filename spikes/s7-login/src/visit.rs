@@ -36,6 +36,9 @@ use crate::{
 /// Bedrock 1.26.70, the one version ViaProxy 3.5.1 speaks. A server names it its own way ("26.70").
 const PROTOCOL: u32 = 2259;
 
+/// Said with Microsoft's code.
+const ONLY: &str =
+    "Enter this code only, and never one that turns up later, for example in a\n  kick's words.";
 /// What lines are counted as that nothing was asked for.
 const OUT_OF_TURN: &str = "line of the login's that the tool hadn't asked for";
 const UNMARKED: &str = "line in the plugin's form without this run's word";
@@ -98,6 +101,8 @@ struct State {
     connecting: Option<Instant>,
     /// Why the bot's session ended.
     ended: Option<DisconnectReason>,
+    /// The bot is gone, or on its way.
+    left: bool,
     events: Vec<(Instant, SessionEvent)>,
 }
 
@@ -126,6 +131,7 @@ impl Shared {
                 no_account: false,
                 connecting: None,
                 ended: None,
+                left: false,
                 events: Vec::new(),
             }),
         })
@@ -161,6 +167,12 @@ impl Shared {
         }
     }
 
+    /// The bot leaves. What the plugin says of its questions from now on counts for nothing: it gives an
+    /// open one up by its own timer, which runs on without the bot.
+    pub fn leaves(&self) {
+        self.state().left = true;
+    }
+
     /// An order goes out to the translator: from now on its answers count.
     fn asks(&self, order: Order) {
         let asked = &mut self.state().asked;
@@ -193,11 +205,11 @@ impl Shared {
                     .note("Microsoft's page and the code are shown on the screen");
                 // On the screen alone: whoever has the code could log in with it for a while.
                 return Some(format!(
-                    "\n  Open this page in a private browser window and log in with the SPARE account:\n\n      {address}?otc={code}\n\n  If it asks for a code: {code}\n  You have five minutes.\n"
+                    "\n  Open this page in a private browser window and log in with the SPARE account:\n\n      {address}?otc={code}\n\n  If it asks for a code: {code}\n  You have five minutes. {ONLY}\n"
                 ));
             }
             Line::Code(code) => {
-                return (!state.page).then(|| format!("  Microsoft's code: {code}"));
+                return (!state.page).then(|| format!("  Microsoft's code: {code}\n  {ONLY}"));
             }
             Line::LoginTimedOut => state.found.login = Login::TimedOut,
             Line::LoginFailed(reason) => {
@@ -247,6 +259,7 @@ impl Shared {
                 self.log
                     .say(&format!("The server put the bot off: \"{words}\""));
                 state.found.kicks.push(Kick { after, words });
+                state.left = true;
             }
             Line::Plugin {
                 said,
@@ -258,7 +271,9 @@ impl Shared {
                     nanos.unwrap_or_default() / 1_000_000
                 ));
                 state.found.elsewhere |= said == Said::Elsewhere;
-                state.found.questions.take(said, &numbers, nanos);
+                if !state.left {
+                    state.found.questions.take(said, &numbers, nanos);
+                }
             }
             Line::Held { level, fault } => {
                 let kind = match (level, fault) {
@@ -297,9 +312,13 @@ impl Shared {
                 state.found.died = true;
                 self.log.note("the bot died");
             }
-            SessionEvent::Disconnected(reason) => state.ended = Some(reason.clone()),
+            SessionEvent::Disconnected(reason) => {
+                state.ended = Some(reason.clone());
+                state.left = true;
+            }
             SessionEvent::ConnectionFailed(failure) => {
                 state.ended = Some(DisconnectReason::ConnectFailed { failure: *failure });
+                state.left = true;
             }
             SessionEvent::Clicked(result) => {
                 self.log.note(&format!("a click's fate: {}", result.fate))
@@ -554,6 +573,7 @@ pub async fn visit(
         },
     )
     .await;
+    shared.leaves();
     shared.found(|found| found.stayed = Some(joined.elapsed()));
     bot.session.disconnect().await;
     stay
@@ -708,6 +728,56 @@ mod tests {
             "the login is over"
         );
         assert_eq!(strange(&shared), 5);
+    }
+
+    /// A code can turn up again in a kick's words, which are the server's.
+    #[test]
+    fn a_code_is_shown_with_the_rule_to_enter_no_other() {
+        let shared = shared("rule");
+        shared.asks(Order::AddAccount);
+        let page = shared.take(page("OURCODE1"));
+        let other = self::shared("rule-code");
+        other.asks(Order::AddAccount);
+        for shown in [page, other.take(Line::Code("OURCODE1".into()))] {
+            let shown = shown.unwrap();
+            assert!(
+                shown.contains("this code only") && shown.contains("kick's words"),
+                "{shown}"
+            );
+        }
+    }
+
+    /// The plugin gives a question up by its own timer, which runs on when the bot is gone.
+    #[test]
+    fn a_question_that_was_open_when_the_bot_left_isnt_counted_as_unanswered() {
+        for name in ["left", "kicked", "closed"] {
+            let shared = shared(name);
+            shared.found(|found| found.joined = Some(Duration::ZERO));
+            let says = |said, nanos| {
+                let _ = shared.take(Line::Plugin {
+                    said,
+                    numbers: vec![9],
+                    nanos: Some(nanos),
+                });
+            };
+            says(Said::Asks, 1_000_000_000);
+            says(Said::NoAnswer, 6_000_000_000);
+            says(Said::Asks, 8_000_000_000);
+            match name {
+                "left" => shared.leaves(),
+                "kicked" => drop(shared.take(Line::Kick("Bye".into()))),
+                _ => shared.event(SessionEvent::Disconnected(
+                    DisconnectReason::ConnectionClosed,
+                )),
+            }
+            says(Said::NoAnswer, 13_000_000_000);
+            let text = shared.found(|found| found.write());
+            assert!(
+                !text.contains("**no**") && text.contains("**unclear**"),
+                "{name}: {text}"
+            );
+            assert!(text.contains("one more was still open"), "{name}: {text}");
+        }
     }
 
     #[test]

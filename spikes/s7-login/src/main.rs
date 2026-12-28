@@ -201,6 +201,7 @@ async fn run(wanted: Visit, out: &Path, account: &Account) -> bool {
         () = &mut stopped => (Some("you stopped it".into()), true),
     };
     visit.abort();
+    shared.leaves();
     println!("Cleaning up…");
     if hurry {
         // Windows gives a closed window's program about five seconds. The bot still leaves first: a server
