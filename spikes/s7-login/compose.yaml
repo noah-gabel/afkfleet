@@ -1,0 +1,46 @@
+# Spike S7, work package 1 (Plan.md P18.43): the translator for one visit with a real Bedrock login.
+# The tool starts it (src/translator.rs) and gives it its environment; it isn't meant to be started
+# by hand.
+name: afkfleet-s7-login
+
+services:
+  translator:
+    build:
+      context: translator
+      additional_contexts:
+        rig: ../s7-bedrock/translator
+    image: afkfleet-s7-login-translator:local
+    command:
+      - "--bind-address"
+      - "0.0.0.0:25568"
+      - "--backend-address"
+      - "${S7_HOST}:${S7_PORT}"
+      - "--backend-version"
+      - "Bedrock 1.26.70"
+      - "--auth-method"
+      - "ACCOUNT"
+    environment:
+      S7_LOG: "1"
+      S7_HOST: "${S7_HOST}"
+      S7_PORT: "${S7_PORT}"
+      S7_KEEP: "${S7_KEEP:-0}"
+    ports:
+      # The bot's way in, on this PC alone.
+      - "127.0.0.1:25582:25568"
+    volumes:
+      # The one folder with secrets in it, and the only thing of the PC's the container sees.
+      - type: bind
+        source: "${S7_ACCOUNT}"
+        target: /account
+    # Docker keeps no copy of what it writes: the tool reads it, through its filter.
+    logging:
+      driver: none
+    read_only: true
+    tmpfs:
+      - "/viaproxy:uid=1000,gid=1000,mode=0700"
+      # Its transport unpacks a native library here and loads it.
+      - "/tmp:uid=1000,gid=1000,mode=0700,exec"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 256
