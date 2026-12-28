@@ -1,12 +1,14 @@
 // node --test spikes/s7-login/claims/run.test.mjs
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { heard, place, prepare, Refused, read, stamp, visit } from "./run.mjs";
 
-const folder = () => mkdtempSync(join(tmpdir(), "s7-claims-"));
+const TEMP = mkdtempSync(join(tmpdir(), "s7-claims-"));
+after(() => rmSync(TEMP, { recursive: true, maxRetries: 5 }));
+const folder = () => mkdtempSync(join(TEMP, "one-"));
 const NOW = new Date(2026, 11, 28, 9, 5, 7);
 
 /** A `docker` whose container writes these lines, and the report if there's a text for it. */

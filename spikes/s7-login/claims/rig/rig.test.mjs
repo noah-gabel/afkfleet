@@ -1,10 +1,10 @@
 // node --test spikes/s7-login/claims/rig/rig.test.mjs
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { merge } from "./baseline.mjs";
 import { login, search } from "./login.mjs";
 
@@ -26,8 +26,10 @@ test("a baseline takes two logins, and the same claims in each", () => {
 
 const made = login();
 const source = made.packet.toString("latin1") + made.marks.map((mark) => mark.value).join("\n");
+const TEMP = mkdtempSync(join(tmpdir(), "s7-marks-"));
+after(() => rmSync(TEMP, { recursive: true, maxRetries: 5 }));
 function found(text) {
-  const file = join(mkdtempSync(join(tmpdir(), "s7-marks-")), "report");
+  const file = join(TEMP, "report");
   writeFileSync(file, text);
   return search(made.marks, [file], source);
 }
