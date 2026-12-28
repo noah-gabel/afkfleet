@@ -356,10 +356,45 @@ async fn is_recorded(bench: &Bench, kind: Kind, number: usize, item: &str) {
     .await;
 }
 
+/// What becomes of a selection of `slot` and the line `text` behind it, on a
+/// server that stands still meanwhile.
+async fn while_it_stands_still(bench: &Bench, slot: u8, text: &str) -> Result<(), SessionError> {
+    bench.freeze().await;
+    let answer = within("a selection and a line", async {
+        // The selection itself waits a moment at most, for the last line.
+        let selected = bench.session.perform(select(slot)).await;
+        assert_eq!(selected, Ok(()));
+        (bench.session.send_chat(message(text), Some(meant(slot)))).await
+    })
+    .await;
+    bench.thaw();
+    answer
+}
+
+/// The line `text`, meant for `slot`, once a server that stood still has caught
+/// up.
+async fn once_it_caught_up(bench: &Bench, slot: u8, text: &str) {
+    let sent = within("the next line", async {
+        loop {
+            let line = message(text);
+            let sent = bench.session.send_chat(line, Some(meant(slot))).await;
+            if sent != Err(SessionError::SlotUnconfirmed) {
+                return sent;
+            }
+        }
+    })
+    .await;
+    assert_eq!(sent, Ok(()));
+}
+
 /// The user's rule of 2026-12-28: with nothing in the slot the server has nor
 /// in the one the bot selected, no wrong item can be used. So a line goes out
-/// after its wait, though the server stands still, and is run once it goes on:
-/// line `line` before that, and the one behind it meanwhile.
+/// after its wait, though the server stands still, and is run once it goes on.
+///
+/// **Not behind a line the server may still have to run,** which may fill the
+/// slots, as `/kit` does. The bot hears that a line was read only where it
+/// asked behind it: so line `line` holds the next one back, and the one after
+/// that, with a selection behind it on a server that answers, doesn't.
 async fn with_nothing_in_the_hands(bench: &Bench, line: usize) {
     const EMPTY: [u8; 2] = [7, 8];
     let [held, wanted] = EMPTY;
@@ -370,29 +405,28 @@ async fn with_nothing_in_the_hands(bench: &Bench, line: usize) {
     })
     .await;
     selects(bench, held).await;
-    let runs = |line| {
-        message(&format!(
-            "/data modify storage afkfleet:hand met.t{line} set value \"ran\""
-        ))
-    };
-    // Behind this one the server has said that it has the slot.
-    let known = within(
+    let runs = |line| format!("/data modify storage afkfleet:hand met.t{line} set value \"ran\"");
+    let [unread, held_back, read, sent] = [line, line + 1, line + 2, line + 3];
+
+    // Behind this one the server has said that it has the slot, and nothing of
+    // the line itself.
+    let answer = within(
         "a line",
-        bench.session.send_chat(runs(line), Some(meant(held))),
+        (bench.session).send_chat(message(&runs(unread)), Some(meant(held))),
     )
     .await;
-    assert_eq!(known, Ok(()));
-    bench.freeze().await;
-    let answer = within("a selection and a line", async {
-        let selected = bench.session.perform(select(wanted)).await;
-        assert_eq!(selected, Ok(()));
-        (bench.session.send_chat(runs(line + 1), Some(meant(wanted)))).await
-    })
-    .await;
-    bench.thaw();
-
     assert_eq!(answer, Ok(()));
-    is_recorded(bench, Kind::Vanilla, line + 1, "ran").await;
+    let answer = while_it_stands_still(bench, wanted, &runs(held_back)).await;
+    assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
+
+    // The selection behind this one asks whether the server has read it.
+    once_it_caught_up(bench, wanted, &runs(read)).await;
+    selects(bench, held).await;
+    let answer = while_it_stands_still(bench, wanted, &runs(sent)).await;
+    assert_eq!(answer, Ok(()));
+    is_recorded(bench, Kind::Vanilla, sent, "ran").await;
+    let met = Kind::Vanilla.met(bench).await;
+    assert!(!met.contains_key(&held_back), "{met:?}");
 }
 
 /// A server that stands still says nothing, so nobody knows which slot a line
@@ -400,36 +434,12 @@ async fn with_nothing_in_the_hands(bench: &Bench, line: usize) {
 /// next one is.
 async fn a_server_that_stands_still(bench: &Bench, kind: Kind, first: usize) {
     is_ready(bench, OTHER).await;
-    bench.freeze().await;
-    let answer = within("a selection and a line", async {
-        // The selection itself waits a moment at most, for the last line.
-        let selected = bench.session.perform(select(WANTED)).await;
-        assert_eq!(selected, Ok(()));
-        bench
-            .session
-            .send_chat(message(&kind.line(first)), Some(meant(WANTED)))
-            .await
-    })
-    .await;
-    bench.thaw();
-
+    let answer = while_it_stands_still(bench, WANTED, &kind.line(first)).await;
     assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
+
     // A line that was sent would have been run by the time a later one is.
     let next = first + 1;
-    let sent = within("the next line", async {
-        // The server may still catch up.
-        loop {
-            let sent = bench
-                .session
-                .send_chat(message(&kind.line(next)), Some(meant(WANTED)))
-                .await;
-            if sent != Err(SessionError::SlotUnconfirmed) {
-                return sent;
-            }
-        }
-    })
-    .await;
-    assert_eq!(sent, Ok(()));
+    once_it_caught_up(bench, WANTED, &kind.line(next)).await;
     within("the next line's record", async {
         while !records(bench, kind).await.contains(&next) {
             ticks_pass(&bench.session, 1).await;
