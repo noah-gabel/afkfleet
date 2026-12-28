@@ -680,6 +680,57 @@ async fn a_queued_line_isnt_sent_with_the_slot_a_later_tick_selected(
     assert!(!did.iter().any(|did| matches!(did, Performed::Chat(_))));
 }
 
+/// A tick's line waits in the session as a proxy moves the bot, and its slot for
+/// that line. Both were for the last server; the next tick's are for the next one
+/// (Plan.md P18.37).
+#[tokio::test(start_paused = true)]
+async fn what_a_tick_left_waiting_as_the_bot_was_moved_is_nothing_for_the_next_server() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step()])).await;
+    runner.controller.delay_chat(ms(400));
+    advance(30_000).await;
+
+    runner.controller.moves();
+    advance(400).await;
+    let on_the_next_server = runner.log();
+    advance(29_600).await;
+    advance(400).await;
+
+    assert_eq!(on_the_next_server, []);
+    assert_eq!(
+        runner.log(),
+        [Performed::Chat(message("/spawn")), selection(slot(2))]
+    );
+}
+
+/// A tick's line waits in the bot's chat queue behind a person's, or the tick has
+/// yet to hear which slot the bot has, as a proxy moves the bot.
+#[rstest]
+#[case::in_the_queue(400, 0)]
+#[case::before_it(0, 400)]
+#[tokio::test(start_paused = true)]
+async fn a_ticks_line_for_the_last_server_isnt_sent_on_the_next(
+    #[case] chat_takes: u64,
+    #[case] answers_take: u64,
+) {
+    let runner = Runner::start(mode(vec![chat_step("/spawn")])).await;
+    holds(&runner.controller, 5);
+    runner.controller.delay_chat(ms(chat_takes));
+    runner.controller.delay_answer(ms(answers_take));
+    advance(29_800).await;
+    if chat_takes > 0 {
+        runner.queue.send(message("hello")).unwrap();
+    }
+    advance(200).await;
+
+    runner.controller.moves();
+    advance(400).await;
+    advance(400).await;
+
+    let mut log = runner.log();
+    log.retain(|did| *did != Performed::Observed);
+    assert_eq!(log, []);
+}
+
 #[tokio::test(start_paused = true)]
 async fn rate_limited_mode_chat_is_skipped_and_runs_again_on_schedule() {
     let levels = Levels::default();

@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
-use crate::chat::{ChatError, LineOrder, ModeChat, mode_changed};
+use crate::chat::{ChatError, LineOrder, Meant, ModeChat, mode_changed};
 use crate::clock::RuntimeClock;
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
 use crate::script::{Borrowed, Next, ScriptParts, ScriptRunner};
@@ -303,16 +303,22 @@ impl<S: SessionHandle> ModeRunner<S> {
     ///
     /// Chat may take seconds, as while it can't be signed yet, so a change of
     /// the mode `definition` ends a slot's wait for it: the slot isn't selected
-    /// then.
+    /// then. Nor is one selected, or chat sent, on another server than the one
+    /// the bot was on as the actions began (Plan.md P18.37).
     async fn perform_all(
         &mut self,
         actions: Vec<PlannedAction>,
         definition: &ModeDefinition,
     ) -> ControlFlow<()> {
-        let mut order = LineOrder::default();
-        if chat_comes_first(&actions) {
-            order = LineOrder::with(self.in_hand().await);
-        }
+        // Before the session is asked anything: a proxy may move the bot
+        // meanwhile.
+        let game = self.session.game();
+        let slot = if chat_comes_first(&actions) {
+            self.in_hand().await
+        } else {
+            None
+        };
+        let mut order = LineOrder::with(Meant { game, slot });
         for action in actions {
             match action {
                 PlannedAction::Game(action) => {
@@ -334,10 +340,13 @@ impl<S: SessionHandle> ModeRunner<S> {
                             continue;
                         }
                     }
-                    let performed = self.session.perform(action).await;
-                    if let Some(slot) = selected {
+                    let performed = if let Some(slot) = selected {
+                        let performed = self.session.perform_in(order.game(), action).await;
                         order.selected(slot, performed);
-                    }
+                        performed
+                    } else {
+                        self.session.perform(action).await
+                    };
                     match performed {
                         Ok(()) => {}
                         Err(SessionError::Closed) => {
@@ -354,7 +363,8 @@ impl<S: SessionHandle> ModeRunner<S> {
                     // The selection's failure was logged as itself.
                     debug!(%error, "mode chat skipped: the hotbar slot before it wasn't selected");
                 }
-                PlannedAction::Chat(message) => match self.chat.queue(message, order.meant()) {
+                PlannedAction::Chat(message) => match self.chat.queue(message, Some(order.meant()))
+                {
                     Ok(line) => order.queued(line),
                     // The queue closes when the session goes, so this is no
                     // fault worth a warning (ADR-0013).

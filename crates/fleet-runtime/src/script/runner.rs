@@ -29,7 +29,7 @@ use tracing::{debug, info, warn};
 use super::event::{NotSent, ScriptEvent, ScriptLog, ScriptStatus};
 use super::feed::{Fed, Life, ScriptInbox};
 use super::slot::{ScriptPrograms, ScriptSlot, ScriptTurns};
-use crate::chat::{ChatError, ChatFailure, LineOrder, ModeChat, SendOutcome, mode_changed};
+use crate::chat::{ChatError, ChatFailure, LineOrder, Meant, ModeChat, SendOutcome, mode_changed};
 use crate::clock::RuntimeClock;
 use crate::event::{FleetEvent, FleetEventKind};
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
@@ -145,9 +145,9 @@ struct Seen {
     menu: MenuView,
     /// Where the bot's leash is anchored, if it's placed.
     anchor: Option<Position>,
-    /// The hotbar slot the hook sees in the bot's hand: what its lines are
-    /// meant for. `None` of a bot nowhere.
-    hand: Option<HotbarSlot>,
+    /// The game the hook sees and the hotbar slot in the bot's hand there: what
+    /// its lines are meant for. A bot nowhere has no slot.
+    meant: Meant,
     /// Whether the session answered with the bot in its world.
     placed: bool,
 }
@@ -215,8 +215,8 @@ pub(crate) struct ScriptRunner<'a, S> {
     report: mpsc::Sender<SendOutcome>,
     /// Whether the bot lives, as far as the session said.
     alive: bool,
-    /// What the bot saw last.
-    last: Option<Snapshot>,
+    /// What the bot saw last, and what a line was meant for then.
+    last: Option<(Snapshot, Meant)>,
     /// A timer's wake isn't tried again before this.
     not_before: Option<DateTime<Utc>>,
     /// Whether the last thing the session took was a `ReleaseAll`.
@@ -501,11 +501,17 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
 
     /// Asks the session once what the bot sees.
     async fn see(&mut self) -> Result<Seen, Unseen> {
+        // Read before the answer: if a proxy moves the bot in between, what the
+        // hook asks for is refused, and never done on a server it didn't see
+        // (Plan.md P18.37).
+        let game = self.session.game();
         match self.session.observe().await {
             Ok(observation) => {
-                self.last = Some(observation.facts.clone());
+                let slot = Some(observation.facts.bot().selected);
+                let meant = Meant { game, slot };
+                self.last = Some((observation.facts.clone(), meant));
                 Ok(Seen {
-                    hand: Some(observation.facts.bot().selected),
+                    meant,
                     facts: observation.facts,
                     menu: observation.menu,
                     anchor: observation.anchor,
@@ -543,9 +549,14 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// What a hook is given when the session can't say what the bot sees:
     /// what it saw last, or a bot nowhere.
     fn unplaced(&self) -> Seen {
+        let nowhere = || {
+            let game = self.session.game();
+            (Snapshot::nowhere(), Meant { game, slot: None })
+        };
+        let (facts, meant) = self.last.clone().unwrap_or_else(nowhere);
         Seen {
-            hand: self.last.as_ref().map(|last| last.bot().selected),
-            facts: self.last.clone().unwrap_or_else(Snapshot::nowhere),
+            meant,
+            facts,
             menu: MenuView::default(),
             anchor: None,
             placed: false,
@@ -1007,7 +1018,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             | Outcome::NotDefined
             | Outcome::Over => {}
         }
-        self.perform(actions, seen.hand, stopping).await
+        self.perform(actions, seen.meant, stopping).await
     }
 
     /// Counts what a call was refused; what it was refused of its chat
@@ -1057,17 +1068,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// know. Breaks when the session has ended.
     ///
     /// The hook's chat lines and hotbar selections keep their order, and a line
-    /// behind a selection that wasn't made isn't sent ([`LineOrder`]). `hand` is
-    /// the slot the hook saw in the bot's hand.
+    /// behind a selection that wasn't made isn't sent ([`LineOrder`]). The first
+    /// line is `meant` for the slot the hook saw in the bot's hand, and all of
+    /// them for the server it saw.
     async fn perform(
         &mut self,
         actions: Vec<Action>,
-        hand: Option<HotbarSlot>,
+        meant: Meant,
         stopping: bool,
     ) -> ControlFlow<Ended> {
         // The sends of this hook that never reached the chat queue.
         let mut unsent: Vec<SendId> = Vec::new();
-        let mut order = LineOrder::with(hand);
+        let mut order = LineOrder::with(meant);
         for action in actions {
             match action {
                 Action::Log(line) => self.log(ScriptLog::Line(line)),
@@ -1320,7 +1332,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                     () = order.lines_delivered() => {}
                     () = mode_changed(self.mode, self.definition) => return None,
                 }
-                Some(session.perform(action).await)
+                Some(session.perform_in(order.game(), action).await)
             } => selected,
         };
         let Some(selected) = selected else {
@@ -1390,7 +1402,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         &mut self,
         key: Ident,
         message: ChatMessage,
-        meant: Option<HotbarSlot>,
+        meant: Meant,
     ) -> ControlFlow<Ended> {
         if !self.chat.take_token() {
             self.note(ScriptLog::NotSent {
@@ -1400,7 +1412,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             return ControlFlow::Continue(());
         }
         // Bounded by the session's own timeout.
-        match self.session.send_chat(message.clone(), meant).await {
+        let Meant { game, slot } = meant;
+        match self.session.send_chat_in(game, message.clone(), slot).await {
             Ok(()) => {
                 self.publish_kind(FleetEventKind::ModeChatSent {
                     message: message.clone(),
