@@ -371,6 +371,14 @@ impl Scene {
         assert_eq!(Way::HotbarSlot.ask(self).of(&self.session).await, Ok(()));
     }
 
+    /// The same for the hotbar slot `slot`.
+    async fn selects_slot(&self, slot: u8) {
+        let select = GameAction::SelectHotbarSlot {
+            slot: slot.try_into().unwrap(),
+        };
+        assert_eq!(within(self.session.perform(select)).await, Ok(()));
+    }
+
     /// The server's reply to a statistics request.
     fn answers_a_request(&mut self) {
         self.receives(&reply());
@@ -938,6 +946,15 @@ fn questions(packets: &[ServerboundGamePacket]) -> usize {
         .count()
 }
 
+/// The hotbar slots `packets` name, in order.
+fn named_slots(packets: &[ServerboundGamePacket]) -> Vec<u16> {
+    let named = packets.iter().filter_map(|packet| match packet {
+        ServerboundGamePacket::SetCarriedItem(held) => Some(held.slot),
+        _ => None,
+    });
+    named.collect()
+}
+
 /// Where the first packet `is` finds is among `packets`.
 fn place(
     packets: &[ServerboundGamePacket],
@@ -1171,12 +1188,8 @@ async fn a_users_text_goes_out_where_the_server_took_the_selection_back(
     sent.extend(scene.handed());
 
     assert_eq!(answer, Ok(()));
-    let named = sent.iter().filter_map(|packet| match packet {
-        ServerboundGamePacket::SetCarriedItem(held) => Some(held.slot),
-        _ => None,
-    });
     assert_eq!(
-        named.collect::<Vec<_>>().last(),
+        named_slots(&sent).last(),
         Some(&0),
         "the server has the bot's: {sent:?}"
     );
@@ -1228,22 +1241,15 @@ async fn a_text_goes_out_where_the_server_moved_a_slot_nobody_selected() {
 /// A text may wait in the bot's chat queue while a proxy moves the bot: one
 /// that's meant for a slot the fleet selected before the move isn't sent with
 /// the slot the next server gives.
-#[rstest]
 #[tokio::test]
-async fn a_text_for_a_slot_from_before_a_move_isnt_sent_with_the_next_servers(
-    #[values(true, false)] logged_in: bool,
-) {
+async fn a_text_for_a_slot_from_before_a_move_isnt_sent_with_the_next_servers() {
     let mut scene = Scene::in_the_game();
     scene.holds(0);
     scene.selects().await;
     scene.frames(1);
     scene.is_configured_anew();
-    if logged_in {
-        scene.joins_the_next_world();
-        scene.holds(0);
-    } else {
-        scene.waits_for_the_next_login();
-    }
+    scene.joins_the_next_world();
+    scene.holds(0);
     scene.handed();
 
     let answer = within(command_for(&scene, 4).of(&scene.session)).await;
@@ -1571,17 +1577,10 @@ async fn a_slot_azalea_named_before_the_login_is_no_proof_of_the_servers() {
         None => (false, Ok(())),
     };
 
-    let named = |packets: &[ServerboundGamePacket]| {
-        let named = packets.iter().filter_map(|packet| match packet {
-            ServerboundGamePacket::SetCarriedItem(held) => Some(held.slot),
-            _ => None,
-        });
-        named.collect::<Vec<_>>()
-    };
-    let last = named(&before).last().copied();
+    let last = named_slots(&before).last().copied();
     assert_eq!(last, Some(0), "azalea's own: {before:?}");
     assert_eq!(
-        named(&behind_the_login),
+        named_slots(&behind_the_login),
         [4],
         "it's news: {behind_the_login:?}"
     );
@@ -1591,6 +1590,158 @@ async fn a_slot_azalea_named_before_the_login_is_no_proof_of_the_servers() {
         "{behind_the_login:?}"
     );
     assert_eq!(answer, (true, Ok(())));
+}
+
+// --- A slot from before a move, and azalea's own (P18.36, the third review's
+// finding 1) ---
+
+/// The fleet selected `slot`, and the bot was moved: the next server hasn't
+/// placed it yet. azalea's new inventory has slot 0 selected.
+async fn moved_with(slot: u8, patience: Duration) -> Scene {
+    let mut scene = Scene::with_patience(patience);
+    scene.holds(3);
+    scene.selects_slot(slot).await;
+    scene.frames(1);
+    scene.is_configured_anew();
+    scene.waits_for_the_next_login();
+    scene.handed();
+    scene
+}
+
+/// A text that waited in the bot's chat queue has its turn before the next
+/// login. The slot the bot shows is azalea's own, and the next server may have
+/// any: the text waits for the login, and isn't sent if that takes too long.
+#[rstest]
+#[tokio::test]
+async fn before_the_next_login_a_text_for_a_slot_from_before_waits_and_isnt_sent(
+    #[values(0, 4)] slot: u8,
+) {
+    let scene = moved_with(slot, Duration::from_millis(50)).await;
+
+    let answer = within(command_for(&scene, slot).of(&scene.session)).await;
+
+    let handed = scene.handed();
+    assert_eq!(count(&handed, Way::Command), 0, "{handed:?}");
+    assert_eq!(questions(&handed), 0, "{handed:?}");
+    assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
+}
+
+/// Nor is one that waited for the last server's word as the move began.
+#[tokio::test]
+async fn a_text_that_waits_as_a_move_begins_isnt_sent_before_the_next_login() {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.holds(3);
+    scene.selects_slot(0).await;
+    let asked = scene.starts_to(command_for(&scene, 0)).await;
+    scene.is_configured_anew();
+    scene.waits_for_the_next_login();
+
+    let answer = within(asked.expect("the text waits for the server's reply")).await;
+
+    let handed = scene.handed();
+    assert_eq!(count(&handed, Way::Command), 0, "{handed:?}");
+    assert_eq!(questions(&handed), 1, "the last server's: {handed:?}");
+    assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
+}
+
+/// The login says nothing of the slot, and the server's word for it may be read
+/// a frame later. Until then the slot is azalea's own: the text asks, and names
+/// no slot to a server that has one for the bot. The reply comes behind the
+/// server's word, and the text goes out only with the slot it's meant for.
+#[rstest]
+#[case::the_same_slot(0, Ok(()))]
+#[case::another_slot(5, Err(SessionError::AnotherSlot))]
+#[tokio::test]
+async fn between_the_login_and_the_servers_slot_a_text_waits_for_its_word(
+    #[case] held: u32,
+    #[case] expected: Result<(), SessionError>,
+    #[values(true, false)] asked_before_the_login: bool,
+) {
+    let mut scene = moved_with(0, NO_END).await;
+    let asked = if asked_before_the_login {
+        let asked = scene.starts_to(command_for(&scene, 0)).await;
+        scene.receives(&login(BOT));
+        asked
+    } else {
+        scene.receives(&login(BOT));
+        scene.starts_to(command_for(&scene, 0)).await
+    };
+    let asked = now(asked.expect("a text is a job of the host's")).await;
+    let _ = scene.session.observe().await;
+    let behind_the_login = scene.handed();
+
+    scene.holds(held);
+    scene.answers_a_request();
+    let answer = match asked {
+        Ok(waits) => (true, within(waits).await),
+        Err(answer) => (false, answer),
+    };
+    let handed = scene.handed();
+
+    assert_eq!(questions(&behind_the_login), 1, "{behind_the_login:?}");
+    assert!(
+        named_slots(&behind_the_login).is_empty(),
+        "{behind_the_login:?}"
+    );
+    assert_eq!(answer, (true, expected));
+    let sent = usize::from(expected.is_ok());
+    assert_eq!(count(&handed, Way::Command), sent, "{handed:?}");
+}
+
+/// The next server is a lobby that keeps no hand: it leaves the question open,
+/// so a login there isn't held for good. The first text waits its second, and no
+/// later one waits or asks. One for another slot than the bot's isn't sent, as
+/// in every lobby.
+#[tokio::test]
+async fn behind_a_move_a_text_gets_through_a_lobby_that_says_nothing_of_a_hand() {
+    let mut scene = moved_with(4, Duration::from_millis(50)).await;
+    scene.receives(&login(BOT));
+    scene.handed();
+
+    let first = within(command_for(&scene, 0).of(&scene.session)).await;
+    let first_packets = scene.handed();
+    let second = within(command_for(&scene, 0).of(&scene.session)).await;
+    let second_packets = scene.handed();
+    let from_before = within(command_for(&scene, 4).of(&scene.session)).await;
+
+    assert_eq!(first, Ok(()));
+    assert_eq!(questions(&first_packets), 1, "{first_packets:?}");
+    assert!(named_slots(&first_packets).is_empty(), "{first_packets:?}");
+    assert_eq!(count(&first_packets, Way::Command), 1, "{first_packets:?}");
+    assert_eq!(second, Ok(()));
+    assert_eq!(second_packets.len(), 1, "alone: {second_packets:?}");
+    assert_eq!(from_before, Err(SessionError::AnotherSlot));
+    assert_eq!(scene.handed(), []);
+}
+
+/// The next server gives the slot a text from before the move is meant for, as
+/// servers do that share a player's inventory. It costs nothing, unless
+/// azalea named slot 0 before the login: the server may read that behind its own
+/// word, so the bot names its slot again and asks.
+#[rstest]
+#[case::azalea_named_none(0, 0)]
+#[case::azalea_named_slot_0(4, 1)]
+#[tokio::test]
+async fn a_text_from_before_a_move_goes_out_with_the_same_slot_once_its_sure(
+    #[case] slot: u8,
+    #[case] asks: usize,
+) {
+    let mut scene = moved_with(slot, NO_END).await;
+    let held = ClientboundSetHeldSlot { slot: slot.into() };
+    let held = ClientboundGamePacket::SetHeldSlot(held);
+    scene.receives_all([sent(&login(BOT)), sent(&held)]);
+    scene.handed();
+
+    let asked = scene.starts_to(command_for(&scene, slot)).await;
+    let first = scene.paper_answers();
+    let answer = match asked {
+        Some(asked) => within(asked).await,
+        None => Ok(()),
+    };
+
+    assert_eq!(answer, Ok(()));
+    assert_eq!(questions(&first), asks, "{first:?}");
+    assert_eq!(count(&first, Way::Command), 1 - asks, "{first:?}");
 }
 
 // --- Slots with nothing in them (P18.36, the user's rule of 2026-12-28) ---

@@ -78,7 +78,8 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// argument included; [`SessionError::AnotherSlot`] for one meant for
     /// another slot than the bot's; and [`SessionError::SlotUnconfirmed`]
     /// where the server doesn't say in time that it has the slot the bot
-    /// selected.
+    /// selected, or where a proxy moves the bot and no server has placed it by
+    /// then.
     fn send_chat(
         &self,
         message: ChatMessage,

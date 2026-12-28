@@ -32,9 +32,10 @@
 //!   ([`hands_are_empty`]; the user's decision of 2026-12-28). Not while a line
 //!   of the bot's may be unread that could fill them, on a server that answers.
 //!
-//! **Only what the fleet selected in this world counts** ([`Hand::chosen`]).
-//! For a bot that selected nothing, no line waits for a slot, and none asks for
-//! a reply.
+//! **Which line needs the slot** ([`Hand::needs_the_slot`]): one that's meant
+//! for a slot of its own, once the fleet selected one in this session; and any
+//! other, as one a user typed, once it selected one in this world. The rest go
+//! out as they are, and ask for nothing.
 //!
 //! **Between a configuration's end and the next login nothing is asked**
 //! ([`Hand::login_due`]). The bot is in the game again a moment before a server
@@ -44,6 +45,13 @@
 //! slot waits for the login. What the bot says there, the server may read behind
 //! the login: a slot's name, azalea's own among them, and a line stay unread
 //! over it.
+//!
+//! **The slot the bot shows after a configuration is azalea's own**
+//! ([`Hand::shows_nobodys_slot`]): it gives the bot a new inventory, with the
+//! first slot selected. Until the fleet selects one, or a server that has placed
+//! the bot has named one or answered, a line is neither compared with it nor
+//! sent for it, and the server hears no name of it. The line asks behind the
+//! login, and the reply comes behind the server's own word for the slot.
 //!
 //! **A dead or a sleeping bot's reply proves nothing** ([`Menus::answered`]):
 //! Paper takes no slot's name from either, and answers all the same.
@@ -156,6 +164,26 @@ impl Hand {
     /// Whether the bot waits for a login behind a configuration.
     pub(super) const fn login_due(&self) -> bool {
         self.login_due
+    }
+
+    /// Whether a line that's meant for the slot `meant` may go out only with a
+    /// slot that's sure. One with a slot of its own may be from before a move and
+    /// have waited in the bot's queue, so for it a selection in an earlier world
+    /// counts on.
+    const fn needs_the_slot(&self, meant: Option<HotbarSlot>) -> bool {
+        match self.chosen {
+            Chosen::Nowhere => false,
+            Chosen::Before => meant.is_some(),
+            Chosen::Here => true,
+        }
+    }
+
+    /// Whether nobody gave the bot the slot it shows: the fleet selected none
+    /// since the bot left the last world, and no server has placed it and said
+    /// anything of its hand since. A server names the slot before it answers, so
+    /// from its first answer on the slot isn't azalea's own.
+    fn shows_nobodys_slot(&self) -> bool {
+        self.chosen != Chosen::Here && (self.login_due || self.shown == Shown::Nothing)
     }
 
     /// The server made the player anew after its death.
@@ -292,13 +320,14 @@ impl Menus {
 /// What the server runs a line with that goes out now.
 #[derive(Debug)]
 pub(crate) enum HandForALine {
-    /// The slot the bot has selected, for all the server says; or the fleet
-    /// selected none in this world, and it's nobody's question.
+    /// The slot the bot has selected, for all the server says; or the line
+    /// needs none ([`Hand::needs_the_slot`]).
     Sure,
     /// Nobody knows, and no item can be used all the same.
     Unproven(Unproven),
-    /// Nobody knows yet: the server hasn't said that it read the slot's name.
-    /// It was asked, and the receiver hears of its next reply.
+    /// Nobody knows yet: the server hasn't said that it read the slot's name,
+    /// or which one it has. It was asked, and the receiver hears of its next
+    /// reply; or no server has placed the bot, and it hears of the login.
     Unread(watch::Receiver<()>),
     /// Nobody knows, and the line's time is up.
     Unsure,
@@ -321,32 +350,45 @@ pub(crate) enum HandForALine {
 /// have waited for longer than the move took.
 ///
 /// Before the next login nobody has the bot, and nothing is asked: the line
-/// waits, and the login wakes it.
+/// waits, and the login wakes it. Until the server has said something of the
+/// bot's hand, a slot from before the move is compared with nothing, and azalea's
+/// own is never named to a server that has one for the bot.
 ///
 /// One request more each time a line that may wait asks: a reply that got lost
 /// leaves every later one of the same game a request behind (Plan.md P18.37),
 /// and no wait makes up for it.
 pub(crate) fn hand_for_a_line(world: &mut World, bot: Entity, turn: Turn) -> HandForALine {
-    let selected = selected(world, bot);
-    let chosen = (world.get::<Menus>(bot)).map_or(Chosen::Nowhere, |menus| menus.hand.chosen);
-    if chosen != Chosen::Nowhere && turn.meant.is_some() && turn.meant != selected {
-        return HandForALine::Another;
-    }
-    if chosen != Chosen::Here {
+    let needs_the_slot =
+        (world.get::<Menus>(bot)).is_some_and(|menus| menus.hand.needs_the_slot(turn.meant));
+    if !needs_the_slot {
         return HandForALine::Sure;
     }
-    hand::name_for_a_line(world, bot);
+    let selected = selected(world, bot);
+    let is_another = turn.meant.is_some() && turn.meant != selected;
+    let nobodys = (world.get::<Menus>(bot)).is_some_and(|menus| menus.hand.shows_nobodys_slot());
+    if !nobodys {
+        if is_another {
+            return HandForALine::Another;
+        }
+        hand::name_for_a_line(world, bot);
+    }
     let (Some(menus), Some(selected)) = (world.get::<Menus>(bot), selected) else {
         return HandForALine::Unsure;
     };
-    if menus.hand.server.is(selected) {
+    if !nobodys && menus.hand.server.is(selected) {
         return HandForALine::Sure;
     }
     if (menus.hand).has_none(menus.clock.elapsed(), turn.patience) {
-        return HandForALine::Unproven(Unproven::NoHand);
+        // In a lobby too, a line goes out with no other slot than its own.
+        return if is_another {
+            HandForALine::Another
+        } else {
+            HandForALine::Unproven(Unproven::NoHand)
+        };
     }
     if turn.may_wait
-        && let Some(reply) = ask_while_unread(world, bot, Word::Slot)
+        && (nobodys || menus.gate.is_unread(Word::Slot))
+        && let Some(reply) = ask(world, bot)
     {
         return HandForALine::Unread(reply);
     }
@@ -397,15 +439,21 @@ pub(crate) fn hands_were_swapped(world: &mut World, bot: Entity) {
 
 /// If the server may not have read what the bot `said`, asks for its word that
 /// it has. The receiver hears of the next reply, from now on.
+fn ask_while_unread(world: &mut World, bot: Entity, said: Word) -> Option<watch::Receiver<()>> {
+    if !world.get::<Menus>(bot)?.gate.is_unread(said) {
+        return None;
+    }
+    ask(world, bot)
+}
+
+/// Asks the server for a reply, behind all that the bot and the server said so
+/// far. The receiver hears of the next one, from now on.
 ///
 /// Behind a configuration nothing is asked before the login, which the receiver
 /// hears of too: a proxy may drop what comes before the next server has the bot
 /// (Velocity does), and the gate would count on for a reply that never comes.
-fn ask_while_unread(world: &mut World, bot: Entity, said: Word) -> Option<watch::Receiver<()>> {
+fn ask(world: &mut World, bot: Entity) -> Option<watch::Receiver<()>> {
     let mut menus = world.get_mut::<Menus>(bot)?;
-    if !menus.gate.is_unread(said) {
-        return None;
-    }
     let reply = menus.replies.subscribe();
     if !menus.hand.login_due && menus.gate.ask() {
         world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
