@@ -14,7 +14,15 @@ const settings = () =>
 
 /** The shell patterns each hard limit needs, denied for both shell tools. */
 const SHELL = {
-  secrets: ["*secrets/*", "*target/dod-run*", "*vault-key-*", "gh auth*"],
+  // The last one is the folder a real login lies in while the user runs spike S7's login tool
+  // (Plan.md P18.43): the user's own rules, added by them on 2026-12-28.
+  secrets: [
+    "*secrets/*",
+    "*target/dod-run*",
+    "*vault-key-*",
+    "gh auth*",
+    "*target/s7-login/account*",
+  ],
   merge: ["gh pr merge*"],
   "push to main": ["git push * main*", "git push *:main*", "git push *refs/heads/main*"],
   "force push": [
@@ -81,6 +89,8 @@ const FILES = [
   "**/vault-key-*",
   "/target/dod-run/**",
   "**/target/dod-run/**",
+  "/target/s7-login/account/**",
+  "**/target/s7-login/account/**",
 ];
 
 /** Claude Code's own settings, the user's: denied for editing (an Edit rule covers Write too). */
