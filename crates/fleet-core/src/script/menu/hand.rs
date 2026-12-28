@@ -426,6 +426,18 @@ mod tests {
         Login,
     }
 
+    /// Where a move to another server is.
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+    enum Move {
+        /// Over: the bot has read the login.
+        #[default]
+        Done,
+        /// No server has placed the bot yet.
+        OnItsWay,
+        /// The next server placed the bot, which hasn't read the login yet.
+        Placed,
+    }
+
     /// A server that takes no name from a sleeping player, as Paper's, and a
     /// bot that hears of it in order. Before it has read a move's login, the
     /// bot asks nothing.
@@ -433,13 +445,10 @@ mod tests {
     struct Talk {
         has: u8,
         sleeps: bool,
-        /// Whether the bot was moved, and no server has placed it yet.
-        moving: bool,
+        moves: Move,
         up: VecDeque<Up>,
         down: VecDeque<Down>,
         bot_sleeps: bool,
-        /// Whether the bot was moved, and hasn't read the login yet.
-        login_due: bool,
         hand: ServersHand,
         gate: ClickGate,
     }
@@ -447,7 +456,9 @@ mod tests {
     impl Talk {
         /// The server has the bot as a new player, with `slot` in its hand.
         fn is_placed(&mut self, slot: u8) {
-            self.moving = false;
+            if self.moves == Move::OnItsWay {
+                self.moves = Move::Placed;
+            }
             self.has = slot;
             self.sleeps = false;
             self.down.extend([Down::Login, Down::Held(slot)]);
@@ -457,28 +468,27 @@ mod tests {
             match event {
                 Event::Moves => {
                     *self = Self {
-                        moving: true,
-                        login_due: true,
+                        moves: Move::OnItsWay,
                         gate: self.gate.clone(),
                         ..Self::default()
                     };
                     assert_eq!(self.gate.starts_anew(), None);
                 }
-                Event::Places { slot, drops } if self.moving => {
+                Event::Places { slot, drops } if self.moves == Move::OnItsWay => {
                     if drops {
                         self.up.clear();
                     }
                     self.is_placed(slot);
                 }
                 Event::Places { .. } => {}
-                Event::BotAsks if self.login_due => {}
+                Event::BotAsks if self.moves != Move::Done => {}
                 // Nobody reads the bot's packets yet, or says anything.
                 Event::ServerReads
                 | Event::ServerNames(_)
                 | Event::Sleeps(_)
                 | Event::MadeAnew { .. }
                 | Event::LogsIn(_)
-                    if self.moving => {}
+                    if self.moves == Move::OnItsWay => {}
                 Event::LogsIn(slot) => self.is_placed(slot),
                 Event::BotNames(index) => {
                     self.hand.bot_named(slot(index));
@@ -532,7 +542,7 @@ mod tests {
                 Some(Down::Login) => {
                     self.hand.entered_a_world();
                     self.bot_sleeps = false;
-                    self.login_due = false;
+                    self.moves = Move::Done;
                 }
                 None => {}
             }
@@ -574,7 +584,7 @@ mod tests {
 
             talk.happens(Event::Places { slot: 0, drops: false });
             talk.happens(Event::Sleeps(false));
-            while talk.login_due {
+            while talk.moves != Move::Done {
                 talk.happens(Event::BotReads);
             }
             talk.happens(Event::BotNames(2));
