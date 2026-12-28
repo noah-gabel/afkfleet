@@ -71,6 +71,7 @@ use crate::command_tree::MessageCommands;
 use crate::config::McConfig;
 use crate::events::{EventSink, LivenessStamps, McEvents, RespawnWatchPlugin, bridge};
 use crate::host::McHostPool;
+use crate::menu::Games;
 use crate::script::Held;
 use crate::signing::{Signing, SigningPlugin, SigningState};
 use crate::testing::{Wire, login, respawn, sent};
@@ -187,6 +188,7 @@ impl Scene {
         slot.set(client.clone());
         let config = McConfig::default();
         let pool = McHostPool::new(&config);
+        let games = client.ecs.read().resource::<Games>().clone();
         let (stop, stopped) = oneshot::channel();
         let (ended, driver_ended) = watch::channel(());
         let session = McSession::new(Parts {
@@ -200,6 +202,7 @@ impl Scene {
             app_exit_timeout: Duration::ZERO,
             signing,
             commands,
+            games,
             chat_signing_timeout: config.chat_signing_timeout,
             reply_patience: patience,
         });
@@ -924,6 +927,154 @@ async fn a_text_that_waits_when_a_configuration_starts_is_refused_and_not_sent()
     assert_eq!(log_capture::count_at(AZALEAS_SENDING, Level::ERROR, ""), 0);
 }
 
+// --- What still waits as a proxy moves the bot (P18.37) ---
+
+/// The bot is moved: the last server's replies never come, since a proxy drops
+/// them, and the next server has slot 0 for the bot.
+fn is_moved(scene: &mut Scene) {
+    scene.is_configured_anew();
+    scene.waits_for_the_next_login();
+    let held = ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot { slot: 0 });
+    scene.receives_all([sent(&login(BOT)), sent(&held)]);
+}
+
+/// A text that waits for the server's reply is for that server. A proxy that
+/// moves the bot drops the reply, and nothing is owed any more in the next game:
+/// the text isn't sent there all the same. The next server would run it, with
+/// its own item in the slot the text is meant for.
+#[rstest]
+#[tokio::test]
+async fn a_text_that_waits_for_a_reply_as_a_move_begins_isnt_sent_to_the_next_server(
+    #[values(Way::Close, Way::AnvilName)] before: Way,
+    #[values(None, Some(0))] meant: Option<u8>,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects_slot(0).await;
+    scene.opens_for(before);
+    assert_eq!(before.ask(&scene).of(&scene.session).await, Ok(()));
+    let asked = scene.starts_to(text_for(&scene, meant)).await;
+    let before_the_move = scene.handed();
+
+    is_moved(&mut scene);
+    let answer = within(asked.expect("the text waits for the server's reply")).await;
+
+    let handed = scene.handed();
+    assert_eq!(count(&before_the_move, Way::Command), 0);
+    assert_eq!(count(&handed, Way::Command), 0, "{handed:?}");
+    assert_eq!(answer, Err(SessionError::NotInWorld));
+}
+
+/// Its caller hears so as the configuration starts, not only at the next login:
+/// that may take as long as the next server does.
+#[tokio::test]
+async fn a_text_that_waits_for_a_reply_is_refused_as_soon_as_a_move_begins() {
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    let asked = scene.starts(Way::Command).await;
+
+    scene.is_configured_anew();
+    let asked = asked.expect("the text waits for the server's reply");
+    let answer = tokio::time::timeout(Duration::from_secs(2), asked).await;
+
+    assert_eq!(answer, Ok(Err(SessionError::NotInWorld)));
+}
+
+/// `chat.send(…); hotbar.select(4); chat.send("/ah sell …")`, and the bot is
+/// moved before the server has said that it read the first line. The selection
+/// was for the last server's items, and so is the line behind it.
+#[rstest]
+#[tokio::test]
+async fn a_selection_that_waits_as_a_move_begins_isnt_made_on_the_next_server(
+    #[values(None, Some(4))] meant: Option<u8>,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    assert_eq!(Way::Command.ask(&scene).of(&scene.session).await, Ok(()));
+    let selection = scene.starts(Way::HotbarSlot).await;
+    let line = scene.starts_to(text_for(&scene, meant)).await;
+    scene.handed();
+
+    is_moved(&mut scene);
+    let selection = within(selection.expect("the selection waits behind the line")).await;
+    let mut line = line.expect("the line waits behind the selection");
+    let mut early = polled(&mut line).await;
+    let _ = scene.session.observe().await;
+    scene.frames(1);
+    let handed = scene.paper_answers();
+    if early.is_none() {
+        early = Some(within(line).await);
+    }
+    let later = scene.handed();
+
+    assert_eq!(selection, Err(SessionError::NotInWorld));
+    assert_eq!(early, Some(Err(SessionError::NotInWorld)));
+    assert!(named_slots(&handed).is_empty(), "{handed:?}");
+    assert_eq!(count(&handed, Way::Command), 0, "{handed:?}");
+    assert_eq!(count(&later, Way::Command), 0, "{later:?}");
+}
+
+/// A line that waits for its signature as the move begins was given to the last
+/// server too.
+#[tokio::test]
+async fn a_line_that_waits_for_its_signature_as_a_move_begins_isnt_sent_to_the_next_server() {
+    let mut scene = Scene::in_the_game();
+    let joined = Some(tokio::time::Instant::now());
+    let signs = |signing| {
+        scene.signing.send_replace(SigningState {
+            signing,
+            in_game_since: joined,
+        });
+    };
+    signs(Signing::Pending);
+    let line = scene.starts(Way::ChatLine).await;
+
+    is_moved(&mut scene);
+    scene.signing.send_replace(SigningState {
+        signing: Signing::Ready,
+        in_game_since: joined,
+    });
+    let answer = within(line.expect("the line waits for its signature")).await;
+
+    let handed = scene.handed();
+    assert_eq!(count(&handed, Way::ChatLine), 0, "{handed:?}");
+    assert_eq!(answer, Err(SessionError::NotInWorld));
+}
+
+/// A server or a proxy may move the bot without a configuration: a login comes
+/// into the running game. It's another world with other items all the same.
+#[tokio::test]
+async fn a_text_that_waits_as_a_login_comes_into_the_running_game_isnt_sent_there() {
+    let mut scene = Scene::with_patience(Duration::from_millis(200));
+    scene.opens_for(Way::Close);
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    let asked = scene.starts(Way::Command).await;
+
+    scene.receives(&login(BOT));
+    let answer = within(asked.expect("the text waits for the server's reply")).await;
+
+    let handed = scene.handed();
+    assert_eq!(count(&handed, Way::Command), 0, "{handed:?}");
+    assert_eq!(answer, Err(SessionError::NotInWorld));
+}
+
+/// What's asked for on the next server goes out there.
+#[tokio::test]
+async fn a_text_and_a_selection_from_behind_a_move_are_for_the_next_server() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(3);
+    is_moved(&mut scene);
+    scene.handed();
+
+    let text = within(Way::Command.ask(&scene).of(&scene.session)).await;
+    let selection = scene.starts(Way::HotbarSlot).await;
+    scene.paper_answers();
+    let selection = within(selection.expect("the selection waits behind the text")).await;
+
+    assert_eq!([text, selection], [Ok(()); 2]);
+}
+
 /// Longer than a server's answer takes, and shorter than anything that waits
 /// for the bot's chat: the live case of a frozen server (`slow_trading`'s
 /// `closing`) needs the command out some seconds into the freeze.
@@ -1194,6 +1345,15 @@ async fn a_users_text_goes_out_where_the_server_took_the_selection_back(
         "the server has the bot's: {sent:?}"
     );
     assert_eq!(count(&sent, Way::Command), 1, "sent once: {sent:?}");
+}
+
+/// `/login a-password`, meant for the slot `meant`: a mode's, or a user's for
+/// none.
+fn text_for(scene: &Scene, meant: Option<u8>) -> Ask {
+    match meant {
+        Some(slot) => command_for(scene, slot),
+        None => Way::Command.ask(scene),
+    }
 }
 
 /// `/login a-password`, of a mode that had `slot` in the bot's hand.
@@ -1626,7 +1786,8 @@ async fn before_the_next_login_a_text_for_a_slot_from_before_waits_and_isnt_sent
     assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
 }
 
-/// Nor is one that waited for the last server's word as the move began.
+/// Nor is one that waited for the last server's word as the move began: it was
+/// for that server, so it doesn't wait for the login (P18.37).
 #[tokio::test]
 async fn a_text_that_waits_as_a_move_begins_isnt_sent_before_the_next_login() {
     let mut scene = Scene::with_patience(Duration::from_millis(50));
@@ -1641,7 +1802,7 @@ async fn a_text_that_waits_as_a_move_begins_isnt_sent_before_the_next_login() {
     let handed = scene.handed();
     assert_eq!(count(&handed, Way::Command), 0, "{handed:?}");
     assert_eq!(questions(&handed), 1, "the last server's: {handed:?}");
-    assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
+    assert_eq!(answer, Err(SessionError::NotInWorld));
 }
 
 /// The login says nothing of the slot, and the server's word for it may be read

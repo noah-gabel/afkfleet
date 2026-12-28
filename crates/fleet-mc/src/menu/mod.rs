@@ -84,6 +84,7 @@
 //! ADR-0051 says.
 
 mod canon;
+mod games;
 mod hand;
 mod line;
 mod lost;
@@ -146,6 +147,7 @@ use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tokio::sync::watch;
 use tracing::debug;
 
+pub(crate) use self::games::{Game, Games};
 pub(crate) use self::hand::{Dropped, drop_from_the_hand, name_before_an_action};
 use self::line::Hand;
 pub(crate) use self::line::{
@@ -208,7 +210,8 @@ pub(crate) struct Menus {
     /// facts.
     own: OwnSlots,
     /// Told of each barrier's reply, for a chat line that waits for one
-    /// ([`reply_owed`], [`hand_for_a_line`]) and a selection behind a line.
+    /// ([`reply_owed`], [`hand_for_a_line`]) and a selection behind a line; and
+    /// of the start and the end of a move, where neither waits on ([`Games`]).
     replies: watch::Sender<()>,
     /// The slot the fleet selected, and the last chat line: which goes ahead
     /// of the other ([`line`]).
@@ -311,7 +314,8 @@ impl Menus {
     }
 
     /// The server configures the bot anew: the game it was in is over, and so
-    /// is every wait for a reply of it ([`ClickGate::starts_anew`]).
+    /// is every wait for a reply of it ([`ClickGate::starts_anew`]). A chat line
+    /// or a selection that waits for one is refused at once ([`Games`]).
     fn starts_anew(&mut self) {
         let result = self.gate.starts_anew();
         if let Some(result) = result {
@@ -319,6 +323,7 @@ impl Menus {
         }
         self.own.entered_a_world();
         self.hand.starts_anew();
+        self.replies.send_replace(());
     }
 
     /// Whether the bot is in the game and no server has placed it in a world
@@ -729,6 +734,9 @@ impl Plugin for MenuPlugin {
         app.add_message::<ReceiveGamePacketEvent>()
             .add_message::<DeathEvent>()
             .init_resource::<Unread>()
+            // The session's own count takes this one's place, if there's a
+            // session (`connector::driver`).
+            .init_resource::<Games>()
             .add_observer(
                 move |spawned: On<Add<LocalEntity>>, mut commands: Commands| {
                     commands
@@ -827,11 +835,13 @@ fn read_packets(
     mut commands: Commands,
     mut packets: MessageReader<ReceiveGamePacketEvent>,
     unread: Res<Unread>,
+    games: Res<Games>,
     mut bots: Query<Screens, With<LocalEntity>>,
     healths: Query<&Health, With<LocalEntity>>,
     beds: Query<&SleepingPos, With<LocalEntity>>,
 ) {
     let mut lost = unread.into_inner().places().peekable();
+    let games = games.into_inner();
     for (before, received) in packets.read().enumerate() {
         read_lost(&mut lost, before, &mut commands, &mut bots);
         let bot = received.entity;
@@ -843,6 +853,8 @@ fn read_packets(
         // configuration's end, before the next server has said anything.
         if let ClientboundGamePacket::StartConfiguration(_) = &*received.packet {
             ended(&mut menus, &mut commands, bot);
+            // Before whoever waits for a reply hears of it.
+            games.next();
             menus.starts_anew();
         }
         let Some(mut inventory) = inventory else {
@@ -914,6 +926,10 @@ fn read_packets(
             }
             ClientboundGamePacket::Login(_) => {
                 ended(&mut menus, &mut commands, bot);
+                // Into the running game, without a configuration before it.
+                if !menus.login_due() {
+                    games.next();
+                }
                 menus.entered_a_world();
             }
             ClientboundGamePacket::Respawn(respawn) => {

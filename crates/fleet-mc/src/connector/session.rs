@@ -24,6 +24,7 @@ use crate::command_tree::MessageCommands;
 use crate::events::{BridgeControl, LivenessStamps, Phase};
 use crate::host::HostThread;
 use crate::live;
+use crate::menu::{Game, Games};
 use crate::script;
 use crate::signing::{self, Decision, Kind, SigningState};
 
@@ -74,6 +75,8 @@ struct Inner {
     signing: watch::Receiver<SigningState>,
     /// The server's commands with a message argument, published by its App.
     commands: watch::Receiver<MessageCommands>,
+    /// Which game the bot is in, counted by its App.
+    games: Games,
     /// How long after the game state chat may wait for signing.
     chat_signing_timeout: Duration,
     /// How long chat waits for a screen's or a slot's reply, and a selection
@@ -117,6 +120,7 @@ pub(super) struct Parts {
     pub(super) app_exit_timeout: Duration,
     pub(super) signing: watch::Receiver<SigningState>,
     pub(super) commands: watch::Receiver<MessageCommands>,
+    pub(super) games: Games,
     pub(super) chat_signing_timeout: Duration,
     pub(super) reply_patience: Duration,
 }
@@ -135,6 +139,7 @@ impl McSession {
                 driver_wait: parts.app_exit_timeout.saturating_add(DRIVER_GRACE),
                 signing: parts.signing,
                 commands: parts.commands,
+                games: parts.games,
                 chat_signing_timeout: parts.chat_signing_timeout,
                 reply_patience: parts.reply_patience,
                 order: RwLock::new(()),
@@ -171,6 +176,31 @@ impl McSession {
             }
         };
         async move { job?.await? }
+    }
+
+    /// [`call`](Self::call), for a call that may have waited since it was asked
+    /// for in `game`: in another game it's [`SessionError::NotInWorld`], and
+    /// nothing is done (Plan.md P18.37).
+    fn call_in<T>(
+        &self,
+        game: Game,
+        work: impl FnOnce(&Client) -> Result<T, SessionError> + Send + 'static,
+    ) -> impl Future<Output = Result<T, SessionError>> + Send + 'static
+    where
+        T: Send + 'static,
+    {
+        let games = self.inner.games.clone();
+        self.call(move |client| {
+            // The host thread counts the games, so none begins in a job.
+            if games.now() == game {
+                work(client)
+            } else {
+                debug!(
+                    "the server the bot was on when this was asked for has it no more; nothing done"
+                );
+                Err(SessionError::NotInWorld)
+            }
+        })
     }
 
     /// Logs, once per session, that chat can't go out because it can't be
@@ -254,8 +284,9 @@ impl McSession {
     ///
     /// It waits for each of them, no longer than they may wait themselves
     /// ([`send_chat`](SessionHandle::send_chat)), and then `reply_patience` at
-    /// most for the server's word that it has read the last one.
-    async fn select(&self, slot: HotbarSlot) -> Result<(), SessionError> {
+    /// most for the server's word that it has read the last one. It's for the
+    /// `game` it was asked for in: once a proxy has moved the bot, it isn't made.
+    async fn select(&self, slot: HotbarSlot, game: Game) -> Result<(), SessionError> {
         // No timeout of its own: every text and selection before it has one.
         let _turn = self.inner.order.write().await;
         let patience = self.inner.reply_patience;
@@ -268,7 +299,7 @@ impl McSession {
                 Duration::ZERO
             };
             let selected = self
-                .call(move |client| actions::select(client, slot, wait))
+                .call_in(game, move |client| actions::select(client, slot, wait))
                 .await?;
             match selected {
                 Selected::Done => return Ok(()),
@@ -306,6 +337,7 @@ impl SessionHandle for McSession {
             );
         }
         let session = self.clone();
+        let game = self.inner.games.now();
         let job = match action {
             GameAction::SelectHotbarSlot { slot } => Err(slot),
             // Its job is posted right here, as every call's is.
@@ -320,7 +352,7 @@ impl SessionHandle for McSession {
         async move {
             match job {
                 Ok(job) => job.await,
-                Err(slot) => session.select(slot).await,
+                Err(slot) => session.select(slot, game).await,
             }
         }
     }
@@ -346,12 +378,17 @@ impl SessionHandle for McSession {
     /// [`SessionError::AnotherSlot`] if the bot has another slot selected than
     /// `meant`, once the fleet selected one: nothing was sent then, since a
     /// command is run with the item in the hand (P18.36).
+    ///
+    /// Wherever it waits, it's for the server the bot was on as it was asked
+    /// for: once a proxy has begun to move the bot, it's
+    /// [`SessionError::NotInWorld`] and never sent to the next server (P18.37).
     fn send_chat(
         &self,
         message: ChatMessage,
         meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
         let session = self.clone();
+        let game = self.inner.games.now();
         async move {
             // No timeout of its own: what holds it has one ([`Self::select`]).
             let _turn = session.inner.order.read().await;
@@ -382,7 +419,7 @@ impl SessionHandle for McSession {
                 // `ChatMessage` already keeps to azalea's limits, so nothing
                 // is dropped or cut silently.
                 let chatted = session
-                    .call(move |client| {
+                    .call_in(game, move |client| {
                         // Decided on the host thread, right before the
                         // message goes out, so neither unsigned chat nor a
                         // command whose message needs a signature ever slips
