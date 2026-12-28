@@ -391,7 +391,7 @@ final class Answers {
      * bot counts one answer for each time it asks, for as long as it's on, so each still gets one.
      * By then its menu has ended with the old world, and the answer can't be an "ok" any more.
      */
-    private void worldChanged() {
+    void worldChanged() {
         this.out.stream().filter(Question::bots)
                 .forEach(question -> this.waiting.add(new Waiting(question.behind(), () -> answer(this.session))));
         this.out.clear();
@@ -410,6 +410,7 @@ final class Answers {
 
     private void askForDistance(final int distance) {
         this.last = distance;
+        Plugin.log("asks for distance " + distance);
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.REQUEST_CHUNK_RADIUS, this.session.user);
         out.write(BedrockTypes.VAR_INT, distance);
         out.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS);
@@ -458,6 +459,7 @@ final class Answers {
     }
 
     private void askForStatistics() {
+        Plugin.log("asks for the statistics");
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.COMMAND_REQUEST, this.session.user);
         out.write(BedrockTypes.STRING, COMMAND);
         out.write(BedrockTypes.COMMAND_ORIGIN_DATA, new CommandOriginData(CommandOriginType.Player, UUID.randomUUID(), ""));
@@ -479,6 +481,7 @@ final class Answers {
                 return;
             }
             wrapper.cancel();
+            Plugin.log("the statistics came");
             final PacketWrapper closed = PacketWrapper.create(ServerboundBedrockPackets.MODAL_FORM_RESPONSE, session.user);
             closed.write(BedrockTypes.UNSIGNED_VAR_INT, id);
             closed.write(Types.BOOLEAN, false); // has a response

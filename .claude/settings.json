@@ -129,6 +129,12 @@
       "Edit(/target/dod-run/**)",
       "Read(**/target/dod-run/**)",
       "Edit(**/target/dod-run/**)",
+      "Bash(*target/s7-login/account*)",
+      "PowerShell(*target/s7-login/account*)",
+      "Read(/target/s7-login/account/**)",
+      "Edit(/target/s7-login/account/**)",
+      "Read(**/target/s7-login/account/**)",
+      "Edit(**/target/s7-login/account/**)",
       "Edit(/.claude/settings*.json)",
       "Edit(~/.claude/settings*.json)"
     ]
