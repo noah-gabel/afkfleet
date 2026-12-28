@@ -1,6 +1,6 @@
 # D4: the bot's page
 
-- **Status:** draft, 2026-12-28. Nothing here is decided. The three options are built as prototypes, two reviewers have seen them, and a second round has mended what they found; the user tries all of them with one task before any question is asked (T-3).
+- **Status:** decided, 2026-12-28: option C, with D4-1 to D4-13 in [decisions.md](decisions.md). The user tried all three options with one task before any question was asked (T-3). The prototype still shows the three options with their switches; it takes the decided values when the topics are joined into one.
 - **Date:** 2026-12-28
 - **Builds on:** [D1](D1-structure.md) (the bots' column, the row over the content), [D2](D2-look-and-motion.md) (look 2, motion 2, sheets for choosing, nothing moves by itself under the pointer), [D3](D3-modes.md) (the job's card, its tasks, quick actions), [D9](D9-presets.md) (what a preset reads), [D6](D6-setup.md) (who plays as a bot, Stop during a game), the build track's [ui-contract.md](../ui-contract.md) ("A bot's live facts") and its spikes [S5](../spikes/S5.md) (the sidebar's values) and [S3](../spikes/S3.md) (the live view).
 - **Prototype:** `prototypes/`, "D4 · The bot's page", options A, B and C inside the decided structure and look.
@@ -28,20 +28,20 @@ The build track has decided what the page can know (the contract), and that chan
 - "Play as this bot" needs Manage, Stop works under Control and says whose game it ends (D6-3, D6-27).
 - Text from a Minecraft server (an item's name and lore, a sidebar's line) is shown as plain text.
 - Hearts, drumsticks and items are the app's own drawings in the friends' file, and Mojang's only in the user's own file (T-5). Pixels stay sharp.
-- Bedrock is on hold: the page leaves room for an account's edition and depends on nothing of it (T-1).
+- Bedrock was on hold while this was drafted (T-1) and isn't any more (T-7): the page shows a bot's edition (D4-7). What a Bedrock bot's page can't show is D8's.
 
 ## Who does what
 | | View | Control | Manage |
 |---|---|---|---|
 | Health, hunger, inventory, chat, timeline | sees | sees | sees |
 | The values of a shipped or shared preset (D9-4) | sees | sees | sees |
-| The values of a preset its owner hasn't shared (D9-9) | open, below | open, below | sees |
+| The values of a preset its owner hasn't shared, with their labels (D4-12) | sees | sees | sees |
 | The server's name, on a bot whose server has no preset | - | sees | sees |
 | Start, stop, restart, choosing a job, "Sell now", "Check balance", saying something from the allowed list | - | does | does |
 | "Pay out now", the receiver, a price, an amount, the schedule of what gives something away, a command off the list (D3-8, D3-11, D3-15) | - | - | does |
 | Where the bot stands | - | - | sees |
-| The live view | open, below | open, below | sees |
-| Moving an item in the inventory (new, below) | - | proposed | does |
+| The live view (D4-10) | - | - | sees |
+| Moving an item in the inventory (D4-5) | - | does | does |
 | Playing as it, taking it back; who is playing (D6-28) | - | - | does |
 
 ## What every option shares
@@ -51,7 +51,7 @@ These are the same in all three options, so that the options differ in layout al
 Ten hearts and ten drumsticks, as the game draws them, with the number beside them ("18 of 20"). The row is drawn against the most health the bot can have now. A server can raise that above ten hearts: the row then still has ten, each worth more, and the number says it ("31 of 40"). Where the server names no most, it's 20; where the health is above the most, the row is drawn against the health. While they aren't known the row shows empty outlines and "not known", never a zero.
 
 ### The preset's values
-The values the bot's preset reads from the server's sidebar. HugoSMP's sidebar has nine: balance, gems, stars, kills, deaths, clan, ping, the Keyall countdown and play time. **Which of them the page shows is the user's to say;** in the prototype each has a switch in the tuning panel, so every mix can be tried. Shown as the server writes them. Two of them change every second (ping, the countdown); the prototype's do too.
+The values the bot's preset reads from the server's sidebar. HugoSMP's sidebar has nine: balance, gems, stars, kills, deaths, clan, ping, the Keyall countdown and play time. **Which of them the page shows was the user's to say:** balance, stars, ping and play time on the page, the balance alone on a card (D4-3, D4-4). In the prototype each has a switch in the tuning panel, so every mix could be tried. Shown as the server writes them. Two of them change every second (ping, the countdown); the prototype's do too.
 
 A value the bot can't read shows the server's own text in a quieter style. A label that isn't found shows a dash, with "HugoSMP's sidebar has no line 'Stars' now" behind it. A bot without a preset has one quiet line instead of the block, as today.
 
@@ -60,14 +60,14 @@ The game's own arrangement: four armor slots and the offhand, three rows of nine
 
 - **Pointing at an item, or reaching it with the keys,** shows its name, its enchantments, its lore and its uses left. Pressing it pins that.
 - **Not known:** the slot keeps its item and fades after ten seconds. A slot never known shows a quiet placeholder. While a menu is open, the armor and the offhand keep what they showed and fade like any slot; only then a line says that they aren't known while it has a menu open. The count of used slots stays: the 36 are known.
-- **Moving an item (the user's wish):** drag it to another slot, or with the keys: Enter on the item, the arrows to the slot, Enter again. **Two slots change places, and nothing is ever laid onto a stack** (the reviews, below). The item stays drawn in its own slot, with a mark on it and one on its goal, until the server says it's there; while the move waits for the job, the mark is an hourglass. A move ends in one of three ways, each with a line: it's there; it isn't ("The server put it back."); or nobody knows ("It isn't clear whether the bread moved. The inventory shows what AfkBot1 has now."). **Proposed rules,** each a question later: it works while the bot is online and nobody plays as it; under Control; only inside the inventory (nothing is thrown away or dropped); the move waits for the job, and the job stands still for it; the slot the job uses can't be moved; a slot that isn't known can't be moved from or onto; and the page asks before something the bot wears comes off or something leaves its offhand.
+- **Moving an item (the user's wish):** drag it to another slot, or with the keys: Enter on the item, the arrows to the slot, Enter again. **Two slots change places, and nothing is ever laid onto a stack** (the reviews, below). The item stays drawn in its own slot, with a mark on it and one on its goal, until the server says it's there; while the move waits for the job, the mark is an hourglass. A move ends in one of three ways, each with a line: it's there; it isn't ("The server put it back."); or nobody knows ("It isn't clear whether the bread moved. The inventory shows what AfkBot1 has now."). **The rules, decided as D4-5:** it works while the bot is online and nobody plays as it; under Control; only inside the inventory (nothing is thrown away or dropped); the move waits for the job, and the job stands still for it; the slot the job uses can't be moved; a slot that isn't known can't be moved from or onto; and the page asks before something the bot wears comes off or something leaves its offhand.
 - **A count can be wrong** after the bot dropped something, until the server says the slot again; for a bot that stands still that can be hours. The page says nothing about that, as the game doesn't either.
 
 ### Where it stands
-For Manage: the coordinates, the dimension and the direction it looks, in one line, with "Copy". For everyone else the line isn't there.
+For Manage: the coordinates, the dimension and the direction it looks, in one line, with "Copy". For everyone else the line isn't there. Decided as D4-9: the line is behind a click, in every place on the page.
 
 ### The live view's place
-A frame with "Live view, designed later (D7)" and a switch to turn it on. Off is the state the page opens in. S3 measured the view as cheap for the bot's machine (under 1 ms a second, about 5 KB a second), so the reason isn't its cost there: an agent sends only a few bots' views at once, a person has three connections, a slow PC has to draw it, and most visits don't need it.
+A frame with "Live view, designed later (D7)" and a switch to turn it on. Off is the state the page opens in. Decided as D4-8 and D4-10: in option C the view starts when its room is opened, and a shared bot's view needs Manage. S3 measured the view as cheap for the bot's machine (under 1 ms a second, about 5 KB a second), so the reason isn't its cost there: an agent sends only a few bots' views at once, a person has three connections, a slow PC has to draw it, and most visits don't need it.
 
 ### What a bot that was never online shows
 Nothing made up: no balance, no hearts, an empty inventory with placeholders, and one line: "Nothing yet. Its health and what it carries show once it's online for the first time."
@@ -208,7 +208,7 @@ A second round of the prototype mended what both found, so that the user tries a
 - **Words:** "Click an item to keep its description open."; "inventory", not "bag"; a bot that was never online is "Not started yet".
 
 ### What the second round left open
-Small points the build showed. Each has a proposed answer and is settled with the option, unless the user wants it asked.
+Small points the build showed. Each has a proposed answer, which decisions.md lists under "D4: settled without a question"; it counts once the user has seen it.
 
 - **A quick move looks like a refusal for a moment:** on letting go the item goes back to its slot and travels once the bot has moved it. Proposed: keep it. The slot shows what the bot has, and the mark and the line say that it's on its way.
 - **"It isn't clear whether the bread moved"** stands under a grid that shows where the bread is. Proposed: once the slots are known again, the line says where it is now.
@@ -222,34 +222,35 @@ Small points the build showed. Each has a proposed answer and is settled with th
 ## Recommendation
 **Before the reviews it was C,** with B's hotbar in the band: C is the only option that answers the page's three questions in the small window without scrolling, and it gives the inventory and moving items in it the room they need.
 
-**After them it's still C, and less sure.** The two reviewers disagree, for reasons that are both sound:
-- **The player wants B,** since it's the game's own screen and needs no learning. Its faults for them were the empty stage while the view is off, the hidden earnings, and an item's text that covers its neighbours.
-- **The architecture reviewer wants C,** since B's centre depends on the live view: on D7's whole chain, on a right nobody has decided, and on a view that S3 says has no light yet and that an agent sends for only a few bots at once. For a friend with View, B's middle may be empty for good.
+**After them it was still C, and less sure.** The two reviewers disagreed, for reasons that are both sound:
+- **The player wanted B,** since it's the game's own screen and needs no learning. Its faults for them were the empty stage while the view is off, the hidden earnings, and an item's text that covers its neighbours.
+- **The architecture reviewer wanted C,** since B's centre depends on the live view: on D7's whole chain, on a right nobody had decided, and on a view that S3 says has no light yet and that an agent sends for only a few bots at once.
 
-So B is the better page once the view is there and allowed, and C is the better page on every other visit, which is most of them. **One combination answers both, and isn't built:** C as the page, and B's stage as C's "Live view" room, with hearts, hotbar and the last chat lines over the picture as the game has them. From B, C would also take the last chat lines in sight without a click, if the band has room for one.
+One combination answered both and isn't built: C as the page, and B's stage as C's "Live view" room. The user chose C and left that room to D7 (D4-1, D4-2).
 
-The user tries all three with the task before anything is asked.
+## What the user decided
+The user played A, B and C with the task on 2026-12-28 and answered one question at a time. Each answer, with what wasn't chosen and why, is in [decisions.md](decisions.md).
 
-## Open questions for the user
-Asked one at a time, after the options were tried.
+| | Decided | |
+|---|---|---|
+| The option | C: one glance, then rooms | D4-1 |
+| What the "Live view" room holds | Decided in D7 | D4-2 |
+| HugoSMP's values on the page | Balance, stars, ping, play time | D4-3 |
+| HugoSMP's values on a card | Balance alone | D4-4 |
+| Moving items | Under Control, by the second round's rules; it ships once the arbiter exists and the swap move has passed its test | D4-5 |
+| Health and hunger on a card | Yes, both | D4-6 |
+| The edition | "Java" or "Bedrock" on every bot, always; Bedrock is no longer on hold | D4-7, T-7 |
+| When the live view starts | When its room is opened; it stops when the room is left | D4-8 |
+| Where the bot stands | Behind a click, with "Copy", for Manage | D4-9 |
+| The live view of a shared bot | Needs Manage | D4-10 |
+| A stopped bot | "It isn't online", and nothing it had | D4-11 |
+| A private preset's values | Numbers and labels, for everyone who sees the bot; it widens D9-9 | D4-12 |
+| The hotbar while the Inventory room is open | In the band and in the room, both | D4-13 |
 
-1. **Which option,** or the combination above.
-2. **Which of the sidebar's nine values the page shows, and which a bot's card shows.** The answer is written into HugoSMP's shipped preset: nothing is stored per person or on the PC, so each preset says for itself which of its lines shows where. The ping and the countdown change every second, so they aren't for a card.
-3. **Moving items,** asked as the review proposes it and as the second round built it: under Control; two slots swap and nothing merges; the move waits for the job, and the job stands still for it; the slot the job uses is refused while it uses it; the page asks before armor or a held offhand is taken off; nothing moves while somebody plays as the bot; throwing an item away is never possible from the app at first. If a job doesn't check its item before it sells, moving needs Manage.
-4. **Health and hunger on the overview's cards:** yes or no. It's cheap: one watch covers every bot.
-5. **The edition:** "Java" on every bot today says nothing, since every bot is Java. Show it only once a fleet has both, or always.
-6. **The live view:** off when the page opens (proposed), or on.
-7. **Where the bot stands:** always in sight for Manage, or behind a click, since a screen can be shared or filmed. One answer for every place on the page, the job's card included. And whether "Copy" stays: it puts the place into a clipboard that has a history.
-8. **The live view on a shared bot:** only for Manage, like the coordinates, or for everyone who sees the bot. It shows the base itself.
-9. **A stopped bot:** "It isn't online" and nothing else (built as the default), or what it last carried, which the server would have to store, and which would then have to say since when.
-10. **A private preset's values for somebody with View:** without their labels, or not at all.
-11. **Enter on a slot:** lifts the item (built), or pins it like a click, with "Move it" as the one way to lift by keys.
-12. **A machine too old for live facts:** balance and stars can't be shown, but the job's card still shows "Sold today" and "Earned today", which the server counts itself. Is that right, or does it confuse?
-13. **Only if C is chosen:** whether the band leaves its hotbar out while the inventory's room is open, and whether the head's line for the preset is needed in a small window, where the band and the head leave the room 227 px.
-14. **Only if B is chosen:** whether the job needs a button of its own beside "Timeline", and what the stage shows while the view is off.
+**Where the user chose against the recommendation:** the values (the design track had proposed gems and the Keyall countdown, and neither ping nor play time), the card's values (balance and stars), "Copy" at the place (none), and a private preset's values (nothing of them). What the design track settled itself is listed in decisions.md under "D4: settled without a question".
 
 ## What the build track would have to deliver
-To be written into [needs.md](needs.md) once the questions are answered. **Told to the user before any decision, since two of these aren't built and one isn't tried:**
+Written into [needs.md](needs.md), "D4: the bot's page", after the decisions; this is the list as it stood before them. **Told to the user before any decision, since two of these aren't built and one isn't tried:**
 
 - **Moving an item needs S6's arbiter,** which isn't built: without it a move stops a farm that holds a button. Until then moving could only be offered on a bot whose job holds nothing.
 - **A move from number-key swaps is reasoned, not run.** It needs a test on Paper with a disconnect after each click before anybody promises that nothing can be dropped.
@@ -263,6 +264,31 @@ The rest, by part:
 - **Not in the contract yet:** every value on the page. They wait for the sidebar's reader (P18.11) and for presets (P18.13).
 
 ## How this will be tested
-After the decision: acceptance criteria, and one task a friend must manage without help.
+### Acceptance criteria
+The bot's page is right when all of these hold.
 
-**The task the user tries every option with:** "BerryBot is selling. Is it healthy? How much money does it have? Put its bread into the hand it doesn't use. And what did the server last tell it?"
+1. **One glance at 800×600:** without scrolling or a click, the page shows whether the bot is online and doing its job, its health and hunger, the preset's values for the page, its hotbar and its job's line. They stay in sight whichever room is open.
+2. **A bot that isn't doing its job is seen at once:** online and not on its spot, or with a fault, says so in the warning colour in the band, with what it means ("It isn't selling.").
+3. **Nothing is made up:** a value, a slot or the health that isn't known looks not known and is never shown as zero or empty. A slot keeps what it showed and fades after ten seconds. No count is taken from slots that aren't known. A menu that the bot opens changes nothing on the page for ten seconds.
+4. **The values are the preset's:** HugoSMP's page shows balance, stars, ping and play time, and a card the balance alone, as the server writes them. A value that can't be read shows the server's own text, marked as such; a line that's missing shows a dash and says why. No setting of a person or a PC changes which values show.
+5. **An item says what it is:** pointing at it or reaching it by the keys shows its kind, count, enchantments, lore and uses left; a press keeps that open. Every text of a server is plain text, and the app's own sentences never carry a name a server gave.
+6. **A move never loses an item:** two slots change places and nothing merges; the item stays drawn in its slot until the server says it's there; the move waits for the job and the job goes on afterwards; it ends as there, put back or not clear, each with a line, and always ends. A test on a Paper server with a disconnect after each click shows that nothing is dropped.
+7. **What can't be moved says why, before or at the try:** a slot that isn't known, the slot the job uses, any item while somebody plays as the bot, while the bot isn't online, and for someone without Control, with who can give the right.
+8. **The page asks before armor or the offhand's item comes off,** with the safe answer first, and Escape means the same.
+9. **By the keys alone:** the whole task below can be done without a mouse, the grid is one Tab stop, and every stop shows its focus whole.
+10. **Where it stands** is shown to nobody below Manage and to Manage only after a press, in every place on the page; it's hidden again when the page is left. The live view follows the same right, and below Manage its room says who can give it.
+11. **The live view** runs only while its room is open, and a page never starts one by itself in another room.
+12. **A bot that isn't online** shows that sentence and nothing it had; one that was never online says "Not started yet" and shows no balance, no hearts and no items.
+13. **Without a connection to the fleet** everything is marked as the last known, the bot "Was online", and nothing that would change something can be pressed.
+14. **A private preset's** values and their labels are shown to everyone who sees the bot; its commands, titles, button names and replies reach nobody below Manage, but for the commands' names where a job is set (D9-14).
+15. **The edition** stands on every bot, on its page and its card.
+16. **Both themes, both window sizes:** every text and control of the page holds its contrast limit at 800×600 and 1100×720, light and dark, and with "Reduce motion" nothing travels.
+
+### The task a friend must manage without help
+Given to a friend who has never seen the app and can't code, signed in as a normal user with one bot that's online and selling:
+
+> "Your bot is selling. Is it healthy? How much money does it have? Put its bread into the hand it doesn't use. And what did the server last tell it?"
+
+Passed when they answer the three questions rightly and the bread is in the offhand, without help and without a wrong answer about whether the bread moved. **Until the arbiter exists the third part is left out,** and the friend is asked instead what the bot holds in its hand.
+
+The same task is the one the user tried every option with.
