@@ -24,11 +24,11 @@ The port is 19132 unless you add one (`mc.example.com:19133`). What happens:
 1. It says what it's about to do and waits for you to type `yes`.
 2. It builds the translator's image (a few minutes the first time) and starts it.
 3. It asks the server for its version, without an account. A server that can't be reached this way ends the run here, and no login is asked for.
-4. It shows Microsoft's address and a code. Open the address in your browser, log in with the spare account and confirm. You have five minutes. ViaProxy logs in with the Android game's client ID, so the page and the account's list of devices presumably speak of Minecraft on Android.
+4. It shows Microsoft's address and a code. Open the address in a private browser window, log in with the spare account and confirm. You have five minutes. ViaProxy logs in with the Android game's client ID, so the page and the account's list of devices presumably speak of Minecraft on Android.
 5. The bot joins and stays 120 seconds (`--stay 30` to `--stay 900`). It doesn't chat, walk or mine. The plugin asks its question, four times if the server answers. If it doesn't, the bot runs the one command `/geyser statistics`, which is the plugin's way in reserve.
 6. It leaves, deletes the login and prints the summary.
 
-Ctrl-C ends it at any point, and the login is deleted then too.
+Ctrl-C ends it at any point, and the login is deleted then too. If you go again straight away, a server may say that the account is still logged in; wait half a minute.
 
 ### The menu trial
 
@@ -38,7 +38,7 @@ Only with a switch, and best as a second visit:
 cargo run --locked -- --server mc.example.com --menu /sell --stacks 2
 ```
 
-First put exactly that many stacks (2 or 3) of **one** cheap item into the account's inventory. After 26 seconds in the world the bot runs your command, moves the stacks into the menu's free slots and takes them back, once as a batch and once one by one, and closes the menu. It never clicks a slot that held something when the menu opened, so it never presses a button. It refuses commands that look as if they sell at once, such as `/sellall`; it can't know every plugin's, so name one that only opens a menu.
+First put exactly that many stacks (2 or 3) of **one** cheap item into the account's inventory. After 26 seconds in the world the bot runs your command, moves the stacks into the menu's free slots and takes them back, once as a batch and once one by one, and closes the menu. The summary lists each step with its fate and its time. `rejected` alone is no failure there: a menu that moves the stacks itself reads so. Where the stacks are afterwards is what counts. It never clicks a slot that held something when the menu opened, so it never presses a button. It refuses commands that look as if they sell at once, such as `/sellall`; it can't know every plugin's, so name one that only opens a menu.
 
 ### Two visits with one login
 
@@ -70,7 +70,7 @@ Whether a proxy such as Velocity stands in front of the server is **a guess**: f
 
 ## The network
 
-- The translator's container calls Microsoft's, Xbox's, PlayFab's and Minecraft's login services, and the server you name.
+- The translator's container calls Microsoft's, Xbox's, PlayFab's and Minecraft's login services, and the server you name. Resource packs are declined, so no pack's address is called. ViaVersion inside ViaProxy would also ask its own server for updates at every start; that name leads back into the container.
 - It listens on `127.0.0.1:25582` alone, and the bot connects only there.
 - Building needs the crates in `Cargo.lock`, ViaProxy 3.5.1 from GitHub and a Java image, both by the checksums the rig uses.
 
@@ -93,10 +93,10 @@ Most likely first. None of this could be tried on the rig.
 `rig/run.sh` tries all of it without an account: a stand-in for Microsoft (`rig/Microsoft.java`) hands out made-up tokens with markers in them, on a network without a way out. It starts containers and refuses to run while another job has them.
 
 ```
-rig/run.sh up            # Paper, Geyser and the stand-in
-rig/run.sh all           # every case
-rig/run.sh proxied proxy # the same server behind Velocity
-rig/run.sh down
+bash rig/run.sh up all               # Paper, Geyser and the stand-in, and every case
+bash rig/run.sh down proxied proxy   # the same server behind Velocity
+bash rig/run.sh down plugin neither  # Geyser as a plugin in the server, which refuses /geyser
+bash rig/run.sh down
 ```
 
 Each run's output is in a new folder under `target/s7-login-tests/`.

@@ -189,7 +189,11 @@ function check(saves, paths) {
     );
   let [seen, bytes, bad] = [0, 0, 0];
   for (const file of paths.flatMap((path) => [...files(path)])) {
-    const text = readFileSync(file).toString("latin1").toLowerCase();
+    // The one place for the server's name: the question before the visit, which repeats what was typed.
+    const text = readFileSync(file)
+      .toString("latin1")
+      .replace(/^This joins play\.s7-rig-server\.test(:\d+)? ONCE /m, "")
+      .toLowerCase();
     seen++;
     bytes += text.length;
     for (const [name, piece] of needles) {

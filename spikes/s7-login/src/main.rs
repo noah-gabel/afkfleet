@@ -156,7 +156,9 @@ async fn run(wanted: Visit, out: &Path, account: &Account) -> bool {
     visit.abort();
     println!("Cleaning up…");
     if hurry {
-        // Windows gives a closed window's program about five seconds.
+        // Windows gives a closed window's program about five seconds. The bot still leaves first: a server
+        // keeps one that only falls silent, and turns the next visit away for it.
+        leave(&open, std::time::Duration::from_secs(1)).await;
         translator::remove().await;
     }
     let gone = end(&open, account, keep, &shared).await;
@@ -178,17 +180,21 @@ async fn run(wanted: Visit, out: &Path, account: &Account) -> bool {
     gone && !early
 }
 
+async fn leave(open: &Open, patience: std::time::Duration) {
+    use fleet_core::mc::SessionHandle as _;
+    let session = open.lock().await.session.take();
+    if let Some(session) = session {
+        let _ = tokio::time::timeout(patience, session.disconnect()).await;
+        // Its goodbye has to get through the translator.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+}
+
 /// Ends the bot and the translator, and then the login, in this order: ViaProxy writes the login anew
 /// as long as it runs.
 async fn end(open: &Open, account: &Account, keep: bool, shared: &Shared) -> bool {
-    use fleet_core::mc::SessionHandle as _;
-    let (session, translator) = {
-        let mut open = open.lock().await;
-        (open.session.take(), open.translator.take())
-    };
-    if let Some(session) = session {
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), session.disconnect()).await;
-    }
+    leave(open, std::time::Duration::from_secs(3)).await;
+    let translator = open.lock().await.translator.take();
     if let Some(translator) = translator {
         translator.stop().await;
     }

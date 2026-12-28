@@ -18,7 +18,7 @@ RUN --network=none set -eu; \
 
 FROM jdk
 COPY --from=plugin --chmod=644 /ViaProxy.jar /ViaProxy.jar
-COPY --from=plugin --chmod=644 /s7-login.jar /app/plugins/s7-login.jar
+COPY --from=plugin --chmod=755 /s7-login.jar /app/plugins/s7-login.jar
 COPY --from=rig --chmod=644 ViaLoader/viabedrock.yml /app/viabedrock.yml
 COPY --chmod=755 run.sh /run.sh
 # Mounted at the start: /viaproxy in memory, /account from the PC.

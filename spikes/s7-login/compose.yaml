@@ -27,6 +27,9 @@ services:
     ports:
       # The bot's way in, on this PC alone.
       - "127.0.0.1:25582:25568"
+    # ViaVersion inside ViaProxy asks its own server for a newer version at every start, and no setting
+    # of it stops that here. The name leads back into the container, so nothing is asked.
+    extra_hosts: ["update.viaversion.com:127.0.0.1"]
     volumes:
       # The one folder with secrets in it, and the only thing of the PC's the container sees.
       - type: bind

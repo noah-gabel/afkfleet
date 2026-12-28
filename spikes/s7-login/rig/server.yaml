@@ -23,6 +23,8 @@ services:
           - 20ca2.playfabapi.com
           - authorization.franchise.minecraft-services.net
           - multiplayer.minecraft.net
+          # A server whose certificate is for another name.
+          - wrong.s7-rig-server.test
     healthcheck:
       test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/443"]
       start_period: 60s

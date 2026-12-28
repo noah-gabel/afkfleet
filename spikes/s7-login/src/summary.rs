@@ -230,9 +230,9 @@ impl Findings {
 
     fn stay(&self) -> String {
         let Some(joined) = self.joined else { return "never".into() };
-        let stayed = self.stayed.unwrap_or_default();
         let died = if self.died { "; the bot died there" } else { "" };
-        format!("after {}, for {} of {} s{died}", seconds(joined), stayed.as_secs(), self.wanted_stay.as_secs())
+        let stayed = self.stayed.map_or("until the visit was stopped".into(), |stayed| format!("for {} of {} s", stayed.as_secs(), self.wanted_stay.as_secs()));
+        format!("after {}, {stayed}{died}", seconds(joined))
     }
 
     fn answer(&self) -> String {
@@ -250,7 +250,8 @@ impl Findings {
             return match self.questions.answers() {
                 _ if self.questions.open_statistics.is_some() => "was tried, and nothing came".into(),
                 Some(false) => "not tried: the visit ended before it".into(),
-                _ => "not needed".into(),
+                Some(true) => "not needed".into(),
+                None => "not tried".into(),
             };
         }
         format!("works, {}; it took {}", times(asked.len()), took(asked))
@@ -280,6 +281,9 @@ impl Menu {
         for step in &self.steps {
             let took = step.took.map_or("-".into(), milliseconds);
             let _ = writeln!(out, "| {} | {} | {took} |", step.what, step.fate);
+        }
+        if self.steps.iter().any(|step| step.fate == "rejected") {
+            let _ = writeln!(out, "\n`rejected` alone is no failure: the slots didn't end as the click by itself would have left them. A menu that moves the stacks itself reads so. Go by where the stacks are.");
         }
         if let Some(why) = self.stopped {
             let _ = writeln!(out, "\nIt stopped before its end: {why}.");
@@ -490,6 +494,14 @@ mod tests {
     }
 
     #[test]
+    fn a_visit_stopped_in_the_world_claims_no_time_there() {
+        let mut found = whole();
+        found.stayed = None;
+        let text = found.write();
+        assert!(text.contains("until the visit was stopped") && !text.contains("0 of 120 s"), "{text}");
+    }
+
+    #[test]
     fn a_visit_that_never_joined_says_why_and_claims_nothing() {
         let mut found = Findings::new(Duration::from_secs(120));
         found.status = Status::None("refused");
@@ -497,6 +509,7 @@ mod tests {
         let text = found.write();
         assert!(text.contains("the server's port is closed") && text.contains("not asked"), "{text}");
         assert!(!text.contains("**yes**") && !text.contains("**no**"), "{text}");
+        assert!(!found.write().contains("not needed"), "nothing was asked, so nothing shows that the reserve isn't needed");
     }
 
     #[test]
@@ -505,11 +518,12 @@ mod tests {
         found.menu = Some(Menu {
             stacks: 2,
             rows: Some(4),
-            steps: vec![Step { what: "2 stacks in, as one batch".into(), fate: "ok".into(), took: Some(Duration::from_millis(62)) }],
+            steps: vec![Step { what: "2 stacks in, as one batch".into(), fate: "ok".into(), took: Some(Duration::from_millis(62)) }, Step { what: "stack 1 back".into(), fate: "rejected".into(), took: None }],
             all_back: Some(false),
             stopped: None,
         });
         let text = found.write();
         assert!(text.contains("2 stacks in, as one batch") && text.contains("62 ms") && text.contains("NOT all back"), "{text}");
+        assert!(text.contains("`rejected` alone is no failure"), "{text}");
     }
 }

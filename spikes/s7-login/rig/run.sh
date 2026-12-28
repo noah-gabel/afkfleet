@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tries the login tool against the rig, without Microsoft and without a real server. Test-only.
-#   rig/run.sh up | proxied | down | all | proxy | <case>...
+#   rig/run.sh up | proxied | plugin | down | all | proxy | neither | <case>...
 # It starts containers, so it refuses to run unless the orchestrator's lock names this work.
 # It deletes no file: each run writes into a new folder under target/s7-login-tests/, and the saved
 # login (markers, no account) goes by the tool's own --forget.
@@ -30,6 +30,7 @@ project=afkfleet-s7-login-rig
 translator=afkfleet-s7-login-translator
 plain=(-p "$project" -f ../s7-bedrock/compose.yaml -f rig/server.yaml)
 proxied=(-p "$project" -f ../s7-bedrock/compose.yaml -f ../s7-bedrock/compose.proxy.yaml -f rig/server.yaml -f rig/proxied.yaml)
+within=("${plain[@]}" -f ../s7-bedrock/compose.plugin.yaml -f rig/plugin.yaml)
 failed=0
 
 rc() { MSYS_NO_PATHCONV=1 docker exec "$project-paper-1" rcon "$1" 2> /dev/null; }
@@ -64,8 +65,8 @@ save() {
   for _ in $(seq 240); do [ "$(stat -c %s "$out/account/saves.json" 2> /dev/null || echo 0)" -gt 3000 ] && break; sleep 0.25; done
   cp "$out/account/saves.json" "$results/$name.saves.json"
 }
-secrets() {
-  if node rig/secrets.mjs check "$(native "$results/$1.saves.json")" "$(native "$here")"; then ok "nothing of the account in what the tool wrote"
+secrets() {  # in the case's folder, and in every file the tool ever left beside the account's folder
+  if node rig/secrets.mjs check "$(native "$results/$1.saves.json")" "$(native "$here")" $(ls -d "$out"/*.log "$out"/*.md | while read -r file; do native "$file"; done); then ok "nothing of the account in what the tool wrote"
   else bad "nothing of the account in what the tool wrote"; fi
 }
 
@@ -117,13 +118,20 @@ refused() {
   if [ "$(cat "$here/lines.txt")" -gt 0 ]; then ok "without the filter the marker is in $(cat "$here/lines.txt") lines"; else bad "without the filter the marker shows"; fi
   "$tool" --forget; mode ok
 }
-# A server whose view distance doesn't follow the client, and then one that refuses /geyser too.
+# A server whose view distance doesn't follow the client.
 unanswered() {
   mode ok
   rc "s7 distance 8 8" > /dev/null; visit unanswered --server "$server" --stay 40; gone
   has "$here/screen.txt" 'question\?:\*\* \*\*no\*\*' "the question wasn't answered"
   has "$here/screen.txt" 'reserve.*works' "the way in reserve works"
-  rc "s7 refuse on" > /dev/null; visit unanswered-both --server "$server" --stay 40; gone
+  rc "s7 distance 10" > /dev/null
+}
+# With Geyser inside the server (`rig/run.sh plugin` first): it answers, and then it refuses /geyser too.
+neither() {
+  mode ok; visit inside --server "$server" --stay 30; gone
+  has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4' "the question was answered, four times"
+  rc "s7 distance 8 8" > /dev/null; rc "s7 refuse on" > /dev/null; visit neither --server "$server" --stay 40; gone
+  has "$here/screen.txt" 'question\?:\*\* \*\*no\*\*' "the question wasn't answered"
   has "$here/screen.txt" 'reserve.*nothing came' "neither way works, and it says so"
   rc "s7 refuse off" > /dev/null; rc "s7 distance 10" > /dev/null
 }
@@ -161,7 +169,7 @@ stopped() {
   local how; mode ok
   for how in ctrl-c kill; do
     begin "stopped-$how"
-    pwsh -NoProfile -c "Start-Process pwsh -WindowStyle Hidden -Wait -ArgumentList '-NoProfile','-File','$(native "$PWD/rig/stop.ps1")','$how','$(native "$tool")','$(native "$here/screen.txt")','\"--server $server --stay 60\"'"
+    S7_ARGUMENTS="--server $server --stay 60" pwsh -NoProfile -c "Start-Process pwsh -WindowStyle Hidden -Wait -ArgumentList '-NoProfile','-File','$(native "$PWD/rig/stop.ps1")','$how','$(native "$tool")','$(native "$here/screen.txt")'"
     take; for _ in $(seq 40); do [ -z "$(docker ps -aq --filter "name=$translator")" ] && break; sleep 0.5; done; ended
     has "$here/screen.txt" "^>>> $how" "it was stopped with the bot in the world"
     if [ "$how" = ctrl-c ]; then has "$here/screen.txt" 'It ended early: you stopped it' "it says that it was stopped"; gone
@@ -177,10 +185,21 @@ listed() {
 # Servers that can't be reached this way: no login is asked for.
 nobody() {
   local codes; codes=$(asked oauth20_connect)
-  visit nobody-name --server nobody.s7-rig-server.test; has "$here/screen.txt" 'It ended early' "an unknown name"; gone
-  visit nobody-port --server "$server:19199"; has "$here/screen.txt" 'It ended early' "a closed port"; gone
-  visit nobody-listed --server "$(MSYS_NO_PATHCONV=1 listed)"; has "$here/screen.txt" 'It ended early' "a server on ViaBedrock's list"; gone
+  visit nobody-name --server nobody.s7-rig-server.test; has "$here/screen.txt" "$(reason name)" "an unknown name"; gone
+  visit nobody-port --server "$server:19199"; has "$here/screen.txt" "$(reason refused)" "a closed port"; gone
+  visit nobody-listed --server "$(MSYS_NO_PATHCONV=1 listed)"; has "$here/screen.txt" "$(reason listed)" "a server on ViaBedrock's list"; gone
+  # Something else than a Bedrock server over HTTPS, and the same under a name its certificate hasn't.
+  visit nobody-other --server multiplayer.minecraft.net:443; has "$here/screen.txt" "$(reason notfound)" "HTTPS works, and no server is behind it"; gone
+  visit nobody-certificate --server wrong.s7-rig-server.test:443; has "$here/screen.txt" "$(reason certificate)" "a wrong certificate is refused"; gone
+  check "and that one was never asked in plain HTTP" "$(docker logs "$project-discovery-1" 2>&1 | grep -c wrong.s7-rig)" 0
   check "no login was asked for" "$(asked oauth20_connect)" "$codes"
+}
+# The beginning of the words the tool has for one reason, out of its own source.
+reason() { sed -n "s/^ *\"$1\" => \"\(.\{25\}\).*/\1/p" src/visit.rs; }
+# The code is there and nobody enters it: ViaProxy gives up after five minutes.
+nocode() {
+  mode wait; visit nocode --server "$server" --stay 30; mode ok; gone; ended
+  has "$here/screen.txt" 'nobody entered the code within five minutes' "it says that nobody entered the code"
 }
 # With a Velocity in front (`rig/run.sh proxied` first).
 proxy() {
@@ -194,10 +213,11 @@ for what in "$@"; do
   case $what in
     up) memory; CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 cargo build --locked && docker compose "${plain[@]}" up -d --build --wait paper discovery geyser || exit 1 ;;
     proxied) memory; export S7_JAVA=velocity S7_KIND=-proxied; docker compose "${proxied[@]}" up -d --build --wait paper discovery velocity geyser || exit 1 ;;
+    plugin) memory; docker compose "${within[@]}" up -d --build --wait --remove-orphans paper discovery || exit 1 ;;
     # This project's own containers, network and volumes, and nobody else's.
     down) docker compose "${proxied[@]}" down --volumes --remove-orphans ;;
-    all) login; kept; planted; refused; unanswered; menu; kick; stopped; nobody ;;
-    login | kept | planted | refused | unanswered | menu | kick | stopped | nobody | proxy) $what ;;
+    all) login; kept; planted; refused; unanswered; menu; kick; stopped; nobody; nocode ;;
+    login | kept | planted | refused | unanswered | menu | kick | stopped | nobody | nocode | proxy | neither) $what ;;
     *) echo "no $what"; exit 2 ;;
   esac
 done

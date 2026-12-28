@@ -179,7 +179,9 @@ impl Run<'_> {
         }
         sleep(SETTLE).await;
         let screen = self.screen().await?;
-        if put_in(&screen, &self.free, &self.ours).is_empty() && screen.cursor().is_none() {
+        let (there, with_bot) = (put_in(&screen, &self.free, &self.ours).len(), self.own(&screen).len());
+        self.step("where they are then".into(), format!("{there} in the menu, {with_bot} with the bot"), None);
+        if there == 0 && screen.cursor().is_none() {
             return Ok(());
         }
         Err("the menu doesn't give a stack back")

@@ -26,6 +26,9 @@ use crate::{
     words::Private,
 };
 
+/// Bedrock 1.26.70, the one version ViaProxy 3.5.1 speaks. A server names it its own way ("26.70").
+const PROTOCOL: u32 = 2259;
+
 /// What the tool, the translator's lines and the bot's events share.
 pub struct Shared {
     pub log: Log,
@@ -213,7 +216,7 @@ fn why(reason: &DisconnectReason, kicked: bool) -> String {
 fn no_status(why: &str) -> &'static str {
     match why {
         "listed" => "ViaBedrock has this server on its list of servers that ban players who join this way: don't try it with an account",
-        "name" => "the server's name isn't known: is it spelled right, and is it the address Bedrock players use?",
+        "name" => "the server's name isn't known: check its spelling, and that it's the address Bedrock players use",
         "refused" => "the server's port is closed for this way in: ViaProxy 3.5.1 speaks only Bedrock's new transport, whose first step is TCP on the Bedrock port",
         "silent" => "the server didn't answer: ViaProxy 3.5.1 speaks only Bedrock's new transport, whose first step is TCP on the Bedrock port",
         "certificate" => "the server's certificate isn't valid for its name, and ViaProxy checks it",
@@ -317,8 +320,8 @@ pub async fn visit(visit: Visit, shared: Arc<Shared>, open: Open, account: Arc<P
     order(&open, Order::Look).await?;
     shared.until(Duration::from_secs(40), |state| state.found.status != Status::NotAsked).await;
     match shared.found(|found| found.status.clone()) {
-        Status::Shown { version, .. } if version != "1.26.70" => {
-            log.say("The translator speaks 1.26.70 and nothing else: the server may refuse it for its version.");
+        Status::Shown { protocol, .. } if protocol != PROTOCOL => {
+            log.say("The translator speaks Bedrock 1.26.70 (protocol 2259) and nothing else: the server may refuse it for its version.");
         }
         Status::Shown { .. } => {}
         Status::None(why) => return Err(no_status(why).into()),
