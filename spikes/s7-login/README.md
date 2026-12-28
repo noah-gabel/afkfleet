@@ -126,6 +126,55 @@ Most likely first. None of it could be tried with a real server or a real accoun
 12. The PC's clock is wrong by minutes, and the tokens count as expired.
 13. The join is refused although the server answered a moment before: "the translator couldn't connect to the server (ConnectException)". The rig saw that once in 118 joins, and the cause isn't known. The login is deleted then, so start again; a second time in a row it's the server.
 
+## The real game's login beside ours
+
+A tool of its own, in [`claims/`](claims/) (Plan.md P18.45). It takes **one** login of Minecraft for Windows on this PC, writes down which claims the login has and whether they're the same as our translator's, and ends. It needs no spare account, joins no server and passes nothing on. **Only the user runs it with the real game.** Every try before that was with made-up logins.
+
+**It can't take the real game's login yet.** The game finds the listener on `127.0.0.1`, but the connection itself (WebRTC, over UDP) never comes from there, and Windows lets nothing cross from the PC's other addresses to `127.0.0.1`. The listener needs one more address of the PC's for that part, and that is the user's decision, not made yet. Until then the join ends in a timeout, and nothing is written.
+
+### Running it
+
+Docker Desktop must run. In PowerShell, in the repository's folder:
+
+```
+node spikes/s7-login/claims/run.mjs
+```
+
+1. Wait until it says **Ready**. The first time it builds its image, which takes some minutes.
+2. In Minecraft: Play, Servers, Add Server. Any name, the address `127.0.0.1`, the port `19132`. Join it.
+3. The game may say that it doesn't know this server or that the connection isn't secure, because the listener has no certificate and makes itself a new key at each start. For `127.0.0.1` you can go on. (From Mojang's guide for servers; not seen.)
+4. The game is disconnected with "Read. You can close this." If it says "That login couldn't be read", the tool says what kind of fault it was.
+5. The tool says where the file is: `target/s7-claims/login-<time>.md`. **Read it yourself first,** strike what you don't want to say, and only then pass it on. Remove the server from Minecraft's list again.
+
+Ctrl-C stops it at any time. By itself it ends after one login, or after half an hour.
+
+### What's in the file
+
+- **For each claim of the client data:** its name, its type, its format in words such as "a uuid, version 4" or "a whole number, 0 to 20", lengths as one of four classes, and whether it's missing, extra, the same or different beside ours. **Values for two claims alone: `GameVersion` and `ServerAddress`.**
+- **"Same" says something too:** ours can be looked up, so whoever reads "same" beside a language or a setting knows it.
+- **The names, types and formats in the login's other tokens,** without a value. That part wasn't ordered; strike it if you don't want to pass it on.
+- **The way up to the login:** the packets by name and order, with the protocol version.
+
+### What happens to the login
+
+- **The listener never writes it down, and it can't send it anywhere.** It's a small program on the libraries of Geyser's own build, and Geyser itself isn't started: no server, no log, no debug mode. It reads the login in memory, writes the report, and its container ends seconds later. The container's network leads nowhere, its file system is read-only, Docker keeps no log of it, and it makes no dump of its memory and has no swap file.
+- **Before it writes, it looks through the finished report for the login's values,** and writes nothing if one is in it.
+- All that comes out of the container is a fixed word at a time ("ready", "the login arrived", the kind of a fault). The tool shows no other line.
+- **On the way from the game to the container the first step is plain HTTP,** with the login's Minecraft token in it. It doesn't leave the PC, but another program with administrator's rights could read it there, as it could read the game itself.
+- **Windows may write parts of any program's memory into its page file,** and hibernation writes all of it to the disk. Don't let the PC sleep during a run.
+- A real run and a run of the rig have separate folders. Each says in its file `kind` which it is, and the listener refuses the rig's made-up login in a real run, and any other login in a run of the rig.
+
+### Its tests
+
+```
+node --test spikes/s7-login/claims/run.test.mjs spikes/s7-login/claims/rig/rig.test.mjs
+node spikes/s7-login/claims/rig/run.mjs image all            # made-up logins with a mark in every value
+node spikes/s7-login/claims/rig/run.mjs ours keep image compared   # our translator's own login, as the baseline
+node spikes/s7-login/claims/rig/run.mjs down
+```
+
+The second and the third start containers and refuse to run while another job has them. `claims/baseline.json` is our translator's login from the rig: names, types, formats, and digests of what our translator made up there.
+
 ## The rig
 
 `rig/run.sh` tries all of it without an account: a stand-in for Microsoft (`rig/Microsoft.java`) hands out made-up tokens with markers in them, on a network without a way out. It starts containers and refuses to run while another job has them.
