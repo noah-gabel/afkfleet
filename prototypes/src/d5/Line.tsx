@@ -118,7 +118,8 @@ export const lineData = (read: Read) => ({
 /** The box of a line: its ground, and the coloured edge where it has a look. */
 export const lineBox = (look: LineLook): string =>
   cx(
-    "flex items-start gap-[0.75ch] rounded-sm border-l-3 py-px pr-1 pl-1.5",
+    // `relative`: what's only for a screen reader belongs to the line, not to whatever scrolls around it.
+    "relative flex items-start gap-[0.75ch] rounded-sm border-l-3 py-px pr-1 pl-1.5",
     look.colour !== null || look.icon !== null ? "border-(--line)" : "border-transparent",
     groundOf(look.weight),
   );

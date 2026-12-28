@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import { whenOf } from "../../d3/a/Fault";
 import { useChatSwitches } from "../../frame/chat";
-import { useAppWindow } from "../../frame/window";
+import { useAppWindow, useIsCompact } from "../../frame/window";
 import { count } from "../../shared/format";
 import { Button } from "../../shared/ui";
 import { classOf, type Read } from "../../shared/world/chatRules";
@@ -50,6 +50,8 @@ function ToTake({
 }) {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
+  // In a small window the chat has little height left: it takes one line there.
+  const isSmall = useIsCompact();
   const allowed = useChatSwitches();
   const set = setOf(world, bot.server);
   const gives = one.brings ?? classOf(set, one.rule.gives);
@@ -71,11 +73,13 @@ function ToTake({
     <section
       data-name="chat-suggestion"
       aria-label="A suggestion"
+      style={isSmall ? { paddingBlock: "0.25rem" } : undefined}
       className="mt-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 surface-alert"
     >
       <p className="min-w-0 flex-1 basis-72">
-        <span className="font-semibold">{one.who}</span> suggests: lines that begin with{" "}
-        <Start one={one} /> are{" "}
+        <span className="font-semibold">{one.who}</span> suggests:{" "}
+        {isSmall ? null : "lines that begin with "}
+        <Start one={one} /> {isSmall ? "is" : "are"}{" "}
         {gives === null ? null : (
           <span className="inline-flex align-bottom font-semibold">
             <ClassMark one={gives} allowed={allowed} />
@@ -83,8 +87,9 @@ function ToTake({
         )}
         <span className="text-note text-muted-foreground">
           {" "}
-          {count(many)} of the last {count(last.length)} lines, {whenOf(one.at)}
-          {more === 0 ? "" : `. ${more} more after this one`}
+          {count(many)} of the last {count(last.length)}
+          {isSmall ? "" : ` lines, ${whenOf(one.at)}`}
+          {more === 0 ? "" : isSmall ? `, ${more} more` : `. ${more} more after this one`}
         </span>
       </p>
       <span className="flex gap-2">

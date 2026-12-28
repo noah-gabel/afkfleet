@@ -636,6 +636,7 @@ const D4 = [
 const d5 = (o, chat, more = {}) => ({
   topic: "d5",
   o,
+  who: "admin",
   ...more,
   ...(chat === undefined ? {} : { chat }),
 });

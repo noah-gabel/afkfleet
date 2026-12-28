@@ -251,7 +251,7 @@ function RuleRow({
                 ["rule-up", "Move up", ArrowUpIcon, actions.onUp],
                 ["rule-down", "Move down", ArrowDownIcon, actions.onDown],
                 ["rule-edit", "Change", PencilIcon, actions.onEdit],
-                ["rule-delete", "Delete", Trash2Icon, () => setAsks(true)],
+                ["rule-delete", "Delete", Trash2Icon, () => setAsks((isAsking) => !isAsking)],
               ] as const
             ).map(([id, label, Icon, onClick]) => (
               <Button
@@ -354,7 +354,7 @@ function Classes({ server, bot, set, reads, mayChange }: PartProps) {
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Delete the class ${one.name}`}
-                      onClick={() => setAsks(one.id)}
+                      onClick={() => setAsks(asks === one.id ? null : one.id)}
                     >
                       <Trash2Icon aria-hidden />
                     </Button>

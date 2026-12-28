@@ -119,6 +119,7 @@ export function ChannelChat({ bot }: { bot: Bot }) {
           highlight={highlight}
           isStop={read.id === stop}
           onPress={press}
+          onReach={setAt}
           onAround={chip === "all" ? null : showAround}
         />
       )),
@@ -221,17 +222,33 @@ const PressedRow = memo(function PressedRow({
   highlight,
   isStop,
   onPress,
+  onReach,
   onAround,
 }: {
   read: Read;
   bot: string;
   isStop: boolean;
   onPress: (read: Read) => void;
+  /** Its number once it has the focus, so it's the stop as long as it has it; null once the focus is gone. */
+  onReach: (id: number | null) => void;
   onAround: ((id: number) => void) | null;
 } & Allowed) {
   const look = lookOf(read, { palette, highlight });
   return (
-    <li {...lineData(read)} style={inColour(look.colour)} className="flex items-start gap-1">
+    <li
+      {...lineData(read)}
+      onFocus={() => onReach(read.id)}
+      onBlur={({ currentTarget, relatedTarget }) => {
+        // Off the lines altogether, the newest one is the stop again.
+        if (
+          !(relatedTarget instanceof Node && currentTarget.parentElement?.contains(relatedTarget))
+        ) {
+          onReach(null);
+        }
+      }}
+      style={inColour(look.colour)}
+      className="flex items-start gap-1"
+    >
       <button
         type="button"
         data-name="line"

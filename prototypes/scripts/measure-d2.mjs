@@ -665,8 +665,19 @@ async function controls() {
       );
     };
     const count = await page.evaluate(`(${pressable})().length`);
+    // Every line of D5's option B is a button, the same one hundreds of times: of those, the first two and the
+    // last three are pressed.
+    const lines = await page.evaluate(`(() => {
+      const all = (${pressable})();
+      return ["line", "show-around"].flatMap((name) =>
+        all.flatMap((one, at) => (one.dataset.name === name ? [at] : [])).slice(2, -3));
+    })()`);
+    const isSkipped = new Set(lines);
     const dead = [];
     for (let nth = 0; nth < count; nth += 1) {
+      if (isSkipped.has(nth)) {
+        continue;
+      }
       if (nth > 0) {
         await reach();
       }
@@ -700,7 +711,9 @@ async function controls() {
       }
     }
     await page.close();
-    row.push(`${count} pressed, ${dead.length} dead`);
+    row.push(
+      `${count - lines.length} pressed, ${dead.length} dead${lines.length === 0 ? "" : ` (${lines.length} more lines of the chat not pressed)`}`,
+    );
     for (const label of dead) {
       bad.push([name, `dead: “${label.trim().slice(0, 50)}”`]);
     }
