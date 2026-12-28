@@ -422,7 +422,7 @@ impl Hands for Bot {
 
     async fn command(&self, command: &str) {
         if let Ok(command) = ChatMessage::try_from(command) {
-            let _ = self.session.send_chat(command).await;
+            let _ = self.session.send_chat(command, None).await;
         }
     }
 
