@@ -15,8 +15,6 @@
 //!   script is mode chat too, and its runner also hears what became of it:
 //!   a reply's window opens only for a command the session took
 //!   (ADR-0037, C4).
-//! - Mode chat takes along what it's [`Meant`] for: the hotbar slot, and the
-//!   game the mode saw. A user's line is meant for neither.
 //! - A failed send isn't retried, and its token isn't refunded. Closing the
 //!   queue fails what's still queued with [`ChatFailure::Disconnected`].
 
@@ -28,7 +26,7 @@ mod ticket;
 use fleet_core::mc::SessionError;
 
 pub use bucket::ChatBucket;
-pub(crate) use order::{LineOrder, Meant, mode_changed};
+pub(crate) use order::{LineOrder, mode_changed};
 pub(crate) use queue::SendOutcome;
 pub use queue::{ChatDelivery, ChatQueue, ModeChat};
 pub use ticket::{ChatTicket, ChatTickets};

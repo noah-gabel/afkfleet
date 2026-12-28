@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
-use crate::chat::{ChatError, LineOrder, Meant, ModeChat, mode_changed};
+use crate::chat::{ChatError, LineOrder, ModeChat, mode_changed};
 use crate::clock::RuntimeClock;
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
 use crate::script::{Borrowed, Next, ScriptParts, ScriptRunner};
@@ -318,7 +318,7 @@ impl<S: SessionHandle> ModeRunner<S> {
         } else {
             None
         };
-        let mut order = LineOrder::with(Meant { game, slot });
+        let mut order = LineOrder::with(game, slot);
         for action in actions {
             match action {
                 PlannedAction::Game(action) => {

@@ -40,13 +40,13 @@ pub(crate) struct LineOrder {
 }
 
 impl LineOrder {
-    /// The order of a hook, or of a tick's steps, whose first line is `meant`
-    /// for the slot in the bot's hand, in the game the mode saw.
-    pub(crate) const fn with(meant: Meant) -> Self {
+    /// The order of a hook, or of a tick's steps, that saw `game` and begins
+    /// with `slot` in the bot's hand.
+    pub(crate) const fn with(game: Game, slot: Option<HotbarSlot>) -> Self {
         Self {
             line: None,
             unselected: None,
-            meant,
+            meant: Meant { game, slot },
         }
     }
 

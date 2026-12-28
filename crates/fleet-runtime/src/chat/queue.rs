@@ -14,7 +14,8 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
-use super::{ChatBucket, ChatError, ChatFailure, ChatTicket, ChatTickets, Meant};
+use super::order::Meant;
+use super::{ChatBucket, ChatError, ChatFailure, ChatTicket, ChatTickets};
 use crate::clock::RuntimeClock;
 use crate::event::{FleetEvent, FleetEventKind};
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
