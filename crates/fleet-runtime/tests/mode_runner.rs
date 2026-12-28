@@ -634,16 +634,41 @@ async fn a_line_is_meant_for_the_slot_another_step_selected_a_moment_before() {
     );
 }
 
-/// A line that still waits in the bot's chat queue when a later tick selects
-/// another slot isn't sent with it.
+/// Shows the session a bot that isn't placed in its world yet, as right after a
+/// change of dimension: nothing of the game is there to see, and its live facts
+/// still know the hotbar slot `held`.
+fn is_on_its_way_with(controller: &SessionController, held: u8) {
+    controller.show_facts(LiveFacts::new().with_inventory(slot(held), []));
+}
+
+/// A line whose step is due in that moment is meant for the slot the bot kept.
 #[tokio::test(start_paused = true)]
-async fn a_queued_line_isnt_sent_with_the_slot_a_later_tick_selected() {
+async fn a_line_is_meant_for_the_slot_the_bot_kept_while_it_isnt_placed_yet() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn")])).await;
+    is_on_its_way_with(&runner.controller, 5);
+
+    advance(30_000).await;
+
+    assert_eq!(runner.controller.meant(), [Some(slot(5))]);
+}
+
+/// A line that still waits in the bot's chat queue when a later tick selects
+/// another slot isn't sent with it, wherever the bot was when its step ran.
+#[rstest]
+#[tokio::test(start_paused = true)]
+async fn a_queued_line_isnt_sent_with_the_slot_a_later_tick_selected(
+    #[values(true, false)] placed: bool,
+) {
     let later = step(
         Action::SelectHotbarSlot { slot: slot(2) },
         every(ms(30_200), Duration::ZERO),
     );
     let runner = Runner::start(mode(vec![chat_step("/spawn"), later])).await;
-    holds(&runner.controller, 5);
+    if placed {
+        holds(&runner.controller, 5);
+    } else {
+        is_on_its_way_with(&runner.controller, 5);
+    }
     runner.controller.delay_chat(ms(400));
 
     advance(30_000).await;
