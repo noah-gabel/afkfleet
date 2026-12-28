@@ -103,6 +103,9 @@ async fn open(bot: &impl Hands, command: &str) -> Result<Screen, Stopped> {
     for _ in 0..20 {
         sleep(Duration::from_millis(500)).await;
         let now = bot.menu().await;
+        if last.is_some() && last.as_ref().map(Screen::id) != now.as_ref().map(Screen::id) {
+            return Err("the menu closed or another one took its place before the first click");
+        }
         same = if now.is_some() && now == last {
             same + 1
         } else {
@@ -436,6 +439,8 @@ mod tests {
         open: RefCell<Option<(u32, Vec<Option<Item>>)>>,
         /// Another menu stands in the first one's place from this act on.
         swaps: Option<usize>,
+        /// The same, from this look on.
+        settles: Option<u32>,
         /// It never stops changing: each look is another state of it.
         restless: bool,
         looks: Cell<u32>,
@@ -457,6 +462,7 @@ mod tests {
                 own: RefCell::new(held),
                 open: RefCell::new(None),
                 swaps: None,
+                settles: None,
                 restless: false,
                 looks: Cell::new(0),
                 got: RefCell::default(),
@@ -517,6 +523,9 @@ mod tests {
 
         async fn menu(&self) -> Option<Screen> {
             self.looks.set(self.looks.get() + 1);
+            if self.settles == Some(self.looks.get()) {
+                *self.open.borrow_mut() = Some((2, vec![None; 36]));
+            }
             let state = StateId::new(if self.restless { self.looks.get() } else { 1 });
             let slots = |inside: &[Option<Item>]| {
                 inside
@@ -679,6 +688,21 @@ mod tests {
             *server.got.borrow(),
             ["command 0", "click 36 in 1", "click 37 in 1", "close 2"]
         );
+    }
+
+    /// The first look is the one before the command, the second one sees the menu.
+    #[tokio::test(start_paused = true)]
+    async fn a_menu_that_another_one_replaces_before_it_has_settled_gets_no_click() {
+        let server = Server {
+            settles: Some(3),
+            ..server()
+        };
+        let menu = server.run(2).await;
+        assert!(
+            matches!(menu.how, How::Stopped(why) if why.contains("before the first click")),
+            "{menu:?}"
+        );
+        assert_eq!(*server.got.borrow(), ["command 0", "close 2"]);
     }
 
     #[tokio::test(start_paused = true)]

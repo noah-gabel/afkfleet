@@ -199,12 +199,19 @@ menus() {
   start menus-open --server "$server" --stay 40 --menu "/menu sell4"; inside; hold cobblestone 2; rc "harness open $player sell" > /dev/null; finish; gone
   has "$here/screen.txt" "It wasn't begun: a menu was already open" "a menu nobody asked for: it doesn't begin"
   hasnt "$(raw)" "the menu's command goes out" "and the command didn't go out"
-  # A menu that another one takes the place of at each click.
+  # Another menu in its place, after the first step.
+  start menus-other --server "$server" --stay 45 --menu "/menu sell4"; inside; hold cobblestone 2
+  until_in "$(now)" 'where they are then'; rc "harness open $player sell" > /dev/null; sleep 9
+  rc "harness state $player" > "$here/server.txt"; sed 's/^/  the server: /' "$here/server.txt"; finish; gone
+  has "$here/screen.txt" 'It stopped before its end: the menu closed or another one took its place' "another menu in its place: it stops"
+  check "no click after the second menu opened" "$(sed '1,/a menu opened/d' "$(raw)" | sed '1,/a menu opened/d' | grep -c 'plugin: Request')" 0
+  has "$here/server.txt" 'screen=none cursor=none' "and the other menu is closed"
+  # One that the server opens anew at each click. Geyser uses the open one again when the title and the size
+  # are the same, so a Bedrock client can't tell: nothing may be lost by that.
   start menus-again --server "$server" --stay 50 --menu "/menu again"; inside; hold cobblestone 2
   until_in "$(now)" 'the menu.s command goes out'; sleep 14
   rc "harness state $player" > "$here/server.txt"; rc "s7 count $player COBBLESTONE" >> "$here/server.txt"; sed 's/^/  the server: /' "$here/server.txt"; finish; gone
-  has "$here/screen.txt" 'It stopped before its end: the menu closed or another one took its place' "another menu in its place: it stops"
-  has "$here/server.txt" 'screen=none cursor=none' "the other menu is closed too"
+  has "$here/server.txt" 'screen=none cursor=none' "a menu that comes again and again is closed at the end"
   has "$here/server.txt" 'own=128 menu=0 cursor=0 ground=0' "the server has every stack with the bot"
 }
 # Clicks that reach the translator together, because it stood still for a moment. The plugin's `group` makes
@@ -222,23 +229,25 @@ groups() {
 }
 # The translator's Java dies at once with a login in its memory: no dump of it appears in Windows' folder.
 crash() {
-  local before; mode ok; before=$(dumps)
+  local old; mode ok; old=$(dumps)
   start crash --server "$server" --stay 60; save; inside
   MSYS_NO_PATHCONV=1 docker exec "$translator" sh -c 'for at in /proc/[0-9]*; do read -r name < "$at/comm"; [ "$name" = java ] || continue; grep "Max core" "$at/limits"; echo "filter $(cat "$at/coredump_filter")"; kill -ABRT "${at#/proc/}"; done' > "$here/limits.txt"
   sed 's/^/  | /' "$here/limits.txt"; finish; secrets crash; gone; ended; sleep 5
   has "$here/limits.txt" 'Max core file size +1 +1 ' "no core dump may be made"
   has "$here/screen.txt" 'It ended early' "it says that it ended early"
-  check "no new dump in $(native "$crashes")" "$(dumps)" "$before"
+  check "no new dump in $(native "$crashes")" "$(dumps)" "$old"
+  # Nobody said goodbye to the server, so it holds the player for a while.
+  for _ in $(seq 60); do rc list | grep -q "$player" || break; sleep 1; done
 }
 # The controls for that, by themselves, without any login: which of the locks holds. Each may leave a dump
 # in the user's folder, so it names them and the one who runs it removes those.
 dump() {
-  local how before; mkdir -p "$results"
+  local how old; mkdir -p "$results"
   for how in "" "--ulimit core=0" "--ulimit core=1" java; do
-    before=$(dumps)
+    old=$(dumps)
     if [ "$how" = java ]; then MSYS_NO_PATHCONV=1 docker run --rm --network none --entrypoint sh "$translator:local" -c 'echo "class W { public static void main(String[] a) throws Exception { Thread.sleep(60000); } }" > /tmp/W.java; java -XX:-CreateCoredumpOnCrash -XX:+UseSerialGC -Xmx32M /tmp/W.java & sleep 5; kill -ABRT $!; wait $!; echo "exit $?"'
     else MSYS_NO_PATHCONV=1 docker run --rm --network none $how --entrypoint sh "$translator:local" -c 'sleep 60 & sleep 1; kill -ABRT $!; wait $!; echo "exit $?"'; fi
-    sleep 6; echo "== ${how:-no limit}: new dumps:"; diff <(echo "$before") <(dumps) | sed -n 's/^> /  /p'
+    sleep 6; echo "== ${how:-no limit}: new dumps:"; diff <(echo "$old") <(dumps) | sed -n 's/^> /  /p'
   done | tee "$results/dump.txt"
 }
 kick() {
