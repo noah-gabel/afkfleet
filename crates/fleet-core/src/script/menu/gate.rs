@@ -431,15 +431,6 @@ impl ClickGate {
         true
     }
 
-    /// The bot enters a world: nothing the bot said before is unread there. The
-    /// count goes on: a server that sends a login into a running game answers
-    /// what was asked in it.
-    pub const fn entered_a_world(&mut self) {
-        self.slot_unread = None;
-        self.line_unread = None;
-        self.item_unread = None;
-    }
-
     /// The server takes the bot out of the game to configure it anew, as a
     /// proxy does that moves it to another server: the count of the barriers
     /// starts anew. fleet-mc has ended the screen before
@@ -452,19 +443,25 @@ impl ClickGate {
     ///   the connection carries nothing of a game until the next one begins.
     /// - **None is written later.** A server that sent this packet handles no
     ///   packet of that game any more, and waits for the bot's word that it
-    ///   left it. A proxy has let go of the old server before it sends it, and
-    ///   drops what the bot still sends of the old game (Velocity and `BungeeCord`).
-    ///   The next server never hears of it.
+    ///   left it. A proxy lets go of the old server too: Velocity before it
+    ///   sends the packet, `BungeeCord` right after, in the same run. Each drops
+    ///   what the bot still sends of the old game. The next server never hears
+    ///   of it.
     ///
     /// **Here, and not at the next game's login:** the bot is in that game a
-    /// moment before it reads the login, and what it asks by then is answered
-    /// behind it.
+    /// moment before it reads the login, and what it says by then the server
+    /// may read behind it. fleet-mc asks nothing in that moment: Velocity drops
+    /// what comes before the next server has the bot, so a question might never
+    /// be answered.
     ///
-    /// So a reply that got lost costs nothing beyond its own game. A login
-    /// without a configuration before it ends no count
-    /// ([`entered_a_world`](Self::entered_a_world)).
+    /// So a reply that got lost costs nothing beyond its own game. A login ends
+    /// no count and no word by itself: a server that sends one into a running
+    /// game answers what was asked in it, and what the bot said right before
+    /// it may still be on its way.
     pub fn starts_anew(&mut self) -> Option<ClickResult> {
-        self.entered_a_world();
+        self.slot_unread = None;
+        self.line_unread = None;
+        self.item_unread = None;
         self.barriers_sent = 0;
         self.barriers_answered = 0;
         self.closing = None;
@@ -2443,10 +2440,9 @@ mod tests {
         assert!(!gate.is_unread(Word::Slot));
     }
 
-    /// Another world, or a server that configures the bot anew: whatever was
-    /// said before is over.
+    /// A server that configures the bot anew: whatever was said before is over.
     #[test]
-    fn nothing_said_before_a_world_is_unread_in_it() {
+    fn nothing_said_before_a_game_is_unread_in_it() {
         let mut gate = ClickGate::new();
         gate.said(Word::Slot);
         gate.said(Word::Line);
@@ -2454,7 +2450,7 @@ mod tests {
         let words = [Word::Slot, Word::Line, Word::HeldItem];
         let before = words.map(|word| gate.is_unread(word));
 
-        gate.entered_a_world();
+        assert_eq!(gate.starts_anew(), None);
 
         assert_eq!(before, [true; 3]);
         assert_eq!(words.map(|word| gate.is_unread(word)), [false; 3]);

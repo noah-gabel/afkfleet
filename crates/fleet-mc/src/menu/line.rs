@@ -64,6 +64,10 @@ pub(super) struct Hand {
     asked: Option<Duration>,
     /// Whether the fleet selected a slot.
     chosen: bool,
+    /// Whether the server configured the bot anew and hasn't placed it in a
+    /// world since. Never before the first login: a session does nothing before
+    /// its bot is in a world.
+    login_due: bool,
     /// When the last line went out, by [`Menus`]' clock.
     line: Option<Duration>,
     /// Whether the bot slept at the end of the last frame.
@@ -71,10 +75,34 @@ pub(super) struct Hand {
 }
 
 impl Hand {
-    /// The bot enters a world, or the server configures it anew: nothing of
-    /// the last one counts.
+    /// The server configures the bot anew: nothing of the last game counts. The
+    /// bot is in the next one as soon as that's over, and hears of its world
+    /// only once a server has placed it there.
+    pub(super) fn starts_anew(&mut self) {
+        *self = Self {
+            login_due: true,
+            ..Self::default()
+        };
+    }
+
+    /// The bot enters a world. Nothing its server said before counts; but what
+    /// the bot did since a configuration it did in this game, and the server
+    /// may read it behind the login: a slot the fleet selected, a line, and
+    /// each slot the bot named ([`ServersHand::entered_a_world`]).
     pub(super) fn entered_a_world(&mut self) {
-        *self = Self::default();
+        let mut server = self.server;
+        server.entered_a_world();
+        *self = Self {
+            server,
+            chosen: self.chosen && self.login_due,
+            line: self.line.filter(|_| self.login_due),
+            ..Self::default()
+        };
+    }
+
+    /// Whether the bot waits for a login behind a configuration.
+    pub(super) const fn login_due(&self) -> bool {
+        self.login_due
     }
 
     /// The server made the player anew after its death.
@@ -88,6 +116,7 @@ impl Hand {
             // It may have been any of them.
             self.server.unknown();
             self.shows_one = true;
+            self.login_due = false;
             return;
         };
         match name.as_bytes() {
@@ -96,7 +125,11 @@ impl Hand {
                 self.shows_one = true;
             }
             b"award_stats" => self.shows_one = true,
-            b"login" | b"start_configuration" | b"respawn" => self.server.unknown(),
+            b"login" => {
+                self.server.unknown();
+                self.login_due = false;
+            }
+            b"start_configuration" | b"respawn" => self.server.unknown(),
             _ => {}
         }
     }
@@ -223,6 +256,9 @@ pub(crate) enum HandForALine {
 /// bot has another one by now, the line is too late. A line that's meant for
 /// none, as one a user typed, goes with the slot the bot has.
 ///
+/// Before the next login nobody has the bot, and nothing is asked: the line
+/// waits, and the login wakes it.
+///
 /// One request more each time a line that may wait asks: a reply that got lost
 /// leaves every later one of the same game a request behind (Plan.md P18.37),
 /// and no wait makes up for it.
@@ -296,13 +332,17 @@ pub(crate) fn hands_were_swapped(world: &mut World, bot: Entity) {
 
 /// If the server may not have read what the bot `said`, asks for its word that
 /// it has. The receiver hears of the next reply, from now on.
+///
+/// Behind a configuration nothing is asked before the login, which the receiver
+/// hears of too: a proxy may drop what comes before the next server has the bot
+/// (Velocity does), and the gate would count on for a reply that never comes.
 fn ask_while_unread(world: &mut World, bot: Entity, said: Word) -> Option<watch::Receiver<()>> {
     let mut menus = world.get_mut::<Menus>(bot)?;
     if !menus.gate.is_unread(said) {
         return None;
     }
     let reply = menus.replies.subscribe();
-    if menus.gate.ask() {
+    if !menus.hand.login_due && menus.gate.ask() {
         world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
     }
     Some(reply)

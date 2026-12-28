@@ -77,6 +77,18 @@ impl ServersHand {
         self.since = None;
     }
 
+    /// The bot enters a world, whose server hasn't said anything yet.
+    ///
+    /// What the bot named before may still be on its way to that server: the
+    /// bot is back in the game a moment before it hears of the world, and
+    /// azalea names a slot there by itself. The server puts the bot into its
+    /// world with a slot of its own, says so, and reads the bot's name behind
+    /// that. So the names stay unread, and a proxy that dropped them costs a
+    /// question at most.
+    pub const fn entered_a_world(&mut self) {
+        self.unknown();
+    }
+
     /// The bot names `slot` to the server. The slot it has for sure is no news
     /// to it, and [`is`](Self::is) goes on saying so.
     pub fn bot_named(&mut self, slot: HotbarSlot) {
@@ -224,6 +236,23 @@ mod tests {
         assert!(hand.is(slot(4)));
     }
 
+    /// Nor does another world make them read: the bot may have named a slot
+    /// before it heard of the world's login, and the server reads that name
+    /// behind its own word.
+    #[test]
+    fn a_name_from_before_a_login_may_still_be_read_behind_it() {
+        let mut hand = ServersHand::new();
+        hand.bot_named(slot(0));
+
+        hand.entered_a_world();
+        let at_first = may_have(&hand);
+        hand.server_named(slot(5));
+
+        assert_eq!(at_first, None, "the server has said nothing yet");
+        assert_eq!(may_have(&hand), Some(vec![0, 5]));
+        assert!(!hand.is(slot(5)) && !hand.ends_at(slot(5)));
+    }
+
     /// Even that name is on its way: where the server names another slot
     /// meanwhile, it may read the bot's behind that, and has it again.
     #[test]
@@ -349,6 +378,18 @@ mod tests {
         MadeAnew {
             keeps: bool,
         },
+        /// A proxy moves the bot: the game is over, and the next server hasn't
+        /// placed the bot yet.
+        Moves,
+        /// It places the bot, with a slot of its own in the hand, and then
+        /// reads what the bot sent since the move, unless the proxy `drops`
+        /// that.
+        Places {
+            slot: u8,
+            drops: bool,
+        },
+        /// The bot gets into another world with no configuration before it.
+        LogsIn(u8),
         /// The bot reads what the server sent next.
         BotReads,
     }
@@ -361,6 +402,9 @@ mod tests {
             2 => (0_u8..3).prop_map(Event::ServerNames),
             1 => any::<bool>().prop_map(Event::Sleeps),
             1 => any::<bool>().prop_map(|keeps| Event::MadeAnew { keeps }),
+            1 => Just(Event::Moves),
+            3 => (0_u8..3, any::<bool>()).prop_map(|(slot, drops)| Event::Places { slot, drops }),
+            1 => (0_u8..3).prop_map(Event::LogsIn),
             6 => Just(Event::BotReads),
         ]
     }
@@ -379,24 +423,63 @@ mod tests {
         Reply,
         Sleeps(bool),
         MadeAnew,
+        Login,
     }
 
     /// A server that takes no name from a sleeping player, as Paper's, and a
-    /// bot that hears of it in order.
+    /// bot that hears of it in order. Before it has read a move's login, the
+    /// bot asks nothing.
     #[derive(Debug, Default)]
     struct Talk {
         has: u8,
         sleeps: bool,
+        /// Whether the bot was moved, and no server has placed it yet.
+        moving: bool,
         up: VecDeque<Up>,
         down: VecDeque<Down>,
         bot_sleeps: bool,
+        /// Whether the bot was moved, and hasn't read the login yet.
+        login_due: bool,
         hand: ServersHand,
         gate: ClickGate,
     }
 
     impl Talk {
+        /// The server has the bot as a new player, with `slot` in its hand.
+        fn is_placed(&mut self, slot: u8) {
+            self.moving = false;
+            self.has = slot;
+            self.sleeps = false;
+            self.down.extend([Down::Login, Down::Held(slot)]);
+        }
+
         fn happens(&mut self, event: Event) {
             match event {
+                Event::Moves => {
+                    *self = Self {
+                        moving: true,
+                        login_due: true,
+                        gate: self.gate.clone(),
+                        ..Self::default()
+                    };
+                    assert_eq!(self.gate.starts_anew(), None);
+                }
+                Event::Places { slot, drops } if self.moving => {
+                    if drops {
+                        self.up.clear();
+                    }
+                    self.is_placed(slot);
+                }
+                Event::Places { .. } => {}
+                Event::BotAsks if self.login_due => {}
+                // Nobody reads the bot's packets yet, or says anything.
+                Event::ServerReads
+                | Event::ServerNames(_)
+                | Event::Sleeps(_)
+                | Event::MadeAnew { .. }
+                | Event::LogsIn(_)
+                    if self.moving => {}
+                Event::LogsIn(slot) => self.is_placed(slot),
                 Event::BotNames(index) => {
                     self.hand.bot_named(slot(index));
                     self.gate.said(Word::Slot);
@@ -446,6 +529,11 @@ mod tests {
                     self.bot_sleeps = sleeps;
                 }
                 Some(Down::MadeAnew) => self.hand.made_anew(),
+                Some(Down::Login) => {
+                    self.hand.entered_a_world();
+                    self.bot_sleeps = false;
+                    self.login_due = false;
+                }
                 None => {}
             }
         }
@@ -484,7 +572,11 @@ mod tests {
                 }
             }
 
+            talk.happens(Event::Places { slot: 0, drops: false });
             talk.happens(Event::Sleeps(false));
+            while talk.login_due {
+                talk.happens(Event::BotReads);
+            }
             talk.happens(Event::BotNames(2));
             talk.happens(Event::BotAsks);
             while !talk.up.is_empty() || !talk.down.is_empty() {

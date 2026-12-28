@@ -299,12 +299,15 @@ impl Menus {
         }
     }
 
-    /// The bot enters a world, or the server configures it anew: whatever the
-    /// two said of its slots, its hand and its lines before is over.
+    /// The bot enters a world: whatever the server said of its slots and its
+    /// hand before is over. What the bot said may still be on its way there.
+    ///
+    /// A chat line that waits for the login asks again
+    /// ([`line::Hand::entered_a_world`]).
     fn entered_a_world(&mut self) {
         self.own.entered_a_world();
-        self.gate.entered_a_world();
         self.hand.entered_a_world();
+        self.replies.send_replace(());
     }
 
     /// The server configures the bot anew: the game it was in is over, and so
@@ -314,7 +317,14 @@ impl Menus {
         if let Some(result) = result {
             self.fate(result);
         }
-        self.entered_a_world();
+        self.own.entered_a_world();
+        self.hand.starts_anew();
+    }
+
+    /// Whether the bot is in the game and no server has placed it in a world
+    /// yet, after a configuration.
+    fn login_due(&self) -> bool {
+        self.hand.login_due()
     }
 
     /// The pending action ended with `result`: reported, and its slots with
