@@ -34,7 +34,7 @@ Each spike answers one question with throwaway code in `spikes/`, before anythin
 - [S3: the live view](spikes/S3.md): what the blocks around a bot cost to send, whether three.js draws them inside the app as it is, and what a Minecraft client's jar gives for textures.
 - [S4: the launchers](spikes/S4.md): which Minecraft launchers can be detected and started straight into a server, and the script that shows which a PC has.
 - [S5: how a server sends its HUD values](spikes/S5.md): what Minecraft 26.4.1 puts on the wire for the sidebar, the action bar and the boss bars, and the tool you run once with your own account.
-- [S7: Bedrock accounts with a plugin of our own](spikes/S7.md): whether a small plugin in ViaProxy closes the gaps S2 found: menus as the server built them, a proof for every click, a fast batch, the kicks, and where the login and the address check would go.
+- [S7: Bedrock accounts with a plugin of our own](spikes/S7.md): whether a small plugin in ViaProxy closes the gaps S2 found: menus as the server built them, a proof for every click, a stack from slot to slot, a server behind a proxy, the kicks, and where the login and the address check would go.
 
 ## Decisions
 Each architecture decision record (ADR) holds one decision with its context, its consequences and the alternatives it rejected; [ADR-0001](adr/0001-use-adrs.md) says why. A new one starts from [the template](adr/0000-template.md), and an accepted one is never rewritten: a later ADR supersedes it.

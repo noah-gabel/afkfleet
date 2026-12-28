@@ -22,6 +22,8 @@ the workspace, not linted, not tested, never part of a release.
   - `Answers.java` tells the bot what became of a click or a close, once the server has answered.
   - `Kicks.java` gives a kick its meaning back.
   - `Plugin.java` and `Session.java` tie them to ViaBedrock.
+- `proxy/`: Velocity between Geyser and Paper, for the variants with a proxy: with Floodgate, or
+  with Geyser on it too.
 - `gate/`: the address check outside the translator, whose network leads nowhere else. It also
   plays a server further away: `S7_DELAY` milliseconds each way.
 - `src/main.rs`: a bot of fleet-mc's own session code that runs the same steps on either way in, or
@@ -33,7 +35,7 @@ the workspace, not linted, not tested, never part of a release.
 (`validate-bedrock-login: false`) belongs in this rig alone. Everything listens on 127.0.0.1, and
 the containers can't call out.
 
-Every download is pinned by its checksum, and 9 to 11 days old when it was measured (2026-12-26),
+Every download is pinned by its checksum, and 9 to 12 days old when it was measured (2026-12-26/27),
 but for Geyser 2.13.0 build 1357 of the second variant below: that one was built the same day.
 
 ```sh
@@ -47,6 +49,8 @@ $bot chain  127.0.0.1:25581 .AfkBot1 sell4 six sell quick:cancel quick:later fiv
 $bot chain  127.0.0.1:25581 .AfkBot1 slow:1500 times:200 load:10:60
 $bot chain  127.0.0.1:25581 .AfkBot1 closing:700 behind:700 resend:resend resend:resendlater
 bash hands.sh chain; bash sell.sh chain                  # both also take `direct`
+$bot chain  127.0.0.1:25581 .AfkBot1 fill:27/wait fill:36/wait fill:27/shift1 hand:20 hand:20/50
+bash sell.sh chain fill; bash sell.sh chain quick        # the same menu, by a real script
 bash far.sh far quick:cancel closing:700                 # both ways, from 0 to 150 ms away
 bash takeover.sh chain                                   # and direct
 bash gate.sh                # the address check, with everything it has to refuse
@@ -63,8 +67,21 @@ The variants:
   `docker compose -f compose.yaml -f compose.plugin.yaml up -d --build --wait`
 - **The address check outside the translator:** the same with `compose.gate.yaml`. `S7_HOSTILE=1`
   plays a server that names addresses of its choice, `S7_ALLOW=` refuses the server itself.
+- **Behind a proxy:** the same with `compose.proxy.yaml`. The bots' direct way in is Velocity then,
+  and Paper has no way in of its own. Velocity makes the secret it shares with Paper at the first
+  start, in a volume. A second server behind it comes with `--profile second`:
+  ```sh
+  docker compose -f compose.yaml -f compose.proxy.yaml --profile second up -d --build --wait
+  $bot chain 127.0.0.1:25581 .AfkBot1 move:none move:open/4 move:click/6/flip   # /server, there and back
+  bash kicks.sh proxy                    # needs both files' images, and starts the second one itself
+  S7_JAVA=velocity S7_COMPOSE="-f compose.proxy.yaml" bash far.sh proxy fill:27/wait fill:36/wait
+  ```
+  The proxy takes one login each three seconds from an address, so wait between two runs.
+- **Geyser as a plugin of the proxy:** `compose.proxygeyser.yaml` behind those two.
 - **arm64 under emulation:** `S7_ARCH=arm64`.
 - `S7_SHIFT=group|single|naive`: how a batch goes on in a menu that cancels its clicks: in the bot's
   own groups, one click after the other's answer, or without looking at what the menu does.
 - `S7_ASK=distance|statistics`: what the plugin asks the server with. `statistics` plays a server
   that doesn't answer the other question.
+- `S7_WAIT=answer|none`: whether the plugin holds a click back until the one before it is answered.
+  `fill:27/flow` sends one a tick without waiting, `fill:27/wait` waits for each.

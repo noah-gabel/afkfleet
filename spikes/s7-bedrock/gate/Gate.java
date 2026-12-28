@@ -40,6 +40,8 @@ import com.sun.net.httpserver.HttpServer;
  */
 public final class Gate {
     private static final String SERVER = System.getenv().getOrDefault("S7_SERVER", "geyser:19132");
+    /** Where a Java bot goes, just as far away: the server, or the proxy in front of it. */
+    private static final String JAVA = System.getenv().getOrDefault("S7_JAVA", "paper");
     private static final Set<String> ALLOWED = Set.of(System.getenv().getOrDefault("S7_ALLOW", "geyser").split(","));
     private static final boolean HOSTILE = "1".equals(System.getenv("S7_HOSTILE"));
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -55,7 +57,7 @@ public final class Gate {
         join.start();
         // The bot's side: in the product the agent dials the translator itself.
         Thread.ofPlatform().start(() -> listen(25568, "translator", 25568, 0));
-        Thread.ofPlatform().start(() -> listen(25565, "paper", 25565, DELAY));
+        Thread.ofPlatform().start(() -> listen(25565, JAVA, 25565, DELAY));
         System.out.println("s7-gate up, delay " + DELAY + " ms each way");
     }
 

@@ -48,5 +48,12 @@ COPY --from=afkfleet-s7-geyser:test /discovery/trust.p12 /discovery/trust.p12
 ENV JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=/discovery/trust.p12 -Djavax.net.ssl.trustStorePassword=s7-rig"
 EXPOSE 19132
 
+# Behind Velocity (compose.proxy.yaml): it takes its players from the proxy, and Floodgate is there.
+FROM paper AS paper-proxied
+RUN rm -r /paper/plugins/floodgate-spigot.jar /paper/plugins/floodgate
+COPY --chown=1000:1000 proxied/paper-global.yml /paper/config/paper-global.yml
+COPY proxied/start.sh /start-proxied.sh
+ENTRYPOINT ["sh", "/start-proxied.sh"]
+
 # What compose.yaml builds.
 FROM paper
