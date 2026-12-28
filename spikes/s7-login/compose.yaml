@@ -24,6 +24,9 @@ services:
       S7_HOST: "${S7_HOST}"
       S7_PORT: "${S7_PORT}"
       S7_KEEP: "${S7_KEEP:-0}"
+      # A stack at a time, slot to slot, as a Bedrock client sends it: the plugin never makes one request
+      # of several of the bot's clicks (Shifts.java; the user's word in S7.md, point 4).
+      S7_SHIFT: "single"
       # This run's own word, by which the tool knows the plugin's lines (Entry.java).
       S7_WORD: "${S7_WORD:-}"
     ports:
@@ -47,5 +50,13 @@ services:
       - "/tmp:uid=1000,gid=1000,mode=0700,exec"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # No copy of its memory, with the tokens in it, on Windows' disk. Docker Desktop's Linux gives a crashed
+    # program's memory to a handler that writes it into a Windows folder (%TEMP%\wsl-crashes). For such
+    # a handler Linux doesn't look at the limit's size, but at exactly 1 it makes no dump at all
+    # (fs/coredump.c, "RLIMIT_CORE is set to 1"), and nothing in here can raise it again.
+    ulimits:
+      core: 1
     mem_limit: 1g
+    # The same as the memory: none of it goes to the swap file, which is on Windows' disk too.
+    memswap_limit: 1g
     pids_limit: 256
