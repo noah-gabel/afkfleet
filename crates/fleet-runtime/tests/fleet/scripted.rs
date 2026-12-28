@@ -1262,6 +1262,144 @@ async fn a_slot_that_waits_behind_a_line_holds_up_no_end() {
     assert!(!done(&controller).contains(&selection()));
 }
 
+/// Nor does it hold up another mode: the old script ends as it does at any
+/// change of mode, and the new one starts.
+#[tokio::test(start_paused = true)]
+async fn a_slot_that_waits_behind_a_line_holds_up_no_other_mode() {
+    let calls = "chat.send(\"hello\");\nhotbar.select(4);\n}\nfn on_stop() {\n  log.info(\"bye\");";
+    let (mut harness, controller) = after_a_second(calls).await;
+    controller.delay_chat(secs(30));
+    pass(ms(1_100)).await;
+    let _ = lines(&mut harness);
+
+    let next = "fn on_join(first) {\n  log.info(\"next\");\n}";
+    harness.apply(scripted(balance(next))).await;
+    pass(ms(100)).await;
+
+    assert_eq!(lines(&mut harness), ["bye", "next"]);
+    assert!(!done(&controller).contains(&selection()));
+}
+
+/// The same mode told again is no change: the slot waits on for its line.
+#[tokio::test(start_paused = true)]
+async fn a_slot_that_waits_behind_a_line_waits_on_through_the_same_mode() {
+    let source = "fn on_join(first) {\n  timer.after(1000, \"go\");\n}\nfn on_timer(name) {\n  chat.send(\"hello\");\n  hotbar.select(4);\n}";
+    let (harness, controller) = online(balance(source)).await;
+    let before = done(&controller).len();
+    controller.delay_chat(ms(400));
+    pass(ms(1_100)).await;
+
+    harness.apply(scripted(balance(source))).await;
+    pass(ms(600)).await;
+
+    assert_eq!(
+        done(&controller).split_off(before),
+        [Performed::Chat(message(HELLO)), selection()]
+    );
+}
+
+/// What the script's log says of the line `name` whose slot isn't the bot's.
+fn for_another_slot(name: &str) -> ScriptLog {
+    ScriptLog::NotSent {
+        key: key(name),
+        reason: NotSent::Failed(ChatFailure::AnotherSlot),
+    }
+}
+
+/// A line may wait behind another one for seconds, and the server may put the
+/// bot on another slot meanwhile. The line is meant for the one its hook
+/// selected, however long that is ago.
+#[tokio::test(start_paused = true)]
+async fn a_line_keeps_the_slot_its_hook_selected_behind_a_slow_line() {
+    let calls = "hotbar.select(4);\nchat.send(\"hello\");\nchat.send(\"balance\");";
+    let (mut harness, controller) = after_a_second(calls).await;
+    controller.delay_chat(secs(5));
+    pass(ms(1_100)).await;
+    let _ = logged(&mut harness);
+
+    controller.server_selects(HotbarSlot::FIRST);
+    pass(secs(11)).await;
+
+    assert_eq!(controller.meant(), []);
+    assert_eq!(
+        logged(&mut harness),
+        [for_another_slot("hello"), for_another_slot("balance")]
+    );
+}
+
+/// A line that still waits in the bot's chat queue when a later hook selects
+/// another slot: it's meant for the one the bot had when it was asked for.
+#[tokio::test(start_paused = true)]
+async fn a_queued_line_isnt_sent_with_the_slot_a_later_hook_selected() {
+    let calls = "if name == \"go\" {\n  chat.send(\"hello\");\n  chat.send(\"balance\");\n  timer.after(500, \"next\");\n} else {\n  hotbar.select(4);\n}";
+    let (mut harness, controller) = after_a_second(calls).await;
+    controller.delay_chat(ms(400));
+    let _ = logged(&mut harness);
+
+    pass(ms(2_500)).await;
+
+    let first = Some(HotbarSlot::FIRST);
+    assert_eq!(controller.meant(), [first], "the first line alone");
+    assert!(done(&controller).contains(&selection()));
+    assert_eq!(
+        logged(&mut harness),
+        [
+            ScriptLog::Sent {
+                key: key("hello"),
+                message: message(HELLO)
+            },
+            for_another_slot("balance")
+        ]
+    );
+}
+
+/// `send; select; send` in one hook delivers both lines, each with its slot:
+/// the one the script saw, and the one it selected.
+#[tokio::test(start_paused = true)]
+async fn each_line_of_a_hook_is_meant_for_the_slot_it_stands_behind() {
+    let calls = "chat.send(\"hello\");\nhotbar.select(4);\nchat.send(\"balance\");";
+    let (_harness, controller) = after_a_second(calls).await;
+    let mut slots = seen();
+    slots.facts = holding(&slots.facts, 6);
+    controller.show(slots);
+    controller.delay_chat(ms(400));
+
+    pass(ms(2_500)).await;
+
+    let slot = |slot: u8| Some(HotbarSlot::try_from(slot).unwrap());
+    assert_eq!(controller.meant(), [slot(6), slot(3)]);
+}
+
+/// `facts` with the hotbar slot `slot` selected, counted from 0.
+fn holding(facts: &Snapshot, slot: u8) -> Snapshot {
+    let bot = BotFacts {
+        selected: slot.try_into().unwrap(),
+        ..facts.bot().clone()
+    };
+    Snapshot::new(bot, Vec::new(), facts.blocks().clone())
+}
+
+/// `on_stop`'s line goes past the queue, and it's meant for the slot the
+/// script saw then.
+#[tokio::test(start_paused = true)]
+async fn on_stops_line_is_meant_for_the_slot_it_saw() {
+    let source = "fn on_stop() {\n  chat.send(\"hello\");\n}";
+    let (harness, controller) = online(balance(source)).await;
+    let mut slots = seen();
+    slots.facts = holding(&slots.facts, 6);
+    controller.show(slots);
+
+    harness
+        .apply(BotSpec {
+            desired: DesiredRunState::Stopped,
+            ..scripted(balance(source))
+        })
+        .await;
+    pass(ms(1)).await;
+
+    assert_eq!(controller.meant(), [Some(6.try_into().unwrap())]);
+}
+
 // --- Status, error and log (Plan.md P15.18) ---
 
 #[tokio::test(start_paused = true)]

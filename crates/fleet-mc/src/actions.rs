@@ -88,8 +88,8 @@ use tokio::sync::watch;
 use tracing::debug;
 
 use crate::menu::{
-    HandForALine, hand_for_a_line, name_before_an_action, reply_owed, selected_by_the_fleet,
-    unread_line,
+    HandForALine, hand_for_a_line, hands_were_swapped, name_before_an_action, reply_owed,
+    selected_by_the_fleet, unread_line,
 };
 use crate::script;
 
@@ -218,7 +218,9 @@ pub(crate) fn swap_hands_packet() -> Vec<u8> {
 /// the server doesn't have it in the game state.
 pub(crate) fn swap_hands(world: &mut World, bot: Entity) -> Result<(), SessionError> {
     name_before_an_action(world, bot);
-    write_raw(world, bot, &swap_hands_packet(), "swap")
+    write_raw(world, bot, &swap_hands_packet(), "swap")?;
+    hands_were_swapped(world, bot);
+    Ok(())
 }
 
 /// Writes `packet`, a packet ID and its body that fleet-mc encoded itself,
@@ -396,7 +398,7 @@ pub(crate) fn select(
         if let Some(reply) = unread_line(&mut world, client.entity, slot, wait) {
             return Ok(Selected::Held(reply));
         }
-        selected_by_the_fleet(&mut world, client.entity, slot);
+        selected_by_the_fleet(&mut world, client.entity);
     }
     // The slot type keeps it to 0..=8; azalea panics above (ADR-0008 §8), and
     // outside the game state, where the bot has no inventory.
@@ -409,8 +411,12 @@ pub(crate) fn select(
 pub(crate) struct Turn {
     /// Whether there's still time to wait.
     pub(crate) may_wait: bool,
-    /// The hotbar slot the text waited behind already, which it's meant for.
+    /// The hotbar slot the text is meant for; `None` for one that's meant for
+    /// whichever the bot has.
     pub(crate) meant: Option<HotbarSlot>,
+    /// How long a server has for its reply: one that left a request open for
+    /// so long, and never showed that it keeps a hand for the bot, keeps none.
+    pub(crate) patience: Duration,
 }
 
 #[cfg(test)]
@@ -419,6 +425,7 @@ impl Turn {
     pub(crate) const FIRST: Self = Self {
         may_wait: true,
         meant: None,
+        patience: Duration::from_secs(1),
     };
 }
 
@@ -427,16 +434,28 @@ impl Turn {
 pub(crate) enum Unsure {
     /// The server hasn't said in time that it has read the slot's name.
     Unread,
-    /// The bot holds another slot than the text is meant for: the server took
-    /// the selection back.
+    /// The bot has another slot selected than the text is meant for: a server
+    /// took a selection back, or it was selected after the text was asked for.
     AnotherSlot,
+}
+
+/// Why a text goes out though nobody knows which slot the server has: it can't
+/// run a command with a wrong item ([`chat`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unproven {
+    /// The server keeps no hand for the bot at all, as one that only lets it
+    /// log in.
+    NoHand,
+    /// Nothing is in any slot it may have.
+    EmptyHands,
 }
 
 /// What became of a text ([`chat`]).
 #[derive(Debug)]
 pub(crate) enum Chatted<R> {
-    /// It was written to the bot's connection.
-    Sent,
+    /// It was written to the bot's connection; with the reason, if the server
+    /// never said which slot it has.
+    Sent(Option<Unproven>),
     /// It wasn't sent, for the caller's own reason.
     Refused(R),
     /// It wasn't sent: a command would be run with whatever item is in the
@@ -444,12 +463,8 @@ pub(crate) enum Chatted<R> {
     Unsure(Unsure),
     /// It isn't sent yet: the server hasn't said that it has read what the
     /// bot did in a screen before it, or which slot it selected.
-    Held {
-        /// Hears of the server's next reply.
-        reply: watch::Receiver<()>,
-        /// The slot the text is meant for, for its next [`Turn`].
-        meant: Option<HotbarSlot>,
-    },
+    /// The receiver hears of the server's next reply.
+    Held(watch::Receiver<()>),
 }
 
 /// Sends `text` in chat, on the host thread, or as a command if it starts
@@ -485,19 +500,17 @@ pub(crate) fn chat<R>(
     }
     // Asked first, so that the slot's name goes out while a close's reply is
     // still to come: one round trip for both.
-    let meant = match hand_for_a_line(&mut world, client.entity, turn.meant) {
-        HandForALine::Sure(slot) => slot,
+    let unproven = match hand_for_a_line(&mut world, client.entity, turn) {
+        HandForALine::Sure => None,
+        HandForALine::Unproven(why) => Some(why),
+        HandForALine::Unread(reply) => return Ok(Chatted::Held(reply)),
+        HandForALine::Unsure => return Ok(Chatted::Unsure(Unsure::Unread)),
         HandForALine::Another => return Ok(Chatted::Unsure(Unsure::AnotherSlot)),
-        HandForALine::Unread(slot, reply) if turn.may_wait => {
-            let meant = Some(slot);
-            return Ok(Chatted::Held { reply, meant });
-        }
-        HandForALine::Unread(..) => return Ok(Chatted::Unsure(Unsure::Unread)),
     };
     if turn.may_wait
         && let Some(reply) = reply_owed(&world, client.entity)
     {
-        return Ok(Chatted::Held { reply, meant });
+        return Ok(Chatted::Held(reply));
     }
     world.write_message(SendChatEvent {
         entity: client.entity,
@@ -514,7 +527,7 @@ pub(crate) fn chat<R>(
     if let Some(mut lines) = world.get_resource_mut::<Messages<SendChatKindEvent>>() {
         lines.clear();
     }
-    sent.map(|()| Chatted::Sent).map_err(|_| {
+    sent.map(|()| Chatted::Sent(unproven)).map_err(|_| {
         debug!("azalea's chat isn't there; nothing sent");
         SessionError::NotInWorld
     })

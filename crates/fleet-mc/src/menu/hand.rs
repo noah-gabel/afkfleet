@@ -136,10 +136,10 @@ pub(crate) fn name_before_an_action(world: &mut World, bot: Entity) {
 }
 
 /// The same for a chat line behind a slot the fleet selected: that one is
-/// named wherever nobody knows which one the server has.
+/// named wherever the server doesn't end up with it by what was said so far.
 pub(super) fn name_for_a_line(world: &mut World, bot: Entity) {
     name_if(world, bot, |menus, selected| {
-        !menus.own.is_held(selected.get())
+        !menus.server_ends_at(selected)
     });
 }
 

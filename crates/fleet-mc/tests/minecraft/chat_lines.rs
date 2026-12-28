@@ -140,7 +140,7 @@ async fn slow_chat_lines_scenario() {
         ("the player's /me", format!("/me {REPLY}"), ChatKind::Emote),
     ] {
         assert_eq!(
-            within(what, player.send_chat(message(&sent))).await,
+            within(what, player.send_chat(message(&sent), None)).await,
             Ok(()),
             "{what}"
         );

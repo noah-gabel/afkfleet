@@ -5,7 +5,7 @@ use core::future::Future;
 use super::{Guards, Liveness, MenuCommand, MenuError, Observation};
 use crate::chat::ChatMessage;
 use crate::live::{LiveFacts, LiveParts};
-use crate::mode::GameAction;
+use crate::mode::{GameAction, HotbarSlot};
 
 /// Why a [`SessionHandle`] call didn't run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -30,6 +30,16 @@ pub enum SessionError {
     /// (ADR-0020, S2). The session itself stays up (ADR-0011).
     #[error("the server requires signed chat, and the session can't sign it")]
     ChatUnavailable,
+    /// The message wasn't sent: the server didn't say in time that it has
+    /// the hotbar slot the bot selected before it, so a command could be run
+    /// with another item in the hand (Plan.md P18.36; ADR-0065).
+    #[error("the server didn't confirm the selected hotbar slot in time")]
+    SlotUnconfirmed,
+    /// The message wasn't sent: the bot holds another hotbar slot than the
+    /// one it was meant for, as where the server put it on another one
+    /// (Plan.md P18.36; ADR-0065).
+    #[error("the bot is on another hotbar slot than the message was meant for")]
+    AnotherSlot,
 }
 
 /// A handle to one running Minecraft session (Plan.md P2.10; ADR-0008,
@@ -49,7 +59,12 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// [`SessionError::TimedOut`] or [`SessionError::NotInWorld`].
     fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send;
 
-    /// Sends a chat message or a `/command`.
+    /// Sends a chat message or a `/command`, `meant` for a hotbar slot or for
+    /// none: a server runs a command with the item in the bot's hand, and the
+    /// bot may have another slot selected by the time a message that waited
+    /// goes out. One meant for a slot the bot isn't on then isn't sent; one
+    /// meant for none goes out with whichever slot the bot has (Plan.md
+    /// P18.36).
     ///
     /// The answer says what became of it, so it may take a moment: an
     /// adapter may hold a line back until the server has read what the bot
@@ -59,10 +74,14 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// As for [`perform`](Self::perform), and
     /// [`SessionError::ChatUnavailable`] for a chat message the server would
     /// drop because the session can't sign it, a command with a message
-    /// argument included.
+    /// argument included; [`SessionError::AnotherSlot`] for one meant for
+    /// another slot than the bot's; and [`SessionError::SlotUnconfirmed`]
+    /// where the server doesn't say in time that it has the slot the bot
+    /// selected.
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
 
     /// Takes a snapshot of the game as the bot sees it right now, with
@@ -151,6 +170,14 @@ mod tests {
     #[case::chat_unavailable(
         SessionError::ChatUnavailable,
         "the server requires signed chat, and the session can't sign it"
+    )]
+    #[case::slot_unconfirmed(
+        SessionError::SlotUnconfirmed,
+        "the server didn't confirm the selected hotbar slot in time"
+    )]
+    #[case::another_slot(
+        SessionError::AnotherSlot,
+        "the bot is on another hotbar slot than the message was meant for"
     )]
     fn errors_have_fixed_messages(#[case] error: SessionError, #[case] message: &str) {
         assert_eq!(error.to_string(), message);

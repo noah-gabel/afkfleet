@@ -16,10 +16,10 @@ use fleet_core::mc::{
 use fleet_core::mode::{GameAction, HotbarSlot};
 use tokio::sync::{RwLock, oneshot, watch};
 use tokio::time::{self, Instant};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::driver::ClientSlot;
-use crate::actions::{self, Chatted, Selected, Turn, Unsure};
+use crate::actions::{self, Chatted, Selected, Turn, Unproven, Unsure};
 use crate::command_tree::MessageCommands;
 use crate::events::{BridgeControl, LivenessStamps, Phase};
 use crate::host::HostThread;
@@ -92,6 +92,8 @@ struct Inner {
     /// Whether a text that wasn't sent for its hotbar slot was logged at
     /// `warn` already.
     warned_slot_unsure: AtomicBool,
+    /// Whether it was logged already that a server keeps no hand for the bot.
+    said_no_hand: AtomicBool,
 }
 
 impl fmt::Debug for McSession {
@@ -139,6 +141,7 @@ impl McSession {
                 warned_chat_unavailable: AtomicBool::new(false),
                 warned_command_unavailable: AtomicBool::new(false),
                 warned_slot_unsure: AtomicBool::new(false),
+                said_no_hand: AtomicBool::new(false),
             }),
         }
     }
@@ -223,6 +226,26 @@ impl McSession {
                 ?why,
                 "a chat line behind a selected hotbar slot wasn't sent: the server didn't say in time that it has the slot, or has another one"
             );
+        }
+    }
+
+    /// Logs why a text went out though the server never said which hotbar slot
+    /// it has. Never the text itself. That a server keeps no hand for the bot
+    /// is said once per session.
+    fn slot_unproven(&self, why: Unproven) {
+        match why {
+            Unproven::NoHand => {
+                if !self.inner.said_no_hand.swap(true, Ordering::Relaxed) {
+                    info!(
+                        bot_id = %self.inner.bot_id,
+                        "the server keeps no hotbar slot for the bot, as one that only lets it log in: chat lines don't wait for one there"
+                    );
+                }
+            }
+            Unproven::EmptyHands => debug!(
+                bot_id = %self.inner.bot_id,
+                "a chat line went out without the server's word on the hotbar slot: nothing is in any it may have"
+            ),
         }
     }
 
@@ -318,12 +341,15 @@ impl SessionHandle for McSession {
     /// the job that sends.
     ///
     /// It waits as long for the server's word that it has read which hotbar
-    /// slot the fleet selected, and fails with [`SessionError::TimedOut`] if
-    /// that doesn't come, or if the server took the selection back: nothing was
-    /// sent then, since a command is run with the item in the hand (P18.36).
+    /// slot the fleet selected, and fails with
+    /// [`SessionError::SlotUnconfirmed`] if that doesn't come, and with
+    /// [`SessionError::AnotherSlot`] if the bot has another slot selected than
+    /// `meant`: nothing was sent then, since a command is run with the item in
+    /// the hand (P18.36).
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
         let session = self.clone();
         async move {
@@ -340,18 +366,18 @@ impl SessionHandle for McSession {
                 }
                 ready?;
             }
-            let called = Instant::now();
-            let deadline = called
-                .checked_add(session.inner.reply_patience)
-                .unwrap_or(called);
-            let mut meant = None;
+            let patience = session.inner.reply_patience;
+            // From when it first had to wait, so that whatever it asked the
+            // server by then has been open for the whole patience at the end.
+            let mut deadline = None;
             loop {
                 let signing = session.inner.signing.clone();
                 let commands = session.inner.commands.clone();
                 let message = message.clone();
                 let turn = Turn {
-                    may_wait: Instant::now() < deadline,
+                    may_wait: deadline.is_none_or(|deadline| Instant::now() < deadline),
                     meant,
+                    patience,
                 };
                 // `ChatMessage` already keeps to azalea's limits, so nothing
                 // is dropped or cut silently.
@@ -370,28 +396,36 @@ impl SessionHandle for McSession {
                     })
                     .await?;
                 match chatted {
-                    Chatted::Sent => return Ok(()),
+                    Chatted::Sent(unproven) => {
+                        if let Some(why) = unproven {
+                            session.slot_unproven(why);
+                        }
+                        return Ok(());
+                    }
                     Chatted::Refused(kind) => {
                         session.unavailable(kind);
                         return Err(SessionError::ChatUnavailable);
                     }
                     Chatted::Unsure(why) => {
                         session.slot_unsure(why);
-                        return Err(SessionError::TimedOut);
+                        return Err(match why {
+                            Unsure::Unread => SessionError::SlotUnconfirmed,
+                            Unsure::AnotherSlot => SessionError::AnotherSlot,
+                        });
                     }
                     // A reply, the deadline, or the session's end: whichever
                     // it is, the job says what's next. The one deadline
                     // bounds the loop, however many replies come.
-                    Chatted::Held {
-                        mut reply,
-                        meant: slot,
-                    } => {
+                    Chatted::Held(mut reply) => {
                         debug!(
                             bot_id = %session.inner.bot_id,
                             "a chat line waits until the server has read what the bot did before it"
                         );
-                        meant = slot;
-                        let _ = time::timeout_at(deadline, reply.changed()).await;
+                        let until = *deadline.get_or_insert_with(|| {
+                            let now = Instant::now();
+                            now.checked_add(patience).unwrap_or(now)
+                        });
+                        let _ = time::timeout_at(until, reply.changed()).await;
                     }
                 }
             }

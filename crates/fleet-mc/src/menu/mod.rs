@@ -120,7 +120,7 @@ use azalea::ecs::system::{Commands, Query, Res};
 use azalea::ecs::world::World;
 use azalea::entity::LocalEntity;
 use azalea::entity::inventory::Inventory;
-use azalea::entity::metadata::Health;
+use azalea::entity::metadata::{Health, SleepingPos};
 use azalea::interact::handle_start_use_item_queued;
 use azalea::inventory::{Menu, Player};
 use azalea::loading::player_loaded_packet;
@@ -128,16 +128,19 @@ use azalea::mining::MiningSystems;
 use azalea::packet::game::{DeathEvent, ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::physics::PhysicsSystems;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
+use azalea::protocol::packets::game::s_client_command::Action as ClientCommandAction;
+use azalea::protocol::packets::game::s_player_action::Action as PlayerAction;
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundGamePacket,
-    ClientboundSetPlayerInventory, ServerboundContainerClose, ServerboundGamePacket,
+    ClientboundMerchantOffers, ClientboundSetPlayerInventory, ServerboundContainerClose,
+    ServerboundGamePacket,
 };
 use azalea::registry::item::ItemStack;
 use chrono::{DateTime, Utc};
 use fleet_core::mode::GameAction;
 use fleet_core::script::menu::{
-    ClickGate, Lost, Opening, Screen, ScreenId, ScreenKind, SignDesk, SignSide, StateId,
-    TradeOffer, WindowId,
+    ClickGate, ClickResult, Lost, Opening, Screen, ScreenId, ScreenKind, SignDesk, SignSide,
+    StateId, TradeOffer, WindowId, Word,
 };
 use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tokio::sync::watch;
@@ -145,7 +148,9 @@ use tracing::debug;
 
 pub(crate) use self::hand::{Dropped, drop_from_the_hand, name_before_an_action};
 use self::line::Hand;
-pub(crate) use self::line::{HandForALine, hand_for_a_line, selected_by_the_fleet, unread_line};
+pub(crate) use self::line::{
+    HandForALine, hand_for_a_line, hands_were_swapped, selected_by_the_fleet, unread_line,
+};
 pub(crate) use self::lost::placed;
 use self::own::OwnSlots;
 pub(crate) use self::own::own_slots;
@@ -302,6 +307,23 @@ impl Menus {
         self.hand.entered_a_world();
     }
 
+    /// The server configures the bot anew: the game it was in is over, and so
+    /// is every wait for a reply of it ([`ClickGate::starts_anew`]).
+    fn starts_anew(&mut self) {
+        let result = self.gate.starts_anew();
+        if let Some(result) = result {
+            self.fate(result);
+        }
+        self.entered_a_world();
+    }
+
+    /// The pending action ended with `result`: reported, and its slots with
+    /// it.
+    fn fate(&mut self, result: ClickResult) {
+        self.own.ended(result.fate);
+        self.reports.menu(MenuReport::Clicked(result));
+    }
+
     /// Ends a batch spread over ticks, if one is kept: nothing more of it
     /// goes out but its barrier, which the gate counts here and `commands`
     /// sends, ahead of anything counted after it (ADR-0058, S5). Not even
@@ -453,6 +475,7 @@ impl Menus {
         self.end_batch(commands, bot);
         self.gate.unreadable(lost);
         self.own.lost(name);
+        self.hand.lost(name);
         // A content makes the screen sure again, and no content brings a
         // merchant's trades: the ones before are gone for good.
         if name == Some(lost::TRADES)
@@ -462,6 +485,23 @@ impl Menus {
             open.offers.clear();
             self.updated();
         }
+    }
+
+    /// A merchant's trades, if its screen is the open one.
+    fn trades(&mut self, offers: &ClientboundMerchantOffers) {
+        if self.container() != Some(WindowId::new(offers.container_id)) {
+            return;
+        }
+        // One read, and only the trades a screen keeps.
+        let mut budget = canon::Budget::read();
+        let read: Vec<_> = (offers.offers.iter())
+            .filter_map(|offer| read::offer_within(offer, &mut budget))
+            .take(Screen::MAX_OFFERS)
+            .collect();
+        if let Some(open) = &mut self.screen {
+            open.offers = read;
+        }
+        self.updated();
     }
 
     /// A whole content, `packet`'s: azalea put the items in; the state and
@@ -690,7 +730,8 @@ impl Plugin for MenuPlugin {
             // selected it: azalea sends it in the next tick, unless it named
             // the same one last, and then `hand` does where it must. And it
             // says when its client has loaded. A chat line goes out here too,
-            // whoever sent it. azalea sends a packet only in the game.
+            // whoever sent it, and so does every other word the gate counts.
+            // azalea sends a packet only in the game.
             .add_observer(
                 |sent: On<SendGamePacketEvent>, mut bots: Query<&mut Menus, With<InGameState>>| {
                     let Ok(mut menus) = bots.get_mut(sent.sent_by) else {
@@ -699,6 +740,21 @@ impl Plugin for MenuPlugin {
                     match &sent.packet {
                         ServerboundGamePacket::SetCarriedItem(held) => {
                             menus.slot_named(held.slot);
+                        }
+                        ServerboundGamePacket::ClientCommand(command)
+                            if command.action == ClientCommandAction::RequestStats =>
+                        {
+                            menus.statistics_asked();
+                        }
+                        // The server's slots may hold something else than the
+                        // bot's until it has read one of them.
+                        ServerboundGamePacket::PlayerAction(action)
+                            if matches!(
+                                action.action,
+                                PlayerAction::DropItem | PlayerAction::DropAllItems
+                            ) =>
+                        {
+                            menus.gate.said(Word::HeldItem);
                         }
                         ServerboundGamePacket::Chat(_)
                         | ServerboundGamePacket::ChatCommand(_)
@@ -719,6 +775,7 @@ impl Plugin for MenuPlugin {
                 (
                     deaths.after(azalea::packet::death_event_on_0_health),
                     read_packets,
+                    sleep,
                     settle,
                 )
                     .chain()
@@ -762,6 +819,7 @@ fn read_packets(
     unread: Res<Unread>,
     mut bots: Query<Screens, With<LocalEntity>>,
     healths: Query<&Health, With<LocalEntity>>,
+    beds: Query<&SleepingPos, With<LocalEntity>>,
 ) {
     let mut lost = unread.into_inner().places().peekable();
     for (before, received) in packets.read().enumerate() {
@@ -774,7 +832,8 @@ fn read_packets(
         // away already, and gives it one of empty slots at the
         // configuration's end, before the next server has said anything.
         if let ClientboundGamePacket::StartConfiguration(_) = &*received.packet {
-            menus.entered_a_world();
+            ended(&mut menus, &mut commands, bot);
+            menus.starts_anew();
         }
         let Some(mut inventory) = inventory else {
             continue;
@@ -815,18 +874,7 @@ fn read_packets(
                 menus.player_slot(&mut inventory, &received.packet, slot);
             }
             ClientboundGamePacket::MerchantOffers(offers) => {
-                if menus.container() == Some(WindowId::new(offers.container_id)) {
-                    // One read, and only the trades a screen keeps.
-                    let mut budget = canon::Budget::read();
-                    let read: Vec<_> = (offers.offers.iter())
-                        .filter_map(|offer| read::offer_within(offer, &mut budget))
-                        .take(Screen::MAX_OFFERS)
-                        .collect();
-                    if let Some(open) = &mut menus.screen {
-                        open.offers = read;
-                    }
-                    menus.updated();
-                }
+                menus.trades(offers);
             }
             // azalea closes its own copy, whatever the window.
             ClientboundGamePacket::ContainerClose(_) => {
@@ -846,11 +894,11 @@ fn read_packets(
                 menus.reports.menu(MenuReport::SignOpened(editor));
             }
             ClientboundGamePacket::AwardStats(_) => {
-                let alive = healths.get(bot).is_ok_and(|health| **health > 0.0);
-                if let Some(result) = menus.answered(alive) {
+                let lives = healths.get(bot).is_ok_and(|health| **health > 0.0);
+                let sleeps = beds.get(bot).is_ok_and(|bed| bed.is_some());
+                if let Some(result) = menus.answered(lives && !sleeps) {
                     debug!(fate = %result.fate, slot = ?result.slot, "a click's barrier was answered");
-                    menus.own.ended(result.fate);
-                    menus.reports.menu(MenuReport::Clicked(result));
+                    menus.fate(result);
                 }
                 menus.replies.send_replace(());
             }
@@ -861,8 +909,11 @@ fn read_packets(
             ClientboundGamePacket::Respawn(respawn) => {
                 ended(&mut menus, &mut commands, bot);
                 menus.own.respawned(respawn.data_to_keep);
+                if respawn.data_to_keep == 0 {
+                    menus.hand.made_anew();
+                }
             }
-            ClientboundGamePacket::SetHeldSlot(held) => menus.own.held_named(held.slot),
+            ClientboundGamePacket::SetHeldSlot(held) => menus.servers_slot(held.slot),
             // A mount's, which azalea leaves out: the bot has no such window.
             ClientboundGamePacket::MountScreenOpen(_) => menus.own.opened_unseen(),
             _ => {}
@@ -870,6 +921,17 @@ fn read_packets(
     }
     read_lost(&mut lost, usize::MAX, &mut commands, &mut bots);
     close_ended(&mut commands, &mut bots);
+}
+
+/// Notes at the end of the frame's packets whether the bot sleeps: a server
+/// may take no hotbar slot from it then ([`line`]).
+fn sleep(mut bots: Query<(&mut Menus, &SleepingPos), With<LocalEntity>>) {
+    for (mut menus, bed) in &mut bots {
+        // Read first: a frame that changes nothing marks nothing changed.
+        if menus.hand.slept != bed.is_some() {
+            menus.sleeps(bed.is_some());
+        }
+    }
 }
 
 /// Closes azalea's copies of the screens that ended in the frame, once no
@@ -918,6 +980,7 @@ fn read_lost<'a>(
             }
             let Some(what) = what else {
                 menus.own.lost(name);
+                menus.hand.lost(name);
                 continue;
             };
             debug!(
@@ -1133,19 +1196,16 @@ pub(crate) fn pace(
     }
 }
 
-/// An action whose barrier had no reply in time is unanswered, and a
-/// selection grows a tick older.
+/// An action whose barrier had no reply in time is unanswered.
 fn expire(mut bots: Query<&mut Menus, With<LocalEntity>>) {
     for mut menus in &mut bots {
-        menus.hand.tick();
         if !menus.gate.is_pending() {
             continue;
         }
         let now = menus.now();
         if let Some(result) = menus.gate.expire(now) {
             debug!(slot = ?result.slot, "a click had no answer in time");
-            menus.own.ended(result.fate);
-            menus.reports.menu(MenuReport::Clicked(result));
+            menus.fate(result);
         }
     }
 }

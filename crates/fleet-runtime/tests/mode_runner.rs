@@ -12,6 +12,7 @@ use core::time::Duration;
 use chrono::{DateTime, Utc};
 use fleet_core::chat::ChatMessage;
 use fleet_core::disconnect::DisconnectReason;
+use fleet_core::live::LiveFacts;
 use fleet_core::mc::{
     ConnectParams, MinecraftConnector, SessionCredentials, SessionError, SessionEvent,
 };
@@ -24,6 +25,7 @@ use fleet_runtime::{
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, Performed, SessionController};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
+use rstest::rstest;
 use tokio::sync::{broadcast, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
@@ -533,6 +535,88 @@ async fn a_runner_whose_slot_waits_behind_a_line_is_cancelled_at_once() {
 
     assert!(runner.task.is_finished());
     assert_eq!(runner.log(), []);
+}
+
+/// Nor does it hold up another mode.
+#[tokio::test(start_paused = true)]
+async fn a_slot_that_waits_behind_a_line_holds_up_no_other_mode() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step()])).await;
+    runner.controller.delay_chat(ms(60_000));
+    advance(30_000).await;
+    let waiting = runner.log();
+
+    runner.change_mode(mode(vec![at_start(Action::Jump)])).await;
+
+    assert_eq!(waiting, []);
+    let log = runner.log();
+    assert!(!log.contains(&selection(slot(2))), "{log:?}");
+    assert!(log.contains(&JUMP), "the new mode runs: {log:?}");
+}
+
+/// The same mode told again is no change: the slot waits on for its line, and
+/// the steps behind it still run.
+#[tokio::test(start_paused = true)]
+async fn a_slot_that_waits_behind_a_line_waits_on_through_an_equal_mode() {
+    let definition = mode(vec![chat_step("/spawn"), select_step()]);
+    let runner = Runner::start(definition.clone()).await;
+    runner.controller.delay_chat(ms(400));
+    advance(30_000).await;
+
+    runner.change_mode(definition).await;
+    let while_it_waits = runner.log();
+    advance(400).await;
+
+    assert_eq!(while_it_waits, []);
+    assert_eq!(
+        runner.log(),
+        [Performed::Chat(message("/spawn")), selection(slot(2))]
+    );
+}
+
+/// What's known of a bot that has the hotbar slot `held` selected.
+fn holding(held: u8) -> LiveFacts {
+    LiveFacts::new().with_inventory(slot(held), [])
+}
+
+/// A line of a step is meant for the slot its tick selected before it, else for
+/// the one the bot has when its step runs, as far as that's known.
+#[rstest]
+#[case::the_ticks_own(vec![select_step(), chat_step("/spawn")], Some(5), Some(2))]
+#[case::the_bots(vec![chat_step("/spawn")], Some(5), Some(5))]
+#[case::nobody_knows(vec![chat_step("/spawn")], None, None)]
+#[tokio::test(start_paused = true)]
+async fn a_chat_steps_line_carries_its_slot(
+    #[case] steps: Vec<Step>,
+    #[case] held: Option<u8>,
+    #[case] meant: Option<u8>,
+) {
+    let runner = Runner::start(mode(steps)).await;
+    if let Some(held) = held {
+        runner.controller.show_facts(holding(held));
+    }
+
+    advance(30_000).await;
+
+    assert_eq!(runner.controller.meant(), [meant.map(slot)]);
+}
+
+/// A line that still waits in the bot's chat queue when a later tick selects
+/// another slot isn't sent with it.
+#[tokio::test(start_paused = true)]
+async fn a_queued_line_isnt_sent_with_the_slot_a_later_tick_selected() {
+    let later = step(
+        Action::SelectHotbarSlot { slot: slot(2) },
+        every(ms(30_200), Duration::ZERO),
+    );
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), later])).await;
+    runner.controller.show_facts(holding(5));
+    runner.controller.delay_chat(ms(400));
+
+    advance(30_000).await;
+    advance(200).await;
+    advance(200).await;
+
+    assert_eq!(runner.log(), [selection(slot(2))]);
 }
 
 #[tokio::test(start_paused = true)]

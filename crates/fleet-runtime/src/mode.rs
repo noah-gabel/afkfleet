@@ -2,8 +2,11 @@
 
 use core::ops::ControlFlow;
 
+use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::mc::{SessionError, SessionHandle};
-use fleet_core::mode::{GameAction, ModeBody, ModeDefinition, ModePlan, PlanTick, PlannedAction};
+use fleet_core::mode::{
+    GameAction, HotbarSlot, ModeBody, ModeDefinition, ModePlan, PlanTick, PlannedAction,
+};
 use fleet_core::script::Script;
 use rand::rngs::StdRng;
 use tokio::sync::watch;
@@ -11,7 +14,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
-use crate::chat::{ChatError, LineOrder, ModeChat};
+use crate::chat::{ChatError, LineOrder, ModeChat, mode_changed};
 use crate::clock::RuntimeClock;
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
 use crate::script::{Borrowed, Next, ScriptParts, ScriptRunner};
@@ -111,7 +114,8 @@ impl<S: SessionHandle> ModeRunner<S> {
     /// asks for an orderly stop.
     ///
     /// A cancellation interrupts the actions of a tick; a mode change waits
-    /// until they're done.
+    /// until they're done, all but a hotbar slot that waits for the chat before
+    /// it: that one isn't selected any more.
     pub async fn run(mut self, cancel: CancellationToken) {
         let mut definition = self.mode.borrow_and_update().clone();
         let mut after_script = false;
@@ -194,7 +198,7 @@ impl<S: SessionHandle> ModeRunner<S> {
         let (mut plan, first) = ModePlan::start(&definition, self.clock.now(), &mut self.rng);
         let mut next_due = first.next_due;
         if self
-            .run_actions(first.actions, cancel, stop.as_ref())
+            .run_actions(first.actions, &definition, cancel, stop.as_ref())
             .await
             .is_break()
         {
@@ -225,7 +229,11 @@ impl<S: SessionHandle> ModeRunner<S> {
                         // A script takes over: nothing of these steps stays
                         // held down under it.
                         let let_go = LET_GO.into_iter().collect();
-                        if self.run_actions(let_go, cancel, stop.as_ref()).await.is_break() {
+                        if self
+                            .run_actions(let_go, &definition, cancel, stop.as_ref())
+                            .await
+                            .is_break()
+                        {
                             return Next::End;
                         }
                         return Next::Changed(changed);
@@ -260,7 +268,7 @@ impl<S: SessionHandle> ModeRunner<S> {
             };
             next_due = tick.next_due;
             if self
-                .run_actions(tick.actions, cancel, stop.as_ref())
+                .run_actions(tick.actions, &definition, cancel, stop.as_ref())
                 .await
                 .is_break()
             {
@@ -269,12 +277,13 @@ impl<S: SessionHandle> ModeRunner<S> {
         }
     }
 
-    /// Runs `actions` in order, unless `cancel` or an orderly `stop` comes
-    /// first. Breaks when the runner must stop: it was cancelled or
-    /// stopped, or the session has ended.
+    /// Runs `actions` of the mode `definition` in order, unless `cancel` or an
+    /// orderly `stop` comes first. Breaks when the runner must stop: it was
+    /// cancelled or stopped, or the session has ended.
     async fn run_actions(
         &mut self,
         actions: Vec<PlannedAction>,
+        definition: &ModeDefinition,
         cancel: &CancellationToken,
         stop: Option<&CancellationToken>,
     ) -> ControlFlow<()> {
@@ -284,25 +293,50 @@ impl<S: SessionHandle> ModeRunner<S> {
             // call, which the session still finishes or drops on its own.
             () = cancel.cancelled() => ControlFlow::Break(()),
             () = stopped(stop) => ControlFlow::Break(()),
-            flow = self.perform_all(actions) => flow,
+            flow = self.perform_all(actions, definition) => flow,
         }
     }
 
     /// Runs each action and skips the ones that fail. A hotbar slot waits for
     /// the chat before it, and chat behind a slot that wasn't selected is
     /// skipped: a command is run with the item in the bot's hand ([`LineOrder`]).
-    async fn perform_all(&mut self, actions: Vec<PlannedAction>) -> ControlFlow<()> {
+    ///
+    /// Chat may take seconds, as while it can't be signed yet, so a change of
+    /// the mode `definition` ends a slot's wait for it: the slot isn't selected
+    /// then.
+    async fn perform_all(
+        &mut self,
+        actions: Vec<PlannedAction>,
+        definition: &ModeDefinition,
+    ) -> ControlFlow<()> {
         let mut order = LineOrder::default();
+        if chat_comes_first(&actions) {
+            order = LineOrder::with(self.in_hand().await);
+        }
         for action in actions {
             match action {
                 PlannedAction::Game(action) => {
-                    let selects = matches!(action, GameAction::SelectHotbarSlot { .. });
-                    if selects {
-                        order.lines_delivered().await;
+                    let selected = match action {
+                        GameAction::SelectHotbarSlot { slot } => Some(slot),
+                        _ => None,
+                    };
+                    if let Some(slot) = selected {
+                        let changed = tokio::select! {
+                            biased;
+                            // Both branches are cancel-safe: nothing is lost
+                            // of a wait that's dropped.
+                            () = order.lines_delivered() => false,
+                            () = mode_changed(&mut self.mode, definition) => true,
+                        };
+                        if changed {
+                            debug!("a hotbar slot wasn't selected: the bot's mode changed");
+                            order.selected(slot, Err(SessionError::Closed));
+                            continue;
+                        }
                     }
                     let performed = self.session.perform(action).await;
-                    if selects {
-                        order.selected(performed);
+                    if let Some(slot) = selected {
+                        order.selected(slot, performed);
                     }
                     match performed {
                         Ok(()) => {}
@@ -320,7 +354,7 @@ impl<S: SessionHandle> ModeRunner<S> {
                     // The selection's failure was logged as itself.
                     debug!(%error, "mode chat skipped: the hotbar slot before it wasn't selected");
                 }
-                PlannedAction::Chat(message) => match self.chat.queue(message) {
+                PlannedAction::Chat(message) => match self.chat.queue(message, order.meant()) {
                     Ok(line) => order.queued(line),
                     // The queue closes when the session goes, so this is no
                     // fault worth a warning (ADR-0013).
@@ -336,6 +370,26 @@ impl<S: SessionHandle> ModeRunner<S> {
         }
         ControlFlow::Continue(())
     }
+
+    /// The hotbar slot in the bot's hand, if the bot is sure which one the
+    /// server has.
+    async fn in_hand(&self) -> Option<HotbarSlot> {
+        // Bounded by the session's own timeout. A session that doesn't answer
+        // leaves the slot unknown.
+        let parts = LiveParts::of([LivePart::Inventory]);
+        self.session.facts(parts).await.ok()?.held()
+    }
+}
+
+/// Whether chat among `actions` stands behind no selection of a hotbar slot, so
+/// that it's meant for the one the bot has already.
+fn chat_comes_first(actions: &[PlannedAction]) -> bool {
+    let first = actions.iter().find_map(|action| match action {
+        PlannedAction::Chat(_) => Some(true),
+        PlannedAction::Game(GameAction::SelectHotbarSlot { .. }) => Some(false),
+        PlannedAction::Game(_) => None,
+    });
+    first.unwrap_or(false)
 }
 
 /// Sleeps until `deadline`, or forever without one: a mode with no repeating

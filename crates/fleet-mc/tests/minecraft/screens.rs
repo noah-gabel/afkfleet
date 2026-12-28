@@ -389,7 +389,7 @@ impl Bench {
     async fn chat(&self, text: &str) {
         let message = ChatMessage::try_from(text).unwrap();
         assert_eq!(
-            within("chat", self.session.send_chat(message)).await,
+            within("chat", self.session.send_chat(message, None)).await,
             Ok(())
         );
     }

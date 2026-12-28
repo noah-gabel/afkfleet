@@ -30,76 +30,131 @@ use azalea::ecs::world::World;
 use azalea::entity::inventory::Inventory;
 use azalea::packet::game::SendGamePacketEvent;
 use fleet_core::mode::HotbarSlot;
-use fleet_core::script::menu::{ClickResult, Word};
+use fleet_core::script::menu::{ClickResult, ServersHand, Word};
 use tokio::sync::watch;
 
 use super::{Menus, hand, send};
+use crate::actions::{Turn, Unproven};
 
-/// For how many game ticks after a selection a line is meant for that slot,
-/// and none other: 2 s. A plugin may take a selection back, and the server
-/// then names the old slot again. By the end of this a script has seen which
-/// slot it has, and a line it sends is meant for that one. A server that reads
-/// the selection later than this takes it back while the line waits for its
-/// word, and the line knows by then which slot it's meant for.
-const FRESH_TICKS: u8 = 40;
-
-/// What the bot's lines and its hand have to do with each other.
+/// What the bot's lines and its hand have to do with each other, in this
+/// world.
 #[derive(Debug, Default)]
 pub(super) struct Hand {
-    /// The slot the fleet selected last in this world, if it selected any.
-    chosen: Option<Chosen>,
+    /// The slots the server may have.
+    server: ServersHand,
+    /// Whether the server has shown that it keeps a hand for the bot: it named
+    /// a held slot, or answered a statistics request. A packet nobody could
+    /// read counts as well where it may have been one of the two.
+    shows_one: bool,
+    /// When the bot asked for its statistics first, by [`Menus`]' clock.
+    asked: Option<Duration>,
+    /// Whether the fleet selected a slot.
+    chosen: bool,
     /// When the last line went out, by [`Menus`]' clock.
     line: Option<Duration>,
-}
-
-/// A slot the fleet selected.
-#[derive(Debug, Clone, Copy)]
-struct Chosen {
-    slot: HotbarSlot,
-    /// How many game ticks are left in which a line is meant for it alone.
-    fresh: u8,
+    /// Whether the bot slept at the end of the last frame.
+    pub(super) slept: bool,
 }
 
 impl Hand {
-    /// The bot enters a world, or the server configures it anew: what was
-    /// selected before is over.
+    /// The bot enters a world, or the server configures it anew: nothing of
+    /// the last one counts.
     pub(super) fn entered_a_world(&mut self) {
         *self = Self::default();
     }
 
-    /// A game tick passed.
-    pub(super) const fn tick(&mut self) {
-        if let Some(chosen) = &mut self.chosen {
-            chosen.fresh = chosen.fresh.saturating_sub(1);
+    /// The server made the player anew after its death.
+    pub(super) fn made_anew(&mut self) {
+        self.server.made_anew();
+    }
+
+    /// The server sent the packet `name`, and azalea couldn't read it.
+    pub(super) const fn lost(&mut self, name: Option<&str>) {
+        let Some(name) = name else {
+            // It may have been any of them.
+            self.server.unknown();
+            self.shows_one = true;
+            return;
+        };
+        match name.as_bytes() {
+            b"set_held_slot" => {
+                self.server.unknown();
+                self.shows_one = true;
+            }
+            b"award_stats" => self.shows_one = true,
+            b"login" | b"start_configuration" | b"respawn" => self.server.unknown(),
+            _ => {}
         }
+    }
+
+    /// Whether the server keeps no hand for the bot, as one that only lets it
+    /// log in: it showed none in this world, and it left a request of it
+    /// unanswered for `patience`, at `now`.
+    fn has_none(&self, now: Duration, patience: Duration) -> bool {
+        let waited = |asked| now.saturating_sub(asked) >= patience;
+        !self.shows_one && self.asked.is_some_and(waited)
     }
 }
 
 impl Menus {
-    /// The bot names `slot` to the server, whoever selected it. One the server
-    /// has by its own last word is no news, unless a name before it may still
-    /// be on its way.
-    pub(super) fn slot_named(&mut self, slot: u16) {
-        if self.gate.is_unread(Word::Slot) || !self.own.is_held(slot) {
-            self.gate.said(Word::Slot);
+    /// The server named the hotbar slot `slot`. One no hotbar has changes
+    /// nothing.
+    pub(super) fn servers_slot(&mut self, slot: u32) {
+        self.hand.shows_one = true;
+        if let Some(slot) = hotbar_slot(slot) {
+            self.hand.server.server_named(slot);
+            self.own.held_named(slot);
         }
-        self.own.held_named(slot);
     }
 
-    /// The server answered a statistics request, with the bot `alive` or dead:
-    /// the fate of a click, if it was a click's.
+    /// The bot names `slot` to the server, whoever selected it.
+    pub(super) fn slot_named(&mut self, slot: u16) {
+        if let Some(slot) = hotbar_slot(slot) {
+            self.gate.said(Word::Slot);
+            self.hand.server.bot_named(slot);
+            self.own.held_named(slot);
+        }
+    }
+
+    /// The bot asks for its statistics.
+    pub(super) fn statistics_asked(&mut self) {
+        let now = self.clock.elapsed();
+        self.hand.asked.get_or_insert(now);
+    }
+
+    /// The server answered a statistics request, with the bot `able` to take
+    /// another slot, neither dead nor asleep: the fate of a click, if it was a
+    /// click's.
     ///
-    /// Paper takes no slot's name from a dead player, and says nothing of it
-    /// (`handleSetCarriedItem` at 26.4.1). So a name it answered behind while
-    /// the bot was dead says nothing: nobody knows the server's slot any more,
-    /// and the bot names its own again.
-    pub(super) fn answered(&mut self, alive: bool) -> Option<ClickResult> {
+    /// Paper takes no slot's name from a player that's dead or asleep, and says
+    /// nothing of it (`handleSetCarriedItem` and `isImmobile` at 26.4.1). So
+    /// a name it answered behind meanwhile says nothing, and the bot names its
+    /// slot again. A bot that slept at the last frame's end wasn't able to
+    /// either: what the server answered may be from before it woke up.
+    pub(super) fn answered(&mut self, able: bool) -> Option<ClickResult> {
+        self.hand.shows_one = true;
         let was_unread = self.gate.is_unread(Word::Slot);
         let result = self.gate.barrier_answered();
-        if was_unread && !alive && !self.gate.is_unread(Word::Slot) {
-            self.own.held_unknown();
+        if was_unread && !self.gate.is_unread(Word::Slot) {
+            let able = able && !self.hand.slept;
+            self.hand.server.read(able);
+            if !able {
+                self.own.held_unknown();
+            }
         }
         result
+    }
+
+    /// The frame's packets were read, and the bot `sleeps` or not. As it wakes
+    /// up, a name it gave the server from its bed may have done nothing: unless
+    /// the server has the slot anyway, the bot names it again.
+    pub(super) fn sleeps(&mut self, sleeps: bool) {
+        let woke_up = self.hand.slept && !sleeps;
+        self.hand.slept = sleeps;
+        if woke_up && self.gate.is_unread(Word::Slot) {
+            self.hand.server.names_may_be_lost();
+            self.own.held_unknown();
+        }
     }
 
     /// A chat line or a command of the bot's goes out.
@@ -107,60 +162,92 @@ impl Menus {
         self.gate.said(Word::Line);
         self.hand.line = Some(self.clock.elapsed());
     }
+
+    /// Whether the server ends up with `slot` by what the two said so far.
+    pub(super) fn server_ends_at(&self, slot: HotbarSlot) -> bool {
+        self.hand.server.ends_at(slot)
+    }
+
+    /// Whether every slot the server may have is empty for sure, by the bot's
+    /// own copy in `inventory`: then no command is run with an item, whichever
+    /// of them it has. The copy says nothing for sure while the server may
+    /// still have to read what the bot did with its items.
+    fn hands_are_empty(&self, inventory: &Inventory) -> bool {
+        let unsettled =
+            self.gate.is_pending() || self.gate.closing() || self.gate.is_unread(Word::HeldItem);
+        !unsettled
+            && (self.hand.server.may_have()).is_some_and(|mut slots| {
+                slots.all(|slot| self.own.is_empty_for_sure(inventory, slot))
+            })
+    }
 }
 
 /// What the server runs a line with that goes out now.
 #[derive(Debug)]
 pub(crate) enum HandForALine {
-    /// The slot the bot has selected, for all the server says; `None` where
-    /// the fleet selected none in this world, and it's nobody's question.
-    Sure(Option<HotbarSlot>),
-    /// Nobody knows yet: the server hasn't said that it read this slot's name.
+    /// The slot the bot has selected, for all the server says; or the fleet
+    /// selected none in this world, and it's nobody's question.
+    Sure,
+    /// Nobody knows, and no item can be used all the same.
+    Unproven(Unproven),
+    /// Nobody knows yet: the server hasn't said that it read the slot's name.
     /// It was asked, and the receiver hears of its next reply.
-    Unread(HotbarSlot, watch::Receiver<()>),
+    Unread(watch::Receiver<()>),
+    /// Nobody knows, and the line's time is up.
+    Unsure,
     /// Another slot than the line is meant for.
     Another,
 }
 
 /// What the server would run a line of `bot`'s with, on the host thread: the
 /// slot's name goes out if it hasn't yet, and as long as the server hasn't
-/// said that it read it, one more statistics request behind it.
+/// said that it read it, one more statistics request behind it. A line that
+/// may not wait any more asks for nothing.
 ///
-/// `meant` is the slot the line already waited behind. If the bot holds
-/// another one by now, or is in another world, the line is too late.
+/// [`Turn::meant`] is the slot the line is meant for, wherever it waited
+/// since: a mode's line for the one the mode saw or selected before it. If the
+/// bot has another one by now, the line is too late. A line that's meant for
+/// none, as one a user typed, goes with the slot the bot has.
 ///
-/// One request more each time a line asks: a reply that got lost leaves every
-/// later one a request behind (Plan.md P18.37), and no wait makes up for it.
-pub(crate) fn hand_for_a_line(
-    world: &mut World,
-    bot: Entity,
-    meant: Option<HotbarSlot>,
-) -> HandForALine {
-    let chosen = world.get::<Menus>(bot).and_then(|menus| menus.hand.chosen);
-    let Some(chosen) = chosen else {
-        return if meant.is_none() {
-            HandForALine::Sure(None)
-        } else {
-            HandForALine::Another
-        };
-    };
+/// One request more each time a line that may wait asks: a reply that got lost
+/// leaves every later one of the same game a request behind (Plan.md P18.37),
+/// and no wait makes up for it.
+pub(crate) fn hand_for_a_line(world: &mut World, bot: Entity, turn: Turn) -> HandForALine {
     let selected = selected(world, bot);
-    let wanted = meant.or_else(|| (chosen.fresh > 0).then_some(chosen.slot));
-    let Some(selected) = selected.filter(|selected| wanted.is_none_or(|slot| slot == *selected))
-    else {
+    if turn.meant.is_some() && turn.meant != selected {
         return HandForALine::Another;
-    };
+    }
+    if !(world.get::<Menus>(bot)).is_some_and(|menus| menus.hand.chosen) {
+        return HandForALine::Sure;
+    }
     hand::name_for_a_line(world, bot);
-    match ask_while_unread(world, bot, Word::Slot) {
-        Some(reply) => HandForALine::Unread(selected, reply),
-        None => HandForALine::Sure(Some(selected)),
+    let (Some(menus), Some(selected)) = (world.get::<Menus>(bot), selected) else {
+        return HandForALine::Unsure;
+    };
+    if menus.hand.server.is(selected) {
+        return HandForALine::Sure;
+    }
+    if (menus.hand).has_none(menus.clock.elapsed(), turn.patience) {
+        return HandForALine::Unproven(Unproven::NoHand);
+    }
+    if turn.may_wait
+        && let Some(reply) = ask_while_unread(world, bot, Word::Slot)
+    {
+        return HandForALine::Unread(reply);
+    }
+    match (world.get::<Menus>(bot), world.get::<Inventory>(bot)) {
+        (Some(menus), Some(inventory)) if menus.hands_are_empty(inventory) => {
+            HandForALine::Unproven(Unproven::EmptyHands)
+        }
+        _ => HandForALine::Unsure,
     }
 }
 
 /// Whether a line of `bot`'s went out less than `within` ago that the server
 /// may not have read yet, so that the name of `slot` could overtake it: then
 /// the server was asked, and the receiver hears of its next reply. A slot the
-/// server has already goes out in no packet, so it overtakes nothing.
+/// server has already goes out in no packet, so it overtakes nothing; and
+/// where the server keeps no hand, no name does anything.
 pub(crate) fn unread_line(
     world: &mut World,
     bot: Entity,
@@ -168,22 +255,28 @@ pub(crate) fn unread_line(
     within: Duration,
 ) -> Option<watch::Receiver<()>> {
     let menus = world.get::<Menus>(bot)?;
-    let held = menus.own.is_held(slot.get()) && !menus.gate.is_unread(Word::Slot);
-    if held && selected(world, bot) == Some(slot) {
+    let now = menus.clock.elapsed();
+    let has_it = menus.hand.server.is(slot) && selected(world, bot) == Some(slot);
+    if has_it || menus.hand.has_none(now, within) {
         return None;
     }
-    let age = (menus.clock.elapsed()).saturating_sub(menus.hand.line?);
+    let age = now.saturating_sub(menus.hand.line?);
     (age < within).then_some(())?;
     ask_while_unread(world, bot, Word::Line)
 }
 
-/// Notes that the fleet selected `slot` for `bot`.
-pub(crate) fn selected_by_the_fleet(world: &mut World, bot: Entity, slot: HotbarSlot) {
+/// Notes that the fleet selected a slot for `bot`.
+pub(crate) fn selected_by_the_fleet(world: &mut World, bot: Entity) {
     if let Some(mut menus) = world.get_mut::<Menus>(bot) {
-        menus.hand.chosen = Some(Chosen {
-            slot,
-            fresh: FRESH_TICKS,
-        });
+        menus.hand.chosen = true;
+    }
+}
+
+/// Notes that `bot` swapped the items in its hands: a packet fleet-mc writes
+/// itself, which azalea's event for what goes out doesn't show.
+pub(crate) fn hands_were_swapped(world: &mut World, bot: Entity) {
+    if let Some(mut menus) = world.get_mut::<Menus>(bot) {
+        menus.gate.said(Word::HeldItem);
     }
 }
 
@@ -203,6 +296,10 @@ fn ask_while_unread(world: &mut World, bot: Entity, said: Word) -> Option<watch:
 
 /// The hotbar slot `bot` has selected, as azalea has it.
 fn selected(world: &World, bot: Entity) -> Option<HotbarSlot> {
-    let inventory = world.get::<Inventory>(bot)?;
-    HotbarSlot::try_from(inventory.selected_hotbar_slot).ok()
+    hotbar_slot(world.get::<Inventory>(bot)?.selected_hotbar_slot)
+}
+
+/// The hotbar slot numbered `index`, if a hotbar has one.
+fn hotbar_slot(index: impl TryInto<u8>) -> Option<HotbarSlot> {
+    HotbarSlot::try_from(index.try_into().ok()?).ok()
 }

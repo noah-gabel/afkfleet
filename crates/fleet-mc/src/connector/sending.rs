@@ -24,25 +24,37 @@ use azalea::core::tick::GameTick;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::message::Messages;
 use azalea::ecs::observer::On;
+use azalea::entity::indexing::EntityIdIndex;
+use azalea::entity::inventory::Inventory;
 use azalea::entity::metadata::{Health, PlayerMetadataBundle};
-use azalea::entity::{EntityBundle, HasClientLoaded, LocalEntity};
+use azalea::entity::{
+    EntityBundle, EntityDataItem, EntityDataValue, EntityMetadataItems, HasClientLoaded,
+    LocalEntity,
+};
 use azalea::local_player::WorldHolder;
 use azalea::packet::game::SendGamePacketEvent;
+use azalea::player::GameProfileComponent;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
+use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
 use azalea::protocol::packets::game::s_client_command::Action as ClientCommand;
 use azalea::protocol::packets::game::{
-    ClientboundAwardStats, ClientboundGamePacket, ClientboundOpenScreen, ClientboundOpenSignEditor,
+    ClientboundAwardStats, ClientboundContainerSetContent, ClientboundGamePacket,
+    ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetEntityData,
     ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundStartConfiguration,
-    ServerboundGamePacket,
+    ServerboundGamePacket, ServerboundPlayerLoaded,
 };
-use azalea::registry::builtin::{EntityKind, MenuKind};
+use azalea::registry::builtin::{EntityKind, ItemKind, MenuKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
+use azalea::registry::item::ItemStack;
 use azalea::world::{WorldName, Worlds};
-use azalea::{BlockPos, Client, Event, FormattedText, InGameState, JoinedClientBundle, Vec3};
+use azalea::{
+    BlockPos, Client, ClientInformation, Event, FormattedText, InGameState, JoinedClientBundle,
+    Vec3,
+};
 use fleet_core::mc::{
     MenuCommand, MenuError, SessionError, SessionEvent, SessionEvents as _, SessionHandle as _,
 };
-use fleet_core::mode::GameAction;
+use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{ClickFate, MenuAction, Rename, SignAnswer, WindowId};
 use fleet_core::script::{Input, Key, MouseButton};
 use fleet_testkit::log_capture;
@@ -61,7 +73,7 @@ use crate::events::{EventSink, LivenessStamps, McEvents, RespawnWatchPlugin, bri
 use crate::host::McHostPool;
 use crate::script::Held;
 use crate::signing::{Signing, SigningPlugin, SigningState};
-use crate::testing::{Wire, respawn, sent};
+use crate::testing::{Wire, login, respawn, sent};
 
 const BOT: MinecraftEntityId = MinecraftEntityId(7);
 const FEET: Vec3 = Vec3::new(2.5, 64.0, -1.5);
@@ -87,6 +99,13 @@ struct Scene {
     signing: Arc<watch::Sender<SigningState>>,
     /// What lives as long as the session.
     _kept: Kept,
+}
+
+/// A game profile, any: azalea's handlers only copy its UUID. Its type is
+/// left to inference, so fleet-mc names nothing of azalea's `auth` module
+/// but `sessionserver` and `certs` (`.claude/rules/rust.md`).
+fn any_profile<T: Default>() -> T {
+    T::default()
 }
 
 type Kept = (
@@ -150,11 +169,17 @@ impl Scene {
                 HasClientLoaded,
                 GameMode::Survival,
                 JoinedClientBundle::default(),
+                // What azalea's handler of a login reads.
+                GameProfileComponent(any_profile()),
+                ClientInformation::default(),
             ))
             .id();
         app.world_mut()
             .entity_mut(bot)
             .insert((WorldHolder::new(bot, Arc::clone(&world)), Health(20.0)));
+        // So that a packet about the bot's own entity finds it.
+        let mut ids = app.world_mut().get_mut::<EntityIdIndex>(bot).unwrap();
+        ids.insert(BOT, bot);
         let wire = Wire::connect(app.world_mut(), bot);
         let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
         let client = Client::new(bot, ecs);
@@ -206,13 +231,18 @@ impl Scene {
 
     /// The server sends `packet`, and a frame reads it.
     fn receives(&mut self, packet: &ClientboundGamePacket) {
+        self.receives_all([sent(packet)]);
+    }
+
+    /// The server sends `packets`, and one frame reads them all.
+    fn receives_all(&mut self, packets: impl IntoIterator<Item = Vec<u8>>) {
         self.client
             .ecs
             .write()
             .get_mut::<RawConnection>(self.bot)
             .unwrap()
             .injected_clientbound_packets
-            .push(sent(packet).into_boxed_slice());
+            .extend(packets.into_iter().map(Vec::into_boxed_slice));
         self.frames(1);
     }
 
@@ -223,6 +253,15 @@ impl Scene {
             ClientboundStartConfiguration,
         ));
         assert!(self.client.component::<InGameState>().is_err());
+    }
+
+    /// The configuration is over, and the next server's login comes.
+    fn joins_the_next_world(&mut self) {
+        self.receives_all([sent(&ClientboundConfigPacket::FinishConfiguration(
+            ClientboundFinishConfiguration,
+        ))]);
+        self.receives(&login(BOT));
+        assert!(self.client.component::<InGameState>().is_ok());
     }
 
     /// What was handed to azalea's sending since the last call.
@@ -293,6 +332,23 @@ impl Scene {
         ));
     }
 
+    /// The server says what's in the bot's inventory: stone in each of the
+    /// hotbar slots `filled`, and nothing anywhere else.
+    fn has_stone_in(&mut self, filled: &[usize]) {
+        let mut items = vec![ItemStack::Empty; 46];
+        for slot in filled {
+            items[36 + slot] = ItemStack::new(ItemKind::Stone, 1);
+        }
+        self.receives(&ClientboundGamePacket::ContainerSetContent(
+            ClientboundContainerSetContent {
+                container_id: 0,
+                state_id: 1,
+                items,
+                carried_item: ItemStack::Empty,
+            },
+        ));
+    }
+
     /// The server says how much health the bot has.
     fn has_health(&mut self, health: f32) {
         self.receives(&ClientboundGamePacket::SetHealth(ClientboundSetHealth {
@@ -316,8 +372,12 @@ impl Scene {
     /// A text on its way, as far as it comes by itself: every job the
     /// session has queued for it has run. `None` if it's done.
     async fn starts(&self, text: Way) -> Option<Asked> {
+        self.starts_to(text.ask(self)).await
+    }
+
+    /// The same for a call that's more than a way's own.
+    async fn starts_to(&self, ask: Ask) -> Option<Asked> {
         let session = self.session.clone();
-        let ask = text.ask(self);
         let mut asked: Asked = Box::pin(async move { ask.of(&session).await });
         if polled(&mut asked).await.is_some() {
             return None;
@@ -411,8 +471,8 @@ impl Way {
     fn ask(self, scene: &Scene) -> Ask {
         let view = || crate::menu::view(&scene.client.ecs.read(), scene.bot);
         match self {
-            Self::ChatLine => Ask::Chat("hello there"),
-            Self::Command => Ask::Chat("/login a-password"),
+            Self::ChatLine => Ask::Chat("hello there", None),
+            Self::Command => Ask::Chat("/login a-password", None),
             Self::SignText => Ask::Menu(MenuCommand::AnswerSign {
                 editor: view().sign.expect("a sign editor is open"),
                 answer: SignAnswer::Cancel,
@@ -461,16 +521,25 @@ impl Way {
 
 /// A call of the session's.
 enum Ask {
-    Chat(&'static str),
+    /// A text, and the hotbar slot it's meant for: a mode's, not a user's.
+    Chat(&'static str, Option<HotbarSlot>),
     Menu(MenuCommand),
     Action(GameAction),
     Respawn,
 }
 
 impl Ask {
+    /// The same text, of a mode that had `slot` in the bot's hand.
+    fn meant_for(self, slot: u8) -> Self {
+        match self {
+            Self::Chat(text, _) => Self::Chat(text, Some(slot.try_into().unwrap())),
+            other => other,
+        }
+    }
+
     async fn of(self, session: &McSession) -> Result<(), SessionError> {
         match self {
-            Self::Chat(text) => session.send_chat(text.parse().unwrap()).await,
+            Self::Chat(text, meant) => session.send_chat(text.parse().unwrap(), meant).await,
             Self::Menu(command) => match session.menu(command).await {
                 Ok(()) => Ok(()),
                 Err(MenuError::Session(error)) => Err(error),
@@ -855,6 +924,13 @@ fn count(packets: &[ServerboundGamePacket], way: Way) -> usize {
     packets.iter().filter(|packet| way.sends(packet)).count()
 }
 
+/// How many statistics requests are among `packets`.
+fn questions(packets: &[ServerboundGamePacket]) -> usize {
+    (packets.iter())
+        .filter(|packet| asks_for_statistics(packet))
+        .count()
+}
+
 /// Where the first packet `is` finds is among `packets`.
 fn place(
     packets: &[ServerboundGamePacket],
@@ -945,15 +1021,17 @@ async fn a_text_behind_a_close_and_a_selection_waits_for_both_together() {
     assert_eq!(count(&scene.handed(), Way::Command), 1);
 }
 
-/// Where the server never says so, nobody knows what the command would meet:
-/// it isn't sent, and its caller hears that no answer came in time. Once the
-/// word is there, the next one goes out.
+/// Where a server that keeps a hand never says so, nobody knows what the
+/// command would meet: it isn't sent, and its caller hears why. It asked once:
+/// nobody waits for a reply to a second question. Once the word is there, the
+/// next one goes out.
 #[rstest]
 #[tokio::test]
 async fn a_text_isnt_sent_where_the_server_never_says_that_it_read_the_slot(
     #[values(Way::Command, Way::ChatLine)] text: Way,
 ) {
     let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.holds(0);
     scene.selects().await;
 
     let refused = within(text.ask(&scene).of(&scene.session)).await;
@@ -962,8 +1040,9 @@ async fn a_text_isnt_sent_where_the_server_never_says_that_it_read_the_slot(
     scene.answers_a_request();
     let next = within(text.ask(&scene).of(&scene.session)).await;
 
-    assert_eq!(refused, Err(SessionError::TimedOut));
+    assert_eq!(refused, Err(SessionError::SlotUnconfirmed));
     assert_eq!(count(&handed, text), 0, "{handed:?}");
+    assert_eq!(questions(&handed), 1, "{handed:?}");
     assert_eq!(next, Ok(()));
     assert_eq!(count(&scene.handed(), text), 1);
 }
@@ -1017,8 +1096,8 @@ enum TakenBack {
 }
 
 /// A plugin may take a selection back: the server names the old slot again,
-/// before or after the text was asked for. The text was meant for the slot the
-/// script selected, so it isn't sent.
+/// before or after the text was asked for. A script's text was meant for the slot
+/// the script selected, so it isn't sent, and its caller hears why.
 #[rstest]
 #[tokio::test]
 async fn a_text_isnt_sent_where_the_server_took_the_selection_back(
@@ -1038,17 +1117,394 @@ async fn a_text_isnt_sent_where_the_server_took_the_selection_back(
     let answer = if when == TakenBack::BeforeTheText {
         scene.frames(1);
         scene.holds(0);
-        within(Way::Command.ask(&scene).of(&scene.session)).await
+        within(command_for(&scene, 4).of(&scene.session)).await
     } else {
-        let asked = scene.starts(Way::Command).await;
+        let asked = scene.starts_to(command_for(&scene, 4)).await;
         scene.holds(0);
         scene.answers_a_request();
         within(asked.expect("the text waits for the server's reply")).await
     };
     scene.frames(3);
 
-    assert_eq!(answer, Err(SessionError::TimedOut));
+    assert_eq!(answer, Err(SessionError::AnotherSlot));
     assert_eq!(count(&scene.handed(), Way::Command), 0);
+}
+
+/// A user's text is meant for no slot: it goes out with the one the bot has,
+/// once the server's word is there.
+#[rstest]
+#[tokio::test]
+async fn a_users_text_goes_out_where_the_server_took_the_selection_back(
+    #[values(TakenBack::BeforeTheText, TakenBack::WhileItWaits)] when: TakenBack,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    if when == TakenBack::BeforeTheText {
+        scene.frames(1);
+        scene.holds(0);
+    }
+    let mut asked = scene.starts(Way::Command).await;
+    if when == TakenBack::WhileItWaits {
+        scene.holds(0);
+    }
+
+    let mut sent = Vec::new();
+    let answer = within(async {
+        while let Some(text) = &mut asked {
+            if let Some(answer) = polled(text).await {
+                return answer;
+            }
+            sent.extend(scene.paper_answers());
+            let _ = scene.session.observe().await;
+        }
+        Ok(())
+    })
+    .await;
+    sent.extend(scene.handed());
+
+    assert_eq!(answer, Ok(()));
+    let named = sent.iter().filter_map(|packet| match packet {
+        ServerboundGamePacket::SetCarriedItem(held) => Some(held.slot),
+        _ => None,
+    });
+    assert_eq!(
+        named.collect::<Vec<_>>().last(),
+        Some(&0),
+        "the server has the bot's: {sent:?}"
+    );
+    assert_eq!(count(&sent, Way::Command), 1, "sent once: {sent:?}");
+}
+
+/// `/login a-password`, of a mode that had `slot` in the bot's hand.
+fn command_for(scene: &Scene, slot: u8) -> Ask {
+    Way::Command.ask(scene).meant_for(slot)
+}
+
+/// Nobody has to have selected anything: a text that was asked for with one
+/// slot in the bot's hand isn't sent with another, and costs no question.
+#[tokio::test]
+async fn a_text_meant_for_another_slot_than_the_bots_isnt_sent() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.holds(3);
+    scene.frames(3);
+    scene.handed();
+
+    let for_another = within(command_for(&scene, 0).of(&scene.session)).await;
+    let nothing = scene.handed();
+    let for_its_own = within(command_for(&scene, 3).of(&scene.session)).await;
+
+    assert_eq!(for_another, Err(SessionError::AnotherSlot));
+    assert_eq!(nothing, []);
+    assert_eq!(for_its_own, Ok(()));
+    assert_eq!(scene.handed().len(), 1, "the command alone");
+}
+
+// --- A world whose server keeps no hand (P18.36, the review's finding 1) ---
+
+/// Where a session's own log lines come from.
+const THE_SESSION: &str = "fleet_mc::connector::session";
+
+/// The line a session logs once where the server keeps no hand.
+const NO_HAND: &str = "keeps no hotbar slot";
+
+/// The bot selects slot 4 in a lobby that says nothing, and its first text has
+/// waited for the server's word: whatever that text was, and with the packets
+/// it took.
+async fn in_a_lobby_after_the_first_text(
+    patience: Duration,
+) -> (Scene, Result<(), SessionError>, Vec<ServerboundGamePacket>) {
+    log_capture::install().unwrap();
+    let scene = Scene::with_patience(patience);
+    scene.selects().await;
+    let first = within(command_for(&scene, 4).of(&scene.session)).await;
+    let handed = scene.handed();
+    (scene, first, handed)
+}
+
+/// A login lobby may name no held slot and answer no statistics request: it
+/// keeps no hand, so no command is run with an item there. The bot has to log
+/// in all the same, whatever a mode selected before. The first text waits its
+/// second for the server's word, and no later one waits or asks.
+#[rstest]
+#[tokio::test]
+async fn a_text_goes_out_in_a_lobby_that_says_nothing_of_a_hand(
+    #[values(None, Some(4))] meant: Option<u8>,
+) {
+    let patience = Duration::from_millis(50);
+    let (scene, first, first_packets) = in_a_lobby_after_the_first_text(patience).await;
+
+    let ask = || match meant {
+        Some(slot) => command_for(&scene, slot),
+        None => Way::Command.ask(&scene),
+    };
+    let second = within(ask().of(&scene.session)).await;
+    let second_packets = scene.handed();
+
+    assert_eq!(first, Ok(()));
+    let named = place(&first_packets, |packet| Way::HotbarSlot.sends(packet));
+    let sent = place(&first_packets, |packet| Way::Command.sends(packet));
+    assert!(named.is_some() && named < sent, "{first_packets:?}");
+    assert_eq!(questions(&first_packets), 1, "{first_packets:?}");
+    assert_eq!(second, Ok(()));
+    assert_eq!(second_packets.len(), 1, "alone: {second_packets:?}");
+    assert_eq!(
+        log_capture::count_at(THE_SESSION, Level::INFO, NO_HAND),
+        1,
+        "one line a session"
+    );
+}
+
+/// Nor does a selection wait behind a text there, or ask.
+#[tokio::test]
+async fn a_selection_behind_a_text_waits_for_nothing_in_such_a_lobby() {
+    let (mut scene, first, _) = in_a_lobby_after_the_first_text(Duration::from_millis(50)).await;
+
+    let zero = GameAction::SelectHotbarSlot {
+        slot: HotbarSlot::FIRST,
+    };
+    let selected = within(scene.session.perform(zero)).await;
+    scene.frames(1);
+    let handed = scene.handed();
+
+    assert_eq!([first, selected], [Ok(()); 2]);
+    assert_eq!(questions(&handed), 0, "{handed:?}");
+}
+
+/// A mode's text for another slot isn't sent there either.
+#[tokio::test]
+async fn a_text_for_another_slot_isnt_sent_in_such_a_lobby() {
+    let (scene, first, _) = in_a_lobby_after_the_first_text(Duration::from_millis(50)).await;
+
+    let for_another = within(command_for(&scene, 2).of(&scene.session)).await;
+
+    assert_eq!(first, Ok(()));
+    assert_eq!(for_another, Err(SessionError::AnotherSlot));
+    assert_eq!(scene.handed(), []);
+}
+
+/// What shows that a server keeps a hand after all.
+#[derive(Debug, Clone, Copy)]
+enum Shows {
+    /// It names the held slot.
+    Slot,
+    /// It answers a request.
+    Reply,
+    /// It sent one of the two, or a packet without a name, and azalea couldn't
+    /// read it.
+    UnreadSlot,
+    UnreadReply,
+    UnreadUnnamed,
+    /// The bot is in another world.
+    World,
+}
+
+/// From then on nothing goes out without the server's word: that ends a
+/// lobby's rule at once.
+#[rstest]
+#[tokio::test]
+async fn a_server_that_shows_a_hand_after_all_is_waited_for_again(
+    #[values(
+        Shows::Slot,
+        Shows::Reply,
+        Shows::UnreadSlot,
+        Shows::UnreadReply,
+        Shows::UnreadUnnamed,
+        Shows::World
+    )]
+    shows: Shows,
+) {
+    /// `packet` with a body that ends after its first byte.
+    fn cut_short(packet: &ClientboundGamePacket) -> Vec<u8> {
+        let mut bytes = sent(packet);
+        bytes.pop();
+        bytes
+    }
+    let (mut scene, first, _) = in_a_lobby_after_the_first_text(Duration::from_millis(50)).await;
+    let held = ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot { slot: 0 });
+    match shows {
+        Shows::Slot => scene.holds(0),
+        Shows::Reply => scene.answers_a_request(),
+        Shows::UnreadSlot => scene.receives_all([cut_short(&held)]),
+        Shows::UnreadReply => scene.receives_all([cut_short(&reply())]),
+        Shows::UnreadUnnamed => scene.receives_all([vec![0xff, 0x7f]]),
+        Shows::World => {
+            scene.is_configured_anew();
+            scene.joins_the_next_world();
+        }
+    }
+    let two = GameAction::SelectHotbarSlot {
+        slot: 2.try_into().unwrap(),
+    };
+    assert_eq!(within(scene.session.perform(two)).await, Ok(()));
+    scene.handed();
+
+    let asked = scene.starts_to(command_for(&scene, 2)).await;
+    let handed = scene.handed();
+
+    assert_eq!(first, Ok(()));
+    assert!(asked.is_some(), "it waits: {handed:?}");
+    assert_eq!(questions(&handed), 1, "{handed:?}");
+    assert_eq!(count(&handed, Way::Command), 0, "{handed:?}");
+}
+
+/// A server that answers late is no lobby: its first answer proves the slot, or
+/// the text isn't sent.
+#[tokio::test]
+async fn a_server_that_keeps_a_hand_is_never_taken_for_a_lobby() {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.holds(0);
+    scene.selects().await;
+
+    let mut refused = Vec::new();
+    for _ in 0..3 {
+        refused.push(within(command_for(&scene, 4).of(&scene.session)).await);
+    }
+
+    assert_eq!(refused, [Err(SessionError::SlotUnconfirmed); 3]);
+    assert_eq!(count(&scene.handed(), Way::Command), 0);
+}
+
+// --- Slots with nothing in them (P18.36, the user's rule of 2026-12-28) ---
+
+/// Where the server doesn't say in time that it read the slot's name, no wrong
+/// item can be used if there is none: with nothing in the slot the server has
+/// by its last word, nor in the one the bot has, the text goes out once its
+/// wait is over. Anything else in the way, and it isn't sent.
+#[rstest]
+#[case::nothing_in_both(Some(0), Some([1, 2].as_slice()), &[4], Ok(()))]
+#[case::something_in_the_old_one(
+    Some(0), Some([0].as_slice()), &[4], Err(SessionError::SlotUnconfirmed)
+)]
+#[case::something_in_the_new_one(
+    Some(0), Some([4].as_slice()), &[4], Err(SessionError::SlotUnconfirmed)
+)]
+#[case::something_in_one_between(
+    Some(0), Some([6].as_slice()), &[6, 4], Err(SessionError::SlotUnconfirmed)
+)]
+#[case::nobody_knows_whats_in_them(Some(0), None, &[4], Err(SessionError::SlotUnconfirmed))]
+#[tokio::test]
+async fn a_text_goes_out_unconfirmed_only_where_no_slot_in_question_holds_anything(
+    #[case] held: Option<u32>,
+    #[case] filled: Option<&[usize]>,
+    #[case] selects: &[u8],
+    #[case] expected: Result<(), SessionError>,
+) {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    if let Some(filled) = filled {
+        scene.has_stone_in(filled);
+    }
+    if let Some(held) = held {
+        scene.holds(held);
+    }
+    for slot in selects {
+        let slot = (*slot).try_into().unwrap();
+        let select = GameAction::SelectHotbarSlot { slot };
+        assert_eq!(scene.session.perform(select).await, Ok(()));
+        // Its name goes out.
+        scene.frames(2);
+    }
+
+    let asked = scene.starts_to(command_for(&scene, 4)).await;
+    let at_once = scene.handed();
+    let answer = within(asked.expect("the text waits for the server's word")).await;
+
+    assert_eq!(count(&at_once, Way::Command), 0, "{at_once:?}");
+    assert_eq!(answer, expected);
+    let sent = scene.handed();
+    assert_eq!(count(&sent, Way::Command), usize::from(expected.is_ok()));
+    assert_eq!(questions(&sent), 0, "nothing more is asked: {sent:?}");
+}
+
+/// The bot's own copy says that a slot is empty as soon as the bot dropped what
+/// was in it, and for an item it swaps with the other hand's even before that.
+/// The server may still have the item until it has read as much. Nor does a
+/// screen the bot closed say for sure what went back into its slots.
+#[rstest]
+#[case::a_drop(Some(Key::DropStack))]
+#[case::a_swap(Some(Key::SwapOffhand))]
+#[case::a_close(None)]
+#[tokio::test]
+async fn a_slot_isnt_empty_for_sure_until_the_server_has_read_what_the_bot_did(
+    #[case] press: Option<Key>,
+) {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    let loaded = SendGamePacketEvent::new(scene.bot, ServerboundPlayerLoaded);
+    scene.client.ecs.write().trigger(loaded);
+    let filled: &[usize] = if press == Some(Key::DropStack) {
+        &[4]
+    } else {
+        &[]
+    };
+    scene.has_stone_in(filled);
+    scene.holds(0);
+    scene.selects().await;
+    scene.frames(2);
+    if let Some(key) = press {
+        let tap = GameAction::Tap(Input::Key(key));
+        assert_eq!(scene.session.perform(tap).await, Ok(()));
+    } else {
+        scene.opens_for(Way::Close);
+        assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+        // Its own inventory again, which the server told before it read that.
+        scene.has_stone_in(&[]);
+    }
+    scene.frames(2);
+    let copy = {
+        let world = scene.client.ecs.read();
+        let inventory = world.get::<Inventory>(scene.bot).unwrap();
+        [36, 40_usize].map(|slot| inventory.inventory_menu.slot(slot).cloned())
+    };
+
+    let answer = within(command_for(&scene, 4).of(&scene.session)).await;
+
+    assert_eq!(copy, [Some(ItemStack::Empty), Some(ItemStack::Empty)]);
+    assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
+    assert_eq!(count(&scene.handed(), Way::Command), 0);
+}
+
+// --- A reply that never came, and another world (P18.36, P18.37) ---
+
+/// A lobby answers nothing, and a proxy moves the bot to a server that does:
+/// the new game's replies are counted from its own first request. A click there
+/// reads its fate at its reply, and so does every later one.
+#[tokio::test]
+async fn a_click_in_the_next_world_reads_its_fate_whatever_the_last_one_never_answered() {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    assert_eq!(Way::Command.ask(&scene).of(&scene.session).await, Ok(()));
+    // Behind the text it asks, and hears nothing.
+    let selection = Way::HotbarSlot.ask(&scene).of(&scene.session);
+    assert_eq!(within(selection).await, Ok(()));
+    let unanswered = scene.handed();
+
+    scene.is_configured_anew();
+    scene.joins_the_next_world();
+    scene.opens_for(Way::AnvilName);
+    assert_eq!(Way::AnvilName.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.answers_a_request();
+    let pending = {
+        let world = scene.client.ecs.read();
+        crate::menu::reply_owed(&world, scene.bot).is_some()
+    };
+
+    assert!(questions(&unanswered) > 0, "{unanswered:?}");
+    assert!(!pending, "the click's reply was taken for a lost one's");
+    assert_eq!(scene.fate().await, ClickFate::Ok);
+}
+
+/// A click whose reply can't come any more, since its game is over, has its
+/// fate at once: its screen is gone.
+#[tokio::test]
+async fn a_click_that_waits_when_a_configuration_starts_is_replaced_at_once() {
+    let mut scene = Scene::in_the_game();
+    scene.opens_for(Way::AnvilName);
+    assert_eq!(Way::AnvilName.ask(&scene).of(&scene.session).await, Ok(()));
+
+    scene.is_configured_anew();
+    let fate = tokio::time::timeout(Duration::from_secs(2), scene.fate()).await;
+
+    assert_eq!(fate, Ok(ClickFate::Replaced));
 }
 
 /// A Paper server doesn't take a slot's name from a dead player, and says
@@ -1084,40 +1540,66 @@ async fn a_text_behind_a_slot_that_was_read_from_a_dead_bot_waits_on() {
     assert_eq!(count(&scene.handed(), Way::Command), 1);
 }
 
-/// By then a script has seen which slot it has, and a text it sends is meant
-/// for that one.
+/// A script sees which slot it has then, and a text it sends is meant for that
+/// one.
 #[tokio::test]
-async fn a_while_after_the_server_took_a_selection_back_a_text_goes_out() {
+async fn after_the_server_took_a_selection_back_a_text_for_the_old_slot_goes_out() {
     let mut scene = Scene::in_the_game();
     scene.holds(0);
     scene.selects().await;
     scene.frames(1);
     scene.holds(0);
-    let at_once = within(Way::Command.ask(&scene).of(&scene.session)).await;
+    let for_the_selection = within(command_for(&scene, 4).of(&scene.session)).await;
 
-    scene.frames(5);
-    let mut asked = scene.starts(Way::Command).await;
+    let mut asked = scene.starts_to(command_for(&scene, 0)).await;
     let answer = within(async {
-        loop {
-            scene.paper_answers();
-            scene.frames(10);
-            match &mut asked {
-                None => return Ok(()),
-                Some(text) => match polled(text).await {
-                    Some(Ok(())) => return Ok(()),
-                    // Refused, and asked for again.
-                    Some(Err(_)) => asked = scene.starts(Way::Command).await,
-                    None => {
-                        let _ = scene.session.observe().await;
-                    }
-                },
+        while let Some(text) = &mut asked {
+            if let Some(answer) = polled(text).await {
+                return answer;
             }
+            scene.paper_answers();
+            let _ = scene.session.observe().await;
         }
+        Ok(())
     })
     .await;
 
-    assert_eq!(at_once, Err(SessionError::TimedOut));
-    assert_eq!(answer, Ok::<(), SessionError>(()));
+    assert_eq!(for_the_selection, Err(SessionError::AnotherSlot));
+    assert_eq!(answer, Ok(()));
+}
+
+/// Two words may cross: the bot names slot 4, and the server, which hasn't read
+/// that yet, names 0 by itself. The bot takes over 0, and the reply behind its
+/// 4 says that the server has read it: the server has 4 then, until it reads
+/// the bot's next name. So that name is news.
+#[tokio::test]
+async fn a_text_behind_a_name_that_crossed_the_servers_own_waits_for_its_word() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects().await;
+    // Its name goes out, and a request behind it.
+    drop(scene.starts(Way::Command).await);
+    scene.handed();
+
+    // Both before the bot's next tick, which names 0.
+    let zero = ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot { slot: 0 });
+    scene.receives_all([sent(&zero), sent(&reply())]);
+    let handed = scene.handed();
+    let asked = scene.starts_to(command_for(&scene, 0)).await;
+    let read = scene.paper_answers();
+
+    let named = handed.iter().filter_map(|packet| match packet {
+        ServerboundGamePacket::SetCarriedItem(held) => Some(held.slot),
+        _ => None,
+    });
+    assert_eq!(named.collect::<Vec<_>>(), [0], "{handed:?}");
+    assert_eq!(
+        count(&read, Way::Command),
+        0,
+        "it overtakes the slot: {read:?}"
+    );
+    let asked = asked.expect("the text waits for the server's reply");
+    assert_eq!(within(asked).await, Ok(()));
 }
 
 /// A server that selects a slot by itself later is a server's own business:
@@ -1300,6 +1782,105 @@ async fn texts_and_a_selection_between_them_keep_their_order() {
         command.is_some() && command < slot && slot < line,
         "{sent:?}"
     );
+}
+
+/// Where the bot sleeps, or `None` where it's awake, as the server tells it.
+fn sleeps_at(bed: Option<BlockPos>) -> ClientboundGamePacket {
+    const SLEEPING_POS: u8 = 14;
+    ClientboundGamePacket::SetEntityData(ClientboundSetEntityData {
+        id: BOT,
+        packed_items: EntityMetadataItems(vec![EntityDataItem {
+            index: SLEEPING_POS,
+            value: EntityDataValue::OptionalBlockPos(bed),
+        }]),
+    })
+}
+
+const BED: BlockPos = BlockPos::new(3, 64, -1);
+
+/// Nor does it take one from a sleeping player (`isImmobile`), and it says as
+/// little of it. A reply that a frame reads together with the bot's waking up
+/// may have been sent before.
+#[rstest]
+#[tokio::test]
+async fn a_text_behind_a_slot_that_was_read_from_a_sleeping_bot_waits_on(
+    #[values(false, true)] wakes_in_the_replys_frame: bool,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.receives(&sleeps_at(Some(BED)));
+    scene.selects().await;
+    let asked = scene.starts(Way::Command).await;
+    let mut asked = asked.expect("the text waits for the server's reply");
+    scene.handed();
+
+    if wakes_in_the_replys_frame {
+        scene.receives_all([sent(&reply()), sent(&sleeps_at(None))]);
+    } else {
+        scene.answers_a_request();
+    }
+    let while_asleep = polled(&mut asked).await;
+    let _ = scene.session.observe().await;
+    let named_again = scene.handed();
+    if !wakes_in_the_replys_frame {
+        scene.receives(&sleeps_at(None));
+    }
+    let answer = match while_asleep {
+        Some(answer) => answer,
+        None => {
+            within(async {
+                loop {
+                    if let Some(answer) = polled(&mut asked).await {
+                        return answer;
+                    }
+                    scene.paper_answers();
+                    scene.answers_a_request();
+                    let _ = scene.session.observe().await;
+                }
+            })
+            .await
+        }
+    };
+
+    assert_eq!(while_asleep, None);
+    assert_eq!(count(&named_again, Way::Command), 0, "{named_again:?}");
+    let named = place(&named_again, |packet| Way::HotbarSlot.sends(packet));
+    assert!(named.is_some(), "{named_again:?}");
+    assert_eq!(answer, Ok(()));
+}
+
+/// A name the server got while the bot slept did nothing, and a reply after it
+/// woke up says nothing of it: the bot names its slot anew once it's awake.
+#[tokio::test]
+async fn a_slot_named_in_a_bed_is_named_again_out_of_it() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.receives(&sleeps_at(Some(BED)));
+    scene.selects().await;
+    scene.frames(2);
+    let in_the_bed = scene.handed();
+
+    // The text asks behind the name from the bed, and the bot wakes up.
+    let asked = scene.starts(Way::Command).await;
+    let mut asked = asked.expect("the text waits for the server's reply");
+    scene.receives(&sleeps_at(None));
+    // The reply to that question: only the bed's name is before it.
+    scene.answers_a_request();
+    let too_early = polled(&mut asked).await;
+    let _ = scene.session.observe().await;
+    let out_of_it = scene.handed();
+    scene.answers_a_request();
+    scene.answers_a_request();
+    let answer = match too_early {
+        Some(answer) => answer,
+        None => within(asked).await,
+    };
+
+    assert_eq!(count(&in_the_bed, Way::HotbarSlot), 1, "{in_the_bed:?}");
+    assert_eq!(too_early, None);
+    assert_eq!(count(&out_of_it, Way::Command), 0, "{out_of_it:?}");
+    assert_eq!(count(&out_of_it, Way::HotbarSlot), 1, "{out_of_it:?}");
+    assert_eq!(answer, Ok(()));
 }
 
 /// Only a name that goes out can overtake the text. The slot the server has

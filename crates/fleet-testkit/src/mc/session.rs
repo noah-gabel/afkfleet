@@ -8,14 +8,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use fleet_core::chat::ChatMessage;
-use fleet_core::live::{LiveFacts, LiveParts};
+use fleet_core::live::{LiveFacts, LiveParts, LiveSlot};
 use fleet_core::mc::{
     Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
     SessionEvents, SessionHandle,
 };
-use fleet_core::mode::GameAction;
+use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{MenuRefusal, Screen, ScreenId};
-use fleet_core::script::{Input, MouseButton};
+use fleet_core::script::{BotFacts, Input, MouseButton, Snapshot};
 use tokio::sync::Notify;
 
 /// Something the code under test did in a session, in the order it happened.
@@ -114,6 +114,11 @@ struct State {
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
     log: Vec<Performed>,
+    /// The hotbar slot in the bot's hand, once the test showed one or the
+    /// code under test selected one.
+    hand: Option<HotbarSlot>,
+    /// The slot each chat message that was sent was meant for, in order.
+    meant: Vec<Option<HotbarSlot>>,
     /// What [`SessionHandle::observe`] answers with, once the test has
     /// shown the session something.
     shown: Option<Observation>,
@@ -232,6 +237,27 @@ impl State {
             GameAction::ReleaseKeys => self.held.retain(|held| matches!(held, Input::Mouse(_))),
             GameAction::ReleaseAll => self.held.clear(),
             _ => {}
+        }
+    }
+
+    /// The bot has the hotbar slot `slot` in its hand now: what the session
+    /// shows and knows of it says so too.
+    fn puts_in_hand(&mut self, slot: HotbarSlot) {
+        self.hand = Some(slot);
+        if let Some(shown) = &mut self.shown {
+            let bot = BotFacts {
+                selected: slot,
+                ..shown.facts.bot().clone()
+            };
+            let entities = shown.facts.entities().to_vec();
+            shown.facts = Snapshot::new(bot, entities, shown.facts.blocks().clone());
+        }
+        if self.facts.held().is_some() {
+            let facts = core::mem::take(&mut self.facts);
+            let slots: Vec<_> = LiveSlot::all()
+                .map(|at| (at, facts.slot(at).clone()))
+                .collect();
+            self.facts = facts.with_known_slots(slot, slots);
         }
     }
 
@@ -363,6 +389,9 @@ impl Shared {
             let respawn = matches!(call, Performed::Respawn);
             if let Performed::Action(action) = &call {
                 state.hold(*action);
+                if let GameAction::SelectHotbarSlot { slot } = action {
+                    state.puts_in_hand(*slot);
+                }
             }
             state.log.push(call);
             respawn && state.respawn_asked()
@@ -370,6 +399,24 @@ impl Shared {
         if confirmed {
             self.events_ready.notify_one();
         }
+        Ok(())
+    }
+
+    /// Runs one [`SessionHandle::send_chat`] call: a message meant for another
+    /// slot than the one in the bot's hand isn't sent, as in fleet-mc.
+    fn chat(&self, message: ChatMessage, meant: Option<HotbarSlot>) -> Result<(), SessionError> {
+        {
+            let state = self.lock();
+            state.ready()?;
+            if state.failing_chat.is_none()
+                && let (Some(meant), Some(hand)) = (meant, state.hand)
+                && meant != hand
+            {
+                return Err(SessionError::AnotherSlot);
+            }
+        }
+        self.run(Performed::Chat(message))?;
+        self.lock().meant.push(meant);
         Ok(())
     }
 
@@ -507,6 +554,7 @@ impl SessionHandle for FakeSession {
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
         async move {
@@ -514,7 +562,7 @@ impl SessionHandle for FakeSession {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
-            shared.run(Performed::Chat(message))
+            shared.chat(message, meant)
         }
     }
 
@@ -696,7 +744,9 @@ impl SessionController {
     /// world still sees nothing, and `observe` fails with
     /// [`SessionError::NotInWorld`].
     pub fn show(&self, observation: Observation) {
-        self.shared.lock().shown = Some(observation);
+        let mut state = self.shared.lock();
+        state.hand = Some(observation.facts.bot().selected);
+        state.shown = Some(observation);
     }
 
     /// Shows the session a bot of which `facts` are known: what
@@ -704,7 +754,22 @@ impl SessionController {
     /// asked for alone. Before the first, a bot in its world knows nothing.
     /// The test changes them by showing others.
     pub fn show_facts(&self, facts: LiveFacts) {
-        self.shared.lock().facts = facts;
+        let mut state = self.shared.lock();
+        state.hand = facts.held().or(state.hand);
+        state.facts = facts;
+    }
+
+    /// The server puts the bot on the hotbar slot `slot` by itself, as a
+    /// plugin that takes a selection back does.
+    pub fn server_selects(&self, slot: HotbarSlot) {
+        self.shared.lock().puts_in_hand(slot);
+    }
+
+    /// Returns the hotbar slot each chat message that was sent was meant for,
+    /// in the order they were sent.
+    #[must_use]
+    pub fn meant(&self) -> Vec<Option<HotbarSlot>> {
+        self.shared.lock().meant.clone()
     }
 
     /// Makes [`SessionHandle::facts`] fail with `error` until
@@ -993,7 +1058,6 @@ impl SessionController {
 #[cfg(test)]
 mod tests {
     use fleet_core::mc::MenuView;
-    use fleet_core::script::Snapshot;
     use fleet_core::script::menu::{ClickGate, MenuRefusal, ScreenKind, StateId, WindowId};
 
     use super::*;
@@ -1240,7 +1304,7 @@ mod tests {
         let before = controller.log().len();
 
         let (sent, pressed) = tokio::join!(
-            session.send_chat("hello".parse().unwrap()),
+            session.send_chat("hello".parse().unwrap(), None),
             session.perform(GameAction::Jump)
         );
 

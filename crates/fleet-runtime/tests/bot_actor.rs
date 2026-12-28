@@ -26,7 +26,7 @@ use fleet_core::mc::{
     ConnectError, ConnectParams, CredentialError, Liveness, MinecraftConnector, SessionError,
     SessionEvent, SessionHandle,
 };
-use fleet_core::mode::{Action, GameAction, ModeDefinition, ModeDraft, Schedule, Step};
+use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, RetryPolicy};
 use fleet_core::time;
 use fleet_runtime::{
@@ -1869,8 +1869,9 @@ impl SessionHandle for PanickySession {
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        self.0.send_chat(message)
+        self.0.send_chat(message, meant)
     }
 
     fn observe(

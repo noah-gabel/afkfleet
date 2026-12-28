@@ -209,7 +209,7 @@ async fn tries(
             kind.opens_a_screen(bench).await;
             bench.close().await;
         }
-        let line = bench.session.send_chat(message(&kind.line(number)));
+        let line = bench.session.send_chat(message(&kind.line(number)), None);
         let sent = match order {
             Order::CloseLineSelect | Order::LineSelect => {
                 let (sent, ()) = within("a line and a selection", async {
@@ -289,7 +289,10 @@ async fn a_server_that_stands_still(bench: &Bench, kind: Kind, first: usize) {
         // The selection itself waits a moment at most, for the last line.
         let selected = bench.session.perform(select(WANTED)).await;
         assert_eq!(selected, Ok(()));
-        bench.session.send_chat(message(&kind.line(first))).await
+        bench
+            .session
+            .send_chat(message(&kind.line(first)), None)
+            .await
     })
     .await;
     bench.thaw();
@@ -300,7 +303,10 @@ async fn a_server_that_stands_still(bench: &Bench, kind: Kind, first: usize) {
     let sent = within("the next line", async {
         // The server may still catch up.
         loop {
-            let sent = bench.session.send_chat(message(&kind.line(next))).await;
+            let sent = bench
+                .session
+                .send_chat(message(&kind.line(next)), None)
+                .await;
             if sent != Err(SessionError::TimedOut) {
                 return sent;
             }
@@ -338,7 +344,9 @@ async fn slow_a_line_behind_a_selection_the_server_doesnt_take_isnt_sent() {
     paper.perform(select(WANTED)).await;
     let refused = within(
         "a line",
-        paper.session.send_chat(message(&Kind::Paper.line(11))),
+        paper
+            .session
+            .send_chat(message(&Kind::Paper.line(11)), None),
     )
     .await;
     paper.rcon("harness holds allow").await;
@@ -349,7 +357,9 @@ async fn slow_a_line_behind_a_selection_the_server_doesnt_take_isnt_sent() {
     paper.perform(select(WANTED)).await;
     let taken = within(
         "a line",
-        paper.session.send_chat(message(&Kind::Paper.line(12))),
+        paper
+            .session
+            .send_chat(message(&Kind::Paper.line(12)), None),
     )
     .await;
     assert_eq!(taken, Ok(()));

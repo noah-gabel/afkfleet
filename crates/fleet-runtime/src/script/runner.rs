@@ -29,7 +29,7 @@ use tracing::{debug, info, warn};
 use super::event::{NotSent, ScriptEvent, ScriptLog, ScriptStatus};
 use super::feed::{Fed, Life, ScriptInbox};
 use super::slot::{ScriptPrograms, ScriptSlot, ScriptTurns};
-use crate::chat::{ChatError, ChatFailure, LineOrder, ModeChat, SendOutcome};
+use crate::chat::{ChatError, ChatFailure, LineOrder, ModeChat, SendOutcome, mode_changed};
 use crate::clock::RuntimeClock;
 use crate::event::{FleetEvent, FleetEventKind};
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
@@ -145,6 +145,9 @@ struct Seen {
     menu: MenuView,
     /// Where the bot's leash is anchored, if it's placed.
     anchor: Option<Position>,
+    /// The hotbar slot the hook sees in the bot's hand: what its lines are
+    /// meant for. `None` of a bot nowhere.
+    hand: Option<HotbarSlot>,
     /// Whether the session answered with the bot in its world.
     placed: bool,
 }
@@ -502,6 +505,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             Ok(observation) => {
                 self.last = Some(observation.facts.clone());
                 Ok(Seen {
+                    hand: Some(observation.facts.bot().selected),
                     facts: observation.facts,
                     menu: observation.menu,
                     anchor: observation.anchor,
@@ -510,8 +514,13 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             }
             Err(SessionError::Closed) => Err(Unseen::Closed),
             Err(SessionError::NotInWorld) => Err(Unseen::NotInWorld),
+            // An observation sends no chat, so its reasons never come.
             Err(
-                SessionError::QueueFull | SessionError::TimedOut | SessionError::ChatUnavailable,
+                SessionError::QueueFull
+                | SessionError::TimedOut
+                | SessionError::ChatUnavailable
+                | SessionError::SlotUnconfirmed
+                | SessionError::AnotherSlot,
             ) => Err(Unseen::Busy),
         }
     }
@@ -535,6 +544,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// what it saw last, or a bot nowhere.
     fn unplaced(&self) -> Seen {
         Seen {
+            hand: self.last.as_ref().map(|last| last.bot().selected),
             facts: self.last.clone().unwrap_or_else(Snapshot::nowhere),
             menu: MenuView::default(),
             anchor: None,
@@ -565,7 +575,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         };
         let presence = self.presence(true);
         let ran = self.turn(&Call::Event(&event), &seen, presence).await;
-        self.after(ran, false).await
+        self.after(ran, &seen, false).await
     }
 
     /// Something of the bot's life came from the session.
@@ -584,7 +594,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 let ran = self
                     .turn(&Call::Event(&HookEvent::Death), &seen, Presence::Dead)
                     .await;
-                self.after(ran, false).await
+                self.after(ran, &seen, false).await
             }
             Life::Respawned => {
                 self.alive = true;
@@ -734,7 +744,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         };
         let presence = self.presence(seen.placed);
         let ran = self.turn(call, &seen, presence).await;
-        self.after(ran, false).await
+        self.after(ran, &seen, false).await
     }
 
     /// `on_menu_update`, now: at most one a game tick.
@@ -761,7 +771,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         let ran = self
             .turn(&Call::Event(&HookEvent::Click(outcome)), &seen, presence)
             .await;
-        self.after(ran, false).await
+        self.after(ran, &seen, false).await
     }
 
     /// A chat message came from the session: if it's a line of the
@@ -810,7 +820,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         let ran = self
             .turn(&Call::Event(&HookEvent::Chat(found)), &seen, presence)
             .await;
-        self.after(ran, false).await
+        self.after(ran, &seen, false).await
     }
 
     /// The runner's own wake: windows that ran out, and whatever of the
@@ -869,7 +879,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         self.not_before = None;
         let presence = self.presence(seen.placed);
         let ran = self.turn(&Call::Wake(due), &seen, presence).await;
-        self.after(ran, false).await
+        self.after(ran, &seen, false).await
     }
 
     /// Logs the windows that ran out by `now`.
@@ -976,9 +986,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     }
 
     /// What follows a call on the instance: what it was refused is
-    /// counted, a stop is reported, and its actions are performed.
-    /// `stopping` is `on_stop`, whose message goes out at once.
-    async fn after(&mut self, ran: Option<Ran>, stopping: bool) -> ControlFlow<Ended> {
+    /// counted, a stop is reported, and its actions are performed. The call was
+    /// shown `seen`. `stopping` is `on_stop`, whose message goes out at once.
+    async fn after(&mut self, ran: Option<Ran>, seen: &Seen, stopping: bool) -> ControlFlow<Ended> {
         let Some(Ran {
             actions,
             outcome,
@@ -997,7 +1007,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             | Outcome::NotDefined
             | Outcome::Over => {}
         }
-        self.perform(actions, stopping).await
+        self.perform(actions, seen.hand, stopping).await
     }
 
     /// Counts what a call was refused; what it was refused of its chat
@@ -1047,11 +1057,17 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// know. Breaks when the session has ended.
     ///
     /// The hook's chat lines and hotbar selections keep their order, and a line
-    /// behind a selection that wasn't made isn't sent ([`LineOrder`]).
-    async fn perform(&mut self, actions: Vec<Action>, stopping: bool) -> ControlFlow<Ended> {
+    /// behind a selection that wasn't made isn't sent ([`LineOrder`]). `hand` is
+    /// the slot the hook saw in the bot's hand.
+    async fn perform(
+        &mut self,
+        actions: Vec<Action>,
+        hand: Option<HotbarSlot>,
+        stopping: bool,
+    ) -> ControlFlow<Ended> {
         // The sends of this hook that never reached the chat queue.
         let mut unsent: Vec<SendId> = Vec::new();
-        let mut order = LineOrder::default();
+        let mut order = LineOrder::with(hand);
         for action in actions {
             match action {
                 Action::Log(line) => self.log(ScriptLog::Line(line)),
@@ -1061,10 +1077,16 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 }
                 Action::Send { id, key, message } => {
                     if stopping {
-                        self.send_now(key, message).await?;
+                        self.send_now(key, message, order.meant()).await?;
                         continue;
                     }
-                    let queued = (self.chat).send_script(id, key.clone(), message, &self.report);
+                    let queued = self.chat.send_script(
+                        id,
+                        key.clone(),
+                        message,
+                        order.meant(),
+                        &self.report,
+                    );
                     match queued {
                         Ok(line) => order.queued(line),
                         Err(error) => {
@@ -1175,9 +1197,13 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             }
             MenuError::Session(SessionError::NotInWorld) => Refusal::NotInWorld,
             // A session too busy to take it: as an action that came too
-            // soon.
+            // soon. Chat's own reasons never come here.
             MenuError::Session(
-                SessionError::QueueFull | SessionError::ChatUnavailable | SessionError::Closed,
+                SessionError::QueueFull
+                | SessionError::ChatUnavailable
+                | SessionError::SlotUnconfirmed
+                | SessionError::AnotherSlot
+                | SessionError::Closed,
             ) => Refusal::TooSoon,
         };
         self.log(ScriptLog::Menu {
@@ -1249,7 +1275,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         let MenuError::Session(
             error @ (SessionError::TimedOut
             | SessionError::QueueFull
-            | SessionError::ChatUnavailable),
+            | SessionError::ChatUnavailable
+            | SessionError::SlotUnconfirmed
+            | SessionError::AnotherSlot),
         ) = error
         else {
             debug!(
@@ -1274,8 +1302,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// Selects a hotbar slot, behind the lines the hook asked for before it.
     ///
     /// A line may take seconds, as while the bot's chat can't be signed yet, so
-    /// the end of the session or an orderly stop ends the wait: the slot isn't
-    /// selected then. `on_stop` itself can select none.
+    /// the end of the session, an orderly stop or another mode ends the wait: the
+    /// slot isn't selected then. `on_stop` itself can select none.
     async fn select(&mut self, slot: HotbarSlot, order: &mut LineOrder) -> ControlFlow<Ended> {
         let action = GameAction::SelectHotbarSlot { slot };
         let session = self.session;
@@ -1287,16 +1315,20 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             () = self.cancel.cancelled() => None,
             () = self.parts.stop.cancelled() => None,
             selected = async {
-                order.lines_delivered().await;
-                session.perform(action).await
-            } => Some(selected),
+                tokio::select! {
+                    biased;
+                    () = order.lines_delivered() => {}
+                    () = mode_changed(self.mode, self.definition) => return None,
+                }
+                Some(session.perform(action).await)
+            } => selected,
         };
         let Some(selected) = selected else {
             debug!("a hotbar slot wasn't selected: the script's time in the session ended");
-            order.selected(Err(SessionError::Closed));
+            order.selected(slot, Err(SessionError::Closed));
             return ControlFlow::Continue(());
         };
-        order.selected(selected);
+        order.selected(slot, selected);
         self.acted(action, None, selected)
     }
 
@@ -1354,7 +1386,12 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
 
     /// Sends `on_stop`'s one message at once, by the bot's chat rate: the
     /// queue's turn would come after the session it's meant for.
-    async fn send_now(&mut self, key: Ident, message: ChatMessage) -> ControlFlow<Ended> {
+    async fn send_now(
+        &mut self,
+        key: Ident,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> ControlFlow<Ended> {
         if !self.chat.take_token() {
             self.note(ScriptLog::NotSent {
                 key,
@@ -1363,7 +1400,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             return ControlFlow::Continue(());
         }
         // Bounded by the session's own timeout.
-        match self.session.send_chat(message.clone()).await {
+        match self.session.send_chat(message.clone(), meant).await {
             Ok(()) => {
                 self.publish_kind(FleetEventKind::ModeChatSent {
                     message: message.clone(),
@@ -1420,7 +1457,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         // The instance's last action is a `ReleaseAll`. If the session
         // didn't take it, the mark stays, and whoever owns this task
         // releases once more when it has ended.
-        let open = self.after(ran, true).await.is_continue();
+        let open = self.after(ran, &seen, true).await.is_continue();
         self.parts.slot.end_run();
         if open && self.released {
             self.parts.held.store(false, Ordering::SeqCst);

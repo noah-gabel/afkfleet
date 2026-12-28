@@ -26,7 +26,7 @@ mod ticket;
 use fleet_core::mc::SessionError;
 
 pub use bucket::ChatBucket;
-pub(crate) use order::LineOrder;
+pub(crate) use order::{LineOrder, mode_changed};
 pub(crate) use queue::SendOutcome;
 pub use queue::{ChatDelivery, ChatQueue, ModeChat};
 pub use ticket::{ChatTicket, ChatTickets};
@@ -67,6 +67,15 @@ pub enum ChatFailure {
     /// The bot wasn't in a world.
     #[error("the bot wasn't in a world")]
     NotInWorld,
+    /// The server didn't say in time that it has the hotbar slot the bot
+    /// selected before the message, so a command could have been run with
+    /// another item (Plan.md P18.36).
+    #[error("the server didn't confirm the selected hotbar slot in time")]
+    SlotUnconfirmed,
+    /// The bot was on another hotbar slot than the message was meant for
+    /// (Plan.md P18.36).
+    #[error("the bot was on another hotbar slot than the message was meant for")]
+    AnotherSlot,
 }
 
 impl From<SessionError> for ChatFailure {
@@ -77,6 +86,8 @@ impl From<SessionError> for ChatFailure {
             SessionError::TimedOut => Self::TimedOut,
             SessionError::QueueFull => Self::SessionBusy,
             SessionError::NotInWorld => Self::NotInWorld,
+            SessionError::SlotUnconfirmed => Self::SlotUnconfirmed,
+            SessionError::AnotherSlot => Self::AnotherSlot,
         }
     }
 }
@@ -92,6 +103,8 @@ mod tests {
     #[case::timed_out(SessionError::TimedOut, ChatFailure::TimedOut)]
     #[case::queue_full(SessionError::QueueFull, ChatFailure::SessionBusy)]
     #[case::not_in_world(SessionError::NotInWorld, ChatFailure::NotInWorld)]
+    #[case::slot_unconfirmed(SessionError::SlotUnconfirmed, ChatFailure::SlotUnconfirmed)]
+    #[case::another_slot(SessionError::AnotherSlot, ChatFailure::AnotherSlot)]
     fn each_session_error_maps_to_its_failure(
         #[case] error: SessionError,
         #[case] failure: ChatFailure,
@@ -119,6 +132,14 @@ mod tests {
     #[case::timed_out(ChatFailure::TimedOut, "the session didn't answer in time")]
     #[case::session_busy(ChatFailure::SessionBusy, "the session was too busy")]
     #[case::not_in_world(ChatFailure::NotInWorld, "the bot wasn't in a world")]
+    #[case::slot_unconfirmed(
+        ChatFailure::SlotUnconfirmed,
+        "the server didn't confirm the selected hotbar slot in time"
+    )]
+    #[case::another_slot(
+        ChatFailure::AnotherSlot,
+        "the bot was on another hotbar slot than the message was meant for"
+    )]
     fn chat_failures_have_fixed_messages(#[case] failure: ChatFailure, #[case] message: &str) {
         assert_eq!(failure.to_string(), message);
     }
