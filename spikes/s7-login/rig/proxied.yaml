@@ -1,0 +1,6 @@
+# Over spikes/s7-bedrock/compose.proxy.yaml: the same with a Velocity in front of the server. run.sh
+# sets S7_JAVA=velocity and S7_KIND=-proxied for it.
+services:
+  velocity:
+    image: afkfleet-s7-login-rig-velocity:test
+    ports: !reset []

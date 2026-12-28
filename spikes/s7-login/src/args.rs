@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 pub const USAGE: &str = "\
-usage: cargo run --locked --manifest-path spikes/s7-login/Cargo.toml -- --server <host[:port]> [more]
+usage, in spikes/s7-login: cargo run --locked -- --server <host[:port]> [more]
     --server <host[:port]>  the server; its Bedrock port is 19132 if none is given
     --stay <seconds>        how long to stay in the world: 120, from 30 to 900
     --menu </command>       try this menu too, e.g. /sell; never done without this switch

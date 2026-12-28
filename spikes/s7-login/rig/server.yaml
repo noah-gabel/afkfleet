@@ -1,0 +1,51 @@
+# Over spikes/s7-bedrock/compose.yaml (run.sh does it): the rig's server for the login tool, under
+# image names of its own. Its paths count from that folder. The stand-in for Microsoft takes the place
+# of the rig's `discovery`, and the server has the name a real one would be typed by.
+services:
+  paper:
+    image: afkfleet-s7-login-rig-paper${S7_KIND:-}:test
+    ports: !reset []
+  discovery:
+    build: !override
+      context: ../s7-login/rig
+    image: afkfleet-s7-login-rig-microsoft:test
+    command: !override
+      - "client.discovery.minecraft-services.net,login.live.com,device.auth.xboxlive.com,sisu.xboxlive.com,xsts.auth.xboxlive.com,20ca2.playfabapi.com,authorization.franchise.minecraft-services.net,multiplayer.minecraft.net"
+    volumes: [trust:/trust]
+    networks:
+      rig:
+        aliases:
+          - client.discovery.minecraft-services.net
+          - login.live.com
+          - device.auth.xboxlive.com
+          - sisu.xboxlive.com
+          - xsts.auth.xboxlive.com
+          - 20ca2.playfabapi.com
+          - authorization.franchise.minecraft-services.net
+          - multiplayer.minecraft.net
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/443"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 1h
+  geyser:
+    image: afkfleet-s7-login-rig-geyser:test
+    volumes:
+      - trust:/trust:ro
+    # As the rig's own, with the stand-in's certificate as the only one it trusts.
+    command: !override
+      - "-Xmx1G"
+      - "-Djavax.net.ssl.trustStore=/trust/trust.p12"
+      - "-Djavax.net.ssl.trustStorePassword=s7-rig"
+      - "-jar"
+      - "/Geyser.jar"
+      - "--nogui"
+      - "--java.address=${S7_JAVA:-paper}"
+    networks:
+      rig:
+        aliases: [play.s7-rig-server.test]
+    depends_on:
+      discovery:
+        condition: service_healthy
+volumes:
+  trust:
