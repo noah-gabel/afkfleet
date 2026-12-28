@@ -117,6 +117,9 @@ struct State {
     /// The hotbar slot in the bot's hand, once the test showed one or the
     /// code under test selected one.
     hand: Option<HotbarSlot>,
+    /// The slot the code under test selected last, whatever the server did
+    /// since.
+    chosen: Option<HotbarSlot>,
     /// The slot each chat message that was sent was meant for, in order.
     meant: Vec<Option<HotbarSlot>>,
     /// What [`SessionHandle::observe`] answers with, once the test has
@@ -398,6 +401,7 @@ impl Shared {
             if let Performed::Action(action) = &call {
                 state.hold(*action);
                 if let GameAction::SelectHotbarSlot { slot } = action {
+                    state.chosen = Some(*slot);
                     state.selects(*slot);
                 }
             }
@@ -411,12 +415,14 @@ impl Shared {
     }
 
     /// Runs one [`SessionHandle::send_chat`] call: a message meant for another
-    /// slot than the one in the bot's hand isn't sent, as in fleet-mc.
+    /// slot than the one in the bot's hand isn't sent once the code under test
+    /// selected one, as in fleet-mc.
     fn chat(&self, message: ChatMessage, meant: Option<HotbarSlot>) -> Result<(), SessionError> {
         {
             let state = self.lock();
             state.ready()?;
             if state.failing_chat.is_none()
+                && state.chosen.is_some()
                 && let (Some(meant), Some(hand)) = (meant, state.hand)
                 && meant != hand
             {

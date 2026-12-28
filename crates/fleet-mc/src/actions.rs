@@ -47,9 +47,10 @@
 //! than the command (measured 2026-12-27, P18.36). So a line behind a selection
 //! waits in the same way until the server has said that it read the slot's
 //! name, and isn't sent if it never says so: [`Chatted::Unsure`]. Nor is one
-//! meant for another slot than the bot has. Two cases go out without that word
-//! ([`Unproven`]), since no wrong item can be used in them. A selection behind
-//! a line waits until the server has read the line ([`Selected::Held`]).
+//! meant for another slot than the bot has, once the fleet selected one. Two
+//! cases go out without that word ([`Unproven`]), since no wrong item can be
+//! used in them. A selection behind a line waits until the server has read the
+//! line ([`Selected::Held`]).
 //!
 //! The pure parts are tested here: the direction after a turn, the check for
 //! non-finite angles, the attack's, the swap's, the punch's and the player
@@ -413,7 +414,8 @@ pub(crate) struct Turn {
     /// Whether there's still time to wait.
     pub(crate) may_wait: bool,
     /// The hotbar slot the text is meant for; `None` for one that's meant for
-    /// whichever the bot has.
+    /// whichever the bot has. It counts once the fleet selected one in this
+    /// session.
     pub(crate) meant: Option<HotbarSlot>,
     /// How long a server has for its reply: one that left a request open for
     /// so long, and never showed that it keeps a hand for the bot, keeps none.

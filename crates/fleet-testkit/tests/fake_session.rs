@@ -365,16 +365,17 @@ async fn calls_after_joined_are_logged_in_order() {
     );
 }
 
-/// As in fleet-mc: a message goes out only with the slot it's meant for in the
-/// bot's hand, whoever put another one there. One that's meant for none, and
-/// one for a bot whose hand nobody told of, goes out.
+/// As in fleet-mc: once a slot was selected, a message goes out only with the
+/// slot it's meant for in the bot's hand, whoever put another one there. One
+/// that's meant for none goes out, and so does each one before that.
 #[tokio::test(start_paused = true)]
 async fn a_message_meant_for_another_slot_than_the_bots_isnt_sent() {
     let (session, _events, controller) = start_joined().await;
     let slot = |slot: u8| HotbarSlot::try_from(slot).unwrap();
     let says = |text: &str, meant: Option<u8>| session.send_chat(message(text), meant.map(slot));
 
-    let nobody_knows = says("one", Some(7)).await;
+    controller.server_selects(slot(1));
+    let nobody_selected = says("one", Some(7)).await;
     let select = GameAction::SelectHotbarSlot { slot: slot(2) };
     session.perform(select).await.unwrap();
     let its_own = says("two", Some(2)).await;
@@ -385,7 +386,7 @@ async fn a_message_meant_for_another_slot_than_the_bots_isnt_sent() {
         says("five", None).await,
     ];
 
-    assert_eq!([nobody_knows, its_own], [Ok(()); 2]);
+    assert_eq!([nobody_selected, its_own], [Ok(()); 2]);
     assert_eq!(answers, [Err(SessionError::AnotherSlot), Ok(()), Ok(())]);
     assert_eq!(
         controller.meant(),
@@ -412,10 +413,10 @@ async fn the_bots_hand_is_the_one_it_shows() {
         (seen.facts.bot().selected, known.unwrap().held())
     };
 
-    let for_another = session.send_chat(message("one"), Some(slot(0))).await;
     let select = GameAction::SelectHotbarSlot { slot: slot(3) };
     session.perform(select).await.unwrap();
     let selected = hand().await;
+    let for_another = session.send_chat(message("one"), Some(slot(1))).await;
     controller.server_selects(slot(6));
     let taken = hand().await;
 

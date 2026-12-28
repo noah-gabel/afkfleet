@@ -344,8 +344,8 @@ impl SessionHandle for McSession {
     /// slot the fleet selected, and fails with
     /// [`SessionError::SlotUnconfirmed`] if that doesn't come, and with
     /// [`SessionError::AnotherSlot`] if the bot has another slot selected than
-    /// `meant`: nothing was sent then, since a command is run with the item in
-    /// the hand (P18.36).
+    /// `meant`, once the fleet selected one: nothing was sent then, since a
+    /// command is run with the item in the hand (P18.36).
     fn send_chat(
         &self,
         message: ChatMessage,

@@ -62,8 +62,9 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// Sends a chat message or a `/command`, `meant` for a hotbar slot or for
     /// none: a server runs a command with the item in the bot's hand, and the
     /// bot may have another slot selected by the time a message that waited
-    /// goes out. One meant for a slot the bot isn't on then isn't sent; one
-    /// meant for none goes out with whichever slot the bot has (Plan.md
+    /// goes out. One meant for a slot the bot isn't on then isn't sent, once
+    /// a slot was selected in this session: before that, nobody asked for one.
+    /// One meant for none goes out with whichever slot the bot has (Plan.md
     /// P18.36).
     ///
     /// The answer says what became of it, so it may take a moment: an
