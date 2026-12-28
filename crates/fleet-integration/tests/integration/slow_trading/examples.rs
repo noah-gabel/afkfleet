@@ -446,13 +446,13 @@ async fn whatever_it_held(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
     const EACH: usize = 3;
     // The price of the one that expired, which the bot never lists at.
     const EXPIRED: &str = "160";
+    // The slot the bot holds at a join is the one it had when it left.
+    const SLOTS: [u8; 2 * EACH + 1] = [0, 2, 5, 1, 7, 3, 6];
     let by_its_command = |records: &[Record]| {
         let mut prices = listed_by_the_bot(records);
         prices.retain(|price| price != EXPIRED);
         prices.len()
     };
-    // The slot the bot holds at a join is the one it had when it left.
-    const SLOTS: [u8; 2 * EACH + 1] = [0, 2, 5, 1, 7, 3, 6];
     let agent = agent(&world).await;
     for (seller, price) in [("Seller1", 400), ("Seller2", 500), ("Seller3", 600)] {
         potion_listed(&paper, seller, price).await;
