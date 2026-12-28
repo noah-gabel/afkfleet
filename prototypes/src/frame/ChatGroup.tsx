@@ -72,7 +72,7 @@ export function ChatGroup({
             title={
               only === undefined
                 ? QUESTIONS[id].title
-                : `${QUESTIONS[id].title} (${only.join(" and ").toUpperCase()})`
+                : `${QUESTIONS[id].title} (${only.map((one) => one.toUpperCase()).join(" and ")})`
             }
             names={QUESTIONS[id].names}
             values={sorted(id)}

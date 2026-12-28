@@ -6,7 +6,7 @@
 //
 // Run `pnpm single` first, then from this folder: `node scripts/check-d5.mjs`; with names, only those, and with
 // `a`, `b`, `c`, `java` or `bedrock` only there. Another build is checked with `--file=…`, such as one without
-// the guard, to see the check fail on it. It ends with 1 if one of them failed. About eight minutes.
+// the guard, to see the check fail on it. It ends with 1 if one of them failed. About four minutes.
 import { resolve } from "node:path";
 import process from "node:process";
 import {

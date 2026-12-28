@@ -7,7 +7,7 @@
 // Run `pnpm single` first, then from this folder: `node scripts/shots-d5.mjs`. Words picture only the ways
 // whose title has one of them (`node scripts/shots-d5.mjs "in b" bedrock`), and leave the other pictures. Where
 // the user's own file is there too (`pnpm mine`), the task is walked in it as well; those pictures are named
-// `…-mine-…` and are the user's alone. All of it takes about ten minutes.
+// `…-mine-…` and are the user's alone. All of it takes about six minutes.
 // Output: target/shots/d5/ (git ignores target/).
 import { existsSync } from "node:fs";
 import { ADVERT, FORGED, PAYOUT, STREAM, sayVotes, tryLine, tryPicked, WHISPER } from "./d5.mjs";
