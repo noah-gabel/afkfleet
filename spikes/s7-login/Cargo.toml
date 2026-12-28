@@ -1,0 +1,25 @@
+[package]
+name = "s7-login"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Spike S7, work package 1 (Plan.md P18.43): one real Bedrock login through ViaProxy, run by the user alone, to see whether a server answers the plugin's question. Throwaway (ADR-0060, T2)."
+
+# A workspace of its own, as spikes/s7-bedrock is.
+[workspace]
+
+[dependencies]
+fleet-core = { path = "../../crates/fleet-core" }
+fleet-mc = { path = "../../crates/fleet-mc" }
+# As the rig's (spikes/s7-bedrock): nothing here is new to the repository.
+chrono = { version = "0.4", default-features = false, features = ["now"] }
+tokio = { version = "1.54.1", default-features = false, features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+
+# As the root's: azalea from git takes simdnbt 0.11.0 from crates.io (ADR-0055).
+[patch."https://github.com/azalea-rs/simdnbt"]
+simdnbt = "=0.11.0"
+
+[profile.dev]
+debug = false
+incremental = false
