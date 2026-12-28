@@ -58,7 +58,9 @@ export function leaves(event: Event, box: Element | null): boolean {
   return (
     target instanceof Element &&
     box?.contains(target) !== true &&
-    target.closest('[data-slot="prototype-bar"], [data-slot="tuning-panel"]') === null
+    target.closest(
+      '[data-slot="prototype-bar"], [data-slot="tuning-panel"], [data-slot="pretended-game"]',
+    ) === null
   );
 }
 

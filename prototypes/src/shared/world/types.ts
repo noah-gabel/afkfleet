@@ -6,6 +6,7 @@ import type { PresetWorld } from "./presets";
 import type { ChatWorld } from "./room";
 import type { SetupWorld } from "./setup";
 import type { BotTurns } from "./turnTypes";
+import type { ViewWorld } from "./viewing";
 
 /** Whose eyes the prototype is seen through. */
 export type Persona = "new" | "user" | "admin";
@@ -82,6 +83,8 @@ export interface Bot {
   unseen?: true;
   /** D6: who plays as it while it's `taken`; left out where that's the person themselves. */
   playedBy?: string;
+  /** D7: who plays as it "gives it back", in that topic's words. */
+  gives?: true;
   /** D6: it's `waiting` since no machine of the fleet has room for it, and not for its agent. */
   noRoom?: true;
   /** While starting, stopping or reconnecting: when that's done, on the world's clock. */
@@ -246,6 +249,8 @@ export interface World {
   facts: FactsWorld | null;
   /** D5: each bot's chat, and what's known of a server's lines; null in the other topics. */
   chat: ChatWorld | null;
+  /** D7: how the live view is doing, and the person's own game; null in the other topics. */
+  view: ViewWorld | null;
   /** D3: what a newly linked bot has, carries and starts with. */
   fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

@@ -7,7 +7,7 @@ import type { Visit } from "./alternatives";
 import { BarButton, Choice } from "./BarButton";
 import { ChatGroup } from "./ChatGroup";
 import { CHAT_START } from "./chat";
-import { type Choices, chatOption, DECIDED, known, THEMES } from "./choices";
+import { type Choices, chatOption, DECIDED, known, THEMES, viewOption } from "./choices";
 import { copyText } from "./copy";
 import { designedOf, LOOK_NAMES } from "./looks";
 import { Motions } from "./Motions";
@@ -23,6 +23,8 @@ import {
   type Tuning,
   writeSettings,
 } from "./tuning";
+import { ViewGroup } from "./ViewGroup";
+import { VIEW_START } from "./view";
 
 const factor = (value: number) => `${Number(value.toFixed(2))}×`;
 /** A factor that has words for its ends. */
@@ -44,7 +46,7 @@ export function TuningPanel({
   onVisit: (to: Visit) => void;
   onClose: () => void;
 }) {
-  const { look, moves, tuning, theme, alternatives, topic, page, chat } = choices;
+  const { look, moves, tuning, theme, alternatives, topic, page, chat, view, playing } = choices;
   const designed = designedOf(look);
   const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
   const row = { designed, tuning, onChange: set };
@@ -72,7 +74,17 @@ export function TuningPanel({
       </div>
 
       <Settings
-        text={writeSettings({ look, moves, theme, tuning, alternatives, page, chat })}
+        text={writeSettings({
+          look,
+          moves,
+          theme,
+          tuning,
+          alternatives,
+          page,
+          chat,
+          view,
+          playing,
+        })}
         onReset={() =>
           onChange({
             ...DECIDED,
@@ -80,6 +92,8 @@ export function TuningPanel({
             alternatives: [],
             page: PAGE_START,
             chat: CHAT_START,
+            view: VIEW_START,
+            playing: "page",
           })
         }
         onPaste={(text) => {
@@ -94,6 +108,8 @@ export function TuningPanel({
             alternatives: read.alternatives,
             page: read.page,
             chat: read.chat,
+            view: read.view,
+            playing: read.playing,
             theme: known(THEMES, read.theme) ?? theme,
           });
           return read.skipped.length === 0
@@ -114,6 +130,16 @@ export function TuningPanel({
             chat={chat}
             option={chatOption(choices.option)}
             onChange={(next) => onChange({ chat: next })}
+          />
+        </Group>
+      ) : null}
+
+      {topic === "d7" ? (
+        <Group title="View">
+          <ViewGroup
+            view={view}
+            option={viewOption(choices.option)}
+            onChange={(next) => onChange({ view: next })}
           />
         </Group>
       ) : null}

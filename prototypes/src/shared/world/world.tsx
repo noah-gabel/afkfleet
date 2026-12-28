@@ -18,7 +18,7 @@ import { type MadeFact, type Move, madeFact, sendMove } from "./facts";
 import { jobOf, serverOf } from "./jobs";
 import { type Made, made } from "./make";
 import { type MadeToServer, madeToServer } from "./makeServer";
-import { beginQuick, SALE_EVERY, skipDay, skipToPayout, tick } from "./pass";
+import { beginQuick, SALE_EVERY, skipDay, skipped, skipToPayout, tick } from "./pass";
 import type { DetailKey, PresetRef } from "./presets";
 import { type ChatAction, chatDone, saidInRoom } from "./room";
 import { newBot, nextName } from "./seed";
@@ -54,6 +54,7 @@ import {
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
 import type { ActionId, Bot, Edition, JobId, ServerId, World } from "./types";
+import { stoppedGame, type ViewAction, viewDone } from "./viewing";
 
 /** Everything the screens can make happen. */
 export type Action =
@@ -131,6 +132,8 @@ export type Action =
   | { type: "setup"; step: SetupAction }
   /** D5: what the chat's lines are, and what a person set for themself in it. */
   | { type: "chat"; step: ChatAction }
+  /** D7: the live view, playing as the bot, and giving it back. */
+  | { type: "view"; step: ViewAction }
   /** The tuning panel shows a motion. */
   | { type: "show"; what: Shown; bot: string };
 
@@ -183,7 +186,8 @@ function reduce(world: World, action: Action): World {
     }
     case "stop": {
       // D6: with somebody playing as it, that ends their game, and the audit log says whose.
-      const { world: next, whose } = gameOver(world, action.bot);
+      const { world: over, whose } = gameOver(world, action.bot);
+      const next = stoppedGame(over, action.bot);
       return happened(
         withBot(next, action.bot, (bot) => ({
           ...noLongerWaits(bot),
@@ -410,6 +414,12 @@ function reduce(world: World, action: Action): World {
       return setUp(world, action.step);
     case "chat":
       return chatDone(world, action.step);
+    case "view": {
+      const { step } = action;
+      // The minute in the background passes at once.
+      const isMinute = step.do === "make" && step.what === "background";
+      return viewDone(isMinute ? skipped(world, 60) : world, step);
+    }
     case "show":
       return shown(world, action.what, action.bot);
   }

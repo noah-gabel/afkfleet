@@ -19,12 +19,21 @@ import {
   unreadPage,
 } from "./page";
 import { formatTuning, parseTuning, type Tuning, unreadTuning } from "./tuning";
+import {
+  formatView,
+  type PlayingWay,
+  parseView,
+  unreadView,
+  VIEW_START,
+  type ViewSwitches,
+} from "./view";
 
 /**
- * What's shown: D1's structures, D3's ways to say what a bot does, D4's bot page and D5's chat, each to be
- * chosen between, or D6's first run and D9's server presets, which are decided and have no options.
+ * What's shown: D1's structures, D3's ways to say what a bot does, D4's bot page, D5's chat and D7's live
+ * view, each to be chosen between, or D6's first run and D9's server presets, which are decided and have no
+ * options.
  */
-export type Topic = "d1" | "d3" | "d4" | "d5" | "d6" | "d9";
+export type Topic = "d1" | "d3" | "d4" | "d5" | "d6" | "d7" | "d9";
 /** The structures of D1: the first three, D, the mix their reviews pointed to, and E, the user's. */
 export type OptionId = "a" | "b" | "c" | "d" | "e";
 /** D3's three options, all inside D1's option E. */
@@ -33,6 +42,8 @@ export type ActivityOption = "a" | "b" | "c";
 export type PageOption = "a" | "b" | "c";
 /** D5's three, all in the chat's room of D4's option C. */
 export type ChatOption = "a" | "b" | "c";
+/** D7's three, all in the live view's room there. */
+export type ViewOption = "a" | "b" | "c";
 /** D6: what a new friend is on the server. Only the Owner's accounts need nobody's approval. */
 export type NewRole = "member" | "admin" | "owner";
 /** The app window's size. */
@@ -76,6 +87,9 @@ export interface Choices {
   room: RoomId | null;
   /** D5's alone: the switches of the chat. */
   chat: ChatSwitches;
+  /** D7's alone: the switches of the live view, and where the app says that somebody plays. */
+  view: ViewSwitches;
+  playing: PlayingWay;
   /** How the app moves and looks, as the tuning panel sets it over the look's own values. */
   tuning: Tuning;
   /** Which of the panel's alternatives to the user's own version are on, in its order. */
@@ -97,6 +111,7 @@ export const TOPICS: Values<Topic> = [
   { value: "d4", label: "D4 · The bot's page" },
   { value: "d5", label: "D5 · Chat" },
   { value: "d6", label: "D6 · First run" },
+  { value: "d7", label: "D7 · Live view and playing" },
   { value: "d9", label: "D9 · Presets" },
 ];
 /** What a bare link opens. */
@@ -122,6 +137,15 @@ export const CHAT_OPTIONS: Values<ChatOption> = [
   { value: "a", label: "A · Marked lines" },
   { value: "b", label: "B · Channels" },
   { value: "c", label: "C · Folded stream" },
+];
+export const VIEW_OPTIONS: Values<ViewOption> = [
+  { value: "a", label: "A · Through its eyes" },
+  { value: "b", label: "B · From outside" },
+  { value: "c", label: "C · A map and a window" },
+];
+export const PLAYING: Values<PlayingWay> = [
+  { value: "page", label: "On the page" },
+  { value: "screen", label: "A screen of its own" },
 ];
 export const ROLES: Values<NewRole> = [
   { value: "member", label: "Member" },
@@ -149,8 +173,11 @@ const IN_THE_CHAT: Values<Persona> = [
   { value: "admin", label: "Owner" },
   { value: "user", label: "Member" },
 ];
+/** In D7 too, and there what they may do is a choice of its own. */
+const THE_OWNER: Values<Persona> = [{ value: "admin", label: "Owner" }];
 /** Who `topic` can be seen by. */
-export const peopleOf = (topic: Topic): Values<Persona> => (topic === "d5" ? IN_THE_CHAT : PEOPLE);
+export const peopleOf = (topic: Topic): Values<Persona> =>
+  topic === "d5" ? IN_THE_CHAT : topic === "d7" ? THE_OWNER : PEOPLE;
 export const SIZES: Values<WindowSize> = [
   { value: "800", label: "800×600" },
   { value: "1100", label: "1100×720" },
@@ -174,16 +201,24 @@ const RIGHTS: Values<Right> = [
   { value: "manage", label: "Manage" },
 ];
 const RIGHTS_IN_D9: Values<Right> = [{ value: "view", label: "View" }, ...RIGHTS];
+/** In D7 it's about the page's own bot: the Owner's, or shared with less than that. */
+const RIGHTS_IN_D7: Values<Right> = [
+  { value: "manage", label: "Manage (the Owner)" },
+  { value: "control", label: "Control" },
+  { value: "view", label: "View" },
+];
 
 /**
- * Whether `topic` has D9's presets in it, and with them every right on a shared bot: D6, D4 and D5 are built
- * on it.
+ * Whether `topic` has D9's presets in it, and with them every right on a shared bot: D6, D4, D5 and D7 are
+ * built on it.
  */
-export const hasPresets = (topic: Topic): boolean => ["d9", "d6", "d5", "d4"].includes(topic);
+export const hasPresets = (topic: Topic): boolean => ["d9", "d7", "d6", "d5", "d4"].includes(topic);
 
 /** The rights `topic` has screens for. */
 export const rightsOf = (topic: Topic): Values<Right> =>
-  hasPresets(topic) ? RIGHTS_IN_D9 : RIGHTS;
+  topic === "d7" ? RIGHTS_IN_D7 : hasPresets(topic) ? RIGHTS_IN_D9 : RIGHTS;
+/** The one `topic` opens with. */
+const firstRightOf = (topic: Topic): Right => (topic === "d7" ? "manage" : "control");
 
 export const PACES: Values<Pace> = [
   { value: "fast", label: "Fast" },
@@ -205,6 +240,7 @@ export function optionsOf(topic: Topic): Values<OptionId> {
     d4: PAGE_OPTIONS,
     d5: CHAT_OPTIONS,
     d6: [],
+    d7: VIEW_OPTIONS,
     d9: [],
   }[topic];
 }
@@ -224,18 +260,26 @@ export function chatOption(option: OptionId): ChatOption {
   return known(CHAT_OPTIONS, option) ?? "a";
 }
 
+/** `option` as one of D7's. */
+export function viewOption(option: OptionId): ViewOption {
+  return known(VIEW_OPTIONS, option) ?? "a";
+}
+
 /** Who `topic` opens for where nobody is named: the first run is a new friend's, the chat the Owner's. */
 const firstPersonOf = (topic: Topic): Persona =>
-  topic === "d6" ? "new" : topic === "d5" ? "admin" : "user";
+  topic === "d6" ? "new" : topic === "d5" || topic === "d7" ? "admin" : "user";
 
-/** How fast `topic`'s clock goes at first: a chat is as fast as it is. */
-const firstPaceOf = (topic: Topic): Pace => (topic === "d5" ? "real" : "fast");
+/** Whether `topic` is about how fast something goes: a chat's lines, or somebody who walks. */
+const isAsItIs = (topic: Topic): boolean => topic === "d5" || topic === "d7";
+/** How fast `topic`'s clock goes at first. */
+const firstPaceOf = (topic: Topic): Pace => (isAsItIs(topic) ? "real" : "fast");
 
 /** The room `topic` opens; null for the first one. */
-const firstRoomOf = (topic: Topic): RoomId | null => (topic === "d5" ? "chat" : null);
+const firstRoomOf = (topic: Topic): RoomId | null =>
+  topic === "d5" ? "chat" : topic === "d7" ? "view" : null;
 
 /** Whether `topic` shows a bot's page with rooms. */
-const hasRooms = (topic: Topic): boolean => topic === "d4" || topic === "d5";
+const hasRooms = (topic: Topic): boolean => ["d4", "d5", "d7"].includes(topic);
 
 /** What a link without a hash opens, and what Reset goes back to. */
 export const DECIDED = { look: "2", moves: "2", theme: "dark" } as const;
@@ -259,13 +303,15 @@ export function parseChoices(hash: string): Choices {
     size: known(SIZES, given.get("w")) ?? "1100",
     theme: known(THEMES, given.get("t")) ?? DECIDED.theme,
     preset: known(PRESETS, given.get("p")) ?? "on",
-    right: known(rightsOf(topic), given.get("right")) ?? "control",
+    right: known(rightsOf(topic), given.get("right")) ?? firstRightOf(topic),
     time: known(PACES, given.get("time")) ?? firstPaceOf(topic),
     role: known(ROLES, given.get("role")) ?? "member",
     pc: known(PCS, given.get("pc")) ?? "prism",
     page: topic === "d4" ? parsePage(given.get("page")) : PAGE_START,
     room: (hasRooms(topic) ? asRoom(given.get("room")) : null) ?? firstRoomOf(topic),
     chat: topic === "d5" ? parseChat(given.get("chat")) : CHAT_START,
+    view: topic === "d7" ? parseView(given.get("view")) : VIEW_START,
+    playing: (topic === "d7" ? known(PLAYING, given.get("playing")) : null) ?? "page",
     tuning: parseTuning(given.get("tune"), look),
     alternatives: inOrder((given.get("alt") ?? "").split(",").filter(isAlternative)),
     panel: given.get("panel") === "open",
@@ -273,6 +319,9 @@ export function parseChoices(hash: string): Choices {
     only,
   };
 }
+
+/** Whether what the person's PC has is part of `topic`: which Minecraft there is to play with. */
+const hasPc = (topic: Topic): boolean => topic === "d6" || topic === "d7";
 
 const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boolean>> = {
   topic: (value) => known(TOPICS, value) !== null,
@@ -287,10 +336,12 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
   right: (value, topic) => known(rightsOf(topic), value) !== null,
   time: (value) => known(PACES, value) !== null,
   role: (value, topic) => topic === "d6" && known(ROLES, value) !== null,
-  pc: (value, topic) => topic === "d6" && known(PCS, value) !== null,
+  pc: (value, topic) => hasPc(topic) && known(PCS, value) !== null,
   page: (value, topic) => topic === "d4" && unreadPage(value).length === 0,
   room: (value, topic) => hasRooms(topic) && asRoom(value) !== null,
   chat: (value, topic) => topic === "d5" && unreadChat(value).length === 0,
+  view: (value, topic) => topic === "d7" && unreadView(value).length === 0,
+  playing: (value, topic) => topic === "d7" && known(PLAYING, value) !== null,
   tune: (value) => unreadTuning(value).length === 0,
   alt: (value) => value.split(",").every(isAlternative),
   lab: (value) => value === "open",
@@ -320,13 +371,16 @@ export function formatChoices(choices: Choices): string {
     topic === "d1"
       ? ""
       : `${hasPresets(topic) ? "" : `&p=${preset}`}&right=${right}&time=${time}${
-          topic === "d6" ? `&role=${role}&pc=${pc}` : ""
+          topic === "d6" ? `&role=${role}&pc=${pc}` : topic === "d7" ? `&pc=${pc}` : ""
         }`;
   const switched = topic === "d4" ? formatPage(choices.page) : "";
   const inChat = topic === "d5" ? formatChat(choices.chat) : "";
+  const inView = topic === "d7" ? formatView(choices.view) : "";
   const page = `${switched === "" ? "" : `&page=${switched}`}${
     hasRooms(topic) && room !== null ? `&room=${room}` : ""
-  }${inChat === "" ? "" : `&chat=${inChat}`}`;
+  }${inChat === "" ? "" : `&chat=${inChat}`}${inView === "" ? "" : `&view=${inView}`}${
+    topic === "d7" ? `&playing=${choices.playing}` : ""
+  }`;
   const tune = formatTuning(look, choices.tuning);
   const alt = alternatives.length === 0 ? "" : `&alt=${alternatives.join(",")}`;
   const frame = `${lab ? "&lab=open" : ""}${panel ? "&panel=open" : ""}${names ? "&names=on" : ""}`;
@@ -369,14 +423,14 @@ export function useChoices(): [Choices, (change: Partial<Choices>) => void] {
         who:
           isNew && next.topic === "d6"
             ? "new"
-            : isNew && next.topic === "d5"
+            : isNew && (next.topic === "d5" || next.topic === "d7")
               ? "admin"
               : isNew && next.topic === "d4" && next.who === "new"
                 ? "user"
                 : next.who,
-        // The chat is about how fast its lines come: its clock goes at the real pace, unless one says so.
+        // These are about how fast something goes: their clocks go at the real pace, unless one says so.
         time:
-          isNew && (next.topic === "d5" || now.topic === "d5")
+          isNew && (isAsItIs(next.topic) || isAsItIs(now.topic))
             ? firstPaceOf(next.topic)
             : next.time,
         // Another option starts the task again, on the first room.
@@ -385,7 +439,11 @@ export function useChoices(): [Choices, (change: Partial<Choices>) => void] {
             ? (next.room ?? firstRoomOf(next.topic))
             : firstRoomOf(next.topic),
         option: known(optionsOf(next.topic), next.option) ?? "a",
-        right: known(rightsOf(next.topic), next.right) ?? "control",
+        // A right on what others shared is another thing than the right on the page's own bot.
+        right:
+          isNew && (next.topic === "d7" || now.topic === "d7")
+            ? firstRightOf(next.topic)
+            : (known(rightsOf(next.topic), next.right) ?? firstRightOf(next.topic)),
       };
     });
   }, []);

@@ -76,6 +76,13 @@ export const PAGE_START: PageSwitches = {
   vitals: "on",
 };
 
+/** What the user decided for D4 on 2026-12-28, where another topic shows that page. */
+export const PAGE_DECIDED: PageSwitches = {
+  ...PAGE_START,
+  values: ["balance", "stars", "ping", "played"],
+  place: "asked",
+};
+
 const LISTS = ["values", "cards"] as const;
 type ListId = (typeof LISTS)[number];
 const NONE = "none";

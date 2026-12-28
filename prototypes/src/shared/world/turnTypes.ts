@@ -244,6 +244,8 @@ export interface BotTurns {
   noReceipt: boolean;
   /** What the job sent and read, the newest first. */
   exchanges: readonly Exchange[];
+  /** D7: what its job can't go on without in its first slot, and isn't there since a person played. */
+  lacks?: string;
   /** Since when each task could have had its turn: the bot was on, and its job had it. */
   ready: Readonly<Record<string, number>>;
 }

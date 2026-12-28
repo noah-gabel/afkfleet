@@ -1,5 +1,5 @@
 // The prototype's own bar: which topic and option, which look and motion, for whom and with which right
-// on a shared bot, D6's new friend and PC, how large the window is, the theme, D3's preset switch, the time in both and what
+// on a shared bot, D6's new friend and PC, where D7 says that somebody plays, how large the window is, the theme, D3's preset switch, the time in both and what
 // can be made to happen, the element names, the tuning panel, and Start over. It has a surface of its own,
 // so nobody takes it for a part of the app.
 import {
@@ -28,6 +28,7 @@ import {
   PACES,
   type Pace,
   PCS,
+  PLAYING,
   PRESETS,
   peopleOf,
   ROLES,
@@ -95,13 +96,30 @@ export function Bar({
         <FlaskConicalIcon aria-hidden className="size-3" />
         Motion lab
       </BarButton>
-      <Choice
-        // In the chat it's about what the person may do, with the same bots.
-        name={choices.topic === "d5" ? "Your right" : "Who"}
-        values={peopleOf(choices.topic)}
-        value={choices.who}
-        onChange={(who) => onChange({ who })}
-      />
+      {choices.topic === "d7" ? (
+        <>
+          <Choice
+            name="Playing"
+            values={PLAYING}
+            value={choices.playing}
+            onChange={(playing) => onChange({ playing })}
+          />
+          <Choice
+            name="Your right"
+            values={rightsOf(choices.topic)}
+            value={choices.right}
+            onChange={(right) => onChange({ right })}
+          />
+        </>
+      ) : (
+        <Choice
+          // In the chat it's about what the person may do, with the same bots.
+          name={choices.topic === "d5" ? "Your right" : "Who"}
+          values={peopleOf(choices.topic)}
+          value={choices.who}
+          onChange={(who) => onChange({ who })}
+        />
+      )}
       {choices.topic === "d6" ? <FirstRunChoices choices={choices} onChange={onChange} /> : null}
       {choices.topic === "d3" ? (
         <Choice
@@ -114,6 +132,7 @@ export function Bar({
       {/* Who has a bot somebody else shared: the admin, and with D9's presets the normal user too. */}
       {activity &&
       choices.topic !== "d5" &&
+      choices.topic !== "d7" &&
       (choices.who === "admin" || (hasPresets(choices.topic) && choices.who === "user")) ? (
         <Choice
           name="Right on a shared bot"
@@ -140,6 +159,8 @@ export function Bar({
           <MakeItHappen
             servers={hasPresets(choices.topic)}
             suggests={choices.option === "b" && choices.chat.who === "everyone"}
+            choices={choices}
+            onChange={onChange}
           />
         </>
       ) : null}

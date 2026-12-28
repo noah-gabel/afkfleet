@@ -985,6 +985,8 @@ export const isDirect = (launcher: LauncherId): boolean => !BY_HAND.includes(lau
 const STARTS = 30;
 const ARRIVES = { direct: 75, byHand: 90 };
 const GIVES_UP = 180;
+/** In D7 the launcher is up at once: its clock goes at the real pace, and nobody has to sit through it. */
+const STARTS_SOON = 6;
 /** How long signing in at Microsoft takes by itself, in real seconds. */
 const SIGNS_IN = 7;
 
@@ -1008,12 +1010,18 @@ export function setupTick(world: World): World {
     return withSetup(next, { game: null });
   }
   const gone = next.clock - game.since;
+  // In D7 only the pretended game's panel lets it arrive.
+  const isPretended = world.view !== null;
   const over =
-    setup.end === "nothing" ? GIVES_UP : isDirect(game.launcher) ? ARRIVES.direct : ARRIVES.byHand;
+    isPretended || setup.end === "nothing"
+      ? GIVES_UP
+      : isDirect(game.launcher)
+        ? ARRIVES.direct
+        : ARRIVES.byHand;
   if (gone >= over) {
-    return endedAs(next, game, setup.end);
+    return endedAs(next, game, isPretended ? "nothing" : setup.end);
   }
-  return game.state === "starting" && gone >= STARTS
+  return game.state === "starting" && gone >= (isPretended ? STARTS_SOON : STARTS)
     ? withSetup(next, { game: { ...game, state: "waiting" } })
     : next;
 }
