@@ -10,7 +10,7 @@ use std::time::Instant;
 use fleet_core::chat::ChatMessage;
 use fleet_core::live::{LiveFacts, LiveParts, LiveSlot};
 use fleet_core::mc::{
-    Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
+    Game, Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
     SessionEvents, SessionHandle,
 };
 use fleet_core::mode::{GameAction, HotbarSlot};
@@ -122,6 +122,8 @@ struct State {
     chosen: Option<HotbarSlot>,
     /// The slot each chat message that was sent was meant for, in order.
     meant: Vec<Option<HotbarSlot>>,
+    /// How often a proxy has moved the bot to another server.
+    moves: u32,
     /// What [`SessionHandle::observe`] answers with, once the test has
     /// shown the session something.
     shown: Option<Observation>,
@@ -347,6 +349,22 @@ impl State {
             Phase::Ended | Phase::TornDown => Err(SessionError::Closed),
         }
     }
+
+    /// The game the session is in.
+    const fn game(&self) -> Game {
+        Game::new(self.moves)
+    }
+
+    /// Whether a call that's for `game` runs now: as [`ready`](Self::ready), and
+    /// in that game alone.
+    fn ready_in(&self, game: Game) -> Result<(), SessionError> {
+        self.ready()?;
+        if self.game() == game {
+            Ok(())
+        } else {
+            Err(SessionError::NotInWorld)
+        }
+    }
 }
 
 impl State {
@@ -414,13 +432,18 @@ impl Shared {
         Ok(())
     }
 
-    /// Runs one [`SessionHandle::send_chat`] call: a message meant for another
-    /// slot than the one in the bot's hand isn't sent once the code under test
-    /// selected one, as in fleet-mc.
-    fn chat(&self, message: ChatMessage, meant: Option<HotbarSlot>) -> Result<(), SessionError> {
+    /// Runs one [`SessionHandle::send_chat_in`] call: a message for another game
+    /// isn't sent, nor one meant for another slot than the one in the bot's hand
+    /// once the code under test selected one, as in fleet-mc.
+    fn chat(
+        &self,
+        game: Game,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> Result<(), SessionError> {
         {
             let state = self.lock();
-            state.ready()?;
+            state.ready_in(game)?;
             if state.failing_chat.is_none()
                 && state.chosen.is_some()
                 && let (Some(meant), Some(hand)) = (meant, state.hand)
@@ -548,13 +571,21 @@ pub struct FakeSession {
     shared: Arc<Shared>,
 }
 
-impl SessionHandle for FakeSession {
-    fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
+impl FakeSession {
+    /// Performs `action`, in `game` alone if it's for one.
+    fn act(
+        &self,
+        game: Option<Game>,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send + use<> {
         let shared = Arc::clone(&self.shared);
         async move {
             let delay = shared.lock().perform_delay;
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
+            }
+            if let Some(game) = game {
+                shared.lock().ready_in(game)?;
             }
             let performed = shared.run(Performed::Action(action));
             let on_its_way = shared.lock().performed_delay;
@@ -564,9 +595,39 @@ impl SessionHandle for FakeSession {
             performed
         }
     }
+}
+
+impl SessionHandle for FakeSession {
+    fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
+        // As in fleet-mc, the one action that waits is for the game it's asked
+        // for in.
+        let waits = matches!(action, GameAction::SelectHotbarSlot { .. });
+        self.act(waits.then(|| self.game()), action)
+    }
 
     fn send_chat(
         &self,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.send_chat_in(self.game(), message, meant)
+    }
+
+    fn game(&self) -> Game {
+        self.shared.lock().game()
+    }
+
+    fn perform_in(
+        &self,
+        game: Game,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.act(Some(game), action)
+    }
+
+    fn send_chat_in(
+        &self,
+        game: Game,
         message: ChatMessage,
         meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
@@ -576,7 +637,7 @@ impl SessionHandle for FakeSession {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
-            shared.chat(message, meant)
+            shared.chat(game, message, meant)
         }
     }
 
@@ -778,6 +839,16 @@ impl SessionController {
     /// plugin that takes a selection back does.
     pub fn server_selects(&self, slot: HotbarSlot) {
         self.shared.lock().is_put_on(slot);
+    }
+
+    /// A proxy moves the bot to another of its servers: the session is in its
+    /// next game from now on, and a message or a hotbar slot that was asked for
+    /// in the one before is refused with [`SessionError::NotInWorld`], as in
+    /// fleet-mc. What the session shows, knows and reports is the test's to
+    /// say.
+    pub fn moves(&self) {
+        let mut state = self.shared.lock();
+        state.moves = state.moves.wrapping_add(1);
     }
 
     /// Returns the hotbar slot each chat message that was sent was meant for,

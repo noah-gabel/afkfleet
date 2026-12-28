@@ -2,7 +2,7 @@
 
 use core::future::Future;
 
-use super::{Guards, Liveness, MenuCommand, MenuError, Observation};
+use super::{Game, Guards, Liveness, MenuCommand, MenuError, Observation};
 use crate::chat::ChatMessage;
 use crate::live::{LiveFacts, LiveParts};
 use crate::mode::{GameAction, HotbarSlot};
@@ -65,7 +65,8 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// goes out. One meant for a slot the bot isn't on then isn't sent, once
     /// a slot was selected in this session: before that, nobody asked for one.
     /// One meant for none goes out with whichever slot the bot has (Plan.md
-    /// P18.36).
+    /// P18.36). A mode's own goes through [`send_chat_in`](Self::send_chat_in),
+    /// so that it's never sent on another server than the one it was for.
     ///
     /// The answer says what became of it, so it may take a moment: an
     /// adapter may hold a line back until the server has read what the bot
@@ -85,6 +86,71 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
         message: ChatMessage,
         meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Which of the session's games the bot is in: a proxy that moves the bot to
+    /// another of its servers begins the next one, from the moment the bot
+    /// leaves the last server on (Plan.md P18.37; ADR-0065). It never waits.
+    ///
+    /// A mode notes it before it looks at the game, and hands it to
+    /// [`perform_in`](Self::perform_in) and
+    /// [`send_chat_in`](Self::send_chat_in). [`perform`](Self::perform) of a
+    /// hotbar slot and [`send_chat`](Self::send_chat) are for the game they're
+    /// called in, and refused with [`SessionError::NotInWorld`] if they still
+    /// wait as it ends.
+    ///
+    /// Provided for a session that's in one game for as long as it lives. One
+    /// that wraps another session's handle hands this on.
+    fn game(&self) -> Game {
+        Game::default()
+    }
+
+    /// [`perform`](Self::perform), asked for by what a mode saw in `game`: in
+    /// another game nothing is done.
+    ///
+    /// Provided by asking [`game`](Self::game) as it's called. An adapter whose
+    /// bot can be moved asks again right where it acts.
+    ///
+    /// # Errors
+    /// As for [`perform`](Self::perform); [`SessionError::NotInWorld`] also in
+    /// another game.
+    fn perform_in(
+        &self,
+        game: Game,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        // Asked for right here, not where the answer is awaited.
+        let performed = (self.game() == game).then(|| self.perform(action));
+        async move {
+            match performed {
+                Some(performed) => performed.await,
+                None => Err(SessionError::NotInWorld),
+            }
+        }
+    }
+
+    /// [`send_chat`](Self::send_chat), asked for by what a mode saw in `game`: in
+    /// another game nothing is sent, since the slot it's `meant` for holds
+    /// another item there.
+    ///
+    /// Provided as [`perform_in`](Self::perform_in) is.
+    ///
+    /// # Errors
+    /// As for [`send_chat`](Self::send_chat); [`SessionError::NotInWorld`] also
+    /// in another game.
+    fn send_chat_in(
+        &self,
+        game: Game,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        let sent = (self.game() == game).then(|| self.send_chat(message, meant));
+        async move {
+            match sent {
+                Some(sent) => sent.await,
+                None => Err(SessionError::NotInWorld),
+            }
+        }
+    }
 
     /// Takes a snapshot of the game as the bot sees it right now, with
     /// where its leash is anchored: what a scripted mode's hook is given
@@ -161,8 +227,131 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
 
 #[cfg(test)]
 mod tests {
+    use core::future::ready;
+    use core::pin::pin;
+    use core::task::{Context, Poll, Waker};
+    use std::sync::{Arc, Mutex};
+
     use super::*;
     use rstest::rstest;
+
+    /// A session that says which game it's in and notes what it was asked to
+    /// do. All else is as the port has it.
+    #[derive(Debug, Clone, Default)]
+    struct Moved {
+        game: Game,
+        asked: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Moved {
+        /// The session in its game number `game`.
+        fn into(game: u32) -> Self {
+            Self {
+                game: Game::new(game),
+                ..Self::default()
+            }
+        }
+
+        fn note(&self, what: String) -> impl Future<Output = Result<(), SessionError>> + Send {
+            let asked = Arc::clone(&self.asked);
+            async move {
+                asked.lock().unwrap().push(what);
+                Ok(())
+            }
+        }
+    }
+
+    impl SessionHandle for Moved {
+        fn perform(
+            &self,
+            action: GameAction,
+        ) -> impl Future<Output = Result<(), SessionError>> + Send {
+            self.note(format!("{action:?}"))
+        }
+
+        fn send_chat(
+            &self,
+            message: ChatMessage,
+            meant: Option<HotbarSlot>,
+        ) -> impl Future<Output = Result<(), SessionError>> + Send {
+            self.note(format!("{} {meant:?}", message.as_str()))
+        }
+
+        fn game(&self) -> Game {
+            self.game
+        }
+
+        fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
+            ready(Err(SessionError::NotInWorld))
+        }
+
+        fn facts(
+            &self,
+            _: LiveParts,
+        ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
+            ready(Ok(LiveFacts::new()))
+        }
+
+        fn set_guards(&self, _: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
+        fn menu(&self, _: MenuCommand) -> impl Future<Output = Result<(), MenuError>> + Send {
+            ready(Ok(()))
+        }
+
+        fn respawn(&self) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
+        fn disconnect(&self) -> impl Future<Output = ()> + Send {
+            ready(())
+        }
+
+        fn liveness(&self) -> Liveness {
+            unreachable!("no test here asks for it")
+        }
+    }
+
+    /// The answer of a call that never waits.
+    fn answer<T>(call: impl Future<Output = T>) -> T {
+        match pin!(call).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(answer) => answer,
+            Poll::Pending => panic!("the call waits"),
+        }
+    }
+
+    /// What a mode asks for in the game it saw is done in that game alone: a
+    /// proxy may have moved the bot since (Plan.md P18.37).
+    #[rstest]
+    #[case::the_same_game(3, 3, true)]
+    #[case::a_later_game(4, 3, false)]
+    fn a_call_for_a_game_is_made_in_that_game_alone(
+        #[case] is_in: u32,
+        #[case] seen: u32,
+        #[case] made: bool,
+    ) {
+        let session = Moved::into(is_in);
+        let slot = HotbarSlot::LAST;
+
+        let answers = [
+            answer(session.perform_in(Game::new(seen), GameAction::SelectHotbarSlot { slot })),
+            answer(session.send_chat_in(
+                Game::new(seen),
+                "/ah sell 5".parse().unwrap(),
+                Some(slot),
+            )),
+        ];
+
+        let asked = session.asked.lock().unwrap().clone();
+        if made {
+            assert_eq!(answers, [Ok(()); 2]);
+            assert_eq!(asked.len(), 2, "{asked:?}");
+        } else {
+            assert_eq!(answers, [Err(SessionError::NotInWorld); 2]);
+            assert_eq!(asked, Vec::<String>::new());
+        }
+    }
 
     #[rstest]
     #[case::closed(SessionError::Closed, "the session has ended")]

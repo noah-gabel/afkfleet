@@ -394,6 +394,68 @@ async fn a_message_meant_for_another_slot_than_the_bots_isnt_sent() {
     );
 }
 
+/// As in fleet-mc: a message or a hotbar slot of a mode that saw the game before
+/// a proxy moved the bot is nothing for the next server (Plan.md P18.37).
+#[tokio::test(start_paused = true)]
+async fn what_was_asked_for_in_the_game_before_a_move_is_refused() {
+    let (session, _events, controller) = start_joined().await;
+    let slot = HotbarSlot::try_from(3).unwrap();
+    let select = GameAction::SelectHotbarSlot { slot };
+    let before = session.game();
+
+    controller.moves();
+    let too_late = [
+        session.perform_in(before, select).await,
+        session
+            .send_chat_in(before, message("one"), Some(slot))
+            .await,
+    ];
+    let nothing_done = controller.log();
+    let now = session.game();
+    let in_time = [
+        session.perform_in(now, select).await,
+        session.send_chat_in(now, message("two"), Some(slot)).await,
+    ];
+
+    assert_eq!(too_late, [Err(SessionError::NotInWorld); 2]);
+    assert_eq!(nothing_done, []);
+    assert_eq!(in_time, [Ok(()); 2]);
+    assert_eq!(
+        controller.log(),
+        [Performed::Action(select), Performed::Chat(message("two"))]
+    );
+}
+
+/// The two calls that may wait are for the game they were made in, whoever
+/// made them.
+#[tokio::test(start_paused = true)]
+async fn a_message_and_a_slot_that_wait_as_the_bot_is_moved_are_refused() {
+    let (session, _events, controller) = start_joined().await;
+    controller.delay_chat(Duration::from_secs(1));
+    controller.delay_perform(Duration::from_secs(1));
+    let slot = HotbarSlot::try_from(3).unwrap();
+    let says = session.send_chat(message("one"), None);
+    let selects = session.perform(GameAction::SelectHotbarSlot { slot });
+
+    controller.moves();
+    let answers = [says.await, selects.await];
+
+    assert_eq!(answers, [Err(SessionError::NotInWorld); 2]);
+    assert_eq!(controller.log(), []);
+}
+
+/// Letting go is never refused for a move: the bot holds nothing afterwards.
+#[tokio::test(start_paused = true)]
+async fn letting_go_goes_through_over_a_move() {
+    let (session, _events, controller) = start_joined().await;
+    controller.delay_perform(Duration::from_secs(1));
+    let lets_go = session.perform(GameAction::ReleaseAll);
+
+    controller.moves();
+
+    assert_eq!(lets_go.await, Ok(()));
+}
+
 /// What the test shows of the bot follows its hand, and the hand what the test
 /// shows. The live facts hear of a selected slot later, as fleet-mc's do: only
 /// once it was named to the server.
