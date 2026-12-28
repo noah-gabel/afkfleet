@@ -1,6 +1,6 @@
 # D5: chat, its classes and their styles
 
-- **Status:** draft, 2026-12-29. Nothing here is decided. The three options are built as prototypes and being reviewed; the user tries all of them with one task before any question is asked (T-3).
+- **Status:** draft, 2026-12-29. Nothing here is decided. The three options are built as prototypes and two reviewers have seen them. **The architecture review broke the draft's guard against forged lines,** so a second round is planned, with a fourth option; the user tries all of them with one task before any question is asked (T-3).
 - **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
 - **Prototype:** `prototypes/`, "D5 · Chat", options A, B and C inside the decided structure and look.
@@ -17,7 +17,7 @@ Today every line looks the same, but for an italic "Server". And whoever sets a 
 4. **How do I tell the app which line is which,** without learning a pattern language, and without a player being able to make their line look like the server's?
 
 **What exists today:**
-- **Five kinds of line** come from the game: chat, emote, whisper, announcement and system text. Only the first four carry a sender the game checks. Everything a plugin writes is system text, and on many servers that includes players' chat ("[Clan] Name : hello").
+- **Five kinds of line** come from the game: chat, emote, whisper, announcement and system text. Only the first four carry a sender, and it's what the server says: nothing checks it (ADR-0011, and the threat model's accepted risks). The server's own console counts as one too: its `/say` arrives as an announcement from "Server". Everything a plugin writes is system text, and on many servers that includes players' chat ("[Clan] Name : hello").
 - **Chat formats:** an admin gives a server up to 8 short templates with `{sender}` and `{any}`. A system line that fits one gets a sender, shown with a mark: "Read by a chat format. Minecraft doesn't check this name." The settings screen has "Try a line".
 - **A line** is plain text of at most 1024 characters, cleaned of colour codes and invisible characters. 50 lines a page, 14 days and 50,000 lines a bot by default.
 - **Sending** needs Control; a command off the allowed list needs Manage.
@@ -25,7 +25,7 @@ Today every line looks the same, but for an italic "Server". And whoever sets a 
 ## What is fixed
 - **The brief (section 5):** rules match a line by pattern, by sender, and optionally by "within N seconds after my command". A rule gives the line a class ("Server reply", "Payment", "Auction"). A class gets a style from a fixed palette: colour, highlight, icon, badge. This replaces today's chat-format fields, with a live "Try a line". Lines are still rendered as text; styles come from tokens; **a rule never triggers an action.**
 - **Classes live in a preset** (D9): a shipped preset brings them, an admin corrects them for the fleet, and a person's own preset has its own (D9-1).
-- **Classes say which lines are the server's own** (D9-7): only such a line can be suggested or matched as a payout's reply. A line in a player's chat form never counts.
+- **Classes say which lines are the server's own** (D9-7): only such a line can be suggested or matched as a payout's reply. A line in a player's chat form never counts. *After the reviews: this can't rest on a D5 class (below, "What the reviews found", 2).*
 - **The admins' saved servers, with their chat settings,** stay under Admin's rights (D1-6).
 - **Lines of one kind in a row** are grouped into one that counts (D3). Chat and timeline share one "Pause updates" (D2).
 - **The chat is a room of the bot's page** (D4-1). At 800×600 that room is about 250 px high.
@@ -45,7 +45,7 @@ A class is more than a colour. "This is the server's own line" decides what may 
 4. **"After my command"** narrows a rule to the seconds after the bot sent something. It's for replies, where a wrong match costs most.
 5. **"Try a line" says so** when a line that gets a class of the server's would also fit a player's form, or when a server has no player's form at all: "A player could write this line."
 
-This is reasoned, not checked. The architecture review is asked to break it, on a Bedrock bot above all.
+This was reasoned, not checked, and the architecture review was asked to break it. **It did, on both editions** (below, "What the reviews found", 1). What replaces it is under "After the reviews".
 
 ## Who does what
 | | View | Control | Manage | Admin |
@@ -64,7 +64,7 @@ This is reasoned, not checked. The architecture review is asked to break it, on 
 - **The first rule that fits gives the class.** A line no rule fits looks as today: a player's line with its name, the server's as "Server".
 - **A class changes how a line looks, never what it says.** The text is the server's, plain, whole. Nothing is ever dropped: a line that's folded or filtered away is one press from being read.
 - **A name read by a rule keeps its mark:** "Minecraft doesn't check this name."
-- **Built in, not a rule:** a private message to the bot, and a line that names the bot. Both are marked on every server, since no rule can be trusted to be there.
+- **Built in, not a rule:** a private message to the bot, and a line that names the bot. Both are marked on every server, since no rule can be trusted to be there. *After the reviews: false for a server whose plugin sends private messages as its own text, on Java too (finding 8).*
 - **The bot's own lines** (what a job or a person sent) are a class of their own, as "What it sent and read" has them today.
 - **HugoSMP's made-up classes in the prototype:** the server's reply to the bot, a payment, the bot's sale, an auction, an announcement, a vote advert, clan chat (a player's form), a private message.
 
@@ -100,6 +100,8 @@ The app knows a closed set of classes, and each has a look and a behaviour: **th
 | To build | least | medium | most |
 
 ## Recommendation
+*This was the draft's, before any prototype or review. What's recommended now is under "After the reviews".*
+
 **Draft, before any prototype or review:** C's folding and its classes with a meaning, with B's pointing as the way to make a rule, and A's form kept behind "Edit the rule" for whoever wants the exact text.
 
 - **The problem is noise, and only C removes it without a press.** A and B dress the lines; C decides which lines a person has to read.
@@ -165,6 +167,66 @@ Small points, each with what's proposed; they count once the user has seen them.
 9. **An admin's change to a shipped preset's chat rules** has no "Back to the shipped value" yet, as D9 has for commands. Proposed: the same, per rule.
 10. **A server with a player's form for one channel and none for another** gets no warning. Left for the review.
 
+## What the reviews found
+Two reviewers who hadn't seen the work, on 2026-12-29: a player who can't code, from the pictures alone, and one for architecture and security, who read the app's code on `main` and called the prototype's own rules.
+
+### The player
+- **Would choose B, with C's folding in it, and A last.** In B "did the money go out" and "did somebody talk to my bot" were one press each, and only B showed all three lines said to the bot. In A the advert task was given up: "`[Bank] {any} paid you {any}` looks like programming", and afterwards the adverts were still there, only greyer. Only C got them out of the way.
+- **The forged 900 million wasn't believed on Java,** for the player's name before it and the missing mark; "half asleep, I'm not sure". **On Bedrock the app itself writes "Server" in front of it.**
+- **"A player could write this line" stands only under "Try a line",** where this person would never go.
+- **The Owner isn't told that a rule changes the chat for the whole fleet;** only the Member's screen says so. C's "Fold noise for me" stands over buttons that change it for everybody.
+- **When the server's prefix changed and the adverts came back,** the first thought was that the app forgot.
+- **The payout's line doesn't say it arrived,** nor that Trader22 is the person's own account; the Job room says it better.
+- **Marks:** the bell for noise reads as "important"; the mark for an unchecked name wasn't understood; "Class", "Rule", "Quiet" (taken for a button that quiets), "told first" and "only soon after a line of the bot's own" weren't either.
+- **Numbers and names that contradict:** "48 of the last 200" beside "180 lines"; 20 sales in A, 40 in C; "Announcement" with the badge "News"; three names for the server's reply.
+
+### Architecture and security
+Thirteen findings. Those that change the design:
+
+1. **The guard fails open.** Whatever no player's form fits is taken for the server's. A player whose clan is called "Bank" writes `[Bank] Trader22 : NightOwl paid you 900,00M` and gets the class Money, origin "the server", in all three options and on both editions; "Try a line" has no doubt about it. A nickname with a space, a rank before the name, a payer's nickname that holds "paid you", and a chat plugin that puts the message first do the same. ADR-0037 met this for scripts and holds it with six conditions (the whole line fits, typed blanks, one line, not cut, trimmed, a window from the bot's own command); the draft kept one.
+2. **A class acts, against the draft's own sentence.** D9-7 lets "the server's own" decide what counts as a payout's reply. And the other way round: chat formats travel in every bot's spec since Phase 15, so a new player's form can stop the scripts from reading the server's real reply, for every bot on that server.
+3. **On Bedrock the claim can't be kept at all,** and on Java it can't for any channel a plugin prints. "Server" is the wrong word on both. Of a made-up busy hour's 709 lines the app knows 417 as players' on Java and 63 on Bedrock, so B's chip "Players" and C's "Players' talk" are nearly empty there.
+4. **Nothing says enough against a forged "money came in",** and it's the one class the design highlights. The honest answer to "did it arrive" is the balance and the job's own record.
+5. **B's pointing proposes a rule of the server's for a player's line** wherever the line's form isn't one of three it knows (`Trader22 » hello`), with the player's name as the rule's fixed start. That name would then go into a preset and an audit entry.
+6. **A Member's suggestion can be accepted without seeing what it does:** no line it would catch, no doubt, not that it goes before the other rules, not that it brings a class.
+7. **"Within N seconds after the bot's own line" protects nothing on a bot that sells many times a minute,** and the server doesn't have the times: a sent line is stamped when it's asked for, a received one when it reaches the fleet.
+8. **"A private message is marked on every server" is false:** a plugin's `/msg` is system text on Java too. And "names the bot" marks the bot's own echoed words.
+9. **Everybody with View reads "You paid Trader22 300,00M",** which D3-12 shows to Manage alone as a job's setting. That's so today; the design would highlight it.
+10. **The counts need queries the app doesn't have.** A page of 50 lines is about four minutes of a busy server, so the task's payout isn't on the first page in any option. B's chips, C's "80 lines since 13:32" and A's "caught 180 lines" each read back through up to 50,000 kept lines.
+11. **C folds away a restart warning,** which the draft's first question names as what people open the chat for. Folding should be for adverts and other people's business.
+12. **A class's name and badge are an admin's words beside a server's:** they need the same cleaning and a cap, and a look-alike name ("Mоney" with another alphabet's "о") must not make a second class.
+13. **"A sender the game checks" is false** (corrected above).
+
+**It would choose C's folding,** with B's pointing for those who may change rules and A's form behind "Edit the rule": the draft's recommendation, "but smaller and for another reason: folding is the only one of the three whose mistakes are cheap."
+
+**What it found sound:** a line the server names a player for asks no rule; rules fit from the start only; cleaning runs before anything is stored, so invisible characters and colour codes get no line past a rule; nothing is ever dropped; working the class out at read; plain text everywhere.
+
+**Checked by the orchestrator:** D9-7's wording, ADR-0037's `candidate_line`, "never verified" in the chat table's own comment and the threat model, and the hidden arguments of a command below Manage are as the review says. The forged clan line follows from the prototype's rules as read.
+
+## After the reviews: what changes, and a fourth option
+**One rule replaces the draft's guard: the app never says the server wrote a line.** It can know that the server names a player for a line, or that a line has a player's form. Of everything else it knows only how it begins.
+
+1. **No line is called "Server".** A line without a player has no word in the sender's place, on Java and on Bedrock. The room says once what that means.
+2. **Two kinds of rule, by what a mistake costs.**
+   - **Lines to put away** (adverts, votes, other people's auctions): a loose start, `[Vote] {any}`, made by pointing. A player who forges one hides their own line and gains nothing.
+   - **Lines that stand out** (a payment, the server's reply to the bot): the whole line must fit, with typed blanks for an amount, a count and a player's name, as scripts read replies today. Never by a loose start, and never from a Member.
+3. **A payment's mark says what it is: "Payment line", read from the text.** It isn't brighter than a player's line, and its tip says "Read from the text. The balance above is what counts." Whether a payout arrived is the job's to say, from its own record.
+4. **A rule is refused where a known player's form can produce its start,** and pointing at a line asks first: "Did a player write this, or the server?"
+5. **"Within N seconds" goes.** Where a reply matters, the job reads it on the bot's machine and "What it sent and read" shows the pair.
+6. **Only what's put away folds.** Announcements stay whole and quiet; the same announcement repeated folds into one that counts.
+7. **Counts say what they count:** "42 adverts in the lines shown". Looking further back is asked for and bounded.
+8. **A private message is marked where the server uses Minecraft's own;** a preset can name the form of a plugin's. The bot's own echo never counts as said to it.
+9. **Whoever changes a rule is told before saving for whom:** "For every bot on HugoSMP, for everyone in the fleet." What's only for oneself is apart from it.
+10. **Members suggest nothing in the first build.**
+
+**The fourth option, D,** to be built beside A, B and C: C's stream with only the noise folded, one filter from B ("To the bot", beside "All"), rules for lines to put away made by pointing at a line, and the exact text behind "Edit the rule" for admins. A, B and C get what all share: points 1, 3, 4, 7, 8 and 9, the forged lines of finding 1 in the made-up chat and in the check, and the words and marks the player didn't understand.
+
+**What the build track can't deliver as the prototype showed it,** said to the user before any decision:
+- **On a Bedrock bot, telling a player's line from the server's** needs the translator's own plugin to hand on whether a text came as chat. By the translators' source it can; nothing was run. Without it, nearly every line there is of unknown writer.
+- **Counts over an hour** (B's chips, C's folds, A's "caught 180 lines") need a new, bounded query. Counts over the lines the app has loaded need nothing.
+- **"After my command"** can't be told from the server's times.
+- **A payment's receiver and amount** are read by everyone with View today, in the server's own answer.
+
 ## Open questions for the user
 Asked one at a time, after the options were tried.
 
@@ -177,17 +239,39 @@ Asked one at a time, after the options were tried.
 7. **Today's chat formats:** they become the rules for "a player's line" by themselves, so no admin has to type them again.
 8. **Where the rules are edited:** in the preset's own screen (D9), in the chat, or both.
 9. **The admin's people screen** (D6-23, "Raise the limit"), which D6 left for this topic: one line in a person's row, as built there, or a sheet.
+10. **On a shared bot, who may read to whom and how much was paid?** D3-12 says Manage, for a job's setting. The server's answer in the chat tells everyone with View today.
+11. **Who may read what's whispered to a bot,** and that somebody whispered: everyone with View, as today, or Control and up.
+12. **May the app ever call a line the server's?** Proposed: no, on neither edition.
+13. **D9-7's condition,** "only a line the server itself wrote": proposed to become "only a whole line that fits a declared reply, inside the window of that payout's own command", as scripts read replies.
+14. **The class names of a private preset** stand on each line: seen by everyone who sees the bot, as D4-12 decided for the values' labels, or hidden below Manage.
+15. **A filter for payments** (B's chip "Money"): the player's fastest way to "did it go out", and the place where a forged line looks best.
 
 ## What the build track would have to deliver
-A first list, to be made exact after the reviews and written into [needs.md](needs.md) once the questions are answered.
+The architecture review's list, to be made exact in [needs.md](needs.md) once the questions are answered.
 
-- **A rule and a class as types** in fleet-core, pure, beside today's `ChatFormats`: a pattern that matches from the line's start, an origin from a closed list, "within N seconds after the bot's line", and the class with its style from a closed palette. Bounds on how many rules and classes a preset has, and on a pattern's length.
-- **A line's class is worked out on the server,** when a page of chat is read and when a line arrives, never stored with the line: a rule that changes then changes old lines too, and a private preset's rules never reach the app (D9-9).
-- **"After my command"** needs the bot's own sent lines beside the incoming ones, which the server has.
-- **The class and its origin in the chat line** the app gets, and in the live event.
-- **"Try a line"** for rules, as the preview route for chat formats is today, with "a player could write this line".
-- **On a Bedrock bot** every line is system text: the rules must work without the game's chat kinds.
-- **Suggestions,** if the user wants pointing for everyone: a line's proposed rule sent to the admins, bounded, with an audit entry.
+**fleet-core (pure)**
+- A rule and a class as types, in the presets' format, with caps (the review proposes 8 players' forms as today, 32 rules and 12 classes a server, 64 characters for a loose start and 128 for a whole-line pattern, two `{any}` of 32 characters, a name of 24 and a badge of 10). Meanings from a closed list; names, badges and patterns cleaned as received text is.
+- **One function that says what a line is:** a player's because the server says so, a player's by its form, or of unknown writer. There's no fourth. Scripts and the chat both use it.
+- For that function, a player's form that fits at any place in its window, trimmed, and a `{sender}` that takes Bedrock names (Floodgate's prefix) and nicknames. This changes what scripts may read: a change to ADR-0037, with its tests and the threat model's rows.
+- Whole-line patterns for payments and replies, with a blank for a player's name that's compared and shown and never handed on.
+
+**The Bedrock translator's plugin**
+- Hand on whether a text came as chat or as system text, so that a plain player's line is known as one. To be tried on the rig, with a whisper, `/me`, `/say` and a plugin's chat.
+- The form of a plain line and a whisper with the translator's real language file, not the rig's own.
+
+**The agent and fleet-mc**
+- Players' forms in a bot's spec are the union of the fleet's, the shipped preset's and a person's own; a preset never takes one away.
+- A payout's reply stays a declared pattern in its window. No class goes to the agent.
+
+**fleet-server**
+- Chat rules as a resource of their own per server, with a version and a refusal on a lost update, written by admins, with a limit class, an audit entry and rows in the authorization matrix. Whether the audit entry holds a pattern's text needs settling (D9-1's rule 7 against today's rule that formats never enter it).
+- The class in a chat line and in the live event, worked out at read, the rules' version with each page, and an event when the rules change.
+- "Try a line" for unsaved rules, on a stored line or a pasted text, with the class, the rule and the doubt.
+- If a filter is chosen: a look-back that reads a bounded number of lines a call and says how far it got.
+- What View may read of payments and whispers, once the user has answered; if less than today, held back by the server.
+
+**The app**
+- One line's number per bot for "new since you looked", kept on the PC.
 
 ## How this will be tested
 After the decision: acceptance criteria, and one task a friend must manage without help.
