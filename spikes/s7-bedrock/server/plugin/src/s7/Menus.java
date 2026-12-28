@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -48,6 +49,8 @@ public final class Menus extends JavaPlugin implements Listener {
     /** The same inside one click alone: that many clicks from now, 1 for the next one. */
     private int slowIn;
     private long slowBy;
+    /** One click that is put back in a menu that lets clicks through: that many from now. */
+    private int cancelIn;
     /** Refuse /geyser, as a server does that lets its players use only the commands on its list. */
     private boolean refuses;
     /** The distance it sends to every player; -1: what the client asks for. */
@@ -156,6 +159,11 @@ public final class Menus extends JavaPlugin implements Listener {
         }
         this.standStill(this.slowIn > 0 && --this.slowIn == 0 ? this.slowBy : this.delay);
         holder.clicks++;
+        if (this.cancelIn > 0 && --this.cancelIn == 0) {
+            event.setCancelled(true);
+            this.log("s7-put-back player=" + event.getWhoClicked().getName() + " slot=" + event.getRawSlot());
+            return;
+        }
         final int raw = event.getRawSlot();
         switch (holder.kind) {
             case "sell4" -> {
@@ -227,6 +235,12 @@ public final class Menus extends JavaPlugin implements Listener {
         if (this.sends >= 0) {
             event.getPlayer().setSendViewDistance(this.sends);
         }
+    }
+
+    /** The plugin's question as the server gets it: the distance in the client's settings. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onSettings(final PlayerClientOptionsChangeEvent event) {
+        this.log("s7-asked player=" + event.getPlayer().getName() + " distance=" + event.getViewDistance());
     }
 
     @EventHandler
@@ -431,6 +445,7 @@ public final class Menus extends JavaPlugin implements Listener {
                 this.slowIn = Integer.parseInt(args[1]);
                 this.slowBy = Long.parseLong(args[2]);
             }
+            case "cancel" -> this.cancelIn = Integer.parseInt(args[1]);
             default -> sender.sendMessage("?");
         }
         return true;

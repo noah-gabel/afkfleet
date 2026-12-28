@@ -52,6 +52,8 @@ services:
       S7_SHIFT: "${S7_SHIFT:-group}"
       # What the plugin asks the server with: distance, or statistics alone (Answers.java).
       S7_ASK: "${S7_ASK:-distance}"
+      # Whether each of the bot's clicks waits for the answer to the one before: answer or none.
+      S7_WAIT: "${S7_WAIT:-answer}"
     ports:
       - "127.0.0.1:25581:25568"
     dns: ["127.0.0.1"]

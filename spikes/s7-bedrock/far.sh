@@ -13,7 +13,7 @@ for far in ${S7_FAR:-0 25 50 100 150}; do
     case $way in direct) port=25582 player=AfkBot1 ;; chain) port=25581 player=.AfkBot1 ;; esac
     file="$S7_OUT/far-$label-$way-$far.txt"
     timeout 550 ./target/debug/s7-bedrock "$label-$way-$far" 127.0.0.1:$port $player "$@" > "$file" 2>&1
-    echo "=== $label, $way, $far ms each way"; grep -E "^S7" "$file" | grep -E "round trip|fate|back out|handled|groups of|close [0-9]|command right|over$|NO " | cut -d' ' -f3- | cut -c1-240
+    echo "=== $label, $way, $far ms each way"; grep -E "^S7|^    opening" "$file" | grep -E "round trip|fate|back out|handled|groups of|close [0-9]|command right|over$|NO |fill " | cut -d' ' -f3- | cut -c1-240
     sleep 2
   done
 done
