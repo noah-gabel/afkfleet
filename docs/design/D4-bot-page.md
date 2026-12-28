@@ -1,7 +1,7 @@
 # D4: the bot's page
 
-- **Status:** draft, 2026-12-27. Nothing here is decided. The three options are built as prototypes and being reviewed; the user tries all of them with one task before any question is asked (T-3).
-- **Date:** 2026-12-27
+- **Status:** draft, 2026-12-28. Nothing here is decided. The three options are built as prototypes, two reviewers have seen them, and a second round has mended what they found; the user tries all of them with one task before any question is asked (T-3).
+- **Date:** 2026-12-28
 - **Builds on:** [D1](D1-structure.md) (the bots' column, the row over the content), [D2](D2-look-and-motion.md) (look 2, motion 2, sheets for choosing, nothing moves by itself under the pointer), [D3](D3-modes.md) (the job's card, its tasks, quick actions), [D9](D9-presets.md) (what a preset reads), [D6](D6-setup.md) (who plays as a bot, Stop during a game), the build track's [ui-contract.md](../ui-contract.md) ("A bot's live facts") and its spikes [S5](../spikes/S5.md) (the sidebar's values) and [S3](../spikes/S3.md) (the live view).
 - **Prototype:** `prototypes/`, "D4 · The bot's page", options A, B and C inside the decided structure and look.
 
@@ -60,7 +60,7 @@ The game's own arrangement: four armor slots and the offhand, three rows of nine
 
 - **Pointing at an item, or reaching it with the keys,** shows its name, its enchantments, its lore and its uses left. Pressing it pins that.
 - **Not known:** the slot keeps its item and fades after ten seconds. A slot never known shows a quiet placeholder. While a menu is open, the armor and the offhand keep what they showed and fade like any slot; only then a line says that they aren't known while it has a menu open. The count of used slots stays: the 36 are known.
-- **Moving an item (the user's wish):** drag it to another slot, or with the keys: Enter on the item, the arrows to the slot, Enter again. The move is sent to the bot; the item lands when the server says so, and springs back with a line if it didn't ("AfkBot1 was busy with its job. Nothing moved."). **Proposed rules,** each a question later: it works while the bot is online; under Control; only inside the inventory (nothing is thrown away or dropped); and a job that uses the inventory at that moment wins.
+- **Moving an item (the user's wish):** drag it to another slot, or with the keys: Enter on the item, the arrows to the slot, Enter again. **Two slots change places, and nothing is ever laid onto a stack** (the reviews, below). The item stays drawn in its own slot, with a mark on it and one on its goal, until the server says it's there; while the move waits for the job, the mark is an hourglass. A move ends in one of three ways, each with a line: it's there; it isn't ("The server put it back."); or nobody knows ("It isn't clear whether the bread moved. The inventory shows what AfkBot1 has now."). **Proposed rules,** each a question later: it works while the bot is online and nobody plays as it; under Control; only inside the inventory (nothing is thrown away or dropped); the move waits for the job, and the job stands still for it; the slot the job uses can't be moved; a slot that isn't known can't be moved from or onto; and the page asks before something the bot wears comes off or something leaves its offhand.
 - **A count can be wrong** after the bot dropped something, until the server says the slot again; for a bot that stands still that can be hours. The page says nothing about that, as the game doesn't either.
 
 ### Where it stands
@@ -124,15 +124,15 @@ A needs no click and a whole window's height of scrolling; B and C need two clic
 
 ### What the small window showed
 - **A:** health, money and the job stand there at once, and the inventory's first rows. The hotbar and the bread's row are below the edge, and the chat is a second screen further down: the page is 1447 px long in a window that shows 560. Texts wrap a lot in the half-width columns.
-- **B:** everything stands without scrolling, all nine values included. While the view is off, the stage's middle is a dark, empty field, as the draft feared; in the light theme it's the one dark part of the page. **With a notice over the page** (the machine is too old, no connection) the stage slides down, and the hotbar and the buttons Chat and Inventory are half below the edge. The job's card, its tasks and "Change job" are one press away behind the job's line, which doesn't look like a button until it's pointed at.
+- **B:** everything stands without scrolling, all nine values included. While the view is off, the stage's middle is a dark, empty field, as the draft feared; in the light theme it's the one dark part of the page. **With a notice over the page** (the machine is too old, no connection) the stage slid down in the first build, and the hotbar and the buttons Chat and Inventory were half below the edge; since the second round the stage gets lower instead, and they stay in sight. The job's card, its tasks and "Change job" are one press away behind the job's line, which now has an arrow and looks pressable.
 - **C:** the band is 141 px high, and 162 with all nine values. That leaves a room 248 or 227 px of the window's 600. The inventory just fits, with an item's details beside it; the chat shows six lines; the job's room shows a third of itself and scrolls. While the inventory's room is open the hotbar is there twice, in the band and in the grid.
-- **In all three** the job's line is cut off after "25,0M per hour" or sooner.
+- **In all three** the job's line was cut off after "25,0M per hour" or sooner in the first build. Since the second round it takes a second line where it needs one.
 
 ### What the draft left open, and how it was built
 Each of these is the prototype's answer, not a decision.
 - **One inventory grid, the same in all three:** armor and offhand in a row over the bag, the offhand set apart, with a shield in it while it's empty. Never known is a dashed slot with a dot. Known a while ago fades only the picture; the count stays readable.
 - **By the keys:** the grid is one Tab stop and the arrows go over all 41 slots. The draft had "pressing pins" and "Enter lifts" on the same slot. Built: a click and Space pin, Enter lifts where one may move. A pinned item has "Move it", then a press on a slot: a way without dragging, for a touchpad.
-- **A move** is answered after 0.7 s. One that waits for the job gives up after 25 s, so a move always ends. What can't lie somewhere (bread on its head) is said at once and never sent. A slot that changes during a drag changes where it is, and nothing moves under the pointer (D2-8).
+- **A move** is answered after 0.7 s. One that waits for the job gives up after 25 s, so a move always ends. The app itself refuses only a slot that isn't known, the slot the job uses, and a slot that's empty by now; what may lie where is the server's to say (bread on its head comes back with "The server put it back."). A slot that changes during a drag changes where it is, and nothing moves under the pointer (D2-8).
 - **"The job is paused for it"** can't mean a sale that's running: that can't be cut in half. Built: the move waits for the sale's end.
 - **A quick drag was lost at first,** and the item then hung on the pointer. Three checks went red on it and pass since the fix; a real app needs the same check.
 - **Option B:** the timeline, the chat's history and the job's card open over the stage, one at a time. Under the stage they made the page scroll. The stage's words have a darker ground than the game's (72 % black): at the game's 55 % the quieter words were below 4.5:1 over a bright view.
@@ -143,17 +143,25 @@ Each of these is the prototype's answer, not a decision.
 
 ### What the prototype pretends
 Beyond the list under "What the build track would have to deliver":
-- **A move's answer:** which slot went to which, whether it swapped, was laid onto a stack or was refused, and why ("busy with its job", "the server put it back").
-- **Who has the inventory now** (the job, a chest), as a state the app can see, and a way to hold a move until the job is done.
-- **What may lie where** (only a helmet on its head): the prototype knows four pictures, the server decides it in the game.
-- **"A chest is open"** as a reason. The contract tells only that the five worn slots aren't known; the page says "while a chest is open" when exactly these five are unknown.
-- **Not pretended, though the helper's report lists them:** an item's name, lore, enchantments and uses left, and which way the bot looks, are in the contract (`slots[].item`, `place.yaw`). The item's texts are a server's: untrusted, cleaned and bounded before they reach the page, shown as plain text.
+- **A move's answer:** which slot went to which, whether it's there, was put back or isn't clear, and why.
+- **Who has the inventory now** (the job, a menu, somebody playing), as a state the app can see, and **which slot the job uses.** Only the job itself knows that, and it can change from one moment to the next.
+- **A move that waits and then leaves,** as two states. A real bot would have to report both.
+- **An unclear end always comes with a complete inventory,** and in the made-up world the move did happen. In a real one either may be otherwise.
+- **That a bot isn't on its spot,** known at once, and why.
+- **"A menu is open"** as a reason. The contract tells only that the five worn slots aren't known; the page says "while it has a menu open" when exactly these five are unknown.
+- **What a stopped bot last carried:** by the contract the server keeps nothing once a bot has left its world. That position of the switch needs something new on the server.
+- **"sam can give it to you"** assumes that the app may tell a friend who owns the bot, and that the owner is the one to ask.
+- **Not pretended, though the first helper's report listed them:** an item's name, lore, enchantments and uses left, and which way the bot looks, are in the contract (`slots[].item`, `place.yaw`). The item's texts are a server's: untrusted, cleaned and bounded before they reach the page, shown as plain text.
 - **While the connection to the fleet is lost** the made-up world stands still, so everything is right again at once. In a real app everything has changed meanwhile.
 
-### Checked on 2026-12-27
-On the merged build, one at a time: `pnpm typecheck`, `pnpm single` ("Nothing of Mojang's in it", 518 pieces of 69 textures compared), `pnpm mine`, `npx biome ci prototypes` (275 files), `task-d4.mjs` in both files ("Nothing failed."), `check-d4.mjs` (24 checks of moving an item), `check-d2.mjs` ("All of it holds."), `task-d6.mjs` ("Nothing failed.": the first run still works on the changed bot page), `shots-d4.mjs` (208 pictures, of which the design track looked at 16 in the small window). The helper that built it measured the contrast of every D4 screen in both themes and both windows, and pressed every button of most of them; which ones it didn't press again after its last fixes is in its report. Of those the design track checked two parts again: every button of option A's page ("Every button does something, and every stop shows its focus whole."), and the contrast of option C's page, its nine values and its chat (4104 things on 3 screens, nothing below its limit).
+### Checked on 2026-12-28
+On the merged build of the second round, one at a time: `pnpm typecheck`, `pnpm single` ("Nothing of Mojang's in it", 518 pieces of 69 textures compared), `pnpm mine`, `npx biome ci prototypes` (275 files), `check-d4.mjs` (74 checks, "Nothing failed."; 24 before the reviews), `task-d4.mjs` in both files ("Nothing failed.", the counts above unchanged), `check-d2.mjs` ("All of it holds."), `task-d6.mjs` ("Nothing failed.": the first run still works on the changed bot page) and `shots-d4.mjs` (282 pictures, of which the design track looked at 15 in the small window). The contrast of all 25 screens of option C and of the overview's two was measured in both themes and both window sizes (30,968 things, nothing below its limit).
 
-One shared check is laxer by one case: the button check no longer presses a tab that's already chosen, as it already leaves out a chosen radio button and a pressed button.
+**Red before green:** the new checks ran against the build before the mend with the new made-up data and failed there (57 of them), among them: a swap that merged, a move from a slot that isn't known, a move of the job's slot, a worn slot emptied without a question, a move with no unclear end, and an item that left its slot while it waited. Where the old build only lacked a switch or a menu entry, a check failed for that alone, which proves less.
+
+**What the helper's own runs covered, and on which commit:** every button of all 80 D4 screens was pressed on the commit before the last ("Every button does something, and every stop shows its focus whole."); the last commit changes only how a line looks that is the last known. Its contrast run found that look at 4.11 of 4.5 in the light theme on three screens of each option; the last commit mends it, and the three were measured again.
+
+One shared check is laxer by one case since the first round: the button check no longer presses a tab that's already chosen, as it already leaves out a chosen radio button and a pressed button.
 
 ## What the reviews found
 Two reviewers who hadn't seen the work looked at the first build on 2026-12-27: one as a Minecraft player who can't code, from the pictures alone, and one for architecture and security, against the contract, the code and the decisions. Their main claims were checked against the sources before they were taken over.
@@ -189,7 +197,27 @@ All three options share these, so none of them decides the option.
 **Which option the architecture reviewer would choose: C,** since it opens the costly and delicate parts (the view, moving items) by a deliberate step, keeps the server's chat in one room with one style, and depends on nothing unbuilt except what all three share. A is a sound second and the cheapest. B depends on D7's whole chain and on a right nobody has decided.
 
 ### What was changed after the reviews
-A second round of the prototype is mending what both found (not finished yet), so that the user tries an honest version: counts and sentences that match what the page knows; a paused bot seen at once; a move that swaps, waits for the job, can end unclear, and asks before a worn slot is emptied; the server's words marked; the live view on a shared bot behind a switch that proposes Manage; "behind a button" hiding every place; the other hand beside the hotbar in B and C; and the sentences above reworded. The three layouts stay what they were.
+A second round of the prototype mended what both found, so that the user tries an honest version. The three layouts stayed what they were.
+
+- **Honest about what it doesn't know:** no count of free slots from slots that aren't known; "a menu", not "a chest", and nothing on the page changes for the first ten seconds of one; without a connection all three look alike (a hollow dot, "Was online", everything faded, "Stood at …", and nothing can be pressed that would change something); the place is forgotten with the rest; a balance that wasn't read isn't quoted in the payout's line; a stopped bot says "It isn't online. Its health and what it carries show once it's back." and shows nothing else, with a switch to compare that with what it last carried.
+- **A bot that isn't doing its job** says so in the warning colour, in A's status, B's strip and C's band: "Paused, not on its spot. It isn't selling."
+- **A move as it could be built:** two slots swap, nothing merges; it waits for the job and stays drawn in its slot; it can end unclear; the job's slot and a slot that isn't known are refused; the page asks before a worn slot is emptied ("Take off its iron helmet? BerryBot dies sooner without it."); nothing moves while somebody plays as the bot; sentences name an item's kind, never the name a server gave it.
+- **The server's words:** on B's stage the server's lines are blue and the players' white, as in the chat. A value's text longer than 24 characters is cut, with the rest behind its "?".
+- **Rights:** the live view on a shared bot has a switch, "Needs Manage" (proposed) or "For everyone who sees the bot"; "behind a button" hides the place on the job's card too; what a person may not do says who can change it ("You can see Miner_2, but not control it. sam can change that.").
+- **Each option's own faults:** in B the stage gets lower under a notice, the job's line isn't cut and looks pressable, "Earned today" is on the strip, and the other hand stands beside the hotbar once it holds something; in C the other hand is beside the band's hotbar; in A the chat opens at its newest line.
+- **Words:** "Click an item to keep its description open."; "inventory", not "bag"; a bot that was never online is "Not started yet".
+
+### What the second round left open
+Small points the build showed. Each has a proposed answer and is settled with the option, unless the user wants it asked.
+
+- **A quick move looks like a refusal for a moment:** on letting go the item goes back to its slot and travels once the bot has moved it. Proposed: keep it. The slot shows what the bot has, and the mark and the line say that it's on its way.
+- **"It isn't clear whether the bread moved"** stands under a grid that shows where the bread is. Proposed: once the slots are known again, the line says where it is now.
+- **A stopped bot leaves A's left column nearly empty,** one card with one sentence. It only matters if A is chosen.
+- **The overview says nothing about a lost connection;** its cards only say "Was online". Proposed: the notice stands over every page.
+- **A job's sheet that is open when the connection drops** stays usable. Proposed: it stays open and its buttons are off, with the notice's reason.
+- **Behind a value's "?"** the server's long text comes as a note at the window's foot; in B at 800 it lies over the hotbar until it's closed. Proposed: it opens at the value.
+- **The three quick actions also stand on a bot whose job is AFK,** with the sentence that they work only while it's online. Which quick actions a job has is D3's to say.
+- **While a job is paused its slot is free,** so the tool can be taken out of it. Proposed: the question that a worn slot gets, for the job's slot too.
 
 ## Recommendation
 **Before the reviews it was C,** with B's hotbar in the band: C is the only option that answers the page's three questions in the small window without scrolling, and it gives the inventory and moving items in it the room they need.
@@ -207,13 +235,13 @@ Asked one at a time, after the options were tried.
 
 1. **Which option,** or the combination above.
 2. **Which of the sidebar's nine values the page shows, and which a bot's card shows.** The answer is written into HugoSMP's shipped preset: nothing is stored per person or on the PC, so each preset says for itself which of its lines shows where. The ping and the countdown change every second, so they aren't for a card.
-3. **Moving items,** asked as the review proposes it: under Control; the move waits for the job, and the job stands still for it; the slot the job uses is refused while it uses it; the page asks before armor or a held offhand is taken off; throwing an item away is never possible from the app at first. If a job doesn't check its item before it sells, moving needs Manage.
+3. **Moving items,** asked as the review proposes it and as the second round built it: under Control; two slots swap and nothing merges; the move waits for the job, and the job stands still for it; the slot the job uses is refused while it uses it; the page asks before armor or a held offhand is taken off; nothing moves while somebody plays as the bot; throwing an item away is never possible from the app at first. If a job doesn't check its item before it sells, moving needs Manage.
 4. **Health and hunger on the overview's cards:** yes or no. It's cheap: one watch covers every bot.
 5. **The edition:** "Java" on every bot today says nothing, since every bot is Java. Show it only once a fleet has both, or always.
 6. **The live view:** off when the page opens (proposed), or on.
 7. **Where the bot stands:** always in sight for Manage, or behind a click, since a screen can be shared or filmed. One answer for every place on the page, the job's card included. And whether "Copy" stays: it puts the place into a clipboard that has a history.
 8. **The live view on a shared bot:** only for Manage, like the coordinates, or for everyone who sees the bot. It shows the base itself.
-9. **A stopped bot:** "It isn't online" and nothing else, or what it last carried, which the server would have to store.
+9. **A stopped bot:** "It isn't online" and nothing else (built as the default), or what it last carried, which the server would have to store, and which would then have to say since when.
 10. **A private preset's values for somebody with View:** without their labels, or not at all.
 11. **Enter on a slot:** lifts the item (built), or pins it like a click, with "Move it" as the one way to lift by keys.
 12. **A machine too old for live facts:** balance and stars can't be shown, but the job's card still shows "Sold today" and "Earned today", which the server counts itself. Is that right, or does it confuse?
