@@ -1690,19 +1690,22 @@ async fn between_the_login_and_the_servers_slot_a_text_waits_for_its_word(
 
 /// The next server is a lobby that keeps no hand: it leaves the question open,
 /// so a login there isn't held for good. The first text waits its second, and no
-/// later one waits or asks. One for another slot than the bot's isn't sent, as
-/// in every lobby.
+/// later one waits or asks. A hook that ran before the bot was placed saw the
+/// last world's slot, and its text goes out too: the one the bot shows is
+/// azalea's own, and no command is run with an item there.
+#[rstest]
 #[tokio::test]
-async fn behind_a_move_a_text_gets_through_a_lobby_that_says_nothing_of_a_hand() {
+async fn behind_a_move_a_text_gets_through_a_lobby_that_says_nothing_of_a_hand(
+    #[values(0, 4)] slot: u8,
+) {
     let mut scene = moved_with(4, Duration::from_millis(50)).await;
     scene.receives(&login(BOT));
     scene.handed();
 
-    let first = within(command_for(&scene, 0).of(&scene.session)).await;
+    let first = within(command_for(&scene, slot).of(&scene.session)).await;
     let first_packets = scene.handed();
-    let second = within(command_for(&scene, 0).of(&scene.session)).await;
+    let second = within(command_for(&scene, slot).of(&scene.session)).await;
     let second_packets = scene.handed();
-    let from_before = within(command_for(&scene, 4).of(&scene.session)).await;
 
     assert_eq!(first, Ok(()));
     assert_eq!(questions(&first_packets), 1, "{first_packets:?}");
@@ -1710,8 +1713,6 @@ async fn behind_a_move_a_text_gets_through_a_lobby_that_says_nothing_of_a_hand()
     assert_eq!(count(&first_packets, Way::Command), 1, "{first_packets:?}");
     assert_eq!(second, Ok(()));
     assert_eq!(second_packets.len(), 1, "alone: {second_packets:?}");
-    assert_eq!(from_before, Err(SessionError::AnotherSlot));
-    assert_eq!(scene.handed(), []);
 }
 
 /// The next server gives the slot a text from before the move is meant for, as

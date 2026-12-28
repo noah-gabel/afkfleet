@@ -364,10 +364,9 @@ pub(crate) fn hand_for_a_line(world: &mut World, bot: Entity, turn: Turn) -> Han
         return HandForALine::Sure;
     }
     let selected = selected(world, bot);
-    let is_another = turn.meant.is_some() && turn.meant != selected;
     let nobodys = (world.get::<Menus>(bot)).is_some_and(|menus| menus.hand.shows_nobodys_slot());
     if !nobodys {
-        if is_another {
+        if turn.meant.is_some() && turn.meant != selected {
             return HandForALine::Another;
         }
         hand::name_for_a_line(world, bot);
@@ -379,12 +378,7 @@ pub(crate) fn hand_for_a_line(world: &mut World, bot: Entity, turn: Turn) -> Han
         return HandForALine::Sure;
     }
     if (menus.hand).has_none(menus.clock.elapsed(), turn.patience) {
-        // In a lobby too, a line goes out with no other slot than its own.
-        return if is_another {
-            HandForALine::Another
-        } else {
-            HandForALine::Unproven(Unproven::NoHand)
-        };
+        return HandForALine::Unproven(Unproven::NoHand);
     }
     if turn.may_wait
         && (nobodys || menus.gate.is_unread(Word::Slot))
