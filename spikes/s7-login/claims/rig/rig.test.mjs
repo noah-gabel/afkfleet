@@ -9,7 +9,8 @@ import { merge } from "./baseline.mjs";
 import { login, search } from "./login.mjs";
 
 const claim = (digest, format = "a") => ({ types: ["string"], formats: [format], digest });
-const one = (client) => ({ shown: { GameVersion: "1" }, envelope: {}, "client header": {}, client });
+const one = (client, requests = {}) => ({ shown: { GameVersion: "1" }, envelope: {}, "client header": {}, client, requests });
+const asked = (header, names = Object.keys(header)) => ({ "GET /v1/join": { names: { query: [], header: names, body: [] }, line: {}, query: {}, header, body: {} } });
 
 test("a value that changes from login to login has no digest", () => {
   const merged = merge([one({ Same: claim("1"), Drawn: claim("1", "a") }), one({ Same: claim("1"), Drawn: claim("2", "b") })]);
@@ -24,7 +25,31 @@ test("a baseline takes two logins, and the same claims in each", () => {
   assert.throws(() => merge([one({ A: claim("1") }), one({})]));
 });
 
+test("a request's fields are put together the same way, and what has no digest gets none", () => {
+  const { digest, ...own } = claim("x");
+  const merged = merge([one({}, asked({ host: own, agent: claim("1"), drawn: claim("1") })), one({}, asked({ host: own, agent: claim("1"), drawn: claim("2") }))]);
+  assert.deepEqual(merged.requests["GET /v1/join"].header, { agent: claim("1"), drawn: own, host: own });
+  assert.deepEqual(merged.requests["GET /v1/join"].names.header, ["host", "agent", "drawn"]);
+});
+
+test("a baseline takes requests alone that are the same each time", () => {
+  assert.throws(() => merge([one({}, asked({})), one({})]), /the same requests/);
+  assert.throws(() => merge([one({}), one({}, asked({}))]), /the same requests/);
+  assert.throws(() => merge([one({}, asked({ a: claim("1"), b: claim("1") })), one({}, asked({ a: claim("1"), b: claim("1") }, ["b", "a"]))]));
+});
+
 const made = login();
+
+test("every header and field of the two requests has a mark of its own", () => {
+  const values = made.marks.map((mark) => mark.value);
+  for (const [name, text] of Object.entries(made.web)) {
+    const lines = text.split("\n");
+    for (const line of lines.slice(name === "sdp" ? 0 : 1)) assert.ok(values.some((value) => line.includes(value)), `${name}: ${line}`);
+    if (name !== "sdp") for (const field of lines[0].match(/[?&]\w+=[^& ]+/g)) assert.ok(field.endsWith("={id}") || values.some((value) => field.endsWith(value)), field);
+  }
+  assert.equal(new Set(values).size, values.length);
+});
+
 const source = made.packet.toString("latin1") + made.marks.map((mark) => mark.value).join("\n");
 const TEMP = mkdtempSync(join(tmpdir(), "s7-marks-"));
 after(() => rmSync(TEMP, { recursive: true, maxRetries: 5 }));
@@ -41,7 +66,7 @@ test("the two values may stand there, and are counted", () => {
   assert.deepEqual(Object.values(allowed), [1, 1]);
 });
 
-for (const what of ["DeviceModel", "DeviceId", "Xuid", "Name", "SkinData", "PartyId", "signature", "MemoryTier", "NestedVersion"]) {
+for (const what of ["DeviceModel", "GetAgent", "PostUnknownNumber", "QueryVersion", "OfferUser", "DeviceId", "Xuid", "Name", "SkinData", "PartyId", "signature", "MemoryTier", "NestedVersion"]) {
   const mark = value(what);
   for (const [how, text] of Object.entries({
     whole: mark,

@@ -4,12 +4,14 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Writes down one login of our own translator's, for the baseline: names, types, formats, digests, and the two
- * values that are shown. It's in the rig's image alone, and it takes no login but the rig's made-up one.
+ * Writes down one login of our own translator's and the HTTP requests before it, for the baseline: names, types,
+ * formats, digests, and the two values that are shown. What a PC, a network or a connection has of its own in a
+ * request gets no digest, and Microsoft's token in it is left out: the rig's is made up. It's in the rig's image alone, and it takes no login but the rig's made-up one.
  */
 public final class Baseline {
     private Baseline() { }
@@ -17,7 +19,7 @@ public final class Baseline {
     public static void main(final String[] args) {
         Listen.run(folder -> {
             final Place place = Place.of(folder, "rig", System.getenv("S7_REPORT"));
-            return (login, steps) -> {
+            return (login, way) -> {
                 place.check(login);
                 final JsonObject record = new JsonObject();
                 final JsonObject shown = new JsonObject();
@@ -29,6 +31,11 @@ public final class Baseline {
                 record.add("envelope", part(login.envelope()));
                 record.add("client header", part(login.client().header()));
                 record.add("client", part(login.client().claims()));
+                final JsonObject requests = new JsonObject();
+                for (final Way.Asked asked : way.asked()) {
+                    requests.add(asked.request().kind(), request(asked.request()));
+                }
+                record.add("requests", requests);
                 place.write(new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(record) + "\n");
             };
         });
@@ -46,7 +53,26 @@ public final class Baseline {
         return part;
     }
 
-    private static JsonArray all(final Set<String> words) {
+    private static JsonObject request(final Request request) {
+        final JsonObject of = new JsonObject();
+        final JsonObject names = new JsonObject();
+        request.parts().forEach((part, fields) -> {
+            final JsonObject claims = part(fields);
+            for (final String path : Set.copyOf(claims.keySet())) {
+                if (Request.issued(part, path)) {
+                    claims.remove(path);
+                } else if (Request.own(part, path)) {
+                    claims.getAsJsonObject(path).remove("digest");
+                }
+            }
+            of.add(part, claims);
+            names.add(part, all(request.names(part)));
+        });
+        of.add("names", names);
+        return of;
+    }
+
+    private static JsonArray all(final Collection<String> words) {
         final JsonArray all = new JsonArray();
         words.forEach(all::add);
         return all;

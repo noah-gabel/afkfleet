@@ -40,6 +40,7 @@ public final class Tests {
         shapes();
         reading();
         reports();
+        requests();
         places();
         int failed = 0;
         for (final Map.Entry<String, Test> test : ALL.entrySet()) {
@@ -224,7 +225,7 @@ public final class Tests {
         });
         ALL.put("the tokens' values aren't shown, and Microsoft's aren't compared", () -> {
             final String claims = "{\"xid\":\"" + MARK + "1\",\"xname\":\"" + MARK + "2\",\"exp\":1766923200,\"new\":{\"" + "deep\":\"" + MARK + "3\"}}";
-            final String report = Report.of(Login.read(packet(1, envelope(claims), token("{}"), 0)), List.of("one", "two"), Ours.of(OURS.formatted("0", "0")));
+            final String report = Report.of(Login.read(packet(1, envelope(claims), token("{}"), 0)), Way.of("one", "two"), Ours.of(OURS.formatted("0", "0")));
             hasnt(report, MARK);
             has(report, "| xname | not compared | string | text of one word, up to 16 characters |  |\n");
             has(report, "| new.deep | not compared | string |");
@@ -233,9 +234,9 @@ public final class Tests {
         });
         ALL.put("the last look stops a report with a value in it", () -> {
             final Login login = Login.read(packet(1, envelope("{\"xname\":\"Marked Player7\"}"), token("{\"GameVersion\":\"1.26.70\",\"Same\":\"1.26.70\",\"Model\":\"" + MARK + "\"}"), 0));
-            Report.of(login, List.of(), Ours.of("{}"));
-            fault(Fault.VALUE, () -> Report.of(login, List.of("and " + MARK.toLowerCase(java.util.Locale.ROOT)), Ours.of("{}")));
-            fault(Fault.VALUE, () -> Report.of(login, List.of("by Marked Player7"), Ours.of("{}")));
+            Report.of(login, Way.of(), Ours.of("{}"));
+            fault(Fault.VALUE, () -> Report.of(login, Way.of("and " + MARK.toLowerCase(java.util.Locale.ROOT)), Ours.of("{}")));
+            fault(Fault.VALUE, () -> Report.of(login, Way.of("by Marked Player7"), Ours.of("{}")));
         });
         ALL.put("a huge claim is no longer than its class", () -> {
             final String report = report("{\"Huge\":\"" + MARK.repeat(500_000) + "!\"}");
@@ -243,7 +244,130 @@ public final class Tests {
             has(report, "| Huge | extra | string | text of one word, more than 1000 characters |  |\n");
         });
         ALL.put("claims in the alphabet's order are said to be", () -> has(report("{\"A\":1,\"B\":2,\"b\":3}"), "- **Order:** the game's claims stand in the alphabet's order, ours in another"));
-        ALL.put("without a baseline it says so", () -> has(Report.of(Login.read(packet(1, envelope("{}"), token("{\"A\":1}"), 0)), List.of(), Ours.of("{}")), "There was no login of our translator's to compare with"));
+        ALL.put("without a baseline it says so", () -> has(Report.of(Login.read(packet(1, envelope("{}"), token("{\"A\":1}"), 0)), Way.of(), Ours.of("{}")), "There was no login of our translator's to compare with"));
+    }
+
+    private static final String OFFER = String.join("\r\n", "v=0", "o=rtc 123456789 0 IN IP4 192.0.2.10", "s=-", "t=0 0", "a=group:BUNDLE 0",
+        "a=identity:" + base64("{\"idp\":{\"domain\":\"https://" + MARK + ".example.com/\",\"protocol\":\"default\"},\"assertion\":"
+            + quoted("{\"token\":\"" + token("{\"xname\":\"" + MARK + "Player7\"}") + "\",\"fingerprints\":\"" + base64Url("{\"alg\":\"ES384\"}") + ".." + MARK + "\"}") + "}"),
+        "m=application 50000 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 192.0.2.10", "a=ice-ufrag:" + MARK + "u", "a=ice-pwd:" + MARK + "p",
+        "a=fingerprint:sha-256 AB:CD:EF:" + MARK, "a=candidate:1 1 UDP 2122260223 192.0.2.10 50000 typ host generation 0", "a=candidate:2 1 UDP 1 192.0.2.11 50001 typ host",
+        "a=sendrecv", "");
+
+    private static Request asked(final String method, final String target, final String body, final String... headers) {
+        final List<Json.Entry> all = new java.util.ArrayList<>();
+        for (int at = 0; at < headers.length; at += 2) {
+            all.add(Request.field(headers[at], headers[at + 1]));
+        }
+        return new Request(method, target, "HTTP/1.1", all, body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** A report with these requests before the login. */
+    private static String report(final String ours, final Request... requests) throws Exception {
+        final Map<String, Way.Asked> asked = new LinkedHashMap<>();
+        for (final Request request : requests) {
+            asked.merge(request.kind(), Way.Asked.after(null, request), (before, now) -> Way.Asked.after(before, request));
+        }
+        return Report.of(Login.read(packet(2259, envelope("{}"), token("{}"), 0)), new Way(List.of(), List.copyOf(asked.values())), Ours.of(ours));
+    }
+
+    private static String claim(final String format, final String digest) {
+        return "{\"types\":[\"string\"],\"formats\":[\"" + format + "\"]" + (digest == null ? "" : ",\"digest\":\"" + digest + "\"") + "}";
+    }
+
+    private static void requests() {
+        ALL.put("a request's kind is the method and the shape of its path", () -> {
+            same("GET /v1/join", asked("GET", "/v1/join?id=1", "").kind());
+            same("POST /v1/join/…", asked("POST", "/v1/join/" + MARK, "").kind());
+            same("Another method /…/v1", asked(MARK, "/" + MARK + "/v1", "").kind());
+            same("GET a longer path", asked("GET", "/a/b/c/d/e/f/g/h", "").kind());
+            same("OPTIONS /…", asked("OPTIONS", "*", "").kind());
+            same("GET /", asked("GET", "/?" + MARK, "").kind());
+        });
+        ALL.put("an offer is taken apart by its places", () -> {
+            final Json body = asked("POST", "/v1/join/1", OFFER).parts().get(Request.BODY);
+            same("rtc", body.get("o").string("user"));
+            same("192.0.2.10", body.get("c").string("address"));
+            same("webrtc-datachannel", body.get("m").string("format"));
+            same("host", body.get("a candidate").string("type"));
+            same("0", body.get("a candidate").string("generation"));
+            same("", body.string("a sendrecv"));
+            same("https://" + MARK + ".example.com/", body.get("a identity").get("idp").string("domain"));
+            same(MARK + "Player7", body.get("a identity").get("assertion").get("token").get("claims").string("xname"));
+            same("ES384", body.get("a identity").get("assertion").get("fingerprints").get("header").string("alg"));
+            same(MARK, body.get("a identity").get("assertion").get("fingerprints").string("signature"));
+        });
+        ALL.put("a body that is no offer, and lines that are none of one", () -> {
+            same("{\"a\":1}", asked("POST", "/v1/join/1", "{\"a\":1}").parts().get(Request.BODY).string("no offer"));
+            same("x", asked("POST", "/v1/join/1", "v=0\nx\n").parts().get(Request.BODY).string("no line of an offer"));
+            for (final String none : List.of("!", base64("no"), base64("{\"assertion\":\"no\"}"), base64("{\"assertion\":\"{\\\"token\\\":\\\"a.b.c\\\"}\"}"))) {
+                asked("POST", "/v1/join/1", "v=0\na=identity:" + none + "\na=identity\na=candidate:\nm=\no=\n").parts();
+            }
+            asked("GET", "/v1/join?&=&%zz=%&a", "").parts();
+        });
+        ALL.put("a request's names stand in their order and as they were written", () -> {
+            final Request request = asked("POST", "/v1/join/1?B=1&a=2", OFFER, "Host", "x", "USER-agent", "y", "X-New", "1", "X-New", "2", "Accept", "z");
+            same(List.of("Host", "USER-agent", "X-New", "Accept"), request.names(Request.HEADER));
+            same(List.of("B", "a"), request.names(Request.QUERY));
+            same(List.of("v", "o", "s", "t", "a group", "a identity", "m", "c", "a ice-ufrag", "a ice-pwd", "a fingerprint", "a candidate", "a sendrecv"), request.names(Request.BODY));
+        });
+        ALL.put("no value of a request is in the report", () -> {
+            final String report = report("{}", asked("GET", "/v1/join?version=1.26." + MARK + "&protocol=2259&platform=77777&id=1234567890123456789&other=" + MARK, "", "Host", MARK + ":19132", "User-Agent", MARK + "/1.0", "Connection", "Keep-Alive", "Keep-Alive", MARK),
+                asked("POST", "/v1/join/1234567890123456789", OFFER, "Host", "192.0.2.10:19132", "Content-Type", "application/sdp"));
+            for (final String value : List.of(MARK, "1.26.", "2259 ", "77777", "1234567890", "192.0.2", "application/", "50000", "webrtc-", "sha-256", "2122260223", "AB:CD")) {
+                hasnt(report.substring(report.indexOf("## 4."), report.indexOf("## 5.")), value);
+            }
+            has(report, "### `GET /v1/join`: is the server there?\n");
+            has(report, "- **Headers, as the game writes them:** `Host`, `User-Agent`, `Connection`, `Keep-Alive`\n");
+            has(report, "| header host | extra | string | a host and a port, no scheme |  |\n");
+            has(report, "| line path 3 | extra | string | decimal digits, 17 to 64 characters |  |\n");
+            has(report, "| body a candidate.type | extra | string |");
+            has(report, "| body a identity.assertion.token.claims.xname | not compared | string |");
+        });
+        ALL.put("a header's name that is somebody's isn't written", () -> {
+            final String report = report("{}", asked("GET", "/v1/join?Marked7=1", "", "Host", "x", "X-Name", "Marked7", "Marked7", "1", "X-2535477777777777", "1", MARK + "|`", "1"));
+            hasnt(report, "Marked7");
+            hasnt(report, "25354");
+            hasnt(report, MARK);
+        });
+        ALL.put("a request beside our translator's", () -> {
+            final String ours = "{\"logins\":2,\"requests\":{\"GET /v1/join\":{\"names\":{\"query\":[\"id\"],\"header\":[\"Host\",\"User-Agent\",\"Upgrade\"],\"body\":[]},"
+                + "\"line\":{\"method\":" + claim("text of one word, up to 16 characters", digest("\"GET\"")) + "},"
+                + "\"query\":{\"id\":" + claim("decimal digits, 17 to 64 characters", null) + "},"
+                + "\"header\":{\"host\":" + claim("a host and a port, no scheme", null) + ",\"user-agent\":" + claim("text of one word, 17 to 64 characters", "0") + ",\"upgrade\":" + claim("text of one word, up to 16 characters", "0") + ",\"drawn\":" + claim("empty", null) + "},"
+                + "\"body\":{}},\"POST /v1/join/…\":{\"names\":{\"query\":[],\"header\":[],\"body\":[]},\"line\":{},\"query\":{},\"header\":{},\"body\":{}}}}";
+            final String report = report(ours, asked("GET", "/v1/join?version=1&id=1234567890123456789", "", "user-agent", "a", "Host", "a:1", "Drawn", ""),
+                asked("GET", "/v1/join?version=1&id=1234567890123456780", "", "user-agent", "a", "Host", "a:1", "Drawn", ""));
+            row(report, "line method", "same");
+            row(report, "query version", "extra");
+            row(report, "query id", "its own");
+            row(report, "header host", "its own");
+            row(report, "header user-agent", "different");
+            row(report, "header upgrade", "missing");
+            row(report, "header drawn", "ours is random");
+            has(report, "It came 2 times, each time with the same names.\n");
+            has(report, "- **Headers, as the game writes them:** `user-agent`, `Host`, `Drawn`\n- **Headers, as ours writes them:** `Host`, `User-Agent`, `Upgrade`\n");
+            has(report, "- **Missing** (ours has it, the game doesn't): header upgrade\n");
+            has(report, "### `POST /v1/join/…`\n\n**The game sent no such request.** Our translator does.\n");
+        });
+        ALL.put("requests with other names each time are said to be", () ->
+            has(report("{}", asked("GET", "/v1/join?id=1", ""), asked("GET", "/v1/join", "")), "It came 2 times, **not each time with the same names**; this is the last one.\n"));
+        ALL.put("the last look sees a request's values too", () -> {
+            final Login login = Login.read(packet(1, envelope("{}"), token("{}"), 0));
+            final List<Way.Asked> asked = List.of(Way.Asked.after(null, asked("GET", "/v1/join", "", "User-Agent", MARK + "/1.0", "Connection", "Keep-Alive", "Keep-Alive", "5")));
+            Report.of(login, new Way(List.of(), asked), Ours.of("{}"));
+            fault(Fault.VALUE, () -> Report.of(login, new Way(List.of("by " + MARK + "/1.0"), asked), Ours.of("{}")));
+        });
+        ALL.put("a request doesn't say itself", () -> hasnt(asked("GET", "/" + MARK, MARK, "a", MARK).toString(), MARK));
+        ALL.put("what a connection has of its own is known, also around it", () -> {
+            same(true, Request.own(Request.BODY, "a candidate.address"));
+            same(true, Request.own(Request.BODY, "a candidate"));
+            same(true, Request.own(Request.BODY, "c"));
+            same(false, Request.own(Request.BODY, "o.user"));
+            same(false, Request.own(Request.HEADER, "user-agent"));
+            same(true, Request.issued(Request.BODY, "a identity.assertion.token.claims.xid"));
+            same(false, Request.issued(Request.BODY, "a identity.idp.domain"));
+        });
     }
 
     private static void places() {
@@ -257,6 +381,13 @@ public final class Tests {
             fault(Fault.PLACE, () -> Place.of(rig, "real", "login-20261228-100001.md"));
             fault(Fault.PLACE, () -> Place.of(Files.createTempDirectory("none"), "real", "login-20261228-100001.md"));
             fault(Fault.PLACE, () -> Place.of(real, null, "login-20261228-100001.md"));
+        });
+        ALL.put("it runs for 1 to 30 minutes and never without an end", () -> {
+            same(5, Listen.minutes("5"));
+            same(30, Listen.minutes("30"));
+            for (final String none : new String[] {null, "", "0", "31", "05", "-1", "5m", "300"}) {
+                fault(Fault.START, () -> Listen.minutes(none));
+            }
         });
         ALL.put("nothing is written over, and nowhere else", () -> {
             final Path rig = folder("rig");
@@ -287,7 +418,7 @@ public final class Tests {
     }
 
     private static String report(final String claims) throws Exception {
-        return Report.of(Login.read(packet(2259, envelope("{}"), token(claims), 0)), List.of("one"),
+        return Report.of(Login.read(packet(2259, envelope("{}"), token(claims), 0)), Way.of("one"),
             Ours.of(OURS.formatted(digest("\"1.26.70\""), digest("\"wide\""))));
     }
 

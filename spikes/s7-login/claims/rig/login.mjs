@@ -5,7 +5,10 @@ import { join } from "node:path";
 
 const url = (value) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
 
-/** A login's client data, its token and its older chain. Each value is its own, and `marks` has them all. */
+/**
+ * A login's client data, its token, its older chain, and the HTTP requests before it. Each value is its own, and
+ * `marks` has them all.
+ */
 export function login(change = () => {}) {
   const marks = [];
   const keep = (what, value, allowed = false) => {
@@ -91,6 +94,28 @@ export function login(change = () => {}) {
   client.UnknownPeople[xuid] = 2;
   client.UnknownPeople[keep("PersonsId", randomUUID())] = 3;
 
+  // The two requests' heads, and lines for the offer (ByHand.java): the first two are its user and its name.
+  // "close" and "v1/join" have to be as they are.
+  const asked = (kind) => [
+    `Host: ${word(`${kind}Host`)}.example.com:19132`,
+    `USER-agent: ${word(`${kind}Agent`)}/1.0 (${word(`${kind}System`)}; x64)`,
+    `Accept: application/${word(`${kind}Accept`)}`,
+    `Accept-Language: ${word(`${kind}Language`)}`,
+    `Connection: close, ${word(`${kind}Connection`)}`,
+    `Cookie: ${word(`${kind}CookieName`)}=${word(`${kind}Cookie`)}`,
+    `Authorization: Bearer ${word(`${kind}Bearer`)}`,
+    `X-Unknown: ${word(`${kind}Unknown`)}`,
+    `X-Unknown: ${number(`${kind}UnknownNumber`)}`,
+  ];
+  const web = {
+    get: [
+      `GET /v1/join?version=${word("QueryVersion")}&protocol=${number("QueryProtocol")}&platform=${number("QueryPlatform")}&id={id}&other=${word("QueryOther")} HTTP/1.1`,
+      ...asked("Get"),
+    ].join("\n"),
+    post: [`POST /v1/join/{id}?more=${word("QueryMore")} HTTP/1.1`, ...asked("Post"), `Content-Type: application/${word("ContentType")}`].join("\n"),
+    sdp: [`o=${word("OfferUser")}`, `s=${word("OfferName")}`, `a=tool:${word("OfferTool")}`, `a=x-unknown:${word("OfferUnknown")} ${number("OfferNumber")}`].join("\n"),
+  };
+
   const now = Math.floor(Date.now() / 1000);
   const player = {
     iss: word("Issuer"), aud: word("Audience"), sub: word("Subject"), iat: now, exp: now + 3600, cpk: key, xid: xuid, xname: name,
@@ -118,7 +143,7 @@ export function login(change = () => {}) {
       Token: token(parts.playerHeader, parts.player),
     });
   const whole = packet(parts.protocol, envelope, clientToken);
-  return { packet: whole.subarray(0, whole.length - parts.cut), marks, name, xuid };
+  return { packet: whole.subarray(0, whole.length - parts.cut), web, marks, name, xuid };
 }
 
 const LOGIN = 1;

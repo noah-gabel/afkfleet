@@ -12,10 +12,15 @@ services:
       # real or rig: the listener writes into a folder of the same kind alone (Place.java).
       S7_KIND: "${S7_KIND:?run.mjs starts this}"
       S7_REPORT: "${S7_REPORT:?run.mjs starts this}"
+      # After so many minutes it ends, whatever happened.
+      S7_MINUTES: "${S7_MINUTES:?run.mjs starts this}"
+      # The address it tells the game for the connection's own part. Nothing it writes may have it (Listen.java).
+      S7_ADVERTISE: "${S7_ADVERTISE:-}"
     ports:
-      # This PC alone.
       - "127.0.0.1:19132:19132/tcp"
-      - "127.0.0.1:19132:19132/udp"
+      # One address, never all: run.mjs finds it at each start and says it to nobody. The game can't reach
+      # 127.0.0.1 with this part (README.md).
+      - "${S7_UDP:?run.mjs starts this}:19132:19132/udp"
     # No names, and no address translation to the outside (`networks` below): it can call nowhere.
     dns: ["127.0.0.1"]
     networks: [alone]

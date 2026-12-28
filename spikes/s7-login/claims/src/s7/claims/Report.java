@@ -1,17 +1,22 @@
 package s7.claims;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
- * The reduced report. It's put together from the words in here and in {@link Shape}, the claims' names, the
- * login's version number, and the two values the user allowed.
+ * The reduced report. It's put together from the words in here and in {@link Shape}, the names of claims, headers
+ * and fields, the login's version number, and the two values the user allowed.
  */
 final class Report {
     /** The only claims whose values are written, and only right in the client data, not inside another claim. */
@@ -31,24 +36,29 @@ final class Report {
         "extraData.identity", "extraData.sandBoxId", "extraData.titleId");
 
     private final Login login;
-    private final List<String> steps;
+    private final Way way;
     private final Ours ours;
+    /** The login's, and with them those of the requests before it. */
     private final List<Json> values;
+    private final List<Json> all;
     private final StringBuilder text = new StringBuilder();
 
-    private Report(final Login login, final List<String> steps, final Ours ours) {
+    private Report(final Login login, final Way way, final Ours ours) {
         this.login = login;
-        this.steps = steps;
+        this.way = way;
         this.ours = ours;
         this.values = login.values();
+        this.all = new ArrayList<>(this.values);
+        way.asked().forEach(asked -> this.all.addAll(asked.request().values()));
     }
 
-    static String of(final Login login, final List<String> steps, final Ours ours) throws Fault.Broken {
-        final Report report = new Report(login, steps, ours);
+    static String of(final Login login, final Way way, final Ours ours) throws Fault.Broken {
+        final Report report = new Report(login, way, ours);
         report.head();
         report.shown();
         report.clientData();
         report.tokens();
+        report.requests();
         report.steps();
         final String text = report.text.toString();
         report.guard(text);
@@ -68,6 +78,7 @@ final class Report {
         this.line("");
         this.line("- **\"same\" says something too:** the game sent exactly what our translator sends, and that can be looked up. Strike what you don't want to say, for instance a language or a setting.");
         this.line("- **Part 3 wasn't in your order.** It has the names, types and formats in the login's other tokens, which a server's check may read as well. There's no value in it. Strike it if you don't want to pass it on.");
+        this.line("- **Part 4 wasn't in your order either.** It has the names, types and formats in what the game asked over HTTP before it logged in: the headers, the fields, and its offer for the connection. There's no value in it, not even a version. Strike it if you don't want to pass it on.");
         this.line("- A name that could itself be somebody's name, number or ID is written as \"(a name not shown: …)\".");
         if (this.ours.logins() == 0) {
             this.line("- **There was no login of our translator's to compare with,** so every claim reads as extra.");
@@ -96,37 +107,42 @@ final class Report {
 
     private void clientData() {
         final Map<String, Ours.Claim> ours = this.ours.part("client");
-        final SortedMap<String, Table.Row> rows = Table.of(this.login.client().claims(), ours.keySet(), this.values);
+        final Map<String, Table.Row> rows = Table.of(this.login.client().claims(), ours.keySet(), this.values);
+        this.line("## 2. The client data");
+        this.line("");
+        final List<String> lines = this.compared(both(rows.keySet(), ours.keySet()), rows, ours, OWN::contains);
+        this.line("- **Order:** the game's claims stand " + order(this.login.client().claims().sorted()) + (this.ours.logins() == 0 ? "." : ", ours " + order(this.ours.sorted()) + "."));
+        this.line("");
+        this.line("\"its own\" stands where each player, PC or login has a value of its own, and \"ours is random\" where our translator makes up a new one each time: there a difference says nothing. One login can't show which of the game's other values change from login to login.");
+        this.line("");
+        this.table("Claim", lines);
+    }
+
+    /** Says what's missing, extra, different or of another form. The lines of the table are given back. */
+    private List<String> compared(final Collection<String> paths, final Map<String, Table.Row> rows, final Map<String, Ours.Claim> ours, final Predicate<String> own) {
         final List<String> lines = new ArrayList<>();
-        final Set<String> missing = new TreeSet<>();
-        final Set<String> extra = new TreeSet<>();
-        final Set<String> different = new TreeSet<>();
-        final Set<String> shapes = new TreeSet<>();
-        for (final String path : both(rows.keySet(), ours.keySet())) {
-            final String verdict = verdict(path, rows.get(path), ours.get(path));
-            final boolean shaped = shaped(rows.get(path), ours.get(path));
+        final Set<String> missing = new LinkedHashSet<>();
+        final Set<String> extra = new LinkedHashSet<>();
+        final Set<String> different = new LinkedHashSet<>();
+        final Set<String> shapes = new LinkedHashSet<>();
+        for (final String path : paths) {
+            final String verdict = verdict(own.test(path), rows.get(path), ours.get(path));
             switch (verdict) {
                 case "missing" -> missing.add(path);
                 case "extra" -> extra.add(path);
                 case "different" -> different.add(path);
                 default -> { }
             }
-            if (shaped) {
+            if (shaped(rows.get(path), ours.get(path))) {
                 shapes.add(path);
             }
             lines.add(row(path, verdict, rows.get(path), ours.get(path)));
         }
-        this.line("## 2. The client data");
-        this.line("");
         this.line("- **Missing** (ours has it, the game doesn't): " + names(missing));
         this.line("- **Extra** (the game has it, ours doesn't): " + names(extra));
         this.line("- **Different value:** " + names(different));
         this.line("- **Another type or format:** " + names(shapes));
-        this.line("- **Order:** the game's claims stand " + order(this.login.client().claims().sorted()) + (this.ours.logins() == 0 ? "." : ", ours " + order(this.ours.sorted()) + "."));
-        this.line("");
-        this.line("\"its own\" stands where each player, PC or login has a value of its own, and \"ours is random\" where our translator makes up a new one each time: there a difference says nothing. One login can't show which of the game's other values change from login to login.");
-        this.line("");
-        this.table(lines);
+        return lines;
     }
 
     private void tokens() {
@@ -134,8 +150,8 @@ final class Report {
         this.line("");
         this.line("Names, types and formats alone (not in your order: strike it if you like). What our own translator writes is compared; what Microsoft writes isn't, because the rig has only a made-up one.");
         this.line("");
-        this.compared("### Around the tokens", this.login.envelope(), "envelope");
-        this.compared("### The client data's own header", this.login.client().header(), "client header");
+        this.part("### Around the tokens", this.login.envelope(), "envelope");
+        this.part("### The client data's own header", this.login.client().header(), "client header");
         if (this.login.player() == null) {
             this.line("The login has no `Token` that can be read as one.");
             this.line("");
@@ -155,33 +171,108 @@ final class Report {
         }
     }
 
-    private void compared(final String title, final Json claims, final String part) {
+    private void part(final String title, final Json claims, final String part) {
         final Map<String, Ours.Claim> ours = this.ours.part(part);
         final Set<String> known = new HashSet<>(KNOWN);
         known.addAll(ours.keySet());
-        final SortedMap<String, Table.Row> rows = Table.of(claims, known, this.values);
+        final Map<String, Table.Row> rows = Table.of(claims, known, this.values);
         this.line(title);
         this.line("");
         final List<String> lines = new ArrayList<>();
         for (final String path : both(rows.keySet(), ours.keySet())) {
-            lines.add(row(path, verdict(path, rows.get(path), ours.get(path)), rows.get(path), ours.get(path)));
+            lines.add(row(path, verdict(OWN.contains(path), rows.get(path), ours.get(path)), rows.get(path), ours.get(path)));
         }
-        this.table(lines);
+        this.table("Claim", lines);
     }
 
     private void described(final String title, final Json claims) {
         this.line(title);
         this.line("");
         final List<String> lines = new ArrayList<>();
-        Table.of(claims, KNOWN, this.values).forEach((path, row) -> lines.add(row(path, "not compared", row, null)));
-        this.table(lines);
+        new TreeMap<>(Table.of(claims, KNOWN, this.values)).forEach((path, row) -> lines.add(row(path, "not compared", row, null)));
+        this.table("Claim", lines);
+    }
+
+    private void requests() {
+        this.line("## 4. The HTTP requests before the login");
+        this.line("");
+        this.line("The game asks over HTTP whether the server is there, and then sends its offer for the connection (WebRTC). Names, types and formats alone, **no value at all**, in the order they came in (not in your order: strike it if you like).");
+        this.line("");
+        final Set<String> kinds = new LinkedHashSet<>();
+        for (final Way.Asked asked : this.way.asked()) {
+            kinds.add(asked.request().kind());
+            this.request(asked);
+        }
+        for (final String kind : this.ours.requests()) {
+            if (!kinds.contains(kind)) {
+                this.line("### `" + kind + "`");
+                this.line("");
+                this.line("**The game sent no such request.** Our translator does.");
+                this.line("");
+            }
+        }
+        if (this.way.asked().isEmpty()) {
+            this.line("Nothing came over HTTP.");
+            this.line("");
+        }
+    }
+
+    private void request(final Way.Asked asked) {
+        final String kind = asked.request().kind();
+        this.line("### `" + kind + "`" + (kind.equals(Request.STATUS) ? ": is the server there?" : kind.equals(Request.OFFER) ? ": the offer for the connection" : ""));
+        this.line("");
+        this.line((asked.times() == 1 ? "It came once" : "It came " + asked.times() + " times" + (asked.alike() ? ", each time with the same names" : ", **not each time with the same names**; this is the last one"))
+            + (this.ours.requests().contains(kind) || this.ours.logins() == 0 ? "." : ". **Our translator sends no such request.**"));
+        this.line("");
+        final Map<String, Table.Row> rows = new LinkedHashMap<>();
+        final Map<String, Ours.Claim> ours = new LinkedHashMap<>();
+        final Set<String> own = new HashSet<>();
+        final Set<String> issued = new LinkedHashSet<>();
+        asked.request().parts().forEach((part, fields) -> {
+            final Map<String, Ours.Claim> beside = this.ours.request(kind, part);
+            final Set<String> known = new HashSet<>(Request.known(part));
+            known.addAll(beside.keySet());
+            final Map<String, Table.Row> found = Table.of(fields, known, this.all);
+            found.forEach((path, row) -> rows.put(part + " " + path, row));
+            found.keySet().stream().filter(path -> Request.issued(part, path)).forEach(path -> issued.add(part + " " + path));
+            beside.forEach((path, claim) -> ours.put(part + " " + path, claim));
+            both(found.keySet(), beside.keySet()).stream().filter(path -> Request.own(part, path)).forEach(path -> own.add(part + " " + path));
+            this.written(part, known, asked.request().names(part), this.ours.names(kind, part));
+        });
+        final Set<String> paths = new LinkedHashSet<>(rows.keySet());
+        paths.addAll(ours.keySet());
+        paths.removeAll(issued);
+        final List<String> lines = this.compared(paths, rows, ours, own::contains);
+        issued.forEach(path -> lines.add(row(path, "not compared", rows.get(path), null)));
+        this.line("");
+        this.table("Field", lines);
+    }
+
+    /** The names of a part as each of the two writes them, in its own order. */
+    private void written(final String part, final Set<String> known, final List<String> game, final List<String> ours) {
+        final String title = switch (part) {
+            case Request.QUERY -> "Fields behind the path";
+            case Request.HEADER -> "Headers";
+            case Request.BODY -> "Lines of the offer";
+            default -> null;
+        };
+        if (title != null && !(game.isEmpty() && ours.isEmpty())) {
+            this.line("- **" + title + ", as the game writes them:** " + quoted(Table.shown(game, known, this.all)));
+            if (this.ours.logins() > 0) {
+                this.line("- **" + title + ", as ours writes them:** " + quoted(ours));
+            }
+        }
+    }
+
+    private static String quoted(final List<String> names) {
+        return names.isEmpty() ? "none" : names.stream().map(name -> "`" + name + "`").collect(Collectors.joining(", "));
     }
 
     private void steps() {
-        this.line("## 4. Up to the login");
+        this.line("## 5. Up to the login");
         this.line("");
         int number = 0;
-        for (final String step : this.steps) {
+        for (final String step : this.way.steps()) {
             this.line(++number + ". " + step);
         }
         this.line("");
@@ -189,11 +280,11 @@ final class Report {
             + (this.login.more() ? " **Something follows its two parts,** which neither Geyser nor ViaBedrock knows of; it wasn't read." : ""));
     }
 
-    private void table(final List<String> lines) {
+    private void table(final String what, final List<String> lines) {
         if (lines.isEmpty()) {
             this.line("Nothing in it.");
         } else {
-            this.line("| Claim | Beside ours | Type | Format | Ours, where it's another |");
+            this.line("| " + what + " | Beside ours | Type | Format | Ours, where it's another |");
             this.line("| --- | --- | --- | --- | --- |");
             lines.forEach(this::line);
         }
@@ -206,7 +297,7 @@ final class Report {
         return all;
     }
 
-    static String verdict(final String path, final Table.Row row, final Ours.Claim ours) {
+    private static String verdict(final boolean own, final Table.Row row, final Ours.Claim ours) {
         if (row == null) {
             return "missing";
         }
@@ -216,7 +307,7 @@ final class Report {
         if (row.digest().equals(ours.digest())) {
             return "same";
         }
-        if (OWN.contains(path)) {
+        if (own) {
             return "its own";
         }
         return ours.digest() == null ? "ours is random" : "different";
@@ -242,9 +333,10 @@ final class Report {
     }
 
     /**
-     * The last look: no value of the login may stand in the finished report but the two. Nothing above lets
-     * one through; this is for the day somebody changes it. Short values and single words aren't looked for,
-     * as the report's own words would be found.
+     * The last look: no value of the login or of the requests before it may stand in the finished report but the
+     * two. Nothing above lets one through; this is for the day somebody changes it. Short values and single words
+     * aren't looked for, as the report's own words would be found, and neither is a header's name where it's
+     * another header's value ("Connection: keep-alive").
      */
     void guard(final String text) throws Fault.Broken {
         final String report = text.toLowerCase(Locale.ROOT);
@@ -254,9 +346,10 @@ final class Report {
             allowed.add(value == null ? "" : value.text().toLowerCase(Locale.ROOT));
             allowed.add(this.ours.shown(name) == null ? "" : this.ours.shown(name).toLowerCase(Locale.ROOT));
         }
-        for (final Json value : this.values) {
+        final Set<String> headers = Request.known(Request.HEADER);
+        for (final Json value : this.all) {
             final String held = value.text().toLowerCase(Locale.ROOT);
-            final boolean telling = held.length() >= 12 || held.length() >= 6 && !held.chars().allMatch(Character::isLetter);
+            final boolean telling = !headers.contains(held) && (held.length() >= 12 || held.length() >= 6 && !held.chars().allMatch(Character::isLetter));
             if (telling && allowed.stream().noneMatch(one -> one.contains(held)) && report.contains(held)) {
                 throw Fault.VALUE.broken();
             }

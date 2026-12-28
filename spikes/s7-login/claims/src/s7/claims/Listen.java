@@ -3,12 +3,21 @@ package s7.claims;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelPromise;
+import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.DecoderException;
+import io.netty.handler.codec.http.HttpContent;
+import io.netty.handler.codec.http.HttpRequest;
+import io.netty.handler.codec.http.HttpResponse;
+import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.LastHttpContent;
 import org.cloudburstmc.netty.channel.nethernet.NetherNetChannelFactory;
 import org.cloudburstmc.netty.channel.nethernet.signaling.JoinRefusal;
 import org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetHTTPServerSignaling;
@@ -37,6 +46,7 @@ import org.cloudburstmc.protocol.common.util.Zlib;
 import org.geysermc.geyser.network.bedrock.nethernet.codec.NetherNetFrameCodec;
 import tel.schich.libdatachannel.LibDataChannelArchDetect;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -46,7 +56,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -55,8 +67,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * server behind it, and nothing of Geyser's sees, logs or passes on the login.
  *
  * <p>It speaks up to the login as Geyser does (NetherNetChannelInitialiser and UpstreamPacketHandler at
- * 70bd3faf), takes the login packet's bytes where they arrive, hands them to a {@link Reader}, says goodbye
- * and ends. All it ever writes out is a word of {@link Word} or the name of a {@link Fault}.
+ * 70bd3faf), keeps the last HTTP request of each kind, takes the login packet's bytes where they arrive, hands
+ * them to a {@link Reader}, says goodbye and ends. All it ever writes out is a word of {@link Word} or the name of a {@link Fault}.
  */
 public final class Listen {
     private static final int PORT = 19132;
@@ -65,14 +77,23 @@ public final class Listen {
     private static final int LOGIN = CODEC.getPacketDefinition(LoginPacket.class).getId();
     /** Before the login a game sends one packet. */
     private static final int PATIENCE = 32;
-    private static final long MINUTES = 30;
+    private static final int MOST = 30;
+    /** Before the time is over: who came by then may still be told goodbye. */
+    private static final int GRACE = 10;
+    /** A game sends two kinds of HTTP requests. */
+    private static final int KINDS = 8;
+    /** The library takes no longer body (HttpObjectAggregator in its pipeline). */
+    private static final int BODY = 8 * 1024;
+    /** A connection that wants TLS begins with it. */
+    private static final byte HANDSHAKE = 0x16;
 
     /** What the tool gets to hear (run.mjs has a sentence for each). */
-    private enum Word { LISTENING, STATUS, JOINING, CONNECTED, LOGIN, WRITTEN, SECOND }
+    private enum Word { LISTENING, STATUS, JOINING, REFUSED, CONNECTED, LOGIN, WRITTEN, SECOND }
 
     private final PrintStream words;
     private final Reader reader;
     private final List<String> steps = new ArrayList<>();
+    private final Map<String, Way.Asked> asked = new LinkedHashMap<>();
     private final AtomicBoolean over = new AtomicBoolean();
 
     private Listen(final PrintStream words, final Reader reader) {
@@ -85,11 +106,29 @@ public final class Listen {
         run(folder -> {
             final Place place = Place.of(folder, System.getenv("S7_KIND"), System.getenv("S7_REPORT"));
             final Ours ours = Ours.read(Path.of("/claims/baseline.json"));
-            return (login, steps) -> {
+            return (login, way) -> {
                 place.check(login);
-                place.write(Report.of(login, steps, ours));
+                final String report = Report.of(login, way, ours);
+                if (!advertised().isEmpty() && report.contains(advertised())) {
+                    throw Fault.VALUE.broken();
+                }
+                place.write(report);
             };
         });
+    }
+
+    /** This PC's address that the game is told for the connection, or nothing. */
+    private static String advertised() {
+        final String address = System.getenv("S7_ADVERTISE");
+        return address == null ? "" : address;
+    }
+
+    /** How long it may run, from its start to its end. */
+    static int minutes(final String said) throws Fault.Broken {
+        if (said == null || !said.matches("[1-9]\\d?") || Integer.parseInt(said) > MOST) {
+            throw Fault.START.broken();
+        }
+        return Integer.parseInt(said);
     }
 
     /** Makes the reader before anything listens, so that a wrong folder ends it at once. */
@@ -103,7 +142,9 @@ public final class Listen {
         System.setOut(new PrintStream(OutputStream.nullOutputStream(), false, StandardCharsets.UTF_8));
         System.setErr(new PrintStream(OutputStream.nullOutputStream(), false, StandardCharsets.UTF_8));
         final Reader reader;
+        final int minutes;
         try {
+            minutes = minutes(System.getenv("S7_MINUTES"));
             reader = start.at(Path.of("/out"));
         } catch (final Throwable e) {
             words.println("FAULT " + (e instanceof Fault.Broken broken ? broken.fault : Fault.START));
@@ -115,20 +156,26 @@ public final class Listen {
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> listen.leave(Fault.INSIDE));
         thread("held", () -> listen.whileHeld(held));
         thread("time", () -> {
-            try {
-                TimeUnit.MINUTES.sleep(MINUTES);
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            pause(minutes * 60 - GRACE);
             if (!listen.over.get()) {
                 listen.leave(Fault.NOBODY);
             }
+            pause(GRACE);
+            Runtime.getRuntime().halt(3); // not leave(): that waits for whoever holds the listener
         });
         try {
             listen.start();
             listen.say(Word.LISTENING);
         } catch (final Throwable e) {
             listen.leave(Fault.START);
+        }
+    }
+
+    private static void pause(final int seconds) {
+        try {
+            TimeUnit.SECONDS.sleep(seconds);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -169,11 +216,18 @@ public final class Listen {
         }
     }
 
+    private synchronized void asked(final Request request) {
+        final String kind = request.kind();
+        if (this.asked.containsKey(kind) || this.asked.size() < KINDS) {
+            this.asked.put(kind, Way.Asked.after(this.asked.get(kind), request));
+        }
+    }
+
     private void start() throws Exception {
         LibDataChannelArchDetect.initialize();
         final PongData status = new PongData.Builder().setServerName("S7").setLevelName("S7").setProtocol(CODEC.getProtocolVersion())
             .setVersion(CODEC.getMinecraftVersion()).setPlayerCount(0).setMaxPlayerCount(1).setOnlineAuth(true).setSelfSignedAuth(false).build();
-        final NetherNetHTTPServerSignaling.Builder signaling = new NetherNetHTTPServerSignaling.Builder()
+        final NetherNetHTTPServerSignaling.Builder builder = new NetherNetHTTPServerSignaling.Builder()
             .setIdentity(OperatorIdentity.generate("afkfleet-s7-claims"))
             // It can't ask Microsoft for the keys, and it lets nobody in: whoever sends a login gets it read.
             .setTokenTrust(TokenTrust.ANY)
@@ -189,18 +243,33 @@ public final class Listen {
                 this.step("The game asks to join, with its offer for the connection (HTTP, `POST /v1/join/…`).");
                 this.say(Word.JOINING);
                 return null;
-            });
-        final String advertised = System.getenv("S7_ADVERTISE");
-        if (advertised != null && !advertised.isEmpty()) {
-            signaling.setAdvertisedAddresses(List.of(advertised));
+            })
+            // On a socket of our own instead (below), where the requests can be seen as they came.
+            .setServeHttp(false);
+        if (!advertised().isEmpty()) {
+            builder.setAdvertisedAddresses(List.of(advertised()));
         }
+        final NetherNetHTTPServerSignaling signaling = builder.build();
+        final EventLoopGroup loops = new MultiThreadIoEventLoopGroup(2, NioIoHandler.newFactory());
         new ServerBootstrap()
-            .group(new MultiThreadIoEventLoopGroup(2, NioIoHandler.newFactory()))
-            .channelFactory(NetherNetChannelFactory.server(signaling.build()))
+            .group(loops)
+            .channelFactory(NetherNetChannelFactory.server(signaling))
             .childHandler(new ChannelInitializer<Channel>() {
                 @Override
                 protected void initChannel(final Channel channel) {
                     pipeline(channel, new Game());
+                }
+            })
+            .bind(new InetSocketAddress("0.0.0.0", PORT)).sync();
+        new ServerBootstrap()
+            .group(loops)
+            .channel(NioServerSocketChannel.class)
+            .childHandler(new ChannelInitializer<Channel>() {
+                @Override
+                protected void initChannel(final Channel channel) {
+                    channel.pipeline().addLast("first", new First());
+                    signaling.initChannel(channel);
+                    channel.pipeline().addAfter(channel.pipeline().context(HttpServerCodec.class).name(), "asking", new Asking());
                 }
             })
             .bind(new InetSocketAddress("0.0.0.0", PORT)).sync();
@@ -233,6 +302,61 @@ public final class Listen {
         final var definition = CODEC.getPacketDefinition(id);
         return definition == null ? "a packet the library has no name for, number " + id
             : definition.getFactory().get().getClass().getSimpleName().replaceFirst("Packet$", "");
+    }
+
+    /** Whether a connection begins with TLS: a game tries HTTPS first, and the library hangs up on it. */
+    private final class First extends ChannelInboundHandlerAdapter {
+        private boolean seen;
+
+        @Override
+        public void channelRead(final ChannelHandlerContext context, final Object message) {
+            if (!this.seen && message instanceof ByteBuf bytes && bytes.isReadable()) {
+                this.seen = true;
+                if (!Listen.this.over.get() && bytes.getByte(bytes.readerIndex()) == HANDSHAKE) {
+                    step("The game tries HTTPS. The listener has no certificate and hangs up.");
+                }
+            }
+            context.fireChannelRead(message);
+        }
+    }
+
+    /** Keeps each HTTP request as it came, right behind the codec, and passes it on. */
+    private final class Asking extends ChannelDuplexHandler {
+        private HttpRequest request;
+        private ByteArrayOutputStream body;
+        private boolean offer;
+
+        @Override
+        public void channelRead(final ChannelHandlerContext context, final Object message) {
+            if (message instanceof HttpRequest head) {
+                this.request = Listen.this.over.get() || head.decoderResult().isFailure() ? null : head;
+                this.body = new ByteArrayOutputStream();
+                this.offer = false;
+            }
+            if (this.request != null && message instanceof HttpContent content) {
+                final byte[] bytes = new byte[Math.min(content.content().readableBytes(), BODY - this.body.size())];
+                content.content().getBytes(content.content().readerIndex(), bytes);
+                this.body.writeBytes(bytes);
+                if (message instanceof LastHttpContent) {
+                    final List<Json.Entry> headers = new ArrayList<>();
+                    this.request.headers().iteratorAsString().forEachRemaining(header -> headers.add(Request.field(header.getKey(), header.getValue())));
+                    final Request whole = new Request(this.request.method().name(), this.request.uri(), this.request.protocolVersion().text(), headers, this.body.toByteArray());
+                    this.offer = whole.kind().equals(Request.OFFER);
+                    asked(whole);
+                    this.request = null;
+                }
+            }
+            context.fireChannelRead(message);
+        }
+
+        @Override
+        public void write(final ChannelHandlerContext context, final Object message, final ChannelPromise promise) {
+            if (this.offer && message instanceof HttpResponse answer && answer.status().code() >= 400 && !Listen.this.over.get()) {
+                step("The listener turned the offer down.");
+                say(Word.REFUSED);
+            }
+            context.write(message, promise);
+        }
     }
 
     /** One connection up to its login. */
@@ -316,7 +440,7 @@ public final class Listen {
                 final Login login = Login.read(bytes);
                 step("The game: `Login`, protocol version " + login.protocol() + ".");
                 synchronized (Listen.this) {
-                    Listen.this.reader.read(login, List.copyOf(Listen.this.steps));
+                    Listen.this.reader.read(login, new Way(List.copyOf(Listen.this.steps), List.copyOf(Listen.this.asked.values())));
                 }
             } catch (final Fault.Broken e) {
                 fault = e.fault;

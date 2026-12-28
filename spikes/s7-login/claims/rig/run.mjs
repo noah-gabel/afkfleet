@@ -108,12 +108,24 @@ function play(name, made, { files = {}, where = "beside", to = LISTENER } = {}) 
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "name"), made.name);
   writeFileSync(join(folder, "xuid"), made.xuid);
-  for (const [file, bytes] of Object.entries(files)) writeFileSync(join(folder, file), bytes);
+  for (const [file, bytes] of Object.entries({ ...made.web, ...files })) writeFileSync(join(folder, file), bytes);
   const done = clients(["run", "--rm", "-T", where, "s7.claims.Client", to], { S7_CASE: folder });
   writeFileSync(join(folder, "said.txt"), done.text);
   const address = done.text.match(/^address (.*)$/m)?.[1];
   if (address) made.marks.push({ what: "the game's address", value: address, allowed: false });
+  for (const [, what, value] of done.text.matchAll(/^mark (\S+) (.*)$/gm)) made.marks.push({ what, value: value.trim(), allowed: false });
   return done.text;
+}
+
+/** Bytes to the listener's TCP port, through this PC's own side of it. */
+function sent(bytes) {
+  return new Promise((done) => {
+    const socket = createConnection({ host: "127.0.0.1", port: 19132 }, () => socket.write(bytes));
+    socket.on("error", () => {});
+    socket.on("data", () => {});
+    socket.on("close", done);
+    setTimeout(() => socket.destroy(), 1500);
+  });
 }
 
 /** The login as text, its tokens decoded: what the search has to be able to find. */
@@ -171,7 +183,13 @@ const CASES = {
       check(`${name}'s value is in the report`, Object.entries(allowed).some(([where, times]) => where.startsWith(name) && times > 0));
     for (const claim of ["UnknownText", "UnknownNested", "UnknownNested.Inner.Deep[].Deeper", "UnknownNested.GameVersion", "UnknownPeople"])
       check(`${claim} is extra`, verdict(tool.report, claim) === "extra", row(tool.report, claim));
-    const steps = tool.report.slice(tool.report.indexOf("## 4."));
+    const [web, steps] = [tool.report.slice(tool.report.indexOf("## 4."), tool.report.indexOf("## 5.")), tool.report.slice(tool.report.indexOf("## 5."))];
+    check("both of the game's requests are in it", web.includes("### `GET /v1/join`: ") && web.includes("### `POST /v1/join/…`: "), web);
+    check("the headers stand there as they were written", web.includes("`Host`, `USER-agent`, `Accept`, `Accept-Language`, `Connection`, `Cookie`, `Authorization`, `X-Unknown`\n"), web);
+    check("the offer's lines too", /`v`, `o`, `s`, .*`a tool`, `a x-unknown`\n/.test(web), web);
+    for (const field of ["header x-unknown", "header cookie", "query other", "query more", "body a x-unknown"])
+      check(`${field} is extra`, verdict(web, field) === "extra", row(web, field));
+    check("the marks of the requests were among those looked for", ["id", "offer2", "offer3", "offer4", "offer5", "offer6"].every((what) => made.marks.some((mark) => mark.what === what)));
     check("the way up to the login is in order", /status.*\n2\. .*asks to join.*\n3\. .*connection is up.*\n4\. .*RequestNetworkSettings.*2259.*\n5\. .*NetworkSettings.*\n6\. .*Login.*2259/.test(steps), steps);
   },
   /** The control: a listener that lets one value through. The search has to find it. */
@@ -216,6 +234,31 @@ const CASES = {
     const again = play("second-later", login(), { files: {} });
     check("after the end nobody gets in", !again.includes("told:"), again);
   },
+  /** What isn't a game's on the TCP port, with marks in it: it's passed over, and the login after it is read. */
+  async web() {
+    const made = login();
+    const tool = new Tool("web");
+    await tool.until("Ready.", 900);
+    const mark = `S7MARK${Date.now()}${process.pid}`;
+    made.marks.push({ what: "what others sent", value: mark, allowed: false });
+    const heads = [
+      `${mark}\r\n\r\n`,
+      `${mark} /v1/join HTTP/1.1\r\n\r\n`,
+      `GET /${mark} HTTP/1.1\r\nHost: ${mark}\r\n${mark}: 1\r\n\r\n`,
+      `GET /v1/join HTTP/1.1\r\nLong: ${mark.repeat(2000)}\r\n\r\n`,
+      `POST /v1/join/${mark} HTTP/1.1\r\nContent-Length: ${mark.length}\r\n\r\n${mark}`,
+      `POST /v1/join/1 HTTP/1.1\r\nContent-Length: 999999\r\n\r\n${mark}`,
+      Buffer.concat([Buffer.from([0x16, 3, 1, 2, 0]), Buffer.from(mark)]),
+    ];
+    for (const head of heads) await sent(head);
+    check("an offer from nobody is turned down", tool.said.includes("turned the game's offer"), tool.said);
+    const told = play("web", made, { files: { "1.packet": made.packet } });
+    tool.logs();
+    await tool.finish();
+    check("the login after them is read", tool.code === 0 && told.includes("told: Read. You can close this."), `${tool.said}\n${told}`);
+    check("TLS is said to have been tried", tool.report.includes("The game tries HTTPS."));
+    clean(tool, made);
+  },
   /** A real run refuses the made-up login, and a listener refuses the other kind's folder. */
   async places() {
     const made = login();
@@ -223,7 +266,7 @@ const CASES = {
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "kind"), "real\n");
     const compose = ["compose", "-p", "afkfleet-s7-claims-rig", "-f", join(CLAIMS, "compose.yaml")];
-    const env = { S7_REPORT: "login-20260101-000000.md", S7_OUT: folder };
+    const env = { S7_REPORT: "login-20260101-000000.md", S7_OUT: folder, S7_MINUTES: "30", S7_UDP: "127.0.0.1" };
     const run = [...compose, "run", "--rm", "-T", "--name", LISTENER, "listener"];
     const wrong = docker(run, { ...env, S7_KIND: "rig" }, "");
     check("a run of the rig refuses a real run's folder", wrong.out.trim() === "FAULT PLACE", wrong.text);
@@ -372,12 +415,14 @@ async function compared() {
   const verdicts = tool.report.split("\n").filter((line) => /^\| .* \| (missing|extra|different) \| /.test(line));
   check("nothing of our own is missing, extra or different", tool.report !== "" && verdicts.length === 0, verdicts.join("\n"));
   check("and something is the same", (tool.report.match(/ \| same \| /g) ?? []).length > 40);
-  check("no type or format is another", tool.report.includes("- **Another type or format:** none"));
+  const forms = tool.report.split("\n").filter((line) => line.startsWith("- **Another type or format:**"));
+  check("no type or format is another, in the login or in the two requests", forms.length === 3 && forms.every((line) => line.endsWith(" none")), forms.join("\n"));
+  check("no request is only ours or only the game's", !tool.report.includes("sends no such request") && !tool.report.includes("sent no such request"));
 }
 
 function down() {
   docker(["compose", "-p", GAME, "-f", join(HERE, "clients.yaml"), "down", "--remove-orphans"]);
-  docker(["compose", "-p", "afkfleet-s7-claims-rig", "-f", join(CLAIMS, "compose.yaml"), "down", "--remove-orphans"], { S7_KIND: "rig", S7_REPORT: "x", S7_OUT: OUT });
+  docker(["compose", "-p", "afkfleet-s7-claims-rig", "-f", join(CLAIMS, "compose.yaml"), "down", "--remove-orphans"], { S7_KIND: "rig", S7_REPORT: "x", S7_OUT: OUT, S7_MINUTES: "1", S7_UDP: "127.0.0.1" });
   const left = docker(["ps", "-a", "--filter", "name=afkfleet-s7-claims", "--format", "{{.Names}}"]).out + docker(["network", "ls", "--filter", "name=afkfleet-s7-claims", "--format", "{{.Name}}"]).out;
   check("no container and no network is left", left.trim() === "", left);
 }

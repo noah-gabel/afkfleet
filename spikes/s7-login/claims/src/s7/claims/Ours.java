@@ -7,7 +7,9 @@ import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
@@ -52,8 +54,30 @@ final class Ours {
     }
 
     SortedMap<String, Claim> part(final String part) {
+        return claims(this.from.getAsJsonObject(part));
+    }
+
+    /** The kinds of HTTP requests our translator sends before its login. */
+    Set<String> requests() {
+        final JsonObject requests = this.from.getAsJsonObject("requests");
+        return requests == null ? Set.of() : requests.keySet();
+    }
+
+    SortedMap<String, Claim> request(final String kind, final String part) {
+        return claims(this.requests().contains(kind) ? this.from.getAsJsonObject("requests").getAsJsonObject(kind).getAsJsonObject(part) : null);
+    }
+
+    /** The names in a part of such a request, as our translator writes them and in its order. */
+    List<String> names(final String kind, final String part) {
+        final List<String> names = new ArrayList<>();
+        if (this.requests().contains(kind)) {
+            this.from.getAsJsonObject("requests").getAsJsonObject(kind).getAsJsonObject("names").getAsJsonArray(part).forEach(name -> names.add(name.getAsString()));
+        }
+        return names;
+    }
+
+    private static SortedMap<String, Claim> claims(final JsonObject of) {
         final SortedMap<String, Claim> claims = new TreeMap<>();
-        final JsonObject of = this.from.getAsJsonObject(part);
         if (of != null) {
             for (final Map.Entry<String, JsonElement> entry : of.entrySet()) {
                 final JsonObject claim = entry.getValue().getAsJsonObject();

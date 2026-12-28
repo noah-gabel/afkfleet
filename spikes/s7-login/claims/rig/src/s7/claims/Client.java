@@ -11,7 +11,6 @@ import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
 import org.cloudburstmc.netty.channel.nethernet.NetherNetChannelFactory;
 import org.cloudburstmc.netty.channel.nethernet.config.NetherChannelOption;
-import org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetHTTPClientSignaling;
 import org.cloudburstmc.netty.util.nethernet.OperatorIdentity;
 import org.cloudburstmc.protocol.bedrock.codec.v2259.Bedrock_v2259;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockBatchWrapper;
@@ -35,7 +34,7 @@ import java.util.stream.Stream;
 /**
  * The rig's made-up game: it joins the listener and sends the packets that rig/run.mjs put into /case, byte for
  * byte, as "1.packet", "2.packet" and so on. It prints its own address, which the search looks for, and what the
- * listener said at the end. With a file "leave" it goes by itself.
+ * listener said at the end. With a file "leave" it goes by itself. {@link ByHand} writes its HTTP requests.
  */
 public final class Client {
     private Client() { }
@@ -55,7 +54,7 @@ public final class Client {
         final CountDownLatch gone = new CountDownLatch(1);
         final Channel channel = new Bootstrap()
             .group(new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory()))
-            .channelFactory(NetherNetChannelFactory.client(new NetherNetHTTPClientSignaling()))
+            .channelFactory(NetherNetChannelFactory.client(new ByHand()))
             .option(NetherChannelOption.NETHER_CLIENT_IDENTITY, player)
             .handler(new ChannelInitializer<Channel>() {
                 @Override

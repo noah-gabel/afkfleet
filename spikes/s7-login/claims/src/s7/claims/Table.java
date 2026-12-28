@@ -3,11 +3,11 @@ package s7.claims;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
-import java.util.SortedMap;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -15,7 +15,8 @@ import java.util.stream.Stream;
 
 /**
  * The claims by their paths: a claim inside another is "Outer.Inner", and an array's entries are taken
- * together as "Name[]". What's kept of the values is one digest a path, in memory alone.
+ * together as "Name[]". They stand in the order they came in. What's kept of the values is one digest a path,
+ * in memory alone.
  */
 final class Table {
     private static final Pattern NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_ -]{0,63}");
@@ -37,7 +38,7 @@ final class Table {
         }
     }
 
-    private final SortedMap<String, Row> rows = new TreeMap<>();
+    private final Map<String, Row> rows = new LinkedHashMap<>();
     private final Set<String> known;
     private final Set<String> values;
 
@@ -50,16 +51,26 @@ final class Table {
      * @param known  names that may be written whatever they look like: our own translator's
      * @param values the login's values: a name that's one of them, or a word of one, isn't written
      */
-    static SortedMap<String, Row> of(final Json claims, final Set<String> known, final List<Json> values) {
-        final Set<String> words = values.stream().filter(value -> value.kind() == Json.Kind.STRING || value.kind() == Json.Kind.NUMBER)
-            .map(Json::text).filter(text -> text.length() <= 256)
-            .flatMap(text -> Stream.concat(Stream.of(text), Stream.of(text.split("[^\\p{L}\\p{N}]+"))))
-            .filter(word -> word.length() >= 4).map(word -> word.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
-        final Table table = new Table(known, words);
+    static Map<String, Row> of(final Json claims, final Set<String> known, final List<Json> values) {
+        final Table table = new Table(known, words(values));
         for (final Json.Entry entry : claims.entries()) {
             table.add("", entry);
         }
         return table.rows;
+    }
+
+    /** Everything of the values that a name could be, in lower case. */
+    private static Set<String> words(final List<Json> values) {
+        return values.stream().filter(value -> value.kind() == Json.Kind.STRING || value.kind() == Json.Kind.NUMBER)
+            .map(Json::text).filter(text -> text.length() <= 256)
+            .flatMap(text -> Stream.concat(Stream.of(text), Stream.of(text.split("[^\\p{L}\\p{N}]+"))))
+            .filter(word -> word.length() >= 4).map(word -> word.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
+    }
+
+    /** Names as they were written, each as {@link #of} would show it. */
+    static List<String> shown(final List<String> names, final Set<String> known, final List<Json> values) {
+        final Table table = new Table(known, words(values));
+        return names.stream().map(name -> known.contains(name.toLowerCase(Locale.ROOT)) ? name : table.name("", name)).toList();
     }
 
     private void add(final String before, final Json.Entry entry) {
