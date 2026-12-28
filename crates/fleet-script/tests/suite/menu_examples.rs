@@ -13,7 +13,7 @@ use fleet_core::script::menu::{
     BotInventory, ClickGate, ClickKind, Item, ItemData, MenuAction, Screen, ScreenKind, StateId,
     WindowId,
 };
-use fleet_core::script::{ClickOutcome, HookEvent, Input, MouseButton, Script};
+use fleet_core::script::{ClickOutcome, HookEvent, Input, Limited, MouseButton, Script};
 use fleet_script::{Action, EXAMPLES, Instance, PressKind, compile};
 
 use crate::support::{World, id};
@@ -724,6 +724,87 @@ fn a_listing_whose_screen_never_came_doesnt_hold_the_next_try_back() {
     world.pass(&mut instance, Duration::from_secs(600));
 
     assert_eq!(world.sent, ["/ah", "/ah sell 450", "/ah"]);
+}
+
+/// A server may list at `/ah sell` itself, with no screen that asks (the
+/// harness's `confirm off`): the potion left the hotbar, so the lister goes on
+/// to its expired listings, as behind a confirm (Plan.md P18.36).
+#[rstest::rstest]
+#[case::its_only_one(1, None)]
+#[case::one_of_two(2, Some(1))]
+fn the_lister_collects_its_expired_listings_where_the_server_lists_at_once(
+    #[case] before: u32,
+    #[case] after: Option<u32>,
+) {
+    let holding = |potions: Option<u32>| {
+        let potions = potions.map(|count| {
+            let potion = item("minecraft:potion", count);
+            (38, potion.with_potion(Some("minecraft:turtle_master")))
+        });
+        inventory(&Vec::from_iter(potions))
+    };
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.inventory = holding(Some(before));
+    let mut instance = instance_of("auction_lister");
+    world.run(&mut instance, &HookEvent::Join { first: true });
+    world.pass(&mut instance, Duration::from_secs(30));
+    show(
+        &mut world,
+        &mut instance,
+        potions_listed(
+            &mut gate,
+            &[(500, "Seller1"), (450, "Seller2"), (400, "Seller3")],
+        ),
+    );
+    world.menu.screen = None;
+    world.run(&mut instance, &HookEvent::MenuClose);
+    world.menu.inventory = holding(after);
+
+    world.pass(&mut instance, Duration::from_secs(15));
+    let from = world.performed.len();
+    show(
+        &mut world,
+        &mut instance,
+        auction_house_titled(&mut gate, "Expired Listings", &[(0, turtle_master())]),
+    );
+
+    assert_eq!(world.sent, ["/ah", "/ah sell 450", "/ah expired"]);
+    assert_eq!(clicks(&world, from), [(0, ClickKind::Left)]);
+}
+
+/// The potion isn't in the hand: whatever is there would be listed instead.
+#[test]
+fn a_lister_that_couldnt_select_its_potion_lists_nothing() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.inventory = inventory(&[(38, turtle_master())]);
+    let mut instance = instance_of("auction_lister");
+    world.run(&mut instance, &HookEvent::Join { first: true });
+    world.pass(&mut instance, Duration::from_secs(30));
+    // The script's step comes within a second: a selection is too soon there.
+    let by_then = fleet_core::time::add(world.now, Duration::from_secs(1));
+    assert_eq!(world.limiter.try_act(Limited::Hotbar, by_then), Ok(()));
+    show(
+        &mut world,
+        &mut instance,
+        potions_listed(
+            &mut gate,
+            &[(500, "Seller1"), (450, "Seller2"), (400, "Seller3")],
+        ),
+    );
+    world.menu.screen = None;
+    world.run(&mut instance, &HookEvent::MenuClose);
+    let sent = world.sent.clone();
+    // The next try is on time.
+    world.pass(&mut instance, Duration::from_secs(600));
+
+    assert_eq!(sent, ["/ah"]);
+    assert_eq!(
+        world.log,
+        ["The potion's slot couldn't be selected: too_soon"]
+    );
+    assert_eq!(world.sent, ["/ah", "/ah"]);
 }
 
 /// A lister's first listing comes 10 to 30 s after a join, then every 10

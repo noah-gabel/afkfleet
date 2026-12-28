@@ -440,9 +440,17 @@ async fn slow_the_auction_lister_lists_the_potion_whatever_the_bot_held() {
 
 /// The bot joins again and again, each time with another item in the slot it
 /// holds and the potion in another one. `/ah sell` takes what's in the hand:
-/// first onto a screen that asks, then at once.
+/// first onto a screen that asks, then at once. Then too it goes on to its
+/// expired listings.
 async fn whatever_it_held(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
     const EACH: usize = 3;
+    // The price of the one that expired, which the bot never lists at.
+    const EXPIRED: &str = "160";
+    let by_its_command = |records: &[Record]| {
+        let mut prices = listed_by_the_bot(records);
+        prices.retain(|price| price != EXPIRED);
+        prices.len()
+    };
     // The slot the bot holds at a join is the one it had when it left.
     const SLOTS: [u8; 2 * EACH + 1] = [0, 2, 5, 1, 7, 3, 6];
     let agent = agent(&world).await;
@@ -459,6 +467,11 @@ async fn whatever_it_held(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
         };
         if round == EACH {
             rcon(&paper, "harness confirm off").await;
+        }
+        if round + 1 == 2 * EACH {
+            let price = EXPIRED.parse().unwrap();
+            let expired = potion_listed(&paper, NAME, price).await;
+            rcon(&paper, &format!("harness expire {expired}")).await;
         }
         give(
             &paper,
@@ -484,11 +497,17 @@ async fn whatever_it_held(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
             started(&world, round + 1).await;
         }
         until_records(&world, &paper, "the next listing", |records| {
-            listed_by_the_bot(records).len() > round
+            by_its_command(records) > round
         })
         .await;
     }
-    let seen = harness(&paper).await;
+    let seen = until_records(
+        &world,
+        &paper,
+        "the expired listing collected, though no screen asked",
+        |records| !of_kind(records, "collected", NAME).is_empty(),
+    )
+    .await;
     let after_it = state(&paper, NAME).await;
 
     let hands: Vec<Option<String>> = (SLOTS.iter().take(2 * EACH))
@@ -497,6 +516,7 @@ async fn whatever_it_held(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
     assert_eq!(held, hands, "it held another slot than the potion's");
     let items_listed: Vec<Option<&str>> = (seen.iter())
         .filter(|record| record.kind == "listed" && record.get("seller") == Some(NAME))
+        .filter(|record| record.get("price") != Some(EXPIRED))
         .map(|record| record.get("item"))
         .collect();
     assert_eq!(
@@ -508,7 +528,7 @@ async fn whatever_it_held(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
     // The first three were asked for, the others weren't.
     assert_eq!(clicks_on(&seen, "Confirm Listing").len(), EACH);
     let left = items(&after_it);
-    assert_eq!(potions(&after_it), 0);
+    assert_eq!(potions(&after_it), 1, "the expired one came back");
     assert_eq!(left.get("minecraft:cobblestone"), Some(&6), "{left:?}");
     quiet(&paper, &[]).await;
     (agent, ())
