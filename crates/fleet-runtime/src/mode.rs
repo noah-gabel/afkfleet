@@ -2,7 +2,6 @@
 
 use core::ops::ControlFlow;
 
-use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::mc::{SessionError, SessionHandle};
 use fleet_core::mode::{
     GameAction, HotbarSlot, ModeBody, ModeDefinition, ModePlan, PlanTick, PlannedAction,
@@ -371,13 +370,13 @@ impl<S: SessionHandle> ModeRunner<S> {
         ControlFlow::Continue(())
     }
 
-    /// The hotbar slot in the bot's hand, if the bot is sure which one the
-    /// server has.
+    /// The hotbar slot the bot has selected, as a script's hook reads it. Not
+    /// the live facts' one: they tell it only once it was named to the server,
+    /// and another step's selection may be a moment old.
     async fn in_hand(&self) -> Option<HotbarSlot> {
         // Bounded by the session's own timeout. A session that doesn't answer
         // leaves the slot unknown.
-        let parts = LiveParts::of([LivePart::Inventory]);
-        self.session.facts(parts).await.ok()?.held()
+        Some(self.session.observe().await.ok()?.facts.bot().selected)
     }
 }
 

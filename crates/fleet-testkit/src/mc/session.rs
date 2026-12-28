@@ -240,9 +240,11 @@ impl State {
         }
     }
 
-    /// The bot has the hotbar slot `slot` in its hand now: what the session
-    /// shows and knows of it says so too.
-    fn puts_in_hand(&mut self, slot: HotbarSlot) {
+    /// The bot has the hotbar slot `slot` in its hand now, and what the session
+    /// shows says so too. Its live facts don't yet: fleet-mc's tell a slot once
+    /// it was named to or by the server, and a selected one is named in the
+    /// next game tick.
+    fn selects(&mut self, slot: HotbarSlot) {
         self.hand = Some(slot);
         if let Some(shown) = &mut self.shown {
             let bot = BotFacts {
@@ -252,6 +254,12 @@ impl State {
             let entities = shown.facts.entities().to_vec();
             shown.facts = Snapshot::new(bot, entities, shown.facts.blocks().clone());
         }
+    }
+
+    /// The server puts the bot on the hotbar slot `slot`: what the session
+    /// shows and knows of it says so too.
+    fn is_put_on(&mut self, slot: HotbarSlot) {
+        self.selects(slot);
         if self.facts.held().is_some() {
             let facts = core::mem::take(&mut self.facts);
             let slots: Vec<_> = LiveSlot::all()
@@ -390,7 +398,7 @@ impl Shared {
             if let Performed::Action(action) = &call {
                 state.hold(*action);
                 if let GameAction::SelectHotbarSlot { slot } = action {
-                    state.puts_in_hand(*slot);
+                    state.selects(*slot);
                 }
             }
             state.log.push(call);
@@ -752,7 +760,8 @@ impl SessionController {
     /// Shows the session a bot of which `facts` are known: what
     /// [`SessionHandle::facts`] answers with from now on, the parts it's
     /// asked for alone. Before the first, a bot in its world knows nothing.
-    /// The test changes them by showing others.
+    /// The test changes them by showing others: a slot the bot selects isn't
+    /// in them by itself, as before fleet-mc named it to the server.
     pub fn show_facts(&self, facts: LiveFacts) {
         let mut state = self.shared.lock();
         state.hand = facts.held().or(state.hand);
@@ -762,7 +771,7 @@ impl SessionController {
     /// The server puts the bot on the hotbar slot `slot` by itself, as a
     /// plugin that takes a selection back does.
     pub fn server_selects(&self, slot: HotbarSlot) {
-        self.shared.lock().puts_in_hand(slot);
+        self.shared.lock().is_put_on(slot);
     }
 
     /// Returns the hotbar slot each chat message that was sent was meant for,

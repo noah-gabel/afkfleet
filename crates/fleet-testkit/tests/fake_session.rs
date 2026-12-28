@@ -394,23 +394,34 @@ async fn a_message_meant_for_another_slot_than_the_bots_isnt_sent() {
 }
 
 /// What the test shows of the bot follows its hand, and the hand what the test
-/// shows.
+/// shows. The live facts hear of a selected slot later, as fleet-mc's do: only
+/// once it was named to the server.
 #[tokio::test(start_paused = true)]
 async fn the_bots_hand_is_the_one_it_shows() {
     let (session, _events, controller) = start_joined().await;
     let slot = |slot: u8| HotbarSlot::try_from(slot).unwrap();
+    controller.show(Observation {
+        facts: Snapshot::nowhere(),
+        anchor: None,
+        menu: MenuView::default(),
+    });
     controller.show_facts(LiveFacts::new().with_inventory(slot(1), []));
-    let parts = LiveParts::of([LivePart::Inventory]);
+    let hand = async || {
+        let known = session.facts(LiveParts::of([LivePart::Inventory])).await;
+        let seen = session.observe().await.unwrap();
+        (seen.facts.bot().selected, known.unwrap().held())
+    };
 
     let for_another = session.send_chat(message("one"), Some(slot(0))).await;
     let select = GameAction::SelectHotbarSlot { slot: slot(3) };
     session.perform(select).await.unwrap();
-    let selected = session.facts(parts).await.unwrap().held();
+    let selected = hand().await;
     controller.server_selects(slot(6));
-    let taken = session.facts(parts).await.unwrap().held();
+    let taken = hand().await;
 
     assert_eq!(for_another, Err(SessionError::AnotherSlot));
-    assert_eq!([selected, taken], [Some(slot(3)), Some(slot(6))]);
+    assert_eq!(selected, (slot(3), Some(slot(1))));
+    assert_eq!(taken, (slot(6), Some(slot(6))));
 }
 
 #[tokio::test(start_paused = true)]

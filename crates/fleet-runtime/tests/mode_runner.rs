@@ -14,9 +14,11 @@ use fleet_core::chat::ChatMessage;
 use fleet_core::disconnect::DisconnectReason;
 use fleet_core::live::LiveFacts;
 use fleet_core::mc::{
-    ConnectParams, MinecraftConnector, SessionCredentials, SessionError, SessionEvent,
+    ConnectParams, MenuView, MinecraftConnector, Observation, SessionCredentials, SessionError,
+    SessionEvent,
 };
 use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
+use fleet_core::script::Snapshot;
 use fleet_core::time;
 use fleet_runtime::{
     ChatBucket, ChatQueue, ChatTickets, FleetEvent, FleetEventKind, ModeRunner, RuntimeClock,
@@ -573,9 +575,14 @@ async fn a_slot_that_waits_behind_a_line_waits_on_through_an_equal_mode() {
     );
 }
 
-/// What's known of a bot that has the hotbar slot `held` selected.
-fn holding(held: u8) -> LiveFacts {
-    LiveFacts::new().with_inventory(slot(held), [])
+/// Shows the session a bot that has the hotbar slot `held` selected.
+fn holds(controller: &SessionController, held: u8) {
+    controller.show(Observation {
+        facts: Snapshot::nowhere(),
+        anchor: None,
+        menu: MenuView::default(),
+    });
+    controller.server_selects(slot(held));
 }
 
 /// A line of a step is meant for the slot its tick selected before it, else for
@@ -592,12 +599,39 @@ async fn a_chat_steps_line_carries_its_slot(
 ) {
     let runner = Runner::start(mode(steps)).await;
     if let Some(held) = held {
-        runner.controller.show_facts(holding(held));
+        holds(&runner.controller, held);
     }
 
     advance(30_000).await;
 
     assert_eq!(runner.controller.meant(), [meant.map(slot)]);
+}
+
+/// One step selects a slot, and another step's line is due a moment later. The
+/// bot has the slot by then, and its live facts still tell the one from before:
+/// they hear of it once it was named to the server, up to a game tick later. The
+/// line is meant for the bot's, so it goes out.
+#[tokio::test(start_paused = true)]
+async fn a_line_is_meant_for_the_slot_another_step_selected_a_moment_before() {
+    let line = step(
+        Action::SendChat {
+            message: message("/spawn"),
+        },
+        every(ms(30_020), Duration::ZERO),
+    );
+    let runner = Runner::start(mode(vec![select_step(), line])).await;
+    holds(&runner.controller, 5);
+    let known = LiveFacts::new().with_inventory(slot(5), []);
+    runner.controller.show_facts(known);
+
+    advance(30_000).await;
+    advance(20).await;
+
+    assert_eq!(runner.controller.meant(), [Some(slot(2))]);
+    assert_eq!(
+        runner.log().last(),
+        Some(&Performed::Chat(message("/spawn")))
+    );
 }
 
 /// A line that still waits in the bot's chat queue when a later tick selects
@@ -609,14 +643,16 @@ async fn a_queued_line_isnt_sent_with_the_slot_a_later_tick_selected() {
         every(ms(30_200), Duration::ZERO),
     );
     let runner = Runner::start(mode(vec![chat_step("/spawn"), later])).await;
-    runner.controller.show_facts(holding(5));
+    holds(&runner.controller, 5);
     runner.controller.delay_chat(ms(400));
 
     advance(30_000).await;
     advance(200).await;
     advance(200).await;
 
-    assert_eq!(runner.log(), [selection(slot(2))]);
+    let did = runner.log();
+    assert_eq!(did.last(), Some(&selection(slot(2))));
+    assert!(!did.iter().any(|did| matches!(did, Performed::Chat(_))));
 }
 
 #[tokio::test(start_paused = true)]
