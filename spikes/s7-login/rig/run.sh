@@ -144,13 +144,17 @@ short() {
 # Into another world of the same server, which answers there or doesn't: the first world's answers aren't its.
 moved() {
   local how; mode ok
+  # A closed room to arrive in: each fresh rig has another Nether, and a bot that dies there stays dead.
+  rc "execute in minecraft:the_nether run forceload add 0 0" > /dev/null; sleep 5
+  has <(rc "execute in minecraft:the_nether run fill 4 99 4 12 104 12 minecraft:obsidian hollow") 'filled [0-9]+ block' "there's a room for the bot in the Nether"
   for how in answers silent; do
     start "moved-$how" --server "$server" --stay 70; inside; until_in "$(now)" 'Answered.*' ; sleep 20
     [ "$how" = silent ] && rc "s7 distance 8 8" > /dev/null
     # There in the first round, back in the second. Nothing can hurt it on the way.
     rc "gamemode creative $player" > /dev/null
-    if [ "$how" = answers ]; then rc "execute in minecraft:the_nether run tp $player 0 100 0" > /dev/null; else rc "execute in minecraft:overworld run tp $player 0 0 0" > /dev/null; fi
+    if [ "$how" = answers ]; then rc "execute in minecraft:the_nether run tp $player 8 100 8" > /dev/null; else rc "execute in minecraft:overworld run tp $player 0 0 0" > /dev/null; fi
     sleep 12; rc "gamemode survival $player" > /dev/null; finish; gone
+    hasnt "$here/screen.txt" 'the bot died' "the bot lives"
     has "$here/screen.txt" 'World 1 of 2, which the bot was moved out of: 4 of 4' "the first world is counted by itself"
     if [ "$how" = answers ]; then has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4 questions in the last of the 2 worlds' "yes for the second one, after four questions there"
     else has "$here/screen.txt" 'question\?:\*\* \*\*the worlds differ\*\*.*The last of the 2 it was in didn.t answer \(asked twice' "no yes, though the first world answered"; fi

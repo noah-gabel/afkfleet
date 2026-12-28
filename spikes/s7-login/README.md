@@ -124,6 +124,7 @@ Most likely first. None of it could be tried with a real server or a real accoun
 10. Microsoft refuses the login: ViaProxy uses the Android game's own client ID, which is out of our hands.
 11. **A server with a certificate:** the join goes over HTTPS then. That worked in the rig, with Geyser and a certificate only the rig trusts, and has never been tried with a real one.
 12. The PC's clock is wrong by minutes, and the tokens count as expired.
+13. The join is refused although the server answered a moment before: "the translator couldn't connect to the server (ConnectException)". The rig saw that once in 118 joins, and the cause isn't known. The login is deleted then, so start again; a second time in a row it's the server.
 
 ## The rig
 
