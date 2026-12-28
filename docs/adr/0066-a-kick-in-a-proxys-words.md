@@ -8,7 +8,7 @@
 A kick is classified by its translation key, never by its words (ADR-0008, §6), and fleet-mc took that key from one place, the text's root. A server behind a proxy says the same key, but the proxy puts a sentence of its own in front: "You were kicked from lobby: …", "Unable to connect to lobby: …". The root is then that sentence, a plain text without a key, and every kick of the server's read as a passing fault:
 
 - **A ban, an IP ban and the whitelist** never stopped the bot. It knocked again every 2.5 to 5 minutes, without end (S7).
-- **A second login that the server sees** (someone logs in with the bot's account through another proxy of the same network) read as a passing fault too. So the bot came back and put the human off, against the fleet's own rule never to reconnect against a duplicate login.
+- **A second login that the server sees** (someone logs in with the bot's account through another proxy of the same network) read as a passing fault too. So the bot came back and put the human off, against the fleet's own rule never to reconnect against a duplicate login. Measured with two Velocity proxies in front of one server: the bot was back after 9 seconds, and the human was out.
 
 The server's key is still in the text, as one part behind the proxy's sentence.
 
@@ -37,12 +37,13 @@ While connecting and while online: a ban and the whitelist stop the bot, a secon
 A proxy that puts the *older* session off itself (Velocity's `kick-existing-players`, Gate's setting of the same purpose) sends Mojang's own key at the root, and that has always been read.
 
 ## The shapes the proxies send
-"Measured" is what Velocity 4.4.1 sent in spike S7's rig, with its default texts; "read" is the proxy's source on 2026-12-28.
+"Measured" is what Velocity 4.4.1 sent in spike S7's rig, with its default texts, on the direct way (P18.40, and P18.41 with the rule built); "read" is the proxy's source on 2026-12-28.
 
 | Proxy | When | The text | The key counts | |
 |---|---|---|---|---|
-| Velocity 4.4.1 | the server refuses the login | `"Unable to connect to lobby: "` and one part, the server's text | yes | measured (IP ban, whitelist); read, `ConnectedPlayer.java:743` |
-| | the server kicks a bot that is on | `"You were kicked from lobby: "` and one part, the server's text | yes | measured (the server stops); read, `ConnectedPlayer.java:734` |
+| Velocity 4.4.1 | the server refuses the login | `"Unable to connect to lobby: "` and one part, the server's text | yes | measured (ban, IP ban, whitelist); read, `ConnectedPlayer.java:743` |
+| | the server kicks a bot that is on | `"You were kicked from lobby: "` and one part, the server's text | yes | measured (ban, IP ban, a second login through another proxy, `/kick`, the server stops); read, `ConnectedPlayer.java:734` |
+| | either, and the server's text is itself unstyled words with parts | the server's words joined to the sentence, and their parts now the root's: `"You were kicked from lobby: Put off by "` and one part | yes, if one of them alone is a translation | measured (below, the detour); read, Adventure 5.2.0's `ComponentCompaction` |
 | | `kick-existing-players` puts the older session off | the bare key `multiplayer.disconnect.duplicate_login` | yes, at the root | read, `VelocityServer.java:754` |
 | | its own refusals | words alone | no | measured |
 | Velocity before 2026-01-25 (its pull request 1108) | both of the first two | an empty root, and as its parts `"You were kicked from "`, the server's name, `": "`, the server's text | yes | read: the old texts at `7ffa43f0`, and how Adventure fills them (`TranslatableComponentRenderer`) |
@@ -64,11 +65,15 @@ An owner can change every one of these sentences. As long as the server's text g
 - **An operator's `/kick` words** are plain text, one string at the root.
 - **Chat** never becomes a kick.
 
-One roundabout way exists, on a server without a proxy in front (reasoned, not run). Minecraft puts the names of entities in place of a selector (`@e[…]`) in an operator's words, and an entity's name can be a translation if somebody gave it one by command or in creative mode. An operator who kicks the bot with such a selector gives the text a translation as a direct part. Until now such a kick was a passing fault; now it can stop or pause the bot. It takes an operator's own command, and an operator can ban the bot anyway, so it's accepted. Behind a proxy that part is a part of a part and doesn't count.
+One roundabout way exists, measured on Paper with Velocity in front and without a proxy. Minecraft puts the names of entities in place of a selector (`@e[…]`) in an operator's words, and an entity's name can be a translation if somebody gave it one by command or in creative mode. An operator who kicks the bot with such a selector gives the text a translation as a direct part. Until now such a kick was a passing fault; now it can stop or pause the bot. It takes an operator's own command, and an operator can ban the bot anyway, so it's accepted.
+
+Behind Velocity that part would be a part of a part, but Velocity joins the server's unstyled words to its own sentence, and the part moves up with them. So **"a part of a part is never looked at" is about the text as it arrives:** a proxy can lift a server's nested part to the root before that. Only the server and its plugins write such a text, so it gives nobody else a key.
 
 **What a wrong reading costs,** either way: a bot that stops or pauses until someone resets or resumes it, or one that tries again after a wait. No reading of a kick gives anyone access to anything.
 
 **The tests** hold both halves. `map::tests::a_kick_in_a_proxys_words_is_read_for_what_the_server_said` has each shape of the table that carries a key, and `kick::tests::a_kick_in_a_proxys_words_ends_the_session_as_the_servers_kick` the bytes of one in each state of the connection, through azalea's own reader. `map::tests::nothing_but_the_two_places_changes_a_kicks_class` goes through every pair of ways to hold a key elsewhere, for every key that means something, around every other key and under every kind of root. It fails when the rule takes the first of several keys, looks one level deeper, or looks under another kind of root (each tried).
+
+**On a real proxy** (2026-12-28, `spikes/s7-bedrock/elsewhere.sh`): a whole agent ran a bot through one Velocity, and its account logged in through a second one in front of the same server. Before the rule the bot was back after 9.2 seconds and put the second login off. With it the bot paused at the kick, the second login stayed its whole minute, and the bot hadn't come back 30 seconds after it left. A ban, an IP ban and the whitelist read as such behind the proxy, while on and at the login after it; an operator's kick, a stopped server and the proxy's own refusals stayed passing faults.
 
 ## Consequences
 - Behind Velocity and Gate a ban, an IP ban, the whitelist, a refused version and a second login are read as what they are.
