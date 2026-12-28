@@ -54,9 +54,9 @@ When it doesn't begin, or stops:
 - **The server didn't answer the plugin's question.** There the first click would only close the menu, so your command isn't even sent.
 - **A menu was already open** that the bot hadn't asked for, or yours was still changing after ten seconds.
 - **The menu shows an item like the bot's** in a slot that isn't free. A stack would land on it, and that is a click on the menu's button.
-- **Another menu takes its place,** or it closes. The clicks stop. One that was already on its way may still land in the new menu, and nothing can call it back.
+- **Another menu takes its place,** also while yours still settles, or it closes. The clicks stop. One that was already on its way may still land in the new menu, and nothing can call it back.
 
-It clicks no slot that held something when the menu had opened. What it can't tell is a button of the very same item that a menu puts into a free slot later. Each stack goes slot to slot, two clicks a stack, as a Bedrock client sends it, and never several in one request. It refuses commands that look as if they sell at once, such as `/sellall`; it can't know every plugin's, so name one that only opens a menu.
+It clicks no slot that held something when the menu had opened. Two things it can't tell: a button of the very same item that a menu puts into a free slot later, and a menu that the server opens anew with the same title and size, which looks like the same one to a Bedrock client. Each stack goes slot to slot, two clicks a stack, as a Bedrock client sends it, and never several in one request. It refuses commands that look as if they sell at once, such as `/sellall`; it can't know every plugin's, so name one that only opens a menu.
 
 ### Two visits with one login
 
@@ -77,7 +77,7 @@ It's ViaProxy's own Bedrock login: Microsoft's device code. Neither this tool no
 
 ### A crash's copy of the memory
 
-Docker Desktop's Linux writes the whole memory of a program that crashes into a folder of Windows', **`%TEMP%\wsl-crashes`**, and keeps the last ten. A crash of ViaProxy would have the login in it, and the tool deletes only its own folder. So the container forbids such a dump in three ways (`compose.yaml`, `translator/run.sh`). **If a run ended oddly, look into that folder all the same:** a file from the time of your run with `java` in its name is one, so delete it. Files from other times and of other programs aren't this tool's.
+Docker Desktop's Linux writes the whole memory of a program that crashes into a folder of Windows', **`%TEMP%\wsl-crashes`**, and keeps the last ten. A crash of ViaProxy would have the login in it, and the tool deletes only its own folder. So the container forbids such a dump (`ulimits` in `compose.yaml`). In the rig none appeared when its Java was killed; without that limit one did, with a limit of 0 too. **If a run ended oddly, look into that folder all the same:** a file from the time of your run with `java` in its name is one, so delete it. Files from other times and of other programs aren't this tool's.
 
 ### Its log
 
@@ -104,7 +104,7 @@ Whether a proxy such as Velocity stands in front of the server is **a guess**: f
 
 ## What can go wrong at a real server
 
-Most likely first. None of it could be tried with a real server or a real account; for 1, 3, 4 and 6 the tool's own words were tried on the rig.
+Most likely first. None of it could be tried with a real server or a real account; for 1, 3, 4, 6 and 11 the tool's own behaviour was tried on the rig.
 
 1. The server doesn't take connections this way. ViaProxy speaks only the newest transport: TCP on the Bedrock port to find the server, then WebRTC over UDP. An older Geyser speaks only the old one, and a firewall may leave the TCP port closed. Step 3 finds this before any login.
 2. The server isn't on Bedrock 1.26.70, the one version ViaProxy 3.5.1 speaks. The tool warns and tries.
@@ -116,7 +116,7 @@ Most likely first. None of it could be tried with a real server or a real accoun
 8. The server checks its players in a way the translator fails, and kicks it. The summary has the words.
 9. **Microsoft stops a new spare account** and wants a phone number or another check (concluded, not seen). The tool only says that the login failed. Log in at xbox.com with it first.
 10. Microsoft refuses the login: ViaProxy uses the Android game's own client ID, which is out of our hands.
-11. **A server with a certificate:** the join goes over HTTPS then. That hasn't been tried yet, not even in the rig.
+11. **A server with a certificate:** the join goes over HTTPS then. That worked in the rig, with Geyser and a certificate only the rig trusts, and has never been tried with a real one.
 12. The PC's clock is wrong by minutes, and the tokens count as expired.
 
 ## The rig
@@ -134,4 +134,4 @@ bash rig/run.sh down
 
 Its made-up login has a folder of its own, `target/s7-login-rig/`, and the rig refuses to start while `target/s7-login/account` exists: no test ever comes near a real login. Each run's output is in a new folder under `target/s7-login-tests/`.
 
-`bash rig/run.sh dump` is the control for the crash dumps, with programs that hold no login: it shows which of the three locks holds. It may leave dumps in `%TEMP%\wsl-crashes`; it names them, and you delete them.
+`bash rig/run.sh dump` is the control for the crash dumps, with programs that hold no login: it shows that the limit in `compose.yaml` holds, and that neither a limit of 0 nor Java's own switch does. It leaves dumps in `%TEMP%\wsl-crashes`; it names them, and you delete them.
