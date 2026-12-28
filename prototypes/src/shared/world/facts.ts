@@ -200,7 +200,7 @@ export function cannotTake(world: World, bot: Bot, from: number): string | null 
   }
   return isKnownHere(world, bot, from)
     ? null
-    : `What's ${whereIs(from)} isn't known right now, so it can't be moved.`;
+    : "What's in that slot isn't known right now, so it can't be moved.";
 }
 
 /** The same for putting it into `to`. */
@@ -214,7 +214,7 @@ export function cannotPut(world: World, bot: Bot, from: number, to: number): str
   }
   return isKnownHere(world, bot, to)
     ? null
-    : `What's ${whereIs(to)} isn't known right now, so nothing can go there.`;
+    : "What's in that slot isn't known right now, so nothing can go there.";
 }
 
 /** The facts of a bot nothing was told of yet. */
@@ -765,6 +765,12 @@ export const isPlaceKnown = (world: World, bot: Bot): boolean => {
 /** Whether the app has no connection to the fleet: all it shows is what came last, and nothing can be sent. */
 export const isLost = ({ facts }: World): boolean => facts?.lostSince != null;
 
-/** Whether the page has read `bot`'s balance, and not only the server's own text. */
-export const isBalanceRead = (world: World, bot: Bot): boolean =>
-  readingOf(world, bot, "balance").is === "read";
+/** Whether the values of `bot`'s sidebar are those of now. They fade as a slot does. */
+export const areValuesKnown = (world: World, bot: Bot): boolean => {
+  const since = factsOf(world, bot.name)?.placeGone ?? null;
+  return since === null || world.life.now - since <= FADES_AFTER;
+};
+
+/** Whether the page has read the value `id` of `bot`, and not only the server's own text, and knows it now. */
+export const isRead = (world: World, bot: Bot, id: ValueId): boolean =>
+  readingOf(world, bot, id).is === "read" && areValuesKnown(world, bot);

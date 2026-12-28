@@ -731,6 +731,15 @@ const CHECKS = {
       expect(!/has \d/.test(words), `the payout says "${words}"`);
     },
   },
+  // Its values are the last known then, so the payout's line doesn't have one as if it were now.
+  "a-balance-of-before": {
+    async does(page) {
+      await make(page, "It changed worlds: nothing is known, for 14 seconds");
+      await page.waitForTimeout(10_800);
+      const words = await part(page, "background-task").filter({ hasText: "Pay out" }).innerText();
+      expect(!/has \d/.test(words), `the payout says "${words}"`);
+    },
+  },
   "the-lobby-is-seen": {
     options: ["a", "b", "c"],
     closed: true,
@@ -885,6 +894,24 @@ const CHECKS = {
       await isAtRest(page);
       const label = await beside.getAttribute("aria-label", { timeout: 3000 });
       expect(label.startsWith("Bread, 12"), `it says "${label}"`);
+    },
+  },
+  // An item with all it can say, a name, enchantments, uses and its two buttons: all of it fits its room.
+  "pinned-in-sight": {
+    option: "c",
+    w: 800,
+    async does(page) {
+      await cell(page, PICKAXE).click();
+      await page.waitForTimeout(400);
+      const out = await part(page, "in-inventory")
+        .locator("section")
+        .first()
+        .evaluate((room) => {
+          const its = room.getBoundingClientRect().bottom;
+          const edge = room.parentElement.getBoundingClientRect().bottom;
+          return Math.round(its - edge);
+        });
+      expect(out <= 1, `the room is ${out} px longer than its place`);
     },
   },
   "a-sale-beside-the-stars": {

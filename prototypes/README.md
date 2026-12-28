@@ -40,7 +40,7 @@ Then open `http://localhost:5190`.
 | `node scripts/shots-d3.mjs` | D3's screenshots, into `target/shots/d3/` |
 | `node scripts/shots-d4.mjs` | D4's screenshots, into `target/shots/d4/`; words take only the ways with one of them in their title, such as `"in b"`. With the user's own file there, the task is walked in it too (`…-mine-…`) |
 | `node scripts/task-d4.mjs` | Does D4's task in each option, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, into `target/shots/d4/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone. About three minutes |
-| `node scripts/check-d4.mjs` | Checks that a move always ends, landed or back where it was, whatever happens meanwhile, what each right may do, and that nothing is made up or called empty because it stopped being known. About two minutes |
+| `node scripts/check-d4.mjs` | Checks that a move always ends, landed, back where it was or said to be unclear, whatever happens meanwhile, what each right may do, that nothing is made up, counted or called empty because it stopped being known, and that what matters is in sight at 800×600. Names take only those checks, and `--file=…` another build, such as the one before a change. About five minutes |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`, and leave the other pictures. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
 | `node scripts/task-d6.mjs` | Does D6's task as a Member, an Admin, the Owner and the Owner at their very first time, by mouse and by keyboard alone, in both windows, counts its pages and clicks, and checks that every stop on the way shows its focus, into `target/shots/d6/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `member`, `admin`, `owner` or `first-time` that one alone. About ten minutes |
 | `node scripts/measure-d6.mjs` | Measures the welcome, the connection and what else D6 adds to the motion: when each part begins and stands at speed 1. Then it ends the welcome by a press and by keys. Into `target/shots/d6/measured.md` |
@@ -136,7 +136,7 @@ What may move, and when (D2-7, D2-8):
 ## Trying the bot's page
 Choose **D4 · The bot's page** in the bar, or open the file with `#topic=d4`. It opens BerryBot's page, as its owner.
 
-**The task: “BerryBot is selling. Is it healthy? How much money does it have? Put its bread into the hand it doesn't use. And what did the server last tell it?”** Do it in **A**, in **B** and in **C**; each starts from the same moment, and so does **Start over**. The bread is in the bag, and the hand it doesn't use is the slot with the shield.
+**The task: “BerryBot is selling. Is it healthy? How much money does it have? Put its bread into the hand it doesn't use. And what did the server last tell it?”** Do it in **A**, in **B** and in **C**; each starts from the same moment, and so does **Start over**. The bread is in the inventory, and the hand it doesn't use is the slot with the shield.
 
 An item is moved in three ways:
 
@@ -144,27 +144,34 @@ An item is moved in three ways:
 - **By the keys:** the Tab key stops at the grid once, and the arrows go from slot to slot. **Enter** lifts the item, the arrows carry it, **Enter** puts it down, and **Escape** leaves it where it was.
 - **Press it,** then **Move it**, then press the slot it should go to.
 
-It hangs over its goal until the server has answered, and goes back if it's refused. Everything about an item stands beside it when you point at it or reach it by the keys. A press keeps that open.
+Two slots change places, also where both hold the same: nothing is ever laid onto a stack. The item stays drawn in its own slot, with a mark on it and one on its goal, until it's really there. While the job uses the inventory the move waits, with an hourglass. Before something the bot wears comes off, or something leaves its offhand, the page asks. The slot its job uses can't be moved (BerryBot's first), nor can one that isn't known.
+
+Everything about an item stands beside it when you point at it or reach it by the keys. A press keeps that open.
 
 ### What to look at on the way
-- **The switches** are in the tuning panel under **The bot's page**: which of the nine values show, on the page and on the overview's cards, who may move items and what happens while the job uses the inventory, where the bot stands, the live view and its ground, the edition, and health on the cards. They change the page at once.
+- **The switches** are in the tuning panel under **The bot's page**: which of the nine values show, on the page and on the overview's cards, who may move items and what happens while the job uses the inventory, where the bot stands, what a stopped bot shows, who gets the live view of a shared bot, the live view and its ground, the edition, and health on the cards. They change the page at once.
 - **In B** everything without a place on the stage opens over it, one at a time: the inventory, the chat with its history, the job (press the job's line over the stage) and the timeline. Escape, × and a press beside it close it.
 - **In C** the rooms are one stop for the Tab key, and the left and right arrows change the room. A dot on a room's name says something new happened there: a line of the server's or one with the bot's name in the chat, an event that isn't another sale, a new kind of item. A link can open a room: `#topic=d4&o=c&room=inventory`.
-- **SproutBot** was never online, and **Miner_2** is `sam`'s: what you may do with it is **Your right** in the bar.
+- **SproutBot** was never online, and **Miner_2** is `sam`'s: what you may do with it is **Your right** in the bar. What you may not do says who can change that.
+- **Stop** leaves nothing of what a bot had on its page, since its server keeps nothing either. **A stopped bot shows** in the panel compares that with what it last carried.
 - By itself, BerryBot farms, sells, eats, gets hurt now and then, and opens a chest for a few seconds about once a minute.
 
 ### What “Make it happen” offers
 | To see | Do this |
 |---|---|
-| Armor and offhand that aren't known, and how they fade after ten seconds | **It opens a chest for 15 seconds** |
+| A bot that's online and not doing its job | **The server restarts: into the lobby and back**, **Move it off its spot** |
+| Armor and offhand that aren't known: nothing changes for ten seconds, then they fade | **It opens a chest for 15 seconds** |
 | Hearts that go and come back | **It takes damage**, **It dies and comes back** |
 | Ten hearts that are worth 40 | **The server raises its health to 40** |
 | A slot, or everything, that isn't known any more | **One slot isn't known any more**, **It changed worlds** |
 | A bot from which nothing comes | **Its machine is too old for live facts** |
 | Everything as last known | **The connection to the fleet drops**. The whole fake world stands still until it's back |
 | A value in the server's own words, and one that's gone from the sidebar | **Its balance can't be read**, **The sidebar has no line “Stars” any more** |
-| A move that's refused, waits, or pauses the job | **The job uses the inventory now**, with the switch **When the job is using the inventory** |
-| A move the server takes back | **The server refuses the next move**, then move something |
+| A text of the server's that's too long for its place: the rest is behind its “?” | **The balance's line is very long** |
+| A move that waits, is refused, or pauses the job | **The job uses the inventory now**, with the switch **When the job is using the inventory** |
+| A move the server takes back | **The server refuses the next move**, then move something; or put bread on its head |
+| A move nobody knows the end of | **The next move's answer gets lost**, then move something |
+| Items that can't be moved, as somebody plays as the bot | **sam plays as this bot**, and **sam hands it back** |
 
 ## Trying the first run
 Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.
@@ -408,9 +415,9 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | The column | `column`, `column-fold`, `all-bots`, `bot-row`, `add-bot`, `user-menu`, `nav-accounts`, `nav-servers`, `nav-workshop`, `nav-admin` |
 | The overview | `overview`, `overview-summary`, `bot-card`, `bot-doing`, `power-button`, `quick-action`, `vitals`, `health`, `hunger` |
 | A bot's page | `bot-page`, `bot-parts`, `bot-header`, `take-over`, `sign-in-button`, `live-view`, `chat`, `chat-line`, `chat-input`, `chat-send`, `timeline`, `event`, `status`, `stars`, `last-payout`, `inventory`, `item-slot`, `lone-slot`, `quick-actions`, `status-line`, `progress`, `settings-button`, `set-up-like`, `set-up-like-window`, `set-up-like-choice`, `set-up-like-note`, `preset-off`, `no-preset` |
-| D4, in every option | `slim-head`, `nothing-new`, `never-online`, `job-line`, `values`, `value-balance`, `value-gems`, `value-stars`, `value-kills`, `value-deaths`, `value-clan`, `value-ping`, `value-keyall`, `value-played`, `value-reason`, `no-values`, `card-values`, `not-known`, `place`, `copy-place`, `show-place`, `hide-place`, `view-switch`, `view-frame`, `view-ground` |
-| D4: the inventory | `inventory-grid`, `worn`, `bag`, `hotbar-row`, `hotbar`, `wear`, `move-line`, `item-tip`, `item-details`, `item-enchantments`, `item-lore`, `item-uses`, `item-uncertain`, `move-item`, `unpin-item` |
-| D4, option B | `job-strip`, `game-stage`, `stage-chat`, `stage-sidebar`, `open-chat`, `open-inventory`, `open-timeline`, `over-stage`, `over-inventory`, `over-chat`, `over-job`, `over-timeline`, `close-over`, `beside-it` |
+| D4, in every option | `slim-head`, `nothing-new`, `never-online`, `job-line`, `values`, `value-balance`, `value-gems`, `value-stars`, `value-kills`, `value-deaths`, `value-clan`, `value-ping`, `value-keyall`, `value-played`, `value-reason`, `no-values`, `card-values`, `not-known`, `not-online`, `not-at-work` (A), `place`, `copy-place`, `show-place`, `hide-place`, `view-switch`, `view-needs`, `view-frame`, `view-ground` |
+| D4: the inventory | `inventory-grid`, `worn`, `slots-used`, `bag`, `hotbar-row`, `hotbar`, `offhand-beside` (B and C), `wear`, `on-its-way`, `move-line`, `worn-question`, `take-it-off`, `leave-it-on`, `item-tip`, `item-details`, `given-name`, `item-enchantments`, `item-lore`, `item-uses`, `item-uncertain`, `move-item`, `unpin-item` |
+| D4, option B | `job-strip`, `next-step`, `earned-today`, `game-stage`, `stage-says`, `stage-chat`, `stage-sidebar`, `open-chat`, `open-inventory`, `open-timeline`, `over-stage`, `over-inventory`, `over-chat`, `over-job`, `over-timeline`, `close-over`, `beside-it` |
 | D4, option C | `glance`, `rooms`, `room-job`, `room-inventory`, `room-chat`, `room-view`, `room-news`, `in-job`, `in-inventory`, `in-chat`, `in-view`, `item-beside` |
 | D3, option A: the job | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `job-needs-you`, `set-by-owner`, `item-field` |
 | D3, option A: its spot | `spot`, `spot-line`, `spot-room`, `off-its-spot`, `use-position` |

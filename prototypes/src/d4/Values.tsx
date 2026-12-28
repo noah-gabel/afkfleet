@@ -15,7 +15,7 @@ import { isLost, type Reading } from "../shared/world/facts";
 import { serverNameOf } from "../shared/world/jobs";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { missingWords, useReadable, useReadings, useSwitches, useTold } from "./told";
+import { FADED, missingWords, useReadable, useReadings, useSwitches, useTold } from "./told";
 
 /** `figures`: large, under their names, for a card. `line`: small, in a row, for a band. `sidebar`: a list. */
 type Form = "figures" | "line" | "sidebar";
@@ -50,7 +50,7 @@ export function Values({ bot, form }: { bot: Bot; form: Form }) {
       data-name="values"
       data-last={isLast || undefined}
       className={cx(
-        areValuesLast && "italic opacity-70",
+        areValuesLast && FADED,
         form === "figures" && "flex flex-wrap items-start gap-x-6 gap-y-2",
         form === "line" && "flex flex-wrap items-baseline gap-x-4 gap-y-0.5",
         form === "sidebar" && "grid",

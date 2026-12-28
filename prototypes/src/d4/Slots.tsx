@@ -20,6 +20,7 @@ import {
   isOrAre,
   OFFHAND,
   placeOf,
+  SAYS_FOR,
   WORN_FROM,
 } from "../shared/world/facts";
 import type { Bot, Item } from "../shared/world/types";
@@ -104,22 +105,24 @@ export function Slots({
   const cannot = useCannotMove(bot, told);
   const grid = useRef<HTMLDivElement>(null);
   const row = useSlots();
-  const [stop, setStop] = useState<number>(only === "hotbar" ? bot.held : BAG_FROM);
+  const [reached, setStop] = useState<number>(only === "hotbar" ? bot.held : BAG_FROM);
   const [pointed, setPointed] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
-  /** What went wrong before anything was sent; over once something else happens. */
-  const [failed, setFailed] = useState<{ text: string; after: number | null } | null>(null);
+  /** What went wrong before anything was sent; over once something else happens, and after a while. */
+  const [failed, setFailed] = useState<Failed | null>(null);
   /** A move that would take something off the bot, before anything is sent. */
   const [asked, setAsked] = useState<{ from: number; to: number } | null>(null);
   const { slots, menu, move, said } = told;
   const items = slots.map((one) => one.item);
   const hasOffhand = items[OFFHAND] != null;
+  // The offhand's cell beside the hotbar goes once it's empty: the Tab key has to come in elsewhere then.
+  const stop = only === "hotbar" && reached === OFFHAND && !hasOffhand ? bot.held : reached;
   const rows = only !== "hotbar" ? WHOLE : hasOffhand ? HOTBAR_AND_OFFHAND : HOTBAR_ALONE;
   /** This grid sent the last move, so it says how that ended. */
   const sent = useRef(false);
   useStacks(grid, items, undefined, true);
   const fail = (text: string) => {
-    setFailed({ text, after: said?.id ?? null });
+    setFailed({ text, after: said?.id ?? null, at: world.life.now });
     if (only === "hotbar") {
       note(text);
     }
@@ -292,7 +295,16 @@ export function Slots({
       }}
     />
   );
-  const line = lineOf({ bot, told, lifted, failed, cannot });
+  const isOver = failed !== null && world.life.now - failed.at >= SAYS_FOR;
+  const line = lineOf({
+    bot,
+    told,
+    lifted,
+    failed: isOver ? null : failed,
+    cannot,
+    // Its buttons say what can be done with it, and beside the grid there's no room for both.
+    hints: beside === undefined || pinned === null,
+  });
   const anchorOf = (at: number) => grid.current?.querySelector(`[data-cell="${at}"]`) ?? null;
   const status = (
     <p
@@ -405,6 +417,13 @@ export function Slots({
   );
 }
 
+/** Why a move wasn't sent, when that was, and after which of the moves that were. */
+interface Failed {
+  text: string;
+  after: number | null;
+  at: number;
+}
+
 /** How full it is, as far as that can be said: a slot that isn't known is never counted. */
 function countWords({ slots, quiet, isLast }: BotTold): string | null {
   const main = slots.slice(0, WORN_FROM);
@@ -429,12 +448,15 @@ function lineOf({
   lifted,
   failed,
   cannot,
+  hints,
 }: {
   bot: Bot;
   told: BotTold;
   lifted: number | null;
-  failed: { text: string; after: number | null } | null;
+  failed: Failed | null;
   cannot: string | null;
+  /** While nothing is going on it says what one can do. */
+  hints: boolean;
 }): { text: string; strong: boolean } {
   const itemAt = (at: number) => slots[at]?.item ?? null;
   if (move !== null) {
@@ -469,7 +491,7 @@ function lineOf({
   }
   return {
     strong: false,
-    text: "Drag an item to move it. Click an item to keep its description open.",
+    text: hints ? "Drag an item to move it. Click an item to keep its description open." : "",
   };
 }
 

@@ -11,7 +11,7 @@ import { useComing } from "../../shared/motion/useComing";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
 import { useBrings, usePreset } from "../../shared/preset";
 import { Button, cx, Panel, Switch } from "../../shared/ui";
-import { bodyOf, isBalanceRead, readingOf } from "../../shared/world/facts";
+import { bodyOf, isRead } from "../../shared/world/facts";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import type { JobSetup } from "../own";
@@ -89,8 +89,8 @@ function BackgroundTask({
   const wants = id === "payout" && on ? payoutWants(setup.payout) : null;
   const unready = wants !== null;
   const state = taskState(bot, id, world.clock, {
-    balance: isBalanceRead(world, bot),
-    stars: readingOf(world, bot, "stars").is === "read",
+    balance: isRead(world, bot, "balance"),
+    stars: isRead(world, bot, "stars"),
     hunger: bodyOf(world, bot).hunger !== null,
   });
   const today = doneToday(bot, id, id);

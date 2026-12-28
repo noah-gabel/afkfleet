@@ -8,6 +8,7 @@ import { useControls, useManages } from "../frame/rights";
 import { isOnline, NEVER_ONLINE } from "../shared/bot/state";
 import { usePreset, useReads } from "../shared/preset";
 import {
+  areValuesKnown,
   type Body,
   CELLS,
   carried,
@@ -115,7 +116,7 @@ export function useTold(bot: Bot): BotTold {
     quiet,
     isHidden: quiet === "never-online" || (quiet === "offline" && stopped === "gone"),
     isLast,
-    areValuesLast: isLast || knownSince(placeGone) === "faded",
+    areValuesLast: isLast || !areValuesKnown(world, bot),
     menu:
       quiet === null && worn.every(isGone) && main.every(({ is }) => is === "known")
         ? worn.every(({ is }) => is === "faded")
