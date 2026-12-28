@@ -50,7 +50,9 @@ impl World {
             _ if self.open.is_some() => Answer::Unclear,
             None => Answer::Unasked,
             Some(Outcome::Answered { .. }) => Answer::Yes,
-            Some(Outcome::None) if self.asked.iter().all(|outcome| *outcome == Outcome::None) => Answer::No,
+            Some(Outcome::None) if self.asked.iter().all(|outcome| *outcome == Outcome::None) => {
+                Answer::No
+            }
             Some(Outcome::None) => Answer::Unclear,
         }
     }
@@ -65,16 +67,31 @@ impl World {
     }
 
     fn is_untouched(&self) -> bool {
-        self.asked.is_empty() && self.statistics.is_empty() && self.open.is_none() && self.open_statistics.is_none()
+        self.asked.is_empty()
+            && self.statistics.is_empty()
+            && self.open.is_none()
+            && self.open_statistics.is_none()
     }
 
     /// How many of its questions were answered, and whether one was still out.
     fn count(&self) -> String {
         if self.asked.is_empty() {
-            return if self.open.is_some() { "the first question was still open".into() } else { "no question was asked".into() };
+            return if self.open.is_some() {
+                "the first question was still open".into()
+            } else {
+                "no question was asked".into()
+            };
         }
-        let open = if self.open.is_some() { ", and one more was still open" } else { "" };
-        format!("{} of {} questions answered{open}", answered(&self.asked).len(), self.asked.len())
+        let open = if self.open.is_some() {
+            ", and one more was still open"
+        } else {
+            ""
+        };
+        format!(
+            "{} of {} questions answered{open}",
+            answered(&self.asked).len(),
+            self.asked.len()
+        )
     }
 }
 
@@ -93,11 +110,21 @@ impl Questions {
     pub fn take(&mut self, said: Said, numbers: &[u64], nanos: Option<u64>) {
         let now = &mut self.now;
         let nanos = nanos.unwrap_or_default();
-        let after = |from: u64| Outcome::Answered { after: Duration::from_nanos(nanos.saturating_sub(from)) };
+        let after = |from: u64| Outcome::Answered {
+            after: Duration::from_nanos(nanos.saturating_sub(from)),
+        };
         match said {
             Said::World => {
-                let passing = now.begun.map_or(!self.joined, |begun| Duration::from_nanos(nanos.saturating_sub(begun)) < PASSING);
-                let left = std::mem::replace(now, World { begun: Some(nanos), ..World::default() });
+                let passing = now.begun.map_or(!self.joined, |begun| {
+                    Duration::from_nanos(nanos.saturating_sub(begun)) < PASSING
+                });
+                let left = std::mem::replace(
+                    now,
+                    World {
+                        begun: Some(nanos),
+                        ..World::default()
+                    },
+                );
                 if !(passing && left.is_untouched()) {
                     self.before.push(left);
                 }
@@ -140,9 +167,15 @@ pub enum Login {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Status {
     NotAsked,
-    Shown { protocol: u32, version: String, https: bool },
+    Shown {
+        protocol: u32,
+        version: String,
+        https: bool,
+    },
     /// It answers, and says nothing of itself.
-    Unnamed { https: bool },
+    Unnamed {
+        https: bool,
+    },
     None(&'static str),
 }
 
@@ -184,7 +217,13 @@ pub struct Menu {
 
 impl Menu {
     pub const fn new(stacks: usize) -> Self {
-        Self { stacks, rows: None, steps: Vec::new(), how: How::NotBegun("the visit ended before it"), all_back: None }
+        Self {
+            stacks,
+            rows: None,
+            steps: Vec::new(),
+            how: How::NotBegun("the visit ended before it"),
+            all_back: None,
+        }
     }
 }
 
@@ -234,7 +273,10 @@ impl Findings {
         let mut signs: Vec<String> = Vec::new();
         if let Some((_, own)) = self.commands.as_ref().filter(|(_, own)| !own.is_empty()) {
             let own: Vec<String> = own.iter().map(|name| format!("`/{name}`")).collect();
-            signs.push(format!("it offers {}, a proxy's own command (a plugin could have the same)", own.join(", ")));
+            signs.push(format!(
+                "it offers {}, a proxy's own command (a plugin could have the same)",
+                own.join(", ")
+            ));
         }
         if self.kicks.iter().any(|kick| is_a_proxys(&kick.words)) {
             signs.push("a kick is worded as Velocity or BungeeCord words its own".into());
@@ -264,9 +306,17 @@ impl Findings {
             ("The server's edition and version", self.edition()),
             ("The login", self.login_words().into()),
             ("In the world", self.stay()),
-            ("Does the server answer the plugin's question?", self.answer()),
+            (
+                "Does the server answer the plugin's question?",
+                self.answer(),
+            ),
             ("The way in reserve, `/geyser statistics`", self.reserve()),
-            ("How far it shows", self.questions.distance.map_or("not seen".into(), |chunks| format!("{chunks} chunks (worked out from what Geyser says)"))),
+            (
+                "How far it shows",
+                self.questions.distance.map_or("not seen".into(), |chunks| {
+                    format!("{chunks} chunks (worked out from what Geyser says)")
+                }),
+            ),
             ("A proxy in front?", self.proxy_words()),
         ] {
             let _ = writeln!(out, "- **{what}:** {found}");
@@ -276,15 +326,31 @@ impl Findings {
             let _ = writeln!(out, "No kick.");
         }
         for kick in &self.kicks {
-            let words = if kick.words.is_empty() { "(without a word)" } else { &kick.words };
-            let _ = writeln!(out, "- {} after the connection began: \"{words}\"", seconds(kick.after));
+            let words = if kick.words.is_empty() {
+                "(without a word)"
+            } else {
+                &kick.words
+            };
+            let _ = writeln!(
+                out,
+                "- {} after the connection began: \"{words}\"",
+                seconds(kick.after)
+            );
         }
         if let Some(menu) = &self.menu {
             menu.write(&mut out);
         }
         if !self.held.is_empty() {
-            let held: Vec<String> = self.held.iter().map(|(kind, count)| format!("{count} × {kind}")).collect();
-            let _ = writeln!(out, "\nWarnings and errors of the translator that weren't shown, by kind: {}.", held.join(", "));
+            let held: Vec<String> = self
+                .held
+                .iter()
+                .map(|(kind, count)| format!("{count} × {kind}"))
+                .collect();
+            let _ = writeln!(
+                out,
+                "\nWarnings and errors of the translator that weren't shown, by kind: {}.",
+                held.join(", ")
+            );
         }
         out
     }
@@ -293,8 +359,14 @@ impl Findings {
         match &self.status {
             Status::NotAsked => "not asked".into(),
             Status::None(why) => format!("no answer ({why})"),
-            Status::Unnamed { https } => format!("it answers and names no version, over {}", way(*https)),
-            Status::Shown { protocol, version, https } => format!(
+            Status::Unnamed { https } => {
+                format!("it answers and names no version, over {}", way(*https))
+            }
+            Status::Shown {
+                protocol,
+                version,
+                https,
+            } => format!(
                 "Bedrock {version}, protocol {protocol}, over {}",
                 way(*https)
             ),
@@ -313,9 +385,23 @@ impl Findings {
     }
 
     fn stay(&self) -> String {
-        let Some(joined) = self.joined else { return "never".into() };
-        let died = if self.died { "; the bot died there" } else { "" };
-        let stayed = self.stayed.map_or("until the visit was stopped".into(), |stayed| format!("for {} of {} s", stayed.as_secs(), self.wanted_stay.as_secs()));
+        let Some(joined) = self.joined else {
+            return "never".into();
+        };
+        let died = if self.died {
+            "; the bot died there"
+        } else {
+            ""
+        };
+        let stayed = self
+            .stayed
+            .map_or("until the visit was stopped".into(), |stayed| {
+                format!(
+                    "for {} of {} s",
+                    stayed.as_secs(),
+                    self.wanted_stay.as_secs()
+                )
+            });
         format!("after {}, {stayed}{died}", seconds(joined))
     }
 
@@ -352,9 +438,20 @@ impl Findings {
         }
         let of = before.len() + 1;
         for (at, world) in before.iter().enumerate() {
-            let _ = write!(out, "\n  - World {} of {of}, which the bot was moved out of: {}{}.", at + 1, world.count(), world.reserve());
+            let _ = write!(
+                out,
+                "\n  - World {} of {of}, which the bot was moved out of: {}{}.",
+                at + 1,
+                world.count(),
+                world.reserve()
+            );
         }
-        let _ = write!(out, "\n  - World {of} of {of}, where the visit ended: {}{}.", self.questions.now.count(), self.questions.now.reserve());
+        let _ = write!(
+            out,
+            "\n  - World {of} of {of}, where the visit ended: {}{}.",
+            self.questions.now.count(),
+            self.questions.now.reserve()
+        );
         out
     }
 
@@ -362,7 +459,9 @@ impl Findings {
         let asked = &self.questions.now.statistics;
         if asked.is_empty() {
             return match self.questions.now.answer() {
-                _ if self.questions.now.open_statistics.is_some() => "was tried, and nothing came".into(),
+                _ if self.questions.now.open_statistics.is_some() => {
+                    "was tried, and nothing came".into()
+                }
                 Answer::No => "not tried: the visit ended before it".into(),
                 Answer::Yes => "not needed".into(),
                 Answer::Unasked | Answer::Unclear => "not tried".into(),
@@ -387,12 +486,21 @@ impl Findings {
 
 impl Menu {
     fn write(&self, out: &mut String) {
-        let rows = self.rows.map_or(String::new(), |rows| format!(", a menu of {rows} rows"));
+        let rows = self
+            .rows
+            .map_or(String::new(), |rows| format!(", a menu of {rows} rows"));
         if let How::NotBegun(why) = self.how {
-            let _ = writeln!(out, "\n## Menu trial\n\nIt wasn't begun: {why}. Its command didn't go out, and nothing was sent to a menu.");
+            let _ = writeln!(
+                out,
+                "\n## Menu trial\n\nIt wasn't begun: {why}. Its command didn't go out, and nothing was sent to a menu."
+            );
             return;
         }
-        let _ = writeln!(out, "\n## Menu trial\n\n{} stacks{rows}. The tool clicked no slot that held something when the menu had opened.\n", self.stacks);
+        let _ = writeln!(
+            out,
+            "\n## Menu trial\n\n{} stacks{rows}. The tool clicked no slot that held something when the menu had opened.\n",
+            self.stacks
+        );
         if !self.steps.is_empty() {
             let _ = writeln!(out, "| Step | Fate | Took |\n| --- | --- | --- |");
         }
@@ -401,19 +509,30 @@ impl Menu {
             let _ = writeln!(out, "| {} | {} | {took} |", step.what, step.fate);
         }
         if self.steps.iter().any(|step| step.fate == "rejected") {
-            let _ = writeln!(out, "\n`rejected` alone is no failure: the slots didn't end as the click by itself would have left them. A menu that moves the stacks itself reads so. Go by where the stacks are.");
+            let _ = writeln!(
+                out,
+                "\n`rejected` alone is no failure: the slots didn't end as the click by itself would have left them. A menu that moves the stacks itself reads so. Go by where the stacks are."
+            );
         }
         match self.how {
             How::Stopped(why) => drop(writeln!(out, "\nIt stopped before its end: {why}.")),
-            How::Running => drop(writeln!(out, "\n**It was cut off in the middle, and nothing was taken back.** What still lay in the menu then is sold if the menu sells on closing; most others give it back.")),
+            How::Running => drop(writeln!(
+                out,
+                "\n**It was cut off in the middle, and nothing was taken back.** What still lay in the menu then is sold if the menu sells on closing; most others give it back."
+            )),
             How::Whole | How::NotBegun(_) => {}
         }
         let back = match self.all_back {
             Some(true) => "After the close every stack was back with the bot.",
-            Some(false) => "**After the close the stacks were NOT all back with the bot.** Look into the menu too.",
+            Some(false) => {
+                "**After the close the stacks were NOT all back with the bot.** Look into the menu too."
+            }
             None => "Whether every stack was back after the close wasn't seen.",
         };
-        let _ = writeln!(out, "\n{back}\n\n**Look into the account's inventory yourself, whatever stands here:** this is only what the bot saw.");
+        let _ = writeln!(
+            out,
+            "\n{back}\n\n**Look into the account's inventory yourself, whatever stands here:** this is only what the bot saw."
+        );
     }
 }
 
@@ -430,12 +549,17 @@ fn is_a_proxys(words: &str) -> bool {
         "The server you were previously on went down",
         "Could not connect to a default or fallback server",
     ];
-    BEGIN.iter().any(|begin| words.starts_with(begin)) || (words.starts_with("Your connection to ") && words.contains(" encountered a problem"))
+    BEGIN.iter().any(|begin| words.starts_with(begin))
+        || (words.starts_with("Your connection to ") && words.contains(" encountered a problem"))
 }
 
 /// How the first step of a join went, by which the transport does the rest of it.
 fn way(https: bool) -> &'static str {
-    if https { "HTTPS" } else { "plain HTTP: what a join sends there goes unencrypted, the login's Minecraft token too" }
+    if https {
+        "HTTPS"
+    } else {
+        "plain HTTP: what a join sends there goes unencrypted, the login's Minecraft token too"
+    }
 }
 
 fn answered(outcomes: &[Outcome]) -> Vec<Duration> {
@@ -457,7 +581,12 @@ fn took(outcomes: &[Outcome]) -> String {
         [one] => milliseconds(*one),
         [first, .., last] => {
             let middle = took.get(took.len() / 2).copied().unwrap_or(*last);
-            format!("{} in the middle, {} to {}", milliseconds(middle), milliseconds(*first), milliseconds(*last))
+            format!(
+                "{} in the middle, {} to {}",
+                milliseconds(middle),
+                milliseconds(*first),
+                milliseconds(*last)
+            )
         }
     }
 }
@@ -511,7 +640,14 @@ mod tests {
         assert_eq!(questions.distance, Some(10));
         assert_eq!(
             questions.now.asked,
-            [Outcome::Answered { after: Duration::from_millis(60) }, Outcome::Answered { after: Duration::from_millis(40) }]
+            [
+                Outcome::Answered {
+                    after: Duration::from_millis(60)
+                },
+                Outcome::Answered {
+                    after: Duration::from_millis(40)
+                }
+            ]
         );
     }
 
@@ -524,7 +660,12 @@ mod tests {
             (Said::Asks, &[8], 2 * SECOND),
             (Said::Answered, &[0, 0, 8], 2 * SECOND + 50_000_000),
         ]);
-        assert_eq!(questions.now.asked, [Outcome::Answered { after: Duration::from_millis(1050) }]);
+        assert_eq!(
+            questions.now.asked,
+            [Outcome::Answered {
+                after: Duration::from_millis(1050)
+            }]
+        );
     }
 
     #[test]
@@ -538,23 +679,38 @@ mod tests {
             (Said::AsksStatistics, &[], 9 * SECOND),
         ]);
         assert_eq!(questions.now.asked, [Outcome::None]);
-        assert_eq!(questions.now.statistics, [Outcome::Answered { after: Duration::from_millis(80) }]);
+        assert_eq!(
+            questions.now.statistics,
+            [Outcome::Answered {
+                after: Duration::from_millis(80)
+            }]
+        );
     }
 
     #[test]
     fn only_the_first_distance_is_the_servers_own() {
-        let questions = taken(&[(Said::Distance, &[10], 0), (Said::Distance, &[6], 1), (Said::DistanceAgain, &[9], 2)]);
+        let questions = taken(&[
+            (Said::Distance, &[10], 0),
+            (Said::Distance, &[6], 1),
+            (Said::DistanceAgain, &[9], 2),
+        ]);
         assert_eq!(questions.distance, Some(10));
     }
 
     /// Asked at `at` seconds and answered 60 ms later.
     fn answered_at(at: u64) -> [(Said, &'static [u64], u64); 2] {
-        [(Said::Asks, &[9], at * SECOND), (Said::Answered, &[0, 0, 9], at * SECOND + 60_000_000)]
+        [
+            (Said::Asks, &[9], at * SECOND),
+            (Said::Answered, &[0, 0, 9], at * SECOND + 60_000_000),
+        ]
     }
 
     fn found(lines: &[(Said, &[u64], u64)]) -> Findings {
         let mut found = whole();
-        let mut questions = Questions { joined: true, ..Questions::default() };
+        let mut questions = Questions {
+            joined: true,
+            ..Questions::default()
+        };
         for (said, numbers, nanos) in lines {
             questions.take(*said, numbers, Some(*nanos));
         }
@@ -565,7 +721,10 @@ mod tests {
     /// The one line of the summary that answers, with the lines below it.
     fn answer(found: &Findings) -> String {
         let text = found.write();
-        text.split("\n- **").find(|line| line.starts_with("Does the server answer")).unwrap().to_owned()
+        text.split("\n- **")
+            .find(|line| line.starts_with("Does the server answer"))
+            .unwrap()
+            .to_owned()
     }
 
     #[test]
@@ -574,17 +733,29 @@ mod tests {
         lines.extend(answered_at(1));
         lines.push((Said::Asks, &[10], 14 * SECOND));
         let text = answer(&found(&lines));
-        assert!(!text.contains("**yes**") && text.contains("**unclear**"), "{text}");
-        assert!(text.contains("1 of 1") && text.contains("one more was still open"), "{text}");
+        assert!(
+            !text.contains("**yes**") && text.contains("**unclear**"),
+            "{text}"
+        );
+        assert!(
+            text.contains("1 of 1") && text.contains("one more was still open"),
+            "{text}"
+        );
     }
 
     #[test]
     fn a_last_question_without_an_answer_is_no_yes() {
         let mut lines = vec![(Said::Distance, &[10][..], 0)];
         lines.extend(answered_at(1));
-        lines.extend([(Said::Asks, &[10][..], 14 * SECOND), (Said::NoAnswer, &[], 44 * SECOND)]);
+        lines.extend([
+            (Said::Asks, &[10][..], 14 * SECOND),
+            (Said::NoAnswer, &[], 44 * SECOND),
+        ]);
         let text = answer(&found(&lines));
-        assert!(!text.contains("**yes**") && text.contains("**unclear**") && text.contains("1 of 2"), "{text}");
+        assert!(
+            !text.contains("**yes**") && text.contains("**unclear**") && text.contains("1 of 2"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -592,10 +763,16 @@ mod tests {
         let mut lines = vec![(Said::Distance, &[10][..], 0)];
         lines.extend(answered_at(1));
         let text = answer(&found(&lines));
-        assert!(text.contains("**yes**, 1 of 1") && text.contains("chance"), "{text}");
+        assert!(
+            text.contains("**yes**, 1 of 1") && text.contains("chance"),
+            "{text}"
+        );
         lines.extend(answered_at(5));
         let text = answer(&found(&lines));
-        assert!(text.contains("**yes**, 2 of 2") && !text.contains("chance"), "{text}");
+        assert!(
+            text.contains("**yes**, 2 of 2") && !text.contains("chance"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -607,27 +784,52 @@ mod tests {
         lines.push((Said::World, &[], 20 * SECOND));
         // Moved, and gone before the first question there.
         let text = answer(&found(&lines));
-        assert!(!text.contains("**yes**") && text.contains("**not known**"), "{text}");
-        assert!(text.contains("World 1 of 2, which the bot was moved out of: 4 of 4"), "{text}");
-        assert!(text.contains("World 2 of 2, where the visit ended: no question was asked"), "{text}");
+        assert!(
+            !text.contains("**yes**") && text.contains("**not known**"),
+            "{text}"
+        );
+        assert!(
+            text.contains("World 1 of 2, which the bot was moved out of: 4 of 4"),
+            "{text}"
+        );
+        assert!(
+            text.contains("World 2 of 2, where the visit ended: no question was asked"),
+            "{text}"
+        );
         // Moved, and no answer there.
-        lines.extend([(Said::Asks, &[9][..], 21 * SECOND), (Said::NoAnswer, &[], 26 * SECOND)]);
+        lines.extend([
+            (Said::Asks, &[9][..], 21 * SECOND),
+            (Said::NoAnswer, &[], 26 * SECOND),
+        ]);
         let text = answer(&found(&lines));
-        assert!(text.contains("**no**") && !text.contains("**yes**"), "{text}");
-        assert!(text.contains("World 1 of 2, which the bot was moved out of: 4 of 4") && text.contains("World 2 of 2, where the visit ended: 0 of 1"), "{text}");
+        assert!(
+            text.contains("**no**") && !text.contains("**yes**"),
+            "{text}"
+        );
+        assert!(
+            text.contains("World 1 of 2, which the bot was moved out of: 4 of 4")
+                && text.contains("World 2 of 2, where the visit ended: 0 of 1"),
+            "{text}"
+        );
         // Moved, and answered there too.
         lines.truncate(10);
         lines.extend(answered_at(21));
         lines.extend(answered_at(25));
         let text = answer(&found(&lines));
-        assert!(text.contains("**yes**, 2 of 2 questions in the last of the 2 worlds"), "{text}");
+        assert!(
+            text.contains("**yes**, 2 of 2 questions in the last of the 2 worlds"),
+            "{text}"
+        );
     }
 
     #[test]
     fn a_question_the_bot_was_moved_away_from_is_named() {
         let mut lines = vec![(Said::Distance, &[10][..], 0)];
         lines.extend(answered_at(1));
-        lines.extend([(Said::Asks, &[10][..], 5 * SECOND), (Said::World, &[], 6 * SECOND)]);
+        lines.extend([
+            (Said::Asks, &[10][..], 5 * SECOND),
+            (Said::World, &[], 6 * SECOND),
+        ]);
         lines.extend(answered_at(7));
         let text = answer(&found(&lines));
         assert!(text.contains("World 1 of 2, which the bot was moved out of: 1 of 1 questions answered, and one more was still open"), "{text}");
@@ -638,26 +840,48 @@ mod tests {
     fn a_world_passed_through_within_a_second_is_none_of_its_own() {
         let mut lines = vec![(Said::Distance, &[10][..], 0)];
         lines.extend(answered_at(1));
-        lines.extend([(Said::World, &[][..], 5 * SECOND), (Said::World, &[], 5 * SECOND + 200_000_000)]);
+        lines.extend([
+            (Said::World, &[][..], 5 * SECOND),
+            (Said::World, &[], 5 * SECOND + 200_000_000),
+        ]);
         assert_eq!(found(&lines).questions.moves(), 1);
         lines.push((Said::World, &[], 8 * SECOND));
-        assert_eq!(found(&lines).questions.moves(), 2, "that one stood for a while");
+        assert_eq!(
+            found(&lines).questions.moves(),
+            2,
+            "that one stood for a while"
+        );
         // Before the join there was no world.
-        assert_eq!(taken(&[(Said::World, &[], 0), (Said::Distance, &[10], SECOND)]).moves(), 0);
+        assert_eq!(
+            taken(&[(Said::World, &[], 0), (Said::Distance, &[10], SECOND)]).moves(),
+            0
+        );
         assert_eq!(found(&[(Said::World, &[], 0)]).questions.moves(), 1);
     }
 
     #[test]
     fn a_server_that_cant_be_asked_is_named_as_that() {
         let text = answer(&found(&[]));
-        assert!(text.contains("**not asked**") && text.contains("named no view distance"), "{text}");
+        assert!(
+            text.contains("**not asked**") && text.contains("named no view distance"),
+            "{text}"
+        );
         for chunks in [1, 2] {
             let text = answer(&found(&[(Said::Distance, &[chunks], 0)]));
-            assert!(text.contains("**not asked**") && text.contains(&format!("only {chunks} chunk")) && text.contains("at least 3"), "{text}");
+            assert!(
+                text.contains("**not asked**")
+                    && text.contains(&format!("only {chunks} chunk"))
+                    && text.contains("at least 3"),
+                "{text}"
+            );
         }
         let mut never = found(&[]);
         never.joined = None;
-        assert!(answer(&never).contains("never came into the world"), "{}", answer(&never));
+        assert!(
+            answer(&never).contains("never came into the world"),
+            "{}",
+            answer(&never)
+        );
     }
 
     #[test]
@@ -665,20 +889,30 @@ mod tests {
         let mut found = whole();
         found.status = Status::Unnamed { https: false };
         let text = found.write();
-        assert!(text.contains("names no version") && text.contains("plain HTTP"), "{text}");
+        assert!(
+            text.contains("names no version") && text.contains("plain HTTP"),
+            "{text}"
+        );
     }
 
     #[test]
     fn plain_http_is_said_to_be_open() {
         let mut found = whole();
         assert!(!found.write().contains("unencrypted"));
-        found.status = Status::Shown { protocol: 2259, version: "26.70".into(), https: false };
+        found.status = Status::Shown {
+            protocol: 2259,
+            version: "26.70".into(),
+            https: false,
+        };
         assert!(found.write().contains("over plain HTTP") && found.write().contains("unencrypted"));
     }
 
     fn kicked(words: &str) -> Findings {
         let mut found = Findings::new(Duration::from_secs(120));
-        found.kicks.push(Kick { after: Duration::from_secs(3), words: words.into() });
+        found.kicks.push(Kick {
+            after: Duration::from_secs(3),
+            words: words.into(),
+        });
         found
     }
 
@@ -711,7 +945,11 @@ mod tests {
 
     fn whole() -> Findings {
         let mut found = Findings::new(Duration::from_secs(120));
-        found.status = Status::Shown { protocol: 2193, version: "1.26.70".into(), https: true };
+        found.status = Status::Shown {
+            protocol: 2193,
+            version: "1.26.70".into(),
+            https: true,
+        };
         found.login = Login::Fresh;
         found.joined = Some(Duration::from_millis(4200));
         found.stayed = Some(Duration::from_secs(120));
@@ -727,7 +965,17 @@ mod tests {
     #[test]
     fn the_summary_answers_each_question() {
         let text = whole().write();
-        for part in ["yes", "60 ms", "10 chunks", "Bedrock", "1.26.70", "2193", "`/server`", "guess", "No kick"] {
+        for part in [
+            "yes",
+            "60 ms",
+            "10 chunks",
+            "Bedrock",
+            "1.26.70",
+            "2193",
+            "`/server`",
+            "guess",
+            "No kick",
+        ] {
             assert!(text.contains(part), "{part} is missing in:\n{text}");
         }
         assert!(!text.contains("Menu"), "{text}");
@@ -744,7 +992,12 @@ mod tests {
             (Said::Statistics, &[], 7 * SECOND + 80_000_000),
         ]);
         let text = found.write();
-        assert!(text.contains("**no**") && text.contains("/geyser statistics") && text.contains("80 ms"), "{text}");
+        assert!(
+            text.contains("**no**")
+                && text.contains("/geyser statistics")
+                && text.contains("80 ms"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -752,7 +1005,10 @@ mod tests {
         let mut found = whole();
         found.stayed = None;
         let text = found.write();
-        assert!(text.contains("until the visit was stopped") && !text.contains("0 of 120 s"), "{text}");
+        assert!(
+            text.contains("until the visit was stopped") && !text.contains("0 of 120 s"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -761,35 +1017,73 @@ mod tests {
         found.status = Status::None("refused");
         found.cut_short = Some("the server's port is closed".into());
         let text = found.write();
-        assert!(text.contains("the server's port is closed") && text.contains("not asked"), "{text}");
-        assert!(!text.contains("**yes**") && !text.contains("**no**"), "{text}");
-        assert!(!found.write().contains("not needed"), "nothing was asked, so nothing shows that the reserve isn't needed");
+        assert!(
+            text.contains("the server's port is closed") && text.contains("not asked"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("**yes**") && !text.contains("**no**"),
+            "{text}"
+        );
+        assert!(
+            !found.write().contains("not needed"),
+            "nothing was asked, so nothing shows that the reserve isn't needed"
+        );
     }
 
     fn trial(how: How) -> String {
         let mut found = whole();
-        let steps = vec![Step { what: "stack 1 in by itself".into(), fate: "ok".into(), took: None }];
-        found.menu = Some(Menu { how, steps, ..Menu::new(2) });
-        found.write().split_once("## Menu trial").unwrap().1.to_owned()
+        let steps = vec![Step {
+            what: "stack 1 in by itself".into(),
+            fate: "ok".into(),
+            took: None,
+        }];
+        found.menu = Some(Menu {
+            how,
+            steps,
+            ..Menu::new(2)
+        });
+        found
+            .write()
+            .split_once("## Menu trial")
+            .unwrap()
+            .1
+            .to_owned()
     }
 
     #[test]
     fn a_trial_that_wasnt_begun_says_so_and_claims_nothing() {
         let text = trial(How::NotBegun("a menu was already open"));
-        assert!(text.contains("It wasn't begun: a menu was already open") && text.contains("nothing was sent to a menu"), "{text}");
-        assert!(!text.contains("After the close") && !text.contains("stack 1"), "{text}");
+        assert!(
+            text.contains("It wasn't begun: a menu was already open")
+                && text.contains("nothing was sent to a menu"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("After the close") && !text.contains("stack 1"),
+            "{text}"
+        );
     }
 
     #[test]
     fn a_trial_that_was_cut_off_says_what_that_can_cost() {
         let text = trial(How::Running);
-        assert!(text.contains("cut off in the middle") && text.contains("sells on closing") && text.contains("stack 1 in by itself"), "{text}");
+        assert!(
+            text.contains("cut off in the middle")
+                && text.contains("sells on closing")
+                && text.contains("stack 1 in by itself"),
+            "{text}"
+        );
     }
 
     #[test]
     fn whatever_a_trial_came_to_the_user_is_to_look_into_the_inventory() {
         for how in [How::Running, How::Stopped("the menu closed"), How::Whole] {
-            assert!(trial(how).contains("Look into the account's inventory yourself"), "{how:?}: {}", trial(how));
+            assert!(
+                trial(how).contains("Look into the account's inventory yourself"),
+                "{how:?}: {}",
+                trial(how)
+            );
         }
     }
 
@@ -799,12 +1093,28 @@ mod tests {
         found.menu = Some(Menu {
             stacks: 2,
             rows: Some(4),
-            steps: vec![Step { what: "2 stacks in, as one batch".into(), fate: "ok".into(), took: Some(Duration::from_millis(62)) }, Step { what: "stack 1 back".into(), fate: "rejected".into(), took: None }],
+            steps: vec![
+                Step {
+                    what: "2 stacks in, as one batch".into(),
+                    fate: "ok".into(),
+                    took: Some(Duration::from_millis(62)),
+                },
+                Step {
+                    what: "stack 1 back".into(),
+                    fate: "rejected".into(),
+                    took: None,
+                },
+            ],
             all_back: Some(false),
             how: How::Whole,
         });
         let text = found.write();
-        assert!(text.contains("2 stacks in, as one batch") && text.contains("62 ms") && text.contains("NOT all back"), "{text}");
+        assert!(
+            text.contains("2 stacks in, as one batch")
+                && text.contains("62 ms")
+                && text.contains("NOT all back"),
+            "{text}"
+        );
         assert!(text.contains("`rejected` alone is no failure"), "{text}");
     }
 }

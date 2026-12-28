@@ -21,8 +21,17 @@ impl Private {
             text = replaced(&text, &name, "<account>");
         }
         // The whole host first; then its own name, as a server signs its texts with.
-        let label = self.host.trim_end_matches('.').rsplit('.').nth(1).filter(|label| label.len() >= 4);
-        for host in [Some(self.host.as_str()), label].into_iter().flatten().filter(|host| host.len() >= 4) {
+        let label = self
+            .host
+            .trim_end_matches('.')
+            .rsplit('.')
+            .nth(1)
+            .filter(|label| label.len() >= 4);
+        for host in [Some(self.host.as_str()), label]
+            .into_iter()
+            .flatten()
+            .filter(|host| host.len() >= 4)
+        {
             text = replaced(&text, host, "<server>");
         }
         let mut words: Vec<&str> = Vec::new();
@@ -37,14 +46,27 @@ impl Private {
     }
 
     /// The account's name in every way a server may write it: Floodgate puts a sign in front and
-    /// `_` for a space. The longest first, so that nothing of it is left.
+    /// `_` for a space, and has 16 characters for both together. The longest first, so that nothing of
+    /// it is left.
     fn names(&self) -> Vec<String> {
-        let Some(name) = self.account.as_deref().map(str::trim).filter(|name| name.len() >= 3) else {
+        let Some(name) = self
+            .account
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| name.len() >= 3)
+        else {
             return Vec::new();
         };
         let mut names = Vec::new();
-        for way in [name.to_owned(), name.replace(' ', "_"), name.replace(' ', "")] {
-            names.extend([format!(".{way}"), format!("*{way}"), way]);
+        for way in [
+            name.to_owned(),
+            name.replace(' ', "_"),
+            name.replace(' ', ""),
+        ] {
+            let cut: String = way.chars().take(15).collect();
+            for way in [way, cut] {
+                names.extend([format!(".{way}"), format!("*{way}"), way]);
+            }
         }
         names.sort_by_key(|name| std::cmp::Reverse(name.len()));
         names
@@ -82,7 +104,12 @@ fn replaced(text: &str, what: &str, with: &str) -> String {
 
 /// A word as it is, or what stands for it: an address, or a name of somebody or something.
 fn judged(word: &str) -> &str {
-    let bare = word.trim_matches(|c: char| matches!(c, '"' | '\'' | '(' | ')' | '[' | ']' | ',' | ';' | '!' | '?' | '.' | '#' | ':'));
+    let bare = word.trim_matches(|c: char| {
+        matches!(
+            c,
+            '"' | '\'' | '(' | ')' | '[' | ']' | ',' | ';' | '!' | '?' | '.' | '#' | ':'
+        )
+    });
     if bare.starts_with('<') || bare.is_empty() {
         return word;
     }
@@ -97,24 +124,37 @@ fn is_address(word: &str) -> bool {
         return true;
     }
     // 2001:db8::1, but not 12:30 or "from:lobby".
-    if word.matches(':').count() >= 2 && word.chars().all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%')) {
+    if word.matches(':').count() >= 2
+        && word
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%'))
+    {
         return true;
     }
     let host = word.split(['/', ':']).next().unwrap_or_default();
     let parts: Vec<&str> = host.split('.').collect();
-    let numbers = parts.iter().all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()));
+    let numbers = parts
+        .iter()
+        .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()));
     if numbers {
         return parts.len() == 4; // 1.26.70 is a version
     }
-    let named = |part: &&str| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '-');
+    let named =
+        |part: &&str| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '-');
     let last = parts.last().copied().unwrap_or_default();
-    parts.len() >= 2 && parts.iter().all(named) && last.chars().count() >= 2 && last.chars().all(char::is_alphabetic)
+    parts.len() >= 2
+        && parts.iter().all(named)
+        && last.chars().count() >= 2
+        && last.chars().all(char::is_alphabetic)
 }
 
 /// A long run of what tokens, keys and accounts' numbers are written with. A word of a language has
 /// no digits in it, and a number people read is short.
 fn is_id(word: &str) -> bool {
-    let run = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '/' | '=' | '.' | '*' | '$' | '!');
+    let run = |c: char| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '-' | '_' | '+' | '/' | '=' | '.' | '*' | '$' | '!')
+    };
     let count = word.chars().count();
     let digits = word.chars().filter(char::is_ascii_digit).count();
     word.chars().all(run) && ((count >= 8 && digits >= 3) || count >= 32)
@@ -125,7 +165,10 @@ mod tests {
     use super::*;
 
     fn private() -> Private {
-        Private { account: Some("Some Player".into()), host: "play.mc-example.com".into() }
+        Private {
+            account: Some("Some Player".into()),
+            host: "play.mc-example.com".into(),
+        }
     }
 
     #[test]
@@ -144,12 +187,43 @@ mod tests {
 
     #[test]
     fn colours_and_line_ends_are_taken_out() {
-        assert_eq!(private().clean("§c§lKicked\\n§7Bye\r\u{7}\u{1b}[31m now"), "Kicked / Bye [31m now");
+        assert_eq!(
+            private().clean("§c§lKicked\\n§7Bye\r\u{7}\u{1b}[31m now"),
+            "Kicked / Bye [31m now"
+        );
+    }
+
+    /// Floodgate has 16 characters for its sign and the name together.
+    #[test]
+    fn a_name_that_was_cut_to_sixteen_characters_goes_too() {
+        let private = Private {
+            account: Some("Long Player 1234".into()),
+            host: String::new(),
+        };
+        for written in [
+            ".Long_Player_123",
+            "*Long_Player_123",
+            "Long Player 123",
+            "Long_Player_1234",
+        ] {
+            assert_eq!(
+                private.clean(&format!("Bye {written}, see you")),
+                "Bye <account>, see you",
+                "{written}"
+            );
+        }
     }
 
     #[test]
     fn the_accounts_name_goes_in_every_way_a_server_writes_it() {
-        for name in ["Some Player", "Some_Player", ".Some_Player", "some player", "SomePlayer", "*Some_Player"] {
+        for name in [
+            "Some Player",
+            "Some_Player",
+            ".Some_Player",
+            "some player",
+            "SomePlayer",
+            "*Some_Player",
+        ] {
             let clean = private().clean(&format!("Bye {name}, see you"));
             assert!(clean.ends_with("Bye <account>, see you"), "{name}: {clean}");
         }
@@ -191,8 +265,17 @@ mod tests {
 
     #[test]
     fn an_unknown_account_and_an_empty_one_change_nothing() {
-        let nobody = Private { account: Some(" ".into()), host: "a.b".into() };
-        assert_eq!(nobody.clean("Kicked by an operator"), "Kicked by an operator");
-        assert_eq!(Private::default().clean("Kicked by an operator"), "Kicked by an operator");
+        let nobody = Private {
+            account: Some(" ".into()),
+            host: "a.b".into(),
+        };
+        assert_eq!(
+            nobody.clean("Kicked by an operator"),
+            "Kicked by an operator"
+        );
+        assert_eq!(
+            Private::default().clean("Kicked by an operator"),
+            "Kicked by an operator"
+        );
     }
 }

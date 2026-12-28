@@ -46,20 +46,37 @@ impl<A: Act> Stay<'_, A> {
     }
 
     /// Waits until `done` says so, for `within` at most, and less when the bot is put out of `world`.
-    async fn wait(&self, world: usize, within: Duration, done: impl Fn(&Questions) -> bool) -> Result<Then, String> {
+    async fn wait(
+        &self,
+        world: usize,
+        within: Duration,
+        done: impl Fn(&Questions) -> bool,
+    ) -> Result<Then, String> {
         let within = within.min(self.end.saturating_duration_since(Instant::now()));
-        self.shared.until_asked(within, |questions| questions.moves() != world || done(questions)).await;
+        self.shared
+            .until_asked(within, |questions| {
+                questions.moves() != world || done(questions)
+            })
+            .await;
         alive(self.shared).await?;
         Ok(if self.questions(Questions::moves) != world {
             Then::Moved
-        } else if Instant::now() >= self.end { Then::Over } else { Then::On })
+        } else if Instant::now() >= self.end {
+            Then::Over
+        } else {
+            Then::On
+        })
     }
 
     /// The questions in one world. The plugin asks the first by itself, two seconds after the server
     /// has named its view distance or one after a move, and gives up five seconds later.
     async fn ask(&self, world: usize) -> Result<Then, String> {
         let log = &self.shared.log;
-        let ended = |count: usize| move |questions: &Questions| questions.now.asked.len() > count && questions.now.answer() != Answer::Unclear;
+        let ended = |count: usize| {
+            move |questions: &Questions| {
+                questions.now.asked.len() > count && questions.now.answer() != Answer::Unclear
+            }
+        };
         let mut then = self.wait(world, Duration::from_secs(12), ended(0)).await?;
         if then != Then::On {
             return Ok(then);
@@ -72,13 +89,19 @@ impl<A: Act> Stay<'_, A> {
         });
         if answer != Answer::Yes {
             self.act.send(Order::Ask).await?;
-            then = self.wait(world, Duration::from_secs(6), |questions| !questions.now.statistics.is_empty()).await?;
+            then = self
+                .wait(world, Duration::from_secs(6), |questions| {
+                    !questions.now.statistics.is_empty()
+                })
+                .await?;
             if then != Then::On {
                 return Ok(then);
             }
             let asked = self.questions(|questions| questions.now.asked.len());
             self.act.send(Order::Again).await?;
-            then = self.wait(world, Duration::from_secs(8), ended(asked)).await?;
+            then = self
+                .wait(world, Duration::from_secs(8), ended(asked))
+                .await?;
             answer = self.questions(|questions| questions.now.answer());
             if then != Then::On || answer != Answer::Yes {
                 return Ok(then);
@@ -91,15 +114,26 @@ impl<A: Act> Stay<'_, A> {
             }
             let asked = self.questions(|questions| questions.now.asked.len());
             self.act.send(Order::Ask).await?;
-            then = self.wait(world, Duration::from_secs(1), ended(asked)).await?;
+            then = self
+                .wait(world, Duration::from_secs(1), ended(asked))
+                .await?;
         }
         Ok(then)
     }
 }
 
 /// The whole stay.
-pub async fn stay(visit: &Visit, shared: &Shared, joined: Instant, act: &impl Act) -> Result<(), String> {
-    let stay = Stay { shared, act, end: joined + visit.stay };
+pub async fn stay(
+    visit: &Visit,
+    shared: &Shared,
+    joined: Instant,
+    act: &impl Act,
+) -> Result<(), String> {
+    let stay = Stay {
+        shared,
+        act,
+        end: joined + visit.stay,
+    };
     let mut wanted = visit.trial.as_ref();
     stay.wait(0, Duration::from_secs(5), |_| false).await?;
     act.send(Order::Commands).await?;
@@ -123,8 +157,15 @@ pub async fn stay(visit: &Visit, shared: &Shared, joined: Instant, act: &impl Ac
                 act.trial(menu).await;
                 alive(shared).await?;
             } else {
-                shared.log.say("There's no menu trial: the server didn't answer.");
-                shared.found(|found| found.menu = Some(Menu { how: How::NotBegun(NO_TRIAL), ..Menu::new(menu.stacks) }));
+                shared
+                    .log
+                    .say("There's no menu trial: the server didn't answer.");
+                shared.found(|found| {
+                    found.menu = Some(Menu {
+                        how: How::NotBegun(NO_TRIAL),
+                        ..Menu::new(menu.stacks)
+                    })
+                });
             }
         }
         match stay.wait(here, visit.stay, |_| false).await? {
@@ -159,17 +200,40 @@ mod tests {
 
     impl Rig {
         fn new(name: &str, answers: bool, trial: bool) -> Self {
-            let out = std::env::temp_dir().join(format!("s7-login-test-{}-stay-{name}", std::process::id()));
-            let trial = trial.then(|| Trial { command: "/sell".into(), stacks: 2 });
-            let visit = Visit { host: "mc.example.com".into(), port: 19132, stay: Duration::from_secs(120), trial, keep: false };
+            let out = std::env::temp_dir()
+                .join(format!("s7-login-test-{}-stay-{name}", std::process::id()));
+            let trial = trial.then(|| Trial {
+                command: "/sell".into(),
+                stacks: 2,
+            });
+            let visit = Visit {
+                host: "mc.example.com".into(),
+                port: 19132,
+                stay: Duration::from_secs(120),
+                trial,
+                keep: false,
+            };
             let shared = Shared::new(Log::new(&out, "test").unwrap(), &visit);
-            shared.found(|found| (found.joined, found.questions.joined) = (Some(Duration::ZERO), true));
-            Self { shared, visit, start: Instant::now(), answers: Cell::new(answers), orders: RefCell::default(), trials: Cell::new(0) }
+            shared.found(|found| {
+                (found.joined, found.questions.joined) = (Some(Duration::ZERO), true)
+            });
+            Self {
+                shared,
+                visit,
+                start: Instant::now(),
+                answers: Cell::new(answers),
+                orders: RefCell::default(),
+                trials: Cell::new(0),
+            }
         }
 
         fn says(&self, said: Said, numbers: &[u64]) {
             let nanos = u64::try_from(self.start.elapsed().as_nanos()).ok();
-            let _ = self.shared.take(Line::Plugin { said, numbers: numbers.to_vec(), nanos });
+            let _ = self.shared.take(Line::Plugin {
+                said,
+                numbers: numbers.to_vec(),
+                nanos,
+            });
         }
 
         /// The plugin's own first question in a world, and one by the tool's order.
@@ -186,11 +250,20 @@ mod tests {
 
         /// The stay, with what happens to the bot meanwhile.
         async fn run(&self, meanwhile: impl AsyncFn(&Self)) -> Result<(), String> {
-            tokio::join!(stay(&self.visit, &self.shared, self.start, self), meanwhile(self)).0
+            tokio::join!(
+                stay(&self.visit, &self.shared, self.start, self),
+                meanwhile(self)
+            )
+            .0
         }
 
         fn orders(&self) -> Vec<Order> {
-            self.orders.borrow().iter().map(|(_, order)| *order).filter(|order| *order != Order::Commands).collect()
+            self.orders
+                .borrow()
+                .iter()
+                .map(|(_, order)| *order)
+                .filter(|order| *order != Order::Commands)
+                .collect()
         }
 
         fn text(&self) -> String {
@@ -200,7 +273,9 @@ mod tests {
 
     impl Act for Rig {
         async fn send(&self, order: Order) -> Result<(), String> {
-            self.orders.borrow_mut().push((self.start.elapsed().as_secs(), order));
+            self.orders
+                .borrow_mut()
+                .push((self.start.elapsed().as_secs(), order));
             match order {
                 Order::Ask if self.answers.get() => {
                     self.says(Said::Asks, &[10]);
@@ -244,7 +319,10 @@ mod tests {
         assert_eq!(rig.orders(), [Order::Ask, Order::Again]);
         assert_eq!(rig.trials.get(), 0, "its command would have gone out");
         let text = rig.text();
-        assert!(text.contains("**no**") && text.contains("It wasn't begun: the server didn't answer"), "{text}");
+        assert!(
+            text.contains("**no**") && text.contains("It wasn't begun: the server didn't answer"),
+            "{text}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -252,7 +330,12 @@ mod tests {
         let rig = Rig::new("unasked", false, true);
         assert_eq!(rig.run(async |_| {}).await, Ok(()));
         assert_eq!(rig.trials.get(), 0);
-        assert!(rig.text().contains("It wasn't begun: the server didn't answer"), "{}", rig.text());
+        assert!(
+            rig.text()
+                .contains("It wasn't begun: the server didn't answer"),
+            "{}",
+            rig.text()
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -267,9 +350,18 @@ mod tests {
             rig.asks().await;
         };
         assert_eq!(rig.run(meanwhile).await, Ok(()));
-        assert_eq!(rig.trials.get(), 0, "the lobby answered, and the server behind it doesn't");
+        assert_eq!(
+            rig.trials.get(),
+            0,
+            "the lobby answered, and the server behind it doesn't"
+        );
         assert_eq!(rig.orders(), [Order::Ask, Order::Ask, Order::Again]);
-        assert!(rig.text().contains("**no**, asked twice in the last of the 2 worlds"), "{}", rig.text());
+        assert!(
+            rig.text()
+                .contains("**no**, asked twice in the last of the 2 worlds"),
+            "{}",
+            rig.text()
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -284,6 +376,11 @@ mod tests {
         };
         assert_eq!(rig.run(meanwhile).await, Ok(()));
         assert_eq!((rig.orders().len(), rig.trials.get()), (6, 1));
-        assert!(rig.text().contains("**yes**, 4 of 4 questions in the last of the 2 worlds"), "{}", rig.text());
+        assert!(
+            rig.text()
+                .contains("**yes**, 4 of 4 questions in the last of the 2 worlds"),
+            "{}",
+            rig.text()
+        );
     }
 }

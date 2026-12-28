@@ -34,11 +34,23 @@ async fn main() -> ExitCode {
     // A panic's own words could hold anything: only its place is shown.
     std::panic::set_hook(Box::new(|panic| {
         let place = panic.location().map_or_else(String::new, |place| {
-            format!(" ({}:{})", Path::new(place.file()).file_name().unwrap_or_default().to_string_lossy(), place.line())
+            format!(
+                " ({}:{})",
+                Path::new(place.file())
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy(),
+                place.line()
+            )
         });
         eprintln!("s7-login: an internal error{place}");
     }));
-    let Some(out) = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).map(|root| root.join("target").join("s7-login")) else {
+    let rig = std::env::var_os(translator::RIG).is_some();
+    let Some(out) = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .map(|root| folder(root, rig))
+    else {
         return ExitCode::FAILURE;
     };
     let account = Account::new(&out);
@@ -54,6 +66,13 @@ async fn main() -> ExitCode {
     std::process::exit(code.into());
 }
 
+/// Where the login is saved and the summary written. The rig has a folder of its own, so that no test
+/// ever reads, copies or deletes a real login.
+fn folder(root: &Path, rig: bool) -> PathBuf {
+    root.join("target")
+        .join(if rig { "s7-login-rig" } else { "s7-login" })
+}
+
 /// Deletes the login, and says so only once it's gone.
 fn forget(account: &Account) -> bool {
     match account.delete() {
@@ -62,7 +81,10 @@ fn forget(account: &Account) -> bool {
             true
         }
         Err(_) => {
-            println!("\n!!! THE LOGIN COULDN'T BE DELETED. Delete this folder by hand now:\n!!! {}\n", account.folder().display());
+            println!(
+                "\n!!! THE LOGIN COULDN'T BE DELETED. Delete this folder by hand now:\n!!! {}\n",
+                account.folder().display()
+            );
             false
         }
     }
@@ -73,7 +95,13 @@ async fn stopped() {
     #[cfg(windows)]
     {
         use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_logoff, ctrl_shutdown};
-        let (Ok(mut c), Ok(mut pause), Ok(mut close), Ok(mut logoff), Ok(mut down)) = (ctrl_c(), ctrl_break(), ctrl_close(), ctrl_logoff(), ctrl_shutdown()) else {
+        let (Ok(mut c), Ok(mut pause), Ok(mut close), Ok(mut logoff), Ok(mut down)) = (
+            ctrl_c(),
+            ctrl_break(),
+            ctrl_close(),
+            ctrl_logoff(),
+            ctrl_shutdown(),
+        ) else {
             return std::future::pending().await;
         };
         tokio::select! { _ = c.recv() => {} _ = pause.recv() => {} _ = close.recv() => {} _ = logoff.recv() => {} _ = down.recv() => {} }
@@ -81,7 +109,11 @@ async fn stopped() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
-        let (Ok(mut int), Ok(mut term), Ok(mut hup)) = (signal(SignalKind::interrupt()), signal(SignalKind::terminate()), signal(SignalKind::hangup())) else {
+        let (Ok(mut int), Ok(mut term), Ok(mut hup)) = (
+            signal(SignalKind::interrupt()),
+            signal(SignalKind::terminate()),
+            signal(SignalKind::hangup()),
+        ) else {
             return std::future::pending().await;
         };
         tokio::select! { _ = int.recv() => {} _ = term.recv() => {} _ = hup.recv() => {} }
@@ -98,7 +130,11 @@ async fn agreed(visit: &Visit) -> bool {
         visit.host,
         visit.port,
         visit.stay.as_secs(),
-        if visit.keep { "The login STAYS on this PC afterwards (--keep), until --forget." } else { "The login is deleted from this PC at the end, whatever happens." }
+        if visit.keep {
+            "The login STAYS on this PC afterwards (--keep), until --forget."
+        } else {
+            "The login is deleted from this PC at the end, whatever happens."
+        }
     );
     if let Some(trial) = &visit.trial {
         println!(
@@ -107,7 +143,10 @@ async fn agreed(visit: &Visit) -> bool {
         );
     }
     if std::env::var_os(translator::RIG).is_some() {
-        println!("- THE RIG: {} is set, so this is a test on this PC alone.", translator::RIG);
+        println!(
+            "- THE RIG: {} is set, so this is a test on this PC alone.",
+            translator::RIG
+        );
     }
     print!("Type yes to go on: ");
     let _ = std::io::stdout().flush();
@@ -141,9 +180,16 @@ async fn run(wanted: Visit, out: &Path, account: &Account) -> bool {
     let open = Open::default();
     let folder: Arc<Path> = Arc::from(account.folder());
     let (keep, whole) = (wanted.keep, {
-        let (shared, open, folder, out) = (Arc::clone(&shared), Arc::clone(&open), Arc::clone(&folder), PathBuf::from(out));
+        let (shared, open, folder, out) = (
+            Arc::clone(&shared),
+            Arc::clone(&open),
+            Arc::clone(&folder),
+            PathBuf::from(out),
+        );
         async move {
-            shared.log.say("The translator's image is built (a few minutes the first time)…");
+            shared
+                .log
+                .say("The translator's image is built (a few minutes the first time)…");
             translator::build(&wanted, &folder, &out).await?;
             visit::visit(wanted, Arc::clone(&shared), open, folder, kept).await
         }
@@ -175,8 +221,15 @@ async fn run(wanted: Visit, out: &Path, account: &Account) -> bool {
     });
     let path = out.join(format!("summary-{stamp}.md"));
     match std::fs::write(&path, &text) {
-        Ok(()) => println!("\n{text}\nThe summary: {}\nThe raw log: {}\nRead both before you pass them on, delete them when you're done, and commit neither.", path.display(), raw.display()),
-        Err(_) => println!("\n{text}\nThe summary couldn't be written to {}.", path.display()),
+        Ok(()) => println!(
+            "\n{text}\nThe summary: {}\nThe raw log: {}\nRead both before you pass them on, delete them when you're done, and commit neither.",
+            path.display(),
+            raw.display()
+        ),
+        Err(_) => println!(
+            "\n{text}\nThe summary couldn't be written to {}.",
+            path.display()
+        ),
     }
     gone && !early
 }
@@ -201,13 +254,41 @@ async fn end(open: &Open, account: &Account, keep: bool, shared: &Shared) -> boo
     }
     if keep {
         if let Ok(true) = account.keep() {
-            println!("The login is KEPT in {}\nDelete it with --forget, or delete that folder.", account.folder().display());
+            println!(
+                "The login is KEPT in {}\nDelete it with --forget, or delete that folder.",
+                account.folder().display()
+            );
             shared.log.note("the login is kept");
             return true;
         }
         println!("There is no login to keep.");
     }
     let gone = forget(account);
-    shared.log.note(if gone { "the login is deleted" } else { "THE LOGIN COULDN'T BE DELETED" });
+    shared.log.note(if gone {
+        "the login is deleted"
+    } else {
+        "THE LOGIN COULDN'T BE DELETED"
+    });
     gone
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rig_never_gets_the_real_logins_folder() {
+        let root = Path::new("repository");
+        let (own, rig) = (folder(root, false), folder(root, true));
+        assert_eq!(own, root.join("target").join("s7-login"));
+        assert!(
+            !rig.starts_with(&own) && !own.starts_with(&rig),
+            "{}",
+            rig.display()
+        );
+        assert!(
+            rig.starts_with(root.join("target")),
+            "git ignores that one alone"
+        );
+    }
 }

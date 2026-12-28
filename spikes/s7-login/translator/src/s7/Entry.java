@@ -69,7 +69,7 @@ public final class Entry extends ViaProxyPlugin {
 
     /**
      * Puts this run's word, which only the tool knows, into each line that a class of this plugin writes:
-     * "S7 word: …". The tool takes no other line for the plugin's (src/filter.rs), whoever wrote it.
+     * "S7 word: …". The tool takes no other line for the plugin's (src/filter.rs).
      */
     private static final class Marked extends PrintStream {
         private static final StackWalker CALLER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);

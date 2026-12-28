@@ -19,7 +19,9 @@ pub struct Account {
 
 impl Account {
     pub fn new(out: &Path) -> Self {
-        Self { folder: out.join("account") }
+        Self {
+            folder: out.join("account"),
+        }
     }
 
     pub fn folder(&self) -> &Path {
@@ -29,7 +31,12 @@ impl Account {
     /// Makes the folder ready: a login kept on purpose stays, anything else goes first. True if one
     /// is there.
     pub fn prepare(&self) -> io::Result<bool> {
-        let kept = self.folder.join(KEPT).is_file() && self.folder.join(SAVES).metadata().is_ok_and(|saves| saves.len() > 2);
+        let kept = self.folder.join(KEPT).is_file()
+            && self
+                .folder
+                .join(SAVES)
+                .metadata()
+                .is_ok_and(|saves| saves.len() > 2);
         if !kept {
             self.delete()?;
             fs::create_dir_all(&self.folder)?;
@@ -39,9 +46,16 @@ impl Account {
 
     /// Marks the login as kept, if there is one.
     pub fn keep(&self) -> io::Result<bool> {
-        let there = self.folder.join(SAVES).metadata().is_ok_and(|saves| saves.len() > 2);
+        let there = self
+            .folder
+            .join(SAVES)
+            .metadata()
+            .is_ok_and(|saves| saves.len() > 2);
         if there {
-            fs::write(self.folder.join(KEPT), "kept with --keep; delete this folder to forget the login\n")?;
+            fs::write(
+                self.folder.join(KEPT),
+                "kept with --keep; delete this folder to forget the login\n",
+            )?;
         }
         Ok(there)
     }

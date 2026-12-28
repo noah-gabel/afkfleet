@@ -19,13 +19,21 @@ impl Log {
     pub fn new(out: &Path, stamp: &str) -> io::Result<Self> {
         fs::create_dir_all(out)?;
         let path = out.join(format!("raw-{stamp}.log"));
-        Ok(Self { file: Mutex::new(File::create(&path)?), path, start: Instant::now() })
+        Ok(Self {
+            file: Mutex::new(File::create(&path)?),
+            path,
+            start: Instant::now(),
+        })
     }
 
     /// Into the file alone.
     pub fn note(&self, words: &str) {
         if let Ok(mut file) = self.file.lock() {
-            let _ = writeln!(file, "{:9.3} s  {words}", self.start.elapsed().as_secs_f64());
+            let _ = writeln!(
+                file,
+                "{:9.3} s  {words}",
+                self.start.elapsed().as_secs_f64()
+            );
         }
     }
 

@@ -38,7 +38,16 @@ pub enum Wish {
 /// Bedrock's own port.
 const PORT: u16 = 19132;
 /// Words behind a menu's command that would make it sell at once.
-const AT_ONCE: &[&str] = &["all", "hand", "inventory", "inv", "confirm", "yes", "now", "accept"];
+const AT_ONCE: &[&str] = &[
+    "all",
+    "hand",
+    "inventory",
+    "inv",
+    "confirm",
+    "yes",
+    "now",
+    "accept",
+];
 
 pub fn read(args: impl Iterator<Item = String>) -> Result<Wish, String> {
     let mut args = args.peekable();
@@ -61,7 +70,9 @@ pub fn read(args: impl Iterator<Item = String>) -> Result<Wish, String> {
             "--stacks" => &mut stacks,
             _ => return Err(format!("there is no {arg}")),
         };
-        let value = args.next_if(|value| !value.starts_with("--")).ok_or(format!("{arg} needs a value"))?;
+        let value = args
+            .next_if(|value| !value.starts_with("--"))
+            .ok_or(format!("{arg} needs a value"))?;
         if slot.replace(value).is_some() {
             return Err(format!("{arg} is there twice"));
         }
@@ -69,7 +80,11 @@ pub fn read(args: impl Iterator<Item = String>) -> Result<Wish, String> {
     let (host, port) = address(&server.ok_or("--server is missing")?)?;
     let stay = match stay {
         None => 120,
-        Some(stay) => stay.parse().ok().filter(|stay| (30..=900).contains(stay)).ok_or("--stay takes 30 to 900 seconds")?,
+        Some(stay) => stay
+            .parse()
+            .ok()
+            .filter(|stay| (30..=900).contains(stay))
+            .ok_or("--stay takes 30 to 900 seconds")?,
     };
     let trial = match (menu, stacks) {
         (None, None) => None,
@@ -83,18 +98,33 @@ pub fn read(args: impl Iterator<Item = String>) -> Result<Wish, String> {
             },
         }),
     };
-    Ok(Wish::Visit(Visit { host, port, stay: Duration::from_secs(stay), trial, keep }))
+    Ok(Wish::Visit(Visit {
+        host,
+        port,
+        stay: Duration::from_secs(stay),
+        trial,
+        keep,
+    }))
 }
 
 /// A host name or an IPv4 address, and nothing that could mean more to a shell or a URL.
 fn address(server: &str) -> Result<(String, u16), String> {
-    const WRONG: &str = "--server takes a host name, or a host name and a port: mc.example.com:19132";
+    const WRONG: &str =
+        "--server takes a host name, or a host name and a port: mc.example.com:19132";
     let (host, port) = match server.split_once(':') {
-        Some((host, port)) => (host, port.parse().ok().filter(|port| *port != 0).ok_or(WRONG)?),
+        Some((host, port)) => (
+            host,
+            port.parse().ok().filter(|port| *port != 0).ok_or(WRONG)?,
+        ),
         None => (server, PORT),
     };
     let label = |label: &str| {
-        !label.is_empty() && !label.starts_with('-') && !label.ends_with('-') && label.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
     };
     if host.len() > 253 || !host.split('.').all(label) {
         return Err(WRONG.into());
@@ -105,14 +135,22 @@ fn address(server: &str) -> Result<(String, u16), String> {
 fn command(menu: &str) -> Result<String, String> {
     let words = menu.strip_prefix('/').unwrap_or_default();
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | ':');
-    if words.trim().is_empty() || words.starts_with(' ') || words.len() > 60 || !words.chars().all(plain) {
+    if words.trim().is_empty()
+        || words.starts_with(' ')
+        || words.len() > 60
+        || !words.chars().all(plain)
+    {
         return Err("--menu takes the command that opens the menu, e.g. /sell".into());
     }
     let low = words.to_ascii_lowercase();
     let mut parts = low.split_whitespace();
     let first = parts.next().unwrap_or_default();
-    if matches!(first, "sellall" | "sellhand" | "sellinv" | "sellinventory") || parts.any(|word| AT_ONCE.contains(&word)) {
-        return Err("--menu must only open a menu: that command looks as if it sells at once".into());
+    if matches!(first, "sellall" | "sellhand" | "sellinv" | "sellinventory")
+        || parts.any(|word| AT_ONCE.contains(&word))
+    {
+        return Err(
+            "--menu must only open a menu: that command looks as if it sells at once".into(),
+        );
     }
     Ok(menu.trim_end().to_owned())
 }
@@ -123,7 +161,11 @@ mod tests {
 
     fn typed(line: &str) -> Result<Wish, String> {
         // `_` stands for a space inside one argument.
-        read(line.split(' ').filter(|word| !word.is_empty()).map(|word| word.replace('_', " ")))
+        read(
+            line.split(' ')
+                .filter(|word| !word.is_empty())
+                .map(|word| word.replace('_', " ")),
+        )
     }
 
     fn visit(line: &str) -> Visit {
@@ -137,7 +179,13 @@ mod tests {
     fn a_server_alone_is_a_stay_of_two_minutes_without_a_menu_and_the_login_is_not_kept() {
         assert_eq!(
             visit("--server mc.example.com"),
-            Visit { host: "mc.example.com".into(), port: 19132, stay: Duration::from_secs(120), trial: None, keep: false }
+            Visit {
+                host: "mc.example.com".into(),
+                port: 19132,
+                stay: Duration::from_secs(120),
+                trial: None,
+                keep: false
+            }
         );
     }
 
@@ -149,11 +197,20 @@ mod tests {
                 host: "mc.example.com".into(),
                 port: 19133,
                 stay: Duration::from_secs(300),
-                trial: Some(Trial { command: "/sell".into(), stacks: 3 }),
+                trial: Some(Trial {
+                    command: "/sell".into(),
+                    stacks: 3
+                }),
                 keep: true
             }
         );
-        assert_eq!(visit("--server mc.example.com --menu /shop_sell").trial, Some(Trial { command: "/shop sell".into(), stacks: 2 }));
+        assert_eq!(
+            visit("--server mc.example.com --menu /shop_sell").trial,
+            Some(Trial {
+                command: "/shop sell".into(),
+                stacks: 2
+            })
+        );
         assert_eq!(typed("--forget"), Ok(Wish::Forget));
     }
 
@@ -188,8 +245,18 @@ mod tests {
 
     #[test]
     fn a_command_that_would_sell_at_once_is_refused() {
-        for command in ["/sell_all", "/sell_hand", "/SELL_ALL", "/sellall", "/sellhand", "/shop_sell_confirm"] {
-            assert!(typed(&format!("--server mc.example.com --menu {command}")).is_err(), "{command}");
+        for command in [
+            "/sell_all",
+            "/sell_hand",
+            "/SELL_ALL",
+            "/sellall",
+            "/sellhand",
+            "/shop_sell_confirm",
+        ] {
+            assert!(
+                typed(&format!("--server mc.example.com --menu {command}")).is_err(),
+                "{command}"
+            );
         }
     }
 }
