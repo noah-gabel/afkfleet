@@ -25,6 +25,7 @@ The new UI is designed before it's built: each topic gets a document with its op
 - [D3: what a bot does](design/D3-modes.md): the modes rethought as jobs, background tasks and quick actions; three options, what building and reviewing them showed, the user's decisions, and how it will be tested.
 - [D9: server presets](design/D9-presets.md): what carries a public server's details so that a job just works there; three options, what building and reviewing them showed, the user's decisions (values in three steps, people's own presets, made by pointing at the bot's sidebar and menu) and how it will be tested.
 - [D6: setup and launchers](design/D6-setup.md): the first run, from an invitation to a bot that's online and played as once; five options, what building and reviewing them showed, the user's decisions (a guide for the door and this PC, then a card; new first screens) and how it will be tested.
+- [D4: the bot's page](design/D4-bot-page.md): the one screen a person opens to look after one bot; three options, what building and reviewing them showed, the user's decisions (a band that never scrolls away, then rooms; which values show; items moved under Control) and how it will be tested.
 - [S6: one main job, background tasks and quick actions on one bot](design/S6-jobs-and-tasks.md): the design track's spike: each as a script of its own, with the runtime giving the bot to one at a time.
 
 ## Spikes
