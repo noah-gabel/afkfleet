@@ -148,7 +148,7 @@ use fleet_core::script::{Input, MouseButton, Stopwatch};
 use tokio::sync::watch;
 use tracing::debug;
 
-pub(crate) use self::games::{Game, Games};
+pub(crate) use self::games::Games;
 pub(crate) use self::hand::{Dropped, drop_from_the_hand, name_before_an_action};
 use self::line::Hand;
 pub(crate) use self::line::{

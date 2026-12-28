@@ -74,7 +74,7 @@ use crate::host::McHostPool;
 use crate::menu::Games;
 use crate::script::Held;
 use crate::signing::{Signing, SigningPlugin, SigningState};
-use crate::testing::{Wire, login, respawn, sent};
+use crate::testing::{Wire, login, respawn, sent, teleport};
 
 const BOT: MinecraftEntityId = MinecraftEntityId(7);
 const FEET: Vec3 = Vec3::new(2.5, 64.0, -1.5);
@@ -272,6 +272,12 @@ impl Scene {
         self.waits_for_the_next_login();
         self.receives(&login(BOT));
         assert!(self.client.component::<InGameState>().is_ok());
+    }
+
+    /// The server says where the bot stands, so that it's placed in its world.
+    fn is_placed(&mut self) {
+        self.receives(&teleport(FEET));
+        self.frames(1);
     }
 
     /// What was handed to azalea's sending since the last call.
@@ -1073,6 +1079,153 @@ async fn a_text_and_a_selection_from_behind_a_move_are_for_the_next_server() {
     let selection = within(selection.expect("the selection waits behind the text")).await;
 
     assert_eq!([text, selection], [Ok(()); 2]);
+}
+
+/// How far a proxy has moved the bot.
+#[derive(Debug, Clone, Copy)]
+enum Moving {
+    /// The configuration has begun.
+    Configured,
+    /// It's over, and the next server hasn't placed the bot yet.
+    InTheGap,
+    /// The next server's login came, and the hotbar slot it has for the bot: 0.
+    There,
+}
+
+impl Moving {
+    /// The bot is moved as far.
+    fn moves(self, scene: &mut Scene) {
+        match self {
+            Self::Configured => scene.is_configured_anew(),
+            Self::InTheGap => {
+                scene.is_configured_anew();
+                scene.waits_for_the_next_login();
+            }
+            Self::There => is_moved(scene),
+        }
+    }
+}
+
+/// A line that waited in the bot's own chat queue as a proxy began to move the
+/// bot, or whose hook ran on over the move, reaches the session only behind the
+/// move's start. The next server may have the bot on the very slot it's meant
+/// for: it isn't sent all the same, since another item lies there.
+#[rstest]
+#[tokio::test]
+async fn a_text_from_before_a_move_that_comes_behind_its_start_isnt_sent(
+    #[values(Moving::Configured, Moving::InTheGap, Moving::There)] moving: Moving,
+    #[values(None, Some(0))] meant: Option<u8>,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.selects_slot(0).await;
+    let seen = scene.session.game();
+
+    moving.moves(&mut scene);
+    scene.handed();
+    let text = "/ah sell 5".parse().unwrap();
+    let meant = meant.map(|slot| slot.try_into().unwrap());
+    let answer = within(scene.session.send_chat_in(seen, text, meant)).await;
+    scene.frames(3);
+
+    let handed = scene.handed();
+    assert_eq!(answer, Err(SessionError::NotInWorld));
+    assert!(!runs_a_command(&handed), "{handed:?}");
+}
+
+/// Nor is a hotbar slot selected there, or named to the next server.
+#[rstest]
+#[tokio::test]
+async fn a_selection_from_before_a_move_that_comes_behind_its_start_isnt_made(
+    #[values(Moving::Configured, Moving::InTheGap, Moving::There)] moving: Moving,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    let seen = scene.session.game();
+    let select = GameAction::SelectHotbarSlot {
+        slot: 4.try_into().unwrap(),
+    };
+
+    moving.moves(&mut scene);
+    scene.handed();
+    let answer = within(scene.session.perform_in(seen, select)).await;
+    scene.frames(3);
+
+    let handed = scene.handed();
+    assert_eq!(answer, Err(SessionError::NotInWorld));
+    assert!(!named_slots(&handed).contains(&4), "{handed:?}");
+}
+
+/// In the game it was asked for in, each is done as ever, and so is an action
+/// that doesn't wait.
+#[tokio::test]
+async fn what_is_asked_for_in_the_game_the_bot_is_in_is_done() {
+    let mut scene = Scene::in_the_game();
+    is_moved(&mut scene);
+    scene.handed();
+    let seen = scene.session.game();
+    let select = GameAction::SelectHotbarSlot {
+        slot: 4.try_into().unwrap(),
+    };
+
+    let swing = within(scene.session.perform_in(seen, GameAction::SwingArm)).await;
+    let text = "/ah sell 5".parse().unwrap();
+    let line = within(scene.session.send_chat_in(seen, text, None)).await;
+    let selection = scene.session.clone();
+    let mut selection: Asked = Box::pin(async move { selection.perform_in(seen, select).await });
+    let waits = polled(&mut selection).await;
+    let _ = scene.session.observe().await;
+    let handed = scene.paper_answers();
+    let selection = within(selection).await;
+
+    assert_eq!([swing, line, selection], [Ok(()); 3]);
+    assert_eq!(waits, None, "behind the line");
+    assert!(runs_a_command(&handed), "{handed:?}");
+    assert_eq!(count(&handed, Way::Swing), 1, "{handed:?}");
+}
+
+/// Each move is one game further, and a respawn or a change of dimension on one
+/// server is none.
+#[tokio::test]
+async fn the_sessions_game_is_another_one_from_a_moves_start_on() {
+    let mut scene = Scene::in_the_game();
+    let first = scene.session.game();
+
+    scene.receives(&respawn());
+    let after_a_respawn = scene.session.game();
+    scene.is_configured_anew();
+    let configured = scene.session.game();
+    scene.joins_the_next_world();
+    let there = scene.session.game();
+
+    assert_eq!(after_a_respawn, first);
+    assert_ne!(configured, first);
+    assert_eq!(there, configured);
+}
+
+/// Until the next server has placed the bot there's nothing to see: what's left
+/// of the last server is no picture of the next one, and a hook that saw it
+/// would ask for the next server what it only knows of the last.
+#[rstest]
+#[tokio::test]
+async fn nothing_is_seen_on_the_way_to_the_next_server(
+    #[values(Moving::Configured, Moving::InTheGap, Moving::There)] moving: Moving,
+) {
+    let mut scene = Scene::in_the_game();
+    scene.is_placed();
+    let before = scene.session.observe().await.map(drop);
+
+    moving.moves(&mut scene);
+    let on_the_way = scene.session.observe().await.map(drop);
+
+    assert_eq!(before, Ok(()));
+    assert_eq!(on_the_way, Err(SessionError::NotInWorld));
+}
+
+/// Whether the bot had the server run a command.
+fn runs_a_command(handed: &[ServerboundGamePacket]) -> bool {
+    let command = |packet: &_| matches!(packet, ServerboundGamePacket::ChatCommand(_));
+    handed.iter().any(command)
 }
 
 /// Longer than a server's answer takes, and shorter than anything that waits

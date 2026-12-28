@@ -4,8 +4,9 @@
 //! A proxy keeps the bot's connection as it moves the bot to another of its
 //! servers. What the bot was asked to do on the last server isn't for the next
 //! one: it would run a line that still waits with an item of its own. So a call
-//! of the session's that may wait notes the game it was asked for in, and its
-//! job on the host thread does nothing in another.
+//! of the session's that may wait notes the game it was asked for in, or is
+//! handed the one its mode saw, and its job on the host thread does nothing in
+//! another.
 //!
 //! The host thread counts, as it reads the server's packets, and the session's
 //! callers read the count from their own threads, without a job. A call made in
@@ -16,21 +17,18 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use azalea::ecs as bevy_ecs;
 use azalea::ecs::resource::Resource;
+use fleet_core::mc::Game;
 
 /// Counts the games of a session. A clone counts the same ones.
 #[derive(Resource, Debug, Clone, Default)]
 pub(crate) struct Games(Arc<AtomicU32>);
-
-/// One of a session's games.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Game(u32);
 
 impl Games {
     /// The game the bot is in; from the start of a configuration on, the one
     /// behind it.
     #[must_use]
     pub(crate) fn now(&self) -> Game {
-        Game(self.0.load(Ordering::Acquire))
+        Game::new(self.0.load(Ordering::Acquire))
     }
 
     /// The game is over, and what's asked for from now on is for the next.
