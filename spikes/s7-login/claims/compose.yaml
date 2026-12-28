@@ -1,0 +1,48 @@
+# Spike S7 (Plan.md P18.45): a listener for one Bedrock login. run.mjs starts it and gives it its
+# environment; it isn't meant to be started by hand.
+name: afkfleet-s7-claims
+
+services:
+  listener:
+    build:
+      context: .
+      target: listener
+    image: afkfleet-s7-claims:local
+    environment:
+      # real or rig: the listener writes into a folder of the same kind alone (Place.java).
+      S7_KIND: "${S7_KIND:?run.mjs starts this}"
+      S7_REPORT: "${S7_REPORT:?run.mjs starts this}"
+    ports:
+      # This PC alone.
+      - "127.0.0.1:19132:19132/tcp"
+      - "127.0.0.1:19132:19132/udp"
+    # No names, and no address translation to the outside (`networks` below): it can call nowhere.
+    dns: ["127.0.0.1"]
+    networks: [alone]
+    volumes:
+      # The one folder of the PC's it sees. The report is all it writes there.
+      - type: bind
+        source: "${S7_OUT:?run.mjs starts this}"
+        target: /out
+    # Docker keeps no copy of what it writes, which is a word at a time (Listen.java).
+    logging:
+      driver: none
+    read_only: true
+    tmpfs:
+      # Its transport unpacks a native library here and loads it.
+      - "/tmp:uid=1000,gid=1000,mode=0700,exec"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # No copy of its memory on Windows' disk: exactly 1 makes Linux write no dump at all (../compose.yaml).
+    ulimits:
+      core: 1
+    mem_limit: 768m
+    # The same as the memory: none of it goes to the swap file.
+    memswap_limit: 768m
+    pids_limit: 128
+
+networks:
+  # As the rig's (spikes/s7-bedrock/compose.yaml): `internal: true` would also take the published ports away.
+  alone:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
