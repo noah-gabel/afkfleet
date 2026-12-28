@@ -69,7 +69,7 @@ export function Place({
       {is === "unknown" ? (
         "Where it stands isn't known right now. "
       ) : (
-        <span className={isLast ? FADED : undefined}>
+        <span className={isLast ? FADED[onStage ? "stage" : "page"] : undefined}>
           {isLast ? "Stood at " : null}
           <span className="font-mono text-xs">
             x&nbsp;{axis(at.x)} y&nbsp;{axis(at.y)} z&nbsp;{axis(at.z)}

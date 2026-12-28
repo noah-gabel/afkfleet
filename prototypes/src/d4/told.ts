@@ -66,8 +66,14 @@ export interface BotTold {
   said: { id: number; good: boolean; text: string } | null;
 }
 
-/** How what's only the last known looks, still to be read: a line, as slots and hearts have their own. */
-export const FADED = "italic opacity-80";
+/**
+ * How what's only the last known looks, still to be read: a line, as slots and hearts have their own.
+ * On the page it's the muted colour and never see-through: what's muted already would be too faint.
+ */
+export const FADED = {
+  page: "italic text-muted-foreground",
+  stage: "italic opacity-80",
+};
 
 const EVERY = Array.from({ length: CELLS }, (_, at) => at);
 const isGone = ({ is }: Told) => is === "kept" || is === "faded";

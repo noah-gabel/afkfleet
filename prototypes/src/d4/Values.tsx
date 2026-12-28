@@ -50,7 +50,7 @@ export function Values({ bot, form }: { bot: Bot; form: Form }) {
       data-name="values"
       data-last={isLast || undefined}
       className={cx(
-        areValuesLast && FADED,
+        areValuesLast && FADED[form === "sidebar" ? "stage" : "page"],
         form === "figures" && "flex flex-wrap items-start gap-x-6 gap-y-2",
         form === "line" && "flex flex-wrap items-baseline gap-x-4 gap-y-0.5",
         form === "sidebar" && "grid",
