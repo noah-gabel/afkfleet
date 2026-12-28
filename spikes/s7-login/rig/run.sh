@@ -191,7 +191,7 @@ nobody() {
   # Something else than a Bedrock server over HTTPS, and the same under a name its certificate hasn't.
   visit nobody-other --server multiplayer.minecraft.net:443; has "$here/screen.txt" "$(reason notfound)" "HTTPS works, and no server is behind it"; gone
   visit nobody-certificate --server wrong.s7-rig-server.test:443; has "$here/screen.txt" "$(reason certificate)" "a wrong certificate is refused"; gone
-  check "and that one was never asked in plain HTTP" "$(docker logs "$project-discovery-1" 2>&1 | grep -c wrong.s7-rig)" 0
+  check "and no request got through under that name" "$(docker logs "$project-discovery-1" 2>&1 | grep -c wrong.s7-rig)" 0
   check "no login was asked for" "$(asked oauth20_connect)" "$codes"
 }
 # The beginning of the words the tool has for one reason, out of its own source.
@@ -215,7 +215,7 @@ for what in "$@"; do
     proxied) memory; export S7_JAVA=velocity S7_KIND=-proxied; docker compose "${proxied[@]}" up -d --build --wait paper discovery velocity geyser || exit 1 ;;
     plugin) memory; docker compose "${within[@]}" up -d --build --wait --remove-orphans paper discovery || exit 1 ;;
     # This project's own containers, network and volumes, and nobody else's.
-    down) docker compose "${proxied[@]}" down --volumes --remove-orphans ;;
+    down) for set in plain proxied; do declare -n files=$set; docker compose "${files[@]}" down --volumes --remove-orphans; done ;;
     all) login; kept; planted; refused; unanswered; menu; kick; stopped; nobody; nocode ;;
     login | kept | planted | refused | unanswered | menu | kick | stopped | nobody | nocode | proxy | neither) $what ;;
     *) echo "no $what"; exit 2 ;;

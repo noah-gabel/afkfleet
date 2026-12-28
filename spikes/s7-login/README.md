@@ -76,7 +76,7 @@ Whether a proxy such as Velocity stands in front of the server is **a guess**: f
 
 ## What can go wrong at a real server
 
-Most likely first. None of this could be tried on the rig.
+Most likely first. None of it could be tried with a real server or a real account; for 1, 3 and 4 the tool's own words were tried on the rig.
 
 1. The server doesn't take connections this way. ViaProxy speaks only the newest transport: TCP on the Bedrock port to find the server, then WebRTC over UDP. An older Geyser speaks only the old one, and a firewall may leave the TCP port closed. Step 3 finds this before any login.
 2. The server isn't on Bedrock 1.26.70, the one version ViaProxy 3.5.1 speaks. The tool warns and tries.
