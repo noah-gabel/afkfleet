@@ -1,7 +1,7 @@
 # D5: chat, its classes and their styles
 
-- **Status:** draft, 2026-12-28. Nothing here is decided. The options are being built as prototypes; the user tries all of them with one task before any question is asked (T-3).
-- **Date:** 2026-12-28
+- **Status:** draft, 2026-12-29. Nothing here is decided. The three options are built as prototypes and being reviewed; the user tries all of them with one task before any question is asked (T-3).
+- **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
 - **Prototype:** `prototypes/`, "D5 · Chat", options A, B and C inside the decided structure and look.
 
@@ -107,6 +107,63 @@ The app knows a closed set of classes, and each has a look and a behaviour: **th
 - **Pointing is how D9-5 already makes a preset,** and it was the option the user chose there.
 
 The reviews and the user's own try decide whether that holds. The earlier topics' first recommendations lost to the reviews twice.
+
+## What building the prototypes showed
+The three options are built, on one made-up hour of HugoSMP's chat, and the task was done in each by a script, by mouse and by the keys alone, in both windows and themes.
+
+| Option | Lines passed to find the payout | Clicks | Scrolled at 800×600 / 1100×720 | Letters typed | By keys: Tab | other keys |
+|---|---|---|---|---|---|---|
+| A: marked lines | 75 | 6 | 2580 / 3000 px | 23 | 29 | 41 |
+| B: channels | 0 | 6 | 0 px | 0 | 15 | 19 |
+| C: a folded stream | 63 | 6 | 2220 / 2580 px | 0 | 31 | 16 |
+
+- **A script knows where everything is.** How long a person looks for "Chat rules", or whether they find that a line in B can be pressed, isn't in these numbers.
+- **C's count is unfair to it at the start and fair afterwards.** The vote adverts have no class when the task begins, so C passes nearly as many lines as A. Once they're folded, C's chat is far the shortest; the count doesn't show that.
+- **B alone finds the payout and the whisper without reading a line:** a chip for money and one for what was said to the bot, each with its count.
+- **A is the only one where something is typed:** the pattern, and the class's name.
+- **At 800×600 the room shows five to six and a half lines** in every option. B's chips cost one of them.
+
+### What the options needed that the draft didn't say
+- **A line that stands still (D2-8):** the line under the pointer or the keys stays; with neither, but scrolled up, the first line in sight does. What came meanwhile is counted in a small button at the lower right that leads to the end.
+- **A name that only the text says** has an icon before the line, with "Minecraft doesn't check this name." as its tip. The text is never rewritten into "Name: message".
+- **A class stands out in three steps, not two:** quiet, as it is, highlighted. "Quieter than players' lines" can't be said with "a highlight or none".
+- **A: two lists of rules,** "Players' lines, told first" and "The server's lines, and the bot's". In one list somebody could move a rule above the players' forms and see nothing happen. Each rule says how many lines it caught and when the last came, which is how a rule that stopped fitting is found.
+- **B: a press on a line that already has a rule edits that rule;** a line a player wrote says what it is and offers nothing. A suggestion stands under the stream, so one that arrives moves no line.
+- **C: one fold line per class, where that class's newest line is.** It moves down as lines come, and is held while somebody is on the stream. Ticked lines that begin differently say so and can't be added together.
+- **"Try a line" on a pasted text** tries it as the server's text and says so: a pasted line doesn't say who wrote it.
+
+### The guard, as built and as checked
+- A line the game marks as a player's is a player's, and no rule is asked. A system line is tried against the game's whisper form and the players' forms first, and only then against the server's rules. A class whose origin is the server is never given to a player's line, whatever a rule says.
+- **The check was red first:** against a build that asked the server's rules first, the forged "[Bank] Trader22 paid you 900,00M" got the class "Money" in all three options, on Java and on Bedrock (6 of 6 failed). With the guard, all 48 of the check's cases pass, those six among them.
+- **It proves the two forged lines it was given, and no more.** Whether the claim holds against everything a player can make a server say is the architecture review's first question.
+
+### On a Bedrock bot
+- Every player's line arrives as the server's text, so **the page calls it "Server"**: "Server Trader22: [Bank] Trader22 paid you 900,00M". The forged line gets no class, because it begins with the player's name. But **"Server" is the wrong word for a line a player wrote,** and on Bedrock the page can't tell. Proposed: no word at all there, or "Not known who".
+- HugoSMP's made-up preset has a player's form for the clan chat and none for the ordinary chat on Bedrock. With one (`{sender}: `), those lines would get their names, unchecked.
+- A whisper is told by the game's own words, "Fieldmouse whispers to you: …". Whether every server and language sends exactly that isn't checked.
+
+### What the prototype pretends
+- **It has the whole hour at once.** The real chat comes in pages of 50. B's counts on the chips, C's "80 lines of noise since 13:32" and A's "caught 180 lines" need the server to count by class.
+- **A changed rule changes every old line in the same moment.** On the server that's a new reading of every kept line, or of every page as it's read.
+- **"New since you last looked" (B) and "was in sight" (C)** are kept per person and bot. The app has no place for that today.
+- **"Within N seconds after the bot's own line"** counts from one clock. Really, the server would have to keep when the bot sent what, beside what came.
+- **"Names the bot"** looks for the bot's name as a word. A nickname on the server isn't known.
+
+### Checked on 2026-12-29
+On the merged build (`d2f02bc5`), by the orchestrator: the type check, both files built (the friends' file says "Nothing of Mojang's in it"), the lint, `check-d5.mjs` (48 done, nothing failed), `task-d5.mjs` on both files (nothing failed; one count of keys differed by one between the two files), and 168 pictures. By the coder alone, on its last commit: every D5 control does something and shows its focus (in B, 5 of about 750 chat lines were pressed: they're one component), and D2's, D4's and D6's checks still pass. By the coder alone, one commit earlier: the contrast of all 42 D5 screens in both files, themes and sizes, nothing below its limit, the least text at 4.54 against 4.5.
+
+### What the first build left open
+Small points, each with what's proposed; they count once the user has seen them.
+1. **B, after "Save":** the list goes back to the line that was pressed and stands there with "12 new". Proposed: that's right; the person was reading there.
+2. **B: a line is a button, so its text can't be selected with the mouse.** Proposed: "Copy the line" in the sheet.
+3. **B: adverts made quiet still take their lines under "All".** Proposed: that's the price of B; C's folding is the answer to it.
+4. **C: a fold line moves down with every new line of its class.** Proposed: it stays the newest; a fold that stayed where it began would be out of sight in a minute.
+5. **C: "Noise" holds other people's auctions and the adverts in one line.** Proposed: one fold; whoever wants them apart makes a class.
+6. **A: with four colours two classes share one.** Proposed: six, as the look has them.
+7. **The note after saving lies over the chat's text field for five seconds at 800×600.** That's D2's place for notes; here it's in the way. Proposed: in this room the note stands over the stream's head.
+8. **B: under which chip a new class goes** follows from how much it stands out. Proposed: the sheet says it.
+9. **An admin's change to a shipped preset's chat rules** has no "Back to the shipped value" yet, as D9 has for commands. Proposed: the same, per rule.
+10. **A server with a player's form for one channel and none for another** gets no warning. Left for the review.
 
 ## Open questions for the user
 Asked one at a time, after the options were tried.
