@@ -502,7 +502,10 @@ async fn drop_and_swap(scene: &Scene) {
 
 /// A chat command, echoed as the bot's emote.
 async fn chat_command(scene: &mut Scene) {
-    let sent = scene.session.send_chat("/me waves".parse().unwrap()).await;
+    let sent = scene
+        .session
+        .send_chat("/me waves".parse().unwrap(), None)
+        .await;
     assert_eq!(sent, Ok(()));
     wait_for(&mut scene.events, "the emote", |event| {
         is_chat(event, ChatKind::Emote, Some(NAME), "waves")
@@ -519,7 +522,10 @@ async fn chat_burst(scene: &mut Scene) {
         .map(|n| format!("burst message {n}"))
         .collect();
     for text in &texts {
-        assert_eq!(scene.session.send_chat(text.parse().unwrap()).await, Ok(()));
+        assert_eq!(
+            scene.session.send_chat(text.parse().unwrap(), None).await,
+            Ok(())
+        );
     }
     let mut waiting: Vec<&str> = texts.iter().map(String::as_str).collect();
     let events = &mut scene.events;

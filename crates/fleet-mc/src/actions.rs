@@ -42,12 +42,24 @@
 //! server owes such a reply, the line is [`Chatted::Held`], and the session
 //! asks again once the reply is there, or once a second has passed.
 //!
+//! **A chat line and a selected slot keep their order.** A command is run with
+//! the item in the server's hand, and the slot's name goes another way there
+//! than the command (measured 2026-12-27, P18.36). So a line behind a selection
+//! waits in the same way until the server has said that it read the slot's
+//! name, and isn't sent if it never says so: [`Chatted::Unsure`]. Nor is one
+//! meant for another slot than the bot has, once the fleet selected one. Two
+//! cases go out without that word ([`Unproven`]), since no wrong item can be
+//! used in them. A selection behind a line waits until the server has read the
+//! line ([`Selected::Held`]).
+//!
 //! The pure parts are tested here: the direction after a turn, the check for
 //! non-finite angles, the attack's, the swap's, the punch's and the player
 //! actions' bytes, and queuing and cancelling a use; the swap also on a
 //! connection to a peer on loopback. `connector::sending` tests each way of
 //! sending through the session's own handle, in the game and outside it. The
 //! slow suite checks every action's effect on a real server.
+
+use core::time::Duration;
 
 use azalea::attack::TicksSinceLastAttack;
 use azalea::buf::Ctx;
@@ -73,11 +85,14 @@ use azalea::protocol::packets::game::{ServerboundAttack, ServerboundGamePacket};
 use azalea::respawn::PerformRespawnEvent;
 use azalea::{BlockPos, Client, ClientMovementState, InGameState};
 use fleet_core::mc::SessionError;
-use fleet_core::mode::GameAction;
+use fleet_core::mode::{GameAction, HotbarSlot};
 use tokio::sync::watch;
 use tracing::debug;
 
-use crate::menu::{name_before_an_action, reply_owed};
+use crate::menu::{
+    HandForALine, hand_for_a_line, hands_were_swapped, name_before_an_action, reply_owed,
+    selected_by_the_fleet, unread_line,
+};
 use crate::script;
 
 /// A look direction, in degrees.
@@ -205,7 +220,9 @@ pub(crate) fn swap_hands_packet() -> Vec<u8> {
 /// the server doesn't have it in the game state.
 pub(crate) fn swap_hands(world: &mut World, bot: Entity) -> Result<(), SessionError> {
     name_before_an_action(world, bot);
-    write_raw(world, bot, &swap_hands_packet(), "swap")
+    write_raw(world, bot, &swap_hands_packet(), "swap")?;
+    hands_were_swapped(world, bot);
+    Ok(())
 }
 
 /// Writes `packet`, a packet ID and its body that fleet-mc encoded itself,
@@ -339,13 +356,7 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
             .query_self::<&mut ClientMovementState, _>(|mut state| state.trying_to_crouch = on)
             .map_err(|_| SessionError::NotInWorld),
         GameAction::SwingArm => swing(&mut client.ecs.write(), client.entity),
-        // The slot type keeps it to 0..=8; azalea panics above (ADR-0008 §8),
-        // and outside the game state, where the bot has no inventory.
-        GameAction::SelectHotbarSlot { slot } => {
-            in_game(&client.ecs.read(), client.entity, "hotbar slot")?;
-            client.set_selected_hotbar_slot(slot.get());
-            Ok(())
-        }
+        GameAction::SelectHotbarSlot { slot } => select(client, slot, Duration::ZERO).map(drop),
         GameAction::AttackFacingEntity => attack(&mut client.ecs.write(), client.entity),
         // A scripted mode's inputs (ADR-0036, D9 to D12).
         GameAction::Press(_)
@@ -360,16 +371,102 @@ pub(crate) fn perform(client: &Client, action: GameAction) -> Result<(), Session
     }
 }
 
+/// What became of a selection ([`select`]).
+#[derive(Debug)]
+pub(crate) enum Selected {
+    /// The bot has the slot selected.
+    Done,
+    /// It hasn't yet: the server may not have read a chat line that went out
+    /// before. The receiver hears of the server's next reply.
+    Held(watch::Receiver<()>),
+}
+
+/// Selects the hotbar slot `slot`, on the host thread. Behind a chat line that
+/// went out less than `wait` ago and that the server may not have read yet,
+/// it's [`Selected::Held`]: the line is meant for the slot before (see the
+/// [module docs](self)).
+///
+/// # Errors
+/// [`SessionError::NotInWorld`] if the server doesn't have the bot in the
+/// game state.
+pub(crate) fn select(
+    client: &Client,
+    slot: HotbarSlot,
+    wait: Duration,
+) -> Result<Selected, SessionError> {
+    {
+        let mut world = client.ecs.write();
+        in_game(&world, client.entity, "hotbar slot")?;
+        if let Some(reply) = unread_line(&mut world, client.entity, slot, wait) {
+            return Ok(Selected::Held(reply));
+        }
+        selected_by_the_fleet(&mut world, client.entity);
+    }
+    // The slot type keeps it to 0..=8; azalea panics above (ADR-0008 §8), and
+    // outside the game state, where the bot has no inventory.
+    client.set_selected_hotbar_slot(slot.get());
+    Ok(Selected::Done)
+}
+
+/// What a text waits for before it goes out ([`chat`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Turn {
+    /// Whether there's still time to wait.
+    pub(crate) may_wait: bool,
+    /// The hotbar slot the text is meant for; `None` for one that's meant for
+    /// whichever the bot has. It counts once the fleet selected one in this
+    /// session.
+    pub(crate) meant: Option<HotbarSlot>,
+    /// How long a server has for its reply: one that left a request open for
+    /// so long, and never showed that it keeps a hand for the bot, keeps none.
+    pub(crate) patience: Duration,
+}
+
+#[cfg(test)]
+impl Turn {
+    /// A text that was just asked for.
+    pub(crate) const FIRST: Self = Self {
+        may_wait: true,
+        meant: None,
+        patience: Duration::from_secs(1),
+    };
+}
+
+/// Why nobody knows which item a text would be run with ([`chat`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unsure {
+    /// The server hasn't said in time that it has read the slot's name.
+    Unread,
+    /// The bot has another slot selected than the text is meant for: a server
+    /// took a selection back, or it was selected after the text was asked for.
+    AnotherSlot,
+}
+
+/// Why a text goes out though nobody knows which slot the server has: it can't
+/// run a command with a wrong item ([`chat`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unproven {
+    /// The server keeps no hand for the bot at all, as one that only lets it
+    /// log in.
+    NoHand,
+    /// Nothing is in any slot it may have.
+    EmptyHands,
+}
+
 /// What became of a text ([`chat`]).
 #[derive(Debug)]
 pub(crate) enum Chatted<R> {
-    /// It was written to the bot's connection.
-    Sent,
+    /// It was written to the bot's connection; with the reason, if the server
+    /// never said which slot it has.
+    Sent(Option<Unproven>),
     /// It wasn't sent, for the caller's own reason.
     Refused(R),
+    /// It wasn't sent: a command would be run with whatever item is in the
+    /// hand.
+    Unsure(Unsure),
     /// It isn't sent yet: the server hasn't said that it has read what the
-    /// bot did in a screen before it. The receiver hears of the server's
-    /// next reply.
+    /// bot did in a screen before it, or which slot it selected.
+    /// The receiver hears of the server's next reply.
     Held(watch::Receiver<()>),
 }
 
@@ -377,9 +474,11 @@ pub(crate) enum Chatted<R> {
 /// with a `/`, unless `refusal` has one for it: asked in the game only, so a
 /// bot that isn't there hears of that first.
 ///
-/// While the server owes the reply to a close or a click of the bot's, a
-/// text that `may_wait` is [`Chatted::Held`] and nothing is sent: the server
-/// may run a command ahead of them (see the [module docs](self)).
+/// While the server hasn't said that it read the bot's last close or click, or
+/// the name of the slot the bot selected, a text that may wait is
+/// [`Chatted::Held`] and nothing is sent: the server may run a command ahead
+/// of them (see the [module docs](self)). One that may not wait any more goes
+/// out behind a close or a click, and is [`Chatted::Unsure`] behind a slot.
 ///
 /// It's azalea's own way of sending, signature included, but at once:
 /// azalea's `Client::chat` only queues the text for its next frame. That
@@ -394,7 +493,7 @@ pub(crate) enum Chatted<R> {
 pub(crate) fn chat<R>(
     client: &Client,
     text: &str,
-    may_wait: bool,
+    turn: Turn,
     refusal: impl FnOnce() -> Result<(), R>,
 ) -> Result<Chatted<R>, SessionError> {
     let mut world = client.ecs.write();
@@ -402,7 +501,18 @@ pub(crate) fn chat<R>(
     if let Err(refused) = refusal() {
         return Ok(Chatted::Refused(refused));
     }
-    if may_wait && let Some(reply) = reply_owed(&world, client.entity) {
+    // Asked first, so that the slot's name goes out while a close's reply is
+    // still to come: one round trip for both.
+    let unproven = match hand_for_a_line(&mut world, client.entity, turn) {
+        HandForALine::Sure => None,
+        HandForALine::Unproven(why) => Some(why),
+        HandForALine::Unread(reply) => return Ok(Chatted::Held(reply)),
+        HandForALine::Unsure => return Ok(Chatted::Unsure(Unsure::Unread)),
+        HandForALine::Another => return Ok(Chatted::Unsure(Unsure::AnotherSlot)),
+    };
+    if turn.may_wait
+        && let Some(reply) = reply_owed(&world, client.entity)
+    {
         return Ok(Chatted::Held(reply));
     }
     world.write_message(SendChatEvent {
@@ -420,7 +530,7 @@ pub(crate) fn chat<R>(
     if let Some(mut lines) = world.get_resource_mut::<Messages<SendChatKindEvent>>() {
         lines.clear();
     }
-    sent.map(|()| Chatted::Sent).map_err(|_| {
+    sent.map(|()| Chatted::Sent(unproven)).map_err(|_| {
         debug!("azalea's chat isn't there; nothing sent");
         SessionError::NotInWorld
     })
@@ -948,7 +1058,7 @@ mod tests {
         let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
         let client = Client::new(bot, ecs);
 
-        let sent = chat(&client, "hello there", true, || Ok::<(), ()>(()));
+        let sent = chat(&client, "hello there", Turn::FIRST, || Ok::<(), ()>(()));
 
         assert!(matches!(sent, Err(SessionError::NotInWorld)), "{sent:?}");
     }

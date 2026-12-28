@@ -71,7 +71,9 @@ async fn slow_fault_containment_scenario() {
     })
     .await;
     // ...chats...
-    let sent = bystander.send_chat("still here".parse().unwrap()).await;
+    let sent = bystander
+        .send_chat("still here".parse().unwrap(), None)
+        .await;
     assert_eq!(sent, Ok(()));
     wait_for(
         &mut bystander_events,

@@ -228,7 +228,7 @@ async fn echoed(
     (text, kind, echo): (&str, ChatKind, &str),
     name: &str,
 ) -> Result<(), String> {
-    let sent = session.send_chat(text.parse().unwrap()).await;
+    let sent = session.send_chat(text.parse().unwrap(), None).await;
     if let Err(error) = sent {
         return Err(format!("sending {what} failed: {error}"));
     }
@@ -249,8 +249,8 @@ async fn emote_refused(
     events: &mut McEvents,
     name: &str,
 ) -> Result<(), String> {
-    let tried = session.send_chat(EMOTE.parse().unwrap()).await;
-    if let Err(error) = session.send_chat(AFTER_EMOTE.parse().unwrap()).await {
+    let tried = session.send_chat(EMOTE.parse().unwrap(), None).await;
+    if let Err(error) = session.send_chat(AFTER_EMOTE.parse().unwrap(), None).await {
         return Err(format!("sending the chat after /me failed: {error}"));
     }
     let rejection = rejection();

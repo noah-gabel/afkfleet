@@ -389,7 +389,7 @@ impl Bench {
     async fn chat(&self, text: &str) {
         let message = ChatMessage::try_from(text).unwrap();
         assert_eq!(
-            within("chat", self.session.send_chat(message)).await,
+            within("chat", self.session.send_chat(message, None)).await,
             Ok(())
         );
     }
@@ -441,6 +441,30 @@ impl Bench {
             fleet_core::script::MouseButton::Right,
         )))
         .await;
+    }
+
+    /// The last `count` packets the bot sent, for a failure's message.
+    pub(crate) fn last_sent(&self, count: usize) -> Vec<String> {
+        let wire = lock(&self.wire);
+        let skipped = wire.sent.len().saturating_sub(count);
+        (wire.sent.iter().skip(skipped))
+            .map(|packet| format!("{packet:?}"))
+            .collect()
+    }
+
+    /// How many packets the bot has sent.
+    pub(crate) fn sent_so_far(&self) -> usize {
+        lock(&self.wire).sent.len()
+    }
+
+    /// Whether the bot used the block at `block` since it had sent `before`
+    /// packets.
+    pub(crate) fn used_since(&self, before: usize, block: (i32, i32, i32)) -> bool {
+        let (x, y, z) = block;
+        (lock(&self.wire).sent.iter().skip(before)).any(|packet| {
+            matches!(packet, ServerboundGamePacket::UseItemOn(on)
+                if on.block_hit.block_pos == BlockPos::new(x, y, z))
+        })
     }
 
     fn clicks_sent(&self) -> usize {
@@ -496,7 +520,7 @@ impl Bench {
 
     /// Freezes the server's container right after a keep-alive came, so
     /// the server's 15 s keep-alive check never sees the pause.
-    async fn freeze(&self) {
+    pub(crate) async fn freeze(&self) {
         let before = lock(&self.wire).keep_alives;
         within("a keep-alive", async {
             while lock(&self.wire).keep_alives == before {
@@ -507,7 +531,7 @@ impl Bench {
         self.server.frozen(true);
     }
 
-    fn thaw(&self) {
+    pub(crate) fn thaw(&self) {
         self.server.frozen(false);
     }
 

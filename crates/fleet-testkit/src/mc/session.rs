@@ -8,14 +8,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use fleet_core::chat::ChatMessage;
-use fleet_core::live::{LiveFacts, LiveParts};
+use fleet_core::live::{LiveFacts, LiveParts, LiveSlot};
 use fleet_core::mc::{
     Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
     SessionEvents, SessionHandle,
 };
-use fleet_core::mode::GameAction;
+use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{MenuRefusal, Screen, ScreenId};
-use fleet_core::script::{Input, MouseButton};
+use fleet_core::script::{BotFacts, Input, MouseButton, Snapshot};
 use tokio::sync::Notify;
 
 /// Something the code under test did in a session, in the order it happened.
@@ -107,10 +107,21 @@ struct State {
     /// How long the answer to an action is on its way after it was carried
     /// out.
     performed_delay: Duration,
+    /// How long a chat message waits in [`SessionHandle::send_chat`] before
+    /// it's sent.
+    chat_delay: Duration,
     frozen_tick: Option<Instant>,
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
     log: Vec<Performed>,
+    /// The hotbar slot in the bot's hand, once the test showed one or the
+    /// code under test selected one.
+    hand: Option<HotbarSlot>,
+    /// The slot the code under test selected last, whatever the server did
+    /// since.
+    chosen: Option<HotbarSlot>,
+    /// The slot each chat message that was sent was meant for, in order.
+    meant: Vec<Option<HotbarSlot>>,
     /// What [`SessionHandle::observe`] answers with, once the test has
     /// shown the session something.
     shown: Option<Observation>,
@@ -229,6 +240,35 @@ impl State {
             GameAction::ReleaseKeys => self.held.retain(|held| matches!(held, Input::Mouse(_))),
             GameAction::ReleaseAll => self.held.clear(),
             _ => {}
+        }
+    }
+
+    /// The bot has the hotbar slot `slot` in its hand now, and what the session
+    /// shows says so too. Its live facts don't yet: fleet-mc's tell a slot once
+    /// it was named to or by the server, and a selected one is named in the
+    /// next game tick.
+    fn selects(&mut self, slot: HotbarSlot) {
+        self.hand = Some(slot);
+        if let Some(shown) = &mut self.shown {
+            let bot = BotFacts {
+                selected: slot,
+                ..shown.facts.bot().clone()
+            };
+            let entities = shown.facts.entities().to_vec();
+            shown.facts = Snapshot::new(bot, entities, shown.facts.blocks().clone());
+        }
+    }
+
+    /// The server puts the bot on the hotbar slot `slot`: what the session
+    /// shows and knows of it says so too.
+    fn is_put_on(&mut self, slot: HotbarSlot) {
+        self.selects(slot);
+        if self.facts.held().is_some() {
+            let facts = core::mem::take(&mut self.facts);
+            let slots: Vec<_> = LiveSlot::all()
+                .map(|at| (at, facts.slot(at).clone()))
+                .collect();
+            self.facts = facts.with_known_slots(slot, slots);
         }
     }
 
@@ -360,6 +400,10 @@ impl Shared {
             let respawn = matches!(call, Performed::Respawn);
             if let Performed::Action(action) = &call {
                 state.hold(*action);
+                if let GameAction::SelectHotbarSlot { slot } = action {
+                    state.chosen = Some(*slot);
+                    state.selects(*slot);
+                }
             }
             state.log.push(call);
             respawn && state.respawn_asked()
@@ -367,6 +411,26 @@ impl Shared {
         if confirmed {
             self.events_ready.notify_one();
         }
+        Ok(())
+    }
+
+    /// Runs one [`SessionHandle::send_chat`] call: a message meant for another
+    /// slot than the one in the bot's hand isn't sent once the code under test
+    /// selected one, as in fleet-mc.
+    fn chat(&self, message: ChatMessage, meant: Option<HotbarSlot>) -> Result<(), SessionError> {
+        {
+            let state = self.lock();
+            state.ready()?;
+            if state.failing_chat.is_none()
+                && state.chosen.is_some()
+                && let (Some(meant), Some(hand)) = (meant, state.hand)
+                && meant != hand
+            {
+                return Err(SessionError::AnotherSlot);
+            }
+        }
+        self.run(Performed::Chat(message))?;
+        self.lock().meant.push(meant);
         Ok(())
     }
 
@@ -504,9 +568,16 @@ impl SessionHandle for FakeSession {
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
-        async move { shared.run(Performed::Chat(message)) }
+        async move {
+            let delay = shared.lock().chat_delay;
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            shared.chat(message, meant)
+        }
     }
 
     fn facts(
@@ -687,15 +758,33 @@ impl SessionController {
     /// world still sees nothing, and `observe` fails with
     /// [`SessionError::NotInWorld`].
     pub fn show(&self, observation: Observation) {
-        self.shared.lock().shown = Some(observation);
+        let mut state = self.shared.lock();
+        state.hand = Some(observation.facts.bot().selected);
+        state.shown = Some(observation);
     }
 
     /// Shows the session a bot of which `facts` are known: what
     /// [`SessionHandle::facts`] answers with from now on, the parts it's
     /// asked for alone. Before the first, a bot in its world knows nothing.
-    /// The test changes them by showing others.
+    /// The test changes them by showing others: a slot the bot selects isn't
+    /// in them by itself, as before fleet-mc named it to the server.
     pub fn show_facts(&self, facts: LiveFacts) {
-        self.shared.lock().facts = facts;
+        let mut state = self.shared.lock();
+        state.hand = facts.held().or(state.hand);
+        state.facts = facts;
+    }
+
+    /// The server puts the bot on the hotbar slot `slot` by itself, as a
+    /// plugin that takes a selection back does.
+    pub fn server_selects(&self, slot: HotbarSlot) {
+        self.shared.lock().is_put_on(slot);
+    }
+
+    /// Returns the hotbar slot each chat message that was sent was meant for,
+    /// in the order they were sent.
+    #[must_use]
+    pub fn meant(&self) -> Vec<Option<HotbarSlot>> {
+        self.shared.lock().meant.clone()
     }
 
     /// Makes [`SessionHandle::facts`] fail with `error` until
@@ -936,6 +1025,13 @@ impl SessionController {
         self.shared.lock().performed_delay = delay;
     }
 
+    /// Makes every later [`SessionHandle::send_chat`] send its message `delay`
+    /// after it was asked, on tokio's clock, as one that waits for the
+    /// server's reply does: what the session does in between comes before it.
+    pub fn delay_chat(&self, delay: Duration) {
+        self.shared.lock().chat_delay = delay;
+    }
+
     /// Returns what the code under test did in this session, in order.
     #[must_use]
     pub fn log(&self) -> Vec<Performed> {
@@ -977,7 +1073,6 @@ impl SessionController {
 #[cfg(test)]
 mod tests {
     use fleet_core::mc::MenuView;
-    use fleet_core::script::Snapshot;
     use fleet_core::script::menu::{ClickGate, MenuRefusal, ScreenKind, StateId, WindowId};
 
     use super::*;
@@ -1213,6 +1308,33 @@ mod tests {
         assert_eq!(sent.elapsed(), Duration::from_millis(50));
         assert_eq!(down, [RIGHT]);
         assert_eq!(controller.held(), [left]);
+    }
+
+    /// A message that waits in the session goes out after what came meanwhile.
+    #[tokio::test(start_paused = true)]
+    async fn a_chat_message_that_waits_is_sent_after_what_came_meanwhile() {
+        let (session, controller) = holding().await;
+        controller.delay_chat(Duration::from_millis(50));
+        let asked = tokio::time::Instant::now();
+        let before = controller.log().len();
+
+        let (sent, pressed) = tokio::join!(
+            session.send_chat("hello".parse().unwrap(), None),
+            session.perform(GameAction::Jump)
+        );
+
+        assert_eq!((sent, pressed), (Ok(()), Ok(())));
+        assert_eq!(asked.elapsed(), Duration::from_millis(50));
+        assert_eq!(
+            controller.log().get(before..),
+            Some(
+                [
+                    Performed::Action(GameAction::Jump),
+                    Performed::Chat("hello".parse().unwrap())
+                ]
+                .as_slice()
+            )
+        );
     }
 
     /// What came of a press is the session's to know: down, down already, or

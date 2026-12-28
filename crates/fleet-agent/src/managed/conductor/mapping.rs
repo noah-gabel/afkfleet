@@ -6,12 +6,17 @@
 use fleet_proto::control::ChatFailedReason;
 use fleet_runtime::{ChatError, ChatFailure, FleetError, SendChatError};
 
-/// A queued chat message's failure, one to one.
+/// A queued chat message's failure. The two about the hotbar slot have no
+/// reason of their own on the wire: a server that didn't confirm the slot, or
+/// put the bot on another one, is `TimedOut` there, and a script's log has
+/// the words (Plan.md P18.36).
 pub(crate) const fn failed(failure: ChatFailure) -> ChatFailedReason {
     match failure {
         ChatFailure::Disconnected => ChatFailedReason::Disconnected,
         ChatFailure::ChatUnavailable => ChatFailedReason::ChatUnavailable,
-        ChatFailure::TimedOut => ChatFailedReason::TimedOut,
+        ChatFailure::TimedOut | ChatFailure::SlotUnconfirmed | ChatFailure::AnotherSlot => {
+            ChatFailedReason::TimedOut
+        }
         ChatFailure::SessionBusy => ChatFailedReason::SessionBusy,
         ChatFailure::NotInWorld => ChatFailedReason::NotInWorld,
     }
@@ -105,6 +110,8 @@ mod tests {
     #[case(ChatFailure::TimedOut, ChatFailedReason::TimedOut)]
     #[case(ChatFailure::SessionBusy, ChatFailedReason::SessionBusy)]
     #[case(ChatFailure::NotInWorld, ChatFailedReason::NotInWorld)]
+    #[case(ChatFailure::SlotUnconfirmed, ChatFailedReason::TimedOut)]
+    #[case(ChatFailure::AnotherSlot, ChatFailedReason::TimedOut)]
     fn every_chat_failure_has_its_reason(
         #[case] failure: ChatFailure,
         #[case] reason: ChatFailedReason,

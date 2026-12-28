@@ -25,7 +25,7 @@ use fleet_core::id::BotId;
 use fleet_core::mc::{
     ConnectError, ConnectParams, Liveness, MinecraftConnector, SessionError, SessionHandle,
 };
-use fleet_core::mode::GameAction;
+use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_runtime::{FleetEvent, FleetEventKind};
 use fleet_testkit::mc::{FakeConnector, FakeEvents, FakeSession};
 use tokio::sync::broadcast::{self, error::TryRecvError};
@@ -374,8 +374,9 @@ impl SessionHandle for PanickySession {
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        self.session.send_chat(message)
+        self.session.send_chat(message, meant)
     }
 
     fn observe(
