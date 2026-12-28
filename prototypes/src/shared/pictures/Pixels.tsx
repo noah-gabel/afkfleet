@@ -32,6 +32,18 @@ export function textureOf(item: string): string | null {
 
 export const VITALS = names.vitals;
 
+/** D7: the textures of the made-up world's blocks by their names there, each as an address; null without them. */
+export const blockPictures = (): Readonly<Record<string, string>> | null =>
+  textures === null ? null : addressesOf(textures);
+
+const addressesOf = (all: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(names.blocks).map(([name, texture]) => [
+      name,
+      `data:image/png;base64,${all[texture] ?? ""}`,
+    ]),
+  );
+
 /** How many CSS pixels one pixel of a texture is: `wanted`, or what comes to whole ones on this screen. */
 function pixel(wanted: number): number {
   const { devicePixelRatio: ratio } = window;

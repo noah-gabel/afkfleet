@@ -24,29 +24,29 @@ import { AtMicrosoft, RemoveAccount } from "./TakingAway";
 import { ThisPc } from "./ThisPc";
 import { StartHome, Welcome } from "./Welcome";
 
-const ACTIVITY: Activity = {
-  ...PRESETS_ACTIVITY,
-  setup: {
-    AddBot,
-    Home: StartHome,
-    // The card is on the overview, so that's where the app opens while it has something to say, and where the
-    // guide's passage into the app ends.
-    opensHome: (world) => world.setup?.welcome === "plays" || nextThing(world) !== null,
-    NotYet,
-    Next,
-    PlayAs,
-    Game,
-    CardPlay,
-    RemoveAccount,
-    AtMicrosoft,
-    HowHandled,
-    EndsGame,
-    NewCodes,
-    ThisPc,
-    Invites,
-    PersonLimit,
-  },
+/** D6's own parts; another topic takes some of them in another way. */
+export const SETUP: NonNullable<Activity["setup"]> = {
+  AddBot,
+  Home: StartHome,
+  // The card is on the overview, so that's where the app opens while it has something to say, and where the
+  // guide's passage into the app ends.
+  opensHome: (world) => world.setup?.welcome === "plays" || nextThing(world) !== null,
+  NotYet,
+  Next,
+  PlayAs,
+  Game,
+  CardPlay,
+  RemoveAccount,
+  AtMicrosoft,
+  HowHandled,
+  EndsGame,
+  NewCodes,
+  ThisPc,
+  Invites,
+  PersonLimit,
 };
+
+const ACTIVITY: Activity = { ...PRESETS_ACTIVITY, setup: SETUP };
 
 /** The door and the guide after it, or the app, and the passage from the one into the other. */
 function GuideThenApp() {

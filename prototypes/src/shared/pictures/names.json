@@ -64,7 +64,10 @@
     "Star shard": "item/nether_star",
     "Potion of Strength": "item/potion"
   },
-  "screens": { "font": "font/ascii", "chest": "gui/container/generic_54" },
+  "screens": {
+    "font": "font/ascii",
+    "chest": "gui/container/generic_54"
+  },
   "vitals": {
     "heart": {
       "empty": "gui/sprites/hud/heart/container",
@@ -76,5 +79,27 @@
       "half": "gui/sprites/hud/food_half",
       "full": "gui/sprites/hud/food_full"
     }
+  },
+  "blocks": {
+    "grass-top": "block/grass_block_top",
+    "grass-side": "block/grass_block_side",
+    "dirt": "block/dirt",
+    "path-top": "block/dirt_path_top",
+    "path-side": "block/dirt_path_side",
+    "stone": "block/stone",
+    "cobble": "block/cobblestone",
+    "planks": "block/oak_planks",
+    "log": "block/oak_log",
+    "log-top": "block/oak_log_top",
+    "leaves": "block/oak_leaves",
+    "quartz": "block/quartz_block_side",
+    "hay": "block/hay_block_side",
+    "hay-top": "block/hay_block_top",
+    "melon": "block/melon_side",
+    "melon-top": "block/melon_top",
+    "bricks": "block/stone_bricks",
+    "bush-1": "block/sweet_berry_bush_stage1",
+    "bush-2": "block/sweet_berry_bush_stage2",
+    "bush-3": "block/sweet_berry_bush_stage3"
   }
 }

@@ -266,7 +266,7 @@ function OnStage({
 const LINES = 4;
 
 /** The chat's last lines, as the game has them: what's older is behind "Chat". */
-function LastLines({ bot }: { bot: Bot }) {
+export function LastLines({ bot }: { bot: Bot }) {
   const words = useChatWords(bot);
   const lines = bot.chat.slice(-LINES);
   return (

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useControls, useManages } from "../../frame/rights";
 import { useActivity } from "../../shared/activity";
 import { LastPayout } from "../../shared/bot/LastPayout";
+import { LockedNote } from "../../shared/locked";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
@@ -33,7 +34,7 @@ export function BackgroundTasks({ bot }: { bot: Bot }) {
   );
   const some = all.some((one) => one.needsPreset);
   return (
-    <Panel name="background-tasks" title="Background tasks">
+    <Panel name="background-tasks" title="Background tasks" aside={<LockedNote bot={bot} />}>
       <Moves as="ul" className="-my-1 rule-y">
         {offered.map((task) => (
           <BackgroundTask

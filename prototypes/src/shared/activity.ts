@@ -101,6 +101,8 @@ export interface Activity {
   BotPage?: ComponentType<{ bot: Bot }>;
   /** D5: the open option's chat, in its room of the bot's page. */
   Chat?: ComponentType<{ bot: Bot }>;
+  /** D7: the open option's live view, in its room of the bot's page. */
+  View?: ComponentType<{ bot: Bot }>;
   /** D5: what the room's name says about what came meanwhile. */
   ChatNews?: ComponentType<{ bot: Bot; isOpen: boolean }>;
   /** Only in D9: the other topics have one preset, which D3 has a switch for. */

@@ -29,7 +29,7 @@ import { endWords, isVersion, otherVersionWords } from "./words";
 import { type MinecraftStep, YourMinecraft } from "./YourMinecraft";
 
 /** What a press on the button does, wherever it stands: it begins, asks first, or says why it can't. */
-function usePlay(bot: Bot, onArrived?: () => void) {
+export function usePlay(bot: Bot, onArrived?: () => void) {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
   const [asking, setAsking] = useState<MinecraftStep | null>(null);
@@ -333,7 +333,7 @@ function SomebodyPlays({ bot, by }: { bot: Bot; by: string }) {
 }
 
 /** No game arrived: why, what to try, and the ways on. */
-function Failed({
+export function Failed({
   bot,
   game,
   failure,

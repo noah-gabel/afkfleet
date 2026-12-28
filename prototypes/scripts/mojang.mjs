@@ -167,7 +167,7 @@ mkdirSync(FOLDER, { recursive: true });
 const { jar, hash, size, from } = await jarOf(NAMES.version);
 const files = listOf(jar);
 const textures = {};
-for (const name of new Set(Object.values(NAMES.items))) {
+for (const name of new Set([...Object.values(NAMES.items), ...Object.values(NAMES.blocks)])) {
   textures[name] = textureOf(jar, files, name, 16).toString("base64");
 }
 for (const kind of Object.values(NAMES.vitals)) {
