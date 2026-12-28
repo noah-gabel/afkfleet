@@ -10,9 +10,10 @@ cd /viaproxy || exit 1
 mkfifo /tmp/console
 exec 3<&0
 
-# A crash leaves no dump of the memory. Two more locks behind compose.yaml's limit, which is the one
-# that holds: Java ends itself without one, and one that was made all the same would have none of its
-# own memory in it. Whatever is started from here inherits that.
+# A crash leaves no dump of the memory. The lock that holds is the limit of 1 in compose.yaml: with it the
+# rig saw none. The two here are weaker and stand behind it. Java's own switch covers only the crashes
+# Java notices itself; an abort from outside made a dump all the same. The filter keeps Java's heap out
+# of one, and not everything: Java sets it back to c at its start, so pages of mapped files stay in.
 echo 0 > /proc/self/coredump_filter
 
 # Half an hour at the very most, whatever becomes of the tool.
