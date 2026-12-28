@@ -23,7 +23,7 @@ use crate::{
     args::{Trial, Visit},
     filter::{self, AccountName, Line, Said},
     log::Log,
-    menu,
+    menu::{self, Hands},
     stay::{Act, stay},
     summary::{Findings, Kick, Login, Menu, Questions, Status},
     translator::{ADDRESS, Order, Translator},
@@ -306,45 +306,36 @@ pub struct Bot {
     session: McSession,
 }
 
-impl Bot {
-    pub fn log(&self, words: &str) {
+impl Hands for Bot {
+    fn log(&self, words: &str) {
         self.shared.log.note(words);
     }
 
-    pub async fn screen(&self) -> Option<Screen> {
-        self.session.observe().await.ok()?.menu.screen
+    async fn menu(&self) -> Option<Screen> {
+        self.session.observe().await.ok()?.menu.screen.filter(|screen| screen.kind() != ScreenKind::Inventory)
     }
 
-    /// The bot's 36 slots, as its own inventory numbers them: 9 to 44.
-    pub async fn own_slots(&self) -> Option<Vec<Slot>> {
+    async fn own_slots(&self) -> Option<Vec<Slot>> {
         let start = ScreenKind::Inventory.player_start();
         let slots = self.session.observe().await.ok()?.menu.inventory;
         Some(slots.slots().filter(|slot| (start..start + 36).contains(&slot.index())).cloned().collect())
     }
 
-    /// Runs the user's command and waits for the menu it opens, and until it has stopped filling.
-    pub async fn open(&self, command: &str) -> Option<Screen> {
-        self.log("the menu's command goes out");
-        self.session.send_chat(ChatMessage::try_from(command).ok()?).await.ok()?;
-        let end = Instant::now() + Duration::from_secs(10);
-        let mut last: Option<Screen> = None;
-        while Instant::now() < end {
-            sleep(Duration::from_millis(500)).await;
-            let now = self.screen().await.filter(|screen| screen.kind() != ScreenKind::Inventory);
-            if now.is_some() && now == last {
-                return now;
-            }
-            last = now;
+    async fn command(&self, command: &str) {
+        if let Ok(command) = ChatMessage::try_from(command) {
+            let _ = self.session.send_chat(command).await;
         }
-        last
     }
 
-    pub async fn close(&self, screen: &Screen) {
+    async fn close(&self, screen: &Screen) {
         let _ = self.session.menu(MenuCommand::Close(screen.id())).await;
     }
 
-    /// Sends one action and waits for what became of it.
-    pub async fn fate(&self, action: MenuAction) -> (String, Option<Duration>) {
+    fn report(&self, menu: &Menu) {
+        self.shared.found(|found| found.menu = Some(menu.clone()));
+    }
+
+    async fn fate(&self, action: MenuAction) -> (String, Option<Duration>) {
         let mark = self.shared.state().events.len();
         let sent = Instant::now();
         if let Err(refused) = self.session.menu(MenuCommand::Act(action)).await {
@@ -441,8 +432,7 @@ impl Act for Acts<'_> {
     }
 
     async fn trial(&self, wanted: &Trial) {
-        let menu = menu::trial(self.bot, wanted).await;
-        self.shared.found(|found| found.menu = Some(menu));
+        menu::trial(self.bot, wanted).await;
     }
 }
 
