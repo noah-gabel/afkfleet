@@ -28,7 +28,8 @@
 //!   that only takes a login: it named no held slot in this world and answered
 //!   nothing, not even a request that stayed open for the whole wait.
 //! - **Every slot the server may have is empty for sure, and so is the bot's**
-//!   ([`hands_are_empty`]; the user's decision of 2026-12-28).
+//!   ([`hands_are_empty`]; the user's decision of 2026-12-28). Not while a line
+//!   of the bot's may be unread that could fill them, on a server that answers.
 //!
 //! **Only what the fleet selected in this world counts** ([`Hand::chosen`]).
 //! For a bot that selected nothing, no line waits for a slot, and none asks for
@@ -60,6 +61,9 @@ pub(super) struct Hand {
     /// a held slot, or answered a statistics request. A packet nobody could
     /// read counts as well where it may have been one of the two.
     shows_one: bool,
+    /// Whether the server answered a statistics request, one nobody could read
+    /// included.
+    answers: bool,
     /// When the bot asked for its statistics first, by [`Menus`]' clock.
     asked: Option<Duration>,
     /// Whether the fleet selected a slot.
@@ -116,6 +120,7 @@ impl Hand {
             // It may have been any of them.
             self.server.unknown();
             self.shows_one = true;
+            self.answers = true;
             self.login_due = false;
             return;
         };
@@ -124,7 +129,10 @@ impl Hand {
                 self.server.unknown();
                 self.shows_one = true;
             }
-            b"award_stats" => self.shows_one = true,
+            b"award_stats" => {
+                self.shows_one = true;
+                self.answers = true;
+            }
             b"login" => {
                 self.server.unknown();
                 self.login_due = false;
@@ -180,6 +188,7 @@ impl Menus {
     /// either: what the server answered may be from before it woke up.
     pub(super) fn answered(&mut self, able: bool) -> Option<ClickResult> {
         self.hand.shows_one = true;
+        self.hand.answers = true;
         let was_unread = self.gate.is_unread(Word::Slot);
         let result = self.gate.barrier_answered();
         if was_unread && !self.gate.is_unread(Word::Slot) {
@@ -219,9 +228,16 @@ impl Menus {
     /// own copy in `inventory`: then no command is run with an item, whichever
     /// of them it has. The copy says nothing for sure while the server may
     /// still have to read what the bot did with its items.
+    ///
+    /// Nor while it may still have to run a line of the bot's, which may fill
+    /// the slots, as `/kit` does: but only where it answered a request in this
+    /// world. One that never does would hold every line behind the first, and
+    /// with it a login that has to be sent again.
     fn hands_are_empty(&self, inventory: &Inventory) -> bool {
-        let unsettled =
-            self.gate.is_pending() || self.gate.closing() || self.gate.is_unread(Word::HeldItem);
+        let unsettled = self.gate.is_pending()
+            || self.gate.closing()
+            || self.gate.is_unread(Word::HeldItem)
+            || (self.hand.answers && self.gate.is_unread(Word::Line));
         !unsettled
             && (self.hand.server.may_have()).is_some_and(|mut slots| {
                 slots.all(|slot| self.own.is_empty_for_sure(inventory, slot))

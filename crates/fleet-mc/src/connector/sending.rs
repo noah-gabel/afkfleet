@@ -1600,6 +1600,37 @@ async fn a_text_goes_out_unconfirmed_only_where_no_slot_in_question_holds_anythi
     assert_eq!(questions(&sent), 0, "nothing more is asked: {sent:?}");
 }
 
+/// The bot's own command may fill the slots: `/kit`, and then a selection and
+/// `/ah sell` on a server that stands still. It answered before, so it's no
+/// lobby, and it runs the first command before the second.
+#[rstest]
+#[case::it_answered_before(true, Err(SessionError::SlotUnconfirmed))]
+#[case::it_never_answers(false, Ok(()))]
+#[tokio::test]
+async fn slots_arent_empty_for_sure_behind_a_text_the_server_may_still_run(
+    #[case] answered: bool,
+    #[case] second: Result<(), SessionError>,
+) {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.has_stone_in(&[]);
+    scene.holds(0);
+    if answered {
+        scene.answers_a_request();
+    }
+    let kit = within(Way::Command.ask(&scene).of(&scene.session)).await;
+    scene.selects().await;
+    scene.frames(2);
+    let first = scene.handed();
+
+    let answer = within(command_for(&scene, 4).of(&scene.session)).await;
+
+    assert_eq!(kit, Ok(()));
+    assert_eq!(count(&first, Way::Command), 1, "{first:?}");
+    assert_eq!(answer, second);
+    let sent = count(&scene.handed(), Way::Command);
+    assert_eq!(sent, usize::from(second.is_ok()));
+}
+
 /// The bot's own copy says that a slot is empty as soon as the bot dropped what
 /// was in it, and for an item it swaps with the other hand's even before that.
 /// The server may still have the item until it has read as much. Nor does a

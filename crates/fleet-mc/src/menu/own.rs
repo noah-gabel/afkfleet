@@ -687,9 +687,16 @@ impl OwnSlots {
         }
     }
 
-    /// Whether nothing is in the hotbar slot `slot`, by the server's last word
-    /// on it, which nothing the bot did since makes unsure. False as well
-    /// where nobody knows.
+    /// Whether nothing is in the hotbar slot `slot`, by what the bot has: the
+    /// server's last word on it, and what the bot did since. False where nobody
+    /// knows, and while an action that predicts the slot has no fate.
+    ///
+    /// **After a drop it's the bot's own arithmetic,** not the server's word:
+    /// the server says nothing of a drop it did. The count is too low where the
+    /// server did something else while the drop was on its way
+    /// ([`hand`](super::hand)'s "What's left"), until it tells the slot again.
+    /// And whatever the server changed, by itself or for what the bot did, is
+    /// heard of a moment after it.
     pub(super) fn is_empty_for_sure(&self, inventory: &Inventory, slot: HotbarSlot) -> bool {
         let index = Player::HOTBAR_SLOTS.start() + usize::from(slot.get());
         let stack = (u16::try_from(index).ok())
