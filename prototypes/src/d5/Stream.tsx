@@ -104,8 +104,9 @@ export function Stream({
     const row =
       (focused.current ? rowOf(document.activeElement) : null) ??
       (at === null ? null : rowOf(document.elementFromPoint(at.x, at.y))) ??
+      // The first that begins in sight: around it may be a part that holds it and began further up.
       [...element.querySelectorAll<HTMLElement>("[data-row]")].find(
-        (one) => one.offsetTop + one.offsetHeight > element.scrollTop,
+        (one) => one.offsetTop >= element.scrollTop,
       );
     anchor.current =
       row == null || !element.contains(row)
@@ -150,10 +151,16 @@ export function Stream({
     const isNew = before !== null && last > before;
     const follow = before === null || (isNew && isOwn) || (follows.current && !isStill.current);
     if (!follow) {
-      const { row, top } = anchor.current ?? { row: "", top: 0 };
-      const stays = row === "" ? null : element.querySelector<HTMLElement>(`[data-row="${row}"]`);
-      if (stays !== null) {
-        element.scrollTop += stays.offsetTop - element.scrollTop - top;
+      // Or, where that one is gone, such as a fold that was undone, the first of the others still there.
+      for (const [row, top] of [
+        ...(anchor.current === null ? [] : [[anchor.current.row, anchor.current.top] as const]),
+        ...places.current,
+      ]) {
+        const stays = element.querySelector<HTMLElement>(`[data-row="${row}"]`);
+        if (stays !== null) {
+          element.scrollTop += stays.offsetTop - element.scrollTop - top;
+          break;
+        }
       }
       if (isNew) {
         setLeftAt((at) => at ?? before);
@@ -245,7 +252,9 @@ export function Stream({
           hold();
           sight();
         }}
-        onPointerEnter={({ pointerType, clientX, clientY }: PointerEvent) => {
+        // Not `onPointerEnter`: it says nothing where what lay over the list, such as a menu or a note, goes away
+        // from under a pointer that stands still.
+        onPointerOver={({ pointerType, clientX, clientY }: PointerEvent) => {
           if (pointerType !== "touch") {
             pointer.current = { x: clientX, y: clientY };
             setOn(true);

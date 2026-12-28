@@ -96,7 +96,7 @@ export type ChatAction =
       first: boolean;
     }
   | { do: "answer"; id: string; takes: boolean }
-  | { do: "mine"; change: Partial<Mine> }
+  | { do: "mine"; isKept: boolean; change: Partial<Mine> }
   | { do: "edition"; bot: string; edition: Edition }
   /** The bar's "Your right": the same bots, seen by the Owner or by a Member. */
   | { do: "become"; persona: Persona };
@@ -693,7 +693,8 @@ export function chatDone(world: World, action: ChatAction): World {
         : happened(next, { kind: "preset", phrase: `declined ${phrase}`, bot: null });
     }
     case "mine": {
-      const own = mineOf(world, true);
+      // What isn't kept is forgotten with the first thing somebody sets in a new start of the app.
+      const own = mineOf(world, action.isKept);
       const opened = world.setup?.opened ?? 0;
       return withChat(world, {
         mine: { ...chat.mine, [world.me]: { ...own, ...action.change, opened } },

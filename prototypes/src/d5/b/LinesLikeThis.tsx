@@ -207,7 +207,7 @@ function Begins({ rule, text, isWrong }: { rule: ChatRule; text: string; isWrong
       rest = rest.slice(part.length);
     } else {
       const next = parts[nth + 1];
-      const until = typeof next === "string" ? rest.indexOf(next) : rest.length;
+      const until = typeof next === "string" ? rest.indexOf(next, 1) : rest.length;
       pieces.push({ text: rest.slice(0, until), fixed: false });
       rest = rest.slice(until);
     }

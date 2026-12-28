@@ -97,13 +97,6 @@ export function useMine(): [Mine, (change: Partial<Mine>) => void] {
   const { keep } = useChatSwitches();
   return [
     mineOf(world, keep === "on"),
-    (change) =>
-      act({ type: "chat", step: { do: "mine", change: { ...onlyNow(world, keep), ...change } } }),
+    (change) => act({ type: "chat", step: { do: "mine", isKept: keep === "on", change } }),
   ];
-}
-
-/** What isn't kept is forgotten with the first thing somebody sets in a new start of the app. */
-function onlyNow(world: World, keep: "on" | "off"): Partial<Mine> {
-  const { chip, unfolded } = mineOf(world, keep === "on");
-  return { chip, unfolded };
 }

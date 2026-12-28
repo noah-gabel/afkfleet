@@ -69,6 +69,7 @@ export function FoldedChat({ bot }: { bot: Bot }) {
 
   // What's said to the bot counts until it was in sight.
   const seen = world.chat?.mine[world.me]?.seen;
+  const isKept = switches.keep === "on";
   const onSight = useCallback(
     (parts: readonly HTMLElement[]) => {
       const more = parts
@@ -76,10 +77,11 @@ export function FoldedChat({ bot }: { bot: Bot }) {
         .map(({ dataset }) => Number(dataset.row))
         .filter((id) => seen?.includes(id) !== true);
       if (more.length > 0) {
-        act({ type: "chat", step: { do: "mine", change: { seen: [...(seen ?? []), ...more] } } });
+        const change = { seen: [...(seen ?? []), ...more] };
+        act({ type: "chat", step: { do: "mine", isKept, change } });
       }
     },
-    [seen, act],
+    [seen, act, isKept],
   );
   const fresh = useCallback((id: number) => shown.filter((one) => one.id > id).length, [shown]);
   return (
@@ -178,7 +180,11 @@ function Fold({
           <button
             type="button"
             data-name="never-fold"
-            onClick={() => onNever(id)}
+            onClick={({ currentTarget }) => {
+              // This button goes with the fold: the keys go on from the list.
+              currentTarget.closest("ol")?.focus({ preventScroll: true });
+              onNever(id);
+            }}
             className="shrink-0 rounded-sm px-1 font-sans text-mark whitespace-nowrap text-console-fg underline underline-offset-4 -outline-offset-2 hover:no-underline"
           >
             Don't fold {words.them}
