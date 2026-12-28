@@ -20,6 +20,7 @@ import { type Made, made } from "./make";
 import { type MadeToServer, madeToServer } from "./makeServer";
 import { beginQuick, SALE_EVERY, skipDay, skipToPayout, tick } from "./pass";
 import type { DetailKey, PresetRef } from "./presets";
+import { type ChatAction, chatDone, saidInRoom } from "./room";
 import { newBot, nextName } from "./seed";
 import {
   answered,
@@ -128,6 +129,8 @@ export type Action =
   | { type: "make-fact"; what: MadeFact; bot: string }
   /** D6: the first run, and what belongs to this PC. */
   | { type: "setup"; step: SetupAction }
+  /** D5: what the chat's lines are, and what a person set for themself in it. */
+  | { type: "chat"; step: ChatAction }
   /** The tuning panel shows a motion. */
   | { type: "show"; what: Shown; bot: string };
 
@@ -259,9 +262,11 @@ function reduce(world: World, action: Action): World {
       );
     }
     case "say":
-      return chatted(world, (bot) => bot.name === action.bot, [
-        { from: action.bot, text: action.text },
-      ]);
+      return saidInRoom(
+        chatted(world, (bot) => bot.name === action.bot, [{ from: action.bot, text: action.text }]),
+        action.bot,
+        action.text,
+      );
     case "quick": {
       // One press at a time runs, one more waits its turn, and every further one is refused.
       const key = runningKey(action.target, action.action);
@@ -403,6 +408,8 @@ function reduce(world: World, action: Action): World {
       return madeFact(world, action.what, action.bot);
     case "setup":
       return setUp(world, action.step);
+    case "chat":
+      return chatDone(world, action.step);
     case "show":
       return shown(world, action.what, action.bot);
   }
@@ -413,7 +420,7 @@ export function runningKey(target: string, action: ActionId): string {
   return `${target} ${action}`;
 }
 
-const EDITIONS: Record<Edition, string> = { java: "Java" };
+const EDITIONS: Record<Edition, string> = { java: "Java", bedrock: "Bedrock" };
 
 /** The edition's name. */
 export function editionName(edition: Edition): string {

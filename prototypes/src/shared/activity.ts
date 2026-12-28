@@ -3,7 +3,7 @@
 // Workshop show them without knowing which option is open.
 import { type ComponentType, createContext, useContext } from "react";
 import { jobLine, jobOf } from "./world/jobs";
-import type { Bot, Person, World } from "./world/types";
+import type { Bot, Person, ServerId, World } from "./world/types";
 import { useWorld } from "./world/world";
 
 /** D9: what a server's preset is to a person, in the places other screens have for it. */
@@ -24,6 +24,8 @@ export interface PresetParts {
   Fix: ComponentType<{ bot: Bot; variant: "default" | "outline" }>;
   /** What can be done for a bot that goes by no preset. */
   NoneYet: ComponentType<{ bot: Bot }>;
+  /** D5: on the screen of a preset that ships, the way to what it says about the server's chat. */
+  ChatRules?: ComponentType<{ server: ServerId }>;
   /** Whether what the screen `name` under Servers shows is deleted: there's no going back to it then. */
   isGone: (world: World, name: string | null) => boolean;
 }
@@ -97,6 +99,10 @@ export interface Activity {
   };
   /** D4: the open option's page of a bot, in the place of the board every other topic has. */
   BotPage?: ComponentType<{ bot: Bot }>;
+  /** D5: the open option's chat, in its room of the bot's page. */
+  Chat?: ComponentType<{ bot: Bot }>;
+  /** D5: what the room's name says about what came meanwhile. */
+  ChatNews?: ComponentType<{ bot: Bot; isOpen: boolean }>;
   /** Only in D9: the other topics have one preset, which D3 has a switch for. */
   presets?: PresetParts;
   /** Only in D6. */

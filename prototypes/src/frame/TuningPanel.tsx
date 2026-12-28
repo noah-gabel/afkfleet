@@ -5,7 +5,9 @@ import { CheckIcon, ClipboardPasteIcon, CopyIcon, RotateCcwIcon, XIcon } from "l
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { Visit } from "./alternatives";
 import { BarButton, Choice } from "./BarButton";
-import { type Choices, DECIDED, known, THEMES } from "./choices";
+import { ChatGroup } from "./ChatGroup";
+import { CHAT_START } from "./chat";
+import { type Choices, chatOption, DECIDED, known, THEMES } from "./choices";
 import { copyText } from "./copy";
 import { designedOf, LOOK_NAMES } from "./looks";
 import { Motions } from "./Motions";
@@ -42,7 +44,7 @@ export function TuningPanel({
   onVisit: (to: Visit) => void;
   onClose: () => void;
 }) {
-  const { look, moves, tuning, theme, alternatives, topic, page } = choices;
+  const { look, moves, tuning, theme, alternatives, topic, page, chat } = choices;
   const designed = designedOf(look);
   const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
   const row = { designed, tuning, onChange: set };
@@ -70,13 +72,14 @@ export function TuningPanel({
       </div>
 
       <Settings
-        text={writeSettings({ look, moves, theme, tuning, alternatives, page })}
+        text={writeSettings({ look, moves, theme, tuning, alternatives, page, chat })}
         onReset={() =>
           onChange({
             ...DECIDED,
             tuning: designedOf(DECIDED.look),
             alternatives: [],
             page: PAGE_START,
+            chat: CHAT_START,
           })
         }
         onPaste={(text) => {
@@ -90,6 +93,7 @@ export function TuningPanel({
             tuning: read.tuning,
             alternatives: read.alternatives,
             page: read.page,
+            chat: read.chat,
             theme: known(THEMES, read.theme) ?? theme,
           });
           return read.skipped.length === 0
@@ -101,6 +105,16 @@ export function TuningPanel({
       {topic === "d4" ? (
         <Group title="The bot's page">
           <PageGroup page={page} onChange={(next) => onChange({ page: next })} />
+        </Group>
+      ) : null}
+
+      {topic === "d5" ? (
+        <Group title="Chat">
+          <ChatGroup
+            chat={chat}
+            option={chatOption(choices.option)}
+            onChange={(next) => onChange({ chat: next })}
+          />
         </Group>
       ) : null}
 

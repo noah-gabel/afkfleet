@@ -3,6 +3,7 @@
 // correction says who made it and has a way back (D9-1). A command can't be corrected, only suggested (D9-8),
 // and how a number is read and the texts of someone else's login come with a release alone (D9-12).
 import { CopyIcon, LockIcon } from "lucide-react";
+import { useActivity } from "../shared/activity";
 import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Button, Panel, ScreenHead } from "../shared/ui";
@@ -27,6 +28,7 @@ import { asksWords, broughtBy, presetsOf, together, versionWords } from "./words
 export function ShippedScreen({ server, focus }: { server: ServerId; focus: DetailKey | null }) {
   const { world } = useWorld();
   const { openServer } = useShell();
+  const ChatRules = useActivity()?.presets?.ChatRules;
   const { name } = serverOf(server);
   const shipped = presetsOf(world).shipped[server];
   const admin = world.persona === "admin";
@@ -58,6 +60,7 @@ export function ShippedScreen({ server, focus }: { server: ServerId; focus: Deta
             <VersionCheck server={server} />
           </p>
         </div>
+        {ChatRules === undefined ? null : <ChatRules server={server} />}
         {admin && shipped.asks.length > 0 ? <Asks server={server} shipped={shipped} /> : null}
         <p data-key="never-edited" data-name="never-edited" className="text-muted-foreground">
           {admin

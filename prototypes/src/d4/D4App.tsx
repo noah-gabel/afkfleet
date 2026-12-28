@@ -30,7 +30,7 @@ function withPlace(Page: ComponentType<{ bot: Bot }>) {
   };
 }
 
-const PAGES: Readonly<Record<PageOption, ComponentType<{ bot: Bot }>>> = {
+export const PAGES: Readonly<Record<PageOption, ComponentType<{ bot: Bot }>>> = {
   a: withPlace(Board),
   b: withPlace(Stage),
   c: withPlace(Rooms),

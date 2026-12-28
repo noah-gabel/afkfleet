@@ -66,7 +66,7 @@ export function PauseUpdates({
   paused: { isPaused, fresh, setPaused },
   className = "",
 }: {
-  paused: ReturnType<typeof useUpdates>;
+  paused: Pick<ReturnType<typeof useUpdates>, "isPaused" | "fresh" | "setPaused">;
   className?: string;
 }) {
   const id = useId();

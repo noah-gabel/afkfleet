@@ -119,22 +119,29 @@ function Values({
   );
 }
 
-function Switch({
+/** A question with a few answers, each a button. `disabled`: it changes nothing where one is now. */
+export function Switch({
   title,
   names,
   values,
   value,
+  disabled = false,
   onChange,
 }: {
   title: string;
   names: Record<string, string>;
   values: readonly string[];
   value: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   const id = useId();
   return (
-    <fieldset aria-labelledby={id} className="flex flex-col gap-1">
+    <fieldset
+      aria-labelledby={id}
+      disabled={disabled}
+      className="flex flex-col gap-1 disabled:opacity-60"
+    >
       <span id={id} className="text-frame-muted">
         {title}
       </span>
@@ -145,7 +152,7 @@ function Switch({
             type="button"
             aria-pressed={one === value}
             onClick={() => onChange(one)}
-            className="h-6 rounded-md px-2 whitespace-nowrap hover:bg-frame-accent aria-pressed:bg-frame-foreground aria-pressed:font-semibold aria-pressed:text-frame"
+            className="h-6 rounded-md px-2 whitespace-nowrap enabled:hover:bg-frame-accent aria-pressed:bg-frame-foreground aria-pressed:font-semibold aria-pressed:text-frame"
           >
             {names[one]}
           </button>

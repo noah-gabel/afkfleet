@@ -17,6 +17,7 @@ import { countOf, withMore, without } from "./items";
 import { serverFor } from "./known";
 import { live, liveSkipping } from "./life";
 import { putBack } from "./post";
+import { roomSkipped, roomTick } from "./room";
 import { looking } from "./servers";
 import { setupTick } from "./setup";
 import { stepTurns } from "./turns";
@@ -44,7 +45,7 @@ export function tick(before: World, real: number, speed: number): World {
   }
   const world = paced(before, speed);
   const seconds = real * speed;
-  let next = factsTick(setupTick(live(onward(world, seconds, null), real)));
+  let next = roomTick(factsTick(setupTick(live(onward(world, seconds, null), real))), real);
   for (const [key, running] of Object.entries(world.running)) {
     const over = next.clock - running.doneAt;
     if (running.result === null && over >= 0) {
@@ -174,6 +175,7 @@ export function skipped(world: World, seconds: number): World {
       sales = [];
     }
   }
+  next = roomSkipped(next, seconds);
   const isNew = (event: FleetEvent) => event.id >= first;
   return {
     ...next,

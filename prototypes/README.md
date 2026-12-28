@@ -2,11 +2,12 @@
 
 Clickable prototypes for the design track. They exist to choose between ways of building the app, by clicking through them. **Nothing here ships:** no part of the app imports this folder, all data is fake and in memory, and nothing is requested from any network.
 
-It holds five topics:
+It holds six topics:
 
 - **D1, structure and navigation:** five ways to structure the app, as [docs/design/D1-structure.md](../docs/design/D1-structure.md) describes them. Option E was chosen.
 - **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E. Option A was chosen; B and C stay as they were.
-- **D4, a bot's page:** three ways to lay it out, as [docs/design/D4-bot-page.md](../docs/design/D4-bot-page.md) describes them, inside D1's option E, D3's option A, D6 and D9. Nothing is chosen yet.
+- **D4, a bot's page:** three ways to lay it out, as [docs/design/D4-bot-page.md](../docs/design/D4-bot-page.md) describes them, inside D1's option E, D3's option A, D6 and D9. Option C was chosen; A and B stay to compare.
+- **D5, the chat:** three ways to tell what matters in a busy server's chat, and to say what a line is, as [docs/design/D5-chat.md](../docs/design/D5-chat.md) describes them, in the chat's room of D4's option C. Nothing is chosen yet.
 - **D6, the first run:** how a new friend gets from the installer to a running bot, and sets up their own Minecraft for “Play as this bot”, inside D1's option E, D3's option A and D9. It's one version, built as the user decided it (D6-1 to D6-25). The five options they chose from are described in [docs/design/D6-setup.md](../docs/design/D6-setup.md) and aren't built here any more.
 - **D9, server presets:** what a bot knows about a server, as [docs/design/D9-presets.md](../docs/design/D9-presets.md) describes it, inside D1's option E and D3's option A. It's one version, built as the user decided it (D9-1 to D9-14). **A link without a topic opens it.**
 
@@ -41,6 +42,9 @@ Then open `http://localhost:5190`.
 | `node scripts/shots-d4.mjs` | D4's screenshots, into `target/shots/d4/`; words take only the ways with one of them in their title, such as `"in b"`. With the user's own file there, the task is walked in it too (`…-mine-…`) |
 | `node scripts/task-d4.mjs` | Does D4's task in each option, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, into `target/shots/d4/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone. About three minutes |
 | `node scripts/check-d4.mjs` | Checks that a move always ends, landed, back where it was or said to be unclear, whatever happens meanwhile, what each right may do, that nothing is made up, counted or called empty because it stopped being known, and that what matters is in sight at 800×600. Names take only those checks, and `--file=…` another build, such as the one before a change. About five minutes |
+| `node scripts/shots-d5.mjs` | D5's screenshots, into `target/shots/d5/`; words take only the ways with one of them in their title, such as `"in b"` or `bedrock`. With the user's own file there, the task is walked in it too (`…-mine-…`) |
+| `node scripts/task-d5.mjs` | Does D5's task in each option, by mouse and by the keys alone, in both windows, and counts its presses, scrolling, typed letters and Tab stops, and the lines passed to find the payout, into `target/shots/d5/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone. About two minutes |
+| `node scripts/check-d5.mjs` | Checks in every option, on Java and on Bedrock, that a line a player wrote never gets a class of the server's, that every line that came can be reached and says the same everywhere, that a rule fits only from a line's start, that a new line never moves the one a person is on, and that a server's new prefix breaks nothing; with names, only those (`forged`, `still`, `b`, `bedrock`). About four minutes |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`, and leave the other pictures. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
 | `node scripts/task-d6.mjs` | Does D6's task as a Member, an Admin, the Owner and the Owner at their very first time, by mouse and by keyboard alone, in both windows, counts its pages and clicks, and checks that every stop on the way shows its focus, into `target/shots/d6/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `member`, `admin`, `owner` or `first-time` that one alone. About ten minutes |
 | `node scripts/measure-d6.mjs` | Measures the welcome, the connection and what else D6 adds to the motion: when each part begins and stands at speed 1. Then it ends the welcome by a press and by keys. Into `target/shots/d6/measured.md` |
@@ -70,20 +74,21 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | Parameter | Values | What it chooses |
 |---|---|---|
 | `topic` | `d1`, `d3`, `d4`, `d6`, `d9` | The topic: Structure, What a bot does, The bot's page, First run, or Presets. Without it, D9 |
-| `o` | D1: `a` to `e`; D3 and D4: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. In D4: The board, The game's screen, One glance, then rooms. D6 and D9 have none |
+| `o` | D1: `a` to `e`; D3, D4 and D5: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. In D4: The board, The game's screen, One glance, then rooms. In D5: Marked lines, Channels, Folded stream. D6 and D9 have none |
 | `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
 | `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 2 |
 | `lab` | `open` | The motion lab is open instead of the app (below) |
-| `who` | `new`, `user`, `admin` | Who is looking: a new friend, a normal user, an admin who also writes scripts. Without it, the user; in D6, the new friend |
+| `who` | `new`, `user`, `admin` | Who is looking: a new friend, a normal user, an admin who also writes scripts. Without it, the user; in D6, the new friend. In D5 it's **Your right**: `admin` is the Owner, `user` a Member, and without it, the Owner |
 | `role` | `member`, `admin`, `owner` | D6: what the new friend is (**As**). A Member's bot waits for an admin and an Admin's for the Owner; the Owner's waits for nobody, and nobody invited them. Without it, Member |
 | `pc` | `prism`, `official`, `modrinth`, `curseforge`, `lunar`, `norisk`, `atlauncher`, `multimc`, `nothing` | D6: what afkfleet “finds” on the PC (**This PC has**). Nothing is looked for on yours. Without it, Prism and the official launcher |
 | `w` | `800`, `1100`, `fill` | The app window: 800×600, 1100×720, or the rest of the page |
 | `t` | `light`, `dark` | The theme. Without it, dark |
 | `p` | `on`, `off` | D3: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch there. D9 has none: a preset applies by itself |
 | `right` | `control`, `manage`; D4, D6 and D9 also `view` | D3, D4, D6 and D9: what the person may do with `Miner_2`, which `sam` shares with them: the admin, and in D4, D6 and D9 the user too. Without it, Control |
+| `chat` | such as `busy:very,edition:bedrock` | D5: what the tuning panel's “Chat” changed (above); without it, everything is as proposed |
 | `page` | such as `values:balance.ping,view:on` | D4: what the tuning panel's “The bot's page” changed (below); without it, everything is as proposed |
-| `room` | `job`, `inventory`, `chat`, `view` | D4, option C: the room that's open. Without it, the job's |
-| `time` | `fast`, `real` | D3, D4, D6 and D9: how fast the fake world's clock goes (below) |
+| `room` | `job`, `inventory`, `chat`, `view` | D4, option C, and D5: the room that's open. Without it, the job's; in D5, the chat's |
+| `time` | `fast`, `real` | D3, D4, D5, D6 and D9: how fast the fake world's clock goes (below). Without it, fast; in D5, real |
 | `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
 | `alt` | such as `tight,fix` | Which alternatives of the tuning panel are on: `tight`, `inventory`, `fix`, `labels` |
 | `panel` | `open` | The tuning panel is open |
@@ -97,7 +102,7 @@ For example `#topic=d9&who=admin&w=1100&t=dark`, or `#topic=d3&only=a&who=new&w=
 **Start over**, or another person, makes new data. Switching the option differs between the topics:
 
 - **D1 keeps it:** its options share one fake world, so the same bots can be compared in all five.
-- **D3 and D4 start over,** as Start over does. So all its options are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
+- **D3, D4 and D5 start over,** as Start over does. So all its options are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
 
 ## The looks and the motion
 **Look** in the bar changes every screen of all topics at once, without losing your place:
@@ -172,6 +177,50 @@ Everything about an item stands beside it when you point at it or reach it by th
 | A move the server takes back | **The server refuses the next move**, then move something; or put bread on its head |
 | A move nobody knows the end of | **The next move's answer gets lost**, then move something |
 | Items that can't be moved, as somebody plays as the bot | **sam plays as this bot**, and **sam hands it back** |
+
+## Trying the chat
+Choose **D5 · Chat** in the bar, or open the file with `#topic=d5`. It opens the chat of BerryBot's page, as the fleet's Owner. The task stands under the bar; × puts it away, and **Start over** brings it back.
+
+**The task: “BerryBot's chat on HugoSMP is full of the server's adverts. Did its last payout arrive? Did a player say something to it? Then make the vote adverts look like what they are, so they stop getting in the way.”** Do it in **A**, in **B** and in **C**; each starts from the same moment, and so does **Start over**. Every name and every line is made up.
+
+- **A · Marked lines:** one stream. What a line is shows on the line: a coloured edge, an icon, a badge. **Chat rules** leads to a screen of the server's, also from **Servers**, HugoSMP's preset: the rules in their order as text, the classes with their looks, and **Try a line**.
+- **B · Channels:** six chips over the stream, each with how many lines are new in it. Under a chip, **Show around it** leads back to where a line was said. A press on a line, or Enter on it, opens **Lines like this are…**: how such lines begin, what they can be, and which of the last 200 lines that catches before it's saved. **Edit the rule** has the exact text and **Try a line**. The arrows, Page Up, Page Down, Home and End go from line to line.
+- **C · Folded stream:** the bot's sales, announcements and noise are one line each, which opens on a press, the newest line first. **Don't fold …** in an open one unfolds it for you alone. **Chat rules** lists the classes the app knows; in one of them, tick a line or two under **What else is one of these?**, and the app finds how they begin.
+
+The clock starts at the real pace here (**Time: Real**): a chat is about how fast its lines come. While the pointer or the keys are on a line, nothing moves; what comes meanwhile is counted at the lower right, and one press on that leads to the end.
+
+### The switches
+Under **Tuning**, the part **Chat**. A switch that's about another option is greyed.
+
+| In the hash (`chat=`) | What it changes |
+|---|---|
+| `busy`: `calm`, `busy`, `very` | How much the server says: about 280, 700 or 1,660 lines an hour. It changes the hour that's there too |
+| `edition`: `java`, `bedrock` | BerryBot's edition. On Bedrock every player's line and whisper is the server's text without a sender, so only the rules tell them apart. A line no rule fits is “Server”, whoever wrote it |
+| `palette`: `4`, `6`, `8` | A and B: how many colours a class can have |
+| `highlight`: `on`, `off` | A and B: whether a class may colour its whole line |
+| `announcements`, `noise`, `sales`: `fold`, `open` | C: what folds |
+| `keep`: `on`, `off` | B and C: whether the chip, or an unfolded class, is still there when afkfleet is opened again (**Make it happen**) |
+| `who`: `admins`, `everyone` | B: who can say what a line is. With `everyone`, a Member suggests it, and the Owner takes it with one press |
+
+**Your right** in the bar shows the same bots and rules to the **Owner** or to a **Member**. It isn't a new start: what the Member suggests, the Owner finds.
+
+### What “Make it happen” offers
+| It | What happens |
+|---|---|
+| A payout arrives | `/pay`, and the server's two lines |
+| A player whispers to the bot; A player names the bot | One line each, marked on every server without a rule |
+| Forty adverts in a minute | One every second and a half |
+| A player writes a line that looks like the server's | `Trader22` writes “[Bank] Trader22 paid you 900,00M”, in the chat and in the clan's. Neither may look like the server's |
+| The server changes its prefix | `[Vote]` becomes `[Voting]`, and back: a rule for the first doesn't fit any more, and its lines are plain “Server” |
+| A Member suggests what the vote adverts are | B, with `who:everyone` |
+| Close afkfleet and open it again | What a person chose for themself is still there, or isn't |
+
+### What to look at on the way
+- Is the payout's answer found at once, or only by whoever knows where to look? In A the lines have to be passed; the marks help the eye, and nothing gets shorter.
+- In B, is a line without its surroundings enough, and is **Show around it** found?
+- In C, is it clear that nothing is gone, and that a fold can be opened?
+- Which of the three ways to make a rule would you want again next month: the text, the line itself, or the examples?
+- Does “A player could write this line.” in **Try a line** say what's wrong, and what to do about it?
 
 ## Trying the first run
 Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.
@@ -367,7 +416,7 @@ A payout always says what caused it: its schedule, "2 days were over", "it had m
 ## Time
 | In the bar | What it does |
 |---|---|
-| **Time: Fast** | The clock of D3, D4, D6 and D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
+| **Time: Fast** | The clock of D3, D4, D5, D6 and D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
 | **Time: Real** | A minute is a minute. D1 always goes at this pace |
 | **Skip a day** | A day passes at once, with every sale and payout that came due on the way. Its sales stand in the timeline by the hour |
 | **Skip to the next payout** | Time passes up to three seconds before the next payout of the bot whose page is open, so it's seen to happen; one from an amount has just been paid. If there's none, the button says why |
@@ -382,6 +431,7 @@ By itself, too, the world moves: chat comes in, a farm fills the inventory, hung
 | Part | What it changes |
 |---|---|
 | **The bot's page** | D4 alone: what the page and the overview's cards show, and how moving an item, the live view and the bot's place behave (above) |
+| **Chat** | D5 alone: how busy the server is, BerryBot's edition, the classes' colours, what folds, what's kept and who can say what a line is (above) |
 | **Problems and alternatives** | What goes wrong with the user's own values (below) |
 | **Motions** | Every motion of the app with a **Play** button, which plays it in the app on the left. The arrow beside some turns it around half way. **Slow, 5×** makes all of them five times slower |
 | **How it moves** | How long a motion takes, the spring's bounce and stiffness, and reduced motion |
@@ -399,7 +449,7 @@ Each entry says what goes wrong with the user's values. **Go there** opens the s
 | Entry | What goes wrong | The alternative |
 |---|---|---|
 | Two whole bots at 800×600 (`tight`) | The overview shows two bots whole; the third's card is cut off, and an admin has five | Less room in and around the cards: a normal user sees all three, an admin four of five. The type stays. In the user's own file the hearts and the food stand there without the words "Health" and "Hunger" |
-| No inventory at 800×600 (`inventory`), not in D4, whose options answer it | A bot's page shows nothing of the inventory without scrolling | In a small window it stands first at the right, over the live view |
+| No inventory at 800×600 (`inventory`), not in D4 and D5, whose page answers it | A bot's page shows nothing of the inventory without scrolling | In a small window it stands first at the right, over the live view |
 | “Start” is the loudest (`fix`) | The only button in the accent on the overview is "Start" on a bot that was stopped on purpose | The accent is on "Sign in again" and "See the agents"; "Start" on a card is quiet |
 | Labels look like buttons (`labels`) | "Java", "Stopped" and "HugoSMP preset" have the buttons' grey ground | What can't be pressed has no ground |
 
@@ -418,6 +468,11 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D4, in every option | `slim-head`, `nothing-new`, `never-online`, `job-line`, `values`, `value-balance`, `value-gems`, `value-stars`, `value-kills`, `value-deaths`, `value-clan`, `value-ping`, `value-keyall`, `value-played`, `value-reason`, `no-values`, `card-values`, `not-known`, `not-online`, `not-at-work` (A), `place`, `copy-place`, `show-place`, `hide-place`, `view-switch`, `view-needs`, `view-frame`, `view-ground` |
 | D4: the inventory | `inventory-grid`, `worn`, `slots-used`, `bag`, `hotbar-row`, `hotbar`, `offhand-beside` (B and C), `wear`, `on-its-way`, `move-line`, `worn-question`, `take-it-off`, `leave-it-on`, `item-tip`, `item-details`, `given-name`, `item-enchantments`, `item-lore`, `item-uses`, `item-uncertain`, `move-item`, `unpin-item` |
 | D4, option B | `job-strip`, `next-step`, `earned-today`, `game-stage`, `stage-says`, `stage-chat`, `stage-sidebar`, `open-chat`, `open-inventory`, `open-timeline`, `over-stage`, `over-inventory`, `over-chat`, `over-job`, `over-timeline`, `close-over`, `beside-it` |
+| D5, in every option | `chat`, `stream`, `chat-line`, `line-text`, `line-badge`, `names-bot`, `unchecked-name`, `to-the-end`, `chat-input`, `chat-send`, `one-line`, `could-be-players`, `try-a-line`, `try-text`, `try-pick`, `try-clear`, `tried`, `tried-because`, `keep`, `cancel` |
+| D5, options A and B | `class-form`, `class-name`, `class-badge`, `class-colour`, `class-icon`, `rule-pattern-field`, `rule-text` |
+| D5, option A | `preset-chat`, `open-chat-rules`, `chat-rules`, `chat-rules-screen`, `rules`, `rules-players`, `rules-others`, `rules-who`, `rule`, `rule-pattern`, `rule-up`, `rule-down`, `rule-edit`, `rule-delete`, `rule-asks`, `new-rule`, `rule-form`, `rule-class-field`, `rule-class`, `rule-new-class`, `rule-within`, `classes`, `class`, `class-edit`, `class-delete`, `class-asks`, `new-class`, `class-sheet`, `try-panel` |
+| D5, option B | `chips`, `chip-all`, `chip-bot`, `chip-replies`, `chip-money`, `chip-players`, `chip-quiet`, `chip-new`, `line`, `show-around`, `lines-like-this`, `line-start`, `class-choice`, `choose-reply` and so on, `choose-new`, `would-catch`, `caught`, `edit-the-rule`, `exact-rule`, `told-already`, `chat-suggestion`, `take-suggestion`, `decline-suggestion`, `own-suggestion` |
+| D5, option C | `fold`, `fold-sale`, `fold-announcement`, `fold-noise`, `fold-count`, `never-fold`, `said-count`, `chat-rules`, `known-rules`, `known-classes`, `known-noise` and so on, `unknown-lines`, `all-classes`, `fold-for-me`, `catches-now`, `known-start`, `start-delete`, `what-else`, `to-tick`, `ticked`, `would-catch`, `rules-who` |
 | D4, option C | `glance`, `rooms`, `room-job`, `room-inventory`, `room-chat`, `room-view`, `room-news`, `in-job`, `in-inventory`, `in-chat`, `in-view`, `item-beside` |
 | D3, option A: the job | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `job-needs-you`, `set-by-owner`, `item-field` |
 | D3, option A: its spot | `spot`, `spot-line`, `spot-room`, `off-its-spot`, `use-position` |
@@ -479,6 +534,9 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/shared/world/makeServer.ts` | D9: what “Make it happen” does to a server and to the presets |
 | `src/shared/world/facts.ts` | D4: what the app is told of a bot while it's online, slot by slot, what isn't known, and a move with its answer |
 | `src/frame/page.ts` | D4: the page's switches, as the tuning panel and the hash have them |
+| `src/frame/chat.ts` | D5: the chat's switches, in the same way |
+| `src/shared/world/chatRules.ts` | D5: classes, rules, and who wrote a line. All three options read lines through it alone, and what no rule can get around stands there: a player's line has no class of the server's |
+| `src/shared/world/hugoChat.ts`, `hugoRules.ts`, `room.ts` | D5: HugoSMP's made-up chat, what its preset says of it, and each bot's lines with what people do about them |
 | `src/shared/world/setup.ts` | D6: how far a new friend is, what their PC is set to, and a game that's waited for |
 | `src/shared/world/makeSetup.ts` | D6: what “Make it happen” does in the first run |
 | `src/shared/world/invitation.ts` | D6: the invitation's text, until when it holds, and what gets pasted at the door |
@@ -489,8 +547,9 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/d3/` | D3's three ways to say what a bot does: `a/`, `b/` and `c/`. Each turns its own setup into the same kind of plan for the fake bot. `shared/` holds what they have in common, such as the item window |
 | `src/d9/` | D9's screens: the list of servers, the shipped preset, one's own, the preset maker (`Maker.tsx`) with its sheets (`Looks.tsx`), the sidebar and the menu as the game draws them, and what a bot's screens say |
 | `src/d4/` | D4's page of a bot: `Board.tsx` (A), `Stage.tsx` (B) and `Rooms.tsx` (C) lay out the same parts. `told.ts` is all they know of a bot, `Slots.tsx` the inventory, `useMoving.ts` how an item is moved |
+| `src/d5/` | D5's chat: `a/`, `b/` and `c/` are the options. `Stream.tsx` is the list that keeps still while somebody is on it, `Line.tsx` a line, `looks.tsx` how a class looks, `TryLine.tsx` “Try a line”, `draft.ts` what a rule would catch before it's kept |
 | `src/d6/` | D6's screens: the door (`FirstScreens.tsx`, `Door.tsx`, `TwoFactor.tsx`), the guide (`StartGuide.tsx`, with its rail in `Stages.tsx`), the passage into the app (`Welcome.tsx`), the start card (`NextCard.tsx`), adding a bot (`AddBot.tsx`, `Linking.tsx`, `Limit.tsx`), “Your Minecraft” with its instances (`YourMinecraft.tsx`, `Instance.tsx`), the game's pictures, playing as a bot, and “This PC” |
-| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D4, D6 and D9 are made of |
+| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D4, D5, D6 and D9 are made of, `d5.mjs` what D5's have in common |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
 
 ## How the motion works
@@ -515,7 +574,7 @@ A script that's given a setting the prototype doesn't know stops with an error; 
 ## Adding a later topic
 1. Give it a folder beside `d1/`, such as `d5/`, with a component for each option.
 2. Reuse `shared/`. A shell tells the shared screens how to get around through `ShellContext` (`shared/shell.ts`).
-3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App`, `D4App`, `D6App` and `D9App` now.
+3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App`, `D4App`, `D5App`, `D6App` and `D9App` now.
 4. If it changes what the shared screens say about a bot, give them its words through a context, as D3 does (`shared/activity.ts`).
 5. Add its screens to `scripts/screens.mjs`, so the contrast and every control are checked there too.
 

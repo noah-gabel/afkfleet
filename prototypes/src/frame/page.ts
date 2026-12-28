@@ -132,7 +132,7 @@ export const BotPageContext = createContext<{
   setRoom: (room: RoomId) => void;
 } | null>(null);
 
-/** The switches of D4's page; null in the other topics. */
+/** The switches of D4's page, which D5 has as they start; null in the other topics. */
 export const usePageSwitches = (): PageSwitches | null => useContext(BotPageContext)?.page ?? null;
 
 /** Option C's open room, the job's at first. It stays open from one bot to the next. */

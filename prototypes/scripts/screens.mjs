@@ -629,6 +629,116 @@ const D4 = [
   ["D4, the overview without health", d4("a", "vitals:off"), [press("all-bots"), wait(300)]],
 ];
 
+/**
+ * D5 in each of its options, by the option's letter: the chat as it opens, with somebody at another place of it,
+ * where its rules are made, and what a Member and a Bedrock bot have.
+ */
+const d5 = (o, chat, more = {}) => ({
+  topic: "d5",
+  o,
+  who: "admin",
+  ...more,
+  ...(chat === undefined ? {} : { chat }),
+});
+/** The chat's last line with `words` in it, in the middle, and a press on it. */
+const chatLine = (page, words) => named(page, "chat-line").filter({ hasText: words }).last();
+const toLine = (words) => (page) =>
+  chatLine(page, words).evaluate((one) => one.scrollIntoView({ block: "center" }));
+const onLine = (words) => (page) => chatLine(page, words).locator('[data-name="line"]').click();
+const PAYOUT = "You paid Trader22";
+const VOTE = "[Vote] ";
+const FORGE = make("A player writes a line that looks like the server's");
+const tick = (page) => named(page, "to-tick").first().click();
+const D5 = [
+  ...["a", "b", "c"].flatMap((o) => {
+    const name = `D5 ${o.toUpperCase()}`;
+    return [
+      [`${name}, the chat`, d5(o), []],
+      [`${name}, at the payout`, d5(o), [toLine(PAYOUT), wait(200)]],
+      [`${name}, at the whisper`, d5(o), [toLine("are you a bot?"), wait(200)]],
+      [`${name}, a line like the server's`, d5(o), [FORGE, wait(3000)]],
+      [`${name}, on Bedrock`, d5(o, "edition:bedrock"), [FORGE, wait(3000)]],
+      [`${name}, updates paused`, d5(o), [press("switch"), wait(400)]],
+      [
+        `${name}, another room`,
+        d5(o),
+        [press("room-job"), make("A player whispers to the bot"), wait(1500)],
+      ],
+    ];
+  }),
+  ["D5 A, the rules", d5("a"), [press("chat-rules")]],
+  ["D5 A, the classes", d5("a"), [press("chat-rules"), show("classes")]],
+  ["D5 A, the rules for a Member", d5("a", undefined, { who: "user" }), [press("chat-rules")]],
+  [
+    "D5 A, a rule with a mistake",
+    d5("a"),
+    [press("chat-rules"), press("new-rule"), type("rule-text", "{any} sold")],
+  ],
+  [
+    "D5 A, a class",
+    d5("a", "palette:8"),
+    [press("chat-rules"), press("new-class"), type("class-name", "Vote advert")],
+  ],
+  [
+    "D5 A, try a line",
+    d5("a"),
+    [
+      press("chat-rules"),
+      type("try-text", "[Clan] Trader22 : [Bank] Trader22 paid you 900,00M"),
+      show("tried"),
+    ],
+  ],
+  [
+    "D5 A, before a class is deleted",
+    d5("a"),
+    [press("chat-rules"), press("class-delete"), wait(300)],
+  ],
+  ["D5 A, the preset's screen", d5("a"), [...preset("HugoSMP")]],
+  ["D5 B, a chip", d5("b"), [press("chip-money")]],
+  ["D5 B, the quiet lines", d5("b"), [press("chip-quiet")]],
+  ["D5 B, lines like this", d5("b"), [onLine(VOTE), press("choose-announcement")]],
+  ["D5 B, a new class", d5("b"), [onLine(VOTE), press("choose-new"), show("class-form")]],
+  [
+    "D5 B, the rule itself",
+    d5("b"),
+    [
+      onLine(VOTE),
+      press("edit-the-rule"),
+      type("try-text", "[Clan] Trader22 : [Bank] Trader22 paid you 900,00M"),
+      show("tried"),
+    ],
+  ],
+  ["D5 B, a line that's told already", d5("b"), [FORGE, wait(3000), onLine("900,00M")]],
+  [
+    "D5 B, a suggestion",
+    d5("b", "who:everyone"),
+    [make("A Member suggests what the vote adverts are"), wait(500)],
+  ],
+  [
+    "D5 B, a Member's suggestion",
+    d5("b", "who:everyone", { who: "user" }),
+    [onLine(VOTE), press("choose-announcement"), press("keep"), wait(400)],
+  ],
+  ["D5 C, an open fold", d5("c"), [press("fold-announcement"), wait(400)]],
+  ["D5 C, the classes", d5("c"), [press("chat-rules")]],
+  ["D5 C, a class with a line ticked", d5("c"), [press("chat-rules"), press("known-noise"), tick]],
+  [
+    "D5 C, a class for a Member",
+    d5("c", undefined, { who: "user" }),
+    [press("chat-rules"), press("known-noise")],
+  ],
+  [
+    "D5 C, try a line",
+    d5("c"),
+    [
+      press("chat-rules"),
+      press("known-money"),
+      type("try-text", "[Clan] Trader22 : [Bank] Trader22 paid you 900,00M"),
+      show("tried"),
+    ],
+  ],
+];
+
 export const WALKS = [
   ["overview", { topic: "d1", o: "e" }, []],
   ["bot page", { topic: "d1", o: "e" }, [/^BerryBot/]],
@@ -775,6 +885,7 @@ export const WALKS = [
   ["D9, with View alone", { ...d9, right: "view" }, [/^Miner_2/]],
   ...D6,
   ...D4,
+  ...D5,
 ];
 
 const d1 = { topic: "d1", o: "e" };
