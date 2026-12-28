@@ -34,7 +34,7 @@ Each spike answers one question with throwaway code in `spikes/`, before anythin
 - [S3: the live view](spikes/S3.md): what the blocks around a bot cost to send, whether three.js draws them inside the app as it is, and what a Minecraft client's jar gives for textures.
 - [S4: the launchers](spikes/S4.md): which Minecraft launchers can be detected and started straight into a server, and the script that shows which a PC has.
 - [S5: how a server sends its HUD values](spikes/S5.md): what Minecraft 26.4.1 puts on the wire for the sidebar, the action bar and the boss bars, and the tool you run once with your own account.
-- [S7: Bedrock accounts with a plugin of our own](spikes/S7.md): whether a small plugin in ViaProxy closes the gaps S2 found: menus as the server built them, a proof for every click, a fast batch, the kicks, and where the login and the address check would go.
+- [S7: Bedrock accounts with a plugin of our own](spikes/S7.md): whether a small plugin in ViaProxy closes the gaps S2 found: menus as the server built them, a proof for every click, a stack from slot to slot, a server behind a proxy, the kicks, and where the login and the address check would go.
 
 ## Decisions
 Each architecture decision record (ADR) holds one decision with its context, its consequences and the alternatives it rejected; [ADR-0001](adr/0001-use-adrs.md) says why. A new one starts from [the template](adr/0000-template.md), and an accepted one is never rewritten: a later ADR supersedes it.
@@ -103,3 +103,4 @@ Each architecture decision record (ADR) holds one decision with its context, its
 - [0063. A bot's live facts: a watch, values that merge and split, and a lease](adr/0063-a-bots-live-facts.md) (P18.7's contract: three parts, values and never steps, an update bounded by its weight, the hello's facts level, `PUT /events/watch` as a lease whose answer holds the facts whole)
 - [0064. azalea's pin at the shadow colour's fix, and `ring` in the builds that hold azalea](adr/0064-azaleas-pin-at-the-shadow-colours-fix-and-ring.md) (P18.21; the pin of ADR-0055 moved, aws-lc-rs held as the one provider by tests, two fuzz targets that reach azalea)
 - [0065. azalea's own log lines are counted, never written, and nothing is sent while a bot isn't in the game](adr/0065-azaleas-own-log-lines-are-counted-and-nothing-is-sent-outside-the-game.md) (P18.33; the agent's filter turned around, a count by place at most once a minute, one guard for every packet fleet-mc makes azalea send)
+- [0066. A kick in a proxy's words is read for what the server said](adr/0066-a-kick-in-a-proxys-words.md) (P18.41; refines ADR-0008's §6: a kick's key counts at the text's root and as the one translation in a root of plain words, and the proxies' own refusals stay passing faults)

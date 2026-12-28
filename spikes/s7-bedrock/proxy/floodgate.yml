@@ -1,0 +1,17 @@
+# Spike S7: Floodgate's defaults on a proxy, but nothing that calls out.
+key-file-name: key.pem
+username-prefix: "."
+replace-spaces: true
+# Its default: the servers behind the proxy have no Floodgate of their own.
+send-floodgate-data: false
+disconnect:
+  invalid-key: Please connect through the official Geyser
+  invalid-arguments-length: Expected {} arguments, got {}. Is Geyser up-to-date?
+# Its store for linked accounts (floodgate-sqlite-database, build 138) doesn't load on Velocity: it
+# ends in a NullPointerException. So no account is linked here, nor by GeyserMC's global list.
+player-link:
+  enabled: false
+metrics:
+  enabled: false
+  uuid: 00000000-0000-0000-0000-000000000000
+config-version: 3
