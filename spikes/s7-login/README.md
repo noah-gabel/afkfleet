@@ -130,7 +130,7 @@ Most likely first. None of it could be tried with a real server or a real accoun
 
 A tool of its own, in [`claims/`](claims/) (Plan.md P18.45). It takes **one** login of Minecraft for Windows on this PC, writes down which claims the login has and whether they're the same as our translator's, and ends. It needs no spare account, joins no server and passes nothing on. **Only the user runs it with the real game.** Every try before that was with made-up logins.
 
-**It can't take the real game's login yet.** The game finds the listener on `127.0.0.1`, but the connection itself (WebRTC, over UDP) never comes from there, and Windows lets nothing cross from the PC's other addresses to `127.0.0.1`. The listener needs one more address of the PC's for that part, and that is the user's decision, not made yet. Until then the join ends in a timeout, and nothing is written.
+**Where it listens.** The game finds the listener on `127.0.0.1` (TCP). The connection itself (WebRTC, over UDP) can't come from there: a program that has bound another address of the PC's can't send to `127.0.0.1`. So that part listens on the address of Docker's and WSL's own network adapter, which only this PC has. The tool finds the address by itself, gives it to Docker for that one start, and says it to nobody: not on the screen, not in the report, not in a file. If it doesn't find exactly one, it says so and starts nothing.
 
 ### Running it
 
@@ -145,21 +145,57 @@ node spikes/s7-login/claims/run.mjs
 3. The game may say that it doesn't know this server or that the connection isn't secure, because the listener has no certificate and makes itself a new key at each start. For `127.0.0.1` you can go on. (From Mojang's guide for servers; not seen.)
 4. The game is disconnected with "Read. You can close this." If it says "That login couldn't be read", the tool says what kind of fault it was.
 5. The tool says where the file is: `target/s7-claims/login-<time>.md`. **Read it yourself first,** strike what you don't want to say, and only then pass it on. Remove the server from Minecraft's list again.
+6. If it names a firewall rule that Windows made, remove it with the line it shows ([below](#if-windows-asks-about-the-firewall)).
 
-Ctrl-C stops it at any time. By itself it ends after one login, or after half an hour.
+Ctrl-C stops it at any time. By itself it ends after one login, or after half an hour (the exception: five minutes).
+
+### If the game doesn't get through
+
+The last thing the tool says shows how far the game came:
+
+- **Nothing after "Ready":** the game never asked. A Minecraft that is still an app from the Microsoft Store of the old kind may not reach any address of its own PC, and then no address helps. Don't use the exception for that.
+- **The game asked and joined, but nothing connected:** the connection's own part didn't come through on that address. For this alone there's the exception.
+
+**The exception** opens that part on your home network's address, for one run. The user allowed it under these conditions:
+
+> - I start it myself with a separate option, never as the default.
+> - It takes one login and then ends by itself, after five minutes at the latest.
+> - It only listens on my home network's address, never on all addresses, and opens no port on the router.
+> - If Windows asks about the firewall, tell me beforehand what to click. Any rule it makes is removed afterwards.
+> - The address never goes into the report, git or the PR.
+
+```
+node spikes/s7-login/claims/run.mjs --open-to-my-home-network-once
+```
+
+It says what it opens and for how long, and waits for `yes`. Nothing else turns it on, and the tool never takes it by itself. The home network's address is the one from which Windows reaches the outside; over a VPN or another virtual adapter it starts nothing. After one run it refuses the next.
+
+### If Windows asks about the firewall
+
+Docker's program `com.docker.backend.exe` holds the port, so Windows may ask whether "Docker Desktop Backend" may be reached from public and private networks. If it already has a rule for that program, it doesn't ask.
+
+- **Click Cancel,** in both ways of running it. The game is on this PC, and what a PC sends to one of its own addresses never passes the firewall. Nobody else has to get in.
+- **Cancel leaves rules too:** usually two that block Docker, one for TCP and one for UDP. They'd keep other devices from every port of Docker's later on. The tool compares the rules before and after its run and shows the line that removes exactly the new ones, for a PowerShell opened as administrator. It changes no rule itself.
+- **If you answer Windows only after the run has ended,** the tool can't see it any more. This shows all rules for Docker and changes nothing; remove only what you know is new:
+
+```
+Get-NetFirewallApplicationFilter | Where-Object Program -like '*\com.docker.backend.exe' | Get-NetFirewallRule | Format-List Name, DisplayName, Action, Profile
+```
 
 ### What's in the file
 
 - **For each claim of the client data:** its name, its type, its format in words such as "a uuid, version 4" or "a whole number, 0 to 20", lengths as one of four classes, and whether it's missing, extra, the same or different beside ours. **Values for two claims alone: `GameVersion` and `ServerAddress`.**
 - **"Same" says something too:** ours can be looked up, so whoever reads "same" beside a language or a setting knows it.
 - **The names, types and formats in the login's other tokens,** without a value. That part wasn't ordered; strike it if you don't want to pass it on.
-- **The way up to the login:** the packets by name and order, with the protocol version.
+- **The HTTP requests before the login** (part 4): how each request is built, the name of each header, the fields of its body, in their order and beside our translator's, with types and formats. No value at all, not even a version. Strike it if you don't want to pass it on.
+- **The way up to the login** (part 5): the packets by name and order, with the protocol version.
 
 ### What happens to the login
 
 - **The listener never writes it down, and it can't send it anywhere.** It's a small program on the libraries of Geyser's own build, and Geyser itself isn't started: no server, no log, no debug mode. It reads the login in memory, writes the report, and its container ends seconds later. The container's network leads nowhere, its file system is read-only, Docker keeps no log of it, and it makes no dump of its memory and has no swap file.
 - **Before it writes, it looks through the finished report for the login's values,** and writes nothing if one is in it.
 - All that comes out of the container is a fixed word at a time ("ready", "the login arrived", the kind of a fault). The tool shows no other line.
+- **No address of this PC is in the report.** The listener refuses to write one that has the address it told the game. Docker Desktop's own logs may name the address it opened a port on; this tool doesn't write those.
 - **On the way from the game to the container the first step is plain HTTP,** with the login's Minecraft token in it. It doesn't leave the PC, but another program with administrator's rights could read it there, as it could read the game itself.
 - **Windows may write parts of any program's memory into its page file,** and hibernation writes all of it to the disk. Don't let the PC sleep during a run.
 - A real run and a run of the rig have separate folders. Each says in its file `kind` which it is, and the listener refuses the rig's made-up login in a real run, and any other login in a run of the rig.
@@ -167,13 +203,13 @@ Ctrl-C stops it at any time. By itself it ends after one login, or after half an
 ### Its tests
 
 ```
-node --test spikes/s7-login/claims/run.test.mjs spikes/s7-login/claims/rig/rig.test.mjs
+node --test spikes/s7-login/claims/adapters.test.mjs spikes/s7-login/claims/run.test.mjs spikes/s7-login/claims/rig/rig.test.mjs
 node spikes/s7-login/claims/rig/run.mjs image all            # made-up logins with a mark in every value
 node spikes/s7-login/claims/rig/run.mjs ours keep image compared   # our translator's own login, as the baseline
 node spikes/s7-login/claims/rig/run.mjs down
 ```
 
-The second and the third start containers and refuse to run while another job has them. `claims/baseline.json` is our translator's login from the rig: names, types, formats, and digests of what our translator made up there.
+The second and the third start containers and refuse to run while another job has them. The rig stays on `127.0.0.1` and in Docker's own networks: no test takes an address of the PC's, so only the user's own run shows whether the game gets through. `claims/baseline.json` is our translator's login from the rig: names, types, formats, and digests of what our translator made up there.
 
 ## The rig
 
