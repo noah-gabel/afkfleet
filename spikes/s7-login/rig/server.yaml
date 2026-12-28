@@ -10,7 +10,7 @@ services:
       context: ../s7-login/rig
     image: afkfleet-s7-login-rig-microsoft:test
     command: !override
-      - "client.discovery.minecraft-services.net,login.live.com,device.auth.xboxlive.com,sisu.xboxlive.com,xsts.auth.xboxlive.com,20ca2.playfabapi.com,authorization.franchise.minecraft-services.net,multiplayer.minecraft.net"
+      - "client.discovery.minecraft-services.net,login.live.com,device.auth.xboxlive.com,sisu.xboxlive.com,xsts.auth.xboxlive.com,20ca2.playfabapi.com,authorization.franchise.minecraft-services.net,multiplayer.minecraft.net,empty.s7-rig-server.test,play.s7-rig-server.test"
     volumes: [trust:/trust]
     networks:
       rig:
@@ -23,6 +23,8 @@ services:
           - 20ca2.playfabapi.com
           - authorization.franchise.minecraft-services.net
           - multiplayer.minecraft.net
+          # A server that says nothing of itself (Microsoft.java).
+          - empty.s7-rig-server.test
           # A server whose certificate is for another name.
           - wrong.s7-rig-server.test
     healthcheck:

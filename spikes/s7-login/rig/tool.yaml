@@ -9,6 +9,8 @@ services:
       JDK_JAVA_OPTIONS: "-Djavax.net.ssl.trustStore=/trust/trust.p12 -Djavax.net.ssl.trustStorePassword=s7-rig"
       # `statistics` plays a server that never answers the first question.
       S7_ASK: "${S7_ASK:-distance}"
+      # `group` is the control for the tool's own `single`.
+      S7_SHIFT: "${S7_SHIFT:-single}"
     volumes:
       - trust:/trust:ro
 networks:

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Tries the login tool against the rig, without Microsoft and without a real server. Test-only.
-#   rig/run.sh up | proxied | plugin | down | all | proxy | neither | <case>...
+#   rig/run.sh up | proxied | second | plugin | secure | down | all | proxy | lobby | neither | https | <case>...
 # It starts containers, so it refuses to run unless the orchestrator's lock names this work.
 # It deletes no file: each run writes into a new folder under target/s7-login-tests/, and the saved
-# login (markers, no account) goes by the tool's own --forget.
+# login (markers, no account) goes by the tool's own --forget. The rig has a folder of its own for that,
+# and it doesn't start at all while there's one of a real login.
 cd "$(dirname "$0")/.." || exit 1
 root=$(cd ../.. && pwd)
+[ -e "$root/target/s7-login/account" ] && { echo "target/s7-login/account exists, and a real login may be in it: delete it first with cargo run --locked -- --forget"; exit 5; }
 lock=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/target/heavy-run.lock
 grep -qs s7-login "$lock" || { echo "the container slot isn't ours: $lock doesn't name s7-login"; exit 3; }
 
@@ -20,7 +22,7 @@ memory() {  # at least 10 GB free, before anything big
   echo "still too little memory"; exit 4
 }
 
-out=$root/target/s7-login
+out=$root/target/s7-login-rig
 results=$root/target/s7-login-tests/$(date +%Y%m%d-%H%M%S)
 tool=$PWD/target/debug/s7-login; [ -e "$tool.exe" ] && tool=$tool.exe
 server=play.s7-rig-server.test
@@ -31,6 +33,8 @@ translator=afkfleet-s7-login-translator
 plain=(-p "$project" -f ../s7-bedrock/compose.yaml -f rig/server.yaml)
 proxied=(-p "$project" -f ../s7-bedrock/compose.yaml -f ../s7-bedrock/compose.proxy.yaml -f rig/server.yaml -f rig/proxied.yaml)
 within=("${plain[@]}" -f ../s7-bedrock/compose.plugin.yaml -f rig/plugin.yaml)
+secure=("${plain[@]}" -f rig/secure.yaml)
+crashes=$(cygpath "$TEMP" 2> /dev/null)/wsl-crashes
 failed=0
 
 rc() { MSYS_NO_PATHCONV=1 docker exec "$project-paper-1" rcon "$1" 2> /dev/null; }
@@ -44,6 +48,10 @@ hasnt() { if grep -qE -- "$2" "$1"; then bad "$3"; else ok "$3"; fi; }
 gone() { if [ -e "$out/account" ]; then bad "the login's folder is gone"; else ok "the login's folder is gone"; fi; }
 ended() { check "the translator is gone" "$(docker ps -aq --filter "name=$translator")" ""; }
 raw() { ls "$here"/raw-*.log; }
+now() { ls -t "$out"/raw-*.log | head -1; }  # the raw log of the tool that runs
+until_in() { for _ in $(seq 160); do grep -qs "$2" "$1" && break; sleep 0.25; done; }
+dumps() { ls -l --time-style=full-iso "$crashes" 2> /dev/null | awk 'NR > 1 { print $5, $6, $7, $9 }'; }  # size, time and name
+hold() { rc "clear $player" > /dev/null; for slot in $(seq 0 $(($2 - 1))); do rc "item replace entity $player hotbar.$slot with minecraft:$1 64" > /dev/null; done; }
 
 begin() { name=$1; here=$results/$name; echo "== $name"; mkdir -p "$here" "$out"; before=$(ls "$out"); }
 start() {  # case, then the tool's arguments: the tool runs in the background, into the case's folder
@@ -113,7 +121,7 @@ refused() {
   done
   # The control: ViaProxy itself does write that answer, so it's the filter that holds it back.
   mode body; begin control; mkdir -p "$out/account"
-  (echo 'account add bedrock'; sleep 25) | S7_ACCOUNT=$(native "$out/account") S7_HOST=$server S7_PORT=19132 \
+  (echo 'account add bedrock'; sleep 25) | S7_WORD=0 S7_ACCOUNT=$(native "$out/account") S7_HOST=$server S7_PORT=19132 \
     docker compose -f compose.yaml -f rig/tool.yaml run --rm -T --name "$translator" translator 2>&1 | grep -c S7MARK > "$here/lines.txt"
   if [ "$(cat "$here/lines.txt")" -gt 0 ]; then ok "without the filter the marker is in $(cat "$here/lines.txt") lines"; else bad "without the filter the marker shows"; fi
   "$tool" --forget; mode ok
@@ -121,10 +129,33 @@ refused() {
 # A server whose view distance doesn't follow the client.
 unanswered() {
   mode ok
-  rc "s7 distance 8 8" > /dev/null; visit unanswered --server "$server" --stay 40; gone
+  rc "s7 distance 8 8" > /dev/null; start unanswered --server "$server" --stay 40 --menu "/menu sell4"; inside; hold cobblestone 2; finish; gone
   has "$here/screen.txt" 'question\?:\*\* \*\*no\*\*' "the question wasn't answered"
   has "$here/screen.txt" 'reserve.*works' "the way in reserve works"
+  has "$here/screen.txt" "It wasn't begun: the server didn't answer" "there was no menu trial"
+  hasnt "$(raw)" "the menu's command goes out" "and its command didn't go out"
   rc "s7 distance 10" > /dev/null
+}
+# A server that shows too little to ask with.
+short() {
+  mode ok; rc "s7 distance 2" > /dev/null; visit short --server "$server" --stay 40; gone; rc "s7 distance 10" > /dev/null
+  has "$here/screen.txt" 'question\?:\*\* \*\*not asked\*\*: the server shows the bot only 2 chunks' "it says why it couldn't ask"
+}
+# Into another world of the same server, which answers there or doesn't: the first world's answers aren't its.
+moved() {
+  local how; mode ok
+  for how in answers silent; do
+    start "moved-$how" --server "$server" --stay 70; inside; until_in "$(now)" 'Answered.*' ; sleep 20
+    [ "$how" = silent ] && rc "s7 distance 8 8" > /dev/null
+    # There in the first round, back in the second. Nothing can hurt it on the way.
+    rc "gamemode creative $player" > /dev/null
+    if [ "$how" = answers ]; then rc "execute in minecraft:the_nether run tp $player 0 100 0" > /dev/null; else rc "execute in minecraft:overworld run tp $player 0 0 0" > /dev/null; fi
+    sleep 12; rc "gamemode survival $player" > /dev/null; finish; gone
+    has "$here/screen.txt" 'World 1 of 2, which the bot was moved out of: 4 of 4' "the first world is counted by itself"
+    if [ "$how" = answers ]; then has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4 questions in the last of the 2 worlds' "yes for the second one, after four questions there"
+    else has "$here/screen.txt" 'question\?:\*\* \*\*no\*\*, asked twice in the last of the 2 worlds' "no, though the first world answered"; fi
+    rc "s7 distance 10" > /dev/null
+  done
 }
 # With Geyser inside the server (`rig/run.sh plugin` first): it answers, and then it refuses /geyser too.
 neither() {
@@ -154,8 +185,61 @@ menu() {
   check "nothing was sold" "$(docker logs "$project-paper-1" 2>&1 | grep -c s7-sold)" "$sold"
   start menu-wrong --server "$server" --stay 40 --menu "/menu sell4" --stacks 3; inside
   rc "clear $player" > /dev/null; rc "item replace entity $player hotbar.0 with minecraft:cobblestone 64" > /dev/null; finish; gone
-  has "$here/screen.txt" 'It stopped before its end' "another number of stacks: the trial stops"
+  has "$here/screen.txt" "It wasn't begun: the bot must hold" "another number of stacks: the trial doesn't begin"
   hasnt "$(raw)" "the menu's command goes out" "and no menu was opened"
+}
+# Where the menu trial must not click, or not begin. The server's own word on the items and the screen.
+menus() {
+  local menu; mode ok
+  # A menu that shows the very item the bot holds.
+  start menus-own --server "$server" --stay 40 --menu "/menu rows3"; inside; hold paper 2; finish; gone
+  has "$here/screen.txt" "It stopped before its end: the menu has an item like the bot's" "a menu with the bot's own item: it stops"
+  hasnt "$(raw)" 'plugin: Request' "and nothing was clicked"
+  # A menu that the server opened by itself.
+  start menus-open --server "$server" --stay 40 --menu "/menu sell4"; inside; hold cobblestone 2; rc "harness open $player sell" > /dev/null; finish; gone
+  has "$here/screen.txt" "It wasn't begun: a menu was already open" "a menu nobody asked for: it doesn't begin"
+  hasnt "$(raw)" "the menu's command goes out" "and the command didn't go out"
+  # A menu that another one takes the place of at each click.
+  start menus-again --server "$server" --stay 50 --menu "/menu again"; inside; hold cobblestone 2
+  until_in "$(now)" 'the menu.s command goes out'; sleep 14
+  rc "harness state $player" > "$here/server.txt"; rc "s7 count $player COBBLESTONE" >> "$here/server.txt"; sed 's/^/  the server: /' "$here/server.txt"; finish; gone
+  has "$here/screen.txt" 'It stopped before its end: the menu closed or another one took its place' "another menu in its place: it stops"
+  has "$here/server.txt" 'screen=none cursor=none' "the other menu is closed too"
+  has "$here/server.txt" 'own=128 menu=0 cursor=0 ground=0' "the server has every stack with the bot"
+}
+# Clicks that reach the translator together, because it stood still for a moment. The plugin's `group` makes
+# one request of two stacks of them, which is the control. The tool's own `single` never does.
+groups() {
+  local how; mode ok
+  for how in group single; do
+    export S7_SHIFT=$how; start "groups-$how" --server "$server" --stay 60 --menu "/menu cancel" --stacks 3; inside; hold cobblestone 3
+    until_in "$(now)" 'a menu opened'; docker pause "$translator" > /dev/null; sleep 3; docker unpause "$translator" > /dev/null
+    until_in "$(now)" 'the menu closed'; sleep 2; rc "s7 count $player COBBLESTONE" > "$here/server.txt"; sed 's/^/  the server: /' "$here/server.txt"; finish; gone; unset S7_SHIFT
+    if [ "$how" = group ]; then has "$(raw)" 'plugin: Group \[2\]' "the control: two stacks in one request"
+    else hasnt "$(raw)" 'plugin: Group' "no group of any size"; has "$(raw)" 'plugin: PutBack' "in a menu that cancels its clicks"; fi
+    has "$here/server.txt" 'own=192 menu=0 cursor=0 ground=0' "the server has every stack with the bot"
+  done
+}
+# The translator's Java dies at once with a login in its memory: no dump of it appears in Windows' folder.
+crash() {
+  local before; mode ok; before=$(dumps)
+  start crash --server "$server" --stay 60; save; inside
+  MSYS_NO_PATHCONV=1 docker exec "$translator" sh -c 'for at in /proc/[0-9]*; do read -r name < "$at/comm"; [ "$name" = java ] || continue; grep "Max core" "$at/limits"; echo "filter $(cat "$at/coredump_filter")"; kill -ABRT "${at#/proc/}"; done' > "$here/limits.txt"
+  sed 's/^/  | /' "$here/limits.txt"; finish; secrets crash; gone; ended; sleep 5
+  has "$here/limits.txt" 'Max core file size +1 +1 ' "no core dump may be made"
+  has "$here/screen.txt" 'It ended early' "it says that it ended early"
+  check "no new dump in $(native "$crashes")" "$(dumps)" "$before"
+}
+# The controls for that, by themselves, without any login: which of the locks holds. Each may leave a dump
+# in the user's folder, so it names them and the one who runs it removes those.
+dump() {
+  local how before; mkdir -p "$results"
+  for how in "" "--ulimit core=0" "--ulimit core=1" java; do
+    before=$(dumps)
+    if [ "$how" = java ]; then MSYS_NO_PATHCONV=1 docker run --rm --network none --entrypoint sh "$translator:local" -c 'echo "class W { public static void main(String[] a) throws Exception { Thread.sleep(60000); } }" > /tmp/W.java; java -XX:-CreateCoredumpOnCrash -XX:+UseSerialGC -Xmx32M /tmp/W.java & sleep 5; kill -ABRT $!; wait $!; echo "exit $?"'
+    else MSYS_NO_PATHCONV=1 docker run --rm --network none $how --entrypoint sh "$translator:local" -c 'sleep 60 & sleep 1; kill -ABRT $!; wait $!; echo "exit $?"'; fi
+    sleep 6; echo "== ${how:-no limit}: new dumps:"; diff <(echo "$before") <(dumps) | sed -n 's/^> /  /p'
+  done | tee "$results/dump.txt"
 }
 kick() {
   mode ok
@@ -194,6 +278,18 @@ nobody() {
   check "and no request got through under that name" "$(docker logs "$project-discovery-1" 2>&1 | grep -c wrong.s7-rig)" 0
   check "no login was asked for" "$(asked oauth20_connect)" "$codes"
 }
+# A server that answers the first look with nothing in it, as Mojang's own does. The join behind it fails here.
+unnamed() {
+  mode ok; visit unnamed --server empty.s7-rig-server.test:443; gone; ended
+  has "$here/screen.txt" 'it answers and names no version, over HTTPS' "it's taken for a server"
+  has "$here/screen.txt" 'the translator couldn.t connect to the server' "and the join ends as one that failed"
+}
+# With Geyser serving HTTPS (`rig/run.sh secure` first).
+https() {
+  mode ok; visit https --server "$server" --stay 30; gone; ended
+  has "$here/screen.txt" 'Bedrock [0-9.]+, protocol [0-9]+, over HTTPS' "the first look goes over HTTPS"
+  has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4' "and so does a whole visit"
+}
 # The beginning of the words the tool has for one reason, out of its own source.
 reason() { sed -n "s/^ *\"$1\" => \"\(.\{25\}\).*/\1/p" src/visit.rs; }
 # The code is there and nobody enters it: ViaProxy gives up after five minutes.
@@ -208,16 +304,30 @@ proxy() {
   start proxy-kick --server "$server" --stay 60; inside; rc "kick $player You were too slow" > /dev/null; finish; gone
   has "$here/screen.txt" 'You were kicked from' "a proxy's words for a kick"
 }
+# From a lobby to another server behind the Velocity (`rig/run.sh second` first), which answers or doesn't.
+lobby() {
+  local how; mode ok
+  for how in answers silent; do
+    [ "$how" = silent ] && MSYS_NO_PATHCONV=1 docker exec "$project-second-1" rcon "s7 distance 8 8" > /dev/null
+    start "lobby-$how" --server "$server" --stay 70; inside; until_in "$(now)" 'Answered.*'; sleep 20; rc "kick $player To the game" > /dev/null; finish; gone
+    has "$here/screen.txt" 'World 1 of 2, which the bot was moved out of: 4 of 4' "the lobby is counted by itself"
+    if [ "$how" = answers ]; then has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4 questions in the last of the 2 worlds' "yes for the server behind it"
+    else has "$here/screen.txt" 'question\?:\*\* \*\*no\*\*, asked twice in the last of the 2 worlds' "no, though the lobby answered"; fi
+  done
+  MSYS_NO_PATHCONV=1 docker exec "$project-second-1" rcon "s7 distance 10" > /dev/null
+}
 
 for what in "$@"; do
   case $what in
     up) memory; CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 cargo build --locked && docker compose "${plain[@]}" up -d --build --wait paper discovery geyser || exit 1 ;;
     proxied) memory; export S7_JAVA=velocity S7_KIND=-proxied; docker compose "${proxied[@]}" up -d --build --wait paper discovery velocity geyser || exit 1 ;;
+    second) memory; export S7_JAVA=velocity S7_KIND=-proxied S7_TRY=lobby,second; docker compose "${proxied[@]}" up -d --build --wait paper second discovery velocity geyser || exit 1 ;;
+    secure) memory; docker compose "${secure[@]}" up -d --build --wait paper discovery geyser || exit 1 ;;
     plugin) memory; docker compose "${within[@]}" up -d --build --wait --remove-orphans paper discovery || exit 1 ;;
     # This project's own containers, network and volumes, and nobody else's.
-    down) for set in plain proxied; do declare -n files=$set; docker compose "${files[@]}" down --volumes --remove-orphans; done ;;
-    all) login; kept; planted; refused; unanswered; menu; kick; stopped; nobody; nocode ;;
-    login | kept | planted | refused | unanswered | menu | kick | stopped | nobody | nocode | proxy | neither) $what ;;
+    down) for set in plain proxied; do declare -n files=$set; docker compose "${files[@]}" --profile second down --volumes --remove-orphans; done ;;
+    all) login; kept; planted; refused; unanswered; short; moved; menu; menus; groups; kick; stopped; crash; nobody; unnamed; nocode ;;
+    login | kept | planted | refused | unanswered | short | moved | menu | menus | groups | kick | stopped | crash | dump | nobody | unnamed | nocode | proxy | lobby | neither | https) $what ;;
     *) echo "no $what"; exit 2 ;;
   esac
 done

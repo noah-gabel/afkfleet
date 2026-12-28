@@ -4,3 +4,8 @@ services:
   velocity:
     image: afkfleet-s7-login-rig-velocity:test
     ports: !reset []
+  # `rig/run.sh second` starts this one too: a server to be moved to from the first.
+  second:
+    build: !reset null
+    image: afkfleet-s7-login-rig-paper-proxied:test
+    pull_policy: never

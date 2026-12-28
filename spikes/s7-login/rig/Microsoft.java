@@ -162,7 +162,11 @@ public final class Microsoft {
         Files.deleteIfExists(Path.of("/trust/trust.p12"));
         run("keytool", "-importcert", "-noprompt", "-alias", "rig", "-file", "/tmp/rig.crt",
                 "-storetype", "PKCS12", "-keystore", "/trust/trust.p12", "-storepass", password);
-        Files.setPosixFilePermissions(Path.of("/trust/trust.p12"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        // The certificate itself too, for a Geyser that serves HTTPS (secure.yaml).
+        Files.copy(Path.of("/tmp/own.p12"), Path.of("/trust/own.p12"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        for (final String name : List.of("trust", "own")) {
+            Files.setPosixFilePermissions(Path.of("/trust/" + name + ".p12"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        }
         final KeyStore store = KeyStore.getInstance("PKCS12");
         try (var file = new FileInputStream("/tmp/own.p12")) {
             store.load(file, password.toCharArray());
@@ -177,7 +181,9 @@ public final class Microsoft {
     private static void serve(final HttpExchange exchange) {
         try (exchange) {
             final String asked = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            final Answer answer = answer(exchange.getRequestURI().getPath(), asked);
+            // One name is a server that says nothing of itself, as Mojang's own does.
+            final boolean silent = String.valueOf(exchange.getRequestHeaders().getFirst("Host")).startsWith("empty.");
+            final Answer answer = silent ? new Answer("") : answer(exchange.getRequestURI().getPath(), asked);
             // The path alone: what was asked holds the markers.
             System.out.println(exchange.getRequestMethod() + " " + exchange.getRequestHeaders().getFirst("Host")
                     + exchange.getRequestURI().getPath() + " " + answer.status());
@@ -186,7 +192,7 @@ public final class Microsoft {
             }
             final byte[] body = answer.body().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(answer.status(), body.length);
+            exchange.sendResponseHeaders(answer.status(), body.length == 0 ? -1 : body.length);
             exchange.getResponseBody().write(body);
         } catch (final Exception e) {
             e.printStackTrace();
