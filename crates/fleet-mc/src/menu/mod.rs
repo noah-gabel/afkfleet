@@ -60,7 +60,8 @@
 //! - **A chat line and the slot in the bot's hand keep their order**
 //!   ([`line`]): a line behind a selection waits until the server has said
 //!   that it read the slot's name, and a selection behind a line until it has
-//!   read the line.
+//!   read the line. Neither outlives the game it was asked for in
+//!   ([`games`]): a proxy may move the bot to another server meanwhile.
 //! - **Keys and buttons** (M8): a screen opening lets go of all of them,
 //!   and none goes down while it's open ([`screen_open`]). A sign editor
 //!   holds none back: the server never sees a client's sign screen.
