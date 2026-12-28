@@ -12,16 +12,30 @@
 //!
 //! - **A line behind a selection** ([`hand_for_a_line`]) goes out once the
 //!   server has said that it read the slot's name. If it doesn't say so in
-//!   time, or it has the bot hold another slot, the line isn't sent: nobody
-//!   knows what it would do.
+//!   time, the line isn't sent: nobody knows what it would do. Nor is one
+//!   that's meant for another slot than the bot has.
 //! - **A selection behind a line** ([`unread_line`]) goes out once the server
 //!   has said that it read the line, or after the same wait. The reply says
-//!   that the command is in the server's hands, not that it ran. It runs it in
-//!   the same go, and the slot's name comes a whole round trip later.
+//!   that the command is in the server's hands, not that it ran. As a rule it
+//!   runs it in the same go. Paper can split the two, for a command that
+//!   arrives together with the request right as a tick begins: then the slot's
+//!   name overtakes the command, if it comes before that tick is over. That's
+//!   read in its source, and never happened in 1,000 tries.
+//!
+//! **Two cases send a line without that proof** ([`Unproven`]), since no wrong
+//! item can be used in them:
+//! - **The server keeps no hand for the bot** ([`Hand::has_none`]), as a lobby
+//!   that only takes a login: it named no held slot in this world and answered
+//!   nothing, not even a request that stayed open for the whole wait.
+//! - **Every slot the server may have is empty for sure, and so is the bot's**
+//!   ([`hands_are_empty`]; the user's decision of 2026-12-28).
 //!
 //! **Only what the fleet selected in this world counts** ([`Hand::chosen`]).
 //! For a bot that selected nothing, no line waits for a slot, and none asks for
-//! a reply: a lobby that answers nothing still takes a login.
+//! a reply.
+//!
+//! **A dead or a sleeping bot's reply proves nothing** ([`Menus::answered`]):
+//! Paper takes no slot's name from either, and answers all the same.
 
 use core::time::Duration;
 

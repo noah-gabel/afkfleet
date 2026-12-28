@@ -46,9 +46,10 @@
 //! the item in the server's hand, and the slot's name goes another way there
 //! than the command (measured 2026-12-27, P18.36). So a line behind a selection
 //! waits in the same way until the server has said that it read the slot's
-//! name, and isn't sent if it never says so: [`Chatted::Unsure`]. A selection
-//! behind a line waits until the server has read the line
-//! ([`Selected::Held`]).
+//! name, and isn't sent if it never says so: [`Chatted::Unsure`]. Nor is one
+//! meant for another slot than the bot has. Two cases go out without that word
+//! ([`Unproven`]), since no wrong item can be used in them. A selection behind
+//! a line waits until the server has read the line ([`Selected::Held`]).
 //!
 //! The pure parts are tested here: the direction after a turn, the check for
 //! non-finite angles, the attack's, the swap's, the punch's and the player
