@@ -114,6 +114,10 @@ pub enum Word {
     /// A chat line or a command: a slot named behind it is meant for what
     /// comes after the line.
     Line,
+    /// What a key of the bot's does with the item in its hand: it drops it,
+    /// or swaps it with the other hand's. Until that's read, the server's
+    /// slots may hold something else than the bot's.
+    HeldItem,
 }
 
 /// What the bot's own close sends, in this order
@@ -143,7 +147,8 @@ pub struct Closing {
 /// [`barrier_answered`](Self::barrier_answered), whatever the request is,
 /// so the barrier can change without changing this. The server answers barriers in the order
 /// they were sent, so the gate counts them: a late reply to a click that
-/// was already unanswered is that click's, and never answers the next.
+/// was already unanswered is that click's, and never answers the next. The
+/// count starts anew with each game ([`starts_anew`](Self::starts_anew)).
 ///
 /// **The bot's own close** ([`send_close`](Self::send_close)). A server's
 /// close handler closes whatever screen is open, whichever window the
@@ -161,7 +166,8 @@ pub struct Closing {
 ///   is [`MenuRefusal::ClickPending`], on any screen.
 /// - **Every action sent gets exactly one fate:** at its barrier's reply,
 ///   or [`ClickFate::Unanswered`] at [`expire`](Self::expire) after
-///   [`ClickGate::UNANSWERED_AFTER`], never both.
+///   [`ClickGate::UNANSWERED_AFTER`], or [`ClickFate::Replaced`] at the
+///   game's end ([`starts_anew`](Self::starts_anew)), never two.
 /// - **After `unanswered`, its screen takes nothing** until a screen is
 ///   opened again: [`MenuRefusal::Unanswered`].
 /// - **Nothing goes out onto a screen that's unsure:** once something the
@@ -176,12 +182,12 @@ pub struct Closing {
 ///   [`Opening::CloseToo`].
 ///
 /// **What the bot says outside its screens** ([`Word`]; Plan.md P18.36): the
-/// slot in its hand, and a chat line. A server may take a command and a
-/// packet from two queues, so the order they went out in says nothing, and
-/// the reply to a barrier between them does. [`said`](Self::said) notes a
-/// word, any barrier counted after it says that it's read once it's answered
-/// ([`is_unread`](Self::is_unread)), and [`ask`](Self::ask) counts one where
-/// none would go out.
+/// slot in its hand, a chat line, and an item it dropped or swapped. A server
+/// may take a command and a packet from two queues, so the order they went out
+/// in says nothing, and the reply to a barrier between them does.
+/// [`said`](Self::said) notes a word, any barrier counted after it says that
+/// it's read once it's answered ([`is_unread`](Self::is_unread)), and
+/// [`ask`](Self::ask) counts one where none would go out.
 ///
 /// **A batch of shift-clicks** ([`ShiftBatch`](super::ShiftBatch); ADR-0058)
 /// is one action: one pending, one barrier, one fate. One whose moves fit
@@ -223,6 +229,8 @@ pub struct ClickGate {
     slot_unread: Option<u64>,
     /// The same for the last chat line ([`Word::Line`]).
     line_unread: Option<u64>,
+    /// And for the last item it dropped or swapped ([`Word::HeldItem`]).
+    item_unread: Option<u64>,
 }
 
 /// What came for a pending action's window before its barrier's reply,
@@ -388,6 +396,7 @@ impl ClickGate {
         match word {
             Word::Slot => &mut self.slot_unread,
             Word::Line => &mut self.line_unread,
+            Word::HeldItem => &mut self.item_unread,
         }
     }
 
@@ -397,6 +406,7 @@ impl ClickGate {
         match word {
             Word::Slot => self.slot_unread.is_some(),
             Word::Line => self.line_unread.is_some(),
+            Word::HeldItem => self.item_unread.is_some(),
         }
     }
 
@@ -421,11 +431,48 @@ impl ClickGate {
         true
     }
 
-    /// The bot enters a world, or the server configures it anew: nothing the
-    /// bot said before is unread there. The count goes on.
+    /// The bot enters a world: nothing the bot said before is unread there. The
+    /// count goes on: a server that sends a login into a running game answers
+    /// what was asked in it.
     pub const fn entered_a_world(&mut self) {
         self.slot_unread = None;
         self.line_unread = None;
+        self.item_unread = None;
+    }
+
+    /// The server takes the bot out of the game to configure it anew, as a
+    /// proxy does that moves it to another server: the count of the barriers
+    /// starts anew. fleet-mc has ended the screen before
+    /// ([`closed`](Self::closed)); an action whose fate isn't known is
+    /// [`ClickFate::Replaced`] at once, since its reply can't come any more.
+    ///
+    /// **Why no reply to an earlier barrier can still come:**
+    /// - **None was on its way behind it.** The connection keeps its order, so
+    ///   what the server had answered came ahead of this packet; and behind it
+    ///   the connection carries nothing of a game until the next one begins.
+    /// - **None is written later.** A server that sent this packet handles no
+    ///   packet of that game any more, and waits for the bot's word that it
+    ///   left it. A proxy has let go of the old server before it sends it, and
+    ///   drops what the bot still sends of the old game (Velocity and `BungeeCord`).
+    ///   The next server never hears of it.
+    ///
+    /// **Here, and not at the next game's login:** the bot is in that game a
+    /// moment before it reads the login, and what it asks by then is answered
+    /// behind it.
+    ///
+    /// So a reply that got lost costs nothing beyond its own game. A login
+    /// without a configuration before it ends no count
+    /// ([`entered_a_world`](Self::entered_a_world)).
+    pub fn starts_anew(&mut self) -> Option<ClickResult> {
+        self.entered_a_world();
+        self.barriers_sent = 0;
+        self.barriers_answered = 0;
+        self.closing = None;
+        self.pending.take().map(|pending| ClickResult {
+            screen: pending.screen,
+            slot: pending.slot,
+            fate: ClickFate::Replaced,
+        })
     }
 
     /// Whether `seen` is the screen that's open.
@@ -674,6 +721,7 @@ impl ClickGate {
         self.closing.take_if(|closing| *closing <= answered);
         self.slot_unread.take_if(|before| *before < answered);
         self.line_unread.take_if(|before| *before < answered);
+        self.item_unread.take_if(|before| *before < answered);
         let pending = self
             .pending
             .take_if(|pending| pending.barrier == Some(answered))?;
@@ -2286,6 +2334,7 @@ mod tests {
     #[rstest]
     #[case::a_slot(Word::Slot, Word::Line)]
     #[case::a_line(Word::Line, Word::Slot)]
+    #[case::an_item(Word::HeldItem, Word::Slot)]
     fn a_word_is_read_at_the_reply_to_a_barrier_behind_it(#[case] word: Word, #[case] other: Word) {
         let mut gate = ClickGate::new();
         assert!(!gate.is_unread(word), "nothing was said yet");
@@ -2401,13 +2450,65 @@ mod tests {
         let mut gate = ClickGate::new();
         gate.said(Word::Slot);
         gate.said(Word::Line);
-        let before = (gate.is_unread(Word::Slot), gate.is_unread(Word::Line));
+        gate.said(Word::HeldItem);
+        let words = [Word::Slot, Word::Line, Word::HeldItem];
+        let before = words.map(|word| gate.is_unread(word));
 
         gate.entered_a_world();
 
-        assert_eq!(before, (true, true));
-        assert!(!gate.is_unread(Word::Slot));
-        assert!(!gate.is_unread(Word::Line));
+        assert_eq!(before, [true; 3]);
+        assert_eq!(words.map(|word| gate.is_unread(word)), [false; 3]);
+    }
+
+    // --- Another game (P18.36, P18.37) ---
+
+    /// Whatever the last game never answered: in the next one the first reply
+    /// is the first question's, and a click reads its fate at its own.
+    #[test]
+    fn what_the_last_game_never_answered_costs_the_next_one_nothing() {
+        let (mut gate, screen) = open_chest();
+        let _ = gate.send_close(screen.id(), at(0)).unwrap();
+        gate.said(Word::Slot);
+        for _ in 0..3 {
+            assert!(gate.ask());
+        }
+        gate.closed();
+
+        let nothing = gate.starts_anew();
+        let quiet = (gate.closing(), gate.is_unread(Word::Slot));
+        let next = gate.server_opened(CHEST);
+        let screen = match next {
+            Opening::Open(id) => sell_chest(id, 1),
+            Opening::CloseToo(_) => panic!("the last game's close is over"),
+        };
+        click(&mut gate, &screen, 10).unwrap();
+
+        assert_eq!(nothing, None);
+        assert_eq!(quiet, (false, false));
+        assert_eq!(fate(gate.barrier_answered()), Some(ClickFate::Ok));
+        assert_eq!(gate.barrier_answered(), None, "nobody asked for another");
+    }
+
+    /// An action that waits for the last game's reply has its fate at once:
+    /// none comes any more, and its screen is gone.
+    #[rstest]
+    #[case::a_click(None)]
+    #[case::a_batch_whose_barrier_is_owed(Some(1))]
+    fn an_action_that_waits_when_the_game_ends_is_replaced(#[case] per_tick: Option<i64>) {
+        let (mut gate, screen) = open_sell_chest(2);
+        let action = match per_tick {
+            Some(_) => batch(&screen, per_tick),
+            None => left(&screen, 0),
+        };
+        gate.send(&action, Some(&screen), &[0], at(0)).unwrap();
+        gate.closed();
+
+        let result = gate.starts_anew();
+
+        assert_eq!(fate(result), Some(ClickFate::Replaced));
+        assert!(!gate.is_pending());
+        assert!(!gate.owes_batch_barrier());
+        assert_eq!(gate.expire(at(60_000)), None, "one fate, and no second");
     }
 
     /// What the bot sends and what comes back, for the property below.
@@ -2422,17 +2523,28 @@ mod tests {
         },
         /// The bot hears of the next reply.
         Hear,
+        /// The server configures the bot anew: it reads nothing more of this
+        /// game, and nothing of it is answered behind that.
+        Configure,
     }
 
     fn any_talk() -> impl Strategy<Value = Talk> {
         prop_oneof![
             Just(Talk::Say(Word::Slot)),
             Just(Talk::Say(Word::Line)),
+            Just(Talk::Say(Word::HeldItem)),
             Just(Talk::Ask),
             Just(Talk::Ask),
             prop::bool::weighted(0.1).prop_map(|loses_the_reply| Talk::Read { loses_the_reply }),
             Just(Talk::Hear),
             Just(Talk::Hear),
+            prop::bool::weighted(0.2).prop_map(|configures| {
+                if configures {
+                    Talk::Configure
+                } else {
+                    Talk::Hear
+                }
+            }),
         ]
     }
 
@@ -2447,6 +2559,9 @@ mod tests {
             // On its way to the server: a word, or `None` for a question.
             let mut on_its_way: Vec<Option<Word>> = Vec::new();
             let mut replies = 0_u32;
+            // How many replies got lost since the last configuration, and how
+            // many questions wait for one.
+            let mut lost = 0_u32;
             for step in talk {
                 match step {
                     Talk::Say(word) => {
@@ -2459,19 +2574,34 @@ mod tests {
                         on_its_way.push(None);
                     }
                     Talk::Read { loses_the_reply } if !on_its_way.is_empty() => {
-                        if on_its_way.remove(0).is_none() && !loses_the_reply {
-                            replies += 1;
+                        if on_its_way.remove(0).is_none() {
+                            if loses_the_reply {
+                                lost += 1;
+                            } else {
+                                replies += 1;
+                            }
                         }
                     }
                     Talk::Hear if replies > 0 => {
                         replies -= 1;
                         prop_assert_eq!(gate.barrier_answered(), None);
                     }
+                    Talk::Configure => {
+                        prop_assert_eq!(gate.starts_anew(), None);
+                        on_its_way.clear();
+                        (replies, lost) = (0, 0);
+                    }
                     Talk::Read { .. } | Talk::Hear => {}
                 }
-                for word in [Word::Slot, Word::Line] {
+                for word in [Word::Slot, Word::Line, Word::HeldItem] {
                     if !gate.is_unread(word) {
                         prop_assert!(!on_its_way.contains(&Some(word)), "{:?}", word);
+                    } else if lost == 0 && replies == 0 && on_its_way.is_empty() {
+                        // Everything of this game was read and answered: a
+                        // word can wait only for a question behind it.
+                        prop_assert!(gate.ask());
+                        prop_assert_eq!(gate.barrier_answered(), None);
+                        prop_assert!(!gate.is_unread(word), "{:?}", word);
                     }
                 }
             }
