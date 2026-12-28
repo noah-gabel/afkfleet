@@ -1,0 +1,5 @@
+name: s7-login
+author: afkfleet
+version: 0.0.0
+main: s7.Entry
+min-version: 3.5.1

@@ -1,0 +1,14 @@
+# Over spikes/s7-bedrock/compose.plugin.yaml: Geyser as a plugin in the server itself. Only there can
+# the server refuse /geyser: a Geyser beside it answers its own commands before the server sees them.
+services:
+  paper:
+    image: afkfleet-s7-login-rig-paper-geyser:test
+    environment:
+      JDK_JAVA_OPTIONS: "-Djavax.net.ssl.trustStore=/trust/trust.p12 -Djavax.net.ssl.trustStorePassword=s7-rig"
+    volumes: [trust:/trust:ro]
+    networks:
+      rig:
+        aliases: [play.s7-rig-server.test]
+    depends_on:
+      discovery:
+        condition: service_healthy

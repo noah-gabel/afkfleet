@@ -1,0 +1,23 @@
+# Over ../compose.yaml when S7_LOGIN_RIG names this file: the tool's translator inside the rig, which
+# has no way out, with the stand-in's certificate as the only one it trusts.
+services:
+  translator:
+    dns: ["127.0.0.1"]
+    networks: !override [rig]
+    environment:
+      # It overrides nothing of the login: only whom TLS trusts.
+      JDK_JAVA_OPTIONS: "-Djavax.net.ssl.trustStore=/trust/trust.p12 -Djavax.net.ssl.trustStorePassword=s7-rig"
+      # `statistics` plays a server that never answers the first question.
+      S7_ASK: "${S7_ASK:-distance}"
+      # `group` is the control for the tool's own `single`.
+      S7_SHIFT: "${S7_SHIFT:-single}"
+    volumes:
+      - trust:/trust:ro
+networks:
+  rig:
+    name: afkfleet-s7-login-rig_rig
+    external: true
+volumes:
+  trust:
+    name: afkfleet-s7-login-rig_trust
+    external: true
