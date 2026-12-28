@@ -1,0 +1,16 @@
+# Spike S7: what differs from BungeeCord's defaults (Configuration.java at build 2119), which it adds
+# to this file itself.
+# THE RIG ONLY: no account is involved. A real network has `true` here.
+online_mode: false
+# Its servers take a player by the name alone, so they need no change for it.
+ip_forward: false
+connection_throttle: -1
+listeners:
+- host: 0.0.0.0:25565
+  priorities: [lobby]
+  force_default_server: true
+servers:
+  lobby:
+    address: paper:25565
+  second:
+    address: second:25565
