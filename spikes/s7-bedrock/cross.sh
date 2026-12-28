@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # cross.sh <velocity|bungee> [near] [far] [slow] [held] [lumps]: a Java bot that a proxy moves to its
 # other server and back, while it sends a line, selects a hotbar slot or has a click on its way
-# (Plan.md P18.37; src/crossing.rs has the words). It starts the proxy, its two servers and the gate,
-# and leaves them running. S7_BOT names another build of the bot, S7_TRIES how often each case is tried.
+# (Plan.md P18.37; src/crossing.rs has the words). It takes the rig down with its volumes, starts the
+# proxy, its two servers and the gate afresh, and leaves them running. S7_BOT names another build of
+# the bot, S7_TRIES how often each case is tried.
 cd "$(dirname "$0")" || exit 1
 export S7_LOG=${S7_LOG:-error} S7_OUT=${S7_OUT:-../../target/s7/out}; mkdir -p "$S7_OUT"
 bot=${S7_BOT:-./target/debug/s7-bedrock}
@@ -10,6 +11,9 @@ proxy=$1; shift
 export S7_JAVA=$proxy
 case $proxy in velocity) over=compose.proxy.yaml ;; bungee) over=compose.bungee.yaml ;; *) echo "which proxy?"; exit 2 ;; esac
 rig="docker compose -f compose.yaml -f $over -f compose.move.yaml"
+# Never a proxy that ran on over new servers: BungeeCord looks its servers' addresses up once, as it
+# reads its configuration, and two new servers may have each other's.
+$rig --profile second down --volumes --remove-orphans > "$S7_OUT/cross-$proxy-down.txt" 2>&1 || { tail -5 "$S7_OUT/cross-$proxy-down.txt"; exit 1; }
 $rig up -d --build --wait "$proxy" paper second gate > "$S7_OUT/cross-$proxy-up.txt" 2>&1 || { tail -5 "$S7_OUT/cross-$proxy-up.txt"; exit 1; }
 part() {
   local name=$1; shift
@@ -24,9 +28,10 @@ part() {
 }
 for what in ${@:-near far slow held lumps}; do case $what in
   # A line at every moment of a move: for the first slot, and the next server has the bot on another
-  # one, or on the same.
+  # one, or on the same; and a user's, for none.
   near) part near when={before,config,gap,login,later},kind={fresh,kept},slot=0,saved=4 \
-          when={gap,login},kind=kept,slot=0,saved=0 when=gap,kind=kept,slot=3,saved=0 \
+          when={gap,login},kind={kept,late},slot=0,saved=0 when=gap,kind=kept,slot=3,saved=0 \
+          when={gap,login},kind=user,slot=0,saved=4 \
           when=storm,slot=0,saved=4 when=storm,slot=3,saved=0 ;;
   # The same with the proxy 100 ms away, each way, and a click that's on its way as the move begins.
   far) S7_DELAY=100 part far when={before,gap,login},kind={fresh,kept},slot=0,saved=4 when=storm,slot=0,saved=4 \

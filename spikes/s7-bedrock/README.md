@@ -87,18 +87,21 @@ The variants:
   ```
   `S7_BOT` names another build of the bot, to hold a fix against the code before it.
 - **While a proxy moves a Java bot** (P18.37), behind Velocity or behind BungeeCord
-  (`bungee/`, `compose.bungee.yaml`; no Bedrock chain). `cross.sh` starts the proxy, its two servers and
-  the gate between the bot and the proxy (`compose.move.yaml`, 127.0.0.1:25582), and moves the bot
-  there and back, ten times a case:
+  (`bungee/`, `compose.bungee.yaml`; no Bedrock chain). `cross.sh` takes the rig down with its volumes,
+  starts the proxy, its two servers and the gate between the bot and the proxy (`compose.move.yaml`,
+  127.0.0.1:25582) afresh, and moves the bot there and back, ten times a case:
   ```sh
   bash cross.sh velocity                 # near far slow held lumps; or only the parts it's given
-  docker compose -f compose.yaml -f compose.proxy.yaml -f compose.move.yaml --profile second down --volumes
-  bash cross.sh bungee                   # the two share the servers' names: one at a time
+  bash cross.sh bungee
   docker compose -f compose.yaml -f compose.bungee.yaml -f compose.move.yaml down --volumes
   ```
+  - **Always afresh,** since BungeeCord looks its servers' addresses up once, as it reads its
+    configuration: servers made anew behind a running one may have each other's, and it moves the bot
+    to the server it's on.
   - **What it plays:** a line, a selection and a click at every moment of a move, with the next
-    server's hotbar on the line's slot or on another one; the proxy 100 ms away; a next server that's
-    busy; a last server that stands still. `src/crossing.rs` has a case's words.
+    server's hotbar on the line's slot or on another one; what a hook asks for that saw the last
+    server; the proxy 100 ms away; a next server that's busy; a last server that stands still.
+    `src/crossing.rs` has a case's words.
   - **How it knows which server ran a line, and with what:** the servers' command `/hand <id>` logs the
     slot and the item it met, and the two servers have other items in the same slots (`s7 hotbar`,
     `s7 saves`). `s7 connect <player> <server> <ms>` asks the proxy for a move as a plugin does.

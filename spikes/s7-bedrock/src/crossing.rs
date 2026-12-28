@@ -8,12 +8,17 @@
 //! by the server's plugin, as a hub does, never by the bot: nothing of the bot's waits for it.
 //!
 //! - `when`: `now` (at once, `lead` ms before the server asks the proxy for the move), `before`
-//!   (`from` + try × `step` ms from there, so around the move's start), `config` (as the configuration starts), `gap` (as it ends, before the login), `login`
-//!   (right behind the login), `later` (300 ms behind it), or `storm` (from before the move until
-//!   behind it, one selection and one line after the other).
-//! - `kind`: `kept` (a line for `slot`, which the fleet selected on the server before), `fresh` (a
-//!   selection of `slot`, and the line for it), `user` (a line for no slot), or `hook` (a line, a
-//!   selection and a line for that, as one hook of a script makes them).
+//!   (`from` + try × `step` ms from there, so around the move's start), `config` (as the configuration
+//!   starts), `gap` (as it ends, before the login), `login` (right behind the login), `later` (300 ms
+//!   behind it), or `storm` (from before the move until behind it, one selection and one line after
+//!   the other).
+//! - `kind`: `kept` (a line for `slot`, which the fleet selected on the server before), `late` (a
+//!   selection of `slot` and the line for it, by a hook that saw the server before), `fresh` (the same
+//!   by a hook that begins now), `user` (a line for no slot), or `hook` (a line, a selection and a line
+//!   for that, as one hook of a script makes them, which begins now).
+//!
+//! Whatever a mode asks for carries the session's game as its hook began, as fleet-runtime hands it
+//! over; a `user`'s line carries none.
 //! - `on`: what the server before is busy with: `close` or `click` (it stands still in that one for
 //!   1.5 s, and the line waits for its reply), `stall` (it stands still for 1.5 s), `quick` (a click
 //!   it answers at once), `menu` (one is open) or `none`.
@@ -24,7 +29,7 @@ use std::sync::atomic::AtomicU64;
 use azalea::packet::config::ReceiveConfigPacketEvent;
 use azalea::protocol::packets::config::ClientboundConfigPacket;
 use azalea::protocol::packets::game::ServerboundGamePacket;
-use fleet_core::mc::SessionError;
+use fleet_core::mc::{Game, SessionError};
 use fleet_core::mode::HotbarSlot;
 use tokio::sync::watch;
 
@@ -221,14 +226,19 @@ impl<'a> Case<'a> {
 }
 
 impl Bot {
-    async fn select(&self, slot: u8) -> Result<(), SessionError> {
-        self.session.perform(GameAction::SelectHotbarSlot { slot: hotbar(slot) }).await
+    /// A selection by a hook that `seen` the game.
+    async fn select(&self, seen: Game, slot: u8) -> Result<(), SessionError> {
+        self.session.perform_in(seen, GameAction::SelectHotbarSlot { slot: hotbar(slot) }).await
     }
 
-    async fn line(&self, id: String, meant: Option<u8>, meant_on: bool) -> Line {
+    /// A line by a hook that `seen` the game and means it for a slot, or a user's, for neither.
+    async fn line(&self, id: String, seen: Option<Game>, meant: Option<u8>, meant_on: bool) -> Line {
         let given = Instant::now();
         let text = ChatMessage::try_from(format!("/hand {id}").as_str()).unwrap();
-        let answer = self.session.send_chat(text, meant.map(hotbar)).await;
+        let answer = match seen {
+            Some(seen) => self.session.send_chat_in(seen, text, meant.map(hotbar)).await,
+            None => self.session.send_chat(text, meant.map(hotbar)).await,
+        };
         Line { id, meant, meant_on, given, answer, took: given.elapsed() }
     }
 
@@ -298,8 +308,9 @@ impl Bot {
             on(!here, &format!("harness busy {busy}")).await;
             // The slot the fleet selected last on this server, and the server said that it has it.
             let before = if kind == "kept" || kind == "user" { slot } else { BESIDE };
-            let ready = self.select(before).await;
-            let proven = self.line(format!("prep{attempt}"), Some(before), here).await;
+            let saw = self.session.game();
+            let ready = self.select(saw, before).await;
+            let proven = self.line(format!("prep{attempt}"), Some(saw), Some(before), here).await;
             if ready.is_err() || proven.answer.is_err() {
                 self.say(&format!("try {attempt}: not ready: {ready:?} {:?}", proven.answer));
             }
@@ -367,10 +378,10 @@ impl Bot {
                     let hurry = returned + WITHIN;
                     while end.is_none_or(|end| Instant::now() < end) && Instant::now() < hurry {
                         let slot = if round % 2 == 0 { slot } else { BESIDE };
-                        let meant_on = now_on();
+                        let (seen, meant_on) = (self.session.game(), now_on());
                         // A hook whose selection wasn't made sends no line behind it.
-                        if self.select(slot).await.is_ok() {
-                            lines.push(self.line(format!("t{attempt}r{round}"), Some(slot), meant_on).await);
+                        if self.select(seen, slot).await.is_ok() {
+                            lines.push(self.line(format!("t{attempt}r{round}"), Some(seen), Some(slot), meant_on).await);
                         }
                         round += 1;
                         // As a script's hooks, a tick apart.
@@ -380,23 +391,23 @@ impl Bot {
                         }
                     }
                 }
-                (_, "kept") => lines.push(self.line(format!("t{attempt}"), Some(slot), here).await),
-                (_, "user") => lines.push(self.line(format!("t{attempt}"), None, now_on()).await),
-                (_, "fresh") => {
-                    let meant_on = now_on();
-                    match self.select(slot).await {
-                        Ok(()) => lines.push(self.line(format!("t{attempt}"), Some(slot), meant_on).await),
+                (_, "kept") => lines.push(self.line(format!("t{attempt}"), Some(saw), Some(slot), here).await),
+                (_, "user") => lines.push(self.line(format!("t{attempt}"), None, None, now_on()).await),
+                (_, "fresh" | "late") => {
+                    let (seen, meant_on) = if kind == "late" { (saw, here) } else { (self.session.game(), now_on()) };
+                    match self.select(seen, slot).await {
+                        Ok(()) => lines.push(self.line(format!("t{attempt}"), Some(seen), Some(slot), meant_on).await),
                         Err(error) => *tally.entry(format!("the selection failed, {error:?}: no line")).or_default() += 1,
                     }
                 }
                 (_, "hook") => {
-                    let meant_on = now_on();
-                    lines.push(self.line(format!("t{attempt}a"), Some(BESIDE), meant_on).await);
+                    let (seen, meant_on) = (self.session.game(), now_on());
+                    lines.push(self.line(format!("t{attempt}a"), Some(seen), Some(BESIDE), meant_on).await);
                     let selected = Instant::now();
-                    match self.select(slot).await {
+                    match self.select(seen, slot).await {
                         Ok(()) => {
                             println!("    try {attempt}: the selection took {:.0?}", selected.elapsed());
-                            lines.push(self.line(format!("t{attempt}b"), Some(slot), meant_on).await);
+                            lines.push(self.line(format!("t{attempt}b"), Some(seen), Some(slot), meant_on).await);
                         }
                         Err(error) => *tally.entry(format!("the selection behind the line failed, {error:?}: no line")).or_default() += 1,
                     }
