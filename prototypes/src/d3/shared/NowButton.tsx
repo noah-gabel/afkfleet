@@ -10,6 +10,7 @@ import { Become } from "../../shared/motion/Become";
 import { ProgressFill } from "../../shared/motion/ProgressFill";
 import { useWidest } from "../../shared/motion/useWidest";
 import { Button, cx } from "../../shared/ui";
+import { isLost } from "../../shared/world/facts";
 import { rests } from "../../shared/world/turns";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
@@ -38,7 +39,8 @@ export function useNow(bot: Bot, key: string) {
     turns?.unsure?.key === key
       ? "Nobody knows yet whether its last payout arrived. Say so first"
       : null;
-  const away = notOnline(bot) ?? unsure ?? off;
+  const lost = isLost(world) ? "There's no connection to the fleet" : null;
+  const away = lost ?? notOnline(bot) ?? unsure ?? off;
   return {
     away,
     /** From 0 to 1, or null when it hasn't got the bot. */

@@ -11,6 +11,7 @@ import { useComing } from "../shared/motion/useComing";
 import { Sheet } from "../shared/Sheet";
 import { useShell } from "../shared/shell";
 import { Button, Panel } from "../shared/ui";
+import { isLost } from "../shared/world/facts";
 import { serverNameOf } from "../shared/world/jobs";
 import { type GoesBy, goesBy } from "../shared/world/known";
 import { copyName, newsFor } from "../shared/world/servers";
@@ -99,6 +100,7 @@ export function PresetLine({ bot }: { bot: Bot }) {
             variant="link"
             size="sm"
             className="h-auto px-0!"
+            disabled={isLost(world)}
             onClick={() => setOpen("pick")}
           >
             {by.what === "none" ? "Use one" : "Use another"}

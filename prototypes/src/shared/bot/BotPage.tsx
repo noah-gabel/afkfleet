@@ -19,6 +19,7 @@ import { EventIcon } from "../screens/EventTimeline";
 import { Badge, Button, cx, EditionMark, Panel, ScreenTitle, StatusLine } from "../ui";
 import { wasAsked } from "../world/change";
 import { dayName, sentence } from "../world/events";
+import { isLost } from "../world/facts";
 import { ACTION_IDS, serverNameOf, serverOf } from "../world/jobs";
 import { nameOfPreset } from "../world/known";
 import type { Bot, FleetEvent } from "../world/types";
@@ -31,7 +32,15 @@ import { LastPayout } from "./LastPayout";
 import { PowerButton } from "./PowerButton";
 import { accountProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
-import { isHere, isOnline, isUnfinished, NEVER_ONLINE, stateOf, stateSince } from "./state";
+import {
+  isHere,
+  isOnline,
+  isUnfinished,
+  NEVER_ONLINE,
+  ONLY_ONLINE,
+  stateOf,
+  stateSince,
+} from "./state";
 import { Vitals } from "./Vitals";
 import { useEventWords } from "./wording";
 
@@ -134,7 +143,8 @@ export function BotHeader({
   const [ends, setEnds] = useState(false);
   const isNew = isUnfinished(bot);
   const showsEdition = useShowsEdition();
-  const { word, tone } = stateOf(bot);
+  const { word, tone } = stateOf(bot, isLost(world));
+  const whose = [stateSince(bot, world.clock), isNew ? "" : serverNameOf(bot)];
   return (
     <header
       data-name="bot-header"
@@ -167,8 +177,7 @@ export function BotHeader({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <StatusLine tone={tone}>{word}</StatusLine>
           <span className="text-muted-foreground">
-            {stateSince(bot, world.clock)}
-            {isNew ? null : ` · ${serverNameOf(bot)}`}
+            {whose.filter((words) => words !== "").join(" · ")}
           </span>
         </div>
         {PresetLine === undefined || isNew ? null : <PresetLine bot={bot} />}
@@ -189,16 +198,16 @@ export function BotHeader({
           ) : bot.state === "taken" ? null : (
             <p
               data-name="play-needs-manage"
-              className="self-center text-note text-muted-foreground"
+              className="max-w-52 self-center text-note text-muted-foreground"
             >
-              Playing as it needs Manage.
+              To play as {bot.name} you need Manage. {whoCan(bot)} can give it to you.
             </p>
           )}
           <PowerButton bot={bot} asks={{ isOpen: ends, toggle: () => setEnds(!ends) }} />
         </div>
       ) : (
-        <p data-name="only-view" className="text-note text-muted-foreground">
-          You can see it, not control it.
+        <p data-name="only-view" className="max-w-60 text-note text-muted-foreground">
+          You can see {bot.name}, but not control it. {whoCan(bot)} can change that.
         </p>
       )}
       {setup !== undefined && ends && bot.state === "taken" ? (
@@ -207,6 +216,9 @@ export function BotHeader({
     </header>
   );
 }
+
+/** Who can give somebody a right on `bot`. */
+const whoCan = ({ sharedBy }: Bot): string => sharedBy ?? "Its owner";
 
 function QuickActions({ bot }: { bot: Bot }) {
   const server = serverOf(bot.server);
@@ -234,7 +246,7 @@ function QuickActions({ bot }: { bot: Bot }) {
           ))}
         </Moves>
       ) : (
-        <p className="text-muted-foreground">Sell, pay out and check while the bot is online.</p>
+        <p className="text-muted-foreground">{ONLY_ONLINE}</p>
       )}
     </Panel>
   );

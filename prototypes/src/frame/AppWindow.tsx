@@ -250,7 +250,7 @@ function TipLabel({ tip }: { tip: Tip }) {
     <span
       ref={keepInside}
       aria-hidden="true"
-      className={`pointer-events-none absolute z-50 surface-float px-2 py-1 text-xs whitespace-nowrap ${TIP_SHIFT[tip.side]}`}
+      className={`pointer-events-none absolute z-50 w-max max-w-72 surface-float px-2 py-1 text-xs break-words ${TIP_SHIFT[tip.side]}`}
       style={{ left: tip.left, top: tip.top }}
     >
       {tip.label}

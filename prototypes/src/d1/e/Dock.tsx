@@ -52,6 +52,7 @@ import {
   useShell,
 } from "../../shared/shell";
 import { Button, cx, StatusLine } from "../../shared/ui";
+import { isLost } from "../../shared/world/facts";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { Overview } from "../d/Overview";
@@ -390,7 +391,8 @@ function BotRow({
   const doing = useDoing(bot);
   const tip = useTip();
   const needsYou = openProblem(bot, world) !== null;
-  const { word, tone } = stateOf(bot);
+  const lost = isLost(world);
+  const { word, tone } = stateOf(bot, lost);
   const said = `${bot.name}, ${word}${needsYou ? ", needs you" : ""}`;
   return (
     <button
@@ -404,7 +406,7 @@ function BotRow({
     >
       <span className="relative inline-flex shrink-0">
         <BotTile name={bot.name} colour={bot.tile} />
-        <StateDot state={bot.state} />
+        <StateDot state={bot.state} isLast={lost} />
         {needsYou ? <NeedsYou className={CORNER} /> : null}
       </span>
       <span className={cx(NAME, "flex flex-col gap-0.5")}>

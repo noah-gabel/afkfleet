@@ -12,6 +12,7 @@ import { useAppWindow } from "../frame/window";
 import { Become } from "../shared/motion/Become";
 import { useShell } from "../shared/shell";
 import { Button, Panel } from "../shared/ui";
+import { isLost } from "../shared/world/facts";
 import { botsVersion } from "../shared/world/jobs";
 import {
   failureOf,
@@ -101,6 +102,7 @@ export function PlayAs({ bot }: { bot: Bot }) {
         data-name="play-as"
         variant="outline"
         aria-disabled={awaited !== null}
+        disabled={isLost(world)}
         className={awaited === null ? undefined : "text-muted-foreground"}
         onClick={() => {
           if (awaited === null) {
@@ -141,7 +143,7 @@ export function PlayAs({ bot }: { bot: Bot }) {
  * game that's on its way, and what came of it, is on the bot's page.
  */
 export function CardPlay({ bot }: { bot: Bot }) {
-  const { act } = useWorld();
+  const { world, act } = useWorld();
   const { openBot } = useShell();
   const manages = useManages()(bot);
   // Who arrived, and what happens now, is on the bot's page.
@@ -162,6 +164,7 @@ export function CardPlay({ bot }: { bot: Bot }) {
       size="sm"
       className="relative"
       aria-label={said}
+      disabled={isLost(world)}
       onClick={onClick}
     >
       {label}

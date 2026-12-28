@@ -3,6 +3,7 @@
 // game's hearts and food, laid as the game lays them. Each of the ten is two halves over an empty one,
 // and every half comes and goes by itself, one after the other.
 import { useLayoutEffect, useRef } from "react";
+import { usePageSwitches } from "../../frame/page";
 import { arrive, leaveBehind } from "../motion/acts";
 import { drive } from "../motion/engine";
 import { mannerOf } from "../motion/styles";
@@ -242,7 +243,8 @@ export function Vitals({
   nameless?: boolean;
 }) {
   const { world } = useWorld();
-  const { health, hunger, most, isOld } = bodyOf(world, bot);
+  const keeps = usePageSwitches()?.stopped === "last";
+  const { health, hunger, most, isOld } = bodyOf(world, bot, keeps);
   const faded = !isOnline(bot) || isOld;
   return (
     <div data-name="vitals" className="flex flex-col gap-1">

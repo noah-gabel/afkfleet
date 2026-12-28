@@ -4,31 +4,66 @@
 import { EyeIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { Ground } from "../frame/page";
+import { useManages } from "../frame/rights";
 import { isOnline } from "../shared/bot/state";
 import { cx, Switch } from "../shared/ui";
+import { isLost } from "../shared/world/facts";
 import type { Bot } from "../shared/world/types";
-import { useSwitches } from "./told";
+import { useWorld } from "../shared/world/world";
+import { useSwitches, whoGives } from "./told";
+
+interface View {
+  on: boolean;
+  /** Why it can't be switched on now; null if it can. */
+  cannot: string | null;
+  /** Whose right is missing, in whole sentences: then there's no switch at all. */
+  needs: string | null;
+  set: (on: boolean) => void;
+}
 
 /** Whether the person has the view on: off when the page opens, or as the tuning panel says. */
-export function useView(bot: Bot): { on: boolean; can: boolean; set: (on: boolean) => void } {
-  const { view } = useSwitches();
+export function useView(bot: Bot): View {
+  const { view, viewers } = useSwitches();
+  const { world } = useWorld();
+  const manages = useManages()(bot);
   const [on, setOn] = useState<{ on: boolean; start: string }>({ on: view === "on", start: view });
   // Another start in the panel is seen at once.
   if (on.start !== view) {
     setOn({ on: view === "on", start: view });
   }
-  const can = isOnline(bot);
-  return { on: on.on && can, can, set: (next) => setOn({ on: next, start: view }) };
+  // It shows what's around the bot, and where it stands is for who manages it.
+  const needs =
+    viewers === "manage" && !manages
+      ? `To see its live view you need Manage. ${whoGives(bot, "Manage")}`
+      : null;
+  const cannot = isLost(world)
+    ? "Only with a connection to the fleet"
+    : isOnline(bot)
+      ? null
+      : "Only while the bot is online";
+  return {
+    on: on.on && cannot === null && needs === null,
+    cannot,
+    needs,
+    set: (next) => setOn({ on: next, start: view }),
+  };
 }
 
-/** The switch that turns it on, with its name. */
-export function ViewSwitch({
-  view,
-  onStage = false,
-}: {
-  view: ReturnType<typeof useView>;
-  onStage?: boolean;
-}) {
+/** The switch that turns it on, with its name; or who can give the right to. */
+export function ViewSwitch({ view, onStage = false }: { view: View; onStage?: boolean }) {
+  if (view.needs !== null) {
+    return (
+      <p
+        data-name="view-needs"
+        className={cx(
+          "text-note",
+          onStage ? "rounded-md bg-stage-panel px-2 py-1 text-game-fg" : "text-muted-foreground",
+        )}
+      >
+        {view.needs}
+      </p>
+    );
+  }
   return (
     <span
       data-name="view-switch"
@@ -38,7 +73,7 @@ export function ViewSwitch({
       )}
     >
       Live view
-      <Switch label="Live view" on={view.on} disabled={!view.can} onChange={view.set} />
+      <Switch label="Live view" on={view.on} disabled={view.cannot !== null} onChange={view.set} />
     </span>
   );
 }

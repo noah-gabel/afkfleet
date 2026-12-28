@@ -84,6 +84,13 @@ export interface Leaving {
   wait?: number;
 }
 
+interface Arriving extends Leaving {
+  key?: string;
+  into?: Element | null;
+  /** It's never seen through on its way: where a paler look says something else, such as "not known". */
+  solid?: boolean;
+}
+
 /** Puts `element` back into `parent` as a ghost over the `place` it had, and lets it go from there. */
 export function leaveFrom(
   element: HTMLElement,
@@ -181,13 +188,7 @@ const springsOf =
  */
 export function arrive(
   element: HTMLElement,
-  {
-    key = "",
-    what = "line",
-    way,
-    wait = 0,
-    into,
-  }: Leaving & { key?: string; into?: Element | null } = {},
+  { key = "", what = "line", way, wait = 0, into, solid = false }: Arriving = {},
 ) {
   const manner = mannerOf(element);
   const around = into ?? element.parentElement;
@@ -202,14 +203,18 @@ export function arrive(
   }
   const { far, from } = SIZES[what];
   const later = manner.beat(wait);
-  const come: Goals = { opacity: { from: 0, spring: manner.spring("fade"), wait: later } };
+  const come: Goals = solid
+    ? {}
+    : { opacity: { from: 0, spring: manner.spring("fade"), wait: later } };
   if (!manner.reduced && manner.id === "1") {
     const { x, y } = way ?? { x: 0, y: far };
     const spring = manner.spring("go", 1, Math.hypot(x, y));
     come.x = { from: x, spring, wait: later };
     come.y = { from: y, spring, wait: later };
   } else if (!manner.reduced && manner.id === "2") {
-    come.scaleX = { from, spring: manner.spring("go"), wait: later };
+    // What's seen from the first moment on needn't be as large to be noticed.
+    const size = solid ? 1 + (from - 1) * 0.4 : from;
+    come.scaleX = { from: size, spring: manner.spring("go"), wait: later };
     come.scaleY = come.scaleX;
     come.y = { from: -far * 0.4, spring: manner.spring("go"), wait: later };
   } else if (!manner.reduced) {

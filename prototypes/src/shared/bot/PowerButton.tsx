@@ -4,6 +4,7 @@
 import { PlayIcon, SquareIcon } from "lucide-react";
 import { Become } from "../motion/Become";
 import { Button } from "../ui";
+import { isLost } from "../world/facts";
 import type { Bot } from "../world/types";
 import { useWorld } from "../world/world";
 import { isOn } from "./state";
@@ -21,7 +22,7 @@ export function PowerButton({
   /** Where Stop is asked about while somebody plays as the bot, and whether that's open. Only in D6. */
   asks?: { isOpen: boolean; toggle: () => void };
 }) {
-  const { act } = useWorld();
+  const { world, act } = useWorld();
   const on = isOn(bot);
   const busy =
     bot.state === "starting" ? "Starting…" : bot.state === "stopping" ? "Stopping…" : null;
@@ -37,6 +38,7 @@ export function PowerButton({
       // It begins with the words that are seen.
       aria-label={busy === null ? `${does} ${bot.name}` : `${busy} ${does} ${bot.name} instead`}
       aria-expanded={isPlayed ? asks.isOpen : undefined}
+      disabled={isLost(world)}
       onClick={() =>
         isPlayed ? asks.toggle() : act({ type: on ? "stop" : "start", bot: bot.name })
       }

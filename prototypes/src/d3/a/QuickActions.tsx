@@ -4,7 +4,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useManages } from "../../frame/rights";
 import { useActivity } from "../../shared/activity";
-import { isHere } from "../../shared/bot/state";
+import { isHere, ONLY_ONLINE } from "../../shared/bot/state";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
@@ -52,9 +52,7 @@ export function QuickButtons({ bot }: { bot: Bot }) {
     );
   }
   if (!isHere(bot)) {
-    return (
-      <p className="text-muted-foreground">Sell, pay out and check while the bot is online.</p>
-    );
+    return <p className="text-muted-foreground">{ONLY_ONLINE}</p>;
   }
   const { turns } = bot;
   /** The keyboard goes on from the button that asked, which is another one once there's a receiver. */

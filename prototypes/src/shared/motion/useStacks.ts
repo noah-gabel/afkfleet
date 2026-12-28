@@ -39,8 +39,7 @@ export function useStackLeaving(name: string): RefCallback<HTMLElement> {
           into: cell,
           key: name,
           what: "item",
-          // Laid onto the same thing, it's in that stack now and goes nowhere.
-          way: element.dataset.into === undefined ? { x: 0, y: -16 } : { x: 0, y: 0 },
+          way: { x: 0, y: -16 },
           wait: Math.min(4, going) * ONE_BY_ONE,
         });
         going += 1;
@@ -73,12 +72,18 @@ function above(stack: HTMLElement) {
 const HELD = "held";
 
 /** `stack` is in another slot now; `old` is what it was in the one it left, `way` beside. */
-function change(stack: HTMLElement, cell: Element, old: HTMLElement | undefined, way: Way) {
+function change(
+  stack: HTMLElement,
+  cell: Element,
+  old: HTMLElement | undefined,
+  way: Way,
+  solid: boolean,
+) {
   const manner = mannerOf(stack);
   const byHand = old?.dataset[HELD] !== undefined;
   if (!byHand && (manner.reduced || manner.id === "3")) {
     // It fades out there, as anything that leaves does, and in here.
-    arrive(stack, { into: cell, key: stack.dataset.stack ?? "", what: "item" });
+    arrive(stack, { into: cell, key: stack.dataset.stack ?? "", what: "item", solid });
     light(cell);
     return;
   }
@@ -101,11 +106,15 @@ function change(stack: HTMLElement, cell: Element, old: HTMLElement | undefined,
   }
 }
 
-/** Lets what changed in `slots` be seen in the cells of `grid`, and a hand change them with `onMove`. */
+/**
+ * Lets what changed in `slots` be seen in the cells of `grid`, and a hand change them with `onMove`. `solid`:
+ * a stack that comes is never seen through, where a pale one means that it isn't known (D4).
+ */
 export function useStacks(
   grid: RefObject<HTMLElement | null>,
   slots: Slots,
   onMove?: (from: number, to: number) => void,
+  solid = false,
 ) {
   const known = useRef<Slots | null>(null);
   // The stacks on the page, kept to tell one that moved from one that's gone.
@@ -143,6 +152,7 @@ export function useStacks(
           cell,
           old.get(from),
           between(left.getBoundingClientRect(), cell.getBoundingClientRect()),
+          solid,
         );
         continue;
       }
@@ -157,13 +167,13 @@ export function useStacks(
           ? { x: 0, y: -40 }
           : capped(between(bot, cell.getBoundingClientRect()), inStage ? 400 : 90);
       const down = above(stack);
-      arrive(stack, { into: cell, key: item.name, what: "item", way });
+      arrive(stack, { into: cell, key: item.name, what: "item", way, solid });
       setTimeout(down, 1_000);
       if (mannerOf(stack).id === "3") {
         light(cell);
       }
     }
-  }, [grid, slots]);
+  }, [grid, slots, solid]);
   useDrag(grid, onMove);
 }
 

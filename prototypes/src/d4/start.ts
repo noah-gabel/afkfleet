@@ -89,6 +89,20 @@ const BAG: readonly (Item | null)[] = Array.from({ length: 27 }, (_, at) =>
           : null,
 );
 
+/**
+ * The one with two stacks of the same that both have room: put onto each other, they change places. The
+ * second lies where its iron was, so its quarry fills as many slots as before.
+ */
+const TWO_STACKS = "Miner_2";
+const inTwoStacks = (slots: Bot["slots"]): Bot["slots"] =>
+  slots.map((slot) =>
+    slot?.name === "Coal"
+      ? { ...slot, count: 20 }
+      : slot?.name === "Iron ingot"
+        ? made("Coal", 38)
+        : slot,
+  );
+
 const equipped = (bot: Bot): Bot =>
   bot.name === OPENS
     ? {
@@ -96,7 +110,11 @@ const equipped = (bot: Bot): Bot =>
         slots: [...HOTBAR, ...BAG],
         worn: [...bot.worn.slice(0, 4).map(worn), null],
       }
-    : { ...bot, slots: bot.slots.map(worn), worn: bot.worn.map(worn) };
+    : {
+        ...bot,
+        slots: (bot.name === TWO_STACKS ? inTwoStacks(bot.slots) : bot.slots).map(worn),
+        worn: bot.worn.map(worn),
+      };
 
 /** What each bot's sidebar says besides its money and its stars. */
 const SIDEBARS: Readonly<Record<string, BotFacts["sidebar"]>> = {

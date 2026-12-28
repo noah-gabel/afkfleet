@@ -4,7 +4,7 @@ import { type ReactNode, useRef } from "react";
 import { cx } from "../ui";
 import { useMoves } from "./useMoves";
 
-type Tag = "ul" | "ol" | "div" | "dl";
+type Tag = "ul" | "ol" | "div" | "dl" | "fieldset";
 
 export function Moves({
   as: List = "div",
@@ -12,6 +12,7 @@ export function Moves({
   children,
   name,
   part,
+  disabled,
 }: {
   as?: Tag;
   className?: string | undefined;
@@ -20,6 +21,8 @@ export function Moves({
   name?: string;
   /** Its own key, where it's itself a part that moves. */
   part?: string;
+  /** Of a `fieldset`: no control in it can be pressed. */
+  disabled?: boolean;
 }) {
   const list = useRef<HTMLElement>(null);
   useMoves(list);
@@ -31,6 +34,7 @@ export function Moves({
       data-name={name}
       data-key={part}
       className={cx("relative", className)}
+      {...(disabled === undefined ? {} : { disabled })}
     >
       {children}
     </List>

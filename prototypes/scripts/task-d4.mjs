@@ -84,12 +84,12 @@ const read = (page, selector, words = "") =>
     .filter({ visible: true, hasText: words })
     .last()
     .evaluate((one) => one.innerText.replace(/\s+/g, " ").trim());
-/** Whether the bread lies in the offhand, as the page itself says. */
+/** Whether the bread lies in the offhand, as the page itself says. The move may have to wait for a sale. */
 async function untilMoved(page) {
   await app(page)
-    .locator(`${slot(OFFHAND)}[aria-label^="Bread"]`)
+    .locator(`[data-name="inventory-grid"] ${slot(OFFHAND)}[aria-label^="Bread"]`)
     .filter({ visible: true })
-    .waitFor({ timeout: 5000 });
+    .waitFor({ timeout: 10_000 });
 }
 const press = async (page, name) => {
   await app(page)

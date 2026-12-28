@@ -2,8 +2,9 @@
 // rows of nine, and the hotbar under them with the slot in its hand marked. Every option shows the same
 // grid, all of it or the hotbar alone. The arrows go from slot to slot, so it's one stop for the Tab key.
 // Pointing at an item or reaching it says what it is, a press keeps that, and an item is moved by dragging
-// it, by Enter, the arrows and Enter, or by "Move it" and a press.
-import { ShieldIcon } from "lucide-react";
+// it, by Enter, the arrows and Enter, or by "Move it" and a press. Until the bot has moved it, it stays drawn
+// in its own slot with a mark, and its goal has one too.
+import { ArrowRightIcon, HourglassIcon, ShieldIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useAppWindow } from "../frame/window";
 import { useSlots } from "../shared/bot/Inventory";
@@ -12,10 +13,19 @@ import { ItemIcon } from "../shared/icons";
 import { Rolling } from "../shared/motion/Rolling";
 import { useStackLeaving, useStacks } from "../shared/motion/useStacks";
 import { cx } from "../shared/ui";
-import { BAG_FROM, OFFHAND, placeOf, WORN_FROM } from "../shared/world/facts";
+import {
+  BAG_FROM,
+  cannotPut,
+  cannotTake,
+  isOrAre,
+  OFFHAND,
+  placeOf,
+  SAYS_FOR,
+  WORN_FROM,
+} from "../shared/world/facts";
 import type { Bot, Item } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { Details, ItemTip, PinnedActions, uncertainWords } from "./Details";
+import { Details, PinnedActions, SlotBox, uncertainWords, WornQuestion } from "./Details";
 import { type BotTold, type Told, useCannotMove, useSwitches } from "./told";
 import { useMoving } from "./useMoving";
 
@@ -28,6 +38,8 @@ const HOTBAR = range(0, 9);
 type Rows = readonly (readonly (number | null)[])[];
 const WHOLE: Rows = [WORN, ...BAG, HOTBAR];
 const HOTBAR_ALONE: Rows = [HOTBAR];
+/** As in the game, the offhand is at the hotbar's left while it holds something. */
+const HOTBAR_AND_OFFHAND: Rows = [[OFFHAND, ...HOTBAR]];
 
 /** The slot an arrow leads to from `at`: beside it, or the nearest in the next row that has one. */
 function nextTo(rows: Rows, at: number, key: string): number | null {
@@ -48,22 +60,16 @@ function nextTo(rows: Rows, at: number, key: string): number | null {
       }, null);
 }
 
-/** What a slot holds, for who can't see it. */
-function slotWords(told: Told, held: boolean, isChestOpen: boolean): string {
+/** What a slot holds, for who can't see it: its kind and how many. Its names and lore are read once it's pinned. */
+function slotWords(told: Told, held: boolean, menu: BotTold["menu"]): string {
   const { item, at } = told;
   const where = `${placeOf(at)}${held ? ", in its hand" : ""}`;
-  const uncertain = uncertainWords(told, isChestOpen);
-  if (item === null) {
-    return `${capital(where)}, ${told.is === "never" ? "not known" : "empty"}`;
+  const uncertain = uncertainWords(told, menu);
+  if (item === null && told.is === "never") {
+    return `${capital(where)}, not known`;
   }
-  const { uses, enchantments = [], lore = [] } = item;
   return [
-    item.title === undefined ? item.name : `${item.title}, ${item.name}`,
-    String(item.count),
-    where,
-    ...enchantments,
-    ...lore,
-    uses === undefined ? null : `${uses.left} of ${uses.most} uses left`,
+    ...(item === null ? [capital(where), "empty"] : [item.name, String(item.count), where]),
     uncertain,
   ]
     .filter((part) => part !== null)
@@ -95,42 +101,61 @@ export function Slots({
   const { act } = useWorld();
   const { note } = useAppWindow();
   const { busy } = useSwitches();
-  const cannot = useCannotMove(bot);
+  const { world } = useWorld();
+  const cannot = useCannotMove(bot, told);
   const grid = useRef<HTMLDivElement>(null);
   const row = useSlots();
-  const [stop, setStop] = useState<number>(only === "hotbar" ? bot.held : BAG_FROM);
+  const [reached, setStop] = useState<number>(only === "hotbar" ? bot.held : BAG_FROM);
   const [pointed, setPointed] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
-  /** What went wrong before anything was sent; over once something else happens. */
-  const [failed, setFailed] = useState<{ text: string; after: number | null } | null>(null);
-  const { slots, isChestOpen, move, said } = told;
+  /** What went wrong before anything was sent; over once something else happens, and after a while. */
+  const [failed, setFailed] = useState<Failed | null>(null);
+  /** A move that would take something off the bot, before anything is sent. */
+  const [asked, setAsked] = useState<{ from: number; to: number } | null>(null);
+  const { slots, menu, move, said } = told;
   const items = slots.map((one) => one.item);
-  const rows = only === "hotbar" ? HOTBAR_ALONE : WHOLE;
+  const hasOffhand = items[OFFHAND] != null;
+  // The offhand's cell beside the hotbar goes once it's empty: the Tab key has to come in elsewhere then.
+  const stop = only === "hotbar" && reached === OFFHAND && !hasOffhand ? bot.held : reached;
+  const rows = only !== "hotbar" ? WHOLE : hasOffhand ? HOTBAR_AND_OFFHAND : HOTBAR_ALONE;
   /** This grid sent the last move, so it says how that ended. */
   const sent = useRef(false);
-  useStacks(grid, items);
+  useStacks(grid, items, undefined, true);
+  const fail = (text: string) => {
+    setFailed({ text, after: said?.id ?? null, at: world.life.now });
+    if (only === "hotbar") {
+      note(text);
+    }
+  };
+  const send = ({ from, to }: { from: number; to: number }) => {
+    sent.current = true;
+    setAsked(null);
+    setFailed(null);
+    setPinned(null);
+    act({ type: "move-item", bot: bot.name, from, to, rule: busy });
+  };
   const moving = useMoving(grid, {
     slots: items,
-    can: cannot === null,
-    move,
-    said: said?.id ?? null,
+    can: cannot === null && move === null,
+    cannotTake: (from) => cannotTake(world, bot, from),
+    cannotPut: (from, to) => cannotPut(world, bot, from, to),
     onTake: () => {
       setPointed(null);
       setPinned(null);
       setFailed(null);
+      setAsked(null);
     },
-    onSend: (from, to) => {
-      sent.current = true;
-      setFailed(null);
-      setPinned(null);
-      act({ type: "move-item", bot: bot.name, from, to, rule: busy });
-    },
-    onFail: (text) => {
-      setFailed({ text, after: said?.id ?? null });
-      if (only === "hotbar") {
-        note(text);
+    onPut: (from, to) => {
+      // What it wears keeps it alive: taking that off is asked about. An empty offhand has nothing to lose.
+      if ([from, to].some((at) => at >= WORN_FROM && items[at] != null)) {
+        setFailed(null);
+        setPinned(null);
+        setAsked({ from, to });
+      } else {
+        send({ from, to });
       }
     },
+    onFail: fail,
   });
   // The hotbar alone has no line of its own: what went wrong is said at the window's foot.
   const lastSaid = useRef(said?.id ?? null);
@@ -153,6 +178,7 @@ export function Slots({
     setPinned(null);
     setPointed(null);
     setFailed(null);
+    setAsked(null);
     moving.lift(at);
     focusOn(at);
   };
@@ -186,7 +212,41 @@ export function Slots({
     }
   };
 
-  const shown = pinned ?? (lifted === null && move === null ? pointed : null);
+  // Asked about something that isn't so any more: then there's no question.
+  const worn =
+    asked === null
+      ? undefined
+      : [asked.from, asked.to].find((at) => at >= WORN_FROM && items[at] != null);
+  const isMoot =
+    asked !== null &&
+    (cannot !== null || move !== null || worn === undefined || items[asked.from] == null);
+  useEffect(() => {
+    if (isMoot) {
+      setAsked(null);
+    }
+  }, [isMoot]);
+  const wornItem = worn === undefined ? null : (items[worn] ?? null);
+  const question =
+    asked === null || isMoot || worn === undefined || wornItem === null ? null : (
+      <WornQuestion
+        key={`${asked.from} ${asked.to}`}
+        bot={bot}
+        item={wornItem}
+        at={worn}
+        onYes={() => {
+          focusOn(asked.from);
+          send(asked);
+        }}
+        onNo={() => {
+          setAsked(null);
+          focusOn(asked.from);
+        }}
+      />
+    );
+  /** What's marked as on its way, or as what would go. */
+  const way = move ?? (question === null ? null : asked);
+
+  const shown = pinned ?? (lifted === null && move === null && question === null ? pointed : null);
   const about = shown === null ? null : (slots[shown] ?? null);
   const details =
     about === null ||
@@ -196,7 +256,9 @@ export function Slots({
   const actions =
     pinned === null ? null : (
       <PinnedActions
-        onMove={cannot === null && details?.item != null ? () => lift(pinned) : null}
+        onMove={
+          cannot === null && move === null && details?.item != null ? () => lift(pinned) : null
+        }
         onClose={() => {
           setPinned(null);
           focusOn(pinned);
@@ -209,7 +271,10 @@ export function Slots({
       key={at}
       told={slots[at] ?? { at, item: null, is: "never" }}
       held={at === bot.held}
-      isChestOpen={isChestOpen}
+      menu={menu}
+      way={
+        way?.from === at ? (move?.waits === true ? "waits" : "from") : way?.to === at ? "to" : null
+      }
       pinned={at === pinned}
       lifting={lifted !== null}
       canMove={cannot === null}
@@ -223,14 +288,24 @@ export function Slots({
         if (lifted !== null) {
           moving.put(at);
         } else if (items[at] != null) {
+          setAsked(null);
           setPinned(at === pinned ? null : at);
           setStop(at);
         }
       }}
     />
   );
-  const used = items.slice(0, WORN_FROM).filter((item) => item !== null).length;
-  const line = lineOf({ bot, told, lifted, failed, cannot });
+  const isOver = failed !== null && world.life.now - failed.at >= SAYS_FOR;
+  const line = lineOf({
+    bot,
+    told,
+    lifted,
+    failed: isOver ? null : failed,
+    cannot,
+    // Its buttons say what can be done with it, and beside the grid there's no room for both.
+    hints: beside === undefined || pinned === null,
+  });
+  const anchorOf = (at: number) => grid.current?.querySelector(`[data-cell="${at}"]`) ?? null;
   const status = (
     <p
       role="status"
@@ -250,6 +325,7 @@ export function Slots({
   return (
     <div
       data-name={only === "hotbar" ? "hotbar" : "inventory-grid"}
+      data-last={told.isLast || undefined}
       className={cx(beside !== undefined && "flex flex-wrap items-start gap-5")}
     >
       <div
@@ -285,16 +361,11 @@ export function Slots({
             <>
               <div data-name="worn" className={row}>
                 {WORN.map((at) => (at === null ? <span key="gap" aria-hidden="true" /> : cell(at)))}
-                <p className="col-span-3 self-center pl-1.5 text-note leading-4 text-muted-foreground">
-                  {isChestOpen
-                    ? "Not known while a chest is open"
-                    : told.quiet === "never-online" || told.quiet === "too-old"
-                      ? null
-                      : slots.every(({ is }) => is !== "known")
-                        ? told.quiet === null
-                          ? "Not known right now"
-                          : "Last known"
-                        : `${used} of 36 slots used`}
+                <p
+                  data-name="slots-used"
+                  className="col-span-3 self-center pl-1.5 text-note leading-4 text-muted-foreground"
+                >
+                  {countWords(told)}
                 </p>
               </div>
               <div data-name="bag" className={row}>
@@ -302,7 +373,22 @@ export function Slots({
               </div>
             </>
           )}
-          <div data-name="hotbar-row" className={cx(row, only !== "hotbar" && "rule-t pt-2")}>
+          <div
+            data-name="hotbar-row"
+            className={cx(row, "relative", only !== "hotbar" && "rule-t pt-2")}
+          >
+            {/* Beside the nine and not among them, so nothing there moves as it comes and goes. */}
+            {only === "hotbar" && hasOffhand ? (
+              <div
+                data-name="offhand-beside"
+                className={cx(
+                  "absolute top-0 right-full mr-2.5 w-[calc((100%-2rem)/9)]",
+                  onStage && "rounded-lg bg-stage-panel p-1.5 [translate:0_-0.375rem] box-content",
+                )}
+              >
+                {cell(OFFHAND)}
+              </div>
+            ) : null}
             {HOTBAR.map(cell)}
           </div>
         </div>
@@ -310,52 +396,82 @@ export function Slots({
       </div>
       {beside !== undefined ? (
         beside(
-          details === null ? null : (
-            <Details told={details} isChestOpen={isChestOpen} actions={actions} />
-          ),
+          question ??
+            (details === null ? null : (
+              <div role={pinned === null ? undefined : "status"}>
+                <Details told={details} menu={menu} actions={actions} />
+              </div>
+            )),
           status,
         )
+      ) : question !== null && worn !== undefined ? (
+        <SlotBox stays anchor={() => anchorOf(asked?.from ?? worn)}>
+          {question}
+        </SlotBox>
       ) : details === null ? null : (
-        <ItemTip
-          told={details}
-          isChestOpen={isChestOpen}
-          pinned={pinned !== null}
-          anchor={() => grid.current?.querySelector(`[data-cell="${details.at}"]`) ?? null}
-        >
-          {actions}
-        </ItemTip>
+        <SlotBox stays={pinned !== null} anchor={() => anchorOf(details.at)}>
+          <Details told={details} menu={menu} actions={actions} />
+        </SlotBox>
       )}
     </div>
   );
 }
 
+/** Why a move wasn't sent, when that was, and after which of the moves that were. */
+interface Failed {
+  text: string;
+  after: number | null;
+  at: number;
+}
+
+/** How full it is, as far as that can be said: a slot that isn't known is never counted. */
+function countWords({ slots, quiet, isLast }: BotTold): string | null {
+  const main = slots.slice(0, WORN_FROM);
+  if (quiet === "never-online" || quiet === "too-old" || quiet === "no-fleet") {
+    return null;
+  }
+  if (isLast) {
+    return "Last known";
+  }
+  if (main.every(({ is }) => is !== "known")) {
+    return "Not known right now";
+  }
+  return main.every(({ is }) => is === "known")
+    ? `${main.filter(({ item }) => item !== null).length} of 36 slots used`
+    : null;
+}
+
 /** The one line under the grid: what's going on with a move, or what one can do. */
 function lineOf({
   bot,
-  told: { slots, move, said, quiet },
+  told: { slots, move, said, quiet, menu },
   lifted,
   failed,
   cannot,
+  hints,
 }: {
   bot: Bot;
   told: BotTold;
   lifted: number | null;
-  failed: { text: string; after: number | null } | null;
+  failed: Failed | null;
   cannot: string | null;
+  /** While nothing is going on it says what one can do. */
+  hints: boolean;
 }): { text: string; strong: boolean } {
-  const nameAt = (at: number) => slots[at]?.item?.title ?? slots[at]?.item?.name ?? "It";
+  const itemAt = (at: number) => slots[at]?.item ?? null;
   if (move !== null) {
+    const item = itemAt(move.from);
     return {
       strong: true,
       text: move.waits
-        ? `${nameAt(move.from)} waits until ${bot.name} is done with its inventory.`
-        : `${nameAt(move.from)} is on its way to ${placeOf(move.to)}.`,
+        ? `${item?.name ?? "It"} waits until ${bot.name} is done with its inventory.`
+        : `${item === null ? "It is" : isOrAre(item)} on ${item !== null && isOrAre(item).endsWith("are") ? "their" : "its"} way to ${placeOf(move.to)}.`,
     };
   }
   if (lifted !== null) {
     return {
       strong: true,
-      text: `Where should ${nameAt(lifted)} go? Press a slot, or go there with the arrows and press Enter. Escape leaves it.`,
+      text: `Where should ${itemAt(lifted)?.name ?? "it"} go? Press a slot, or go there with the arrows and press Enter. Escape leaves it.`,
     };
   }
   if (failed !== null && failed.after === (said?.id ?? null)) {
@@ -367,14 +483,24 @@ function lineOf({
   if (cannot !== null) {
     return { strong: false, text: quiet === "never-online" ? "" : cannot };
   }
-  return { strong: false, text: "Drag an item to move it. Press one to keep what it says." };
+  if (menu === "open") {
+    return {
+      strong: false,
+      text: "Its armor and offhand aren't known while it has a menu open.",
+    };
+  }
+  return {
+    strong: false,
+    text: hints ? "Drag an item to move it. Click an item to keep its description open." : "",
+  };
 }
 
 /** The slot itself, which stays while its stack comes and goes. The one in the bot's hand has the accent. */
 function SlotCell({
   told,
   held,
-  isChestOpen,
+  menu,
+  way,
   pinned,
   lifting,
   canMove,
@@ -385,7 +511,9 @@ function SlotCell({
 }: {
   told: Told;
   held: boolean;
-  isChestOpen: boolean;
+  menu: BotTold["menu"];
+  /** What's in it is on its way elsewhere, or waits to be, or it's where something is on its way to. */
+  way: "from" | "waits" | "to" | null;
   pinned: boolean;
   /** An item waits for its goal: every slot can be pressed. */
   lifting: boolean;
@@ -398,13 +526,18 @@ function SlotCell({
   const { at, item, is } = told;
   const isIdle = item === null && !lifting;
   return (
-    <span data-cell={at} data-known={is} className="group/cell relative block aspect-square">
+    <span
+      data-cell={at}
+      data-known={is}
+      data-way={way === "waits" ? "from" : (way ?? undefined)}
+      className="group/cell relative block aspect-square"
+    >
       <button
         type="button"
         data-name="item-slot"
         data-slot-at={at}
         tabIndex={tabStop ? 0 : -1}
-        aria-label={slotWords(told, held, isChestOpen)}
+        aria-label={slotWords(told, held, menu)}
         aria-pressed={item === null ? undefined : pinned}
         // An empty slot can be reached, so an item can be brought there; pressed, it has nothing to say.
         aria-disabled={isIdle}
@@ -417,6 +550,8 @@ function SlotCell({
           isIdle ? "cursor-default" : "hover:bg-accent aria-pressed:bg-accent",
           item !== null && canMove && "cursor-grab",
           "group-data-[goal=yes]/cell:bg-here group-data-[goal=yes]/cell:border-foreground",
+          // The goal of a move that's sent looks as it did under the hand, until it's there.
+          way === "to" && "border-foreground! bg-here!",
           held && "border-2 border-primary",
         )}
       >
@@ -433,7 +568,22 @@ function SlotCell({
           />
         ) : null}
         {item === null ? null : <Stack key={item.name} item={item} faded={is === "faded"} />}
+        {way === "from" || way === "waits" ? <OnItsWay waits={way === "waits"} /> : null}
       </button>
+    </span>
+  );
+}
+
+/** The mark on an item that still lies where it was, and is to go elsewhere. */
+function OnItsWay({ waits }: { waits: boolean }) {
+  const Icon = waits ? HourglassIcon : ArrowRightIcon;
+  return (
+    <span
+      data-name="on-its-way"
+      aria-hidden="true"
+      className="absolute -top-1 -left-1 z-[3] inline-flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground"
+    >
+      <Icon className="size-2.5" strokeWidth={3} />
     </span>
   );
 }

@@ -12,6 +12,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { jobCounters } from "../d3/a/jobs";
 import { QuickButtons } from "../d3/a/QuickActions";
 import { useControls } from "../frame/rights";
 import { useActivity } from "../shared/activity";
@@ -24,10 +25,11 @@ import { Moves } from "../shared/motion/Moves";
 import { useComing } from "../shared/motion/useComing";
 import { PauseUpdates, useUpdates } from "../shared/pause";
 import { Button, cx } from "../shared/ui";
+import { isLost, WORN_FROM } from "../shared/world/facts";
 import { serverNameOf } from "../shared/world/jobs";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { Health } from "./Health";
+import { Health, NotOnline } from "./Health";
 import { Place } from "./Place";
 import { Slots } from "./Slots";
 import { JobLine, Top } from "./Top";
@@ -58,10 +60,11 @@ export function Stage({ bot }: { bot: Bot }) {
   }
   const toggle = (what: Over) => setOver(over === what ? null : what);
   return (
-    <div data-name="bot-page" className="flex min-h-full flex-col gap-cards">
+    // As high as the window: what stands over the stage takes from its height, and moves nothing out of sight.
+    <div data-name="bot-page" className="flex h-full min-h-0 flex-col gap-cards">
       <Top bot={bot} told={told} dense />
-      <Strip bot={bot} over={over} onOpen={toggle} />
-      <div className="relative isolate min-h-80 flex-1 overflow-hidden rounded-xl">
+      <Strip bot={bot} told={told} over={over} onOpen={toggle} />
+      <div className="relative isolate min-h-52 flex-1 overflow-hidden rounded-xl [container:stage/size]">
         <section
           data-name="game-stage"
           aria-label={`${bot.name}'s screen`}
@@ -81,16 +84,26 @@ export function Stage({ bot }: { bot: Bot }) {
   );
 }
 
-/** When the job does its next thing, where that can be told. */
-function nextStep(bot: Bot, clock: number): string | null {
-  const sells = bot.turns?.plan.tasks.find((task) => task.kind === "sell");
-  if (bot.state !== "online" || bot.turns === null || sells === undefined) {
+/** When the job does its next thing, where that can be told. A slot that isn't known isn't counted. */
+function nextStep(bot: Bot, { slots, quiet }: BotTold, clock: number): string | null {
+  const { turns } = bot;
+  const sells = turns?.plan.tasks.find((task) => task.kind === "sell");
+  if (bot.state !== "online" || turns === null || sells === undefined || quiet === "no-fleet") {
     return null;
   }
-  const due = bot.turns.due[sells.key];
+  if (turns.offAt !== null) {
+    return turns.goesOnAt === null ? "Next: it goes on once it's back on its spot" : null;
+  }
+  const due = turns.due[sells.key];
   if (sells.when.at === "full") {
-    const free = bot.slots.filter((slot) => slot === null).length;
-    return `Next: it sells once its bag is full, ${plural(free, "slot is", "slots are")} free`;
+    const main = slots.slice(0, WORN_FROM);
+    if (main.some(({ is }) => is !== "known")) {
+      return "Next: it sells once its inventory is full";
+    }
+    const free = main.filter(({ item }) => item === null).length;
+    return free === 0
+      ? "Its inventory is full: it's selling now"
+      : `Next: it sells once its inventory is full, ${plural(free, "slot is", "slots are")} free`;
   }
   return due === undefined ? null : `Next: it sells in ${countdown(Math.max(0, due - clock))}`;
 }
@@ -98,33 +111,49 @@ function nextStep(bot: Bot, clock: number): string | null {
 /** afkfleet's own things, which the game doesn't have. */
 function Strip({
   bot,
+  told,
   over,
   onOpen,
 }: {
   bot: Bot;
+  told: BotTold;
   over: Over | null;
   onOpen: (what: Over) => void;
 }) {
   const { world } = useWorld();
   const controls = useControls()(bot);
-  const next = nextStep(bot, world.clock);
+  const next = nextStep(bot, told, world.clock);
+  // Of the job's numbers of today the last one, which is what it earned where it earns something.
+  const today = jobCounters(bot, world).at(-1);
   return (
     <section
       data-name="job-strip"
       aria-label="Its job"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 surface-card pad-card"
+      className="flex shrink-0 flex-col gap-1.5 surface-card pad-card"
     >
-      <div className="flex min-w-0 flex-1 basis-52 flex-col">
-        <JobLine bot={bot} onOpen={() => onOpen("job")} expanded={over === "job"} />
-        <span className="truncate text-note text-muted-foreground">
-          {next ?? "Press the job for its settings"}
-        </span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <JobLine
+          bot={bot}
+          onOpen={() => onOpen("job")}
+          expanded={over === "job"}
+          steady
+          className="min-w-0 flex-1 basis-72"
+        />
+        {controls ? (
+          <div data-name="quick-actions" className="max-w-[26rem] min-w-0">
+            <QuickButtons bot={bot} />
+          </div>
+        ) : null}
       </div>
-      {controls ? (
-        <div data-name="quick-actions">
-          <QuickButtons bot={bot} />
-        </div>
-      ) : null}
+      <div className="flex flex-wrap justify-between gap-x-4 px-2 text-note text-muted-foreground">
+        <span data-name="next-step">{next ?? "Press the job to see all of it"}</span>
+        {today === undefined || told.quiet === "never-online" ? null : (
+          <span data-name="earned-today">
+            {today.label}{" "}
+            <span className="font-mono text-xs font-semibold text-foreground">{today.value}</span>
+          </span>
+        )}
+      </div>
     </section>
   );
 }
@@ -143,8 +172,14 @@ function OnStage({
   view: ReturnType<typeof useView>;
   onOpen: (what: Over) => void;
 }) {
-  const never = told.quiet === "never-online";
   const ids = useReadable(bot, useSwitches().values);
+  const says = told.isHidden
+    ? quietWords(told, bot)
+    : told.quiet === "offline"
+      ? "Last known, from when it was online"
+      : view.needs === null
+        ? "Live view, designed later (D7)"
+        : null;
   return (
     <div className="absolute inset-0 flex flex-col surface-stage p-2.5">
       <div className="flex flex-wrap items-start gap-1.5">
@@ -160,15 +195,31 @@ function OnStage({
           Timeline
         </button>
       </div>
-      <p className="mx-auto mt-3 w-max rounded-md bg-stage-panel px-2.5 py-1 text-note">
-        {never ? quietWords(told.quiet, bot) : "Live view, designed later (D7)"}
-      </p>
-      <div className="flex min-h-0 flex-1 items-end justify-between gap-3 py-2">
+      {says === null ? null : (
+        <p
+          data-name={told.isHidden ? "not-online" : "stage-says"}
+          className={cx(
+            "mx-auto mt-3 w-fit rounded-md bg-stage-panel px-2.5 py-1 text-note",
+            // The first to go where the stage is low.
+            view.needs === null &&
+              told.quiet !== "offline" &&
+              !told.isHidden &&
+              "[@container_stage_(height<19rem)]:hidden",
+          )}
+        >
+          {says}
+        </p>
+      )}
+      <div className="flex min-h-0 flex-1 items-end justify-between gap-3 overflow-hidden py-2">
         <LastLines bot={bot} />
-        {never || ids?.length === 0 ? null : (
+        {told.isHidden || ids?.length === 0 ? null : (
           <div
             data-name="stage-sidebar"
-            className="max-w-56 min-w-40 shrink-0 self-center overflow-hidden rounded-md bg-stage-panel"
+            className={cx(
+              "w-48 shrink-0 self-center overflow-hidden rounded-md bg-stage-panel",
+              // More lines than a low stage is high: beside each other.
+              (ids?.length ?? 0) > 6 && "[@container_stage_(height<25rem)]:w-80",
+            )}
           >
             <p className="bg-stage-head px-2 py-0.5 text-center text-xs font-semibold">
               {serverNameOf(bot)}
@@ -189,10 +240,14 @@ function OnStage({
           <MessageSquareIcon aria-hidden className="size-4" />
           Chat
         </button>
-        <div className="flex flex-col gap-1.5 rounded-lg bg-stage-panel p-1.5">
-          <Health bot={bot} told={told} nameless wide />
-          <Slots bot={bot} told={told} only="hotbar" onStage />
-        </div>
+        {told.isHidden ? (
+          <span />
+        ) : (
+          <div className="flex flex-col gap-1.5 rounded-lg bg-stage-panel p-1.5">
+            <Health bot={bot} told={told} nameless wide />
+            <Slots bot={bot} told={told} only="hotbar" onStage />
+          </div>
+        )}
         <button
           type="button"
           data-name="open-inventory"
@@ -227,7 +282,8 @@ function LastLines({ bot }: { bot: Bot }) {
           className="line-clamp-2 max-w-full bg-stage-panel px-1.5 break-words"
         >
           {line.from === null ? (
-            <span className="font-semibold">{words(line)}</span>
+            // As in the chat: what the server says has a colour of its own, and never looks like the app's.
+            <span className="text-console-accent">{words(line)}</span>
           ) : (
             <>
               {line.from}: {line.text}
@@ -318,13 +374,15 @@ function OverStage({
 }
 
 function Opened({ what, bot, told }: { what: Over; bot: Bot; told: BotTold }) {
+  const { world } = useWorld();
   const { Cards, More } = useActivity() ?? {};
   const updates = useUpdates(bot, (event) => event.bot === bot.name);
   switch (what) {
     case "inventory":
       return (
-        <div className="mx-auto w-full max-w-[26rem]">
-          <Slots bot={bot} told={told} />
+        // As large as the stage's height allows, so what's worn and what's carried are in sight together.
+        <div className="mx-auto w-full max-w-[clamp(17rem,calc(180cqh-15.5rem),26rem)]">
+          {told.isHidden ? <NotOnline bot={bot} told={told} /> : <Slots bot={bot} told={told} />}
         </div>
       );
     case "chat":
@@ -342,7 +400,7 @@ function Opened({ what, bot, told }: { what: Over; bot: Bot; told: BotTold }) {
       );
     case "job":
       return (
-        <Moves className="flex flex-col gap-cards">
+        <Moves as="fieldset" disabled={isLost(world)} className="flex flex-col gap-cards">
           {Cards === undefined ? null : <Cards bot={bot} />}
         </Moves>
       );

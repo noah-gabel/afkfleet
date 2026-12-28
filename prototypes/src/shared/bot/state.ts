@@ -16,11 +16,32 @@ export const STATE: Record<BotState, { word: string; tone: Tone }> = {
   taken: { word: "You're playing", tone: "info" },
 };
 
-/** `bot`'s state in words: with somebody else playing as it, who that is. */
-export const stateOf = ({ state, playedBy }: Bot): { word: string; tone: Tone } =>
-  state === "taken" && playedBy !== undefined
-    ? { word: `${playedBy} is playing`, tone: "info" }
-    : STATE[state];
+/**
+ * `bot`'s state in words: with somebody else playing as it, who that is. `isLast`: without a connection to the
+ * fleet, only what it was is known, and it has no state's colour.
+ */
+export function stateOf(
+  { state, playedBy, unseen }: Bot,
+  isLast = false,
+): { word: string; tone: Tone } {
+  const now =
+    state === "stopped" && unseen === true
+      ? { word: "Not started yet", tone: "neutral" as const }
+      : state === "taken" && playedBy !== undefined
+        ? { word: `${playedBy} is playing`, tone: "info" as const }
+        : STATE[state];
+  if (!isLast) {
+    return now;
+  }
+  const words: Partial<Record<BotState, string>> = {
+    online: "Was online",
+    reconnecting: "Was reconnecting",
+    starting: "Was starting",
+    stopping: "Was stopping",
+    taken: playedBy === undefined ? "You were playing" : `${playedBy} was playing`,
+  };
+  return { word: words[state] ?? now.word, tone: "neutral" };
+}
 
 /** What the job of a bot waits for while somebody plays as it. */
 export const whenHandedBack = ({ playedBy }: Bot): string =>
@@ -28,7 +49,7 @@ export const whenHandedBack = ({ playedBy }: Bot): string =>
     ? "Its job goes on when you hand it back"
     : `Its job goes on when ${playedBy} hands it back`;
 
-/** Since when, or why, in one short line. */
+/** Since when, or why, in one short line; empty where there's nothing to say. */
 export function stateSince(bot: Bot, clock: number): string {
   const since = span(clock - bot.since);
   switch (bot.state) {
@@ -41,7 +62,7 @@ export function stateSince(bot: Bot, clock: number): string {
     case "stopping":
       return "leaving the server";
     case "stopped":
-      return `for ${since}`;
+      return bot.unseen === true ? "" : `for ${since}`;
     case "waiting":
       return bot.noRoom === true
         ? `for ${since}, for a free place in the fleet`
@@ -60,6 +81,10 @@ export function stateSince(bot: Bot, clock: number): string {
 /** What stands where a bot has nothing to show: it was never online, so nobody knows any of it. */
 export const NEVER_ONLINE =
   "Nothing yet. Its health and what it carries show once it's online for the first time.";
+
+/** What stands where the quick actions are, while they can't be pressed. */
+export const ONLY_ONLINE =
+  "Selling, paying out and checking the balance work only while the bot is online.";
 
 /** Whether the bot is on, or on its way: then its control is Stop. */
 export function isOn(bot: Bot): boolean {
@@ -80,3 +105,6 @@ export function isUnfinished(bot: Bot): boolean {
 export function isHere(bot: Bot): boolean {
   return bot.state === "online" || bot.state === "reconnecting";
 }
+
+/** Whether it has left its server, or never was there: then the server keeps nothing of what it had. */
+export const isGone = (bot: Bot): boolean => !isOnline(bot) && bot.state !== "reconnecting";
