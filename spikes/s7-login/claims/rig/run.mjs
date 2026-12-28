@@ -1,0 +1,406 @@
+// Tries the listener with made-up logins, and with our own translator. Test-only.
+//   node spikes/s7-login/claims/rig/run.mjs image | <case>... | all | ours | keep | compared | down
+// It starts containers, so it refuses to run unless the orchestrator's lock names this work. The listener's
+// reports go into target/s7-claims-rig/, everything else into a new folder under target/s7-claims-tests/.
+// It never makes, lists or reads target/s7-claims/, which is the real run's.
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { merge } from "./baseline.mjs";
+import { accountToken, login, search } from "./login.mjs";
+
+const HERE = import.meta.dirname;
+const CLAIMS = resolve(HERE, "..");
+const ROOT = resolve(HERE, "../../../..");
+const LISTENER = "afkfleet-s7-claims-rig-listener";
+const TRANSLATOR = "afkfleet-s7-claims-translator";
+const GAME = "afkfleet-s7-claims-game";
+const NOW = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+const OUT = join(ROOT, "target", "s7-claims-tests", NOW);
+const REPORTS = join(ROOT, "target", "s7-claims-rig");
+
+const git = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: HERE, encoding: "utf8" });
+const lock = join(dirname(git.stdout.trim()), "target", "heavy-run.lock");
+if (!existsSync(lock) || readFileSync(lock, "utf8").trim() !== "s7-claims") {
+  console.error(`The container slot isn't ours: ${lock} doesn't say s7-claims.`);
+  process.exit(3);
+}
+
+let failed = 0;
+const check = (what, right, more = "") => {
+  if (!right) failed++;
+  console.log(`  ${right ? "ok   " : "FAIL "} ${what}${right || !more ? "" : `: ${more}`}`);
+  return right;
+};
+
+function docker(args, env = {}, input) {
+  const done = spawnSync("docker", args, { encoding: "utf8", input, env: { ...process.env, ...env }, timeout: 20 * 60_000, windowsHide: true, maxBuffer: 1 << 26 });
+  return { code: done.status, text: `${done.stdout}${done.stderr}`, out: done.stdout };
+}
+const clients = (args, env) => docker(["compose", "-f", join(HERE, "clients.yaml"), ...args], env);
+
+/** Dumps of crashed programs in Docker Desktop's folder, by name and size. */
+function dumps() {
+  const folder = process.env.TEMP && join(process.env.TEMP, "wsl-crashes");
+  return folder && existsSync(folder) ? readdirSync(folder).map((name) => `${name} ${statSync(join(folder, name)).size}`) : [];
+}
+const reports = () => (existsSync(REPORTS) ? readdirSync(REPORTS).sort() : []);
+
+/** The tool as the user starts it, but for --rig. */
+class Tool {
+  constructor(name, { main, advertise } = {}) {
+    this.folder = join(OUT, name);
+    mkdirSync(this.folder, { recursive: true });
+    this.before = { reports: reports(), dumps: dumps() };
+    this.said = "";
+    const env = { ...process.env, S7_CLAIMS_RAW: join(this.folder, "container.txt") };
+    writeFileSync(env.S7_CLAIMS_RAW, "");
+    if (main || advertise) env.S7_CLAIMS_OVER = join(HERE, "listener.yaml");
+    if (main) env.S7_CLAIMS_MAIN = main;
+    if (advertise) env.S7_CLAIMS_ADVERTISE = advertise;
+    this.child = spawn(process.execPath, [join(CLAIMS, "run.mjs"), "--rig"], { env, windowsHide: true });
+    for (const from of [this.child.stdout, this.child.stderr]) from.on("data", (data) => (this.said += data));
+    this.end = new Promise((done) => this.child.on("close", (code) => done(code)));
+  }
+
+  /** Until it said this, or ended. */
+  async until(words, seconds = 60) {
+    let over = false;
+    this.end.then(() => (over = true));
+    for (let tenths = 0; tenths < seconds * 10 && !this.said.includes(words) && !over; tenths++) await sleep(100);
+    if (!this.said.includes(words)) throw new Error(`it never said "${words}":\n${this.said}`);
+  }
+
+  /** What Docker keeps of the container's output, asked while it's there. */
+  logs() {
+    writeFileSync(join(this.folder, "docker-logs.txt"), docker(["logs", LISTENER]).text);
+  }
+
+  async finish(seconds = 90) {
+    const code = await Promise.race([this.end, sleep(seconds * 1000).then(() => "still running")]);
+    if (code === "still running") {
+      this.child.stdin.end();
+      docker(["rm", "--force", LISTENER]);
+      await this.end;
+    }
+    this.code = code;
+    writeFileSync(join(this.folder, "tool.txt"), this.said);
+    this.fresh = reports().filter((name) => !this.before.reports.includes(name) && name !== "kind");
+    for (const name of this.fresh) copyFileSync(join(REPORTS, name), join(this.folder, name));
+    this.report = this.fresh.length === 1 ? readFileSync(join(this.folder, this.fresh[0]), "utf8") : "";
+    let left = "";
+    for (let tries = 0; tries < 10; tries++) {
+      left = docker(["ps", "-aq", "--filter", `name=${LISTENER}`]).out.trim();
+      if (left === "") break;
+      await sleep(1000);
+    }
+    check("the container is gone", left === "", left);
+    check("no dump of its memory", dumps().every((dump) => this.before.dumps.includes(dump)));
+    return this;
+  }
+}
+
+/** The made-up game, beside the listener or elsewhere on this PC. Its own folder stays out of the search. */
+function play(name, made, { files = {}, where = "beside", to = LISTENER } = {}) {
+  const folder = join(OUT, `${name}.game`);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "name"), made.name);
+  writeFileSync(join(folder, "xuid"), made.xuid);
+  for (const [file, bytes] of Object.entries(files)) writeFileSync(join(folder, file), bytes);
+  const done = clients(["run", "--rm", "-T", where, "s7.claims.Client", to], { S7_CASE: folder });
+  writeFileSync(join(folder, "said.txt"), done.text);
+  const address = done.text.match(/^address (.*)$/m)?.[1];
+  if (address) made.marks.push({ what: "the game's address", value: address, allowed: false });
+  return done.text;
+}
+
+/** The login as text, its tokens decoded: what the search has to be able to find. */
+function readable(made) {
+  const text = made.packet.toString("latin1");
+  const parts = text.match(/[A-Za-z0-9_-]{20,}/g) ?? [];
+  return `${text}\n${parts.map((part) => Buffer.from(part, "base64url").toString("latin1")).join("\n")}`;
+}
+
+function clean(tool, made, wanted = true) {
+  const { found, allowed, bytes, marks, pieces } = search(made.marks, [tool.folder, ...tool.fresh.map((name) => join(REPORTS, name))], readable(made));
+  const text = `${marks} marks, ${pieces} pieces, looked for in ${bytes} bytes`;
+  if (wanted) check(`nothing of the login but the two values (${text})`, found.length === 0, found.join(", "));
+  const elsewhere = Object.entries(allowed).filter(([where, times]) => times > 0 && !/login-[0-9-]+\.(md|json)$/.test(where));
+  check("the two values are in the report alone", elsewhere.length === 0, JSON.stringify(elsewhere));
+  return { found, allowed };
+}
+
+/** A login that's read: the made-up game sends it, and a report comes out. */
+async function taken(name, change, options = {}) {
+  const made = login(change);
+  const tool = new Tool(name, options);
+  await tool.until("Ready.", 900);
+  const told = play(name, made, { files: { "1.packet": made.packet, ...(options.files?.(made) ?? {}) }, ...options });
+  tool.logs();
+  await tool.finish();
+  check("it ended with a report", tool.code === 0 && tool.fresh.length === 1, `${tool.code} ${tool.fresh}\n${tool.said}\n${told}`);
+  check("the game was told", told.includes("told: Read. You can close this."), told);
+  return { tool, made, told };
+}
+
+/** Anything else: no report, and the kind of fault in words. */
+async function fault(name, sentence, files, change) {
+  console.log(` ${name}`);
+  const made = login(change);
+  const tool = new Tool(`fault-${name}`);
+  await tool.until("Ready.", 900);
+  play(`fault-${name}`, made, { files: files(made) });
+  tool.logs();
+  await tool.finish();
+  check(`it says "${sentence}"`, tool.code === 1 && tool.said.includes(sentence), tool.said);
+  check("and writes no report", tool.fresh.length === 0, tool.fresh.join());
+  clean(tool, made);
+}
+
+const row = (report, claim) => report.split("\n").find((line) => line.startsWith(`| ${claim} | `)) ?? "";
+const verdict = (report, claim) => row(report, claim).split(" | ")[1];
+
+const CASES = {
+  /** The whole login with a mark in every value. */
+  async marks() {
+    const { tool, made } = await taken("marks");
+    const { allowed } = clean(tool, made);
+    for (const name of ["GameVersion", "ServerAddress"])
+      check(`${name}'s value is in the report`, Object.entries(allowed).some(([where, times]) => where.startsWith(name) && times > 0));
+    for (const claim of ["UnknownText", "UnknownNested", "UnknownNested.Inner.Deep[].Deeper", "UnknownNested.GameVersion", "UnknownPeople"])
+      check(`${claim} is extra`, verdict(tool.report, claim) === "extra", row(tool.report, claim));
+    const steps = tool.report.slice(tool.report.indexOf("## 4."));
+    check("the way up to the login is in order", /status.*\n2\. .*asks to join.*\n3\. .*connection is up.*\n4\. .*RequestNetworkSettings.*2259.*\n5\. .*NetworkSettings.*\n6\. .*Login.*2259/.test(steps), steps);
+  },
+  /** The control: a listener that lets one value through. The search has to find it. */
+  async leak() {
+    const { tool, made } = await taken("leak", undefined, { main: "Leak" });
+    const { found } = clean(tool, made, false);
+    check("the search finds the value that was let through, and only that", found.length > 0 && found.every((one) => /^(DeviceModel|a mark) in /.test(one)), JSON.stringify(found));
+    console.log(`        ${found.join("\n        ")}`);
+  },
+  /** Claims of a wrong type, and a huge one. */
+  async odd() {
+    const { tool, made } = await taken("odd", (parts, { word, number }) => {
+      parts.client.GameVersion = number("VersionAsNumber");
+      parts.client.ServerAddress = [word("AddressInAList")];
+      parts.client.SkinData = { inside: word("SkinAsObject") };
+      parts.client.DeviceOS = word("OsAsText");
+      parts.client.Huge = word("Huge").repeat(60_000);
+    });
+    clean(tool, made);
+    check("a version that's a number isn't shown", tool.report.includes("| GameVersion | not a string: number |"));
+    check("an address in a list isn't shown", tool.report.includes("| ServerAddress | not a string: array |"));
+    check("the huge claim is one line", row(tool.report, "Huge").includes("more than 1000 characters"), row(tool.report, "Huge"));
+  },
+  async faults() {
+    const whole = (made) => ({ "1.packet": made.packet });
+    await fault("no-token", "the client data isn't a token", whole, (parts) => (parts.clientToken = "S7MARKnotoken"));
+    await fault("no-claims", "a token's claims aren't JSON", whole, (parts) => (parts.clientToken = `e30.${Buffer.from("S7MARK").toString("base64url")}.x`));
+    await fault("no-envelope", "the part with the login's tokens isn't JSON", whole, (parts) => (parts.envelope = "S7MARK{"));
+    await fault("cut-short", "the login's parts are shorter than they say", whole, (parts) => (parts.cut = 100));
+    await fault("not-the-rigs", "that wasn't the rig's made-up login", whole, (parts) => (parts.playerHeader.kid = "another"));
+    await fault("rubbish", "what came wasn't Bedrock's packets", (made) => ({ "1.packet": Buffer.concat([Buffer.alloc(8, 0xff), made.packet.subarray(9, 400)]) }));
+    await fault("rubbish-batch", "what came wasn't Bedrock's packets", (made) => ({ batch: Buffer.concat([Buffer.from([0]), made.packet.subarray(0, 400)]) }));
+    await fault("another-packet", "what came wasn't Bedrock's packets", (made) => ({ "1.packet": Buffer.concat([Buffer.from([9]), made.packet.subarray(9, 400)]), leave: "" }));
+  },
+  /** Two logins at once: the first is read, the second is only counted. */
+  async second() {
+    const other = login();
+    const { tool, made } = await taken("second", undefined, { files: () => ({ "2.packet": other.packet }) });
+    clean(tool, made);
+    clean(tool, other);
+    check("it says that another came", tool.said.includes("Another login came and wasn't read"), tool.said);
+    const again = play("second-later", login(), { files: {} });
+    check("after the end nobody gets in", !again.includes("told:"), again);
+  },
+  /** A real run refuses the made-up login, and a listener refuses the other kind's folder. */
+  async places() {
+    const made = login();
+    const folder = join(OUT, "places");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "kind"), "real\n");
+    const compose = ["compose", "-p", "afkfleet-s7-claims-rig", "-f", join(CLAIMS, "compose.yaml")];
+    const env = { S7_REPORT: "login-20260101-000000.md", S7_OUT: folder };
+    const run = [...compose, "run", "--rm", "-T", "--name", LISTENER, "listener"];
+    const wrong = docker(run, { ...env, S7_KIND: "rig" }, "");
+    check("a run of the rig refuses a real run's folder", wrong.out.trim() === "FAULT PLACE", wrong.text);
+    // As a real run, but into this case's own folder: the listener itself has to tell the login's kind.
+    const child = spawn("docker", run, { env: { ...process.env, ...env, S7_KIND: "real" }, windowsHide: true });
+    let said = "";
+    for (const from of [child.stdout, child.stderr]) from.on("data", (data) => (said += data));
+    const end = new Promise((done) => child.on("close", done));
+    for (let tenths = 0; tenths < 600 && !said.includes("LISTENING"); tenths++) await sleep(100);
+    play("places", made, { files: { "1.packet": made.packet } });
+    await Promise.race([end, sleep(30_000)]);
+    child.stdin.end();
+    await end;
+    check("a real run refuses the rig's made-up login", said.includes("FAULT MADE_UP"), said);
+    check("nothing but its kind is in the folder", readdirSync(folder).join() === "kind", readdirSync(folder).join());
+  },
+  /** What holds the container, looked at from outside, and whether it gets out. */
+  async held() {
+    const tool = new Tool("held");
+    await tool.until("Ready.", 900);
+    const [container] = JSON.parse(docker(["inspect", LISTENER]).out);
+    const host = container.HostConfig;
+    tool.logs();
+    const logs = readFileSync(join(tool.folder, "docker-logs.txt"), "utf8");
+    check("Docker keeps no log", host.LogConfig.Type === "none" && /does not support reading/.test(logs), `${host.LogConfig.Type}: ${logs}`);
+    check("a read-only file system", host.ReadonlyRootfs === true);
+    check("no capability", host.CapDrop?.join() === "ALL" && !host.CapAdd?.length, JSON.stringify(host.CapDrop));
+    check("no new privileges", host.SecurityOpt?.includes("no-new-privileges:true"), JSON.stringify(host.SecurityOpt));
+    check("no dump", host.Ulimits?.some((limit) => limit.Name === "core" && limit.Hard === 1 && limit.Soft === 1), JSON.stringify(host.Ulimits));
+    check("no swap", host.Memory > 0 && host.Memory === host.MemorySwap, `${host.Memory} ${host.MemorySwap}`);
+    check("not root", container.Config.User === "1000:1000", container.Config.User);
+    check("one folder of the PC's", container.Mounts.length === 1 && container.Mounts[0].Destination === "/out", JSON.stringify(container.Mounts));
+    const ports = Object.entries(host.PortBindings).flatMap(([port, to]) => to.map((one) => `${port} ${one.HostIp}:${one.HostPort}`)).sort();
+    check("its ports are open on 127.0.0.1 alone", ports.join() === "19132/tcp 127.0.0.1:19132,19132/udp 127.0.0.1:19132", ports.join());
+    const program = docker(["exec", LISTENER, "sh", "-c", "tr '\\0' ' ' < /proc/1/cmdline; ls /claims /claims/classes/s7/claims"]).text;
+    check("the user's image has none of the rig's programs", /s7\.claims\.Listen/.test(program) && !/rig|Leak|Baseline|Client|Out\.class/.test(program), program);
+    const status = await fetch("http://127.0.0.1:19132/v1/join").then((answer) => answer.json(), (error) => ({ error: String(error) }));
+    check("this PC reaches it on 127.0.0.1", status.version === "1.26.70" && status.onlineAuth === true, JSON.stringify(status));
+    // An address on the internet, and Docker Desktop's own fixed address for the PC, where the listener's port is.
+    const there = ["1.1.1.1:443", "192.168.65.254:19132"];
+    const inside = clients(["run", "--rm", "-T", "beside", "s7.claims.Out", ...there]).text;
+    check("nothing on its network gets out", there.every((one) => inside.includes(`${one} not reached`)), inside);
+    const control = clients(["run", "--rm", "-T", "elsewhere", "s7.claims.Out", ...there]).text;
+    check("the control: another network reaches both", there.every((one) => control.includes(`${one} reached`)), control);
+    tool.child.kill("SIGINT"); // Windows ends it at once, so nobody holds the listener's input any more
+    await tool.finish();
+    check("without the tool the listener ends", tool.fresh.length === 0, tool.fresh.join());
+  },
+  /** Through the published ports, TCP and UDP, from outside its network. */
+  async door() {
+    const names = clients(["run", "--rm", "-T", "--entrypoint", "getent", "elsewhere", "ahostsv4", "host.docker.internal"]).out;
+    const pc = names.match(/^(\d+(?:\.\d+){3})/m)?.[1];
+    if (!check("this PC has an address for containers", pc !== undefined, names)) return;
+    const { tool, made } = await taken("door", undefined, { advertise: pc, where: "elsewhere", to: "host.docker.internal" });
+    clean(tool, made);
+  },
+};
+
+/** One login of our own translator's, into the given listener. */
+async function translated(name, account, main) {
+  const tool = new Tool(name, { main });
+  await tool.until("Ready.", 900);
+  const [container] = JSON.parse(docker(["inspect", LISTENER]).out);
+  const [network] = Object.values(container.NetworkSettings.Networks);
+  const compose = ["compose", "-p", GAME, "--project-directory", resolve(CLAIMS, ".."), "-f", resolve(CLAIMS, "../compose.yaml"), "-f", join(HERE, "translator.yaml")];
+  const env = { ...process.env, S7_ACCOUNT: account, S7_HOST: "mc.example.com", S7_PORT: "19132", S7_WORD: "0", S7_KEEP: "1", S7_CLAIMS_LISTENER: network.IPAddress };
+  const built = docker([...compose, "build", "translator"], env);
+  if (built.code !== 0) throw new Error(built.text);
+  const child = spawn("docker", [...compose, "run", "--rm", "-T", "--service-ports", "--name", TRANSLATOR, "translator"], { env, windowsHide: true });
+  let said = "";
+  for (const from of [child.stdout, child.stderr]) from.on("data", (data) => (said += data));
+  const until = async (words) => {
+    for (let tenths = 0; tenths < 1200 && !said.includes(words); tenths++) await sleep(100);
+    if (!said.includes(words)) throw new Error(`the translator never said "${words}":\n${said}`);
+  };
+  try {
+    await until("Binding proxy server to");
+    child.stdin.write("account select 0\n");
+    await until("Selected account 0");
+    joined("127.0.0.1", 25583);
+    await tool.finish(60);
+  } finally {
+    child.stdin.end();
+    await Promise.race([new Promise((done) => child.on("close", done)), sleep(20_000)]);
+    docker(["rm", "--force", TRANSLATOR]);
+    writeFileSync(join(OUT, `${name}.translator.txt`), said);
+  }
+  check("our translator's login was read", tool.code === 0 && tool.fresh.length === 1, `${tool.said}\n${said.slice(-3000)}`);
+  return tool;
+}
+
+/** The start of a Java 26.4.1 client's join, which is all it takes for ViaProxy to dial the server. */
+function joined(host, port) {
+  const varint = (value) => {
+    const bytes = [];
+    for (; value > 0x7f; value >>>= 7) bytes.push((value & 0x7f) | 0x80);
+    return Buffer.from([...bytes, value]);
+  };
+  const text = (value) => Buffer.concat([varint(Buffer.byteLength(value)), Buffer.from(value)]);
+  const frame = (...parts) => {
+    const body = Buffer.concat(parts);
+    return Buffer.concat([varint(body.length), body]);
+  };
+  const socket = createConnection({ host, port });
+  socket.on("error", () => {});
+  socket.on("connect", () => {
+    socket.write(frame(varint(0), varint(779), text("127.0.0.1"), Buffer.from([port >> 8, port & 0xff]), varint(2)));
+    socket.write(frame(varint(0), text("AfkBot1"), Buffer.alloc(16, 1)));
+  });
+  setTimeout(() => socket.destroy(), 40_000).unref();
+}
+
+/** A made-up saved account, planted as the login tool's own rig does it. */
+function account(name) {
+  const folder = join(OUT, `${name}.account`);
+  mkdirSync(folder, { recursive: true });
+  const planted = spawnSync(process.execPath, [resolve(CLAIMS, "../rig/secrets.mjs"), "plant", folder], { encoding: "utf8" });
+  if (planted.status !== 0) throw new Error(planted.stderr);
+  const file = join(folder, "saves.json");
+  const saves = JSON.parse(readFileSync(file, "utf8"));
+  const token = saves.accountsV4[0].minecraftMultiplayerToken;
+  token.token = accountToken(token.token);
+  writeFileSync(file, JSON.stringify(saves));
+  return folder;
+}
+
+const MERGED = join(OUT, "baseline.json");
+
+/** Three logins of our translator's, two with one account and one with another, into one baseline. */
+async function ours() {
+  const [one, other] = [account("one"), account("other")];
+  const logins = [];
+  for (const [name, saved] of [["ours-1", one], ["ours-2", one], ["ours-3", other]]) {
+    console.log(` ${name}`);
+    const tool = await translated(name, saved, "Baseline");
+    if (!tool.report) return;
+    logins.push(JSON.parse(tool.report));
+  }
+  writeFileSync(MERGED, `${JSON.stringify(merge(logins), null, 1)}\n`);
+  console.log(`  the baseline: ${MERGED}`);
+}
+
+/** With the baseline in the image: another login of ours has to come out as nothing but the same. */
+async function compared() {
+  const tool = await translated("compared", account("third"));
+  const verdicts = tool.report.split("\n").filter((line) => /^\| .* \| (missing|extra|different) \| /.test(line));
+  check("nothing of our own is missing, extra or different", tool.report !== "" && verdicts.length === 0, verdicts.join("\n"));
+  check("and something is the same", (tool.report.match(/ \| same \| /g) ?? []).length > 40);
+  check("no type or format is another", tool.report.includes("- **Another type or format:** none"));
+}
+
+function down() {
+  docker(["compose", "-p", GAME, "-f", join(HERE, "clients.yaml"), "down", "--remove-orphans"]);
+  docker(["compose", "-p", "afkfleet-s7-claims-rig", "-f", join(CLAIMS, "compose.yaml"), "down", "--remove-orphans"], { S7_KIND: "rig", S7_REPORT: "x", S7_OUT: OUT });
+  const left = docker(["ps", "-a", "--filter", "name=afkfleet-s7-claims", "--format", "{{.Names}}"]).out + docker(["network", "ls", "--filter", "name=afkfleet-s7-claims", "--format", "{{.Name}}"]).out;
+  check("no container and no network is left", left.trim() === "", left);
+}
+
+mkdirSync(OUT, { recursive: true });
+for (const what of process.argv.slice(2)) {
+  console.log(`== ${what}`);
+  if (what === "image") {
+    const built = clients(["build", "--progress", "plain", "beside"]);
+    writeFileSync(join(OUT, "image.log"), built.text);
+    console.log(built.text.split("\n").filter((line) => /warning|error|FAIL|tests, /i.test(line)).join("\n"));
+    if (!check("it builds, with the reducer's tests in it", built.code === 0, join(OUT, "image.log"))) break;
+  } else if (what === "all") {
+    for (const [name, run] of Object.entries(CASES)) {
+      console.log(`== ${name}`);
+      await run();
+    }
+  } else if (what === "ours") await ours();
+  else if (what === "keep") copyFileSync(MERGED, join(CLAIMS, "baseline.json"));
+  else if (what === "compared") await compared();
+  else if (what === "down") down();
+  else if (Object.hasOwn(CASES, what)) await CASES[what]();
+  else throw new Error(`no ${what}`);
+}
+console.log(failed ? `${failed} THINGS FAILED (${OUT})` : `all of it passed (${OUT})`);
+process.exitCode = failed ? 1 : 0;

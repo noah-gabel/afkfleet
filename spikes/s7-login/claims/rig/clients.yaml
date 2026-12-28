@@ -1,0 +1,42 @@
+# The rig's made-up game (Client.java) and the look for a way out (Out.java). rig/run.mjs starts them.
+name: afkfleet-s7-claims-game
+
+x-program: &program
+  build:
+    context: ..
+    target: rig
+  image: afkfleet-s7-claims-rig:test
+  read_only: true
+  tmpfs:
+    - "/tmp:uid=1000,gid=1000,mode=0700,exec"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 768m
+  memswap_limit: 768m
+
+services:
+  # Beside the listener, on its own network, which leads nowhere.
+  beside:
+    <<: *program
+    dns: ["127.0.0.1"]
+    networks: [listener]
+    volumes:
+      - type: bind
+        source: "${S7_CASE:-.}"
+        target: /case
+        read_only: true
+  # Elsewhere on this PC, so that it has to come through the published ports.
+  elsewhere:
+    <<: *program
+    networks: [elsewhere]
+    volumes:
+      - type: bind
+        source: "${S7_CASE:-.}"
+        target: /case
+        read_only: true
+
+networks:
+  listener:
+    name: afkfleet-s7-claims-rig_alone
+    external: true
+  elsewhere:
