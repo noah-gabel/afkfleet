@@ -9,7 +9,7 @@
 // Run `pnpm single` first, then from this folder: `node scripts/task-d5.mjs`; with `mine`, in the user's own
 // file; with `a`, `b` or `c`, only that option. It writes target/shots/d5/task.md (`task-mine.md`; with some
 // of them alone their names behind it), and ends with 1 if the task couldn't be done somewhere. About two
-// minutes for each option.
+// minutes for all three.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
