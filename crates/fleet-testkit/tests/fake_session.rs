@@ -338,7 +338,7 @@ async fn calls_before_joined_fail_with_not_in_world() {
         Err(SessionError::NotInWorld)
     );
     assert_eq!(
-        session.send_chat(message("hi")).await,
+        session.send_chat(message("hi"), None).await,
         Err(SessionError::NotInWorld)
     );
     assert_eq!(session.respawn().await, Err(SessionError::NotInWorld));
@@ -350,7 +350,7 @@ async fn calls_after_joined_are_logged_in_order() {
     let (session, _events, controller) = start_joined().await;
 
     session.perform(GameAction::SwingArm).await.unwrap();
-    session.send_chat(message("hello")).await.unwrap();
+    session.send_chat(message("hello"), None).await.unwrap();
     session.respawn().await.unwrap();
     session.clone().perform(GameAction::Jump).await.unwrap();
 
@@ -365,13 +365,73 @@ async fn calls_after_joined_are_logged_in_order() {
     );
 }
 
+/// As in fleet-mc: once a slot was selected, a message goes out only with the
+/// slot it's meant for in the bot's hand, whoever put another one there. One
+/// that's meant for none goes out, and so does each one before that.
+#[tokio::test(start_paused = true)]
+async fn a_message_meant_for_another_slot_than_the_bots_isnt_sent() {
+    let (session, _events, controller) = start_joined().await;
+    let slot = |slot: u8| HotbarSlot::try_from(slot).unwrap();
+    let says = |text: &str, meant: Option<u8>| session.send_chat(message(text), meant.map(slot));
+
+    controller.server_selects(slot(1));
+    let nobody_selected = says("one", Some(7)).await;
+    let select = GameAction::SelectHotbarSlot { slot: slot(2) };
+    session.perform(select).await.unwrap();
+    let its_own = says("two", Some(2)).await;
+    controller.server_selects(slot(5));
+    let answers = [
+        says("three", Some(2)).await,
+        says("four", Some(5)).await,
+        says("five", None).await,
+    ];
+
+    assert_eq!([nobody_selected, its_own], [Ok(()); 2]);
+    assert_eq!(answers, [Err(SessionError::AnotherSlot), Ok(()), Ok(())]);
+    assert_eq!(
+        controller.meant(),
+        [Some(slot(7)), Some(slot(2)), Some(slot(5)), None]
+    );
+}
+
+/// What the test shows of the bot follows its hand, and the hand what the test
+/// shows. The live facts hear of a selected slot later, as fleet-mc's do: only
+/// once it was named to the server.
+#[tokio::test(start_paused = true)]
+async fn the_bots_hand_is_the_one_it_shows() {
+    let (session, _events, controller) = start_joined().await;
+    let slot = |slot: u8| HotbarSlot::try_from(slot).unwrap();
+    controller.show(Observation {
+        facts: Snapshot::nowhere(),
+        anchor: None,
+        menu: MenuView::default(),
+    });
+    controller.show_facts(LiveFacts::new().with_inventory(slot(1), []));
+    let hand = async || {
+        let known = session.facts(LiveParts::of([LivePart::Inventory])).await;
+        let seen = session.observe().await.unwrap();
+        (seen.facts.bot().selected, known.unwrap().held())
+    };
+
+    let select = GameAction::SelectHotbarSlot { slot: slot(3) };
+    session.perform(select).await.unwrap();
+    let selected = hand().await;
+    let for_another = session.send_chat(message("one"), Some(slot(1))).await;
+    controller.server_selects(slot(6));
+    let taken = hand().await;
+
+    assert_eq!(for_another, Err(SessionError::AnotherSlot));
+    assert_eq!(selected, (slot(3), Some(slot(1))));
+    assert_eq!(taken, (slot(6), Some(slot(6))));
+}
+
 #[tokio::test(start_paused = true)]
 async fn failing_actions_fail_perform_only_until_they_succeed_again() {
     let (session, _events, controller) = start_joined().await;
     controller.fail_actions(SessionError::QueueFull);
 
     let failed = session.perform(GameAction::Jump).await;
-    let chat = session.send_chat(message("still works")).await;
+    let chat = session.send_chat(message("still works"), None).await;
     controller.succeed_actions();
     let again = session.perform(GameAction::Jump).await;
 
@@ -392,10 +452,10 @@ async fn failing_chat_fails_send_chat_only_until_it_succeeds_again() {
     let (session, _events, controller) = start_joined().await;
     controller.fail_chat(SessionError::ChatUnavailable);
 
-    let failed = session.send_chat(message("not signed")).await;
+    let failed = session.send_chat(message("not signed"), None).await;
     let action = session.perform(GameAction::Jump).await;
     controller.succeed_chat();
-    let again = session.send_chat(message("signed")).await;
+    let again = session.send_chat(message("signed"), None).await;
 
     assert_eq!(failed, Err(SessionError::ChatUnavailable));
     assert_eq!(action, Ok(()));
@@ -457,7 +517,7 @@ async fn calls_after_a_terminal_event_fail_with_closed() {
         Err(SessionError::Closed)
     );
     assert_eq!(
-        session.send_chat(message("hi")).await,
+        session.send_chat(message("hi"), None).await,
         Err(SessionError::Closed)
     );
     assert_eq!(session.respawn().await, Err(SessionError::Closed));
@@ -474,7 +534,7 @@ async fn hang_makes_every_call_time_out() {
         Err(SessionError::TimedOut)
     );
     assert_eq!(
-        session.send_chat(message("hi")).await,
+        session.send_chat(message("hi"), None).await,
         Err(SessionError::TimedOut)
     );
     assert_eq!(session.respawn().await, Err(SessionError::TimedOut));

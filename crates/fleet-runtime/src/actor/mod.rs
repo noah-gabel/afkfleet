@@ -520,9 +520,13 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                     Ok(Err(SessionError::NotInWorld | SessionError::Closed)) => {
                         Err(LookError::NotOnline)
                     }
-                    Ok(Err(SessionError::QueueFull | SessionError::ChatUnavailable)) => {
-                        Err(LookError::Busy)
-                    }
+                    // A look sends no chat, so its reasons never come.
+                    Ok(Err(
+                        SessionError::QueueFull
+                        | SessionError::ChatUnavailable
+                        | SessionError::SlotUnconfirmed
+                        | SessionError::AnotherSlot,
+                    )) => Err(LookError::Busy),
                     Ok(Err(SessionError::TimedOut)) | Err(_) => Err(LookError::TimedOut),
                 };
                 let _ = reply.send(seen);

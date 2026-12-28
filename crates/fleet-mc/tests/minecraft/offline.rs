@@ -62,7 +62,7 @@ async fn slow_offline_server_scenario() {
     // 2. Chat, and see it echoed with the bot as its sender, by the bot and
     // by the watcher.
     let sent = session
-        .send_chat("hello from afkfleet".parse().unwrap())
+        .send_chat("hello from afkfleet".parse().unwrap(), None)
         .await;
     assert_eq!(sent, Ok(()));
     for (events, whose) in [

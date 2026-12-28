@@ -127,7 +127,12 @@ pub(crate) fn perform(
     // Every one of them has azalea send a packet, a sign's text and an item's
     // name among them (Plan.md P18.33).
     in_game(world, bot, "menu")?;
-    if world.get::<Menus>(bot).is_none() || world.get::<Inventory>(bot).is_none() {
+    // Between a configuration and the next login only the bot's own inventory
+    // could open, and each click and close in it has a barrier behind it, which
+    // a proxy may drop there: it would leave every later reply of the game one
+    // behind (Plan.md P18.36).
+    let is_placed = (world.get::<Menus>(bot)).is_some_and(|menus| !menus.login_due());
+    if !is_placed || world.get::<Inventory>(bot).is_none() {
         return Err(SessionError::NotInWorld.into());
     }
     match command {

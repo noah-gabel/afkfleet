@@ -47,10 +47,12 @@ pub(super) fn lost(name: Option<&str>) -> Option<Lost> {
 }
 
 /// The packets that say something of the bot's own slots, for its live facts,
-/// and nothing of a screen, which stays sure without one.
-const OF_THE_SLOTS: [&str; 2] = ["set_held_slot", "start_configuration"];
+/// or of the slot in its hand, for a chat line ([`line`](super::line)), and
+/// nothing of a screen, which stays sure without one.
+const OF_THE_SLOTS: [&str; 3] = ["set_held_slot", "start_configuration", "award_stats"];
 
-/// Whether a packet with this name is about the bot's own slots alone.
+/// Whether a packet with this name is about the bot's own slots alone, or the
+/// one in its hand.
 pub(super) fn of_the_slots(name: Option<&str>) -> bool {
     name.is_some_and(|name| OF_THE_SLOTS.contains(&name))
 }
@@ -91,15 +93,15 @@ mod tests {
         assert_eq!(CHANGES.len(), 12, "each has its case here");
     }
 
-    /// Nobody has to close a screen because of one: the live facts alone
-    /// hear of it.
+    /// Nobody has to close a screen because of one: the live facts and the
+    /// chat lines alone hear of it.
     #[rstest]
     fn a_packet_of_the_slots_alone_leaves_the_screen_sure(
-        #[values("set_held_slot", "start_configuration")] name: &str,
+        #[values("set_held_slot", "start_configuration", "award_stats")] name: &str,
     ) {
         assert_eq!(lost(Some(name)), None);
         assert!(placed(Some(name)));
-        assert_eq!(OF_THE_SLOTS.len(), 2, "each has its case here");
+        assert_eq!(OF_THE_SLOTS.len(), 3, "each has its case here");
     }
 
     /// It could have been any packet, an opening too.
@@ -172,12 +174,13 @@ mod tests {
         (
             "award_stats",
             "the barrier's reply: without it the action's fate is unanswered, and \
-             the gate counts every later reply one behind for the session, so \
-             later actions end unanswered too: more careful, never less",
+             the gate counts every later reply of the game one behind, so later \
+             actions end unanswered too: more careful, never less",
         ),
         (
             "start_configuration",
-            "it changes no screen: the next server's login ends the one that's open",
+            "it changes no screen the bot could click: the next server's login ends \
+             the one that's open",
         ),
         (
             "set_held_slot",

@@ -3,7 +3,8 @@
 // prices on the auction house's first page, skips its own listings, and
 // lists one potion at the middle of the three cheapest with
 // "/ah sell {price}", confirming it on its screen once. Then it collects its
-// expired listings.
+// expired listings. Where the server lists at once and asks nothing, it goes
+// on once the potion has left the hotbar.
 //
 // The declared price's range starts at 100: that's the floor a bait listing
 // can't push the price below. A price under it is refused (bad_value), and
@@ -25,6 +26,11 @@ fn on_timer(name) {
         if !menu.open && potion_key() != () {
             state.task = "prices";
             chat.send("auction");
+        }
+    } else if name == "listed" {
+        // No screen asked, and the potion is gone: the server listed it.
+        if !menu.open && state.task == "listing" && potions_at(state.key) < state.potions {
+            collect();
         }
     } else if name == "step" {
         step();
@@ -48,11 +54,16 @@ fn on_menu_close() {
     // Only the confirm's own close moves on: the auction house, which it
     // closes itself before it lists, closes too.
     if state.task == "listing" && state.on == "Confirm Listing" {
-        state.task = "expired";
-        chat.send("expired");
+        collect();
     } else if state.task == "expired" && state.on == "Expired Listings" {
         state.task = "";
     }
+}
+
+// Asks for the expired listings.
+fn collect() {
+    state.task = "expired";
+    chat.send("expired");
 }
 
 fn later() {
@@ -103,12 +114,23 @@ fn list() {
         state.task = "";
         return;
     }
-    hotbar.select(key);
+    // The command lists what's in the hand: nothing goes out if that isn't
+    // the potion.
+    let selected = hotbar.select(key);
+    if !selected.ok {
+        log.info(`The potion's slot couldn't be selected: ${selected.reason}`);
+        state.task = "";
+        return;
+    }
     state.task = "listing";
+    state.key = key;
+    state.potions = potions_at(key);
     if !chat.send("sell", #{ price: price }).ok {
         log.info(`Not listed at ${price}: below the floor.`);
         state.task = "";
+        return;
     }
+    timer.after(10000, "listed");
 }
 
 // The middle of the three cheapest Turtle Master potions others list.
@@ -138,6 +160,12 @@ fn potion_key() {
         }
     }
     ()
+}
+
+// How many Turtle Master potions the hotbar slot of a number key holds.
+fn potions_at(key) {
+    let slot = inventory.hotbar(key);
+    if turtle_master(slot) { slot.count } else { 0 }
 }
 
 fn turtle_master(slot) {

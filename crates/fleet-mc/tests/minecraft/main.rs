@@ -45,5 +45,7 @@ mod riding;
 mod screens;
 #[cfg(feature = "fault-injection")]
 mod scripted;
+#[cfg(feature = "fault-injection")]
+mod slot_and_line;
 mod teardown;
 mod threads;

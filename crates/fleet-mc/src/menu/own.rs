@@ -272,14 +272,15 @@ impl OwnSlots {
         }
     }
 
+    /// Nobody knows any more which hotbar slot the server has selected.
+    pub(super) const fn held_unknown(&mut self) {
+        self.held = None;
+    }
+
     /// The server named the hotbar slot `held` as selected, or the bot named
-    /// it to the server. One no hotbar has changes nothing: a vanilla client
-    /// and azalea leave it out.
-    pub(super) fn held_named(&mut self, held: impl TryInto<u8>) {
-        let slot = held.try_into().ok();
-        if let Some(held) = slot.and_then(|slot| HotbarSlot::try_from(slot).ok()) {
-            self.held = Some(held);
-        }
+    /// it to the server.
+    pub(super) const fn held_named(&mut self, held: HotbarSlot) {
+        self.held = Some(held);
     }
 
     /// The bot told the server that its client has loaded.
@@ -684,6 +685,26 @@ impl OwnSlots {
         if let Some(open) = &mut self.open {
             open.told = Slots::default();
         }
+    }
+
+    /// Whether nothing is in the hotbar slot `slot`, by what the bot has: the
+    /// server's last word on it, and what the bot did since. False where nobody
+    /// knows, and while an action that predicts the slot has no fate.
+    ///
+    /// **After a drop it's the bot's own arithmetic,** not the server's word:
+    /// the server says nothing of a drop it did. The count is too low where the
+    /// server did something else while the drop was on its way
+    /// ([`hand`](super::hand)'s "What's left"), until it tells the slot again.
+    /// And whatever the server changed, by itself or for what the bot did, is
+    /// heard of a moment after it.
+    pub(super) fn is_empty_for_sure(&self, inventory: &Inventory, slot: HotbarSlot) -> bool {
+        let index = Player::HOTBAR_SLOTS.start() + usize::from(slot.get());
+        let stack = (u16::try_from(index).ok())
+            .and_then(|index| LiveSlot::try_new(index).ok())
+            .filter(|_| self.entered && !self.predicted.holds(index))
+            .and_then(|slot| self.copy_of(slot))
+            .and_then(|copy| held_in(inventory, copy, slot_in(inventory, copy, index)?));
+        stack == Some(&ItemStack::Empty)
     }
 
     /// Where `slot` is as the server last told it; `None` if it isn't known.

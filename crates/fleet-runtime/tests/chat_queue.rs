@@ -222,6 +222,25 @@ async fn a_queued_message_is_sent_and_its_ticket_reported() {
     );
 }
 
+/// A person's line is meant for no hotbar slot: it goes out with whichever one
+/// the bot has when its turn comes (Plan.md P18.36).
+#[tokio::test(start_paused = true)]
+async fn a_users_line_goes_out_whatever_slot_the_bot_has_by_then() {
+    let mut bot = Bot::new(Settings::default());
+    let (_mode_chat, controller) = bot.open().await;
+    controller.server_selects(2.try_into().unwrap());
+    controller.delay_chat(Duration::from_secs(5));
+
+    bot.queue.send(message("/sell hand")).unwrap();
+    settle().await;
+    controller.server_selects(7.try_into().unwrap());
+    tokio::time::advance(Duration::from_secs(5)).await;
+    settle().await;
+
+    assert_eq!(controller.log(), [chat("/sell hand")]);
+    assert_eq!(controller.meant(), [None]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn messages_are_sent_in_the_order_they_were_queued() {
     let mut bot = Bot::new(Settings::default());

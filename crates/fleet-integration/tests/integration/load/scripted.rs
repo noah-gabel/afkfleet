@@ -341,8 +341,9 @@ impl SessionHandle for TimedSession {
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        self.session.send_chat(message)
+        self.session.send_chat(message, meant)
     }
 
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
