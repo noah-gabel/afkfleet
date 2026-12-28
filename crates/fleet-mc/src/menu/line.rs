@@ -14,7 +14,7 @@
 //!   server has said that it read the slot's name. If it doesn't say so in
 //!   time, the line isn't sent: nobody knows what it would do. Nor is one
 //!   that's meant for another slot than the bot has, once the fleet selected
-//!   one in this session ([`Hand::ever_chosen`]).
+//!   one in this session ([`Chosen`]).
 //! - **A selection behind a line** ([`unread_line`]) goes out once the server
 //!   has said that it read the line, or after the same wait. The reply says
 //!   that the command is in the server's hands, not that it ran. As a rule it
@@ -67,19 +67,12 @@ use crate::actions::{Turn, Unproven};
 pub(super) struct Hand {
     /// The slots the server may have.
     server: ServersHand,
-    /// Whether the server has shown that it keeps a hand for the bot: it named
-    /// a held slot, or answered a statistics request. A packet nobody could
-    /// read counts as well where it may have been one of the two.
-    shows_one: bool,
-    /// Whether the server answered a statistics request, one nobody could read
-    /// included.
-    answers: bool,
+    /// What the server has shown of itself in this world.
+    shown: Shown,
     /// When the bot asked for its statistics first, by [`Menus`]' clock.
     asked: Option<Duration>,
-    /// Whether the fleet selected a slot.
-    chosen: bool,
-    /// Whether it ever selected one in this session.
-    ever_chosen: bool,
+    /// Where the fleet selected a slot last.
+    chosen: Chosen,
     /// Whether the server configured the bot anew and hasn't placed it in a
     /// world since. Never before the first login: a session does nothing before
     /// its bot is in a world.
@@ -90,13 +83,46 @@ pub(super) struct Hand {
     pub(super) slept: bool,
 }
 
+/// What a server has shown of itself to the bot. A packet nobody could read
+/// counts as what it may have been.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Shown {
+    #[default]
+    Nothing,
+    /// It keeps a hand for the bot: it named a held slot.
+    AHand,
+    /// It answered a statistics request, so it keeps one too.
+    AnAnswer,
+}
+
+/// Where the fleet selected a hotbar slot last in this session.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Chosen {
+    #[default]
+    Nowhere,
+    /// In a world the bot has left.
+    Before,
+    /// In this world, or while the bot waited for its login.
+    Here,
+}
+
+impl Chosen {
+    /// The bot leaves the world.
+    const fn left(self) -> Self {
+        match self {
+            Self::Nowhere => Self::Nowhere,
+            Self::Before | Self::Here => Self::Before,
+        }
+    }
+}
+
 impl Hand {
     /// The server configures the bot anew: nothing of the last game counts. The
     /// bot is in the next one as soon as that's over, and hears of its world
     /// only once a server has placed it there.
     pub(super) fn starts_anew(&mut self) {
         *self = Self {
-            ever_chosen: self.ever_chosen,
+            chosen: self.chosen.left(),
             login_due: true,
             ..Self::default()
         };
@@ -109,13 +135,22 @@ impl Hand {
     pub(super) fn entered_a_world(&mut self) {
         let mut server = self.server;
         server.entered_a_world();
+        let (chosen, line) = if self.login_due {
+            (self.chosen, self.line)
+        } else {
+            (self.chosen.left(), None)
+        };
         *self = Self {
             server,
-            chosen: self.chosen && self.login_due,
-            line: self.line.filter(|_| self.login_due),
-            ever_chosen: self.ever_chosen,
+            chosen,
+            line,
             ..Self::default()
         };
+    }
+
+    /// The server has shown `what` of itself.
+    fn shows(&mut self, what: Shown) {
+        self.shown = self.shown.max(what);
     }
 
     /// Whether the bot waits for a login behind a configuration.
@@ -129,29 +164,25 @@ impl Hand {
     }
 
     /// The server sent the packet `name`, and azalea couldn't read it.
-    pub(super) const fn lost(&mut self, name: Option<&str>) {
+    pub(super) fn lost(&mut self, name: Option<&str>) {
         let Some(name) = name else {
             // It may have been any of them.
             self.server.unknown();
-            self.shows_one = true;
-            self.answers = true;
+            self.shows(Shown::AnAnswer);
             self.login_due = false;
             return;
         };
-        match name.as_bytes() {
-            b"set_held_slot" => {
+        match name {
+            "set_held_slot" => {
                 self.server.unknown();
-                self.shows_one = true;
+                self.shows(Shown::AHand);
             }
-            b"award_stats" => {
-                self.shows_one = true;
-                self.answers = true;
-            }
-            b"login" => {
+            "award_stats" => self.shows(Shown::AnAnswer),
+            "login" => {
                 self.server.unknown();
                 self.login_due = false;
             }
-            b"start_configuration" | b"respawn" => self.server.unknown(),
+            "start_configuration" | "respawn" => self.server.unknown(),
             _ => {}
         }
     }
@@ -161,7 +192,7 @@ impl Hand {
     /// unanswered for `patience`, at `now`.
     fn has_none(&self, now: Duration, patience: Duration) -> bool {
         let waited = |asked| now.saturating_sub(asked) >= patience;
-        !self.shows_one && self.asked.is_some_and(waited)
+        self.shown == Shown::Nothing && self.asked.is_some_and(waited)
     }
 }
 
@@ -169,7 +200,7 @@ impl Menus {
     /// The server named the hotbar slot `slot`. One no hotbar has changes
     /// nothing.
     pub(super) fn servers_slot(&mut self, slot: u32) {
-        self.hand.shows_one = true;
+        self.hand.shows(Shown::AHand);
         if let Some(slot) = hotbar_slot(slot) {
             self.hand.server.server_named(slot);
             self.own.held_named(slot);
@@ -201,8 +232,7 @@ impl Menus {
     /// slot again. A bot that slept at the last frame's end wasn't able to
     /// either: what the server answered may be from before it woke up.
     pub(super) fn answered(&mut self, able: bool) -> Option<ClickResult> {
-        self.hand.shows_one = true;
-        self.hand.answers = true;
+        self.hand.shows(Shown::AnAnswer);
         let was_unread = self.gate.is_unread(Word::Slot);
         let result = self.gate.barrier_answered();
         if was_unread && !self.gate.is_unread(Word::Slot) {
@@ -251,7 +281,7 @@ impl Menus {
         let unsettled = self.gate.is_pending()
             || self.gate.closing()
             || self.gate.is_unread(Word::HeldItem)
-            || (self.hand.answers && self.gate.is_unread(Word::Line));
+            || (self.hand.shown == Shown::AnAnswer && self.gate.is_unread(Word::Line));
         !unsettled
             && (self.hand.server.may_have()).is_some_and(|mut slots| {
                 slots.all(|slot| self.own.is_empty_for_sure(inventory, slot))
@@ -298,13 +328,11 @@ pub(crate) enum HandForALine {
 /// and no wait makes up for it.
 pub(crate) fn hand_for_a_line(world: &mut World, bot: Entity, turn: Turn) -> HandForALine {
     let selected = selected(world, bot);
-    let (chosen, ever_chosen) = (world.get::<Menus>(bot))
-        .map(|menus| (menus.hand.chosen, menus.hand.ever_chosen))
-        .unwrap_or_default();
-    if ever_chosen && turn.meant.is_some() && turn.meant != selected {
+    let chosen = (world.get::<Menus>(bot)).map_or(Chosen::Nowhere, |menus| menus.hand.chosen);
+    if chosen != Chosen::Nowhere && turn.meant.is_some() && turn.meant != selected {
         return HandForALine::Another;
     }
-    if !chosen {
+    if chosen != Chosen::Here {
         return HandForALine::Sure;
     }
     hand::name_for_a_line(world, bot);
@@ -355,8 +383,7 @@ pub(crate) fn unread_line(
 /// Notes that the fleet selected a slot for `bot`.
 pub(crate) fn selected_by_the_fleet(world: &mut World, bot: Entity) {
     if let Some(mut menus) = world.get_mut::<Menus>(bot) {
-        menus.hand.chosen = true;
-        menus.hand.ever_chosen = true;
+        menus.hand.chosen = Chosen::Here;
     }
 }
 
