@@ -13,11 +13,12 @@
 //! `object`), and a packet it can't read is dropped whole, with an `error`
 //! line of azalea's own ("Error reading packet"). Such a kick ends the
 //! session only once the server closes the connection: azalea then reports
-//! a disconnect without a reason, which is a closed connection here, and
-//! transient, whatever the kick's key was. So a duplicate login whose reason
-//! holds such a component is retried as a transient fault, never held as a
-//! conflict. Vanilla's own duplicate-login kick is its bare key, which
-//! azalea reads.
+//! a disconnect without a reason, which is a closed connection here,
+//! whatever the kick's key was. The bridge knows that a kick was lost right
+//! before and reports the end as `DisconnectReason::KickUnread` instead
+//! (ADR-0062; `bridge.rs`), so a duplicate login whose reason holds such a
+//! component isn't retried as a passing fault. Vanilla's own
+//! duplicate-login kick is its bare key, which azalea reads.
 
 use std::io;
 
@@ -175,7 +176,8 @@ fn player_kind(chat_type: &Holder<RegistryChatKind, DirectChatType>) -> PlayerCh
 
 /// A kick reason, or a closed connection when there's none (ADR-0008 §6):
 /// azalea reports none when the connection closed, a kick it couldn't read
-/// included (the module's docs). The core classifies by the [`kick_key`],
+/// included (the module's docs; the bridge tells that one apart, ADR-0062).
+/// The core classifies by the [`kick_key`],
 /// never by the text. The text is only for display, so the renderer's budget
 /// cutting it off doesn't change the class.
 fn disconnect_reason(reason: Option<&FormattedText>) -> DisconnectReason {
@@ -193,7 +195,10 @@ fn disconnect_reason(reason: Option<&FormattedText>) -> DisconnectReason {
 /// server, the proxy and their plugins. A player's name and an operator's
 /// words arrive as words (ADR-0066 names the one detour). So it's never a
 /// search: not a part's own parts, not a translation's arguments, not what a
-/// text shows under the cursor.
+/// text shows under the cursor. That holds for the text as it arrives: a
+/// proxy may have joined a server's words to its own sentence before, and
+/// one whose owner styled a part of that sentence hides the key a level
+/// deeper, where it isn't read (ADR-0066, "What stays unread").
 fn kick_key(reason: &FormattedText) -> Option<&str> {
     match reason {
         FormattedText::Translatable(own) => Some(own.key.as_str()),
@@ -627,9 +632,11 @@ mod tests {
     }
 
     /// The shapes in which the common proxies pass on the kick of the server
-    /// behind them. The first three are what Velocity 4.4.1 sent in spike
-    /// S7's rig, word for word; the others are read in the proxies' sources
-    /// (ADR-0066 names the lines).
+    /// behind them. The first three and the operator's selector are what
+    /// Velocity 4.4.1 sent in spike S7's rig, word for word; the others up to
+    /// `BungeeCord`'s are read in the proxies' sources (ADR-0066 names the
+    /// lines). The two "an owner's words" cases are no proxy's own: they
+    /// hold the rule for words an owner might write.
     #[rstest]
     #[case::velocity_an_ip_ban_at_the_login(
         r#"{"text":"Unable to connect to lobby: ","color":"red","extra":[{"translate":"multiplayer.disconnect.banned_ip.reason","with":["no bots"]}]}"#,
@@ -678,6 +685,12 @@ mod tests {
         "multiplayer.disconnect.duplicate_login",
         "You logged in from another location",
         DUPLICATE_LOGIN
+    )]
+    #[case::velocity_an_operators_selector_joined_to_the_sentence(
+        r#"{"text":"You were kicked from lobby: Put off by ","color":"red","extra":[{"translate":"multiplayer.disconnect.banned"}]}"#,
+        "multiplayer.disconnect.banned",
+        "You were kicked from lobby: Put off by You are banned from this server",
+        BANNED
     )]
     #[case::an_owners_words_in_colour_codes(
         r#"{"text":"\u00a7cKicked\u00a7r from lobby: ","extra":[{"translate":"multiplayer.disconnect.banned"}]}"#,
@@ -742,6 +755,9 @@ mod tests {
     )]
     #[case::the_words_of_a_ban(
         r#"{"text":"You were kicked from lobby: You are banned from this server"}"#
+    )]
+    #[case::velocity_an_owners_sentence_with_one_part_in_another_colour(
+        r#"{"text":"Kicked from lobby\n","color":"red","extra":[{"text":"Reason: ","color":"gray","extra":[{"translate":"multiplayer.disconnect.banned"}]}]}"#
     )]
     #[case::bungeecord_at_the_login_words_alone(
         r#"{"text":"Kicked whilst connecting to lobby: You are banned from this server","color":"red"}"#
@@ -837,6 +853,10 @@ mod tests {
     /// second login by it lists the text (ADR-0013).
     #[rstest]
     #[case::velocity_and_bungeecord_a_second_login("You are already connected to this proxy!")]
+    #[case::gate_a_second_login("You are already connected to this server!")]
+    #[case::a_plugin_for_several_proxies_puts_the_older_session_off(
+        "You logged in from another location!"
+    )]
     #[case::velocity_two_logins_too_soon("You are logging in too fast, try again later.")]
     #[case::velocity_stops("Proxy shutting down.")]
     #[case::velocity_the_server_dies("Your connection to lobby encountered a problem.")]
