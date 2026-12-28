@@ -254,7 +254,7 @@ These crates are in the Plan.md §5 registry already; these are new uses, approv
     - It walks the text by reference, with an explicit stack instead of recursion, so hostile nesting can't exhaust the host thread's stack, and it never clones a subtree.
     - It stops after 4,096 characters or 16,384 steps, and reports whether it stopped. A step is a component visited, an argument substituted (whatever it renders to) or a character written. Every template character is either written or part of a placeholder, so the budget bounds all the work.
     - Tests compare it with azalea-chat's own rendering on ordinary text.
-  - **Cut-off chat** goes through `IncomingChat::from_parts` with `truncated = true`. Only a cut-off text counts; a cut-off sender name is only capped. A kick's class comes from its top-level key, so cutting off its text never changes it.
+  - **Cut-off chat** goes through `IncomingChat::from_parts` with `truncated = true`. Only a cut-off text counts; a cut-off sender name is only capped. A kick's class comes from its key, read from the text itself and never from what was rendered (at its root or, since ADR-0066, as the one translation in a proxy's sentence), so cutting off its text never changes it.
   - **azalea still renders in two places we don't control:** its disconnect plugin formats kick reasons at `info`, and its own `read` panics on `%0$s` with overflow checks on. So the agent's default log filter keeps azalea's targets at `warn` (P5.2).
 
 ### Actions (P3.6)
