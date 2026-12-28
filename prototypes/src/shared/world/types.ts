@@ -3,13 +3,14 @@ import type { ItemIconName } from "../itemDrawings";
 import type { FactsWorld } from "./facts";
 import type { Life } from "./life";
 import type { PresetWorld } from "./presets";
+import type { ChatWorld } from "./room";
 import type { SetupWorld } from "./setup";
 import type { BotTurns } from "./turnTypes";
 
 /** Whose eyes the prototype is seen through. */
 export type Persona = "new" | "user" | "admin";
-/** The Minecraft edition of an account. There's one so far; the field keeps the place for another. */
-export type Edition = "java";
+/** The Minecraft edition of an account. Every bot is on Java but where D5's tuning panel says otherwise. */
+export type Edition = "java" | "bedrock";
 /** `reconnecting`: kicked, and on its way back. `waiting`: it should run, but its agent is offline. */
 export type BotState =
   | "online"
@@ -243,6 +244,8 @@ export interface World {
   setup: SetupWorld | null;
   /** D4: what's told of the bots from moment to moment; null in the other topics. */
   facts: FactsWorld | null;
+  /** D5: each bot's chat, and what's known of a server's lines; null in the other topics. */
+  chat: ChatWorld | null;
   /** D3: what a newly linked bot has, carries and starts with. */
   fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

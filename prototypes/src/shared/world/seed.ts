@@ -375,6 +375,7 @@ export function seed(persona: Persona): World {
     presets: null,
     setup: null,
     facts: null,
+    chat: null,
     ready: persona !== "new",
     playsOn: "hugo",
     fresh: null,
