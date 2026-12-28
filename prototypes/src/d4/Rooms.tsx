@@ -121,6 +121,7 @@ const idOf = (base: string, room: RoomId, what: "tab" | "room") => `${base}-${wh
 
 function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
   const { world } = useWorld();
+  const ChatNews = useActivity()?.ChatNews;
   const base = useId();
   const [room, setRoom] = useRoom();
   const news = newsOf(world, bot, told);
@@ -174,7 +175,9 @@ function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
               className="relative h-7.5 segment px-3.5 font-semibold whitespace-nowrap text-muted-foreground hover:text-foreground"
             >
               {NAMES[id]}
-              {isNew ? (
+              {id === "chat" && ChatNews !== undefined ? (
+                <ChatNews bot={bot} isOpen={id === room} />
+              ) : isNew ? (
                 <span
                   data-name="room-news"
                   className="absolute top-1 right-1 size-2 rounded-full bg-count"
@@ -201,7 +204,7 @@ function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
 }
 
 function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
-  const Cards = useActivity()?.Cards;
+  const { Cards, Chat } = useActivity() ?? {};
   const { world } = useWorld();
   const isCompact = useIsCompact();
   const updates = useUpdates(bot, (event) => event.bot === bot.name);
@@ -242,7 +245,9 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
         </Scrolls>
       );
     case "chat":
-      return (
+      return Chat !== undefined ? (
+        <Chat bot={bot} />
+      ) : (
         // The room's name says what it is: its height is the lines'.
         <section
           data-name="chat"

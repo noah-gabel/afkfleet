@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 import { PULL, settlesAt, springAt } from "../shared/motion/spring";
 import { isMoves, type MovesId, STYLES } from "../shared/motion/styles";
 import { type AlternativeId, inOrder, isAlternative } from "./alternatives";
+import { CHAT_START, type ChatSwitches, formatChat, parseChat, unreadChat } from "./chat";
 import { designedOf, type LookId } from "./looks";
 import { formatPage, PAGE_START, type PageSwitches, parsePage, unreadPage } from "./page";
 
@@ -195,14 +196,25 @@ export interface Handed {
   alternatives: readonly AlternativeId[];
   /** D4's: the switches of the bot's page. In the text only where one isn't as at the start. */
   page: PageSwitches;
+  /** D5's: the switches of the chat, in the text in the same way. */
+  chat: ChatSwitches;
 }
 
 /** Density goes by the window alone (D2-4); the texts handed around say so. */
 const DENSITY = "auto";
 
 /** `handed` as one line of JSON, every value in it. */
-export function writeSettings({ look, moves, theme, tuning, alternatives, page }: Handed): string {
+export function writeSettings({
+  look,
+  moves,
+  theme,
+  tuning,
+  alternatives,
+  page,
+  chat,
+}: Handed): string {
   const switched = formatPage(page);
+  const inChat = formatChat(chat);
   return JSON.stringify({
     look: Number(look),
     motion: Number(moves),
@@ -211,6 +223,7 @@ export function writeSettings({ look, moves, theme, tuning, alternatives, page }
     ...tuning,
     alternatives,
     ...(switched === "" ? {} : { page: switched }),
+    ...(inChat === "" ? {} : { chat: inChat }),
   });
 }
 
@@ -229,6 +242,7 @@ export function readSettings(
   tuning: Tuning;
   alternatives: readonly AlternativeId[];
   page: PageSwitches;
+  chat: ChatSwitches;
   skipped: string[];
 } | null {
   // A chat may have put quotes or a sentence around it.
@@ -252,6 +266,7 @@ export function readSettings(
     theme,
     alternatives = [],
     page: switched = "",
+    chat: inChat = "",
     ...rest
   } = given as Record<string, unknown>;
   // The first tuning panel's texts had no look and no motion yet.
@@ -263,6 +278,8 @@ export function readSettings(
   skipped.push(...on.filter((one) => !isAlternative(one)).map(String));
   const page = typeof switched === "string" ? switched : "";
   skipped.push(...unreadPage(page));
+  const chat = typeof inChat === "string" ? inChat : "";
+  skipped.push(...unreadChat(chat));
   for (const [key, value] of Object.entries(rest)) {
     if (key === "tint" && isTint(value)) {
       tuning = { ...tuning, tint: value };
@@ -281,6 +298,7 @@ export function readSettings(
     tuning,
     alternatives: inOrder(on.filter(isAlternative)),
     page: page === "" ? PAGE_START : parsePage(page),
+    chat: chat === "" ? CHAT_START : parseChat(chat),
     skipped,
   };
 }

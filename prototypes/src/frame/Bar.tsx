@@ -28,8 +28,8 @@ import {
   PACES,
   type Pace,
   PCS,
-  PEOPLE,
   PRESETS,
+  peopleOf,
   ROLES,
   rightsOf,
   SIZES,
@@ -96,8 +96,9 @@ export function Bar({
         Motion lab
       </BarButton>
       <Choice
-        name="Who"
-        values={PEOPLE}
+        // In the chat it's about what the person may do, with the same bots.
+        name={choices.topic === "d5" ? "Your right" : "Who"}
+        values={peopleOf(choices.topic)}
         value={choices.who}
         onChange={(who) => onChange({ who })}
       />
@@ -112,6 +113,7 @@ export function Bar({
       ) : null}
       {/* Who has a bot somebody else shared: the admin, and with D9's presets the normal user too. */}
       {activity &&
+      choices.topic !== "d5" &&
       (choices.who === "admin" || (hasPresets(choices.topic) && choices.who === "user")) ? (
         <Choice
           name="Right on a shared bot"
@@ -135,7 +137,10 @@ export function Bar({
       {activity ? (
         <>
           <Time pace={choices.time} onPace={(time) => onChange({ time })} />
-          <MakeItHappen servers={hasPresets(choices.topic)} />
+          <MakeItHappen
+            servers={hasPresets(choices.topic)}
+            suggests={choices.option === "b" && choices.chat.who === "everyone"}
+          />
         </>
       ) : null}
       <span className="ml-auto flex gap-1.5">

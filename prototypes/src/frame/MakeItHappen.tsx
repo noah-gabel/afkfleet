@@ -8,6 +8,7 @@ import { cannotMakeFact, type MadeFact } from "../shared/world/facts";
 import { cannotMake, type Made } from "../shared/world/make";
 import { cannotMakeToServer, type MadeToServer } from "../shared/world/makeServer";
 import { cannotMakeSetup, type MadeSetup, makeSetup } from "../shared/world/makeSetup";
+import { cannotMakeChat, type MadeChat } from "../shared/world/room";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
 
@@ -43,6 +44,18 @@ const TOLD: readonly { what: MadeFact; label: string }[] = [
   { what: "job-uses", label: "The job uses the inventory now, for 12 seconds" },
   { what: "refuse-next", label: "The server refuses the next move" },
   { what: "lose-next", label: "The next move's answer gets lost" },
+];
+
+/** D5: what comes in the chat of HugoSMP. */
+const IN_CHAT: readonly { what: MadeChat; label: string }[] = [
+  { what: "payout", label: "A payout arrives" },
+  { what: "whisper", label: "A player whispers to the bot" },
+  { what: "named", label: "A player names the bot" },
+  { what: "forty", label: "Forty adverts in a minute" },
+  { what: "forged", label: "A player writes a line that looks like the server's" },
+  { what: "prefix", label: "The server changes its prefix" },
+  { what: "suggested", label: "A Member suggests what the vote adverts are" },
+  { what: "reopen", label: "Close afkfleet and open it again" },
 ];
 
 const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
@@ -120,9 +133,12 @@ const BY_OTHERS = AT_PLAY.filter(({ what }) => what === "held" || what === "held
 
 export function MakeItHappen({
   servers,
+  suggests,
 }: {
   /** D9: a server can change too. */
   servers: boolean;
+  /** D5: somebody without the right can say what a line is, as a suggestion. */
+  suggests: boolean;
 }) {
   const { world, act } = useWorld();
   const [open, setOpen] = useState(false);
@@ -165,6 +181,19 @@ export function MakeItHappen({
       </BarButton>
       {open ? (
         <span className="absolute top-full left-0 z-20 mt-1.5 flex max-h-[calc(100vh-8rem)] w-76 flex-col overflow-y-auto rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
+          {world.chat === null ? null : (
+            <>
+              <span className="px-2 py-1 text-frame-muted">In the chat of HugoSMP</span>
+              <Entries
+                all={IN_CHAT.filter(({ what }) => what !== "suggested" || suggests)}
+                why={(what) => cannotMakeChat(world, what)}
+                onMake={(what) => {
+                  act({ type: "chat", step: { do: "make", what } });
+                  setOpen(false);
+                }}
+              />
+            </>
+          )}
           {world.setup === null || world.facts !== null
             ? null
             : (
