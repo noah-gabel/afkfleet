@@ -1,6 +1,7 @@
 package s7;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.URI;
@@ -57,6 +58,7 @@ public final class Entry extends ViaProxyPlugin {
 
     @Override
     public void onEnable() {
+        System.setOut(new Marked(System.out));
         ViaProxy.EVENT_MANAGER.register(new Plugin()); // its handler alone: never its onEnable, which adds Login
         ViaProxy.EVENT_MANAGER.register(this);
     }
@@ -65,25 +67,52 @@ public final class Entry extends ViaProxyPlugin {
         System.out.println("S7: " + line);
     }
 
+    /**
+     * Puts this run's word, which only the tool knows, into each line that a class of this plugin writes:
+     * "S7 word: …". The tool takes no other line for the plugin's (src/filter.rs), whoever wrote it.
+     */
+    private static final class Marked extends PrintStream {
+        private static final StackWalker CALLER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+        private static final String WORD = System.getenv("S7_WORD");
+        private final PrintStream out;
+
+        Marked(final PrintStream out) {
+            super(out, true);
+            this.out = out;
+        }
+
+        @Override
+        public void println(final String line) {
+            final boolean ours = line != null && line.startsWith("S7: ") && CALLER.getCallerClass().getPackageName().equals("s7");
+            this.out.println(ours ? "S7 " + WORD + line.substring(2) : line);
+        }
+
+        @Override
+        public void println(final Object what) {
+            this.out.println(what);
+        }
+    }
+
     @EventHandler
     public void onLogin(final FillPlayerDataEvent event) throws ReflectiveOperationException {
         this.user = event.getProxyConnection().getUserConnection();
         if (this.on.compareAndSet(false, true)) {
-            this.watchTransfers();
+            this.watch(ClientboundBedrockPackets.TRANSFER, "the server sends the bot elsewhere"); // never where
+            this.watch(ClientboundBedrockPackets.CHANGE_DIMENSION, "the bot is put into another world");
         }
     }
 
-    /** Says that the server sends the client to another address, and never which. */
-    private void watchTransfers() throws ReflectiveOperationException {
+    /** Says so when the server sends such a packet, in the order of the plugin's other lines. */
+    private void watch(final ClientboundBedrockPackets packet, final String words) throws ReflectiveOperationException {
         final var field = AbstractProtocol.class.getDeclaredField("clientboundMappings");
         field.setAccessible(true);
         final var table = (PacketMappings) field.get(Via.getManager().getProtocolManager().getProtocol(BedrockProtocol.class));
         for (final State state : State.values()) {
-            final var mapping = table.mappedPacket(state, ClientboundBedrockPackets.TRANSFER.getId());
+            final var mapping = table.mappedPacket(state, packet.getId());
             if (mapping != null) {
                 final var before = mapping.handler();
                 mapping.setHandler(wrapper -> {
-                    Plugin.log("the server sends the bot elsewhere");
+                    Plugin.log(words);
                     before.handle(wrapper);
                 });
             }
@@ -182,6 +211,9 @@ public final class Entry extends ViaProxyPlugin {
         }
         if (answer.statusCode() != 200) {
             return "no status: other";
+        }
+        if (answer.body().isBlank()) {
+            return "status unnamed signaling=" + scheme; // Mojang's own server says nothing of itself, and takes this way in
         }
         final JsonObject status = JsonParser.parseString(answer.body()).getAsJsonObject();
         final int protocol = status.get("protocol").getAsInt();

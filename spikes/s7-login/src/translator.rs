@@ -5,6 +5,7 @@
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
+    sync::Arc,
     time::Duration,
 };
 
@@ -25,7 +26,7 @@ const NAME: &str = "afkfleet-s7-login-translator";
 pub const RIG: &str = "S7_LOGIN_RIG";
 
 /// The only lines that ever go in.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Order {
     /// ViaProxy's own: a login by Microsoft's device code, for Bedrock.
     AddAccount,
@@ -85,6 +86,14 @@ fn compose(visit: Option<&Visit>, account: &Path, keep: bool) -> Command {
     command
 }
 
+/// A new one for each run: the plugin puts it into every line it writes, and nobody but it and the tool
+/// knows it. So a line that somebody else wrote is never taken for the plugin's (filter::read).
+fn word() -> Option<String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 /// Builds the image. No login exists by then, so what the build says goes into a file as it is.
 pub async fn build(visit: &Visit, account: &Path, out: &Path) -> Result<(), &'static str> {
     let log = std::fs::File::create(out.join("build.log")).map_err(|_| "the build's log can't be written")?;
@@ -101,7 +110,9 @@ pub async fn build(visit: &Visit, account: &Path, out: &Path) -> Result<(), &'st
 impl Translator {
     /// Starts it. What it says comes out of the channel, already read by the filter.
     pub fn start(visit: &Visit, account: &Path) -> Result<(Self, mpsc::Receiver<filter::Line>), &'static str> {
+        let word: Arc<str> = word().ok_or("Windows gives no random number")?.into();
         let mut child = compose(Some(visit), account, visit.keep)
+            .env("S7_WORD", &*word)
             .args(["run", "--rm", "-T", "--service-ports", "--name", NAME, "translator"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -110,8 +121,8 @@ impl Translator {
             .map_err(|_| "the translator can't be started")?;
         let (lines, read) = mpsc::channel(1024);
         let (out, errors) = (child.stdout.take(), child.stderr.take());
-        tokio::spawn(pass(out, lines.clone()));
-        tokio::spawn(pass(errors, lines));
+        tokio::spawn(pass(out, lines.clone(), Arc::clone(&word)));
+        tokio::spawn(pass(errors, lines, word));
         let input = child.stdin.take();
         Ok((Self { child, input }, read))
     }
@@ -157,7 +168,7 @@ async fn docker(args: &[&str]) {
 
 /// The one place where the translator's own output is read. A line that isn't UTF-8 is held back like
 /// any other the filter doesn't know, and one of more than 64 KiB is cut.
-async fn pass(from: Option<impl AsyncRead + Unpin>, to: mpsc::Sender<filter::Line>) {
+async fn pass(from: Option<impl AsyncRead + Unpin>, to: mpsc::Sender<filter::Line>, word: Arc<str>) {
     let Some(from) = from else { return };
     let mut from = BufReader::with_capacity(64 * 1024, from);
     loop {
@@ -177,7 +188,7 @@ async fn pass(from: Option<impl AsyncRead + Unpin>, to: mpsc::Sender<filter::Lin
                 break;
             }
         }
-        if line.is_empty() || to.send(filter::read(&String::from_utf8_lossy(&line))).await.is_err() {
+        if line.is_empty() || to.send(filter::read(&String::from_utf8_lossy(&line), &word)).await.is_err() {
             return;
         }
     }

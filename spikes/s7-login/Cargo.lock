@@ -2823,6 +2823,7 @@ dependencies = [
  "chrono",
  "fleet-core",
  "fleet-mc",
+ "getrandom 0.4.3",
  "tokio",
 ]
 

@@ -3,7 +3,7 @@
 use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use fleet_core::{
@@ -14,14 +14,18 @@ use fleet_core::{
     script::menu::{MenuAction, Screen, ScreenKind, Slot},
 };
 use fleet_mc::{AzaleaConnector, McConfig, McSession};
-use tokio::{sync::mpsc, time::sleep};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, sleep},
+};
 
 use crate::{
-    args::Visit,
+    args::{Trial, Visit},
     filter::{self, AccountName, Line, Said},
     log::Log,
     menu,
-    summary::{Findings, Kick, Login, Status},
+    stay::{Act, stay},
+    summary::{Findings, Kick, Login, Menu, Questions, Status},
     translator::{ADDRESS, Order, Translator},
     words::Private,
 };
@@ -29,13 +33,53 @@ use crate::{
 /// Bedrock 1.26.70, the one version ViaProxy 3.5.1 speaks. A server names it its own way ("26.70").
 const PROTOCOL: u32 = 2259;
 
+/// What lines are counted as that nothing was asked for.
+const OUT_OF_TURN: &str = "line of the login's that the tool hadn't asked for";
+const UNMARKED: &str = "line in the plugin's form without this run's word";
+
 /// What the tool, the translator's lines and the bot's events share.
 pub struct Shared {
     pub log: Log,
     state: Mutex<State>,
 }
 
+/// What the tool has asked ViaProxy's console for and hasn't had an answer to yet. A line of its own
+/// counts only as such an answer, and each once. The bot joins behind all of them, and before that the
+/// translator has nothing from the server but its status, which our own plugin asks for.
+struct Asked {
+    /// The start: it says once that it listens.
+    start: bool,
+    /// A login: how it ended, its page and its code.
+    login: bool,
+    page: bool,
+    code: bool,
+    /// The saved account.
+    account: bool,
+}
+
+impl Asked {
+    /// Whether `line` is an answer that is still to come. Those of the plugin's have this run's word.
+    fn take(&mut self, line: &Line) -> bool {
+        match line {
+            Line::Ready => std::mem::take(&mut self.start),
+            Line::Page { .. } => std::mem::take(&mut self.page),
+            Line::Code(_) => std::mem::take(&mut self.code),
+            Line::LoginTimedOut | Line::LoginFailed(_) => {
+                (self.page, self.code) = (false, false);
+                std::mem::take(&mut self.login)
+            }
+            Line::Selected(_) | Line::NoAccount if self.account => {
+                *self = Self { start: false, login: false, page: false, code: false, account: false };
+                true
+            }
+            Line::Selected(_) | Line::NoAccount => false,
+            _ => true,
+        }
+    }
+}
+
 struct State {
+    asked: Asked,
     found: Findings,
     private: Private,
     ready: bool,
@@ -51,10 +95,13 @@ struct State {
 
 impl Shared {
     pub fn new(log: Log, visit: &Visit) -> Arc<Self> {
+        let mut found = Findings::new(visit.stay);
+        found.menu = visit.trial.as_ref().map(|trial| Menu::new(trial.stacks));
         Arc::new(Self {
             log,
             state: Mutex::new(State {
-                found: Findings::new(visit.stay),
+                asked: Asked { start: true, login: false, page: false, code: false, account: false },
+                found,
                 private: Private { account: None, host: visit.host.clone() },
                 ready: false,
                 page: false,
@@ -75,6 +122,11 @@ impl Shared {
         with(&mut self.state().found)
     }
 
+    /// The same for what the plugin's questions have come to, or the session's end.
+    pub async fn until_asked(&self, within: Duration, done: impl Fn(&Questions) -> bool) {
+        self.until(within, |state| state.ended.is_some() || done(&state.found.questions)).await;
+    }
+
     /// Waits until `done` says so, for `within` at most.
     async fn until(&self, within: Duration, done: impl Fn(&State) -> bool) -> bool {
         let end = Instant::now() + within;
@@ -89,10 +141,24 @@ impl Shared {
         }
     }
 
-    /// One line of the translator's, already read by the filter.
-    fn take(&self, line: Line) {
+    /// An order goes out to the translator: from now on its answers count.
+    fn asks(&self, order: Order) {
+        let asked = &mut self.state().asked;
+        match order {
+            Order::AddAccount => (asked.login, asked.page, asked.code) = (true, true, true),
+            Order::SelectAccount => asked.account = true,
+            Order::Look | Order::Ask | Order::Again | Order::Commands => {}
+        }
+    }
+
+    /// One line of the translator's, already read by the filter. What comes back is for the screen alone.
+    pub fn take(&self, line: Line) -> Option<String> {
         let mut state = self.state();
         let after = state.connecting.map_or(Duration::ZERO, |from| from.elapsed());
+        if !state.asked.take(&line) {
+            self.nobodys(&mut state, OUT_OF_TURN);
+            return None;
+        }
         match line {
             Line::Empty => {}
             Line::Ready => {
@@ -101,14 +167,12 @@ impl Shared {
             }
             Line::Page { address, code } => {
                 state.page = true;
+                self.log.note("Microsoft's page and the code are shown on the screen");
                 // On the screen alone: whoever has the code could log in with it for a while.
-                println!("\n  Open this page in a private browser window and log in with the SPARE account:\n\n      {address}?otc={code}\n\n  If it asks for a code: {code}\n  You have five minutes.\n");
-                self.log.note("Microsoft's page and the code were shown on the screen");
+                return Some(format!("\n  Open this page in a private browser window and log in with the SPARE account:\n\n      {address}?otc={code}\n\n  If it asks for a code: {code}\n  You have five minutes.\n"));
             }
             Line::Code(code) => {
-                if !state.page {
-                    println!("  Microsoft's code: {code}");
-                }
+                return (!state.page).then(|| format!("  Microsoft's code: {code}"));
             }
             Line::LoginTimedOut => state.found.login = Login::TimedOut,
             Line::LoginFailed(reason) => {
@@ -124,6 +188,10 @@ impl Shared {
             Line::Status { protocol, version, https } => {
                 self.log.say(&format!("The server says: Bedrock {version}, protocol {protocol}."));
                 state.found.status = Status::Shown { protocol, version, https };
+            }
+            Line::Unnamed { https } => {
+                self.log.say("The server answers, and names no version.");
+                state.found.status = Status::Unnamed { https };
             }
             Line::NoStatus(why) => {
                 self.log.note(&format!("no status: {why}"));
@@ -141,19 +209,27 @@ impl Shared {
             Line::Plugin { said, numbers, nanos } => {
                 self.log.note(&format!("plugin: {said:?} {numbers:?} at {} ms", nanos.unwrap_or_default() / 1_000_000));
                 state.found.elsewhere |= said == Said::Elsewhere;
-                let _ = state.found.questions.take(said, &numbers, nanos);
+                state.found.questions.take(said, &numbers, nanos);
             }
             Line::Held { level, fault } => {
                 let kind = match (level, fault) {
                     (_, Some(fault)) => fault,
                     ("FATAL" | "ERROR", None) => "error of another kind",
                     ("WARN", None) => "warning",
-                    _ => return,
+                    _ => return None,
                 };
                 self.log.note(&format!("held back: {level}, {kind}"));
                 *state.found.held.entry(kind).or_insert(0) += 1;
             }
+            Line::Unmarked => self.nobodys(&mut state, UNMARKED),
         }
+        None
+    }
+
+    /// Counts a line that looks like the translator's own and can't be taken for that.
+    fn nobodys(&self, state: &mut State, kind: &'static str) {
+        self.log.note(&format!("held back: a {kind}"));
+        *state.found.held.entry(kind).or_insert(0) += 1;
     }
 
     fn event(&self, event: SessionEvent) {
@@ -164,12 +240,10 @@ impl Shared {
             SessionEvent::Joined => {
                 let after = state.connecting.map(|from| from.elapsed());
                 state.found.joined = after;
+                state.found.questions.joined = true;
                 self.log.note("the bot is in the world");
             }
-            SessionEvent::WorldChanged => {
-                state.found.worlds += 1;
-                self.log.note("the bot is in another world");
-            }
+            SessionEvent::WorldChanged => self.log.note("the bot is in another world"),
             SessionEvent::Died => {
                 state.found.died = true;
                 self.log.note("the bot died");
@@ -296,8 +370,9 @@ pub struct Running {
 
 pub type Open = Arc<tokio::sync::Mutex<Running>>;
 
-async fn order(open: &Open, order: Order) -> Result<(), String> {
+async fn order(shared: &Shared, open: &Open, order: Order) -> Result<(), String> {
     let mut open = open.lock().await;
+    shared.asks(order);
     open.translator.as_mut().ok_or("the translator is gone")?.order(order).await.map_err(String::from)
 }
 
@@ -317,12 +392,13 @@ pub async fn visit(visit: Visit, shared: Arc<Shared>, open: Open, account: Arc<P
     }
 
     // First the server alone: one that can't be reached this way costs no login.
-    order(&open, Order::Look).await?;
+    order(&shared, &open, Order::Look).await?;
     shared.until(Duration::from_secs(40), |state| state.found.status != Status::NotAsked).await;
     match shared.found(|found| found.status.clone()) {
         Status::Shown { protocol, .. } if protocol != PROTOCOL => {
             log.say("The translator speaks Bedrock 1.26.70 (protocol 2259) and nothing else: the server may refuse it for its version.");
         }
+        Status::Unnamed { .. } => log.say("The translator speaks Bedrock 1.26.70 (protocol 2259) and nothing else: whether the server does shows at the join."),
         Status::Shown { .. } => {}
         Status::None(why) => return Err(no_status(why).into()),
         Status::NotAsked => return Err("the server didn't answer in time".into()),
@@ -331,10 +407,10 @@ pub async fn visit(visit: Visit, shared: Arc<Shared>, open: Open, account: Arc<P
     if kept {
         log.say("The login kept from the run before is used.");
     } else {
-        order(&open, Order::AddAccount).await?;
+        order(&shared, &open, Order::AddAccount).await?;
     }
     // It waits its turn behind the login, on ViaProxy's one console thread.
-    order(&open, Order::SelectAccount).await?;
+    order(&shared, &open, Order::SelectAccount).await?;
     let over = |state: &State| state.selected || state.no_account || matches!(state.found.login, Login::Failed(_) | Login::TimedOut);
     shared.until(Duration::from_secs(360), over).await;
     if !shared.state().selected {
@@ -346,15 +422,35 @@ pub async fn visit(visit: Visit, shared: Arc<Shared>, open: Open, account: Arc<P
     let bot = join(&shared, &open).await?;
     log.say(&format!("The bot is in the world, for {} s.", visit.stay.as_secs()));
     let joined = Instant::now();
-    let stay = stay(&visit, &shared, &open, &bot, joined).await;
+    let stay = stay(&visit, &shared, joined, &Acts { shared: &shared, open: &open, bot: &bot }).await;
     shared.found(|found| found.stayed = Some(joined.elapsed()));
     bot.session.disconnect().await;
     stay
 }
 
+/// What the stay does: it orders, and it tries the menu.
+struct Acts<'a> {
+    shared: &'a Shared,
+    open: &'a Open,
+    bot: &'a Bot,
+}
+
+impl Act for Acts<'_> {
+    async fn send(&self, next: Order) -> Result<(), String> {
+        order(self.shared, self.open, next).await
+    }
+
+    async fn trial(&self, wanted: &Trial) {
+        let menu = menu::trial(self.bot, wanted).await;
+        self.shared.found(|found| found.menu = Some(menu));
+    }
+}
+
 async fn pump(shared: Arc<Shared>, mut lines: mpsc::Receiver<Line>) {
     while let Some(line) = lines.recv().await {
-        shared.take(line);
+        if let Some(words) = shared.take(line) {
+            println!("{words}");
+        }
     }
 }
 
@@ -389,7 +485,7 @@ async fn join(shared: &Arc<Shared>, open: &Open) -> Result<Bot, String> {
 
 /// An error once the session is over. The server's words come by another way than the event and may
 /// come after it.
-async fn alive(shared: &Shared) -> Result<(), String> {
+pub async fn alive(shared: &Shared) -> Result<(), String> {
     let Some(reason) = shared.state().ended.clone() else { return Ok(()) };
     shared.until(Duration::from_secs(1), |state| !state.found.kicks.is_empty()).await;
     let state = shared.state();
@@ -399,42 +495,110 @@ async fn alive(shared: &Shared) -> Result<(), String> {
     Err(why(&reason, !state.found.kicks.is_empty()))
 }
 
-/// Waits until `at` after the join, or less if the session ends.
-async fn wait(shared: &Shared, joined: Instant, at: Duration) -> Result<(), String> {
-    let left = (joined + at).saturating_duration_since(Instant::now());
-    shared.until(left, |state| state.ended.is_some()).await;
-    alive(shared).await
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// The time in the world. The plugin asks its question by itself, two seconds after the server has
-/// named its view distance; the rest is asked for here.
-async fn stay(visit: &Visit, shared: &Arc<Shared>, open: &Open, bot: &Bot, joined: Instant) -> Result<(), String> {
-    let at = Duration::from_secs;
-    wait(shared, joined, at(5)).await?;
-    order(open, Order::Commands).await?;
-    wait(shared, joined, at(12)).await?;
-    let answers = shared.found(|found| found.questions.answers());
-    shared.log.say(match answers {
-        Some(true) => "The server answers the plugin's question.",
-        Some(false) => "The server does NOT answer the plugin's question: now the way in reserve, /geyser statistics.",
-        None => "The plugin hasn't asked yet: the server named no view distance.",
-    });
-    if answers == Some(true) {
-        for next in [14, 18, 22] {
-            wait(shared, joined, at(next)).await?;
-            order(open, Order::Ask).await?;
+    fn shared(name: &str) -> Arc<Shared> {
+        let out = std::env::temp_dir().join(format!("s7-login-test-{}-visit-{name}", std::process::id()));
+        let visit = Visit { host: "mc.example.com".into(), port: 19132, stay: Duration::from_secs(120), trial: None, keep: false };
+        Shared::new(Log::new(&out, "test").unwrap(), &visit)
+    }
+
+    fn page(code: &str) -> Line {
+        Line::Page { address: "https://www.microsoft.com/link".into(), code: code.into() }
+    }
+
+    fn selected(name: &str) -> Line {
+        Line::Selected(AccountName(name.into()))
+    }
+
+    /// How many lines were counted as nobody's.
+    fn strange(shared: &Shared) -> u32 {
+        shared.found(|found| found.held.get(OUT_OF_TURN).copied().unwrap_or_default())
+    }
+
+    #[test]
+    fn a_page_is_shown_only_while_the_tool_asks_for_a_login_and_once() {
+        let shared = shared("page");
+        assert_eq!(shared.take(page("EARLY111")), None, "nothing was asked for");
+        assert_eq!(shared.take(Line::Code("EARLY111".into())), None, "nothing was asked for");
+        shared.asks(Order::AddAccount);
+        assert!(shared.take(page("OURCODE1")).is_some_and(|shown| shown.contains("OURCODE1")));
+        assert_eq!(shared.take(page("SECOND11")), None, "a login has one page");
+        assert_eq!(shared.take(Line::Code("OURCODE1".into())), None, "it's in the page");
+        shared.asks(Order::SelectAccount);
+        let _ = shared.take(selected("Player"));
+        assert_eq!(shared.take(page("LATER111")), None, "the login is over");
+        assert_eq!(shared.take(Line::Code("LATER111".into())), None, "the login is over");
+        assert_eq!(strange(&shared), 5);
+    }
+
+    #[test]
+    fn a_code_by_itself_is_shown_once_too() {
+        let shared = shared("code");
+        shared.asks(Order::AddAccount);
+        assert!(shared.take(Line::Code("OURCODE1".into())).is_some_and(|shown| shown.contains("OURCODE1")));
+        assert_eq!(shared.take(Line::Code("SECOND11".into())), None);
+    }
+
+    #[test]
+    fn no_page_is_shown_once_the_login_has_failed() {
+        for end in [Line::LoginTimedOut, Line::LoginFailed(None)] {
+            let shared = shared("failed");
+            shared.asks(Order::AddAccount);
+            let _ = shared.take(end.clone());
+            assert_eq!(shared.take(page("LATER111")), None, "{end:?}");
+            assert_eq!(shared.take(Line::Code("LATER111".into())), None, "{end:?}");
         }
-    } else {
-        order(open, Order::Ask).await?;
-        wait(shared, joined, at(18)).await?;
-        order(open, Order::Again).await?;
     }
-    wait(shared, joined, at(26)).await?;
-    if let Some(trial) = &visit.trial {
-        shared.log.say("The menu trial: some stacks in, and back again. No button is pressed.");
-        let menu = menu::trial(bot, trial).await;
-        shared.found(|found| found.menu = Some(menu));
-        alive(shared).await?;
+
+    #[test]
+    fn a_kept_login_asks_for_no_page() {
+        let shared = shared("kept");
+        shared.asks(Order::SelectAccount);
+        assert_eq!(shared.take(page("NOTASKED")), None);
+        let _ = shared.take(selected("Player"));
+        assert!(shared.state().selected);
     }
-    wait(shared, joined, visit.stay).await
+
+    #[test]
+    fn an_account_counts_only_behind_the_tools_own_order_and_once() {
+        let shared = shared("selected");
+        let _ = shared.take(selected("Somebody"));
+        assert!(!shared.state().selected, "nothing was asked for");
+        shared.asks(Order::SelectAccount);
+        let _ = shared.take(selected("RealName"));
+        assert!(shared.state().selected);
+        let _ = shared.take(selected("Somebody"));
+        let _ = shared.take(Line::Kick("Bye RealName".into()));
+        assert_eq!(shared.found(|found| found.kicks.first().map(|kick| kick.words.clone())).as_deref(), Some("Bye <account>"));
+        assert_eq!(strange(&shared), 2);
+    }
+
+    #[test]
+    fn how_a_login_ended_is_heard_only_while_one_is_asked_for() {
+        let shared = shared("ended");
+        let _ = shared.take(Line::LoginFailed(None));
+        let _ = shared.take(Line::NoAccount);
+        assert_eq!(shared.found(|found| found.login.clone()), Login::NotTried);
+        assert!(!shared.state().no_account);
+        shared.asks(Order::AddAccount);
+        shared.asks(Order::SelectAccount);
+        let _ = shared.take(selected("RealName"));
+        shared.found(|found| found.login = Login::Fresh);
+        for line in [Line::LoginFailed(Some("access_denied")), Line::LoginTimedOut, Line::NoAccount] {
+            let _ = shared.take(line);
+        }
+        assert_eq!(shared.found(|found| found.login.clone()), Login::Fresh);
+        assert!(!shared.state().no_account);
+        assert_eq!(strange(&shared), 5);
+    }
+
+    #[test]
+    fn a_line_without_this_runs_word_is_counted_and_nothing_else() {
+        let shared = shared("unmarked");
+        assert_eq!(shared.take(Line::Unmarked), None);
+        assert_eq!(shared.found(|found| found.held.get(UNMARKED).copied()), Some(1));
+    }
 }

@@ -14,7 +14,11 @@ fleet-core = { path = "../../crates/fleet-core" }
 fleet-mc = { path = "../../crates/fleet-mc" }
 # As the rig's (spikes/s7-bedrock): nothing here is new to the repository.
 chrono = { version = "0.4", default-features = false, features = ["now"] }
+getrandom = "0.4.3"
 tokio = { version = "1.54.1", default-features = false, features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", default-features = false, features = ["test-util"] }
 
 # As the root's: azalea from git takes simdnbt 0.11.0 from crates.io (ADR-0055).
 [patch."https://github.com/azalea-rs/simdnbt"]

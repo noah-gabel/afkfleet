@@ -24,6 +24,8 @@ services:
       S7_HOST: "${S7_HOST}"
       S7_PORT: "${S7_PORT}"
       S7_KEEP: "${S7_KEEP:-0}"
+      # This run's own word, by which the tool knows the plugin's lines (Entry.java).
+      S7_WORD: "${S7_WORD:-}"
     ports:
       # The bot's way in, on this PC alone.
       - "127.0.0.1:25582:25568"

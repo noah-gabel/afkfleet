@@ -11,6 +11,7 @@ mod args;
 mod filter;
 mod log;
 mod menu;
+mod stay;
 mod summary;
 mod translator;
 mod visit;

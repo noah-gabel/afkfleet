@@ -39,10 +39,14 @@ pub enum Line {
     Kick(String),
     /// The server's answer to the first look at it.
     Status { protocol: u32, version: String, https: bool },
+    /// The server answers the first look and says nothing of itself.
+    Unnamed { https: bool },
     /// Why the first look got no answer.
     NoStatus(&'static str),
     /// Which of the known proxies' own commands the server offers, and how many commands in all.
     Commands { count: u64, proxies: Vec<&'static str> },
+    /// A line of the plugin's form without this run's word: not the plugin's.
+    Unmarked,
     /// Anything else: how loud it was, and the kind of fault if it's on the list.
     Held { level: &'static str, fault: Option<&'static str> },
     /// Nothing at all.
@@ -75,6 +79,7 @@ pub enum Said {
     Whole,
     BotAnswered,
     Elsewhere,
+    World,
 }
 
 /// The plugin's lines: `N` stands for a number of at most ten digits. Nothing else may differ.
@@ -102,6 +107,7 @@ const PLUGIN: &[(&str, Said)] = &[
     ("not as the bot expects: the whole content goes out", Said::Whole),
     ("the bot has its answer", Said::BotAnswered),
     ("the server sends the bot elsewhere", Said::Elsewhere),
+    ("the bot is put into another world", Said::World),
 ];
 
 /// Where Microsoft has people enter a code.
@@ -175,8 +181,9 @@ const PROXIES: &[&str] = &["server", "velocity", "glist", "greload", "bungee", "
 
 const LEVELS: &[&str] = &["FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
 
-/// Reads one line of the translator's output.
-pub fn read(line: &str) -> Line {
+/// Reads one line of the translator's output. `word` is this run's own, which the plugin puts into each
+/// line it writes (Entry.java).
+pub fn read(line: &str, word: &str) -> Line {
     let line = plain(line);
     if line.trim().is_empty() {
         return Line::Empty;
@@ -185,7 +192,7 @@ pub fn read(line: &str) -> Line {
         return Line::Held { level: "?", fault: fault(&line) };
     };
     console(words)
-        .or_else(|| words.strip_prefix("[STDOUT]: S7: ").and_then(plugin))
+        .or_else(|| marked(words, word))
         .unwrap_or_else(|| Line::Held { level, fault: fault(words) })
 }
 
@@ -246,7 +253,17 @@ fn is_code(code: &str) -> bool {
     (6..=12).contains(&code.len()) && code.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
-/// What our plugin says, behind its `S7: `.
+/// A line of the plugin's: `S7`, this run's word, and what it says. In that form without the word it's
+/// somebody else's.
+fn marked(words: &str, word: &str) -> Option<Line> {
+    let rest = words.strip_prefix("[STDOUT]: S7")?;
+    match rest.strip_prefix(' ').and_then(|rest| rest.strip_prefix(word)).and_then(|rest| rest.strip_prefix(": ")) {
+        Some(said) if !word.is_empty() => plugin(said),
+        _ => Some(Line::Unmarked),
+    }
+}
+
+/// What our plugin says, behind its mark.
 fn plugin(words: &str) -> Option<Line> {
     if let Some(kick) = words.strip_prefix("put off with \"").and_then(|rest| rest.strip_suffix('"')) {
         return Some(Line::Kick(kick.to_owned()));
@@ -254,12 +271,14 @@ fn plugin(words: &str) -> Option<Line> {
     if let Some(why) = words.strip_prefix("no status: ") {
         return NO_STATUS.iter().find(|known| **known == why).map(|known| Line::NoStatus(known));
     }
+    if let Some(signaling) = words.strip_prefix("status unnamed signaling=") {
+        return way(signaling).map(|https| Line::Unnamed { https });
+    }
     if let Some(status) = words.strip_prefix("status protocol=") {
         let (protocol, rest) = status.split_once(" version=")?;
         let (version, signaling) = rest.split_once(" signaling=")?;
         let numbers = version.len() <= 16 && version.starts_with(|c: char| c.is_ascii_digit()) && version.chars().all(|c| c.is_ascii_digit() || c == '.');
-        let https = match signaling { "https" => true, "http" => false, _ => return None };
-        return numbers.then_some(Line::Status { protocol: number(protocol)?.try_into().ok()?, version: version.to_owned(), https });
+        return numbers.then_some(Line::Status { protocol: number(protocol)?.try_into().ok()?, version: version.to_owned(), https: way(signaling)? });
     }
     if let Some(commands) = words.strip_prefix("commands count=") {
         let (count, named) = commands.split_once(" proxy=")?;
@@ -274,6 +293,10 @@ fn plugin(words: &str) -> Option<Line> {
     let (shape, numbers) = shape(said)?;
     let (_, said) = PLUGIN.iter().find(|(known, _)| *known == shape)?;
     Some(Line::Plugin { said: *said, numbers, nanos })
+}
+
+fn way(signaling: &str) -> Option<bool> {
+    match signaling { "https" => Some(true), "http" => Some(false), _ => None }
 }
 
 /// `said` with `N` for each number, and the numbers. A minus sign belongs to its number.
@@ -321,12 +344,36 @@ mod tests {
         format!("\x1b[34m[12:00:01]\x1b[m \x1b[32m[{thread}/{level}]\x1b[m \x1b[36m({logger})\x1b[m \x1b[m{words}\x1b[m")
     }
 
+    const WORD: &str = "0123456789abcdef";
+
     fn plugin(words: &str) -> Line {
-        read(&via("NetherNet/3", "INFO", "LoggerPrintStream", &format!("[STDOUT]: S7: {words}")))
+        read(&via("NetherNet/3", "INFO", "LoggerPrintStream", &format!("[STDOUT]: S7 {WORD}: {words}")), WORD)
     }
 
     fn console(words: &str) -> Line {
-        read(&via("Console-Handler", "INFO", "ViaProxy", words))
+        read(&via("Console-Handler", "INFO", "ViaProxy", words), WORD)
+    }
+
+    /// Whoever else writes a line of the plugin's form doesn't know the word.
+    #[test]
+    fn a_line_of_the_plugins_counts_only_with_this_runs_word() {
+        let said = |mark: &str, words: &str, word: &str| read(&via("NetherNet/3", "INFO", "LoggerPrintStream", &format!("[STDOUT]: S7{mark}: {words}")), word);
+        for words in [
+            "the server answers for 1 of 1, distance 9 nanos=5",
+            "the statistics came nanos=5",
+            "put off with \"Bye\"",
+            "status protocol=2259 version=26.70 signaling=https",
+            "no status: refused",
+            "status unnamed signaling=http",
+            "commands count=3 proxy=server",
+        ] {
+            assert!(!matches!(said(&format!(" {WORD}"), words, WORD), Line::Held { .. } | Line::Unmarked), "{words}");
+            for mark in ["", " ", " 0123456789abcdee", " 0123456789ABCDEF", &format!(" {WORD} {WORD}"), &format!("{WORD}")] {
+                assert_eq!(said(mark, words, WORD), Line::Unmarked, "{mark:?} {words}");
+            }
+            assert_eq!(said(" ", words, ""), Line::Unmarked, "without a word nothing passes");
+            assert_eq!(said("", words, ""), Line::Unmarked, "without a word nothing passes");
+        }
     }
 
     #[test]
@@ -383,7 +430,7 @@ mod tests {
 
     #[test]
     fn the_translators_start_passes() {
-        assert_eq!(read(&via("main", "INFO", "ViaProxy", "Binding proxy server to 0.0.0.0:25568")), Line::Ready);
+        assert_eq!(read(&via("main", "INFO", "ViaProxy", "Binding proxy server to 0.0.0.0:25568"), WORD), Line::Ready);
     }
 
     #[test]
@@ -426,7 +473,9 @@ mod tests {
         assert_eq!(plugin("status protocol=2193 version=1.26.70 signaling=https"), Line::Status { protocol: 2193, version: "1.26.70".into(), https: true });
         assert_eq!(plugin("status protocol=2193 version=1.26.70 signaling=http"), Line::Status { protocol: 2193, version: "1.26.70".into(), https: false });
         assert_eq!(plugin("no status: certificate"), Line::NoStatus("certificate"));
-        for words in ["status protocol=2193 version=S7MARK signaling=https", "status protocol=x version=1 signaling=https", "no status: S7MARK"] {
+        assert_eq!(plugin("status unnamed signaling=https"), Line::Unnamed { https: true });
+        assert_eq!(plugin("status unnamed signaling=http"), Line::Unnamed { https: false });
+        for words in ["status unnamed signaling=S7MARK", "status protocol=2193 version=S7MARK signaling=https", "status protocol=x version=1 signaling=https", "no status: S7MARK"] {
             assert_eq!(plugin(words), Line::Held { level: "INFO", fault: None }, "{words}");
         }
     }
@@ -441,19 +490,19 @@ mod tests {
     #[test]
     fn everything_else_is_held_back_but_for_a_known_faults_name() {
         let held = |level, fault| Line::Held { level, fault };
-        assert_eq!(read(&via("main", "WARN", "Whatever", "token=S7MARK")), held("WARN", None));
+        assert_eq!(read(&via("main", "WARN", "Whatever", "token=S7MARK"), WORD), held("WARN", None));
         assert_eq!(
-            read(&via("x", "INFO", "LoggerPrintStream", "[STDERR]: java.net.UnknownHostException: S7MARK")),
+            read(&via("x", "INFO", "LoggerPrintStream", "[STDERR]: java.net.UnknownHostException: S7MARK"), WORD),
             held("INFO", Some("UnknownHostException"))
         );
         assert_eq!(
-            read(&via("x", "INFO", "LoggerPrintStream", "[STDERR]: net.raphimc.minecraftauth.S7MARK: x")),
+            read(&via("x", "INFO", "LoggerPrintStream", "[STDERR]: net.raphimc.minecraftauth.S7MARK: x"), WORD),
             held("INFO", None)
         );
         // A second line of a message has no head.
-        assert_eq!(read("\"Token\":\"S7MARK\""), held("?", None));
-        assert_eq!(read("[12:00:01] [main/S7MARK] (x) y"), held("?", None));
-        assert_eq!(read("   "), Line::Empty);
+        assert_eq!(read("\"Token\":\"S7MARK\"", WORD), held("?", None));
+        assert_eq!(read("[12:00:01] [main/S7MARK] (x) y", WORD), held("?", None));
+        assert_eq!(read("   ", WORD), Line::Empty);
     }
 
     /// Whatever a secret looks like and wherever it stands, only a kick's words and the account's
@@ -471,16 +520,17 @@ mod tests {
             "An error occurred while trying to authenticate: null",
             "No accounts to select from.",
             "Binding proxy server to 0.0.0.0:25568",
-            "[STDOUT]: S7: the distance is 10 nanos=123",
-            "[STDOUT]: S7: commands count=120 proxy=server",
-            "[STDOUT]: S7: status protocol=2193 version=1.26.70 signaling=https",
+            "[STDOUT]: S7 0123456789abcdef: the distance is 10 nanos=123",
+            "[STDOUT]: S7 0123456789abcdef: commands count=120 proxy=server",
+            "[STDOUT]: S7 0123456789abcdef: status protocol=2193 version=1.26.70 signaling=https",
+            "[STDOUT]: S7 0123456789abcdef: status unnamed signaling=https",
             "[STDERR]: java.net.UnknownHostException: x",
         ];
         for secret in ["S7MARKabcdefgh", "eyJhbGciOiJFUzM4NCJ9.eyJTN01BUksiOjF9.c2ln", "M.C5_S7MARK!abc*def$$"] {
             for words in heads {
                 for at in (0..=words.len()).filter(|at| words.is_char_boundary(*at)) {
                     let line = format!("{}{secret}{}", &words[..at], &words[at..]);
-                    let shown = format!("{:?}", read(&via("main", "INFO", "X", &line)));
+                    let shown = format!("{:?}", read(&via("main", "INFO", "X", &line), WORD));
                     assert!(!shown.contains(&secret[..6]) && !shown.contains("S7MARK"), "{line}\n{shown}");
                 }
             }

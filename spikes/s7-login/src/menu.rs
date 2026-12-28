@@ -8,7 +8,7 @@ use tokio::time::sleep;
 
 use crate::{
     args::Trial,
-    summary::{Menu, Step},
+    summary::{How, Menu, Step},
     visit::Bot,
 };
 
@@ -62,14 +62,14 @@ struct Run<'a> {
 type Stopped = &'static str;
 
 pub async fn trial(bot: &Bot, trial: &Trial) -> Menu {
-    let mut menu = Menu { stacks: trial.stacks, ..Menu::default() };
+    let mut menu = Menu::new(trial.stacks);
     let Some(ours) = bot.own_slots().await.and_then(|slots| group(slots.iter(), trial.stacks)) else {
-        menu.stopped = Some("the bot must hold exactly that many stacks of one kind of item, so nothing was sent");
+        menu.how = How::NotBegun("the bot must hold exactly that many stacks of one kind of item");
         return menu;
     };
     let before = bot.own_slots().await.map(|slots| count(slots.iter(), &ours));
     let Some(first) = bot.open(&trial.command).await else {
-        menu.stopped = Some("the command opened no menu within ten seconds");
+        menu.how = How::Stopped("the command opened no menu within ten seconds");
         return menu;
     };
     menu.rows = first.kind().grid().map(|grid| u16::from(grid.rows));
@@ -80,7 +80,7 @@ pub async fn trial(bot: &Bot, trial: &Trial) -> Menu {
         (Err(why), Ok(screen)) if !put_in(&screen, &run.free, &run.ours).is_empty() => run.take_back().await.and(Err(why)),
         (ended, _) => ended,
     };
-    run.menu.stopped = ended.err();
+    run.menu.how = ended.map_or_else(How::Stopped, |()| How::Whole);
     if let Ok(screen) = run.screen().await {
         bot.close(&screen).await;
     }
