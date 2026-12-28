@@ -629,3 +629,18 @@ The design track's own decisions on what the two reviews of the decided way foun
 - **The setup's ten minutes:** if the six digits come too late, the page says "This took too long. Sign in again, and scan the new picture."
 - **Not changed, though the newcomer would have:** the launcher and the pictures stay in the guide, before the first bot. That order is the user's own (D6-1).
 - **Still with the user:** which name Microsoft's real page shows. The newcomer read "names another app, that's right" as what a scam would say.
+
+### D6: settled while the answers were built (2026-12-27)
+The design track's own decisions on what building D6-26 to D6-31 left open. Each is in the prototype, and counts once the user has seen it there.
+- **The account's page was shortened to fit** (D6-5, D6-9): its title is "How your account is handled", and three of its sentences are shorter, so that the three new facts fit both window sizes without scrolling. D6-5's sentence, D6-29's and the warning about codes are word for word.
+- **The tries left** (D6-31): "2 more tries today.", "This is your last try today.", and with none left no code is fetched: "No more tries today. Tomorrow you can add another." Under it: "Every code from Microsoft is a try, used or not. There are 20 a day." After the last try's failure nothing offers a new code.
+- **Stop asks the person who plays themselves too** (D6-27): "This ends your game."
+- **"They're the same" is a button** wherever no invitation names a fingerprint: one press accepts that file alone (D6-24).
+- **"The fleet is full"** is said on the card and the bot's page, with whom to ask: the Owner or an Admin for a Member; "Stop another bot, or add a machine." for the Owner.
+- **After "This took too long."** the next attempt has a new picture and key, and a quiet line says to delete the old entry in the phone's app.
+- **The notice after a new version names what the launcher needs** (D6-25): "Choose the instance and test it", "Choose the profile and test it" (NoRisk), "Choose 26.5 in Lunar and test it", "See how to start 26.5, and test it" (the saved entry).
+- **An invitation is at most 8,000 characters.** A longer text isn't read: "This text is too long for an invitation. Paste only the message your admin sent, from its first line to its last."
+- **Plain http only for this PC's address** (`127.x.x.x`, `[::1]`), never for the name `localhost`: the rule of the app's own client. The helper's brief had said otherwise, and was wrong.
+- **"Copy the invitation" stands before the invitation's text** in the admin's sheet, so it stays in sight when a fleet's own certificate makes the text long.
+- **Left for D4:** the status card of a bot that was never online, and a sale's amount passing over the stars' number in the small window.
+- **Left for D7:** whether "Play as this bot" is offered on a bot that waits for a free place.

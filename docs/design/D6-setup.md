@@ -1,6 +1,6 @@
 # D6: setup and launchers
 
-- **Status:** decided on 2026-12-26: option E with the new first screens, and 24 open points (D6-1 to D6-25 in [decisions.md](decisions.md)); on 2026-12-27, after a review of the decided way, six more (D6-26 to D6-31). The options and the recommendations below are left as they were written, as the record; where a decision went another way, the decision counts.
+- **Status:** decided on 2026-12-26: option E with the new first screens, and 24 open points (D6-1 to D6-25 in [decisions.md](decisions.md)); on 2026-12-27, after a review of the decided way, six more (D6-26 to D6-31), which the prototype shows since the fifth round. The options and the recommendations below are left as they were written, as the record; where a decision went another way, the decision counts.
 - **Date:** 2026-12-25
 - **Builds on:** [D1](D1-structure.md) (the column, "Add a bot", Connection reachable before signing in), [D2](D2-look-and-motion.md) (sheets for choosing, inline for confirming), [D3](D3-modes.md) (a job in a few steps), [D9](D9-presets.md) (D9-3: "Where do your bots play?" only says where the first bot will play), and the build track's spikes [S4](../spikes/S4.md) (the launchers) and [S1](../spikes/S1.md) (the takeover).
 - **Prototype:** the chosen way, clickable, inside the decided structure and look, on the design track's local branch. Until 2026-12-26 it held all five options below; a build of that state is kept beside it, outside git.
@@ -373,6 +373,43 @@ The pages that went are the next six digits (D6-6) and "Ready" (D6-8).
 
 **Not checked:** the contrast in the two looks that weren't chosen; `measure-d2.mjs`'s measurements of time and motion, since the motion didn't change.
 
+### The fifth round: the six answers and the review's fixes
+Built on 2026-12-27, after D6-26 to D6-31 and the two reviews of the decided way. **No step of the task changed:** the counts are the fourth round's (Member and Admin 18 pages, 19 clicks, 5 fields, 50 × Tab; Owner 16, 17, 4, 46; the Owner's very first time 17, 19, 4, 50), in both files, by mouse and by keys, at both sizes.
+
+**What building it showed:**
+- **"Make new codes" behind the password** (D6-26) is one sheet for the card and for Profile's 2FA row: one field, "That isn't your password." for a wrong one, and only then the codes.
+- **Stop while somebody plays** (D6-27) asks inline on the bot's page and on its card: "This ends sam's game.", "Stop it", "Cancel". Whoever plays themselves reads "This ends your game." The log's line names both: "kim stopped BerryBot, which ended sam's game". The prototype has no Restart.
+- **The account's page with three more facts** (D6-5, D6-29) fits both window sizes without scrolling only because other sentences got shorter: the title is "How your account is handled", "At Microsoft. afkfleet never sees your password.", and one sentence for what the server keeps: "fleet.example.com keeps the sign-in from the moment of linking, and deletes it if an admin refuses the account. With it the server brings the bot back: it can sign in to Minecraft as that account, not read your mail or change your password." D6-5's sentence, D6-29's and the warning about codes are word for word.
+- **The tries left today** (D6-31): "2 more tries today." at the code, "This is your last try today." for the last, and with none left the sheet fetches no code: "No more tries today. Tomorrow you can add another.", with the reason under it ("Every code from Microsoft is a try, used or not. There are 20 a day."). After the last try's failure nothing offers a new code.
+- **A certificate file is compared as a set, both ways.** A file with one more says so, marks which one the invitation doesn't name, and "Connect" stays off. Fingerprints in small letters count as the same.
+- **A sign-in at a fleet with its own certificate** has its own way now: "This server's certificate isn't trusted", "Choose the certificate file" or "Paste it as text", then the file's fingerprints with "Compare them with what your admin sent you." and "They're the same". Here nothing but the person's own comparison makes afkfleet trust the file; `needs.md` says so.
+- **In the small window nothing a person has to do lies below the edge,** on any page of "Your Minecraft" for the nine made-up PCs, in the guide and as a sheet. What can still lie below it is only for reading. It took more than moving two things: what's done in the launcher stands before the choice that lights "Next", the saved entry's two values are a line each, and set up again after a new version the page leaves out what's known. The guide's card may be 45 rem high (was 42), since at the large size the account's page scrolled by a line.
+- **"The fleet is full"** is a state of its own: "AfkBot1 waits for a free place in the fleet. Ask sam or alex.", and for the Owner "Stop another bot, or add a machine." The bot starts by itself once there's room.
+- **Each setup of 2FA has a picture and key of its own,** so after "This took too long." the old entry in the phone's app is told apart from the new one, and a quiet line says to delete it.
+- **"Choose the instance and test it" can't be one wording:** the notice after a new version names what the launcher needs ("Choose the profile and test it" for NoRisk, "Choose 26.5 in Lunar and test it", "See how to start 26.5, and test it" for the saved entry).
+- **The invitation's parser** refuses a text over 8,000 characters (an invitation has about 900) without reading it.
+
+**Changed by the design track after the helper's report:**
+- **Plain http is for this PC's address, never its name.** The brief had asked for `127.0.0.1` and `localhost`; the app's own client takes `127.x.x.x` and `[::1]` and refuses `localhost`, since a name can be made to lead elsewhere (fleet-client's `url.rs`). The door follows the client now.
+- **"Copy the invitation" stands before the text** in the admin's sheet: a fleet with its own certificate makes the text long, and the button lay below the small window's edge.
+- **The contrast check measured a hidden place:** a field half under its page's title was measured where it couldn't be seen. It measures the part in sight now. That was the reason for the helper's red run on the door's screens.
+
+**Left open, none of them D6's to decide:**
+- **The bot's status card** (D4): in the small window a sale's "+1,24M" passes over the stars' number for a moment, which the contrast check catches now and then. A friend's new bot can show a made-up balance before it was ever online.
+- **"Play as this bot" on a bot that waits for a free place** (D7): the button is offered. Whether a bot no machine runs can be played as is the build track's to say.
+
+**The helper's nineteen small decisions** are in its report; the ones that show are above.
+
+**Checked on 2026-12-27,** on the last commit of the app's pages, each run alone:
+- **The task,** as a Member, an Admin, the Owner and the Owner at their very first time, by mouse and by keys alone at both sizes, in the friends' file and in the user's own: 32 runs, nothing failed.
+- **The pictures:** every way walked without a failure, 473 pictures in 82 ways. The ones looked at, in the small window, show what was decided: the account's page whole, the password before new codes and a wrong one, "This ends sam's game." and the log's line, the tries left and none left, the sign-in at a fleet with its own certificate, "This took too long.", the full fleet, ATLauncher's address above the list, the saved entry after a new version, Accounts, and the admin's invitation with a certificate.
+- **Every button and every stop of the Tab key:** the helper's runs of all 104 screens of D6 in the three looks at both sizes, on its last commits: no dead button, every focus shown whole, after one cut-off focus at the certificate's text field was fixed. Run again for the admin's 5 screens after the invitation's button moved: the same.
+- **The contrast** in the decided look, both themes and both sizes: nothing below its limit on any of the 104 screens. The guide, the card, the bot, "Your Minecraft", the pictures and the admin by the helper; the door's 25 screens and playing's 8 again by the design track, after the helper's runs of those two had ended red. The door's red was the check's own fault (above). Playing's was the status card's amount over the stars' number (above, D4's): it showed in one of the helper's three runs and not in this one, so it can come again.
+- **What the door takes and refuses:** 50 cases hold, the new ones red first.
+- **D1's, D3's and D9's own checks** (`check-d2.mjs`): all hold.
+
+**Not checked:** the contrast in the two looks that weren't chosen; `measure-d2.mjs`'s measurements of time and motion; D1's, D3's and D9's pictures, since nothing of theirs changed.
+
 ## What the reviews found
 Two reviewers who hadn't seen the work, on 2026-12-25, from 185 screenshots without the game's textures. What they showed to be false in this document is left standing above, as the record, and named here.
 
@@ -454,7 +491,7 @@ Option E and the 25 decisions never had a review of their own. Two reviewers who
 - **Checked and found sound:** the order (D6-1); starting before the approval (D6-2); Manage as the right that fits D3-8, D3-10 and D3-11 (D6-3); one port (D6-7); no role in the invitation (D6-11); the address alone, with the host shown large (D6-15); Modrinth by hand and NoRisk "to try" (D6-17, D6-18); "Test it" (D6-19); nothing depends on Bedrock.
 - **Only a person can test, and this document didn't say so:** every launcher's real start, NoRisk's folders, Lunar with `127.0.0.1`, a real Microsoft sign-in and what its page says. The friend's task needs a real account and a public server, so it's the user's to run.
 
-**Decided on 2026-12-27** from these findings: D6-26 to D6-31, and under "settled without a question, after the review" what the design track decided itself. The criteria below and [needs.md](needs.md) follow them. Two findings were weighed and left: the guide's order is the user's own (D6-1), and the account's sentence stays with one addition (D6-29).
+**Decided on 2026-12-27** from these findings: D6-26 to D6-31, and under "settled without a question, after the review" what the design track decided itself. The criteria below and [needs.md](needs.md) follow them, and the fifth round above built them. Two findings were weighed and left: the guide's order is the user's own (D6-1), and the account's sentence stays with one addition (D6-29).
 
 ## Recommendation
 **Option B,** with one thing from C: the first press on "Play as this bot" opens "Your Minecraft" in place if it was never set up, so line 4 is a shortcut to it and not the only way.
