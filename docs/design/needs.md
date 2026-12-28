@@ -24,7 +24,7 @@ Approved in the broad overview on 2026-12-23 (D1-2 to D1-10).
 | "Online 2 of 3" | Counted in the app from the list | Yes | Live | Not shown until the list is there |
 | "1 bot needs you" | Counted in the app from the marks above | Yes | Live | Not shown |
 | A bot's balance and other preset values, and "Together" | **New (D1-4):** each bot on a server with a preset reads its values by itself. Per bot: each value, and when it was read. Shown to everyone who may see the bot (D9-3) | No | After each sale or payout, and otherwise once a minute | A dash. A value older than 5 minutes shows its age. "Together" adds only values it has, and says so when a bot is left out |
-| Health and hunger on a card (if D4 keeps them there) | The live facts' `vitals` part for every bot on the overview at once | **Contract** (ui-contract, "A bot's live facts": `vitals` for up to 256 bots at once, a change within a second; the agent's, the server's and the app's sides still to come) | Every 5 to 10 s is enough on a card | The card without them |
+| Health and hunger on a card (D4-6 keeps them there) | The live facts' `vitals` part for every bot on the overview at once | **Contract** (ui-contract, "A bot's live facts": `vitals` for up to 256 bots at once, a change within a second; the agent's, the server's and the app's sides still to come) | Every 5 to 10 s is enough on a card | The card without them |
 | Start and Stop on a card | The start and stop actions | Yes | - | Disabled, with why (no Control) |
 | "Sign in again" on a card | The link-again flow | Yes | - | - |
 | Quick actions on a card | From D3 and D9 | No | - | Not shown |
@@ -353,3 +353,63 @@ From the prototype after D6-26 to D6-31 and the review's fixes. Short, since mos
 - **Stop by the player themselves** reads "This ends your game.": the app has to know that the one who plays is the person at this PC.
 - **Profile, on the first day:** when the password was chosen ("Chosen today") and how many sessions the person has. Both exist today (`password_changed_at` in `GET /me`, and `GET /me/sessions`). Nothing to build.
 - **The invitation's parser** takes at most 8,000 characters and reads nothing of a longer text.
+
+## D4: the bot's page
+Decided on 2026-12-28 (D4-1 to D4-13): option C, a band that never scrolls away and four rooms under it (Job, Inventory, Chat, Live view). What the reviews found is in [D4](D4-bot-page.md), "What the reviews found". **Three things come first, since a part of the page waits for each:**
+
+- **Moving an item needs S6's arbiter,** which isn't built. Without it a person's move stops a farm that holds a button, and nothing starts it again. Until it exists the inventory is shown and can't be moved (D4-5).
+- **A move built from number-key swaps is reasoned, not run.** It needs a test on Paper with a disconnect after each click before anybody promises that nothing can be dropped.
+- **The "Live view" room needs the live view's whole chain** (reader, socket, renderer: P18.9) and its right (D4-10). Until then the room says that it comes later.
+
+### What the contract already gives
+| What | Needs | Today |
+|---|---|---|
+| Health and hunger, in the band and on every card (D4-6) | `vitals` for the open bot and for every bot of the overview at once. The row is drawn against the most health the bot can have now; where none is named, 20 | **Contract** (`vitals`, one watch for up to 256 bots) |
+| The inventory, in the band's hotbar and the room's grid | `inventory` for the open bot: 41 slots, the held slot, and each item's kind, count, name, lore, enchantments, a potion's kind and uses left. A slot that isn't known keeps what it showed and fades after ten seconds; it's never shown empty | **Contract** (`inventory`, `slots[].item`). The item's texts are a server's: cleaned, bounded, plain text |
+| "It has a menu open" | That exactly the armor and the offhand aren't known | **Contract,** as a reading of the five slots. Better: who has the inventory now as a state of its own (below) |
+| Where it stands, behind a click (D4-9) | `place` for the open bot, for Manage, asked for only when the person presses "Show where it stands". Every place on the page follows the same rule, the job's card included | **Contract** (`place`, `Permission::ViewBotPlace`). The app needn't watch it before the press |
+| What's forgotten | That the bot left its world or its agent went away, so the page stops showing what it had | **Contract** (`forgotten[]`) |
+
+### The preset's values (new)
+| What | Needs | Today |
+|---|---|---|
+| Which line shows where (D4-3, D4-4) | A preset's line carries its label, its kind from a closed list (amount, count, countdown, duration, text) and its places: the page, the card. At most about 12 lines a preset. Nothing of it is stored per person or on the PC | **New.** Waits for the sidebar's reader (P18.11) and for presets (P18.13) |
+| HugoSMP's shipped preset | The page: balance, stars, ping, play time. The card: balance alone | **New** |
+| The values as a part of the live facts | For each value: read, the server's own text (it couldn't be read for certain), missing (the sidebar has no such line now) or not known, and when it was read. A text of at most a fixed length; the app shows 24 characters and the rest behind a "?" | **New.** Not in the contract yet |
+| How often | A shortest interval per value and place: the ping changes about once a second and is on the page alone. A countdown travels as its end time. No value that changes every second is on a card | **New** |
+| What's never a value | A line that reads as coordinates. A name the app would show in its own voice | **New** (the review) |
+| A private preset's values (D4-12) | The values a preset reads and their labels go to everyone who may see the bot, also where its owner hasn't shared it. Its commands, titles, button names and replies stay for Manage (D9-9, D9-14) | **New, and D9-9 widened:** a private preset's label reaches View. The build track records it |
+| The server's name | Left out for View on a bot whose server has no preset | The server's rule today (S54); the first prototype showed it |
+
+### Moving an item (new, D4-5)
+| Part | Needs |
+|---|---|
+| The fleet's server | A route to move an item, with a permission of its own under Control: the two slots, and what the person saw in each. It's accepted at once, and its end comes as an event. One waiting move per bot and a small limit per person. An audit entry with the slots and the item's kind, never its name or lore. The right is judged again when a waiting move starts. Tests, a limit class and the authorization matrix's rows as for every route |
+| The agent | A move is a turn of the arbiter: it waits for the job's safe point, the job stands still, what it held is pressed again, and it gives up with an end if the job never gets there. Number-key swaps only, so two slots change places and nothing merges. It refuses: a slot that isn't known, a slot whose item isn't the kind the person saw, the slot the job uses while it uses it, any move while somebody plays as the bot. Nothing is ever thrown away. The ends "moved", "refused" with a reason, and "not clear". A new level in the agent's hello, so an older agent is never sent a move |
+| A job that sells | It checks its item right before the command, so an item moved into its slot isn't sold at another's price |
+| Who has the inventory now | A state the app can read: nobody, the job, a menu, a person playing; and which slot the job uses. The prototype pretends it |
+| The app's Rust side | A command to move an item and its end as an event, both naming the bot and never an item's texts |
+| The page | Asks before armor or the offhand's item comes off. The item stays drawn in its slot until the server says it's there |
+
+### The edition (new, D4-7 and T-7)
+| What | Needs | Today |
+|---|---|---|
+| "Java" or "Bedrock" on every bot, its page and its card | A bot's and an account's edition, for everyone who may see the bot | **New.** Nothing carries an edition yet |
+
+### The live view's room (D4-8, D4-10)
+| What | Needs | Today |
+|---|---|---|
+| Who may open it | Manage on the bot, the same right as for where it stands | **New:** no right is named for the view yet. Below Manage the room says who can give it |
+| When it runs | It starts when the room is opened and stops when it's left; changing bots in the room starts the next bot's view. One view a person from this page | P18.9. What the room holds, and what it says when a view is refused, are D7's (D4-2) |
+
+### What the screens show
+- **A bot that isn't online** (D4-11): "It isn't online. Its health and what it carries show once it's back." Nothing it had is shown, so the server stores no last snapshot. **Needed:** whether a bot was ever online, so "Not started yet" and "Stopped" can be told apart.
+- **A bot that isn't doing its job:** that it's online and paused, and why (not on its spot, a fault), known as soon as the job knows. The band says it in the warning colour.
+- **A machine too old for live facts:** the agent's level, so the page can say that an admin has to update it, and still show "Sold today" and "Earned today", which the server counts.
+- **Without a connection to the fleet:** everything is the last known and looks it; nothing that changes something can be pressed.
+- **What a person may not do says who can change it,** by name (D6-28).
+
+### In the app alone
+- The band, the four rooms, a room's mark (something new of a kind not seen before), and the open room kept from one bot to the next while the app runs.
+- The place hidden until asked for and again when the page is left; "Copy" puts it into the clipboard on a press.
+- The keys: one Tab stop for the grid, arrows over the 41 slots, Space pins, Enter lifts.
