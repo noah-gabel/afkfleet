@@ -4,13 +4,15 @@
 //! decides whether the bot retries, stops for good, or pauses because a human
 //! logged in (ADR-0008 §5, §6 and §9; ADR-0010). Kick reasons are classified by
 //! their translation key, never by their text: the text depends on the server's
-//! language and plugins. The session server's answers to a join come from the
+//! language and plugins. Which key of a text is the kick's is the adapter's to
+//! say, by one rule (ADR-0066): the one at its root, or the only one a proxy's
+//! sentence was put around. The session server's answers to a join come from the
 //! account's `join()` hook and are split by what they mean for the account
 //! (ADR-0011).
 //!
-//! Some proxies report a duplicate login as plain text. A bot's
-//! [`ConflictTexts`] list those texts, and [`ConflictTexts::classify`] applies
-//! them on top of [`DisconnectReason::classify`] (ADR-0013).
+//! A proxy or a plugin can report a duplicate login in words of its own. A
+//! bot's [`ConflictTexts`] list those texts, and [`ConflictTexts::classify`]
+//! applies them on top of [`DisconnectReason::classify`] (ADR-0013).
 
 use std::collections::BTreeSet;
 
@@ -55,7 +57,8 @@ impl Kick {
     pub const MAX_MESSAGE_LEN: usize = 1024;
 
     /// Returns the translation key, if the reason had a valid one. A plain text
-    /// reason (a custom kick message, or one from a plugin) has none.
+    /// reason (a custom kick message, one from a plugin, or a proxy's own
+    /// refusal) has none.
     #[must_use]
     pub const fn key(&self) -> Option<&TranslationKey> {
         self.key.as_ref()
@@ -297,9 +300,9 @@ pub enum ConflictTextsError {
 /// the bot's account (Plan.md P4.1; ADR-0010, ADR-0013).
 ///
 /// Vanilla servers send a duplicate login with its translation key, which
-/// [`DisconnectReason::classify`] knows. Some proxies kick with plain text
-/// instead (`BungeeCord` and Waterfall in online mode probably do), so a bot's
-/// spec can list those texts. [`ConflictTexts::classify`] then compares a
+/// [`DisconnectReason::classify`] knows, behind a proxy's sentence too
+/// (ADR-0066). A network can word one itself instead, so a bot's spec can list
+/// those texts. [`ConflictTexts::classify`] then compares a
 /// kick's sanitized message against them, exactly and case-sensitively, but
 /// only when [`DisconnectReason::classify`] calls the kick transient: a key
 /// that means something else always wins.

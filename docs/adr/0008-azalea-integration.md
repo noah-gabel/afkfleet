@@ -128,6 +128,8 @@ Kick reasons arrive as `Event::Disconnect(Option<FormattedText>)`.
 | `Disconnect(None)` (TCP closed) | — | Transient |
 | `ConnectionFailed(Io)` | `ConnectionRefused`, `TimedOut`, … | Transient |
 
+> Refined by [ADR-0066](0066-a-kick-in-a-proxys-words.md) (P18.41): a proxy puts a sentence of its own in front of the server's kick, so the root is a `Text`. The key also counts there, when exactly one of the root's direct parts is a translation, and means the same. Nowhere deeper, and never the words.
+
 ### 7. Chat (input for P2.3)
 - **Kinds.** `Player`/`Disguised` packets carry a registry `ChatKind` (`chat_type.chat_type`): chat (0), emote (1), whisper incoming (2), say/announcement (4). That's the typed way to tell them apart. `System` packets (join/leave, command output, `tellraw`) have no sender.
 - **Sender spoofing.** For `System` messages, azalea's `sender()` and `split_sender_and_content()` **guess the sender by regex on the plain text**: a `tellraw "<AfkBot7> …"` came out with sender `AfkBot7`. Take the sender only from `Player`/`Disguised` packets; `sender_uuid` exists only for `Player`.

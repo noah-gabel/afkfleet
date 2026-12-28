@@ -77,6 +77,15 @@ The variants:
   S7_JAVA=velocity S7_COMPOSE="-f compose.proxy.yaml" bash far.sh proxy fill:27/wait fill:36/wait
   ```
   The proxy takes one login each three seconds from an address, so wait between two runs.
+- **Behind a proxy, for a Java bot alone** (P18.41), without the Bedrock chain:
+  ```sh
+  docker compose -f compose.yaml -f compose.proxy.yaml up -d --wait velocity paper
+  bash kicks.sh proxy direct             # every kick, on the direct way
+  bash selector.sh proxy                 # an operator's words with a selector in them
+  bash elsewhere.sh now                  # a second Velocity in front of the same server (compose.twoproxies.yaml,
+                                         # which it starts): the account logs in there while the bot is on
+  ```
+  `S7_BOT` names another build of the bot, to hold a fix against the code before it.
 - **Geyser as a plugin of the proxy:** `compose.proxygeyser.yaml` behind those two.
 - **arm64 under emulation:** `S7_ARCH=arm64`.
 - `S7_SHIFT=group|single|naive`: how a batch goes on in a menu that cancels its clicks: in the bot's

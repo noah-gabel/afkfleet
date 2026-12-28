@@ -309,7 +309,7 @@ Points marked *(group E)* were settled while building P2.10. On 2026-10-06 the u
     - **P3.6** skips and logs actions with non-finite angles.
     - **P4.6** compares the `Liveness` stamps, and the tick stall wins when both are stale.
 - **Decided in group B: plain-text duplicate login** (flagged in the group A review).
-  - **The problem:** a duplicate login reported as plain text, with no translation key, classifies as transient (ADR-0008 §6). A proxy or plugin may kick the bot that way when a human logs in; BungeeCord/Waterfall in online mode probably does. The bot then reconnects and kicks the human, and the circuit breaker only limits how often.
+  - **The problem:** a duplicate login reported as plain text, with no translation key, classifies as transient (ADR-0008 §6). A proxy or plugin may kick the bot that way when a human logs in. (*BungeeCord and Waterfall themselves don't, by their source: they turn the newcomer away. A plugin that links several proxies does; [ADR-0066](0066-a-kick-in-a-proxys-words.md).*) The bot then reconnects and kicks the human, and the circuit breaker only limits how often.
   - **The decision:** no state-machine change. A bot's spec gets an optional list of kick texts that count as a duplicate login, empty by default (P4.1). The classifier compares the sanitized kick message exactly against that list, so vanilla servers still go by key.
   - *Built in P4.1 ([ADR-0013](0013-fleet-runtime-conventions-and-phase-4-refinements.md)): `ConflictTexts`, at most 16 entries of 1–1024 characters, compared only for kicks that `classify()` calls Transient, whatever their key. A key that means Permanent, Conflict or AuthInvalid wins.*
 - **Flagged, not decided:**

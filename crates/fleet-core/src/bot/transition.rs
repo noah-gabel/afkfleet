@@ -654,8 +654,9 @@ mod tests {
         DisconnectReason::SessionServerFailed { failure }
     }
 
-    /// What a `BungeeCord` proxy sends when the same account logs in again:
-    /// plain text, no translation key.
+    /// What a `BungeeCord` or Velocity proxy tells the newcomer when the
+    /// same account logs in again: plain text, no translation key. The
+    /// session that is on hears nothing of it (ADR-0066).
     fn plain_text_kick() -> DisconnectReason {
         DisconnectReason::kicked(None, "You are already connected to this proxy!")
     }
