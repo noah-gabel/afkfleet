@@ -452,6 +452,21 @@ impl Bench {
             .collect()
     }
 
+    /// How many packets the bot has sent.
+    pub(crate) fn sent_so_far(&self) -> usize {
+        lock(&self.wire).sent.len()
+    }
+
+    /// Whether the bot used the block at `block` since it had sent `before`
+    /// packets.
+    pub(crate) fn used_since(&self, before: usize, block: (i32, i32, i32)) -> bool {
+        let (x, y, z) = block;
+        (lock(&self.wire).sent.iter().skip(before)).any(|packet| {
+            matches!(packet, ServerboundGamePacket::UseItemOn(on)
+                if on.block_hit.block_pos == BlockPos::new(x, y, z))
+        })
+    }
+
     fn clicks_sent(&self) -> usize {
         lock(&self.wire)
             .sent

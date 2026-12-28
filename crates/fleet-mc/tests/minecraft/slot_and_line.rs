@@ -60,6 +60,12 @@ enum Order {
     LineSelect,
 }
 
+/// Which slot a line is meant for, as a script's is: the one it saw, or
+/// selected right before.
+fn meant(slot: u8) -> HotbarSlot {
+    HotbarSlot::try_from(slot).unwrap()
+}
+
 /// Which of the servers it is: the command that takes what's in the hand,
 /// and where its record is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +131,7 @@ impl Kind {
                 let (x, y, z) = (f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5);
                 for _ in 0..CLICKS_AT_MOST {
                     let before = lock(&bench.wire).talk.len();
+                    let sent_before = bench.sent_so_far();
                     bench.use_at(x, y, z).await;
                     if timeout(A_CLICKS_SCREEN, bench.screen("Chest"))
                         .await
@@ -133,9 +140,10 @@ impl Kind {
                         return;
                     }
                     // Once in some 2,000 clicks no screen came, and it isn't
-                    // known why. A click that opened nothing is made again, as
-                    // a player would. A screen that came and that the bot
-                    // doesn't show is the bot's fault.
+                    // known why. A click that went out and opened nothing is
+                    // made again, as a player would. One that never went out,
+                    // or a screen that came and that the bot doesn't show, is
+                    // the bot's fault.
                     let talk: Vec<_> = (lock(&bench.wire).talk.iter().skip(before))
                         .map(|(tick, line)| format!("{tick} {line}"))
                         .collect();
@@ -146,6 +154,10 @@ impl Kind {
                         .await;
                     let sent = bench.last_sent(12);
                     eprintln!("NO SCREEN: {talk:#?}\nsent last: {sent:#?}\nnear: {near}");
+                    assert!(
+                        bench.used_since(sent_before, CHEST),
+                        "the bot never used the chest: its click was lost before the wire"
+                    );
                     assert!(
                         !talk.iter().any(|line| line.contains("opens")),
                         "the server opened a screen, and the bot has none: {talk:#?}"
@@ -158,8 +170,7 @@ impl Kind {
 }
 
 fn select(slot: u8) -> GameAction {
-    let slot = HotbarSlot::try_from(slot).unwrap();
-    GameAction::SelectHotbarSlot { slot }
+    GameAction::SelectHotbarSlot { slot: meant(slot) }
 }
 
 fn message(text: &str) -> ChatMessage {
@@ -209,7 +220,7 @@ async fn tries(
             kind.opens_a_screen(bench).await;
             bench.close().await;
         }
-        let line = bench.session.send_chat(message(&kind.line(number)), None);
+        let line = (bench.session).send_chat(message(&kind.line(number)), Some(meant(WANTED)));
         let sent = match order {
             Order::CloseLineSelect | Order::LineSelect => {
                 let (sent, ()) = within("a line and a selection", async {
@@ -224,7 +235,7 @@ async fn tries(
             }
         };
         if sent.is_err() {
-            assert_eq!(sent, Err(SessionError::TimedOut));
+            assert_eq!(sent, Err(SessionError::SlotUnconfirmed));
             unsent += 1;
             continue;
         }
@@ -248,6 +259,58 @@ async fn tries(
         *met.entry(item).or_insert(0) += 1;
     }
     (met, unsent)
+}
+
+/// `chat.send(…); hotbar.select(other); chat.send(…)`: each line is run with the
+/// slot it's meant for. What went wrong, one line each try.
+async fn a_line_on_each_side_of_a_selection(
+    bench: &Bench,
+    kind: Kind,
+    first: &mut usize,
+) -> Vec<String> {
+    let mut wrong = Vec::new();
+    kind.starts_anew(bench).await;
+    for _ in 0..TRIES / 2 {
+        let [one, two] = [*first, *first + 1];
+        *first += 2;
+        is_ready(bench, WANTED).await;
+        let send = |number, slot| {
+            (bench.session).send_chat(message(&kind.line(number)), Some(meant(slot)))
+        };
+        let (before, (), after) = within("two lines and a selection", async {
+            tokio::join!(biased; send(one, WANTED), bench.perform(select(OTHER)), send(two, OTHER))
+        })
+        .await;
+        assert_eq!([before, after], [Ok(()); 2]);
+        let met = within("both lines' records", async {
+            loop {
+                let mut met = kind.met(bench).await;
+                if let (Some(one), Some(two)) = (met.remove(&one), met.remove(&two)) {
+                    return [one, two];
+                }
+                ticks_pass(&bench.session, 1).await;
+            }
+        })
+        .await;
+        if met != [WANTED_ITEM, OTHER_ITEM] {
+            wrong.push(format!("{}: {met:?}", bench.name));
+        }
+        if kind == Kind::Paper {
+            until(bench, "both items gone", |known| {
+                [WANTED, OTHER]
+                    .iter()
+                    .all(|slot| at(known, HOTBAR + u16::from(*slot)).as_deref() == Some(""))
+            })
+            .await;
+        }
+    }
+    eprintln!(
+        "MEASURE {}: a line on each side of a selection: {} of {} wrong",
+        bench.name,
+        wrong.len(),
+        TRIES / 2
+    );
+    wrong
 }
 
 /// Every order on this server as it is now, `load` naming it: what went
@@ -279,6 +342,59 @@ async fn records(bench: &Bench, kind: Kind) -> Vec<usize> {
     kind.met(bench).await.into_keys().collect()
 }
 
+/// Line `number` was run, with `item` in the hand.
+async fn is_recorded(bench: &Bench, kind: Kind, number: usize, item: &str) {
+    within("a line's record", async {
+        loop {
+            if let Some(met) = kind.met(bench).await.remove(&number) {
+                assert_eq!(met, item, "line {number}");
+                return;
+            }
+            ticks_pass(&bench.session, 1).await;
+        }
+    })
+    .await;
+}
+
+/// The user's rule of 2026-12-28: with nothing in the slot the server has nor
+/// in the one the bot selected, no wrong item can be used. So a line goes out
+/// after its wait, though the server stands still, and is run once it goes on:
+/// line `line` before that, and the one behind it meanwhile.
+async fn with_nothing_in_the_hands(bench: &Bench, line: usize) {
+    const EMPTY: [u8; 2] = [7, 8];
+    let [held, wanted] = EMPTY;
+    until(bench, "two empty slots", |known| {
+        EMPTY
+            .iter()
+            .all(|slot| at(known, HOTBAR + u16::from(*slot)).as_deref() == Some(""))
+    })
+    .await;
+    selects(bench, held).await;
+    let runs = |line| {
+        message(&format!(
+            "/data modify storage afkfleet:hand met.t{line} set value \"ran\""
+        ))
+    };
+    // Behind this one the server has said that it has the slot.
+    let known = within(
+        "a line",
+        bench.session.send_chat(runs(line), Some(meant(held))),
+    )
+    .await;
+    assert_eq!(known, Ok(()));
+    bench.freeze().await;
+    let answer = within("a selection and a line", async {
+        let selected = bench.session.perform(select(wanted)).await;
+        assert_eq!(selected, Ok(()));
+        (bench.session.send_chat(runs(line + 1), Some(meant(wanted)))).await
+    })
+    .await;
+    bench.thaw();
+
+    assert_eq!(answer, Ok(()));
+    is_recorded(bench, Kind::Vanilla, line + 1, "ran").await;
+}
+
 /// A server that stands still says nothing, so nobody knows which slot a line
 /// would meet: it isn't sent, not then and not once the server goes on. The
 /// next one is.
@@ -291,13 +407,13 @@ async fn a_server_that_stands_still(bench: &Bench, kind: Kind, first: usize) {
         assert_eq!(selected, Ok(()));
         bench
             .session
-            .send_chat(message(&kind.line(first)), None)
+            .send_chat(message(&kind.line(first)), Some(meant(WANTED)))
             .await
     })
     .await;
     bench.thaw();
 
-    assert_eq!(answer, Err(SessionError::TimedOut));
+    assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
     // A line that was sent would have been run by the time a later one is.
     let next = first + 1;
     let sent = within("the next line", async {
@@ -305,9 +421,9 @@ async fn a_server_that_stands_still(bench: &Bench, kind: Kind, first: usize) {
         loop {
             let sent = bench
                 .session
-                .send_chat(message(&kind.line(next)), None)
+                .send_chat(message(&kind.line(next)), Some(meant(WANTED)))
                 .await;
-            if sent != Err(SessionError::TimedOut) {
+            if sent != Err(SessionError::SlotUnconfirmed) {
                 return sent;
             }
         }
@@ -330,6 +446,7 @@ async fn slow_a_line_behind_a_selection_the_server_doesnt_take_isnt_sent() {
     let vanilla = Bench::new(Server::start(Mode::Offline).await, "vanilla").await;
     vanilla.rcon(&format!("op {NAME}")).await;
     a_server_that_stands_still(&vanilla, Kind::Vanilla, 1).await;
+    with_nothing_in_the_hands(&vanilla, 3).await;
     within("disconnect", vanilla.session.disconnect()).await;
     drop(vanilla);
 
@@ -346,12 +463,23 @@ async fn slow_a_line_behind_a_selection_the_server_doesnt_take_isnt_sent() {
         "a line",
         paper
             .session
-            .send_chat(message(&Kind::Paper.line(11)), None),
+            .send_chat(message(&Kind::Paper.line(11)), Some(meant(WANTED))),
     )
     .await;
+    // A line that's meant for no slot, as one a user types, goes out with the
+    // one the server kept.
+    paper.perform(select(WANTED)).await;
+    let typed = within(
+        "a user's line",
+        (paper.session).send_chat(message(&Kind::Paper.line(13)), None),
+    )
+    .await;
+    assert_eq!(refused, Err(SessionError::AnotherSlot));
+    assert_eq!(typed, Ok(()));
+    is_recorded(&paper, Kind::Paper, 13, OTHER_ITEM).await;
     paper.rcon("harness holds allow").await;
-    assert_eq!(refused, Err(SessionError::TimedOut));
     assert_eq!(the_servers_held(&paper).await, OTHER);
+    is_ready(&paper, OTHER).await;
 
     // Selected again, it's taken.
     paper.perform(select(WANTED)).await;
@@ -359,20 +487,73 @@ async fn slow_a_line_behind_a_selection_the_server_doesnt_take_isnt_sent() {
         "a line",
         paper
             .session
-            .send_chat(message(&Kind::Paper.line(12)), None),
+            .send_chat(message(&Kind::Paper.line(12)), Some(meant(WANTED))),
     )
     .await;
     assert_eq!(taken, Ok(()));
-    within("the line's record", async {
-        while !records(&paper, Kind::Paper).await.contains(&12) {
-            ticks_pass(&paper.session, 1).await;
+    is_recorded(&paper, Kind::Paper, 12, WANTED_ITEM).await;
+    assert!(!records(&paper, Kind::Paper).await.contains(&11));
+    within("disconnect", paper.session.disconnect()).await;
+}
+
+/// Paper takes no slot's name from a sleeping player, and says nothing of it: a
+/// line that's meant for that slot isn't sent, and out of the bed it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_a_line_behind_a_slot_selected_in_a_bed_on_paper() {
+    let bench = Bench::new(Server::start_paper().await, "paper").await;
+    bench.rcon("harness reset").await;
+    bench.rcon("harness confirm off").await;
+    let (x, y, z) = CHEST;
+    let pillow = x + 1;
+    for command in [
+        format!("setblock {x} {y} {z} minecraft:red_bed[facing=east,part=foot]"),
+        format!("setblock {pillow} {y} {z} minecraft:red_bed[facing=east,part=head]"),
+        "time set midnight".to_owned(),
+        // The night goes on, though everyone sleeps.
+        "gamerule minecraft:players_sleeping_percentage 101".to_owned(),
+    ] {
+        let answer = bench.rcon(&command).await;
+        eprintln!("RCON {command}: {answer}");
+    }
+    is_ready(&bench, OTHER).await;
+    let sleeps = async || {
+        let timer = format!("data get entity {NAME} SleepTimer");
+        !bench.rcon(&timer).await.trim().ends_with(" 0s")
+    };
+
+    let (x, y, z) = (f64::from(x) + 0.5, f64::from(y) + 0.3, f64::from(z) + 0.5);
+    bench.use_at(x, y, z).await;
+    within("the bot asleep", async {
+        while !sleeps().await {
+            ticks_pass(&bench.session, 1).await;
         }
     })
     .await;
-    let met = Kind::Paper.met(&paper).await;
-    assert_eq!(met.get(&12).map(String::as_str), Some(WANTED_ITEM));
-    assert!(!met.contains_key(&11), "{met:?}");
-    within("disconnect", paper.session.disconnect()).await;
+    // The bot hears of its bed at the end of the server's tick.
+    ticks_pass(&bench.session, 5).await;
+    bench.perform(select(WANTED)).await;
+    let line = message(&Kind::Paper.line(1));
+    let asleep = within("a line", bench.session.send_chat(line, Some(meant(WANTED)))).await;
+    let held = the_servers_held(&bench).await;
+    let slept_on = sleeps().await;
+    // Whatever hurts a sleeping player wakes it up.
+    bench.rcon(&format!("damage {NAME} 1")).await;
+    within("the bot awake", async {
+        while sleeps().await {
+            ticks_pass(&bench.session, 1).await;
+        }
+    })
+    .await;
+    let line = message(&Kind::Paper.line(2));
+    let awake = within("a line", bench.session.send_chat(line, Some(meant(WANTED)))).await;
+
+    assert!(slept_on, "it slept through the first line");
+    assert_eq!(held, OTHER, "Paper took no slot from the sleeping bot");
+    assert_eq!(asleep, Err(SessionError::SlotUnconfirmed));
+    assert_eq!(awake, Ok(()));
+    is_recorded(&bench, Kind::Paper, 2, WANTED_ITEM).await;
+    assert!(!records(&bench, Kind::Paper).await.contains(&1));
+    within("disconnect", bench.session.disconnect()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -385,6 +566,7 @@ async fn slow_a_line_behind_a_selection_on_paper() {
     let mut first = 1;
 
     let mut wrong = every_order(&bench, Kind::Paper, "idle", &mut first).await;
+    wrong.extend(a_line_on_each_side_of_a_selection(&bench, Kind::Paper, &mut first).await);
     // Nearly a whole tick: what comes in meanwhile is taken together, in the
     // wait for the next one.
     bench.rcon("harness busy 45").await;
@@ -408,6 +590,7 @@ async fn slow_a_line_behind_a_selection_on_vanilla() {
     let mut first = 1;
 
     let mut wrong = every_order(&bench, Kind::Vanilla, "idle", &mut first).await;
+    wrong.extend(a_line_on_each_side_of_a_selection(&bench, Kind::Vanilla, &mut first).await);
     // Four ticks a second: a packet waits for the next, a command doesn't.
     bench.rcon("tick rate 4").await;
     wrong.extend(every_order(&bench, Kind::Vanilla, "slowed", &mut first).await);
