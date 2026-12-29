@@ -16,8 +16,8 @@ exec 3<&0
 # of one, and not everything: Java sets it back to c at its start, so pages of mapped files stay in.
 echo 0 > /proc/self/coredump_filter
 
-# Half an hour at the very most, whatever becomes of the tool.
-timeout --kill-after=5 1800 java -XX:-CreateCoredumpOnCrash -Xmx512M -DskipUpdateCheck=true -jar /ViaProxy.jar cli "$@" < /tmp/console &
+# Half an hour at the very most, whatever becomes of the tool. (The rig alone sets another time.)
+timeout --kill-after=5 "${S7_LONGEST:-1800}" java -XX:-CreateCoredumpOnCrash -Xmx512M -DskipUpdateCheck=true -jar /ViaProxy.jar cli "$@" < /tmp/console &
 java=$!
 # The tool closes the input when it ends, and Docker does if the tool is killed.
 (cat <&3 > /tmp/console; kill "$java" 2> /dev/null) &

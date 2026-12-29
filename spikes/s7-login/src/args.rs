@@ -63,7 +63,12 @@ const AT_ONCE: &[&str] = &[
     "accept",
 ];
 
-pub fn read(args: impl Iterator<Item = String>) -> Result<Wish, String> {
+/// The longest stay, in seconds. The rig's is an hour, to see what grows; a real server gets no such visit.
+const LONGEST: u64 = 900;
+const LONGEST_IN_THE_RIG: u64 = 3600;
+
+pub fn read(args: impl Iterator<Item = String>, rig: bool) -> Result<Wish, String> {
+    let longest = if rig { LONGEST_IN_THE_RIG } else { LONGEST };
     let mut args = args.peekable();
     if args.next_if(|arg| arg == "--forget").is_some() {
         return match args.next() {
@@ -102,7 +107,7 @@ pub fn read(args: impl Iterator<Item = String>) -> Result<Wish, String> {
         Some(stay) => stay
             .parse()
             .ok()
-            .filter(|stay| (30..=900).contains(stay))
+            .filter(|stay| (30..=longest).contains(stay))
             .ok_or("--stay takes 30 to 900 seconds")?,
     };
     let trial = match (menu, stacks) {
@@ -180,11 +185,16 @@ mod tests {
     use super::*;
 
     fn typed(line: &str) -> Result<Wish, String> {
+        typed_in(line, false)
+    }
+
+    fn typed_in(line: &str, rig: bool) -> Result<Wish, String> {
         // `_` stands for a space inside one argument.
         read(
             line.split(' ')
                 .filter(|word| !word.is_empty())
                 .map(|word| word.replace('_', " ")),
+            rig,
         )
     }
 
@@ -236,6 +246,15 @@ mod tests {
             })
         );
         assert_eq!(typed("--forget"), Ok(Wish::Forget));
+    }
+
+    #[test]
+    fn only_the_rig_takes_a_stay_of_more_than_a_quarter_of_an_hour() {
+        let stay = |seconds: u64, rig| {
+            typed_in(&format!("--server mc.example.com --stay {seconds}"), rig).is_ok()
+        };
+        assert!(stay(900, false) && stay(900, true) && stay(1800, true) && stay(3600, true));
+        assert!(!stay(901, false) && !stay(1800, false) && !stay(3601, true) && !stay(29, true));
     }
 
     #[test]

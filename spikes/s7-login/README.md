@@ -249,6 +249,7 @@ bash rig/run.sh down proxied proxy   # the same server behind Velocity
 bash rig/run.sh down second lobby    # and a second server, to be moved to from the first
 bash rig/run.sh down secure https    # Geyser with a certificate
 bash rig/run.sh down plugin neither  # Geyser as a plugin in the server, which refuses /geyser
+bash rig/run.sh up kinds lively busy # which kinds of warnings come, at a stay of half an hour too
 bash rig/run.sh down
 ```
 

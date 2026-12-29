@@ -11,6 +11,8 @@ services:
       S7_ASK: "${S7_ASK:-distance}"
       # `group` is the control for the tool's own `single`.
       S7_SHIFT: "${S7_SHIFT:-single}"
+      # Longer than a real visit may last, for the cases `long` and `busy`.
+      S7_LONGEST: "4200"
     volumes:
       - trust:/trust:ro
 networks:
