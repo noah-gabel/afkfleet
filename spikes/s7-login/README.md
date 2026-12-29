@@ -206,10 +206,11 @@ Get-NetFirewallApplicationFilter | Where-Object Program -like '*\com.docker.back
 node --test spikes/s7-login/claims/adapters.test.mjs spikes/s7-login/claims/run.test.mjs spikes/s7-login/claims/rig/rig.test.mjs
 node spikes/s7-login/claims/rig/run.mjs image all            # made-up logins with a mark in every value
 node spikes/s7-login/claims/rig/run.mjs ours keep image compared   # our translator's own login, as the baseline
+node spikes/s7-login/claims/rig/run.mjs adapter              # the same login by the user's own way
 node spikes/s7-login/claims/rig/run.mjs down
 ```
 
-The second and the third start containers and refuse to run while another job has them. The rig stays on `127.0.0.1` and in Docker's own networks: no test takes an address of the PC's, so only the user's own run shows whether the game gets through. `claims/baseline.json` is our translator's login from the rig: names, types, formats, and digests of what our translator made up there.
+All but the first start containers and refuse to run while another job has them. The rig stays on `127.0.0.1` and in Docker's own networks, but for `adapter`: there the tool finds the address of Docker's and WSL's own adapter as it does for the user, and our translator's login goes there from a program on Windows. A container can't reach that address, so that program stands in for the game's own network part. Whether the game itself takes that way, only the user's run shows. `claims/baseline.json` is our translator's login from the rig: names, types, formats, and digests of what our translator made up there.
 
 ## The rig
 
