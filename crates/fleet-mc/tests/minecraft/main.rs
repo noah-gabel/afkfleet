@@ -49,3 +49,5 @@ mod scripted;
 mod slot_and_line;
 mod teardown;
 mod threads;
+#[cfg(feature = "fault-injection")]
+mod witness;
