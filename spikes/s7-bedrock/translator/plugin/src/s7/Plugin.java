@@ -1,10 +1,12 @@
 package s7;
 
 import java.lang.reflect.Field;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 import com.viaversion.viaversion.api.Via;
+import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.protocol.AbstractProtocol;
 import com.viaversion.viaversion.api.protocol.packet.PacketType;
 import com.viaversion.viaversion.api.protocol.packet.State;
@@ -14,9 +16,13 @@ import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ServerboundPackets
 import net.lenni0451.lambdaevents.EventHandler;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
+import net.raphimc.viabedrock.protocol.provider.SkinProvider;
 import net.raphimc.viaproxy.ViaProxy;
 import net.raphimc.viaproxy.plugins.ViaProxyPlugin;
 import net.raphimc.viaproxy.plugins.events.FillPlayerDataEvent;
+import net.raphimc.viaproxy.plugins.events.Proxy2ServerChannelInitializeEvent;
+import net.raphimc.viaproxy.plugins.events.types.ITyped;
+import org.cloudburstmc.netty.channel.nethernet.signaling.HttpSignalingSettings;
 
 /**
  * Spike S7: what ViaProxy's Bedrock side lacks for a bot, put in from a plugin, with ViaProxy's own
@@ -25,6 +31,8 @@ import net.raphimc.viaproxy.plugins.events.FillPlayerDataEvent;
  */
 public final class Plugin extends ViaProxyPlugin {
     private static final boolean LOGS = "1".equals(System.getenv("S7_LOG"));
+    /** "0" leaves the device's name out ({@link Login#device}). */
+    private static final String LABEL = System.getenv("S7_LABEL");
 
     private final AtomicBoolean on = new AtomicBoolean();
 
@@ -39,6 +47,14 @@ public final class Plugin extends ViaProxyPlugin {
     public void onEnable() {
         ViaProxy.EVENT_MANAGER.register(this);
         ViaProxy.EVENT_MANAGER.register(new Login());
+    }
+
+    /** Before a connection asks for the server's status. It's the transport's one client for all of them, so the first is enough. */
+    @EventHandler
+    public void onChannel(final Proxy2ServerChannelInitializeEvent event) throws ReflectiveOperationException {
+        if (event.getType() == ITyped.Type.PRE) {
+            Current.tell(HttpSignalingSettings.DEFAULT);
+        }
     }
 
     /** At the first login: ViaVersion fills a protocol's table when it's first used. */
@@ -63,8 +79,14 @@ public final class Plugin extends ViaProxyPlugin {
         for (final State state : State.values()) {
             wrap(down, state, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED, Answers::radius);
             wrap(down, state, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);
+            wrap(down, state, ClientboundBedrockPackets.NETWORK_SETTINGS, old -> Current::login);
         }
-        Login.honestDevice();
+        Via.getManager().getProviders().use(SkinProvider.class, new SkinProvider() {
+            @Override
+            public Map<String, Object> getClientPlayerSkin(final UserConnection user) {
+                return Login.device(Current.claims(super.getClientPlayerSkin(user), user), LABEL);
+            }
+        });
         System.out.println("S7: the plugin is on");
     }
 

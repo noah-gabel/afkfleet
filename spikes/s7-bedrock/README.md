@@ -16,6 +16,8 @@ the workspace, not linted, not tested, never part of a release.
 - `translator/`: ViaProxy's official release with the ViaBedrock in it, 127.0.0.1:25581, and
   **the plugin** (`plugin/src/s7/`):
   - `Login.java` gives a connection its login, one that nobody signed.
+  - `Current.java` puts right what ViaBedrock's login and the status request before it have in an outdated form.
+    Its tests (`plugin/test/`) run while the image is built.
   - `Screens.java` and `Menu.java` show the bot a menu as the server built it, with its own slots.
   - `Clicks.java` turns the bot's clicks into the requests a Bedrock client sends for them.
   - `Shifts.java` does the same for its shift-clicks, one or a whole batch.
