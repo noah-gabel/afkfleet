@@ -13,7 +13,7 @@ import { type Hand, useHand, type Way } from "../hand";
 import type { Camera } from "../land/Picture";
 import { GameWords, PlayButton } from "../Playing";
 import { Grip, Shown } from "../Shown";
-import { Box, Fills, HowDrawn, Lines, NoView, ON_IT, OnView, Tools } from "../Stage";
+import { Box, Fills, HowDrawn, Lines, NoView, OnIt, OnView, Tools } from "../Stage";
 import { useStream } from "../stream";
 
 type Look = Omit<Camera, "isEased">;
@@ -101,9 +101,9 @@ function Foot({
     <div className="pointer-events-none absolute inset-x-2 top-11 bottom-2 z-10 flex flex-col justify-end gap-1.5">
       <div className="flex min-h-0 flex-1 items-end justify-between gap-3">
         {hasGame ? (
-          <div className={cx("contents", ON_IT)}>
+          <OnIt>
             <LastLines bot={bot} />
-          </div>
+          </OnIt>
         ) : (
           <span />
         )}
@@ -111,10 +111,9 @@ function Foot({
           <GameWords bot={bot} onPicture />
         </div>
       </div>
-      <div
+      <OnIt
         className={cx(
           "grid shrink-0 items-end gap-2",
-          ON_IT,
           hasGame ? "grid-cols-[1fr_minmax(0,20rem)_1fr]" : "grid-cols-[1fr_auto]",
         )}
       >
@@ -138,7 +137,7 @@ function Foot({
         >
           <PlayButton bot={bot} />
         </div>
-      </div>
+      </OnIt>
     </div>
   );
 }

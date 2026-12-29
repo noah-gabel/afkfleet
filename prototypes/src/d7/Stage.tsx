@@ -126,8 +126,17 @@ function FilledBar({ bot }: { bot: Bot }) {
   );
 }
 
-/** What stands on the picture itself: as in the dark, in both themes, each part on a ground of its own. */
-export const ON_IT = "dark surface-stage";
+/**
+ * What stands on the picture itself: as in the dark, in both themes, each part on a ground of its own. Two
+ * elements, since the dark theme's own colours would win over the picture's on the same one.
+ */
+export function OnIt({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <div className="dark contents">
+      <div className={cx("surface-stage", className ?? "contents")}>{children}</div>
+    </div>
+  );
+}
 
 /** The box a picture or a map is drawn in. `over`: the app's own panels, which keep the page's theme. */
 export function Box({
@@ -146,7 +155,7 @@ export function Box({
       data-name={name}
       className={cx("isolate overflow-hidden rounded-xl bg-view-off", className)}
     >
-      <div className={cx("contents", ON_IT)}>{children}</div>
+      <OnIt>{children}</OnIt>
       {over}
     </div>
   );
@@ -158,7 +167,7 @@ export function OnView({ className, ...props }: Omit<ComponentProps<"button">, "
     <button
       type="button"
       className={cx(
-        "pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-stage-panel px-2.5 text-note font-semibold whitespace-nowrap motion-fade control-size hover:bg-stage-head aria-disabled:cursor-default aria-disabled:text-(--muted-foreground) aria-disabled:hover:bg-stage-panel [&_svg]:size-4",
+        "pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-stage-panel px-2.5 text-note font-semibold whitespace-nowrap motion-fade control-size hover:bg-stage-head aria-disabled:cursor-default aria-disabled:text-game-fg/60 aria-disabled:hover:bg-stage-panel [&_svg]:size-4",
         className,
       )}
       {...props}
@@ -201,7 +210,7 @@ export function Tools({ bot, fill, kind }: { bot: Bot; fill: Fill; kind: "pictur
       ref={box}
       className="pointer-events-none absolute inset-x-2 top-2 bottom-2 z-20 flex flex-col items-end gap-1.5"
     >
-      <div className={cx("flex gap-1.5", ON_IT)}>
+      <OnIt className="flex gap-1.5">
         <OnView
           ref={opener}
           data-name="view-about"
@@ -221,7 +230,7 @@ export function Tools({ bot, fill, kind }: { bot: Bot; fill: Fill; kind: "pictur
           {fill.isFilled ? <Minimize2Icon aria-hidden /> : <Maximize2Icon aria-hidden />}
           {fill.isFilled ? "Back to the page" : "Fill the window"}
         </OnView>
-      </div>
+      </OnIt>
       {isOpen ? (
         <section
           data-name="view-leaves-out"

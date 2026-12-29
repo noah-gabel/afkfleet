@@ -95,7 +95,7 @@ export function MapAndWindow({ bot }: { bot: Bot }) {
               );
             },
           )}
-          <div data-name="window-lines" className="flex min-h-10 flex-col gap-0.5 text-note">
+          <div data-name="window-lines" className="flex min-h-10 flex-col gap-0.5 pb-1 text-note">
             {isOn ? <HowDrawn stream={stream} /> : null}
           </div>
         </div>
