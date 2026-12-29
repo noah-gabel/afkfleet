@@ -465,6 +465,22 @@ const CASES = {
       tool.report.slice(tool.report.indexOf("## 5.")),
     );
     clean(tool, made);
+    // Without a second try: the last thing the user reads mustn't blame the game's version.
+    const alone = new Tool("late-alone");
+    await alone.until("Ready.", 900);
+    play("late-alone", made, { files: { late: "" } });
+    await sleep(500);
+    docker(["rm", "--force", LISTENER]);
+    await alone.finish();
+    check(
+      "where nothing comes after it, the closing line doesn't blame the game's version",
+      alone.code === 1 &&
+        alone.said.includes("looked whether") &&
+        alone.said.includes("Restart Docker Desktop") &&
+        !alone.said.includes("updated itself"),
+      alone.said,
+    );
+    check("and there's no report", alone.fresh.length === 0, alone.fresh.join());
   },
   /** A real run refuses the made-up login, and a listener refuses the other kind's folder. */
   async places() {
