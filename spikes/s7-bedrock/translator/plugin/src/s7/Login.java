@@ -12,13 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.viaversion.viaversion.api.Via;
-import com.viaversion.viaversion.api.connection.UserConnection;
 import io.jsonwebtoken.Jwts;
 import io.netty.util.AttributeKey;
 import net.lenni0451.lambdaevents.EventHandler;
 import net.raphimc.viabedrock.api.util.ServerBlacklist;
-import net.raphimc.viabedrock.protocol.provider.SkinProvider;
 import net.raphimc.viabedrock.protocol.storage.AuthData;
 import net.raphimc.viabedrock.protocol.storage.HandshakeStorage;
 import net.raphimc.viaproxy.plugins.events.FillPlayerDataEvent;
@@ -63,16 +60,14 @@ public final class Login {
     /**
      * ViaBedrock's login calls itself a Windows PC with a mainboard of some maker. The bot is on none,
      * so the device's name says what it is. What else a login must hold stays as ViaBedrock has it.
+     *
+     * @param label "0" leaves the name as ViaBedrock has it, which only the login tool's user can ask for
      */
-    static void honestDevice() {
-        Via.getManager().getProviders().use(SkinProvider.class, new SkinProvider() {
-            @Override
-            public Map<String, Object> getClientPlayerSkin(final UserConnection user) {
-                final Map<String, Object> claims = super.getClientPlayerSkin(user);
-                claims.put("DeviceModel", "afkfleet bot");
-                return claims;
-            }
-        });
+    static Map<String, Object> device(final Map<String, Object> claims, final String label) {
+        if (!"0".equals(label)) {
+            claims.put("DeviceModel", "afkfleet bot");
+        }
+        return claims;
     }
 
     /** The login packet's token: the same key, with the name the bot joined by. */

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -52,6 +53,8 @@ public final class Entry extends ViaProxyPlugin {
     /** Commands of Velocity, BungeeCord and Waterdog that few other plugins have. */
     private static final Set<String> PROXIES = Set.of("server", "velocity", "glist", "greload", "bungee", "wdlist");
     private static final Duration PATIENCE = Duration.ofSeconds(10);
+    /** A number of its own for the first look, as the transport makes one for each connection. */
+    private static final String ID = Long.toUnsignedString(ThreadLocalRandom.current().nextLong());
 
     private final AtomicBoolean on = new AtomicBoolean();
     private volatile UserConnection user;
@@ -168,9 +171,10 @@ public final class Entry extends ViaProxyPlugin {
     // --- The first look at the server, without an account ---------------------------------------------
 
     /**
-     * Asks for the server's status the way the transport's own signaling does before a join: HTTPS with
-     * the certificate checked, and plain HTTP only where the port doesn't speak TLS. ViaProxy's own ping
-     * takes any certificate, so it would call a server fine that the join then fails on.
+     * Asks for the server's status the way the transport's own signaling does before a join, and says the same
+     * of itself ({@link Current}): HTTPS with the certificate checked, and plain HTTP only where the port doesn't
+     * speak TLS. ViaProxy's own ping takes any certificate, so it would call a server fine that the join then
+     * fails on.
      */
     private static void look(final String host, final String port) {
         try {
@@ -204,7 +208,7 @@ public final class Entry extends ViaProxyPlugin {
     private static String status(final String scheme, final String host, final String port) throws IOException, InterruptedException {
         final HttpResponse<String> answer = HttpClient.newBuilder()
                 .connectTimeout(PATIENCE).followRedirects(HttpClient.Redirect.NEVER).build()
-                .send(HttpRequest.newBuilder(URI.create(scheme + "://" + host + ":" + port + "/v1/join")).timeout(PATIENCE).build(),
+                .send(HttpRequest.newBuilder(URI.create(scheme + "://" + host + ":" + port + "/v1/join?" + Current.query(ID))).timeout(PATIENCE).build(),
                         HttpResponse.BodyHandlers.ofString());
         if (answer.statusCode() == 404) {
             return "no status: notfound";

@@ -178,6 +178,11 @@ public final class Microsoft {
         return context;
     }
 
+    /** What a status request says of who asks: not the number, which is another one each time. */
+    private static String told(final String query) {
+        return query == null ? "" : "?" + query.replaceAll("\\bid=\\d+$", "id=N");
+    }
+
     private static void serve(final HttpExchange exchange) {
         try (exchange) {
             final String asked = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -186,7 +191,7 @@ public final class Microsoft {
             final Answer answer = silent ? new Answer("") : answer(exchange.getRequestURI().getPath(), asked);
             // The path alone: what was asked holds the markers.
             System.out.println(exchange.getRequestMethod() + " " + exchange.getRequestHeaders().getFirst("Host")
-                    + exchange.getRequestURI().getPath() + " " + answer.status());
+                    + exchange.getRequestURI().getPath() + (silent ? told(exchange.getRequestURI().getRawQuery()) : "") + " " + answer.status());
             if (answer.header() != null) {
                 exchange.getResponseHeaders().set("X-Err", answer.header());
             }

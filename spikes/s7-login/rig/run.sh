@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.." || exit 1
 root=$(cd ../.. && pwd)
 [ -e "$root/target/s7-login/account" ] && { echo "target/s7-login/account exists, and a real login may be in it: delete it first with cargo run --locked -- --forget"; exit 5; }
 lock=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/target/heavy-run.lock
-grep -qs s7-login "$lock" || { echo "the container slot isn't ours: $lock doesn't name s7-login"; exit 3; }
+grep -qsE '^s7-(login|claims)' "$lock" || { echo "the container slot isn't ours: $lock names neither s7-login nor s7-claims"; exit 3; }
 
 native() { cygpath -m "$1" 2> /dev/null || echo "$1"; }
 memory() {  # at least 10 GB free, before anything big
@@ -296,6 +296,14 @@ unnamed() {
   mode ok; visit unnamed --server empty.s7-rig-server.test:443; gone; ended
   has "$here/screen.txt" 'it answers and names no version, over HTTPS' "it's taken for a server"
   has "$here/screen.txt" 'the translator couldn.t connect to the server' "and the join ends as one that failed"
+  check "the first look and the join's own ask with the version and the protocol" \
+    "$(docker logs "$project-discovery-1" 2>&1 | grep -cE '^GET empty\.s7-rig-server\.test(:443)?/v1/join\?version=[0-9.]+&protocol=[0-9]+&id=N 200$')" 2
+}
+# A visit whose login doesn't name the device ours. That nothing else is another shows in the listener's rig (claims/, `label`).
+label() {
+  mode ok; visit label --server "$server" --stay 30 --no-device-label; gone; ended
+  has "$here/screen.txt" 'The login does NOT name its device' "it says so at its start"
+  has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4' "and the visit goes as any other"
 }
 # With Geyser serving HTTPS (`rig/run.sh secure` first).
 https() {
@@ -339,8 +347,8 @@ for what in "$@"; do
     plugin) memory; docker compose "${within[@]}" up -d --build --wait --remove-orphans paper discovery || exit 1 ;;
     # This project's own containers, network and volumes, and nobody else's.
     down) for set in plain proxied; do declare -n files=$set; docker compose "${files[@]}" --profile second down --volumes --remove-orphans; done ;;
-    all) login; kept; planted; refused; unanswered; short; moved; menu; menus; groups; kick; stopped; crash; nobody; unnamed; nocode ;;
-    login | kept | planted | refused | unanswered | short | moved | menu | menus | groups | kick | stopped | crash | dump | nobody | unnamed | nocode | proxy | lobby | neither | https) $what ;;
+    all) login; label; kept; planted; refused; unanswered; short; moved; menu; menus; groups; kick; stopped; crash; nobody; unnamed; nocode ;;
+    login | label | kept | planted | refused | unanswered | short | moved | menu | menus | groups | kick | stopped | crash | dump | nobody | unnamed | nocode | proxy | lobby | neither | https) $what ;;
     *) echo "no $what"; exit 2 ;;
   esac
 done

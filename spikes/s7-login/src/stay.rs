@@ -212,6 +212,7 @@ mod tests {
                 stay: Duration::from_secs(120),
                 trial,
                 keep: false,
+                label: true,
             };
             let shared = Shared::new(Log::new(&out, "test").unwrap(), &visit);
             shared.found(|found| {

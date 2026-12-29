@@ -1,0 +1,60 @@
+# Spike S7 (Plan.md P18.45): a listener for one Bedrock login. run.mjs starts it and gives it its
+# environment; it isn't meant to be started by hand.
+name: afkfleet-s7-claims
+
+services:
+  listener:
+    build:
+      context: .
+      target: listener
+    image: afkfleet-s7-claims:local
+    environment:
+      # real or rig: the listener writes into a folder of the same kind alone (Place.java).
+      S7_KIND: "${S7_KIND:?run.mjs starts this}"
+      S7_REPORT: "${S7_REPORT:?run.mjs starts this}"
+      # After so many minutes it ends, whatever happened.
+      S7_MINUTES: "${S7_MINUTES:?run.mjs starts this}"
+      # The address it tells the game for the connection's own part. Nothing it writes may have it (Listen.java).
+      S7_ADVERTISE: "${S7_ADVERTISE:-}"
+    ports:
+      - "127.0.0.1:19132:19132/tcp"
+      # One address, never all: run.mjs finds it at each start and says it to nobody. The game can't reach
+      # 127.0.0.1 with this part (README.md).
+      - "${S7_UDP:?run.mjs starts this}:19132:19132/udp"
+    # No names, and a way out that leads nowhere (`networks` below).
+    dns: ["127.0.0.1"]
+    networks: [alone]
+    volumes:
+      # The one folder of the PC's it sees. The report is all it writes there.
+      - type: bind
+        source: "${S7_OUT:?run.mjs starts this}"
+        target: /out
+    # Docker keeps no copy of what it writes, which is a word at a time (Listen.java).
+    logging:
+      driver: none
+    read_only: true
+    tmpfs:
+      # Its transport unpacks a native library here and loads it.
+      - "/tmp:uid=1000,gid=1000,mode=0700,exec"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # No copy of its memory on Windows' disk: exactly 1 makes Linux write no dump at all (../compose.yaml).
+    ulimits:
+      core: 1
+    mem_limit: 768m
+    # The same as the memory: none of it goes to the swap file.
+    memswap_limit: 768m
+    pids_limit: 128
+
+networks:
+  # `internal: true` would also take the published ports away, and without address translation alone a container
+  # still gets out on Docker Desktop (seen in the rig, 2026-12-29). So whatever it sends to the outside goes to an
+  # address that nobody has, and Docker gives it to nobody. What comes in through the published ports comes from
+  # the network's own first address, so the answers find their way. The rig's case "held" looks at all of this.
+  alone:
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 10.213.77.0/28
+          aux_addresses:
+            DefaultGatewayIPv4: 10.213.77.14

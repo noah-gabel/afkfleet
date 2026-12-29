@@ -10,10 +10,13 @@ ADD --checksum=sha256:d2e5a69bea90e3b5d9e1c8be182070f9af22b008d1ba2ddae998bd3961
     https://github.com/ViaVersion/ViaProxy/releases/download/v3.5.1/ViaProxy-3.5.1.jar \
     /ViaProxy.jar
 COPY --from=rig plugin/src /plugin/src
+COPY --from=rig plugin/test /plugin/test
 COPY src /plugin/src
 COPY viaproxy.yml /out/viaproxy.yml
 RUN --network=none set -eu; \
     javac --release 17 -encoding UTF-8 -cp /ViaProxy.jar -d /out $(find /plugin/src -name '*.java'); \
+    javac -encoding UTF-8 -cp /ViaProxy.jar:/out -d /tests $(find /plugin/test -name '*.java'); \
+    java -cp /ViaProxy.jar:/out:/tests s7.Tests; \
     jar --create --file /s7-login.jar -C /out .
 
 FROM jdk
