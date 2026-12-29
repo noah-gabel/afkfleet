@@ -4,12 +4,12 @@
 //   node spikes/s7-login/claims/run.mjs --rig    a made-up one, into target/s7-claims-rig/ (rig/run.mjs)
 // The user alone, once, and only if the first doesn't get the real game through (README.md):
 //   node spikes/s7-login/claims/run.mjs --open-to-my-home-network-once
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { changed, home, outward, Refused, rules, wsl } from "./adapters.mjs";
+import { changed, home, outward, physical, Refused, rules, wsl } from "./adapters.mjs";
 
 export { Refused };
 
@@ -17,16 +17,19 @@ const HERE = import.meta.dirname;
 const ROOT = resolve(HERE, "../../..");
 export const ADDRESS = "127.0.0.1";
 export const PORT = 19132;
+/** The game this is for, as its title screen says it. The listener says that it's a server of this version. */
+const GAME = "26.70";
 /** Long on purpose: nobody types it by accident. Nothing else turns it on. */
 const HOME = "--open-to-my-home-network-once";
 
 /** The listener's words (Listen.java), and what they mean. It has no others, and no other line is shown. */
 const WORDS = {
-  LISTENING: `Ready. In Minecraft, add a server with the address ${ADDRESS} and the port ${PORT}, and join it.`,
+  LISTENING: `Ready. In Minecraft ${GAME}, add a server with the address ${ADDRESS} and the port ${PORT}, and join it.`,
   STATUS: "The game looked whether the server is there.",
   JOINING: "The game asks to join.",
   CLOCK: "The game's token isn't valid at this time by the clock in Docker. That clock can be wrong after the PC slept.",
-  REFUSED: "The listener turned the game's offer for the connection down, so the game can't get in this time.",
+  REFUSED:
+    "The listener turned the game's offer for the connection down, so the game can't get in this time. Restart Docker Desktop and run this once more. The way over the home network doesn't help here.",
   CONNECTED: "The connection is up.",
   LOGIN: "The login arrived.",
   WRITTEN: "It was read. The game can be closed.",
@@ -65,34 +68,46 @@ export function read(args, env) {
  */
 const CANCEL = "If Windows asks whether Docker may be reached from networks, click Cancel: the game is on this PC, and nobody else has to get in.";
 
-/** Says that the exception was used. It holds nothing but that. */
-const used = (root) => join(root, "target", "s7-claims-build", "home-network-used");
+/**
+ * The file that says the exception was used. It holds nothing but that, and lies in the git folder that all
+ * worktrees of this repository share, so that the one run counts in each of them.
+ */
+function used(root) {
+  const git = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8", windowsHide: true });
+  const shared = git.status === 0 ? git.stdout.trim() : "";
+  if (!shared) throw new Refused("Nothing was started: git doesn't say where this repository keeps its own files, and this has to be noted there, as it's for one run.");
+  return join(shared, "afkfleet-s7-home-network-used");
+}
 
 /**
  * Where the connection's own part (UDP) listens, and for how long. The way in (TCP) is always `ADDRESS`.
- * @param pc what there is to know of this PC: its adapters, and the address it reaches the outside from
+ * @param pc what there is to know of this PC: its adapters, the address it reaches the outside from, and which
+ *           adapters are real network cards
  * @param ask puts a question to whoever sits there, and gives the answer
  */
 export async function choose({ rig, open, adapter }, { root, pc, ask, say }) {
   // One case of the rig's goes the user's own way instead (rig/run.mjs adapter).
   if (rig && !adapter) return { udp: ADDRESS, advertise: "", minutes: 30 };
   if (!open) {
-    const udp = wsl(await pc.adapters());
+    const udp = wsl(await pc.adapters(), await pc.outward());
     say(CANCEL);
     return { udp, advertise: udp, minutes: 30 };
   }
-  if (existsSync(used(root))) throw new Refused(`Nothing was started: this was allowed for one run, and that run was made. To allow it once more, delete ${used(root)}`);
-  const { name, address: udp } = home(await pc.adapters(), await pc.outward());
+  const once = used(root);
+  if (existsSync(once)) throw new Refused(`Nothing was started: this was allowed for one run, and that run was made. To allow it once more, delete ${once}`);
+  const { name, address: udp } = home(await pc.adapters(), await pc.outward(), await pc.physical());
   say(`This is the exception, allowed for ONE run because the real game didn't get through without it.
 
 What opens: port ${PORT} over UDP, on one address of this PC, the one that its network adapter "${name}" has in your
 home network. No other address, and nothing on your router. While it's open, every device in your home network can
 reach that port. The way in (TCP) stays on ${ADDRESS}.
 For how long: until one login arrived, and for five minutes at the most.
+A VPN must be off: some pass for an ordinary network card, and the port would then be open in the VPN's network
+instead. If one is on, answer no, switch it off and start again.
 ${CANCEL}
 `);
-  if ((await ask('Type "yes" to open it: ')) !== "yes") throw new Refused("Nothing was started.");
-  return { udp, advertise: udp, minutes: 5, once: true };
+  if ((await ask('Is every VPN off, and shall it open? Type "yes": ')) !== "yes") throw new Refused("Nothing was started.");
+  return { udp, advertise: udp, minutes: 5, once };
 }
 
 export function place(root, rig) {
@@ -131,10 +146,10 @@ export function stamp(now) {
  * @param say    where the sentences go
  * @param to     what {@link choose} chose
  * @param firewall reads the firewall's rules for Docker
+ * @param folder where the report goes. The rig alone names one: the command line has no word for it
  * @returns the exit code: 0 only with a report
  */
-export async function visit({ docker, root, rig, over, raw, say, signal, to, firewall, now = new Date(), minute = 60_000 }) {
-  const folder = place(root, rig);
+export async function visit({ docker, root, rig, over, raw, say, signal, to, firewall, folder = place(root, rig), now = new Date(), minute = 60_000 }) {
   prepare(folder, rig);
   const project = `afkfleet-s7-claims${rig ? "-rig" : ""}`;
   const container = `${project}-listener`;
@@ -156,19 +171,25 @@ export async function visit({ docker, root, rig, over, raw, say, signal, to, fir
       child.on("close", (code) => done(code ?? -1));
     });
 
+  if (signal?.aborted) return say("Stopped. Nothing was started."), 1;
   // No login exists yet, so what the build says goes into a file as it is.
   const logs = join(root, "target", "s7-claims-build");
   mkdirSync(logs, { recursive: true });
   const log = openSync(join(logs, "build.log"), "w");
   say("Building the listener (some minutes the first time) …");
-  const built = await ended(compose(["build", "listener"], ["ignore", log, log]));
+  const building = compose(["build", "listener"], ["ignore", log, log]);
+  const halt = () => end(building);
+  signal?.addEventListener("abort", halt, { once: true });
+  const built = await ended(building);
+  signal?.removeEventListener("abort", halt);
   closeSync(log);
+  if (signal?.aborted) return say("Stopped. Nothing was started."), 1;
   if (built === -1) return say("`docker` can't be started: is Docker Desktop installed?"), 1;
   if (built !== 0) return say(`It can't be built: ${join(logs, "build.log")} says why (does Docker run?).`), 1;
 
   const before = to.udp === ADDRESS ? null : await firewall();
   if (signal?.aborted) return say("Stopped. Nothing was started."), 1;
-  if (to.once) writeFileSync(used(root), "The one run on the home network's address was started.\n");
+  if (to.once) writeFileSync(to.once, "The one run on the home network's address was started.\n");
   const child = compose(["run", "--rm", "-T", "--service-ports", "--name", container, "listener"], ["pipe", "pipe", "pipe"], to);
   child.stdin.on("error", () => {});
   // The listener keeps the time itself. This is for the day it doesn't.
@@ -207,7 +228,7 @@ export async function visit({ docker, root, rig, over, raw, say, signal, to, fir
   clearTimeout(limit);
   await read;
   if (rawly !== undefined) closeSync(rawly);
-  if (to.once && !said.has("LISTENING")) rmSync(used(root), { force: true }); // it never listened
+  if (to.once && !said.has("LISTENING")) rmSync(to.once, { force: true }); // it never listened
   await ended(compose(["down", "--remove-orphans"], "ignore"));
 
   if (to.udp !== ADDRESS) {
@@ -224,12 +245,20 @@ export async function visit({ docker, root, rig, over, raw, say, signal, to, fir
     say(`\nThe report: ${join(folder, report)}\nRead it yourself before you pass it on. Nothing of it is shown here.`);
     return 0;
   }
+  if (said.has("STATUS") && !said.has("JOINING"))
+    say(`The game saw the listener and didn't ask to join. If you did join it: is the game still ${GAME}, or has it updated itself? The listener says that it's 1.${GAME}, and another version may call it outdated.`);
   if (signal?.aborted) say("Stopped. Nothing was written.");
   else if (!last) {
     say("The listener ended without a report.");
     if (!said.has("LISTENING")) for (const line of early.slice(-5)) say(`  ${line}`);
   }
   return 1;
+}
+
+/** Ends a program of ours and all it started: `docker compose build` is several, and Windows ends only the one. */
+function end(child) {
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
+  else child.kill();
 }
 
 /** Only somebody at a terminal can answer. */
@@ -245,19 +274,25 @@ function ask(question) {
   });
 }
 
-if (import.meta.main) {
+/**
+ * One run, as the command line asks for it.
+ * @param more a folder of the rig's (rig/real.mjs); from the command line there's never one
+ */
+export async function main(args, env, more = {}) {
   const stopped = new AbortController();
   process.on("SIGINT", () => stopped.abort());
   process.on("SIGTERM", () => stopped.abort());
   try {
-    const run = read(process.argv.slice(2), process.env);
+    const run = read(args, env);
     console.log(run.rig ? "A run of the rig, with a made-up login." : "This takes ONE login of Minecraft's on this PC, writes down which claims it has, and ends. Ctrl-C stops it.");
-    const pc = { adapters: networkInterfaces, outward };
+    const pc = { adapters: networkInterfaces, outward, physical };
     const to = await choose(run, { root: ROOT, pc, ask, say: console.log });
-    process.exitCode = await visit({ ...run, to, firewall: rules, docker: ["docker"], root: ROOT, say: console.log, signal: stopped.signal });
+    process.exitCode = await visit({ ...run, to, firewall: rules, docker: ["docker"], root: ROOT, say: console.log, signal: stopped.signal, ...more });
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     console.error(error.message);
     process.exitCode = 2;
   }
 }
+
+if (import.meta.main) await main(process.argv.slice(2), process.env);
