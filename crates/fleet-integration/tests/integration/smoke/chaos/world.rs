@@ -139,18 +139,21 @@ pub(crate) struct Released {
 /// The agent of the last release, which every agent of this one must stand
 /// beside until it's updated (Plan.md P15.29). The three move together: the
 /// next last release brings its agent's digest, its version and the
-/// Minecraft version that agent speaks. v0.4.1's runs every script API level
-/// there is (1 to 3) and knows no live facts.
+/// Minecraft version that agent speaks. v0.5.0's runs every script API level
+/// there is (1 to 3) and sends its bots' live facts.
 pub(crate) const LAST_RELEASE: Released = Released {
-    agent: "ghcr.io/noah-gabel/afkfleet-agent:0.4.1@sha256:257c6ed9595083e7e0064decf865ddcac1e6f384fcfebec3fe326673d80fd0a4",
-    version: "0.4.1",
+    agent: "ghcr.io/noah-gabel/afkfleet-agent:0.5.0@sha256:9657f2edf13980f5ded844404a0c7b2bd8d35006c7ea8d1ca58c4ab8d41526ad",
+    version: "0.5.0",
     minecraft: "26.4.1",
 };
 
 /// The newest released agent that doesn't run script API level 3: v0.3.0's,
-/// which runs levels 1 and 2. It stays here when the last release moves on,
-/// since no later release's agent is below a level, and the server's gate
-/// for one is held against a real agent only by this image (ADR-0058, S7).
+/// which runs levels 1 and 2 and knows no live facts. It stays here when the
+/// last release moves on, since no later release's agent is below a level,
+/// and the server's gate for one is held against a real agent only by this
+/// image (ADR-0058, S7). Since v0.5.1 that holds for the live facts too:
+/// v0.4.1's agent was the last that knew none, and stood here as the last
+/// release for v0.5.0 alone (ADR-0063, F5).
 pub(crate) const BELOW_LEVEL_3: Released = Released {
     agent: "ghcr.io/noah-gabel/afkfleet-agent:0.3.0@sha256:1c7cf7be2be73f9079e1305ce3b51fac6dd969c06be2e5b74aa6123eb46c5714",
     version: "0.3.0",
@@ -1112,15 +1115,15 @@ mod tests {
     }
 
     #[test]
-    fn the_last_release_is_older_than_this_one_and_runs_level_3_on_this_releases_minecraft() {
-        // v0.4.1 is the first release whose agent runs level 3, and the
-        // first that speaks 26.4.1.
+    fn the_last_release_is_older_than_this_one_and_sends_live_facts_on_this_releases_minecraft() {
+        // v0.5.0 is the first release whose agent sends live facts; it runs
+        // level 3 and speaks 26.4.1, as v0.4.1's did first.
         assert!(
             numbers(LAST_RELEASE.version) < numbers(env!("CARGO_PKG_VERSION")),
             "{LAST_RELEASE:?}"
         );
         assert!(
-            numbers(LAST_RELEASE.version) >= [0, 4, 1],
+            numbers(LAST_RELEASE.version) >= [0, 5, 0],
             "{LAST_RELEASE:?}"
         );
         assert_eq!(LAST_RELEASE.minecraft, VERSION);
