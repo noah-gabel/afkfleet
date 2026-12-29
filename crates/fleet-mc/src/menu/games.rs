@@ -6,7 +6,8 @@
 //! one: it would run a line that still waits with an item of its own. So a call
 //! of the session's that may wait notes the game it was asked for in, or is
 //! handed the one its mode saw, and its job on the host thread does nothing in
-//! another.
+//! another. What goes on by itself after its job is over, a search for a minecart,
+//! keeps the game with it and ends in another one.
 //!
 //! The host thread counts, as it reads the server's packets, and the session's
 //! callers read the count from their own threads, without a job. A call made in

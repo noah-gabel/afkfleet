@@ -110,6 +110,8 @@ use azalea::world::{WorldName, Worlds};
 use azalea::ecs as bevy_ecs;
 use tracing::debug;
 
+use crate::menu::Games;
+
 pub(crate) use self::enter::mount;
 pub(crate) use self::glide::in_the_air;
 pub(crate) use self::passengers::Passengers;
@@ -208,6 +210,8 @@ impl Plugin for RidingPlugin {
         // physics.
         app.add_message::<ReceiveGamePacketEvent>()
             .init_resource::<glide::HeldUp>()
+            // The menus' plugin counts the games in the same resource.
+            .init_resource::<Games>()
             // The bot has its index of who sits where from the moment
             // azalea spawns it, and loses it with its entity.
             .add_observer(|spawned: On<Add<LocalEntity>>, mut commands: Commands| {

@@ -2781,3 +2781,102 @@ async fn a_selection_behind_a_text_goes_out_after_the_wait_where_the_server_neve
     );
     assert_eq!(count(&handed, Way::HotbarSlot), 1, "{handed:?}");
 }
+
+// --- What goes on by itself as a proxy moves the bot (P18.37) ---
+
+const CART: MinecraftEntityId = MinecraftEntityId(77);
+
+impl Scene {
+    /// The server shows the bot a minecart within its reach, and hears that the
+    /// bot's client has loaded.
+    fn has_a_minecart_beside_it(&mut self) {
+        let mut world = self.client.ecs.write();
+        let cart = world
+            .spawn(EntityBundle::new(
+                uuid::Uuid::from_u128(77),
+                CART,
+                FEET + Vec3::new(1.0, 0.0, 0.0),
+                EntityKind::Minecart,
+                WorldName::new("minecraft:overworld"),
+            ))
+            .id();
+        world
+            .get_mut::<EntityIdIndex>(self.bot)
+            .unwrap()
+            .insert(CART, cart);
+        world.entity_mut(self.bot).insert(HasClientLoaded);
+    }
+
+    /// The minecarts the bot clicked since the last call, in order.
+    fn clicked(&self) -> Vec<MinecraftEntityId> {
+        self.handed()
+            .into_iter()
+            .filter_map(|packet| match packet {
+                ServerboundGamePacket::Interact(click) => Some(click.entity_id),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A mount with no minecart in reach looks for one for ten seconds. Asked for on the
+/// last server, it gets the bot into none on the next one, however the bot came
+/// there.
+#[rstest]
+#[case::a_move(is_moved)]
+#[case::a_login_into_the_running_game(|scene: &mut Scene| scene.receives(&login(BOT)))]
+#[tokio::test]
+async fn a_search_for_a_minecart_ends_with_the_server_it_was_asked_on(
+    #[case] moves: impl FnOnce(&mut Scene),
+) {
+    let mut scene = Scene::in_the_game();
+    let seen = scene.session.game();
+    let mounted = within(scene.session.perform_in(seen, GameAction::Mount)).await;
+    scene.frames(3);
+
+    moves(&mut scene);
+    scene.is_placed();
+    scene.has_a_minecart_beside_it();
+    scene.frames(3);
+
+    assert_eq!((mounted, scene.clicked()), (Ok(()), vec![]));
+}
+
+/// A search asked for on the next server goes on there, also one that takes the place
+/// of the last server's.
+#[rstest]
+#[tokio::test]
+async fn a_search_for_a_minecart_asked_for_behind_a_move_finds_one_there(
+    #[values(false, true)] one_before: bool,
+) {
+    let mut scene = Scene::in_the_game();
+    if one_before {
+        within(scene.session.perform(GameAction::Mount))
+            .await
+            .unwrap();
+    }
+    is_moved(&mut scene);
+    scene.is_placed();
+    let seen = scene.session.game();
+
+    let mounted = within(scene.session.perform_in(seen, GameAction::Mount)).await;
+    scene.frames(3);
+    scene.has_a_minecart_beside_it();
+    scene.frames(3);
+
+    assert_eq!((mounted, scene.clicked()), (Ok(()), vec![CART]));
+}
+
+/// A respawn is no move: the bot is on the same server, and still wants in.
+#[tokio::test]
+async fn a_search_for_a_minecart_goes_on_over_a_respawn() {
+    let mut scene = Scene::in_the_game();
+    let mounted = within(scene.session.perform(GameAction::Mount)).await;
+
+    scene.receives(&respawn());
+    scene.is_placed();
+    scene.has_a_minecart_beside_it();
+    scene.frames(3);
+
+    assert_eq!((mounted, scene.clicked()), (Ok(()), vec![CART]));
+}
