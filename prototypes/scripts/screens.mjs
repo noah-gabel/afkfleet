@@ -753,6 +753,11 @@ const paint = (how) => (page) =>
 const WHITE = paint("brightness(0) invert(1)");
 const BLACK = paint("brightness(0)");
 const SAM = [make("sam plays as this bot"), wait(500)];
+/** A press on what's off, which then says why. */
+const pressOff = (name) => (page) =>
+  named(page, name)
+    .first()
+    .evaluate((one) => one.click());
 /** A button that has just become another one takes no press for a moment. */
 const IN = [press("play-as"), wait(600), game("Your Minecraft joins"), wait(600)];
 const AWAY = [...IN, game("Walk 40 blocks away"), press("give-back"), wait(500)];
@@ -818,7 +823,7 @@ const D7 = [
   [
     "D7, sam plays and the job's room",
     d7("b", { room: "job" }),
-    [...SAM, press("quick-action"), wait(300)],
+    [...SAM, pressOff("quick-action"), wait(300)],
   ],
   ["D7, sam plays and the inventory's room", d7("b", { room: "inventory" }), SAM],
   ["D7, sam plays and the chat's room", d7("b", { room: "chat" }), SAM],
