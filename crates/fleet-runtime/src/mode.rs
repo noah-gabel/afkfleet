@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use fleet_core::live::{LivePart, LiveParts};
-use fleet_core::mc::{SessionError, SessionHandle};
+use fleet_core::mc::{Game, SessionError, SessionHandle};
 use fleet_core::mode::{
     GameAction, HotbarSlot, ModeBody, ModeDefinition, ModePlan, PlanTick, PlannedAction,
 };
@@ -303,16 +303,22 @@ impl<S: SessionHandle> ModeRunner<S> {
     ///
     /// Chat may take seconds, as while it can't be signed yet, so a change of
     /// the mode `definition` ends a slot's wait for it: the slot isn't selected
-    /// then.
+    /// then. Nothing but letting go is done on another server than the one the
+    /// bot was on as the actions began (`perform_for`; Plan.md P18.37).
     async fn perform_all(
         &mut self,
         actions: Vec<PlannedAction>,
         definition: &ModeDefinition,
     ) -> ControlFlow<()> {
-        let mut order = LineOrder::default();
-        if chat_comes_first(&actions) {
-            order = LineOrder::with(self.in_hand().await);
-        }
+        // Before the session is asked anything: a proxy may move the bot
+        // meanwhile.
+        let game = self.session.game();
+        let slot = if chat_comes_first(&actions) {
+            self.in_hand().await
+        } else {
+            None
+        };
+        let mut order = LineOrder::with(game, slot);
         for action in actions {
             match action {
                 PlannedAction::Game(action) => {
@@ -334,7 +340,7 @@ impl<S: SessionHandle> ModeRunner<S> {
                             continue;
                         }
                     }
-                    let performed = self.session.perform(action).await;
+                    let performed = perform_for(&self.session, order.game(), action).await;
                     if let Some(slot) = selected {
                         order.selected(slot, performed);
                     }
@@ -354,7 +360,8 @@ impl<S: SessionHandle> ModeRunner<S> {
                     // The selection's failure was logged as itself.
                     debug!(%error, "mode chat skipped: the hotbar slot before it wasn't selected");
                 }
-                PlannedAction::Chat(message) => match self.chat.queue(message, order.meant()) {
+                PlannedAction::Chat(message) => match self.chat.queue(message, Some(order.meant()))
+                {
                     Ok(line) => order.queued(line),
                     // The queue closes when the session goes, so this is no
                     // fault worth a warning (ADR-0013).
@@ -388,6 +395,55 @@ impl<S: SessionHandle> ModeRunner<S> {
     }
 }
 
+/// Performs `action` in `session` as a mode asks for it: in `game` alone, the one
+/// the mode saw. Behind a wait a proxy may have moved the bot meanwhile, and the
+/// next server has another world and other items: there it's
+/// [`SessionError::NotInWorld`], and nothing is done (Plan.md P18.37).
+///
+/// What only lets go is for no game, so that it's never refused for a move.
+pub(crate) async fn perform_for<S: SessionHandle>(
+    session: &S,
+    game: Game,
+    action: GameAction,
+) -> Result<(), SessionError> {
+    if lets_go(action) {
+        session.perform(action).await
+    } else {
+        session.perform_in(game, action).await
+    }
+}
+
+/// Whether `action` does nothing but let go of a key or a button. A bot that
+/// holds none has nothing to let go of, so it's right on every server.
+///
+/// A look is none of them: it's a direction or a point the mode chose for what it
+/// saw, and the next server puts the bot somewhere else. Nor is getting out of a
+/// vehicle, which presses the sneak key.
+const fn lets_go(action: GameAction) -> bool {
+    match action {
+        GameAction::ReleaseAll
+        | GameAction::ReleaseKeys
+        | GameAction::Release(_)
+        | GameAction::HoldUse { on: false }
+        | GameAction::Sneak { on: false } => true,
+        GameAction::Look { .. }
+        | GameAction::Turn { .. }
+        | GameAction::LookAtPosition(_)
+        | GameAction::Jump
+        | GameAction::Sneak { on: true }
+        | GameAction::SwingArm
+        | GameAction::UseItem
+        | GameAction::HoldUse { on: true }
+        | GameAction::AttackFacingEntity
+        | GameAction::SelectHotbarSlot { .. }
+        | GameAction::Press(_)
+        | GameAction::Tap(_)
+        | GameAction::HoldUntilUsed
+        | GameAction::Mount
+        | GameAction::Dismount => false,
+    }
+}
+
 /// Whether chat among `actions` stands behind no selection of a hotbar slot, so
 /// that it's meant for the one the bot has already.
 fn chat_comes_first(actions: &[PlannedAction]) -> bool {
@@ -414,5 +470,51 @@ async fn stopped(stop: Option<&CancellationToken>) {
     match stop {
         Some(stop) => stop.cancelled().await,
         None => core::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fleet_core::script::{Input, Key, MouseButton, Position};
+    use rstest::rstest;
+
+    use super::*;
+
+    const KEY: Input = Input::Key(Key::Forward);
+    const BUTTON: Input = Input::Mouse(MouseButton::Right);
+
+    /// What these do is right on every server.
+    #[rstest]
+    #[case::everything(GameAction::ReleaseAll)]
+    #[case::every_key(GameAction::ReleaseKeys)]
+    #[case::a_key(GameAction::Release(KEY))]
+    #[case::a_button(GameAction::Release(BUTTON))]
+    #[case::the_use_button(GameAction::HoldUse { on: false })]
+    #[case::the_sneak_key(GameAction::Sneak { on: false })]
+    fn letting_go_is_for_no_game(#[case] action: GameAction) {
+        assert!(lets_go(action));
+    }
+
+    /// And these are for what the mode saw.
+    #[rstest]
+    #[case::a_look(GameAction::Look { yaw: 0.0, pitch: 0.0 })]
+    #[case::a_turn(GameAction::Turn { yaw: 0.0, pitch: 0.0 })]
+    #[case::a_look_at_a_point(GameAction::LookAtPosition(Position::try_new(1.0, 2.0, 3.0).unwrap()))]
+    #[case::a_jump(GameAction::Jump)]
+    #[case::sneaking(GameAction::Sneak { on: true })]
+    #[case::a_swing(GameAction::SwingArm)]
+    #[case::a_use(GameAction::UseItem)]
+    #[case::a_held_use(GameAction::HoldUse { on: true })]
+    #[case::an_attack(GameAction::AttackFacingEntity)]
+    #[case::a_slot(GameAction::SelectHotbarSlot { slot: HotbarSlot::FIRST })]
+    #[case::a_held_key(GameAction::Press(KEY))]
+    #[case::a_held_button(GameAction::Press(BUTTON))]
+    #[case::a_tapped_key(GameAction::Tap(KEY))]
+    #[case::a_tapped_button(GameAction::Tap(BUTTON))]
+    #[case::a_use_until_the_item_is_used(GameAction::HoldUntilUsed)]
+    #[case::into_a_minecart(GameAction::Mount)]
+    #[case::out_of_it(GameAction::Dismount)]
+    fn every_other_action_is_for_the_game_the_mode_saw(#[case] action: GameAction) {
+        assert!(!lets_go(action));
     }
 }

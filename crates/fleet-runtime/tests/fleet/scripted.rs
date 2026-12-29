@@ -1379,6 +1379,254 @@ fn holding(facts: &Snapshot, slot: u8) -> Snapshot {
     Snapshot::new(bot, Vec::new(), facts.blocks().clone())
 }
 
+/// What the script's log says of the line `name` from before a proxy moved the
+/// bot.
+fn for_the_last_server(name: &str) -> ScriptLog {
+    ScriptLog::NotSent {
+        key: key(name),
+        reason: NotSent::Failed(ChatFailure::NotInWorld),
+    }
+}
+
+/// The first line waits in the session as a proxy moves the bot, and the second
+/// one behind it in the bot's chat queue. The next server gives the bot the same
+/// slot, with another item in it: neither line is for that one (Plan.md P18.37).
+#[tokio::test(start_paused = true)]
+async fn a_line_that_waits_in_the_queue_as_the_bot_is_moved_isnt_sent_on_the_next_server() {
+    let calls = "chat.send(\"hello\");\nchat.send(\"balance\");";
+    let (mut harness, controller) = after_a_second(calls).await;
+    controller.delay_chat(ms(400));
+    pass(ms(1_100)).await;
+    let _ = logged(&mut harness);
+
+    controller.moves();
+    pass(secs(1)).await;
+
+    assert_eq!(controller.meant(), []);
+    assert_eq!(
+        logged(&mut harness),
+        [for_the_last_server("hello"), for_the_last_server("balance")]
+    );
+}
+
+/// A selection that waits for the line before it was for the last server's
+/// items, and so is the line behind the selection.
+#[tokio::test(start_paused = true)]
+async fn a_slot_that_waits_for_a_line_as_the_bot_is_moved_isnt_selected_on_the_next_server() {
+    let calls = "chat.send(\"hello\");\nhotbar.select(4);\nchat.send(\"balance\");";
+    let (mut harness, controller) = after_a_second(calls).await;
+    let before = done(&controller).len();
+    controller.delay_chat(ms(400));
+    pass(ms(1_100)).await;
+    let _ = logged(&mut harness);
+
+    controller.moves();
+    pass(secs(1)).await;
+
+    assert_eq!(done(&controller).split_off(before), []);
+    assert_eq!(
+        logged(&mut harness),
+        [for_the_last_server("balance"), for_the_last_server("hello")],
+        "what became of a queued line is read once the hook is over"
+    );
+}
+
+/// The bot is moved while the hook has yet to run, or runs: what it saw was the
+/// last server's, and so is what it asks for.
+#[rstest::rstest]
+#[case::a_line("chat.send(\"hello\");")]
+#[case::a_selection_and_a_line("hotbar.select(4);\nchat.send(\"hello\");")]
+#[tokio::test(start_paused = true)]
+async fn a_hook_that_saw_the_last_server_does_nothing_on_the_next(#[case] calls: &str) {
+    let (mut harness, controller) = after_a_second(calls).await;
+    let before = done(&controller).len();
+    controller.delay_answer(ms(400));
+    pass(ms(1_200)).await;
+    let _ = logged(&mut harness);
+
+    controller.moves();
+    pass(secs(1)).await;
+
+    assert_eq!(done(&controller).split_off(before), []);
+    assert_eq!(logged(&mut harness), [for_the_last_server("hello")]);
+}
+
+/// `chat.send(…); hotbar.select(4); keys.drop.tap()`: the line waits as the bot is
+/// moved, and the selection behind it is refused. The key would drop what the next
+/// server has in the bot's hand.
+#[tokio::test(start_paused = true)]
+async fn a_press_behind_a_slot_that_waits_as_the_bot_is_moved_isnt_made_on_the_next_server() {
+    let calls = "chat.send(\"hello\");\nhotbar.select(4);\nkeys.drop.tap();";
+    let (_harness, controller) = after_a_second(calls).await;
+    let before = done(&controller).len();
+    controller.delay_chat(ms(400));
+    pass(ms(1_100)).await;
+
+    controller.moves();
+    pass(secs(1)).await;
+
+    assert_eq!(done(&controller).split_off(before), []);
+}
+
+/// Whatever a hook presses is for what it saw, and so is where it looks.
+#[rstest::rstest]
+#[case::a_drop("keys.drop.tap();")]
+#[case::a_drop_of_the_stack("keys.drop_stack.tap();")]
+#[case::a_swap("keys.swap_offhand.tap();")]
+#[case::a_tapped_key("keys.jump.tap();")]
+#[case::a_held_key("keys.forward.hold();")]
+#[case::an_attack("mouse.left.tap();")]
+#[case::mining("mouse.left.hold();")]
+#[case::a_use("mouse.right.tap();")]
+#[case::a_held_use("mouse.right.hold();")]
+#[case::a_use_until_the_item_is_used("mouse.right.hold_until_used();")]
+#[case::a_look("look.at(90.0, 0.0);")]
+#[case::a_turn("look.turn(90.0, 0.0);")]
+#[case::a_look_at_a_point("look.at_position(1.0, 2.0, 3.0);")]
+#[case::into_a_minecart("vehicle.mount(\"minecart\");")]
+#[case::out_of_it("vehicle.dismount();")]
+#[tokio::test(start_paused = true)]
+async fn a_hook_that_saw_the_last_server_presses_nothing_on_the_next(#[case] calls: &str) {
+    let (_harness, controller) = after_a_second(calls).await;
+    let before = done(&controller).len();
+    controller.delay_answer(ms(400));
+    pass(ms(1_200)).await;
+
+    controller.moves();
+    pass(secs(1)).await;
+
+    assert_eq!(done(&controller).split_off(before), []);
+}
+
+/// The session never took the hold, so the script doesn't hold it either: its next
+/// hook sees the key up.
+#[tokio::test(start_paused = true)]
+async fn a_hold_that_was_refused_for_a_move_isnt_held_for_the_script() {
+    let calls = "if name == \"go\" {\n  keys.forward.hold();\n  timer.after(1000, \"look\");\n} else {\n  log.info(`${keys.forward.held}`);\n}";
+    let (mut harness, controller) = after_a_second(calls).await;
+    controller.delay_answer(ms(400));
+    pass(ms(1_200)).await;
+
+    controller.moves();
+    controller.delay_answer(Duration::ZERO);
+    pass(secs(2)).await;
+
+    assert_eq!(lines(&mut harness), ["false"]);
+    assert_eq!(controller.held(), []);
+}
+
+/// Letting go is for no server: an input that stays down over a move would walk
+/// or mine on the next one.
+#[rstest::rstest]
+#[case::a_key("keys.forward.release();", GameAction::Release(FORWARD))]
+#[case::every_key("keys.release_all();", GameAction::ReleaseKeys)]
+#[case::a_button(
+    "mouse.left.release();",
+    GameAction::Release(Input::Mouse(MouseButton::Left))
+)]
+#[tokio::test(start_paused = true)]
+async fn a_hook_that_saw_the_last_server_still_lets_go(
+    #[case] calls: &str,
+    #[case] lets_go: GameAction,
+) {
+    let source = format!(
+        "fn on_join(first) {{\n  keys.forward.hold();\n  mouse.left.hold();\n  timer.after(1000, \"go\");\n}}\nfn on_timer(name) {{\n{calls}\n}}"
+    );
+    let (_harness, controller) = online(draft(&source)).await;
+    let before = done(&controller).len();
+    controller.delay_answer(ms(400));
+    pass(ms(1_200)).await;
+
+    controller.moves();
+    pass(secs(1)).await;
+
+    assert_eq!(
+        done(&controller).split_off(before),
+        [Performed::Action(lets_go)]
+    );
+}
+
+/// A hook that ran behind the move saw the next server, and presses there.
+#[tokio::test(start_paused = true)]
+async fn a_hook_behind_a_move_presses_on_the_next_server() {
+    let calls = "keys.drop.tap();\nkeys.forward.hold();";
+    let (_harness, controller) = after_a_second(calls).await;
+    let before = done(&controller).len();
+
+    controller.moves();
+    pass(ms(1_100)).await;
+
+    assert_eq!(
+        done(&controller).split_off(before),
+        [
+            Performed::Action(GameAction::Tap(Input::Key(Key::Drop))),
+            Performed::Action(GameAction::Press(FORWARD)),
+        ]
+    );
+    assert_eq!(controller.held(), [FORWARD]);
+}
+
+/// The same for `on_stop`, whose line goes past the queue.
+#[tokio::test(start_paused = true)]
+async fn on_stops_line_for_the_last_server_isnt_sent_on_the_next() {
+    let source = "fn on_stop() {\n  chat.send(\"hello\");\n}";
+    let (mut harness, controller) = online(balance(source)).await;
+    controller.delay_answer(ms(400));
+    let _ = logged(&mut harness);
+    harness
+        .apply(BotSpec {
+            desired: DesiredRunState::Stopped,
+            ..scripted(balance(source))
+        })
+        .await;
+    pass(ms(200)).await;
+
+    controller.moves();
+    pass(ms(300)).await;
+
+    assert_eq!(controller.meant(), []);
+    assert_eq!(logged(&mut harness), [for_the_last_server("hello")]);
+}
+
+/// `on_stop` runs before the next server has placed the bot: the last thing the
+/// script saw was the last server, and the slot its line is meant for was there.
+#[tokio::test(start_paused = true)]
+async fn on_stops_line_on_the_way_to_the_next_server_isnt_sent() {
+    let source = "fn on_stop() {\n  chat.send(\"hello\");\n}";
+    let (mut harness, controller) = online(balance(source)).await;
+    let _ = logged(&mut harness);
+
+    controller.moves();
+    controller.fail_actions(SessionError::NotInWorld);
+    harness
+        .apply(BotSpec {
+            desired: DesiredRunState::Stopped,
+            ..scripted(balance(source))
+        })
+        .await;
+    pass(ms(1)).await;
+
+    assert_eq!(controller.meant(), []);
+    assert_eq!(logged(&mut harness), [for_the_last_server("hello")]);
+}
+
+/// A hook that ran behind the move saw the next server: what it asks for is done
+/// there.
+#[tokio::test(start_paused = true)]
+async fn a_hook_behind_a_move_selects_and_sends_on_the_next_server() {
+    let calls = "hotbar.select(4);\nchat.send(\"hello\");";
+    let (_harness, controller) = after_a_second(calls).await;
+    let before = done(&controller).len();
+
+    controller.moves();
+    pass(ms(1_100)).await;
+
+    assert_eq!(
+        done(&controller).split_off(before),
+        [selection(), Performed::Chat(message(HELLO))]
+    );
+}
+
 /// `on_stop`'s line goes past the queue, and it's meant for the slot the
 /// script saw then.
 #[tokio::test(start_paused = true)]

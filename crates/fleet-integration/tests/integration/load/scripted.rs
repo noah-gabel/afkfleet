@@ -48,8 +48,8 @@ use fleet_core::chat::{ChatFormats, ChatMessage, ChatRate, IncomingChat};
 use fleet_core::disconnect::ConflictTexts;
 use fleet_core::id::BotId;
 use fleet_core::mc::{
-    ConnectError, ConnectParams, Guards, Liveness, MinecraftConnector, Observation, SessionError,
-    SessionEvent, SessionHandle,
+    ConnectError, ConnectParams, Game, Guards, Liveness, MinecraftConnector, Observation,
+    SessionError, SessionEvent, SessionHandle,
 };
 use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
@@ -327,15 +327,44 @@ struct TimedSession {
     jumps: Jumps,
 }
 
-impl SessionHandle for TimedSession {
-    fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
+impl TimedSession {
+    /// Notes when the mode asked for a jump.
+    fn asked_for(&self, action: GameAction) {
         if action == GameAction::Jump {
             lock(&self.jumps)
                 .entry(self.bot)
                 .or_default()
                 .push(Instant::now());
         }
+    }
+}
+
+impl SessionHandle for TimedSession {
+    fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.asked_for(action);
         self.session.perform(action)
+    }
+
+    fn game(&self) -> Game {
+        self.session.game()
+    }
+
+    fn perform_in(
+        &self,
+        game: Game,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.asked_for(action);
+        self.session.perform_in(game, action)
+    }
+
+    fn send_chat_in(
+        &self,
+        game: Game,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.session.send_chat_in(game, message, meant)
     }
 
     fn send_chat(

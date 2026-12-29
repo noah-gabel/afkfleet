@@ -8,6 +8,8 @@
 //! Every wait is bounded, and a step that doesn't work is a line of the output, never an abort:
 //! what doesn't work is what the spike is for.
 
+mod crossing;
+
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -119,6 +121,7 @@ fn read_raw(raw: Res<RawClicks>, mut packets: MessageReader<ReceiveGamePacketEve
 
 struct Bot {
     raw: RawClicks,
+    wire: crossing::Wire,
     label: String,
     /// The bot's name on the server.
     name: String,
@@ -268,7 +271,7 @@ impl Bot {
     }
 
     async fn chat(&self, text: &str) {
-        let sent = self.session.send_chat(ChatMessage::try_from(text).unwrap()).await;
+        let sent = self.session.send_chat(ChatMessage::try_from(text).unwrap(), None).await;
         if sent.is_err() {
             self.say(&format!("sending {text:?}: {sent:?}"));
         }
@@ -462,8 +465,8 @@ impl Bot {
         rcon(&format!("tellraw {} {{\"text\":\"You earned $1,234.50\",\"color\":\"green\"}}", self.name)).await;
         // Another player, on a direct connection.
         if let Some((friend, _)) = connect(connector, "127.0.0.1:25580", "Friend1", 900).await {
-            let _ = friend.send_chat(ChatMessage::try_from("hi there, bot").unwrap()).await;
-            let _ = friend.send_chat(ChatMessage::try_from(format!("/tell {} a whisper", self.name).as_str()).unwrap()).await;
+            let _ = friend.send_chat(ChatMessage::try_from("hi there, bot").unwrap(), None).await;
+            let _ = friend.send_chat(ChatMessage::try_from(format!("/tell {} a whisper", self.name).as_str()).unwrap(), None).await;
             tokio::time::sleep(Duration::from_secs(2)).await;
             friend.disconnect().await;
         }
@@ -1351,7 +1354,7 @@ impl Bot {
     async fn link(&self, connector: &AzaleaConnector) {
         let Some((human, heard)) = connect(connector, "127.0.0.1:25580", "Human1", 800).await else { return };
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let _ = human.send_chat(ChatMessage::try_from("/linkaccount AfkBot1").unwrap()).await;
+        let _ = human.send_chat(ChatMessage::try_from("/linkaccount AfkBot1").unwrap(), None).await;
         tokio::time::sleep(Duration::from_secs(2)).await;
         let lines = |events: &Events| -> Vec<String> {
             events.lock().unwrap().iter().filter_map(|(_, event)| match event {
@@ -1445,7 +1448,7 @@ async fn load(connector: &AzaleaConnector, label: &str, address: &str, prefix: &
     for n in 1..=count {
         let account = format!("AfkBot{n}");
         if let Some((session, events)) = connect(connector, address, &account, n).await {
-            bots.push(Arc::new(Bot { label: format!("{label}-{n}"), name: format!("{prefix}{account}"), session, events, logged: Default::default(), raw: RawClicks::default() }));
+            bots.push(Arc::new(Bot { label: format!("{label}-{n}"), name: format!("{prefix}{account}"), session, events, logged: Default::default(), raw: RawClicks::default(), wire: Default::default() }));
         }
     }
     println!("S7 {label} {} of {count} bots joined", bots.len());
@@ -1547,8 +1550,11 @@ async fn main() {
     // The rig is on 127.0.0.1, which the line above holds.
     let raw = RawClicks::default();
     let for_app = raw.clone();
+    let wire = crossing::Wire::default();
+    let wires = wire.clone();
     let connector = AzaleaConnector::new(&McConfig::default()).with_targets(TargetPolicy::Unchecked).with_app_hook(move |_, app: &mut App| {
         app.insert_resource(for_app.clone()).add_systems(GameTick, send_raw).add_systems(Update, read_raw);
+        crossing::watches(app, &wires);
     });
     let steps: Vec<String> = args.collect();
     if let Some((count, seconds)) = steps.first().and_then(|step| step.strip_prefix("many:")).and_then(|rest| rest.split_once(':')) {
@@ -1564,7 +1570,7 @@ async fn main() {
         println!("S7 {label} the bot didn't join");
         std::process::exit(1);
     };
-    let bot = Bot { label, name, session, events, logged: Default::default(), raw };
+    let bot = Bot { label, name, session, events, logged: Default::default(), raw, wire };
     tokio::time::sleep(Duration::from_secs(3)).await;
     for step in &steps {
         println!("--- {step}");
@@ -1591,6 +1597,7 @@ async fn main() {
             "quick" => bot.quick(number).await,
             "fill" => bot.fill(number).await,
             "move" => bot.moving(number).await,
+            "cross" => bot.crossing(number).await,
             "hand" => bot.hand(number).await,
             "five" => bot.five().await,
             "windows" => bot.windows().await,

@@ -1,0 +1,17 @@
+# Over compose.proxy.yaml or compose.bungee.yaml: the gate on a Java bot's way to the proxy, without the
+# Bedrock chain (Plan.md P18.37). 127.0.0.1:25582 leads through it.
+#   S7_JAVA=velocity S7_DELAY=100 docker compose -f compose.yaml -f compose.proxy.yaml -f compose.move.yaml \
+#     up -d --build --wait gate velocity paper second
+services:
+  gate:
+    build: gate
+    image: afkfleet-s7-gate:test
+    environment:
+      S7_JAVA: "${S7_JAVA:-velocity}"
+      # Milliseconds each way, and how long what comes from the server is kept to go on in one piece.
+      S7_DELAY: "${S7_DELAY:-0}"
+      S7_LUMP: "${S7_LUMP:-0}"
+    ports:
+      - "127.0.0.1:25582:25565"
+    dns: ["127.0.0.1"]
+    networks: [rig]

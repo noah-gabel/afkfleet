@@ -37,6 +37,9 @@ import com.sun.net.httpserver.HttpServer;
  *
  * <p>{@code S7_DELAY} is a server far away: everything between the translator and the server takes
  * that many milliseconds more, each way. Port 25565 is the direct way in, with the same delay.
+ *
+ * <p>{@code S7_LUMP} is a connection that stutters, on the direct way: what comes from the server
+ * goes on in one piece, once in that many milliseconds, so that a client reads it in one frame.
  */
 public final class Gate {
     private static final String SERVER = System.getenv().getOrDefault("S7_SERVER", "geyser:19132");
@@ -48,6 +51,7 @@ public final class Gate {
     /** A game of its own that says nothing for this long is over. */
     private static final int IDLE_MS = 60_000;
     private static final long DELAY = Long.parseLong(System.getenv().getOrDefault("S7_DELAY", "0"));
+    private static final long LUMP = Long.parseLong(System.getenv().getOrDefault("S7_LUMP", "0"));
     /** What is under way: one thread, so that what was sent first arrives first. */
     private static final ScheduledExecutorService WAY = Executors.newSingleThreadScheduledExecutor();
 
@@ -207,13 +211,51 @@ public final class Gate {
         try (bot; var there = new Socket(host, port)) {
             bot.setTcpNoDelay(true);
             there.setTcpNoDelay(true);
-            final Thread back = Thread.startVirtualThread(() -> pipe(there, bot, delay));
+            final Thread back = Thread.startVirtualThread(() -> {
+                if (LUMP > 0 && delay == DELAY) {
+                    lumps(there, bot);
+                } else {
+                    pipe(there, bot, delay);
+                }
+            });
             pipe(bot, there, delay);
             back.join();
             Thread.sleep(2 * delay); // what is still under way, a kick's words among it
         } catch (IOException | InterruptedException over) {
             // The bot sees its connection end.
         }
+    }
+
+    /** What came within each {@code LUMP} milliseconds, in one write. */
+    private static void lumps(final Socket from, final Socket to) {
+        final var kept = new java.io.ByteArrayOutputStream();
+        final Thread writer = Thread.startVirtualThread(() -> {
+            try {
+                while (true) {
+                    Thread.sleep(LUMP);
+                    final byte[] data;
+                    synchronized (kept) {
+                        data = kept.toByteArray();
+                        kept.reset();
+                    }
+                    to.getOutputStream().write(data);
+                }
+            } catch (IOException | InterruptedException over) {
+                // The connection is gone, and its reader says so.
+            }
+        });
+        final byte[] buffer = new byte[65_536];
+        try (to) {
+            for (int read = from.getInputStream().read(buffer); read >= 0; read = from.getInputStream().read(buffer)) {
+                synchronized (kept) {
+                    kept.write(buffer, 0, read);
+                }
+            }
+            Thread.sleep(2 * LUMP);
+        } catch (IOException | InterruptedException over) {
+            // As above.
+        }
+        writer.interrupt();
     }
 
     private static void pipe(final Socket from, final Socket to, final long delay) {

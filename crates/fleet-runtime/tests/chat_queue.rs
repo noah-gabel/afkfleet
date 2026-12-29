@@ -241,6 +241,44 @@ async fn a_users_line_goes_out_whatever_slot_the_bot_has_by_then() {
     assert_eq!(controller.meant(), [None]);
 }
 
+/// A person's line is for no server either: one whose turn comes behind a
+/// proxy's move goes out on the next server. One that waits in the session as the
+/// move begins is refused, as each that does (Plan.md P18.37).
+#[tokio::test(start_paused = true)]
+async fn a_users_line_in_the_queue_goes_out_on_the_server_the_bot_is_moved_to() {
+    let mut bot = Bot::new(Settings::default());
+    let (_mode_chat, controller) = bot.open().await;
+    controller.delay_chat(Duration::from_secs(1));
+    let waits_in_the_session = bot.queue.send(message("one")).unwrap();
+    let waits_in_the_queue = bot.queue.send(message("two")).unwrap();
+    settle().await;
+
+    controller.moves();
+    for _ in 0..2 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        settle().await;
+    }
+
+    let outcomes: Vec<_> = bot
+        .published()
+        .into_iter()
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(controller.log(), [chat("two")]);
+    assert_eq!(
+        outcomes,
+        [
+            FleetEventKind::ChatFailed {
+                ticket: waits_in_the_session,
+                reason: ChatFailure::NotInWorld,
+            },
+            FleetEventKind::ChatSent {
+                ticket: waits_in_the_queue
+            },
+        ]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn messages_are_sent_in_the_order_they_were_queued() {
     let mut bot = Bot::new(Settings::default());

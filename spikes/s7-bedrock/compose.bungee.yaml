@@ -1,0 +1,25 @@
+# Over compose.yaml: BungeeCord in front of two servers, for a Java bot alone (Plan.md P18.37).
+# 127.0.0.1:25580 is BungeeCord. Its servers are the rig's own as they are without a proxy.
+#   docker compose -f compose.yaml -f compose.bungee.yaml up -d --build --wait bungee paper second
+services:
+  bungee:
+    build: bungee
+    image: afkfleet-s7-bungee:test
+    ports:
+      - "127.0.0.1:25580:25565"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/25565"]
+      start_period: 120s
+      start_interval: 1s
+      interval: 1h
+  paper:
+    ports: !reset []
+  second:
+    build: server
+    image: afkfleet-s7-paper:test
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    stop_grace_period: 30s
