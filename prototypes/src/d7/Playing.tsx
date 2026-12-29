@@ -139,9 +139,16 @@ export function PlayButton({ bot }: { bot: Bot }) {
           </Button>
         )}
       </span>
-      {/* It's no Bedrock game that's needed, and nobody would guess that (T-7). */}
-      {bot.edition === "bedrock" && !mine && !theirs ? (
-        <span data-name="play-with-java" className="self-end text-note text-muted-foreground">
+      {/* It's no Bedrock game that's needed, and nobody would guess that (T-7). Its place stays while somebody
+          plays: Stop beside it must not move under a hand. */}
+      {bot.edition === "bedrock" ? (
+        <span
+          data-name="play-with-java"
+          className={cx(
+            "self-end text-note text-muted-foreground",
+            (mine || theirs) && "invisible",
+          )}
+        >
           with Minecraft: Java Edition
         </span>
       ) : null}
