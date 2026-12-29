@@ -80,6 +80,8 @@ struct Shared {
     /// torn down. `notify_one` keeps a permit when nobody waits yet, so no
     /// wake-up is lost between checking the queue and waiting.
     events_ready: Notify,
+    /// Wakes every call that waits as a proxy moves the bot.
+    moved: Notify,
 }
 
 #[derive(Debug, Default)]
@@ -385,6 +387,7 @@ impl Shared {
             capacity,
             state: Mutex::new(State::default()),
             events_ready: Notify::new(),
+            moved: Notify::new(),
         }
     }
 
@@ -455,6 +458,25 @@ impl Shared {
         self.run(Performed::Chat(message))?;
         self.lock().meant.push(meant);
         Ok(())
+    }
+
+    /// A call's wait of `delay` on tokio's clock. One that's for `game` waits no
+    /// longer than that game lasts, as in fleet-mc.
+    async fn wait(&self, delay: Duration, game: Option<Game>) {
+        if delay.is_zero() {
+            return;
+        }
+        let over = async {
+            loop {
+                // Made before the look at the game, so that no move is missed.
+                let moved = self.moved.notified();
+                if game.is_some_and(|game| self.lock().game() != game) {
+                    return;
+                }
+                moved.await;
+            }
+        };
+        let _ = tokio::time::timeout(delay, over).await;
     }
 
     /// Takes a snapshot: checks that the session can answer, logs it, and
@@ -581,9 +603,7 @@ impl FakeSession {
         let shared = Arc::clone(&self.shared);
         async move {
             let delay = shared.lock().perform_delay;
-            if !delay.is_zero() {
-                tokio::time::sleep(delay).await;
-            }
+            shared.wait(delay, game).await;
             if let Some(game) = game {
                 shared.lock().ready_in(game)?;
             }
@@ -634,9 +654,7 @@ impl SessionHandle for FakeSession {
         let shared = Arc::clone(&self.shared);
         async move {
             let delay = shared.lock().chat_delay;
-            if !delay.is_zero() {
-                tokio::time::sleep(delay).await;
-            }
+            shared.wait(delay, Some(game)).await;
             shared.chat(game, message, meant)
         }
     }
@@ -687,7 +705,15 @@ impl SessionHandle for FakeSession {
 
     fn menu(&self, command: MenuCommand) -> impl Future<Output = Result<(), MenuError>> + Send {
         let shared = Arc::clone(&self.shared);
-        async move { shared.menu(command) }
+        // As in fleet-mc: every other command names a screen or an editor, which
+        // ends with its game.
+        let game = (command == MenuCommand::OpenInventory).then(|| self.game());
+        async move {
+            if let Some(game) = game {
+                shared.lock().ready_in(game)?;
+            }
+            shared.menu(command)
+        }
     }
 
     fn disconnect(&self) -> impl Future<Output = ()> + Send {
@@ -842,13 +868,16 @@ impl SessionController {
     }
 
     /// A proxy moves the bot to another of its servers: the session is in its
-    /// next game from now on, and a message or a hotbar slot that was asked for
-    /// in the one before is refused with [`SessionError::NotInWorld`], as in
-    /// fleet-mc. What the session shows, knows and reports is the test's to
-    /// say.
+    /// next game from now on, and whatever was asked for in the one before is
+    /// refused with [`SessionError::NotInWorld`], as in fleet-mc: a message or an
+    /// action that waits, right now. What the session shows, knows and reports is
+    /// the test's to say.
     pub fn moves(&self) {
-        let mut state = self.shared.lock();
-        state.moves = state.moves.wrapping_add(1);
+        {
+            let mut state = self.shared.lock();
+            state.moves = state.moves.wrapping_add(1);
+        }
+        self.shared.moved.notify_waiters();
     }
 
     /// Returns the hotbar slot each chat message that was sent was meant for,

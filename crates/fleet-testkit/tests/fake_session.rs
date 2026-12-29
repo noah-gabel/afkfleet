@@ -23,6 +23,7 @@ use fleet_core::script::{
 use fleet_testkit::mc::{
     EmitOutcome, FakeConnector, FakeEvents, FakeSession, Performed, SessionController,
 };
+use tokio::time::Instant;
 
 fn params() -> ConnectParams {
     ConnectParams {
@@ -442,6 +443,46 @@ async fn a_message_and_a_slot_that_wait_as_the_bot_is_moved_are_refused() {
 
     assert_eq!(answers, [Err(SessionError::NotInWorld); 2]);
     assert_eq!(controller.log(), []);
+}
+
+/// As in fleet-mc, whoever waits hears of the move as it begins, not at the end of a
+/// wait that's for nothing by then.
+#[tokio::test(start_paused = true)]
+async fn whoever_waits_as_the_bot_is_moved_is_refused_at_once() {
+    let (session, _events, controller) = start_joined().await;
+    controller.delay_chat(Duration::from_secs(10));
+    controller.delay_perform(Duration::from_secs(10));
+    let slot = HotbarSlot::try_from(3).unwrap();
+    let began = Instant::now();
+
+    let (says, selects, ()) = tokio::join!(
+        session.send_chat(message("one"), None),
+        session.perform(GameAction::SelectHotbarSlot { slot }),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            controller.moves();
+        }
+    );
+
+    assert_eq!([says, selects], [Err(SessionError::NotInWorld); 2]);
+    assert_eq!(began.elapsed(), Duration::from_secs(1));
+}
+
+/// The bot's own inventory is asked for as the E key asks: on the server the bot is
+/// on then.
+#[tokio::test(start_paused = true)]
+async fn an_inventory_asked_for_before_a_move_isnt_opened_behind_it() {
+    let (session, _events, controller) = start_joined().await;
+    let opens = session.menu(MenuCommand::OpenInventory);
+
+    controller.moves();
+    let too_late = opens.await;
+    let nothing_done = controller.log();
+    let in_time = session.menu(MenuCommand::OpenInventory).await;
+
+    assert_eq!(too_late, Err(SessionError::NotInWorld.into()));
+    assert_eq!(nothing_done, []);
+    assert_eq!(in_time, Ok(()));
 }
 
 /// Letting go is never refused for a move: the bot holds nothing afterwards.
