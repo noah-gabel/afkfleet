@@ -717,6 +717,10 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
     await page.waitForTimeout(500);
     // From here on the page stands still.
     await page.clock.pauseAt(Date.now() + 1_500);
+    // But not in the middle of a fade, such as a line's that goes from one place to another.
+    for (let i = 0; i < 5 && (await page.locator("[data-ghost]").count()) > 0; i += 1) {
+      await page.clock.runFor(400);
+    }
     const box = await app(page).boundingBox();
     const clip = {
       x: Math.floor(box.x),
