@@ -410,9 +410,10 @@ impl SessionHandle for McSession {
     /// command is run with the item in the hand (P18.36).
     ///
     /// Wherever it waited, here or on its way here, it's for `game`, the server
-    /// the bot was on as it was asked for: once a proxy has begun to move the
+    /// the bot was on as it was asked for: as soon as a proxy begins to move the
     /// bot, it's [`SessionError::NotInWorld`] and never sent to the next server
-    /// (P18.37).
+    /// (P18.37). That holds for the wait for its signature too, however long the
+    /// signing takes.
     fn send_chat_in(
         &self,
         game: Game,
@@ -428,7 +429,9 @@ impl SessionHandle for McSession {
             let timeout = session.inner.chat_signing_timeout;
             if !message.is_command() && session.inner.control.phase() == Phase::Joined {
                 let mut signing = session.inner.signing.clone();
-                let ready = signing::signed_chat_ready(&mut signing, timeout).await;
+                let games = &session.inner.games;
+                let over = || games.now() != game;
+                let ready = signing::signed_chat_ready(&mut signing, over, timeout).await;
                 if ready == Err(SessionError::ChatUnavailable) {
                     session.chat_unavailable();
                 }
@@ -525,11 +528,18 @@ impl SessionHandle for McSession {
 
     /// Decided on the host thread, against the screen and the sign
     /// editor as they are at the moment of sending (ADR-0050, ADR-0051).
+    ///
+    /// Each command but one names a screen or an editor, which ends with its
+    /// server. The bot's own inventory is there on every server, so it opens in the
+    /// game it's asked for in alone (P18.37).
     fn menu(&self, command: MenuCommand) -> impl Future<Output = Result<(), MenuError>> + Send {
         let session = self.clone();
+        let game = (command == MenuCommand::OpenInventory).then(|| self.game());
         async move {
             session
-                .call(move |client| Ok(crate::menu::command(client, command)))
+                .call_in(game, move |client| {
+                    Ok(crate::menu::command(client, command))
+                })
                 .await?
         }
     }

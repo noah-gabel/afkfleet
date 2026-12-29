@@ -32,13 +32,14 @@ use azalea::entity::{
     LocalEntity,
 };
 use azalea::local_player::WorldHolder;
+use azalea::login::IsAuthenticated;
 use azalea::packet::game::SendGamePacketEvent;
 use azalea::player::GameProfileComponent;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
 use azalea::protocol::packets::game::s_client_command::Action as ClientCommand;
 use azalea::protocol::packets::game::{
-    ClientboundAwardStats, ClientboundContainerSetContent, ClientboundGamePacket,
+    ClientboundAwardStats, ClientboundContainerSetContent, ClientboundGamePacket, ClientboundLogin,
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetEntityData,
     ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundStartConfiguration,
     ServerboundGamePacket, ServerboundPlayerLoaded,
@@ -122,8 +123,20 @@ impl Scene {
         Self::with_patience(NO_END)
     }
 
+    /// The same with an online account on a server that takes signed chat alone,
+    /// whose chat isn't signed yet. azalea asks nobody for certificates: that takes
+    /// an account, which the scene's bot has none of.
+    fn with_chat_to_sign() -> Self {
+        Self::of(NO_END, true)
+    }
+
     /// A chat line waits for a reply at most `patience`.
     fn with_patience(patience: Duration) -> Self {
+        Self::of(patience, false)
+    }
+
+    /// [`with_patience`](Self::with_patience), with an `online` account or without.
+    fn of(patience: Duration, online: bool) -> Self {
         let bot_id = "018bcfe5-6800-7bab-abab-abababababab".parse().unwrap();
         let stamps = Arc::new(LivenessStamps::new(Instant::now()));
         let (sink, events) = bridge(
@@ -134,7 +147,7 @@ impl Scene {
         );
         sink.forward(&Event::Spawn);
         let control = sink.control();
-        let (signing_tx, signing) = watch::channel(SigningState::new(false));
+        let (signing_tx, signing) = watch::channel(SigningState::new(online));
         let signing_tx = Arc::new(signing_tx);
         let (commands_tx, commands) = watch::channel(MessageCommands::default());
         let handed = Arc::new(Mutex::new(Vec::new()));
@@ -143,7 +156,7 @@ impl Scene {
             Arc::clone(&stamps),
             event_channel().0,
             SigningPlugin {
-                online: false,
+                online,
                 state: Arc::clone(&signing_tx),
                 commands: Arc::new(commands_tx),
             },
@@ -178,6 +191,9 @@ impl Scene {
         app.world_mut()
             .entity_mut(bot)
             .insert((WorldHolder::new(bot, Arc::clone(&world)), Health(20.0)));
+        if online {
+            app.world_mut().entity_mut(bot).insert(IsAuthenticated);
+        }
         // So that a packet about the bot's own entity finds it.
         let mut ids = app.world_mut().get_mut::<EntityIdIndex>(bot).unwrap();
         ids.insert(BOT, bot);
@@ -510,14 +526,24 @@ impl Way {
             Self::Close => Ask::Menu(MenuCommand::Close(
                 view().screen.expect("an anvil is open").id(),
             )),
-            Self::Swing => Ask::Action(GameAction::SwingArm),
-            Self::LeftClick => Ask::Action(GameAction::Tap(Input::Mouse(MouseButton::Left))),
-            Self::Drop => Ask::Action(GameAction::Tap(Input::Key(Key::Drop))),
-            Self::DropStack => Ask::Action(GameAction::Tap(Input::Key(Key::DropStack))),
-            Self::HotbarSlot => Ask::Action(GameAction::SelectHotbarSlot {
-                slot: 4.try_into().unwrap(),
-            }),
+            Self::Swing | Self::LeftClick | Self::Drop | Self::DropStack | Self::HotbarSlot => {
+                Ask::Action(self.action())
+            }
             Self::Respawn => Ask::Respawn,
+        }
+    }
+
+    /// The action the way is.
+    fn action(self) -> GameAction {
+        match self {
+            Self::Swing => GameAction::SwingArm,
+            Self::LeftClick => GameAction::Tap(Input::Mouse(MouseButton::Left)),
+            Self::Drop => GameAction::Tap(Input::Key(Key::Drop)),
+            Self::DropStack => GameAction::Tap(Input::Key(Key::DropStack)),
+            Self::HotbarSlot => GameAction::SelectHotbarSlot {
+                slot: 4.try_into().unwrap(),
+            },
+            other => panic!("{other:?} is no action"),
         }
     }
 
@@ -1048,6 +1074,55 @@ async fn a_line_that_waits_for_its_signature_as_a_move_begins_isnt_sent_to_the_n
     assert_eq!(answer, Err(SessionError::NotInWorld));
 }
 
+/// It hears of the move as it begins, however long the signature takes, and so does
+/// the selection behind it: neither has anything left to wait for. The bot's chat may
+/// never be signed here, so no word of the signing ends the wait.
+#[rstest]
+#[tokio::test]
+async fn a_line_that_waits_for_its_signature_is_refused_as_soon_as_a_move_begins(
+    #[values(true, false)] through_a_configuration: bool,
+) {
+    let mut scene = Scene::with_chat_to_sign();
+    let line = scene.starts(Way::ChatLine).await;
+    let selection = scene.starts(Way::HotbarSlot).await;
+    let line = line.expect("the line waits for its signature");
+    let selection = now(selection.expect("a selection is a job of the host's")).await;
+    let selection = selection.expect("the selection waits behind the line");
+
+    if through_a_configuration {
+        scene.is_configured_anew();
+    } else {
+        scene.receives(&login_where_chat_is_signed());
+    }
+    // The next frame says so to whoever waits.
+    scene.frames(1);
+    let soon = Duration::from_secs(2);
+    let (line, selection) = tokio::join!(
+        tokio::time::timeout(soon, line),
+        tokio::time::timeout(soon, selection)
+    );
+
+    let handed = scene.handed();
+    assert_eq!(scene.signing.borrow().signing, Signing::Pending);
+    assert_eq!(
+        [line, selection],
+        [const { Ok(Err(SessionError::NotInWorld)) }; 2]
+    );
+    assert_eq!(count(&handed, Way::ChatLine), 0, "{handed:?}");
+    assert!(!named_slots(&handed).contains(&4), "{handed:?}");
+}
+
+/// The login of a server that takes signed chat alone.
+fn login_where_chat_is_signed() -> ClientboundGamePacket {
+    match login(BOT) {
+        ClientboundGamePacket::Login(login) => ClientboundGamePacket::Login(ClientboundLogin {
+            enforces_secure_chat: true,
+            ..login
+        }),
+        other => other,
+    }
+}
+
 /// A server or a proxy may move the bot without a configuration: a login comes
 /// into the running game. It's another world with other items all the same.
 #[tokio::test]
@@ -1154,6 +1229,64 @@ async fn a_selection_from_before_a_move_that_comes_behind_its_start_isnt_made(
     let handed = scene.handed();
     assert_eq!(answer, Err(SessionError::NotInWorld));
     assert!(!named_slots(&handed).contains(&4), "{handed:?}");
+}
+
+/// Nor is anything dropped or hit there: a hook runs on over a move, and its press
+/// comes behind the start.
+#[rstest]
+#[tokio::test]
+async fn a_press_from_before_a_move_that_comes_behind_its_start_isnt_made(
+    #[values(Moving::Configured, Moving::InTheGap, Moving::There)] moving: Moving,
+    #[values(Way::Drop, Way::DropStack, Way::Swing, Way::LeftClick)] press: Way,
+) {
+    let mut scene = Scene::in_the_game();
+    let seen = scene.session.game();
+
+    moving.moves(&mut scene);
+    scene.handed();
+    let answer = within(scene.session.perform_in(seen, press.action())).await;
+    scene.frames(3);
+
+    let handed = scene.handed();
+    assert_eq!(answer, Err(SessionError::NotInWorld));
+    assert_eq!(count(&handed, press), 0, "{handed:?}");
+}
+
+/// What a hook presses that saw the next server is done there.
+#[rstest]
+#[tokio::test]
+async fn a_press_for_the_game_the_bot_is_in_is_made(
+    #[values(Way::Drop, Way::DropStack, Way::Swing, Way::LeftClick)] press: Way,
+) {
+    let mut scene = Scene::in_the_game();
+    is_moved(&mut scene);
+    scene.handed();
+    let seen = scene.session.game();
+
+    let answer = within(scene.session.perform_in(seen, press.action())).await;
+    scene.frames(3);
+
+    let handed = scene.handed();
+    assert_eq!(answer, Ok(()));
+    assert_eq!(count(&handed, press), 1, "{handed:?}");
+}
+
+/// The bot's own inventory opens for whoever asked in this game: the way to the host
+/// thread may take as long as the move.
+#[tokio::test]
+async fn an_inventory_asked_for_before_a_move_doesnt_open_behind_it() {
+    let mut scene = Scene::in_the_game();
+    let session = scene.session.clone();
+    let asked = session.menu(MenuCommand::OpenInventory);
+
+    is_moved(&mut scene);
+    let too_late = within(asked).await;
+    let open = scene.open_window();
+    let in_time = scene.session.menu(MenuCommand::OpenInventory).await;
+
+    assert_eq!(too_late, Err(SessionError::NotInWorld.into()));
+    assert_eq!(open, None);
+    assert_eq!(in_time, Ok(()));
 }
 
 /// In the game it was asked for in, each is done as ever, and so is an action

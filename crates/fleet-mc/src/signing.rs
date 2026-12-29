@@ -17,7 +17,10 @@
 //!   or can't go out. azalea signs no command, so a command with a message
 //!   argument can't go out where signing is needed (ADR-0020, S2).
 //! - [`signed_chat_ready`] waits on the caller's side, never on the host
-//!   thread, until the message can go out or the deadline passes.
+//!   thread, until the message can go out, the deadline passes, or a proxy
+//!   begins to move the bot: the message was for the server before (Plan.md
+//!   P18.37). The plugin wakes it then, a frame later at most, though nothing
+//!   of the signing may have changed.
 
 use core::time::Duration;
 use std::sync::Arc;
@@ -27,17 +30,18 @@ use azalea::app::{App, Plugin, Update};
 use azalea::chat_signing::{ChatSigningSession, OnlyRefreshCertsAfter};
 use azalea::ecs::message::MessageReader;
 use azalea::ecs::query::{Has, With};
-use azalea::ecs::system::{Local, Query};
+use azalea::ecs::system::{Local, Query, Res};
 use azalea::entity::LocalEntity;
 use azalea::login::IsAuthenticated;
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::protocol::packets::game::ClientboundGamePacket;
 use fleet_core::chat::ChatMessage;
-use fleet_core::mc::SessionError;
+use fleet_core::mc::{Game, SessionError};
 use tokio::sync::watch;
 use tokio::time::{self, Instant};
 
 use crate::command_tree::MessageCommands;
+use crate::menu::Games;
 
 /// Where a session's chat signing is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,19 +199,28 @@ pub(crate) fn deadline(state: SigningState, called: Instant, timeout: Duration) 
 
 /// Waits until a chat message can go out: the signing is set up or not
 /// needed. Waits on `signing` without polling, and at most until the
-/// [`deadline`].
+/// [`deadline`]. `over` says whether the game the message is for has ended, and
+/// ends the wait before anything is said of the signing: [`SigningPlugin`] wakes
+/// it as the next game begins.
 ///
 /// # Errors
+/// [`SessionError::NotInWorld`] once the game is over;
 /// [`SessionError::ChatUnavailable`] if the signing failed or is still
 /// pending at the deadline; [`SessionError::Closed`] if the session's App is
 /// gone.
 pub(crate) async fn signed_chat_ready(
     signing: &mut watch::Receiver<SigningState>,
+    over: impl Fn() -> bool,
     timeout: Duration,
 ) -> Result<(), SessionError> {
     let called = Instant::now();
     loop {
         let state = *signing.borrow_and_update();
+        // Asked after the state was taken, so that no move is missed: its word
+        // comes behind it.
+        if over() {
+            return Err(SessionError::NotInWorld);
+        }
         let deadline = deadline(state, called, timeout);
         match decide(state.signing, Kind::Chat, Instant::now() >= deadline) {
             Decision::Send => return Ok(()),
@@ -226,7 +239,7 @@ pub(crate) async fn signed_chat_ready(
 /// commands with a message argument on `commands` whenever the server sends
 /// its command tree. One App runs one session, so its system holds that
 /// session's senders; they go with the App, which ends the waits of
-/// [`signed_chat_ready`].
+/// [`signed_chat_ready`]. A new game of the session's ([`Games`]) wakes them too.
 ///
 /// The tree is read in the game state only: 26.4 has a commands packet in
 /// the configuration state too, but a 26.4 server sends the tree once the
@@ -247,11 +260,15 @@ impl Plugin for SigningPlugin {
         let commands = Arc::clone(&self.commands);
         // azalea registers the message too; registering it again is a no-op
         // (as in the liveness plugin). The login packet comes before the bot
-        // spawns, and messages live for two frames, so it isn't missed.
+        // spawns, and messages live for two frames, so it isn't missed. The
+        // menus' plugin counts the games in the same resource.
+        app.init_resource::<Games>();
         app.add_message::<ReceiveGamePacketEvent>().add_systems(
             Update,
             move |bots: Query<SigningComponents, With<LocalEntity>>,
                   mut packets: MessageReader<ReceiveGamePacketEvent>,
+                  games: Res<Games>,
+                  mut game: Local<Game>,
                   mut enforces: Local<Option<bool>>,
                   mut in_game_since: Local<Option<Instant>>| {
                 for received in packets.read() {
@@ -276,8 +293,10 @@ impl Plugin for SigningPlugin {
                     signing: signing(needed, Certs::from_components(session, failed)),
                     in_game_since: *in_game_since,
                 };
+                let moved = *game != games.now();
+                *game = games.now();
                 state.send_if_modified(|current| {
-                    let changed = *current != published;
+                    let changed = moved || *current != published;
                     *current = published;
                     changed
                 });
@@ -288,6 +307,8 @@ impl Plugin for SigningPlugin {
 
 #[cfg(test)]
 mod tests {
+    use core::sync::atomic::{AtomicBool, Ordering};
+
     use super::*;
     use azalea::Identifier;
     use azalea::InGameState;
@@ -473,7 +494,7 @@ mod tests {
         let (_tx, mut rx) = watch::channel(state(signing, Some(Instant::now())));
         let started = Instant::now();
 
-        let ready = signed_chat_ready(&mut rx, TIMEOUT).await;
+        let ready = signed_chat_ready(&mut rx, || false, TIMEOUT).await;
 
         assert_eq!(ready, expected);
         assert_eq!(started.elapsed(), Duration::ZERO);
@@ -484,7 +505,7 @@ mod tests {
         let (tx, mut rx) = watch::channel(state(Signing::Pending, Some(Instant::now())));
         let started = Instant::now();
 
-        let (ready, ()) = tokio::join!(signed_chat_ready(&mut rx, TIMEOUT), async {
+        let (ready, ()) = tokio::join!(signed_chat_ready(&mut rx, || false, TIMEOUT), async {
             tokio::time::sleep(Duration::from_secs(2)).await;
             tx.send_modify(|state| state.signing = Signing::Ready);
         });
@@ -497,7 +518,7 @@ mod tests {
     async fn a_pending_signing_that_fails_makes_chat_unavailable() {
         let (tx, mut rx) = watch::channel(state(Signing::Pending, Some(Instant::now())));
 
-        let (ready, ()) = tokio::join!(signed_chat_ready(&mut rx, TIMEOUT), async {
+        let (ready, ()) = tokio::join!(signed_chat_ready(&mut rx, || false, TIMEOUT), async {
             tokio::time::sleep(Duration::from_secs(1)).await;
             tx.send_modify(|state| state.signing = Signing::Failed);
         });
@@ -512,7 +533,7 @@ mod tests {
         let (_tx, mut rx) = watch::channel(state(Signing::Pending, Some(in_game)));
         let started = Instant::now();
 
-        let ready = signed_chat_ready(&mut rx, TIMEOUT).await;
+        let ready = signed_chat_ready(&mut rx, || false, TIMEOUT).await;
 
         assert_eq!(ready, Err(SessionError::ChatUnavailable));
         // The deadline runs from the game state, not from the call.
@@ -526,7 +547,7 @@ mod tests {
         let (_tx, mut rx) = watch::channel(state(Signing::Pending, Some(in_game)));
         let started = Instant::now();
 
-        let ready = signed_chat_ready(&mut rx, TIMEOUT).await;
+        let ready = signed_chat_ready(&mut rx, || false, TIMEOUT).await;
 
         assert_eq!(ready, Err(SessionError::ChatUnavailable));
         assert_eq!(started.elapsed(), Duration::ZERO);
@@ -537,7 +558,7 @@ mod tests {
         let (_tx, mut rx) = watch::channel(SigningState::new(true));
         let started = Instant::now();
 
-        let ready = signed_chat_ready(&mut rx, TIMEOUT).await;
+        let ready = signed_chat_ready(&mut rx, || false, TIMEOUT).await;
 
         assert_eq!(ready, Err(SessionError::ChatUnavailable));
         assert_eq!(started.elapsed(), TIMEOUT);
@@ -547,7 +568,7 @@ mod tests {
     async fn a_gone_app_ends_the_wait_as_closed() {
         let (tx, mut rx) = watch::channel(state(Signing::Pending, Some(Instant::now())));
 
-        let (ready, ()) = tokio::join!(signed_chat_ready(&mut rx, TIMEOUT), async {
+        let (ready, ()) = tokio::join!(signed_chat_ready(&mut rx, || false, TIMEOUT), async {
             tokio::time::sleep(Duration::from_secs(1)).await;
             drop(tx);
         });
@@ -555,7 +576,65 @@ mod tests {
         assert_eq!(ready, Err(SessionError::Closed));
     }
 
+    /// The game the message was for ends, as a proxy moves the bot: it's refused as
+    /// soon as the wait hears of it, whatever became of the signing.
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_ends_with_the_game_it_was_for() {
+        let (tx, mut rx) = watch::channel(state(Signing::Pending, Some(Instant::now())));
+        let over = AtomicBool::new(false);
+        let started = Instant::now();
+
+        let (ready, ()) = tokio::join!(
+            signed_chat_ready(&mut rx, || over.load(Ordering::Relaxed), TIMEOUT),
+            async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                over.store(true, Ordering::Relaxed);
+                tx.send_modify(|_| ());
+            }
+        );
+
+        assert_eq!(ready, Err(SessionError::NotInWorld));
+        assert_eq!(started.elapsed(), Duration::from_secs(1));
+    }
+
+    /// In a game that's over it's never the signing's fault.
+    #[rstest]
+    #[tokio::test(start_paused = true)]
+    async fn in_another_game_no_signing_is_waited_for(
+        #[values(Signing::Pending, Signing::Failed, Signing::Ready)] signing: Signing,
+    ) {
+        let (_tx, mut rx) = watch::channel(state(signing, Some(Instant::now())));
+        let started = Instant::now();
+
+        let ready = signed_chat_ready(&mut rx, || true, TIMEOUT).await;
+
+        assert_eq!(ready, Err(SessionError::NotInWorld));
+        assert_eq!(started.elapsed(), Duration::ZERO);
+    }
+
     // --- SigningPlugin ---
+
+    /// Whoever waits hears of a move from the plugin, once, though nothing of the
+    /// signing changed.
+    #[test]
+    fn a_move_wakes_whoever_waits_for_the_signing() {
+        let (mut app, mut rx) = app(true);
+        spawn_authenticated_bot(&mut app);
+        app.update();
+        rx.mark_unchanged();
+        app.update();
+        let before = rx.has_changed().unwrap();
+
+        app.world().resource::<Games>().next();
+        app.update();
+        let moved = rx.has_changed().unwrap();
+        rx.mark_unchanged();
+        app.update();
+        let after = rx.has_changed().unwrap();
+
+        assert_eq!([before, moved, after], [false, true, false]);
+        assert_eq!(rx.borrow().signing, Signing::Pending);
+    }
 
     /// An App with the plugin, and the receiver of the signing state it
     /// publishes.
