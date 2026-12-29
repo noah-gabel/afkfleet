@@ -4,6 +4,7 @@ use core::future::Future;
 
 use super::{Game, Guards, Liveness, MenuCommand, MenuError, Observation};
 use crate::chat::ChatMessage;
+use crate::hud::Sidebar;
 use crate::live::{LiveFacts, LiveParts};
 use crate::mode::{GameAction, HotbarSlot};
 
@@ -183,6 +184,27 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
         parts: LiveParts,
     ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send;
 
+    /// Looks at the server's sidebar as the bot's player sees it right now:
+    /// its lines ([`Sidebar::lines`]), and one value of it by its label
+    /// ([`Sidebar::read`]), all of one moment (Plan.md P18.11). It's never
+    /// between two of a server's packets that belong together: a frame's
+    /// packets are read before it. Nothing is asked of the server.
+    ///
+    /// It's cheap enough to ask several times a second. A server without a
+    /// sidebar is an answer, and so is a bot that isn't in a world: its
+    /// sidebar isn't known ([`Sidebar::not_known`]).
+    ///
+    /// Provided for a session that knows of none: it's never known there. **A
+    /// type that wraps another session's handle hands this on,** or nobody
+    /// behind it ever reads a value.
+    ///
+    /// # Errors
+    /// [`SessionError::Closed`], [`SessionError::QueueFull`] or
+    /// [`SessionError::TimedOut`].
+    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
+        async { Ok(Sidebar::not_known()) }
+    }
+
     /// Sets the leash's radius and the tool guard for this session. A new
     /// session starts with [`Guards::default`]; the leash's anchor stays
     /// where it is (ADR-0036, D10, D11).
@@ -361,6 +383,13 @@ mod tests {
             assert_eq!(answers, [Err(SessionError::NotInWorld); 2]);
             assert_eq!(asked, Vec::<String>::new());
         }
+    }
+
+    #[test]
+    fn a_session_that_keeps_no_sidebar_knows_none() {
+        let session = Moved::default();
+
+        assert_eq!(answer(session.sidebar()), Ok(Sidebar::not_known()));
     }
 
     #[rstest]
