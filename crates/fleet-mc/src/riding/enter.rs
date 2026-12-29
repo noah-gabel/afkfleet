@@ -110,10 +110,7 @@ fn click_point(eye: Vec3, aabb: &Aabb, range: f64) -> Option<(Vec3, f64)> {
 pub(crate) fn mount(world: &mut World, bot: Entity) -> Result<(), SessionError> {
     // The riding plugin's; an App without it has no search either. The host
     // thread counts, so it's still the game the session's job compared.
-    let game = world
-        .get_resource::<Games>()
-        .map(Games::now)
-        .unwrap_or_default();
+    let game = world.get_resource::<Games>().map_or_default(Games::now);
     let mut own = world
         .get_entity_mut(bot)
         .map_err(|_| SessionError::NotInWorld)?;
@@ -162,6 +159,7 @@ pub(super) fn enter_when_in_reach(
     games: Res<Games>,
 ) {
     let size = calculate_dimensions(EntityKind::Minecart, Pose::Standing);
+    let game = games.into_inner().now();
     for (
         bot,
         mut entering,
@@ -176,7 +174,7 @@ pub(super) fn enter_when_in_reach(
         passengers,
     ) in &mut bots
     {
-        if entering.game != games.now() {
+        if entering.game != game {
             debug!("the bot was moved to another server; it looks for no minecart any more");
             commands.entity(bot).remove::<Entering>();
             continue;
