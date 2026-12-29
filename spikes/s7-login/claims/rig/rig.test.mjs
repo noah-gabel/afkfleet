@@ -211,6 +211,8 @@ for (const name of NAMES)
   test(`our login's ${name} has the game's form`, () => assert.equal(wrong(name, BASELINE), ""));
 
 // before.json is the baseline as it was with the listener of today and the plugin before the six points.
+// These tests compare two files, not the plugin: after a change of the plugin, run the rig's `compared`
+// (`run.mjs image compared`), which holds the plugin's own login and requests against the baseline.
 const BEFORE = JSON.parse(readFileSync(join(import.meta.dirname, "before.json"), "utf8"));
 test("beside the six points nothing of our login is another than before", () => {
   assert.deepEqual(apart(BEFORE, BASELINE), [

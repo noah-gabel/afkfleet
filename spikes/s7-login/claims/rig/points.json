@@ -10,7 +10,7 @@
   "IsEditorMode": { "in": "client", "missing": true },
   "SkinGeometryDataEngineVersion": {
     "in": "client",
-    "note": "A dotted version in base64, whatever the skin: 0.0.0 with the plain skins of ViaBedrock (a85ab109) and gophertunnel (531fd12d), 1.14.0 with the skins of three real clients in PrismarineJS/minecraft-data (0472b895, bedrock/*/steve.json).",
+    "note": "Concluded, not seen in the user's login: the listener of that day called the game's value a word of up to 16 characters, and a short version in base64 looked like one to it. A dotted version in base64, whatever the skin: 0.0.0 with the plain skins of ViaBedrock (a85ab109) and gophertunnel (531fd12d), 1.14.0 with the skins in three public logins of real clients in PrismarineJS/minecraft-data (0472b895, bedrock/*/steve.json).",
     "types": ["string"],
     "formats": ["base64 with a dotted version of 3 parts inside, up to 16 characters"]
   },

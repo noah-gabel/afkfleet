@@ -2,12 +2,12 @@
 
 A throwaway tool of spike S7 ([`docs/spikes/S7.md`](../../docs/spikes/S7.md), Plan.md P18.43). It joins one server once with a real Bedrock account, through ViaProxy and the spike's plugin, stays two minutes, leaves, and writes down whether the server answers the plugin's question. It's part of no release.
 
-**Only the user runs it.** Everything in it was tried against the rig alone ([`rig/`](rig/), [`spikes/s7-bedrock`](../s7-bedrock/)); it has never talked to Microsoft or to a real server.
+**Only the user runs it.** No session ever starts it against Microsoft or a real server: those try it on the rig alone ([`rig/`](rig/), [`spikes/s7-bedrock`](../s7-bedrock/)). The user made three real logins with it on 2026-12-28. Microsoft's part worked each time, and the server kicked the bot before it was in the world ([`docs/spikes/S7.md`](../../docs/spikes/S7.md)).
 
 ## Before you start
 
-- **You must be allowed to do this on that server.** Many servers forbid bots and changed clients, and some ban for them. Read its rules or ask its team. The tool does nothing to look like a person or to get past a server's checks: the login names its device "afkfleet bot", which the server can read. ViaBedrock fills in the rest, and that calls it a Windows PC with a mouse.
-- **`--no-device-label` leaves that name out.** The device then has the name ViaBedrock gives it, a Windows PC's, and the server can't read from it any more that a bot joins. Nothing else changes. The tool says at its start which of the two it sends.
+- **You must be allowed to do this on that server.** Many servers forbid bots and changed clients, and some ban for them. Read its rules or ask its team. By default the tool does nothing to look like a person or to get past a server's checks: the login names its device "afkfleet bot", which the server can read. With `--no-device-label` that isn't so (next point). ViaBedrock fills in the rest, and that calls it a Windows PC with a mouse.
+- **With `--no-device-label` the login doesn't say that a bot joins.** In place of our name stands ViaBedrock's fixed text for a device, the name of a PC's mainboard. It isn't a statement about the real device. Nothing else changes, and the tool says at its start which of the two it sends. The user ordered the switch for one login, on a server whose team had allowed the bot.
 - **Use a spare account you can afford to lose.**
 - Docker Desktop must run, with about 10 GB of memory free.
 - **Don't let the PC sleep or hibernate during a run,** and start no rig run (`rig/run.sh`) beside it: both use the same container's name, and the rig would end the real run.
@@ -21,7 +21,7 @@ In this folder:
 cargo run --locked -- --server mc.example.com
 ```
 
-The port is 19132 unless you add one (`mc.example.com:19133`). What happens:
+The port is 19132 unless you add one (`mc.example.com:19133`). In a fresh worktree cargo compiles the tool first, and only then does it say its first line. What happens:
 
 1. It says what it's about to do and waits for you to type `yes`.
 2. It builds the translator's image (a few minutes the first time) and starts it.
@@ -114,14 +114,15 @@ Whether a proxy such as Velocity stands in front of the server is **a guess**: f
 ViaBedrock's login, with these put right by the spike's plugin (`Current.java` in [`s7-bedrock`](../s7-bedrock/)), as ViaBedrock had them outdated or wrong:
 
 - **The server's address** has the scheme and the port twice (`http://mc.example.com:19132:19132`), as the game writes it. The scheme is the one the server really answered on.
-- **`SelfSignedId` is empty,** and there's no `IsEditorMode` and no made-up `Certificate`: the game sends none of them.
+- **`SelfSignedId` is empty,** as the game sends it.
+- **There's no `IsEditorMode` and no made-up `Certificate`:** the game sends neither.
 - **Before the login,** the question for the server's status says which version and protocol ask. It doesn't name a platform.
 
 Everything else stays as ViaBedrock has it: device, skin, settings, the claims' order. `claims/rig/points.json` holds the game's form of each point, and the rig holds our login against it.
 
 ## What can go wrong at a real server
 
-Most likely first. None of it could be tried with a real server or a real account; for 1, 3, 4, 6 and 11 the tool's own behaviour was tried on the rig.
+Most likely first, as it was thought before any real login. The user's three on 2026-12-28 all ended with a kick before the world, which is 8. For 1, 3, 4, 6 and 11 the tool's own behaviour was tried on the rig.
 
 1. The server doesn't take connections this way. ViaProxy speaks only the newest transport: TCP on the Bedrock port to find the server, then WebRTC over UDP. An older Geyser speaks only the old one, and a firewall may leave the TCP port closed. Step 3 finds this before any login.
 2. The server isn't on Bedrock 1.26.70, the one version ViaProxy 3.5.1 speaks. The tool warns and tries.
@@ -133,9 +134,9 @@ Most likely first. None of it could be tried with a real server or a real accoun
 8. The server checks its players in a way the translator fails, and kicks it. The summary has the words.
 9. **Microsoft stops a new spare account** and wants a phone number or another check (concluded, not seen). The tool only says that the login failed. Log in at xbox.com with it first.
 10. Microsoft refuses the login: ViaProxy uses the Android game's own client ID, which is out of our hands.
-11. **A server with a certificate:** the join goes over HTTPS then. That worked in the rig, with Geyser and a certificate only the rig trusts, and has never been tried with a real one.
+11. **A server with a certificate:** the join goes over HTTPS then. That worked in the rig, with Geyser and a certificate only the rig trusts.
 12. The PC's clock is wrong by minutes, and the tokens count as expired.
-13. The join is refused although the server answered a moment before: "the translator couldn't connect to the server (ConnectException)". The rig saw that once in 118 joins, and the cause isn't known. The login is deleted then, so start again; a second time in a row it's the server.
+13. The join is refused although the server answered a moment before: "the translator couldn't connect to the server (ConnectException)". The rig saw that once in 118 joins, and the cause isn't known. The login is deleted then, and the tool never tries again by itself. **Starting it again is another login:** if you were told to make one login, stop here and report. If not, try once more; a second time in a row it's the server.
 
 ## The real game's login beside ours
 
@@ -145,7 +146,7 @@ A tool of its own, in [`claims/`](claims/) (Plan.md P18.45). It takes **one** lo
 
 ### Running it
 
-- **The game must be Minecraft 26.70.** Its title screen shows the version. The listener says that it's a server of 1.26.70.
+- **The game must be Minecraft 26.70 or 26.71.** Its title screen shows the version. The listener says that it's a server of 1.26.70. 26.71 worked too, on 2026-12-29: it has the same protocol, 2259.
 - **Docker Desktop must run.** If the PC slept since you started it, restart it first: its clock can be wrong after that, and the listener then turns a good login down.
 
 In PowerShell, in the repository's folder:
@@ -168,7 +169,7 @@ Ctrl-C stops it at any time, also while it builds. If the listener ran by then, 
 The last thing the tool says shows how far the game came:
 
 - **Nothing after "Ready":** the game never asked. A Minecraft that is still an app from the Microsoft Store of the old kind may not reach any address of its own PC, and then no address helps. Don't use the exception for that.
-- **The game looked whether the server is there, and no more, though you joined it:** the game has probably updated itself since 26.70 and calls the server outdated. (From reading; not seen.) Then this listener is too old for it, and no other address changes that.
+- **The game looked whether the server is there, and no more, though you joined it:** the game has probably updated itself to a version after 26.71 and calls the server outdated. (From reading; not seen.) Then this listener is too old for it, and no other address changes that.
 - **"The listener turned the game's offer … down":** the game's token is valid for a certain time only, and the listener looks at that by Docker's clock, to the second. Restart Docker Desktop and run it once more. If it says again that the token isn't valid at this time, restart the PC, as restarting Docker Desktop alone may not set its clock right. If it's turned down without a word on the clock, the reason is another one, and the tool doesn't know which. The exception helps with none of this.
 - **The game asked to join and wasn't turned down, but nothing connected:** the connection's own part didn't come through on that address. For this alone there's the exception.
 
