@@ -210,7 +210,6 @@ fn parts<'a>(template: &'a str, arguments: &'a [PrimitiveOrComponent]) -> Option
 mod tests {
     use super::*;
     use azalea::Identifier;
-
     use azalea::chat::component::{
         base::BaseComponent,
         keybind::KeybindComponent,
