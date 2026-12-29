@@ -148,19 +148,20 @@ test("a folder that says nothing yet gets its kind, one that says anything else 
 });
 
 test("the rig's settings work in the rig alone", () => {
-  assert.deepEqual(read([], {}), { rig: false, open: false, over: undefined, raw: undefined });
-  assert.deepEqual(read(["--rig"], { S7_CLAIMS_OVER: "a", S7_CLAIMS_RAW: "b" }), { rig: true, open: false, over: "a", raw: "b" });
-  for (const name of ["S7_CLAIMS_OVER", "S7_CLAIMS_RAW", "S7_CLAIMS_MAIN"]) assert.throws(() => read([], { [name]: "a" }), Refused);
+  assert.deepEqual(read([], {}), { rig: false, open: false, adapter: false, over: undefined, raw: undefined });
+  assert.deepEqual(read(["--rig"], { S7_CLAIMS_OVER: "a", S7_CLAIMS_RAW: "b" }), { rig: true, open: false, adapter: false, over: "a", raw: "b" });
+  assert.equal(read(["--rig"], { S7_CLAIMS_ADAPTER: "1" }).adapter, true);
+  for (const name of ["S7_CLAIMS_OVER", "S7_CLAIMS_RAW", "S7_CLAIMS_MAIN", "S7_CLAIMS_ADAPTER"]) assert.throws(() => read([], { [name]: "a" }), Refused);
   for (const args of [["--real"], ["--rig", "x"], ["target/s7-claims"]]) assert.throws(() => read(args, {}), Refused);
 });
 
 const OPEN = ["--open-to-my-home-network-once"];
 
 /** A choice with made-up addresses, and everything that was said and asked. */
-async function chosen(args, { answer = "yes", pc = PC, root = folder() } = {}) {
+async function chosen(args, { answer = "yes", pc = PC, root = folder(), env = {} } = {}) {
   const said = [];
   const say = (line) => said.push(line);
-  const to = await choose(read(args, {}), { root, pc, say, ask: async (question) => (say(question), answer) });
+  const to = await choose(read(args, env), { root, pc, say, ask: async (question) => (say(question), answer) });
   return { to, said: said.join("\n"), root };
 }
 
@@ -178,6 +179,19 @@ test("where that address isn't found it stops, and the home network's never take
 test("the rig never looks for an address of this PC", async () => {
   const pc = { adapters: never, outward: never };
   assert.deepEqual((await chosen(["--rig"], { pc })).to, RIG);
+});
+
+test("the rig's one case with that address takes the user's own way, and never the home network's", async () => {
+  const env = { S7_CLAIMS_ADAPTER: "1" };
+  const theirs = await chosen([]);
+  const { to, said } = await chosen(["--rig"], { env, pc: { ...PC, outward: never } });
+  assert.deepEqual([to, said], [theirs.to, theirs.said]);
+  await assert.rejects(chosen(["--rig"], { env, pc: { adapters: () => ({ Ethernet: [four(L)] }), outward: never } }), Refused);
+});
+
+test("the firewall is looked at wherever an address of this PC opens, in the rig too", async () => {
+  const { said } = await run({ out: ["LISTENING", "FAULT NOBODY"] }, { to: { udp: V, advertise: V, minutes: 30 }, firewall: async () => [] });
+  assert.match(said, /no new firewall rule/);
 });
 
 test("the home network's address takes its own switch and a yes, for five minutes", async () => {

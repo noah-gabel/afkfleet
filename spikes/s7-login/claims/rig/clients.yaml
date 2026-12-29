@@ -39,4 +39,8 @@ networks:
   listener:
     name: afkfleet-s7-claims-rig_alone
     external: true
+  # Without address translation: with it, a container here reaches the listener's container itself, past the
+  # published ports, and the answers find their way back (seen 2026-12-29). What goes to this PC still gets there.
   elsewhere:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

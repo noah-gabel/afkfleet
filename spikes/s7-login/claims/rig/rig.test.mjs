@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { merge } from "./baseline.mjs";
 import { login, search } from "./login.mjs";
+import { rewritten } from "./relay.mjs";
 
 const claim = (digest, format = "a") => ({ types: ["string"], formats: [format], digest });
 const one = (client, requests = {}) => ({ shown: { GameVersion: "1" }, envelope: {}, "client header": {}, client, requests });
@@ -36,6 +37,27 @@ test("a baseline takes requests alone that are the same each time", () => {
   assert.throws(() => merge([one({}, asked({})), one({})]), /the same requests/);
   assert.throws(() => merge([one({}), one({}, asked({}))]), /the same requests/);
   assert.throws(() => merge([one({}, asked({ a: claim("1"), b: claim("1") })), one({}, asked({ a: claim("1"), b: claim("1") }, ["b", "a"]))]));
+});
+
+const line = (address, port) => `a=candidate:1 1 UDP 2114977791 ${address} ${port} typ host\r\n`;
+const answer = (body) => Buffer.from(`HTTP/1.1 200 OK\r\ncontent-length: ${body.length}\r\n\r\n${body}`);
+const VIA = { address: "192.0.2.20", port: 25584 };
+
+test("the relay leaves itself as the one way to the listener", () => {
+  const { answers, rest } = rewritten(answer(`v=0\r\n${line("172.16.0.1", 19132)}${line("10.0.0.2", 19132)}a=end-of-candidates\r\n`), "172.16.0.1", VIA);
+  assert.equal(answers.toString(), answer(`v=0\r\n${line("192.0.2.20", 25584)}a=end-of-candidates\r\n`).toString());
+  assert.equal(rest.length, 0);
+});
+
+test("without the address in the answer no way is left", () => {
+  assert.equal(rewritten(answer(line("10.0.0.2", 19132)), "172.16.0.1", VIA).answers.toString(), answer("").toString());
+});
+
+test("answers come in pieces and several at once", () => {
+  const two = Buffer.concat([answer("one"), answer("two")]);
+  const first = rewritten(two.subarray(0, answer("one").length + 10), "172.16.0.1", VIA);
+  assert.equal(first.answers.toString(), answer("one").toString());
+  assert.equal(rewritten(Buffer.concat([first.rest, two.subarray(answer("one").length + 10)]), "172.16.0.1", VIA).answers.toString(), answer("two").toString());
 });
 
 const made = login();

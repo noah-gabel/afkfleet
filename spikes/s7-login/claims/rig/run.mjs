@@ -1,5 +1,5 @@
 // Tries the listener with made-up logins, and with our own translator. Test-only.
-//   node spikes/s7-login/claims/rig/run.mjs image | <case>... | all | ours | keep | compared | down
+//   node spikes/s7-login/claims/rig/run.mjs image | <case>... | all | ours | keep | compared | adapter | down
 // It starts containers, so it refuses to run unless the orchestrator's lock names this work. The listener's
 // reports go into target/s7-claims-rig/, everything else into a new folder under target/s7-claims-tests/.
 // It never makes, lists or reads target/s7-claims/, which is the real run's.
@@ -7,10 +7,13 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
+import { networkInterfaces } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { rules, wsl } from "../adapters.mjs";
 import { merge } from "./baseline.mjs";
 import { accountToken, login, search } from "./login.mjs";
+import { relay } from "./relay.mjs";
 
 const HERE = import.meta.dirname;
 const CLAIMS = resolve(HERE, "..");
@@ -51,13 +54,14 @@ const reports = () => (existsSync(REPORTS) ? readdirSync(REPORTS).sort() : []);
 
 /** The tool as the user starts it, but for --rig. */
 class Tool {
-  constructor(name, { main, advertise } = {}) {
+  constructor(name, { main, advertise, adapter } = {}) {
     this.folder = join(OUT, name);
     mkdirSync(this.folder, { recursive: true });
     this.before = { reports: reports(), dumps: dumps() };
     this.said = "";
     const env = { ...process.env, S7_CLAIMS_RAW: join(this.folder, "container.txt") };
     writeFileSync(env.S7_CLAIMS_RAW, "");
+    if (adapter) env.S7_CLAIMS_ADAPTER = "1";
     if (main || advertise) env.S7_CLAIMS_OVER = join(HERE, "listener.yaml");
     if (main) env.S7_CLAIMS_MAIN = main;
     if (advertise) env.S7_CLAIMS_ADVERTISE = advertise;
@@ -357,14 +361,24 @@ const CASES = {
   },
 };
 
-/** One login of our own translator's, into the given listener. */
-async function translated(name, account, main) {
-  const tool = new Tool(name, { main });
+/**
+ * One login of our own translator's, into the given listener.
+ * @param adapter the address the tool opens UDP on, if it's to go the user's own way. Every word that would name it
+ *                is masked.
+ * @param port    a port of this PC's, if the translator is to come from outside the listener's network
+ */
+async function translated(name, account, { main, adapter, port } = {}) {
+  const bare = (text) => (adapter ? text.replaceAll(adapter, "(this PC's address)") : text);
+  const tool = new Tool(name, { main, adapter: adapter !== undefined });
   await tool.until("Ready.", 900);
   const [container] = JSON.parse(docker(["inspect", LISTENER]).out);
   const [network] = Object.values(container.NetworkSettings.Networks);
-  const compose = ["compose", "-p", GAME, "--project-directory", resolve(CLAIMS, ".."), "-f", resolve(CLAIMS, "../compose.yaml"), "-f", join(HERE, "translator.yaml")];
-  const env = { ...process.env, S7_ACCOUNT: account, S7_HOST: "mc.example.com", S7_PORT: "19132", S7_WORD: "0", S7_KEEP: "1", S7_CLAIMS_LISTENER: network.IPAddress };
+  if (adapter) {
+    const open = Object.entries(container.NetworkSettings.Ports).map(([port, to]) => `${port} ${(to ?? []).map((one) => `${one.HostIp}:${one.HostPort}`)}`).sort();
+    check("Docker published TCP on 127.0.0.1 and UDP on that address, and nothing else", open.join() === `19132/tcp 127.0.0.1:19132,19132/udp ${adapter}:19132`, bare(open.join()));
+  }
+  const compose = ["compose", "-p", GAME, "--project-directory", resolve(CLAIMS, ".."), "-f", resolve(CLAIMS, "../compose.yaml"), "-f", join(HERE, "translator.yaml"), ...(port ? ["-f", join(HERE, "outside.yaml")] : [])];
+  const env = { ...process.env, S7_ACCOUNT: account, S7_HOST: "mc.example.com", S7_PORT: String(port ?? 19132), S7_WORD: "0", S7_KEEP: "1", S7_CLAIMS_LISTENER: network.IPAddress };
   const built = docker([...compose, "build", "translator"], env);
   if (built.code !== 0) throw new Error(built.text);
   const child = spawn("docker", [...compose, "run", "--rm", "-T", "--service-ports", "--name", TRANSLATOR, "translator"], { env, windowsHide: true });
@@ -372,7 +386,7 @@ async function translated(name, account, main) {
   for (const from of [child.stdout, child.stderr]) from.on("data", (data) => (said += data));
   const until = async (words) => {
     for (let tenths = 0; tenths < 1200 && !said.includes(words); tenths++) await sleep(100);
-    if (!said.includes(words)) throw new Error(`the translator never said "${words}":\n${said}`);
+    if (!said.includes(words)) throw new Error(bare(`the translator never said "${words}":\n${said}`));
   };
   try {
     await until("Binding proxy server to");
@@ -384,9 +398,9 @@ async function translated(name, account, main) {
     child.stdin.end();
     await Promise.race([new Promise((done) => child.on("close", done)), sleep(20_000)]);
     docker(["rm", "--force", TRANSLATOR]);
-    writeFileSync(join(OUT, `${name}.translator.txt`), said);
+    writeFileSync(join(OUT, `${name}.translator.txt`), bare(said));
   }
-  check("our translator's login was read", tool.code === 0 && tool.fresh.length === 1, `${tool.said}\n${said.slice(-3000)}`);
+  check("our translator's login was read", tool.code === 0 && tool.fresh.length === 1, bare(`${tool.said}\n${said.slice(-3000)}`));
   return tool;
 }
 
@@ -447,7 +461,7 @@ async function ours() {
   const logins = [];
   for (const [name, saved] of [["ours-1", one], ["ours-2", one], ["ours-3", other]]) {
     console.log(` ${name}`);
-    const tool = await translated(name, saved, "Baseline");
+    const tool = await translated(name, saved, { main: "Baseline" });
     if (!tool.report) return;
     logins.push(JSON.parse(tool.report));
   }
@@ -467,6 +481,48 @@ async function compared() {
   const forms = tool.report.split("\n").filter((line) => line.startsWith("- **Another type or format:**"));
   check("no type or format is another, in the login or in the two requests", forms.length === 3 && forms.every((line) => line.endsWith(" none")), forms.join("\n"));
   check("no request is only ours or only the game's", !tool.report.includes("sends no such request") && !tool.report.includes("sent no such request"));
+}
+
+/** The text files under a folder that name this address. */
+function naming(address, folder) {
+  return readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile() && readFileSync(join(one.parentPath, one.name), "latin1").includes(address)).map((one) => one.name);
+}
+
+/** The relay's. If something else has it, the case ends with that error. */
+const RELAY = 25584;
+
+/**
+ * The whole way as the user's run goes it: the tool finds the address of Docker's and WSL's own adapter by itself,
+ * TCP is on 127.0.0.1 and UDP on that address, and our translator's made-up login comes through both. What stands
+ * in for the game's own network part is relay.mjs, the one way to the listener that the translator is told. It
+ * isn't part of "all", so that nothing but this name ever opens a port on an address of this PC's. The address is
+ * in this program's memory alone, also to look whether anything it leaves behind has it.
+ */
+async function adapter() {
+  let address;
+  try {
+    address = wsl(networkInterfaces());
+  } catch (error) {
+    return check("the one address is found", false, error.message);
+  }
+  check("the one address is found", true);
+  const before = await rules();
+  const between = await relay({ port: RELAY, to: address, listener: 19132, address: "192.168.65.254" });
+  let tool;
+  try {
+    tool = await translated("adapter", account("adapter"), { adapter: address, port: RELAY });
+  } finally {
+    between.close();
+  }
+  const { there, back } = between.count;
+  check(`its connection went from a program on Windows to that address and back (${there} and ${back} datagrams)`, there > 0 && back > 0);
+  check("the login got through, and its steps are in order", /1\. .*HTTPS.*\n2\. .*status.*\n3\. .*asks to join.*\n4\. .*connection is up.*\n5\. .*RequestNetworkSettings.*\n6\. .*\n7\. .*Login/.test(tool.report), tool.report.slice(tool.report.indexOf("## 5.")));
+  check("the tool compared the firewall's rules", /no new firewall rule|new firewall rules? for Docker/.test(tool.said), tool.said.replaceAll(address, "(this PC's address)"));
+  const after = await rules();
+  const [had, has] = [before, after].map((all) => all && all.map((rule) => `${rule.action} ${rule.on} ${rule.name}`).sort().join("\n"));
+  check("Windows has the same rules for Docker as before", had !== null && had === has, "they changed, or can't be read");
+  const left = [...naming(address, OUT), ...naming(address, REPORTS), ...naming(address, join(ROOT, "target", "s7-claims-build"))];
+  check("nothing it left behind names the address", left.length === 0, left.join());
 }
 
 function down() {
@@ -492,6 +548,7 @@ for (const what of process.argv.slice(2)) {
   } else if (what === "ours") await ours();
   else if (what === "keep") copyFileSync(MERGED, join(CLAIMS, "baseline.json"));
   else if (what === "compared") await compared();
+  else if (what === "adapter") await adapter();
   else if (what === "down") down();
   else if (Object.hasOwn(CASES, what)) await CASES[what]();
   else throw new Error(`no ${what}`);

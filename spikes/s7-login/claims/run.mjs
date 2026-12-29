@@ -55,7 +55,7 @@ export function read(args, env) {
   // The rig may put a compose file of its own over the listener's. A real run is only ever the plain one.
   if (!rig && Object.keys(env).some((name) => name.startsWith("S7_CLAIMS_")))
     throw new Refused("There are settings of the rig in the environment (S7_CLAIMS_…), and this is a real run.");
-  return { rig, open, over: rig ? env.S7_CLAIMS_OVER : undefined, raw: rig ? env.S7_CLAIMS_RAW : undefined };
+  return { rig, open, adapter: rig && env.S7_CLAIMS_ADAPTER === "1", over: rig ? env.S7_CLAIMS_OVER : undefined, raw: rig ? env.S7_CLAIMS_RAW : undefined };
 }
 
 /**
@@ -72,8 +72,9 @@ const used = (root) => join(root, "target", "s7-claims-build", "home-network-use
  * @param pc what there is to know of this PC: its adapters, and the address it reaches the outside from
  * @param ask puts a question to whoever sits there, and gives the answer
  */
-export async function choose({ rig, open }, { root, pc, ask, say }) {
-  if (rig) return { udp: ADDRESS, advertise: "", minutes: 30 };
+export async function choose({ rig, open, adapter }, { root, pc, ask, say }) {
+  // One case of the rig's goes the user's own way instead (rig/run.mjs adapter).
+  if (rig && !adapter) return { udp: ADDRESS, advertise: "", minutes: 30 };
   if (!open) {
     const udp = wsl(await pc.adapters());
     say(CANCEL);
@@ -164,7 +165,7 @@ export async function visit({ docker, root, rig, over, raw, say, signal, to, fir
   if (built === -1) return say("`docker` can't be started: is Docker Desktop installed?"), 1;
   if (built !== 0) return say(`It can't be built: ${join(logs, "build.log")} says why (does Docker run?).`), 1;
 
-  const before = rig ? null : await firewall();
+  const before = to.udp === ADDRESS ? null : await firewall();
   if (signal?.aborted) return say("Stopped. Nothing was started."), 1;
   if (to.once) writeFileSync(used(root), "The one run on the home network's address was started.\n");
   const child = compose(["run", "--rm", "-T", "--service-ports", "--name", container, "listener"], ["pipe", "pipe", "pipe"], to);
@@ -208,7 +209,7 @@ export async function visit({ docker, root, rig, over, raw, say, signal, to, fir
   if (to.once && !said.has("LISTENING")) rmSync(used(root), { force: true }); // it never listened
   await ended(compose(["down", "--remove-orphans"], "ignore"));
 
-  if (!rig) {
+  if (to.udp !== ADDRESS) {
     const after = await firewall();
     const made = before && after && changed(before, after);
     if (!made) say("Windows' firewall couldn't be read: README.md says how to look whether it made a rule for Docker.");
