@@ -1,0 +1,1086 @@
+//! The board's rules, bounds and doubts.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use proptest::prelude::*;
+use rstest::rstest;
+
+use super::super::text::Piece;
+use super::super::{Label, SidebarLine, Value, ValueKind, ValueRead};
+use super::*;
+use crate::script::menu::ServerText;
+
+/// The bot's own name.
+const ME: &str = "AfkBot1";
+/// The objective most tests show.
+const HUD: &str = "hud";
+/// An owner no player sees.
+const UNSEEN: &str = "§a§r";
+
+fn text(text: &str) -> HudText {
+    [Piece::Text(text)].into_iter().collect()
+}
+
+fn names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|&name| name.to_owned()).collect()
+}
+
+fn around(prefix: &str, suffix: &str) -> TeamLook {
+    TeamLook {
+        prefix: text(prefix),
+        suffix: text(suffix),
+        color: None,
+    }
+}
+
+fn colored(color: TeamColor) -> TeamLook {
+    TeamLook {
+        color: Some(color),
+        ..TeamLook::default()
+    }
+}
+
+/// What a test tells a board, with fewer words.
+trait Told {
+    fn objective(&mut self, objective: &str, format: NumberFormat) -> &mut Self;
+    fn shown(&mut self, slot: SidebarSlot, objective: Option<&str>) -> &mut Self;
+    fn score(&mut self, objective: &str, owner: &str, score: i32) -> &mut Self;
+    fn named(&mut self, owner: &str, score: i32, name: &str) -> &mut Self;
+    fn reset(&mut self, owner: &str) -> &mut Self;
+    fn team(&mut self, team: &str, look: TeamLook, members: &[&str]) -> &mut Self;
+    fn change_team(&mut self, team: &str, look: TeamLook) -> &mut Self;
+    fn join(&mut self, team: &str, members: &[&str]) -> &mut Self;
+    fn leave(&mut self, team: &str, members: &[&str]) -> &mut Self;
+}
+
+impl Told for Board {
+    fn objective(&mut self, objective: &str, format: NumberFormat) -> &mut Self {
+        self.apply(BoardUpdate::ObjectiveAdded { objective, format });
+        self
+    }
+
+    fn shown(&mut self, slot: SidebarSlot, objective: Option<&str>) -> &mut Self {
+        self.apply(BoardUpdate::Slot { slot, objective });
+        self
+    }
+
+    fn score(&mut self, objective: &str, owner: &str, score: i32) -> &mut Self {
+        self.apply(BoardUpdate::Score {
+            objective,
+            owner,
+            score,
+            name: None,
+            format: None,
+        });
+        self
+    }
+
+    fn named(&mut self, owner: &str, score: i32, name: &str) -> &mut Self {
+        self.apply(BoardUpdate::Score {
+            objective: HUD,
+            owner,
+            score,
+            name: Some(text(name)),
+            format: None,
+        });
+        self
+    }
+
+    fn reset(&mut self, owner: &str) -> &mut Self {
+        self.apply(BoardUpdate::ScoreReset {
+            owner,
+            objective: Some(HUD),
+        });
+        self
+    }
+
+    fn team(&mut self, team: &str, look: TeamLook, members: &[&str]) -> &mut Self {
+        self.apply(BoardUpdate::TeamAdded {
+            team,
+            look,
+            members: &names(members),
+        });
+        self
+    }
+
+    fn change_team(&mut self, team: &str, look: TeamLook) -> &mut Self {
+        self.apply(BoardUpdate::TeamChanged { team, look });
+        self
+    }
+
+    fn join(&mut self, team: &str, members: &[&str]) -> &mut Self {
+        self.apply(BoardUpdate::TeamJoined {
+            team,
+            members: &names(members),
+        });
+        self
+    }
+
+    fn leave(&mut self, team: &str, members: &[&str]) -> &mut Self {
+        self.apply(BoardUpdate::TeamLeft {
+            team,
+            members: &names(members),
+        });
+        self
+    }
+}
+
+/// A board that shows [`HUD`] to everyone, its numbers blank.
+fn board() -> Board {
+    let mut board = Board::default();
+    board
+        .objective(HUD, NumberFormat::Blank)
+        .shown(SidebarSlot::Everyone, Some(HUD));
+    board
+}
+
+/// The lines' texts and numbers a player reads; `?` for a line that isn't
+/// known.
+fn lines(board: &Board) -> Vec<String> {
+    board
+        .sidebar(ME)
+        .lines()
+        .expect("a sidebar that's known")
+        .into_iter()
+        .map(|line| match line {
+            SidebarLine::Shown { text, number } if number.is_empty() => text.as_str().to_owned(),
+            SidebarLine::Shown { text, number } => {
+                format!("{} = {}", text.as_str(), number.as_str())
+            }
+            SidebarLine::Coordinates => "coordinates".to_owned(),
+            SidebarLine::NotKnown => "?".to_owned(),
+        })
+        .collect()
+}
+
+/// What the board says of the amount behind `label`.
+fn read(board: &Board, label: &str) -> ValueRead {
+    let kind = ValueKind::Amount { mark: None };
+    board
+        .sidebar(ME)
+        .read(&Label::try_new(label).unwrap(), kind)
+}
+
+fn amount(value: f64, text: &str) -> ValueRead {
+    ValueRead::Read {
+        value: Value::Amount(value),
+        text: ServerText::clean(text, 64),
+    }
+}
+
+#[test]
+fn a_line_is_its_teams_prefix_its_name_and_its_teams_suffix() {
+    let mut board = board();
+    board
+        .score(HUD, "§6Money 1M", 5)
+        .named("line4", 4, "Stars 4")
+        .team("t3", around(" \u{E101} Kills 3", " today"), &[UNSEEN])
+        .score(HUD, UNSEEN, 3)
+        .team("t2", around("Dea", "hs 2"), &["t"])
+        .score(HUD, "t", 2)
+        .team("t1", around("[", "]"), &["line1"])
+        .named("line1", 1, "Clan Miners");
+
+    assert_eq!(
+        lines(&board),
+        [
+            "Money 1M",
+            "Stars 4",
+            "Kills 3 today",
+            "Deaths 2",
+            "[Clan Miners]"
+        ]
+    );
+}
+
+#[test]
+fn a_score_is_drawn_as_its_entry_says_and_else_as_its_objective_does() {
+    let mut board = Board::default();
+    board
+        .objective(HUD, NumberFormat::Fixed(text("each")))
+        .shown(SidebarSlot::Everyone, Some(HUD))
+        .score(HUD, "a", 5);
+    for (owner, score, format) in [
+        ("b", 4, NumberFormat::Plain),
+        ("c", 3, NumberFormat::Blank),
+        ("d", 2, NumberFormat::Fixed(text("270,30M"))),
+        ("e", 1, NumberFormat::OwnFont),
+    ] {
+        board.apply(BoardUpdate::Score {
+            objective: HUD,
+            owner,
+            score,
+            name: None,
+            format: Some(format),
+        });
+    }
+
+    assert_eq!(
+        lines(&board),
+        ["a = each", "b = 4", "c", "d = 270,30M", "e = \u{25A1}"]
+    );
+
+    board.apply(BoardUpdate::ObjectiveChanged {
+        objective: HUD,
+        format: NumberFormat::Plain,
+    });
+
+    assert_eq!(lines(&board)[0], "a = 5");
+}
+
+#[test]
+fn the_lines_are_in_the_games_order() {
+    let mut board = board();
+    board
+        .score(HUD, "b", 1)
+        .score(HUD, "C", 1)
+        .score(HUD, "a", 1)
+        .score(HUD, "low", -5)
+        .score(HUD, "top", 9)
+        .score(HUD, "#hidden", 100);
+
+    assert_eq!(lines(&board), ["top", "a", "b", "C", "low"]);
+}
+
+#[test]
+fn no_more_lines_are_shown_than_a_game_draws() {
+    let mut board = board();
+    for score in 0..20 {
+        board.score(HUD, &format!("line {score}"), score);
+    }
+
+    let lines = lines(&board);
+
+    assert_eq!(lines.len(), Sidebar::MAX_LINES);
+    assert_eq!(lines[0], "line 19");
+    assert_eq!(lines[14], "line 5");
+    // A player doesn't see the sixteenth line.
+    assert_eq!(read(&board, "line 4"), ValueRead::Missing);
+}
+
+#[test]
+fn a_changed_line_is_the_new_one_alone() {
+    let mut board = board();
+    board.score(HUD, "Money 1M", 5).named("line", 4, "Stars 4");
+
+    board
+        .score(HUD, "Money 2M", 5)
+        .reset("Money 1M")
+        .named("line", 4, "Stars 5");
+
+    assert_eq!(lines(&board), ["Money 2M", "Stars 5"]);
+}
+
+#[test]
+fn an_owner_is_reset_in_one_objective_or_in_all() {
+    let mut board = board();
+    board
+        .objective("other", NumberFormat::Blank)
+        .score(HUD, "a", 1)
+        .score("other", "a", 1);
+
+    board.apply(BoardUpdate::ScoreReset {
+        owner: "a",
+        objective: Some("other"),
+    });
+    assert_eq!(lines(&board), ["a"]);
+
+    board.apply(BoardUpdate::ScoreReset {
+        owner: "a",
+        objective: None,
+    });
+    assert_eq!(lines(&board), Vec::<String>::new());
+}
+
+#[test]
+fn a_removed_objective_is_gone_from_where_it_was_shown() {
+    let mut board = board();
+    board.score(HUD, "a", 1);
+
+    board.apply(BoardUpdate::ObjectiveRemoved { objective: HUD });
+    assert_eq!(board.sidebar(ME), Sidebar::nothing());
+
+    board.objective(HUD, NumberFormat::Blank);
+    assert_eq!(board.sidebar(ME), Sidebar::nothing());
+    board.shown(SidebarSlot::Everyone, Some(HUD));
+    assert_eq!(lines(&board), Vec::<String>::new());
+}
+
+#[test]
+fn a_sidebar_is_switched_off_and_to_another_objective() {
+    let mut board = board();
+    board
+        .score(HUD, "a", 1)
+        .objective("other", NumberFormat::Blank)
+        .score("other", "b", 1);
+
+    board.shown(SidebarSlot::Everyone, Some("other"));
+    assert_eq!(lines(&board), ["b"]);
+
+    board.shown(SidebarSlot::Everyone, None);
+    assert_eq!(board.sidebar(ME), Sidebar::nothing());
+    assert_eq!(read(&board, "Money"), ValueRead::Missing);
+}
+
+/// What names something the server never told of changes nothing, as in the
+/// game.
+#[test]
+fn what_nobody_told_of_is_ignored() {
+    let mut board = board();
+    board
+        .score(HUD, "a", 1)
+        .score("nowhere", "b", 1)
+        .change_team("nobody", around("x", ""))
+        .join("nobody", &["a"])
+        .leave("nobody", &["a"])
+        .shown(SidebarSlot::Team(TeamColor::Red), Some("nowhere"));
+    for update in [
+        BoardUpdate::ObjectiveChanged {
+            objective: "nowhere",
+            format: NumberFormat::Plain,
+        },
+        BoardUpdate::ObjectiveRemoved {
+            objective: "nowhere",
+        },
+        BoardUpdate::TeamRemoved { team: "nobody" },
+        BoardUpdate::ScoreReset {
+            owner: "b",
+            objective: Some("nowhere"),
+        },
+    ] {
+        board.apply(update);
+    }
+
+    assert_eq!(lines(&board), ["a"]);
+    assert_eq!(board.dropped(), 0);
+}
+
+#[test]
+fn an_owner_is_in_the_team_it_joined_last() {
+    let mut board = board();
+    board
+        .score(HUD, "a", 1)
+        .team("one", around("1", ""), &["a"])
+        .team("two", around("2", ""), &[]);
+    assert_eq!(lines(&board), ["1a"]);
+
+    board.join("two", &["a"]);
+    assert_eq!(lines(&board), ["2a"]);
+    // It isn't in that one any more.
+    board.leave("one", &["a"]);
+    assert_eq!(lines(&board), ["2a"]);
+
+    board.change_team("two", around("[", "]"));
+    assert_eq!(lines(&board), ["[a]"]);
+
+    board.leave("two", &["a"]);
+    assert_eq!(lines(&board), ["a"]);
+}
+
+#[test]
+fn a_removed_team_draws_nothing() {
+    let mut board = board();
+    board
+        .score(HUD, "a", 1)
+        .team("one", around("1", ""), &["a"]);
+
+    board.apply(BoardUpdate::TeamRemoved { team: "one" });
+    assert_eq!(lines(&board), ["a"]);
+
+    // A new team of that name has none of the old one's members.
+    board.team("one", around("1", ""), &[]);
+    assert_eq!(lines(&board), ["a"]);
+}
+
+#[test]
+fn the_sidebar_of_the_bots_team_wins() {
+    let red = SidebarSlot::Team(TeamColor::Red);
+    let mut board = board();
+    board
+        .score(HUD, "everyone's", 1)
+        .objective("reds", NumberFormat::Blank)
+        .score("reds", "the reds'", 1)
+        .shown(red, Some("reds"));
+    assert_eq!(lines(&board), ["everyone's"]);
+
+    board.team("red", colored(TeamColor::Red), &[ME]);
+    assert_eq!(lines(&board), ["the reds'"]);
+
+    board.change_team("red", colored(TeamColor::Blue));
+    assert_eq!(lines(&board), ["everyone's"]);
+
+    board.change_team("red", colored(TeamColor::Red));
+    board.shown(red, None);
+    assert_eq!(lines(&board), ["everyone's"]);
+}
+
+#[test]
+fn a_new_board_has_no_sidebar_and_one_not_known_says_so() {
+    assert_eq!(Board::default().sidebar(ME), Sidebar::nothing());
+    assert_eq!(Board::not_known().sidebar(ME), Sidebar::not_known());
+
+    // What's told from there on is known.
+    let mut board = Board::not_known();
+    board
+        .objective(HUD, NumberFormat::Blank)
+        .score(HUD, "Money 5M", 1)
+        .team("money", around("", ""), &["Money 5M"]);
+    assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+    board
+        .shown(SidebarSlot::Everyone, Some(HUD))
+        .team("mine", TeamLook::default(), &[ME]);
+    assert_eq!(read(&board, "Money"), amount(5_000_000.0, "5M"));
+}
+
+/// What was lost, what the server tells after it, and what the board says of
+/// the line about money then.
+mod unread {
+    use super::*;
+
+    /// A board built as the user's server builds its own: a line's text is
+    /// its team's prefix.
+    fn by_teams() -> Board {
+        let mut board = board();
+        board
+            .team("money", around("Money 1M", ""), &[UNSEEN])
+            .score(HUD, UNSEEN, 2)
+            .team("stars", around("Stars 5", ""), &["§b"])
+            .score(HUD, "§b", 1);
+        assert_eq!(read(&board, "Money"), amount(1_000_000.0, "1M"));
+        board
+    }
+
+    /// A board whose lines are their entries' names.
+    fn by_names() -> Board {
+        let mut board = board();
+        board
+            .named("money", 2, "Money 1M")
+            .named("stars", 1, "Stars 5");
+        assert_eq!(read(&board, "Money"), amount(1_000_000.0, "1M"));
+        board
+    }
+
+    #[rstest]
+    #[case::an_objective(BoardPacket::Objective)]
+    #[case::a_score(BoardPacket::Score)]
+    #[case::a_reset(BoardPacket::ScoreReset)]
+    #[case::a_team(BoardPacket::Team)]
+    #[case::a_slot(BoardPacket::Slot)]
+    fn an_unread_packet_ends_every_line_it_may_have_changed(#[case] packet: BoardPacket) {
+        for mut board in [by_teams(), by_names()] {
+            board.unread(packet);
+
+            assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+            // The line may be about gems by now.
+            assert_eq!(read(&board, "Gems"), ValueRead::NotKnown);
+        }
+    }
+
+    /// The team's text alone isn't enough: the unread packet may have put
+    /// the line's owner into another team.
+    #[test]
+    fn a_line_is_whole_once_its_team_and_its_place_in_it_were_told_anew() {
+        let mut board = by_teams();
+        board.unread(BoardPacket::Team);
+
+        board.change_team("money", around("Money 2M", ""));
+        assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+        board.join("money", &[UNSEEN]);
+        assert_eq!(read(&board, "Money"), amount(2_000_000.0, "2M"));
+        // The other line is as unsure as before, and may be any line.
+        assert_eq!(read(&board, "Stars"), ValueRead::NotKnown);
+        assert_eq!(read(&board, "Gems"), ValueRead::NotKnown);
+
+        board.team("stars", around("Stars 6", ""), &["§b"]);
+        assert_eq!(read(&board, "Stars"), amount(6.0, "6"));
+        assert_eq!(read(&board, "Gems"), ValueRead::Missing);
+    }
+
+    #[test]
+    fn an_owner_in_no_team_is_known_once_it_left_one() {
+        let mut board = by_names();
+        board.unread(BoardPacket::Team);
+
+        // Only the server knows this team: its packet was the unread one.
+        board.leave("unread", &["money"]);
+
+        assert_eq!(read(&board, "Money"), amount(1_000_000.0, "1M"));
+        assert_eq!(read(&board, "Stars"), ValueRead::NotKnown);
+    }
+
+    #[test]
+    fn a_team_nobody_read_of_is_known_once_its_told_of() {
+        let mut board = by_names();
+        board.unread(BoardPacket::Team);
+
+        board.join("unread", &["money"]);
+        assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+        board.change_team("unread", around("", "50"));
+        assert_eq!(
+            read(&board, "Money"),
+            ValueRead::OwnText(ServerText::clean("1M50", 64))
+        );
+    }
+
+    #[test]
+    fn an_entry_is_known_once_its_told_anew_and_a_label_missing_only_on_a_new_objective() {
+        let mut board = by_names();
+        board.unread(BoardPacket::Score);
+
+        board.named("money", 2, "Money 2M");
+        assert_eq!(read(&board, "Money"), amount(2_000_000.0, "2M"));
+        assert_eq!(read(&board, "Stars"), ValueRead::NotKnown);
+
+        // Every line was told anew. The unread one may still be there.
+        board.named("stars", 1, "Stars 6");
+        assert_eq!(read(&board, "Gems"), ValueRead::NotKnown);
+
+        board
+            .objective(HUD, NumberFormat::Blank)
+            .shown(SidebarSlot::Everyone, Some(HUD))
+            .named("money", 2, "Money 3M");
+        assert_eq!(read(&board, "Money"), amount(3_000_000.0, "3M"));
+        assert_eq!(read(&board, "Gems"), ValueRead::Missing);
+    }
+
+    /// The unread packets may have removed the objective and added it again:
+    /// then it has no entries, is shown nowhere and draws its scores
+    /// otherwise. So all three are told anew before a line is known.
+    #[rstest]
+    #[case::all_three(true, true, true)]
+    #[case::not_its_entry(false, true, true)]
+    #[case::not_its_place(true, false, true)]
+    #[case::not_its_format(true, true, false)]
+    fn a_line_is_whole_once_all_of_its_objective_was_told_anew(
+        #[case] entry: bool,
+        #[case] place: bool,
+        #[case] format: bool,
+    ) {
+        let mut board = by_names();
+        board.unread(BoardPacket::Objective);
+
+        if entry {
+            board.named("money", 2, "Money 1M");
+        }
+        if place {
+            board.shown(SidebarSlot::Everyone, Some(HUD));
+        }
+        if format {
+            board.apply(BoardUpdate::ObjectiveChanged {
+                objective: HUD,
+                format: NumberFormat::Blank,
+            });
+        }
+
+        let known = entry && place && format;
+        let whole = if known {
+            amount(1_000_000.0, "1M")
+        } else {
+            ValueRead::NotKnown
+        };
+        assert_eq!(read(&board, "Money"), whole);
+    }
+
+    /// An objective nobody read of has its scores and its place all the
+    /// same.
+    #[test]
+    fn an_unread_objective_is_known_by_what_follows_it() {
+        let mut board = Board::default();
+        board.unread(BoardPacket::Objective);
+
+        board.shown(SidebarSlot::Everyone, Some(HUD));
+        assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+
+        // Nobody knows how its scores are drawn.
+        board.named("money", 1, "Money 1M");
+        assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+
+        board.apply(BoardUpdate::ObjectiveChanged {
+            objective: HUD,
+            format: NumberFormat::Blank,
+        });
+        assert_eq!(read(&board, "Money"), amount(1_000_000.0, "1M"));
+        // Nor whether that's all of them.
+        assert_eq!(read(&board, "Gems"), ValueRead::NotKnown);
+    }
+
+    /// A line that draws its number itself doesn't ask its objective.
+    #[test]
+    fn a_line_with_a_format_of_its_own_needs_no_objectives() {
+        let mut board = Board::default();
+        board.unread(BoardPacket::Objective);
+        board.shown(SidebarSlot::Everyone, Some(HUD));
+
+        board.apply(BoardUpdate::Score {
+            objective: HUD,
+            owner: "Money",
+            score: 1,
+            name: None,
+            format: Some(NumberFormat::Fixed(text("270,30M"))),
+        });
+
+        assert_eq!(read(&board, "Money"), amount(270_300_000.0, "270,30M"));
+    }
+
+    #[test]
+    fn what_is_shown_is_known_once_its_told_anew() {
+        let mut board = by_names();
+        board.unread(BoardPacket::Slot);
+        assert_eq!(board.sidebar(ME), Sidebar::not_known());
+
+        board.shown(SidebarSlot::Everyone, Some(HUD));
+        assert_eq!(read(&board, "Money"), amount(1_000_000.0, "1M"));
+
+        // In a red team, the sidebar of the reds would win.
+        board.team("red", colored(TeamColor::Red), &[ME]);
+        assert_eq!(board.sidebar(ME), Sidebar::not_known());
+        board.shown(SidebarSlot::Team(TeamColor::Red), None);
+        assert_eq!(read(&board, "Money"), amount(1_000_000.0, "1M"));
+    }
+
+    /// Where there's a second sidebar, an unread team may have been the
+    /// bot's own.
+    #[test]
+    fn the_bots_own_team_is_known_once_its_told_anew() {
+        let mut board = by_names();
+        board
+            .objective("reds", NumberFormat::Blank)
+            .shown(SidebarSlot::Team(TeamColor::Red), Some("reds"));
+        board.unread(BoardPacket::Team);
+        assert_eq!(board.sidebar(ME), Sidebar::not_known());
+
+        board.team("blue", colored(TeamColor::Blue), &[ME, "money"]);
+
+        assert_eq!(read(&board, "Money"), amount(1_000_000.0, "1M"));
+    }
+}
+
+/// A server that sends more than a board keeps.
+mod bounds {
+    use super::*;
+
+    #[test]
+    fn an_objectives_entries_are_bounded_and_the_rest_counted() {
+        let mut board = board();
+        for at in 0..Board::MAX_ENTRIES + 3 {
+            board.score(HUD, &format!("owner{at}"), 0);
+        }
+        assert_eq!(board.dropped(), 3);
+
+        // What's kept is still told anew, and one that's gone makes room.
+        board.named("owner0", 9, "Money 1M");
+        assert_eq!(read(&board, "Money"), amount(1_000_000.0, "1M"));
+        board.reset("owner1").score(HUD, "one more", 0);
+        assert_eq!(board.dropped(), 3);
+        // The three that were dropped may be about anything.
+        assert_eq!(read(&board, "Gems"), ValueRead::NotKnown);
+
+        board
+            .objective(HUD, NumberFormat::Blank)
+            .shown(SidebarSlot::Everyone, Some(HUD));
+        assert_eq!(read(&board, "Gems"), ValueRead::Missing);
+    }
+
+    /// The tab list's and other objectives never take a sidebar's room.
+    #[test]
+    fn another_objectives_entries_leave_room() {
+        let mut board = board();
+        board
+            .objective("list", NumberFormat::Plain)
+            .objective("below", NumberFormat::Plain);
+        for at in 0..=Board::MAX_ENTRIES {
+            board.score("list", &format!("owner{at}"), 0);
+            board.score("below", &format!("owner{at}"), 0);
+        }
+
+        board.score(HUD, "Money 5", 1);
+
+        assert_eq!(read(&board, "Money"), amount(5.0, "5"));
+        assert_eq!(read(&board, "Gems"), ValueRead::Missing);
+    }
+
+    #[test]
+    fn all_entries_together_are_bounded() {
+        let mut board = Board::default();
+        for objective in 0..5 {
+            let objective = format!("objective{objective}");
+            board.objective(&objective, NumberFormat::Plain);
+            for at in 0..Board::MAX_ENTRIES {
+                board.score(&objective, &format!("owner{at}"), 0);
+            }
+        }
+
+        let all = 5 * Board::MAX_ENTRIES;
+        assert_eq!(
+            board.dropped(),
+            u64::try_from(all - Board::MAX_ALL_ENTRIES).unwrap()
+        );
+        assert_eq!(board.entries, Board::MAX_ALL_ENTRIES);
+    }
+
+    #[test]
+    fn objectives_are_bounded_and_one_without_room_isnt_known() {
+        let mut board = board();
+        for at in 0..Board::MAX_OBJECTIVES {
+            board.objective(&format!("objective{at}"), NumberFormat::Blank);
+        }
+        assert_eq!(board.dropped(), 1);
+
+        let last = format!("objective{}", Board::MAX_OBJECTIVES - 1);
+        board.shown(SidebarSlot::Everyone, Some(&last));
+
+        assert_eq!(board.sidebar(ME), Sidebar::not_known());
+        // The first ones are as they were.
+        board
+            .shown(SidebarSlot::Everyone, Some(HUD))
+            .score(HUD, "Money 5", 1);
+        assert_eq!(read(&board, "Money"), amount(5.0, "5"));
+    }
+
+    #[test]
+    fn teams_are_bounded_and_one_without_room_may_be_any_lines() {
+        let mut board = board();
+        board.score(HUD, "Money 5", 1);
+        for at in 0..Board::MAX_TEAMS {
+            board.team(&format!("team{at}"), around("", ""), &[]);
+        }
+        assert_eq!(board.dropped(), 0);
+        assert_eq!(read(&board, "Money"), amount(5.0, "5"));
+
+        board.team("one more", around("", "0"), &["Money 5"]);
+
+        assert_eq!(board.dropped(), 1);
+        assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+    }
+
+    #[test]
+    fn members_are_bounded_and_one_without_room_may_be_any_owner() {
+        let mut board = board();
+        board
+            .score(HUD, "Money 5", 1)
+            .team("many", around("", ""), &[]);
+        let many: Vec<String> = (0..Board::MAX_MEMBERS)
+            .map(|at| format!("owner{at}"))
+            .collect();
+        board.apply(BoardUpdate::TeamJoined {
+            team: "many",
+            members: &many,
+        });
+        assert_eq!(board.dropped(), 0);
+
+        // One that's a member already needs no more room.
+        board.join("many", &["owner0"]);
+        assert_eq!(board.dropped(), 0);
+        board.join("many", &["one more"]);
+
+        assert_eq!(board.dropped(), 1);
+        assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+    }
+
+    #[test]
+    fn a_name_thats_too_long_is_dropped_and_never_cut() {
+        let long = "a".repeat(Board::MAX_NAME + 1);
+        let mut board = board();
+        board
+            .score(HUD, "Money 5", 1)
+            .score(HUD, &long, 2)
+            .objective(&long, NumberFormat::Blank)
+            .join("nobody", &[&long]);
+        assert_eq!(lines(&board), ["Money 5"]);
+        assert_eq!(board.dropped(), 2);
+        assert_eq!(read(&board, "Money"), amount(5.0, "5"));
+        assert_eq!(read(&board, "Gems"), ValueRead::NotKnown);
+
+        // No line kept can be that owner's, so its team is no line's.
+        board.team("one", around("", ""), &[&long]);
+        assert_eq!(read(&board, "Money"), amount(5.0, "5"));
+        // A team is one of some line, whatever its name.
+        board.team(&long, around("", "0"), &["Money 5"]);
+        assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+
+        board.shown(SidebarSlot::Everyone, Some(&long));
+        assert_eq!(board.sidebar(ME), Sidebar::not_known());
+    }
+}
+
+/// What a server may send, in owned values.
+#[derive(Debug, Clone)]
+enum Op {
+    Add(u8, NumberFormat),
+    Change(u8, NumberFormat),
+    Remove(u8),
+    Score(u8, u8, i32, Option<HudText>, Option<NumberFormat>),
+    Reset(u8, Option<u8>),
+    Slot(bool, Option<u8>),
+    Team(u8, TeamLook, Vec<u8>),
+    Look(u8, TeamLook),
+    Disband(u8),
+    Join(u8, Vec<u8>),
+    Leave(u8, Vec<u8>),
+}
+
+fn objective(at: u8) -> String {
+    format!("objective{at}")
+}
+
+fn team(at: u8) -> String {
+    format!("team{at}")
+}
+
+/// The first owner is the bot itself; the others have words of their own.
+fn owner(at: u8) -> String {
+    match at {
+        0 => ME.to_owned(),
+        1 => "Money 7".to_owned(),
+        2 => UNSEEN.to_owned(),
+        at => format!("§{at}"),
+    }
+}
+
+impl Op {
+    const fn packet(&self) -> BoardPacket {
+        match self {
+            Self::Add(..) | Self::Change(..) | Self::Remove(..) => BoardPacket::Objective,
+            Self::Score(..) => BoardPacket::Score,
+            Self::Reset(..) => BoardPacket::ScoreReset,
+            Self::Slot(..) => BoardPacket::Slot,
+            Self::Team(..)
+            | Self::Look(..)
+            | Self::Disband(..)
+            | Self::Join(..)
+            | Self::Leave(..) => BoardPacket::Team,
+        }
+    }
+
+    fn tell(&self, board: &mut Board) {
+        let members = |at: &[u8]| at.iter().map(|&at| owner(at)).collect::<Vec<_>>();
+        match self.clone() {
+            Self::Add(at, format) => board.apply(BoardUpdate::ObjectiveAdded {
+                objective: &objective(at),
+                format,
+            }),
+            Self::Change(at, format) => board.apply(BoardUpdate::ObjectiveChanged {
+                objective: &objective(at),
+                format,
+            }),
+            Self::Remove(at) => board.apply(BoardUpdate::ObjectiveRemoved {
+                objective: &objective(at),
+            }),
+            Self::Score(at, whose, score, name, format) => board.apply(BoardUpdate::Score {
+                objective: &objective(at),
+                owner: &owner(whose),
+                score,
+                name,
+                format,
+            }),
+            Self::Reset(whose, at) => board.apply(BoardUpdate::ScoreReset {
+                owner: &owner(whose),
+                objective: at.map(objective).as_deref(),
+            }),
+            Self::Slot(everyone, at) => board.apply(BoardUpdate::Slot {
+                slot: if everyone {
+                    SidebarSlot::Everyone
+                } else {
+                    SidebarSlot::Team(TeamColor::Red)
+                },
+                objective: at.map(objective).as_deref(),
+            }),
+            Self::Team(at, look, who) => board.apply(BoardUpdate::TeamAdded {
+                team: &team(at),
+                look,
+                members: &members(&who),
+            }),
+            Self::Look(at, look) => board.apply(BoardUpdate::TeamChanged {
+                team: &team(at),
+                look,
+            }),
+            Self::Disband(at) => board.apply(BoardUpdate::TeamRemoved { team: &team(at) }),
+            Self::Join(at, who) => board.apply(BoardUpdate::TeamJoined {
+                team: &team(at),
+                members: &members(&who),
+            }),
+            Self::Leave(at, who) => board.apply(BoardUpdate::TeamLeft {
+                team: &team(at),
+                members: &members(&who),
+            }),
+        }
+    }
+}
+
+/// What a server itself knows, so that it sends only what a client takes: it
+/// changes and removes what there is, and nobody leaves a team they aren't
+/// in.
+#[derive(Debug, Default)]
+struct Server {
+    objectives: BTreeSet<u8>,
+    teams: BTreeSet<u8>,
+    team_of: BTreeMap<u8, u8>,
+}
+
+impl Server {
+    /// Whether it sends `op`, and if so, what it knows then.
+    fn sends(&mut self, op: &Op) -> bool {
+        match op {
+            Op::Add(at, _) => self.objectives.insert(*at),
+            Op::Remove(at) => self.objectives.remove(at),
+            Op::Change(at, _)
+            | Op::Score(at, ..)
+            | Op::Slot(_, Some(at))
+            | Op::Reset(_, Some(at)) => self.objectives.contains(at),
+            Op::Reset(_, None) | Op::Slot(_, None) => true,
+            Op::Team(at, _, who) => {
+                let new = self.teams.insert(*at);
+                if new {
+                    self.team_of.extend(who.iter().map(|&who| (who, *at)));
+                }
+                new
+            }
+            Op::Look(at, _) => self.teams.contains(at),
+            Op::Disband(at) => {
+                self.team_of.retain(|_, team| team != at);
+                self.teams.remove(at)
+            }
+            Op::Join(at, who) => {
+                let there = self.teams.contains(at);
+                if there {
+                    self.team_of.extend(who.iter().map(|&who| (who, *at)));
+                }
+                there
+            }
+            Op::Leave(at, who) => {
+                let there = who.iter().all(|who| self.team_of.get(who) == Some(at));
+                if there {
+                    self.team_of.retain(|member, _| !who.contains(member));
+                }
+                there
+            }
+        }
+    }
+}
+
+const WORDS: [&str; 8] = [
+    "Money ", "Mon", "ey 5", "M", "1.234", "Stars", " ", "\u{E101}",
+];
+
+fn words() -> impl Strategy<Value = HudText> {
+    proptest::collection::vec(prop::sample::select(WORDS.to_vec()), 0..3)
+        .prop_map(|words| words.into_iter().map(Piece::Text).collect())
+}
+
+fn format() -> impl Strategy<Value = NumberFormat> {
+    prop_oneof![
+        3 => Just(NumberFormat::Blank),
+        1 => Just(NumberFormat::Plain),
+        1 => Just(NumberFormat::OwnFont),
+        2 => words().prop_map(NumberFormat::Fixed),
+    ]
+}
+
+fn look() -> impl Strategy<Value = TeamLook> {
+    let color = prop::sample::select(vec![None, Some(TeamColor::Red), Some(TeamColor::Blue)]);
+    (words(), words(), color).prop_map(|(prefix, suffix, color)| TeamLook {
+        prefix,
+        suffix,
+        color,
+    })
+}
+
+fn op() -> impl Strategy<Value = Op> {
+    let who = || proptest::collection::vec(0..5_u8, 0..3);
+    prop_oneof![
+        2 => (0..2_u8, format()).prop_map(|(at, format)| Op::Add(at, format)),
+        1 => (0..2_u8, format()).prop_map(|(at, format)| Op::Change(at, format)),
+        1 => (0..2_u8).prop_map(Op::Remove),
+        6 => (
+            0..2_u8,
+            1..5_u8,
+            -2..3_i32,
+            proptest::option::of(words()),
+            proptest::option::of(format()),
+        )
+            .prop_map(|(at, whose, score, name, format)| Op::Score(at, whose, score, name, format)),
+        1 => (1..5_u8, proptest::option::of(0..2_u8)).prop_map(|(whose, at)| Op::Reset(whose, at)),
+        3 => (any::<bool>(), proptest::option::weighted(0.8, 0..2_u8))
+            .prop_map(|(everyone, at)| Op::Slot(everyone, at)),
+        2 => (0..3_u8, look(), who()).prop_map(|(at, look, who)| Op::Team(at, look, who)),
+        3 => (0..3_u8, look()).prop_map(|(at, look)| Op::Look(at, look)),
+        1 => (0..3_u8).prop_map(Op::Disband),
+        3 => (0..3_u8, who()).prop_map(|(at, who)| Op::Join(at, who)),
+        1 => (0..3_u8, who()).prop_map(|(at, who)| Op::Leave(at, who)),
+    ]
+}
+
+proptest! {
+    /// A board that misses some of what its server tells says of a value
+    /// what a board that hears everything says, or that it isn't known.
+    /// The one exception is the rule's own: a line nobody could read may be
+    /// a second one with the label.
+    #[test]
+    fn what_was_missed_never_makes_a_read_wrong(
+        told in proptest::collection::vec((op(), proptest::bool::weighted(0.15)), 0..60),
+        kind in prop::sample::select(vec![
+            ValueKind::Amount { mark: None },
+            ValueKind::Count,
+            ValueKind::Text,
+        ]),
+    ) {
+        let mut server = Server::default();
+        let (mut whole, mut bots) = (Board::default(), Board::default());
+        for (op, unread) in told {
+            if !server.sends(&op) {
+                continue;
+            }
+            op.tell(&mut whole);
+            if unread {
+                bots.unread(op.packet());
+            } else {
+                op.tell(&mut bots);
+            }
+            for label in ["Money", "Stars"] {
+                let label = Label::try_new(label).unwrap();
+                let right = whole.sidebar(ME).read(&label, kind);
+                let read = bots.sidebar(ME).read(&label, kind);
+                prop_assert!(
+                    read == ValueRead::NotKnown || right == ValueRead::NotKnown || read == right,
+                    "{read:?} instead of {right:?}"
+                );
+            }
+        }
+    }
+
+    /// Whatever a server sends, in whatever order: the board stays in its
+    /// bounds and answers.
+    #[test]
+    fn anything_a_server_sends_is_kept_in_bounds(
+        told in proptest::collection::vec((op(), any::<bool>()), 0..60),
+        name in ".{0,300}",
+        flood in 0..700_usize,
+    ) {
+        let mut board = Board::default();
+        for (op, unread) in told {
+            if unread {
+                board.unread(op.packet());
+            }
+            op.tell(&mut board);
+        }
+        board.objective(&name, NumberFormat::Plain).score(&name, &name, 1);
+        for at in 0..flood {
+            board
+                .objective(&format!("{name}{}", at % 80), NumberFormat::Plain)
+                .score(&format!("{name}{}", at % 3), &format!("{at}{name}"), 0)
+                .team(&format!("{at}"), look_of(&name), &[&name, &format!("{at}")]);
+        }
+
+        prop_assert!(board.objectives.len() <= Board::MAX_OBJECTIVES);
+        prop_assert!(board.entries <= Board::MAX_ALL_ENTRIES);
+        prop_assert!(board.teams.len() <= Board::MAX_TEAMS);
+        prop_assert!(board.members.len() <= Board::MAX_MEMBERS);
+        let sidebar = board.sidebar(ME);
+        prop_assert!(sidebar.lines().is_none_or(|lines| lines.len() <= Sidebar::MAX_LINES));
+        let _ = sidebar.read(&Label::try_new("Money").unwrap(), ValueKind::Text);
+    }
+}
+
+fn look_of(name: &str) -> TeamLook {
+    around(name, name)
+}
