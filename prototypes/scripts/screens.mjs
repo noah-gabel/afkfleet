@@ -736,7 +736,7 @@ const D5 = [
       show("tried"),
     ],
   ],
-  ["D5 B, a line that's told already", d5("b"), [onLine("[Owls] NightOwl")]],
+  ["D5 B, a line that's told already", d5("b"), [onLine("[Farmers] Player_7")]],
   [
     "D5 B, a refused rule",
     d5("b"),
