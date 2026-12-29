@@ -50,6 +50,7 @@ mod events;
 #[cfg(any(test, feature = "fuzzing"))]
 pub mod fuzzing;
 mod host;
+mod hud;
 mod live;
 mod menu;
 mod riding;

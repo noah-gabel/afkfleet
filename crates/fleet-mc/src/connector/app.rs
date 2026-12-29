@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use tracing::{Span, warn};
 
 use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
+use crate::hud::{self, HudPlugin};
 use crate::live::{self, LivePlugin};
 use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
@@ -101,6 +102,8 @@ fn build_app_on<E: SystemExecutor + 'static>(
         menus,
         // What a page shows of the bot while someone looks (ADR-0063).
         LivePlugin,
+        // The server's sidebar, as a player sees it (Plan.md P18.11).
+        HudPlugin,
     ));
     give_events_to_the_bot(&mut app, events);
     extra(&mut app);
@@ -109,9 +112,10 @@ fn build_app_on<E: SystemExecutor + 'static>(
 }
 
 /// Whether the place among the frame's packets matters of one with this name
-/// that azalea couldn't read: to the bot's screens, or to its live facts.
+/// that azalea couldn't read: to the bot's screens, to its live facts, or to
+/// its sidebar.
 pub(crate) fn placed(name: Option<&str>) -> bool {
-    menu::placed(name) || live::placed(name)
+    menu::placed(name) || live::placed(name) || hud::placed(name)
 }
 
 /// Makes `events` the bot's `LocalPlayerEvents` the moment azalea spawns the
