@@ -173,11 +173,11 @@ export const BLANKS_OF: Readonly<Record<How, readonly { id: BlankId; label: stri
 /** A blank as somebody reads it who never saw a pattern. */
 export const BLANK_WORDS: Readonly<Record<BlankId, string>> = {
   any: "…",
-  sender: "a player's name",
-  amount: "an amount",
-  count: "a number",
-  player: "a player's name",
-  text: "some words",
+  sender: "(name)",
+  amount: "(amount)",
+  count: "(number)",
+  player: "(name)",
+  text: "(item)",
 };
 const BLANK_IDS = Object.keys(BLANK_WORDS) as BlankId[];
 

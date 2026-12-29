@@ -147,20 +147,22 @@ export function PointedChat({ bot }: { bot: Bot }) {
     );
   return (
     <ChatBox came={reads.length}>
-      <Nameless />
-      <Chips
-        chips={CHIPS}
-        names={NAMES}
-        loud={["bot"]}
-        chosen={chip}
-        newIn={(one) => {
-          const since = mine.looked[one] ?? 0;
-          return one === chip
-            ? 0
-            : shown.filter((read) => read.id > since && (one === "all" || isToBot(read))).length;
-        }}
-        onChoose={choose}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <Chips
+          chips={CHIPS}
+          names={NAMES}
+          loud={["bot"]}
+          chosen={chip}
+          newIn={(one) => {
+            const since = mine.looked[one] ?? 0;
+            return one === chip
+              ? 0
+              : shown.filter((read) => read.id > since && (one === "all" || isToBot(read))).length;
+          }}
+          onChoose={choose}
+        />
+        <Nameless />
+      </div>
       <Stream
         key={chip}
         label={chip === "all" ? `Chat of ${bot.name}` : `Said to the bot, chat of ${bot.name}`}

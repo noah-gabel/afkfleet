@@ -642,8 +642,14 @@ const d5 = (o, chat, more = {}) => ({
 });
 /** The chat's last line with `words` in it, in the middle, and a press on it. */
 const chatLine = (page, words) => named(page, "chat-line").filter({ hasText: words }).last();
-const toLine = (words) => (page) =>
-  chatLine(page, words).evaluate((one) => one.scrollIntoView({ block: "center" }));
+const toLine = (words) => async (page) => {
+  // What isn't loaded yet comes by scrolling up.
+  for (let i = 0; i < 20 && (await chatLine(page, words).count()) === 0; i += 1) {
+    await named(page, "stream").evaluate((one) => one.scrollTo({ top: 0 }));
+    await page.waitForTimeout(200);
+  }
+  await chatLine(page, words).evaluate((one) => one.scrollIntoView({ block: "center" }));
+};
 const onLine = (words) => (page) => chatLine(page, words).locator('[data-name="line"]').click();
 const PAYOUT = "You paid Trader22";
 const VOTE = "[Vote] ";

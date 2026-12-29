@@ -24,15 +24,16 @@ const TWICE = [
 const NAMES = { a: "A", b: "B", c: "C", d: "D" };
 
 const pause = (ms) => does(`${ms / 1000} s later`, (page) => page.waitForTimeout(ms));
-/** The last line that says `words`, in the middle of the chat. */
+/** The last line that says `words`, in the middle of the chat: what isn't loaded yet comes by scrolling up. */
 const toLine = (words, what) =>
-  does(`scrolled to ${what}`, (_, win) =>
-    win
-      .locator(`${STREAM} [data-name="chat-line"]`)
-      .filter({ hasText: words })
-      .last()
-      .evaluate((one) => one.scrollIntoView({ block: "center" })),
-  );
+  does(`scrolled to ${what}`, async (page, win) => {
+    const line = win.locator(`${STREAM} [data-name="chat-line"]`).filter({ hasText: words }).last();
+    for (let i = 0; i < 20 && (await line.count()) === 0; i += 1) {
+      await win.locator(STREAM).evaluate((one) => one.scrollTo({ top: 0 }));
+      await page.waitForTimeout(200);
+    }
+    await line.evaluate((one) => one.scrollIntoView({ block: "center" }));
+  });
 const onLine = (words, what) =>
   does(what, (_, win) =>
     win

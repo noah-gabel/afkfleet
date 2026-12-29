@@ -106,7 +106,7 @@ export function PointedRules({
           An admin changes these, for everyone in the fleet. You can read them, and try a line.
         </p>
       )}
-      <Part name="rules-start" title="Put away, by how they begin">
+      <Part name="rules-start" title="Quiet lines, by how they begin">
         {list("start", "Nothing yet.")}
         {mayChange ? (
           <p className="text-note text-muted-foreground">
