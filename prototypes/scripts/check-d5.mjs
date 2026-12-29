@@ -193,7 +193,13 @@ const CHECKS = {
       );
       const usual = withText(lines, CENTRED).find(({ text }) => !text.startsWith(" "));
       const centred = withText(lines, CENTRED).find(({ text }) => text.startsWith("  "));
-      expect(centred.is === usual.is, `the centred one is "${centred.is}", not "${usual.is}"`);
+      // Where the same announcement counts on in one line, the centred one is said once more.
+      const is = usual?.is ?? "announcement";
+      expect(centred.is === is, `the centred one is "${centred.is}", not "${is}"`);
+      expect(
+        usual !== undefined || centred.holds > 1,
+        "the same words, centred, count as another announcement",
+      );
       const [broken] = withText(lines, BROKEN);
       expect(broken !== undefined, "the line with a break isn't there");
       expect(!STANDS_OUT.includes(broken.means), `"${broken.text}" is "${broken.is}"`);

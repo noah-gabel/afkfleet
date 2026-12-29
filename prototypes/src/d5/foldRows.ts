@@ -41,7 +41,9 @@ function groupOf(read: Read, folding: Folding): { is: "fold" | "repeat"; id: str
     return null;
   }
   if (gives.meaning === "announcement") {
-    return folding.switches.announcements === "fold" ? { is: "repeat", id: `said ${text}` } : null;
+    return folding.switches.announcements === "fold"
+      ? { is: "repeat", id: `said ${text.trim()}` }
+      : null;
   }
   return foldsAtAll(folding, gives.meaning) && !folding.mine.unfolded.includes(gives.id)
     ? { is: "fold", id: gives.id }
