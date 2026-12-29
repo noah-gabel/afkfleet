@@ -136,7 +136,10 @@ function readable(made) {
   return `${text}\n${parts.map((part) => Buffer.from(part, "base64url").toString("latin1")).join("\n")}`;
 }
 
-/** @param control what the search has to be able to find: the login, or the bare marks where the login is broken */
+/** The marks as they are, for a login that's broken or has a claim so huge that the others drown in it. */
+const bare = (made) => made.marks.map((mark) => mark.value).join("\n");
+
+/** @param control what the search has to be able to find: the login, or its bare marks */
 function clean(tool, made, wanted = true, control = readable(made)) {
   const { found, allowed, bytes, marks, pieces } = search(made.marks, [tool.folder, ...tool.fresh.map((name) => join(REPORTS, name))], control);
   const text = `${marks} marks, ${pieces} pieces, looked for in ${bytes} bytes`;
@@ -170,7 +173,7 @@ async function fault(name, sentence, files, change, options) {
   await tool.finish();
   check(`it says "${sentence}"`, tool.code === 1 && tool.said.includes(sentence), tool.said);
   check("and writes no report", tool.fresh.length === 0, tool.fresh.join());
-  clean(tool, made, true, made.marks.map((mark) => mark.value).join("\n"));
+  clean(tool, made, true, bare(made));
 }
 
 const row = (report, claim) => report.split("\n").find((line) => line.startsWith(`| ${claim} | `)) ?? "";
@@ -210,7 +213,7 @@ const CASES = {
       parts.client.DeviceOS = word("OsAsText");
       parts.client.Huge = word("Huge").repeat(60_000);
     });
-    clean(tool, made);
+    clean(tool, made, true, bare(made));
     check("a version that's a number isn't shown", tool.report.includes("| GameVersion | not a string: number |"));
     check("an address in a list isn't shown", tool.report.includes("| ServerAddress | not a string: array |"));
     check("the huge claim is one line", row(tool.report, "Huge").includes("more than 1000 characters"), row(tool.report, "Huge"));
@@ -287,6 +290,28 @@ const CASES = {
     child.stdin.end();
     await end;
     check("a real run refuses the rig's made-up login", said.includes("FAULT MADE_UP"), said);
+    check("nothing but its kind is in the folder", readdirSync(folder).join() === "kind", readdirSync(folder).join());
+  },
+  /** Nobody comes, and nobody ends it from outside: after its minute it's gone. */
+  async time() {
+    const folder = join(OUT, "time");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "kind"), "rig\n");
+    const env = { ...process.env, S7_KIND: "rig", S7_REPORT: "login-20260101-000000.md", S7_OUT: folder, S7_MINUTES: "1", S7_UDP: "127.0.0.1" };
+    const child = spawn("docker", ["compose", "-p", "afkfleet-s7-claims-rig", "-f", join(CLAIMS, "compose.yaml"), "run", "--rm", "-T", "--name", LISTENER, "listener"], { env, windowsHide: true });
+    let said = "";
+    let from = 0;
+    child.stdout.on("data", (data) => {
+      said += data;
+      if (from === 0 && said.includes("LISTENING")) from = Date.now();
+    });
+    const end = new Promise((done) => child.on("close", done));
+    await Promise.race([end, sleep(90_000)]);
+    const seconds = (Date.now() - from) / 1000;
+    check("it says that nobody came, and ends within its minute", from > 0 && said.trim().endsWith("FAULT NOBODY") && seconds > 40 && seconds < 60, `${seconds} s: ${said}`);
+    child.stdin.end();
+    docker(["rm", "--force", LISTENER]);
+    await end;
     check("nothing but its kind is in the folder", readdirSync(folder).join() === "kind", readdirSync(folder).join());
   },
   /** What holds the container, looked at from outside, and whether it gets out. */
