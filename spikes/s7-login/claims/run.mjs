@@ -87,6 +87,13 @@ export function read(args, env) {
 const CANCEL =
   "If Windows asks whether Docker may be reached from networks, click Cancel: the game is on this PC, and nobody else has to get in.";
 
+const spent = (note) =>
+  `Nothing was started: this was allowed for one run, and that run was made or is still going. To allow it once more, delete ${note}`;
+
+/** Without what could name another repository than the one git is started in. */
+const plain = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
+
 /**
  * The file that says the exception was used. It holds nothing but that, and lies in the git folder that all
  * worktrees of this repository share, so that the one run counts in each of them.
@@ -94,6 +101,7 @@ const CANCEL =
 function used(root) {
   const git = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
     cwd: root,
+    env: plain(),
     encoding: "utf8",
     windowsHide: true,
   });
@@ -120,10 +128,7 @@ export async function choose({ rig, open, adapter }, { root, pc, ask, say }) {
     return { udp, advertise: udp, minutes: 30 };
   }
   const once = used(root);
-  if (existsSync(once))
-    throw new Refused(
-      `Nothing was started: this was allowed for one run, and that run was made. To allow it once more, delete ${once}`,
-    );
+  if (existsSync(once)) throw new Refused(spent(once));
   const { name, address: udp } = home(await pc.adapters(), await pc.outward(), await pc.physical());
   say(`This is the exception, allowed for ONE run because the real game didn't get through without it.
 
@@ -177,7 +182,7 @@ export function stamp(now) {
  * @param docker what `docker` is, as a program and its first arguments
  * @param say    where the sentences go
  * @param to     what {@link choose} chose
- * @param firewall reads the firewall's rules for Docker
+ * @param firewall reads the firewall's rules for Docker, until the signal it's given
  * @param folder where the report goes. The rig alone names one: the command line has no word for it
  * @returns the exit code: 0 only with a report
  */
@@ -247,9 +252,19 @@ export async function visit({
   if (built !== 0)
     return without(`It can't be built: ${join(logs, "build.log")} says why (does Docker run?).`);
 
-  const before = to.udp === ADDRESS ? null : await firewall();
+  const before = to.udp === ADDRESS ? null : await firewall(signal);
   if (signal?.aborted) return without("Stopped. Nothing was started.");
-  if (to.once) writeFileSync(to.once, "The one run on the home network's address was started.\n");
+  if (to.once) {
+    // Made here and by nobody else, or nothing opens: another window can have had its yes too.
+    try {
+      writeFileSync(to.once, "The one run on the home network's address was started.\n", {
+        flag: "wx",
+      });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      return without(spent(to.once));
+    }
+  }
   const child = compose(
     ["run", "--rm", "-T", "--service-ports", "--name", container, "listener"],
     ["pipe", "pipe", "pipe"],
@@ -295,7 +310,7 @@ export async function visit({
   clearTimeout(limit);
   await read;
   if (rawly !== undefined) closeSync(rawly);
-  if (to.once && !said.has("LISTENING")) rmSync(to.once, { force: true }); // it never listened
+  if (to.once && !said.has("LISTENING")) rmSync(to.once, { force: true }); // ours, and it never listened
   await ended(compose(["down", "--remove-orphans"], "ignore"));
 
   if (to.udp !== ADDRESS) {
@@ -321,7 +336,7 @@ export async function visit({
     );
     return 0;
   }
-  if (said.has("STATUS") && !said.has("JOINING"))
+  if (said.has("STATUS") && !said.has("JOINING") && !said.has("REFUSED"))
     say(
       `The game saw the listener and didn't ask to join. If you did join it: is the game still ${GAME}, or has it updated itself? The listener says that it's 1.${GAME}, and another version may call it outdated.`,
     );
@@ -359,9 +374,9 @@ function ask(question) {
 
 /**
  * One run, as the command line asks for it.
- * @param more a folder of the rig's (rig/real.mjs); from the command line there's never one
+ * @param folder the rig's (rig/real.mjs). From the command line there's never one, and nothing else can be set
  */
-export async function main(args, env, more = {}) {
+export async function main(args, env, folder) {
   const stopped = new AbortController();
   process.on("SIGINT", () => stopped.abort());
   process.on("SIGTERM", () => stopped.abort());
@@ -372,17 +387,18 @@ export async function main(args, env, more = {}) {
         ? "A run of the rig, with a made-up login."
         : "This takes ONE login of Minecraft's on this PC, writes down which claims it has, and ends. Ctrl-C stops it.",
     );
-    const pc = { adapters: networkInterfaces, outward, physical };
+    const { signal } = stopped;
+    const pc = { adapters: networkInterfaces, outward, physical: () => physical({ signal }) };
     const to = await choose(run, { root: ROOT, pc, ask, say: console.log });
     process.exitCode = await visit({
       ...run,
       to,
-      firewall: rules,
+      firewall: (until) => rules({ signal: until }),
       docker: ["docker"],
       root: ROOT,
       say: console.log,
-      signal: stopped.signal,
-      ...more,
+      signal,
+      folder,
     });
   } catch (error) {
     if (!(error instanceof Refused)) throw error;

@@ -2,7 +2,7 @@
 // Every address in here is made up. No test asks this PC for one of its own.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changed, home, physical, Refused, rules, wsl } from "./adapters.mjs";
+import { changed, home, outward, physical, Refused, rules, wsl } from "./adapters.mjs";
 
 const four = (address, more = {}) => ({
   address,
@@ -68,7 +68,7 @@ test("the address Windows reaches the outside from is never taken for WSL's", ()
     refused(() => wsl(PC, WSL)),
     /home network/,
   );
-  for (const unknown of ["", undefined])
+  for (const unknown of ["", undefined, "0.0.0.0"])
     assert.match(
       refused(() => wsl(PC, unknown)),
       /isn't clear/,
@@ -102,6 +102,11 @@ test("without exactly one such address nothing is taken in its place", () => {
     ),
     /has no address/,
   );
+});
+
+test("without a way out there's no address, and not the one a socket has before it's connected", async () => {
+  // An IPv6 address on this IPv4 socket fails on every PC, as any address does on one without a network.
+  assert.equal(await outward("2001:db8::1"), "");
 });
 
 test("an adapter's address that isn't a private one is refused", () => {
@@ -190,25 +195,41 @@ const answer =
 
 test("the firewall's rules for Docker are read by their names", async () => {
   assert.deepEqual(
-    await rules(answer("Allow|True|UDP Query User{1}C:\\x", "Block|False|{2}", "")),
+    await rules({ ask: answer("Allow|True|UDP Query User{1}C:\\x", "Block|False|{2}", "") }),
     [
       { action: "Allow", on: true, name: "UDP Query User{1}C:\\x" },
       { action: "Block", on: false, name: "{2}" },
     ],
   );
-  assert.deepEqual(await rules(answer("")), []);
+  assert.deepEqual(await rules({ ask: answer("") }), []);
 });
 
 test("rules that can't be read are no empty list", async () => {
-  assert.equal(await rules(async () => ({ code: 1, out: "" })), null);
-  assert.equal(await rules(async () => ({ code: -1, out: "" })), null);
-  assert.equal(await rules(answer("Something else")), null);
+  assert.equal(await rules({ ask: async () => ({ code: 1, out: "" }) }), null);
+  assert.equal(await rules({ ask: async () => ({ code: -1, out: "" }) }), null);
+  assert.equal(await rules({ ask: answer("Something else") }), null);
 });
 
 test("the real cards are read by their names", async () => {
-  assert.deepEqual(await physical(answer("Ethernet", "WLAN 2", "")), ["Ethernet", "WLAN 2"]);
-  assert.deepEqual(await physical(answer("")), []);
-  assert.equal(await physical(async () => ({ code: 1, out: "Ethernet" })), null);
+  assert.deepEqual(await physical({ ask: answer("Ethernet", "WLAN 2", "") }), [
+    "Ethernet",
+    "WLAN 2",
+  ]);
+  assert.deepEqual(await physical({ ask: answer("") }), []);
+  assert.equal(await physical({ ask: async () => ({ code: 1, out: "Ethernet" }) }), null);
+});
+
+test("both questions to Windows can be cut short", async () => {
+  const { signal } = new AbortController();
+  for (const question of [rules, physical]) {
+    let given;
+    const ask = async (_query, one) => {
+      given = one;
+      return { code: 0, out: "" };
+    };
+    await question({ signal, ask });
+    assert.equal(given, signal);
+  }
 });
 
 test("a rule counts as new by its name", () => {

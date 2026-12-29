@@ -5,11 +5,13 @@
 import { join, resolve, sep } from "node:path";
 import { main } from "../run.mjs";
 
-const folder = resolve(process.argv[2] ?? "");
-if (
-  !folder.startsWith(
-    join(resolve(import.meta.dirname, "../../../.."), "target", "s7-claims-tests") + sep,
-  )
-)
-  throw new Error("that isn't a folder of the rig's");
-await main([], process.env, { folder });
+const OURS = join(resolve(import.meta.dirname, "../../../.."), "target", "s7-claims-tests");
+
+/** The folder as a whole path, if it's one inside the rig's own. */
+export function inside(folder) {
+  const whole = resolve(folder ?? "");
+  if (!whole.startsWith(OURS + sep)) throw new Error("that isn't a folder of the rig's");
+  return whole;
+}
+
+if (import.meta.main) await main([], process.env, inside(process.argv[2]));

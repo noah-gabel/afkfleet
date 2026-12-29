@@ -1,7 +1,15 @@
 // node --test spikes/s7-login/claims/run.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -212,6 +220,9 @@ test("where the game looks and doesn't join, its version is named", async () => 
   for (const out of [
     ["LISTENING", "FAULT NOBODY"],
     ["LISTENING", "STATUS", "JOINING", "FAULT NOBODY"],
+    // A refused token never gets as far as JOINING.
+    ["LISTENING", "STATUS", "CLOCK", "REFUSED", "FAULT NOBODY"],
+    ["LISTENING", "STATUS", "REFUSED", "FAULT NOBODY"],
   ])
     assert.doesNotMatch((await run({ out, code: 3 })).said, hint);
   assert.match(heard("LISTENING").says, /In Minecraft 26\.70,/);
@@ -438,6 +449,51 @@ test("where git can't say which repository this is, the exception isn't for now"
   await assert.rejects(chosen(OPEN, { root: folder() }), Refused);
 });
 
+test("with a yes in two windows only one of them opens it, whichever starts first", async () => {
+  const root = repository();
+  const [one, other] = [await chosen(OPEN, { root }), await chosen(OPEN, { root })];
+  const over = { rig: false, firewall: async () => [] };
+  await run({ out: ["LISTENING", "FAULT NOBODY"], code: 3 }, { ...over, root, to: one.to });
+  const second = await run(
+    { out: ["LISTENING", "WRITTEN"], report: "x" },
+    { ...over, to: other.to },
+  );
+  assert.equal(second.code, 1);
+  assert.match(second.said, /was allowed for one run/);
+  assert.ok(!second.calls.includes(" run "));
+});
+
+test("a second window doesn't take back what the first one noted", async () => {
+  const root = repository();
+  const [one, other] = [await chosen(OPEN, { root }), await chosen(OPEN, { root })];
+  const over = { rig: false, firewall: async () => [] };
+  const stopped = new AbortController();
+  const said = [];
+  const first = run(
+    { out: ["LISTENING"], hold: true },
+    { ...over, to: one.to, signal: stopped.signal, say: (line) => said.push(line) },
+  );
+  assert.ok(await until(() => said.some((line) => line.startsWith("Ready"))));
+  await run({ errors: ["the name is already in use"], code: 1 }, { ...over, to: other.to });
+  await assert.rejects(chosen(OPEN, { root }), /was allowed for one run/, "while the first runs");
+  stopped.abort();
+  await first;
+  await assert.rejects(chosen(OPEN, { root }), /was allowed for one run/, "and after it");
+});
+
+test("git is asked about this repository, whatever the environment names", async () => {
+  const [root, another] = [repository(), repository()];
+  const names = ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"];
+  for (const name of names) process.env[name] = join(another, ".git");
+  try {
+    const { to } = await chosen(OPEN, { root });
+    assert.ok(existsSync(join(to.once, "..", "HEAD")));
+    assert.equal(realpathSync(join(to.once, "..")), realpathSync(join(root, ".git")));
+  } finally {
+    for (const name of names) delete process.env[name];
+  }
+});
+
 test("a start that Docker refused doesn't use the one run up", async () => {
   const { to, root } = await chosen(OPEN, { root: repository() });
   await run(
@@ -460,6 +516,44 @@ test("Ctrl-C before the start starts nothing", async () => {
   assert.equal(code, 1);
   assert.ok(!calls.includes(" run "));
   assert.match(said, /Stopped\. Nothing was started\./);
+});
+
+test("Ctrl-C while the firewall is read doesn't wait for it, and the look after the run isn't cut short", async () => {
+  const stopped = new AbortController();
+  const signals = [];
+  /** Like PowerShell's: it takes long, and ends early with nothing to say if it's stopped. */
+  const firewall = (signal) => {
+    signals.push(signal);
+    setTimeout(() => stopped.abort(), 20);
+    return new Promise((done) => {
+      const long = setTimeout(() => done([]), 1000);
+      signal?.addEventListener("abort", () => {
+        clearTimeout(long);
+        done("ended early");
+      });
+    });
+  };
+  const over = { rig: false, to: { ...RIG, udp: V }, firewall, signal: stopped.signal };
+  const { calls, said } = await run({ out: ["LISTENING", "WRITTEN"], report: "x" }, over);
+  assert.deepEqual(signals, [stopped.signal]);
+  assert.ok(!calls.includes(" run "));
+  assert.match(said, /Stopped\. Nothing was started\./);
+
+  const later = new AbortController();
+  const looks = [];
+  await run(
+    { out: ["LISTENING"], hold: true },
+    {
+      ...over,
+      signal: later.signal,
+      firewall: async (signal) => {
+        looks.push(signal);
+        return [];
+      },
+      say: (line) => line.startsWith("Ready") && later.abort(),
+    },
+  );
+  assert.deepEqual(looks, [later.signal, undefined]);
 });
 
 test("Docker gets the address for the start alone, and nothing that is said or kept has it", async () => {

@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { after, test } from "node:test";
 import { merge } from "./baseline.mjs";
 import { login, search } from "./login.mjs";
+import { inside } from "./real.mjs";
 import { rewritten } from "./relay.mjs";
 
 const claim = (digest, format = "a") => ({ types: ["string"], formats: [format], digest });
@@ -203,8 +204,26 @@ test("a hash of anything is found", () =>
 test("a search with nothing to look for is an error", () =>
   assert.throws(() => search([], ["."], source)));
 
+test("the rig's real run writes into the rig's own folder alone", () => {
+  const target = resolve(import.meta.dirname, "../../../../target");
+  const ours = join(target, "s7-claims-tests");
+  assert.equal(inside(join(ours, "one", "real")), join(ours, "one", "real"));
+  for (const folder of [
+    undefined,
+    "",
+    ".",
+    target,
+    ours,
+    `${ours}-2`,
+    join(ours, "..", "s7-claims"),
+    [ours, "one", "..", "..", "s7-claims"].join(sep),
+    tmpdir(),
+  ])
+    assert.throws(() => inside(folder), /isn't a folder of the rig's/, folder);
+});
+
 test("the rig never names the real run's folder as a path", () => {
-  for (const name of ["run.mjs", "login.mjs", "baseline.mjs"]) {
+  for (const name of ["run.mjs", "login.mjs", "baseline.mjs", "real.mjs", "relay.mjs"]) {
     const text = readFileSync(join(import.meta.dirname, name), "utf8").replace(/^\s*\/\/.*$/gm, "");
     assert.doesNotMatch(text, /"target",\s*"s7-claims"|target[\\/]+s7-claims(?!-)/, name);
   }

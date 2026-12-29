@@ -150,7 +150,7 @@ node spikes/s7-login/claims/run.mjs
 5. The tool says where the file is: `target/s7-claims/login-<time>.md`. **Read it yourself first,** strike what you don't want to say, and only then pass it on. Remove the server from Minecraft's list again.
 6. If it names a firewall rule that Windows made, remove it with the line it shows ([below](#if-windows-asks-about-the-firewall)).
 
-Ctrl-C stops it at any time, also while it builds. By itself it ends after one login, or after half an hour (the exception: five minutes).
+Ctrl-C stops it at any time, also while it builds. If the listener ran by then, the tool still takes some seconds to end its container and to look at the firewall. By itself it ends after one login, or after half an hour (the exception: five minutes).
 
 ### If the game doesn't get through
 
@@ -224,7 +224,7 @@ node spikes/s7-login/claims/rig/run.mjs down
 
 **What has no mark in a made-up login:** the yes/no values, the words `alg`, `typ` and `kid` of the tokens, and `AuthenticationType`. The search can't look for a "true". That's no hole: they go through the same lines of code as the values beside them that have one. What the report does tell of a yes/no value stands above, and the others say how a token is signed and what kind of login it is, not whose. `rig.test.mjs` holds the list.
 
-All but the first start containers and refuse to run while another job has them. The rig stays on `127.0.0.1` and in Docker's own networks, but for `adapter`: there the tool finds the address of Docker's and WSL's own adapter as it does for the user, and our translator's login goes there from a program on Windows, once as a run of the rig and once as a real run, by the user's own start. That one's report goes into a folder of the rig's, never into `target/s7-claims/`; only another program can name a folder, the command line can't. A container can't reach that address, so that program stands in for the game's own network part. Whether the game itself takes that way, only the user's run shows. `claims/baseline.json` is our translator's login from the rig: names, types, formats, and digests of what our translator made up there.
+All but the first start containers and refuse to run while another job has them. **Nobody joins from Minecraft while the rig runs:** the second half of `adapter` is a real run, so the listener would take a real login there, and its report would lie in the rig's folder. The rig stays on `127.0.0.1` and in Docker's own networks, but for `adapter`: there the tool finds the address of Docker's and WSL's own adapter as it does for the user, and our translator's login goes there from a program on Windows, once as a run of the rig and once as a real run, by the user's own start. That one's report goes into a folder of the rig's, never into `target/s7-claims/`; only another program can name a folder, the command line can't. A container can't reach that address, so that program stands in for the game's own network part. Whether the game itself takes that way, only the user's run shows. `claims/baseline.json` is our translator's login from the rig: names, types, formats, and digests of what our translator made up there.
 
 ## The rig
 

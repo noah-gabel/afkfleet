@@ -30,7 +30,7 @@ export function wsl(adapters, out) {
     (one) => OWN.includes(one.name) && PRIVATE.test(one.address),
   );
   if (found.length === 1) {
-    if (!out)
+    if (!out || out === "0.0.0.0")
       throw new Refused(
         "Nothing was started: it isn't clear from which address this PC reaches the outside. Is it online?",
       );
@@ -70,8 +70,12 @@ export function home(adapters, out, cards) {
   return { name, address };
 }
 
-/** Asks Windows which of its addresses it would send from. A connected UDP socket knows it, and nothing is sent. */
-export function outward() {
+/**
+ * Asks Windows which of its addresses it would send from. A connected UDP socket knows it, and nothing is sent.
+ * @param to an address for examples: nobody has it
+ * @returns the address, or nothing if there's no way out
+ */
+export function outward(to = "192.0.2.1") {
   return new Promise((done) => {
     const socket = createSocket("udp4");
     const end = (address) => {
@@ -79,13 +83,14 @@ export function outward() {
       done(address);
     };
     socket.on("error", () => end(""));
-    socket.connect(9, "192.0.2.1", () => end(socket.address().address)); // an address for examples: nobody has it
+    // If it can't connect, the callback gets the error, and the socket's own address is still 0.0.0.0.
+    socket.connect(9, to, (error) => end(error ? "" : socket.address().address));
   });
 }
 
 /** The names of the adapters that are real network cards by Windows' own word, or null if it can't be asked. */
-export async function physical(ask = () => powershell(CARDS)) {
-  const { code, out } = await ask();
+export async function physical({ signal, ask = powershell } = {}) {
+  const { code, out } = await ask(CARDS, signal);
   return code === 0 ? out.split(/\r?\n/).filter(Boolean) : null;
 }
 
@@ -97,10 +102,12 @@ const RULES = `$ErrorActionPreference = 'Stop'
 Get-NetFirewallApplicationFilter | Where-Object { $_.Program -like '*\\com.docker.backend.exe' } | Get-NetFirewallRule |
   ForEach-Object { '{0}|{1}|{2}' -f $_.Action, $_.Enabled, $_.Name }`;
 
-function powershell(query) {
+/** @param signal ends it early: then it's as if it couldn't be asked */
+function powershell(query, signal) {
   return new Promise((done) => {
     const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", query], {
       windowsHide: true,
+      signal,
       timeout: 60_000,
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -113,8 +120,8 @@ function powershell(query) {
 }
 
 /** The firewall's rules for the program that holds Docker's ports, or null if they can't be read. */
-export async function rules(ask = () => powershell(RULES)) {
-  const { code, out } = await ask();
+export async function rules({ signal, ask = powershell } = {}) {
+  const { code, out } = await ask(RULES, signal);
   const lines = out.split(/\r?\n/).filter(Boolean);
   const found = lines.map((line) => line.match(/^(\w+)\|(True|False)\|(.+)$/));
   return code !== 0 || found.includes(null)
