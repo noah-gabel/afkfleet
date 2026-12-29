@@ -184,26 +184,31 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
         parts: LiveParts,
     ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send;
 
-    /// Looks at the server's sidebar as the bot's player sees it right now:
-    /// its lines ([`Sidebar::lines`]), and one value of it by its label
-    /// ([`Sidebar::read`]), all of one moment (Plan.md P18.11). It's never
-    /// between two of a server's packets that belong together: a frame's
-    /// packets are read before it. Nothing is asked of the server.
+    /// Looks at the server's sidebar as the bot was told of it up to now: its
+    /// lines ([`Sidebar::lines`]), and one value of it by its label
+    /// ([`Sidebar::read`]), all of one moment (Plan.md P18.11). Nothing is
+    /// asked of the server, and it's cheap enough to ask several times a
+    /// second. A server without a sidebar is an answer, and so is a bot that
+    /// isn't in a world: its sidebar isn't known ([`Sidebar::not_known`]).
     ///
-    /// It's cheap enough to ask several times a second. A server without a
-    /// sidebar is an answer, and so is a bot that isn't in a world: its
-    /// sidebar isn't known ([`Sidebar::not_known`]).
+    /// **A look can fall between two packets that belong together.** Most
+    /// servers write a line in several: what stands in front of a value and
+    /// what stands behind it, or a line taken away and the one in its place.
+    /// Packets that arrive together are read before a look; where the network
+    /// parted them, a look between the two sees a line that's half the old one
+    /// and half the new, a value included that never was one. So **a caller
+    /// that sends a value on, stores it or acts on it waits until it stood for
+    /// two looks,** a game tick or more apart: two looks in one frame are one.
     ///
-    /// Provided for a session that knows of none: it's never known there. **A
-    /// type that wraps another session's handle hands this on,** or nobody
-    /// behind it ever reads a value.
+    /// It's what the server shows, and a player sees the same with one
+    /// exception: where a packet nobody could read was one line more, that
+    /// line may have pushed the last of the fifteen off the player's sidebar.
+    /// The value read there is still the server's own.
     ///
     /// # Errors
     /// [`SessionError::Closed`], [`SessionError::QueueFull`] or
     /// [`SessionError::TimedOut`].
-    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
-        async { Ok(Sidebar::not_known()) }
-    }
+    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send;
 
     /// Sets the leash's radius and the tool guard for this session. A new
     /// session starts with [`Guards::default`]; the leash's anchor stays
@@ -324,6 +329,10 @@ mod tests {
             ready(Ok(LiveFacts::new()))
         }
 
+        fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
+            ready(Ok(Sidebar::not_known()))
+        }
+
         fn set_guards(&self, _: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {
             ready(Ok(()))
         }
@@ -383,13 +392,6 @@ mod tests {
             assert_eq!(answers, [Err(SessionError::NotInWorld); 2]);
             assert_eq!(asked, Vec::<String>::new());
         }
-    }
-
-    #[test]
-    fn a_session_that_keeps_no_sidebar_knows_none() {
-        let session = Moved::default();
-
-        assert_eq!(answer(session.sidebar()), Ok(Sidebar::not_known()));
     }
 
     #[rstest]

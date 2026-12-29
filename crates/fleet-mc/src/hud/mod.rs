@@ -9,8 +9,9 @@
 //! **A look is cheap, and a packet cheaper:** a packet only changes the board,
 //! and [`read`] puts the lines together when somebody looks. Looks run between
 //! two frames, so a look sees one moment of the game, however many of its
-//! packets a frame brought: a server that redraws a line in three packets is
-//! never seen between them, unless the three came in two frames.
+//! packets a frame brought. A server that redraws a line in three packets is
+//! seen between them only where the network parted the three, which a caller
+//! has to reckon with (`SessionHandle::sidebar`).
 //!
 //! **The board is one server's.** It begins anew where the server configures
 //! the bot anew, as a proxy has it do that moves the bot, and at a login:
