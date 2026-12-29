@@ -1,6 +1,6 @@
 # D7: the live view, and playing as a bot
 
-- **Status:** draft, 2026-12-29. Nothing here is decided. The options are built and checked; their reviews are next. The user tries all of them with one task before any question is asked (T-3).
+- **Status:** draft, 2026-12-29. Nothing here is decided. The options are built, checked and reviewed; a mending round is proposed. The user tries all of them with one task before any question is asked (T-3).
 - **Date:** 2026-12-29
 - **Builds on:** [D4](D4-bot-page.md) (the page is a band and four rooms; the live view has a room of its own, starts when the room is opened and needs Manage: D4-1, D4-2, D4-8, D4-10), [D6](D6-setup.md) ("Play as this bot", your Minecraft, the saved entry, who plays and "Take it back": D6-3, D6-4, D6-7, D6-27, D6-28), [D3](D3-modes.md) (a job has a spot and waits while the bot isn't on it), [D2](D2-look-and-motion.md), and the build track's spikes [S1](../spikes/S1.md) (the takeover), [S3](../spikes/S3.md) (the live view) and [S7](../spikes/S7.md) (a Bedrock bot).
 - **Prototype:** `prototypes/`, "D7 · Live view and playing": options A, B and C for the view, and "On the page" or "A screen of its own" for playing.
@@ -201,13 +201,95 @@ On 2026-12-29, on the merged build, by the design track itself unless said:
 - **300 pictures** of 85 ways through it, of which the design track looked at twelve at 800×600. Seen there: after a hand-back on the page, the notice pushes the picture down until only its upper edge is in the window; and on a Bedrock bot the box behind "?" is longer than the room, so its last lines are reached only by scrolling inside it.
 - **Faults the checks found on the way, all mended:** a press meant for "Give it back" began a new game; "BerryBot changes worlds" never said so over the picture; names lay over each other; a PC that can't draw the view still read "Live"; after a hand-back the map put the bot 10 blocks from its spot while the words said 40.
 
+## What the reviews found
+Two reviewers who hadn't seen the work, on 2026-12-29: a player who has never seen the app and can't code, on the pictures alone; and an architecture and security review, for Java and Bedrock alike, against the code and documents on `main`. Neither ran the prototype.
+
+### The player
+- **Would choose C, then B, and A last.** The map answers "is anybody near?" in one look, says which way the spot lies after a hand-back, and still works on a PC that can't draw. B is "the prettiest, and the only one that looks like my farm". **A is the one they expected to like and gave up on:** it looked empty while two players and a zombie stood around the bot.
+- **"Use where it stands now" is a trap.** With little patience they'd press it, and the app then says "it goes on selling in a few seconds" on a path without a bush. They expected "Go back to your spot", or a bot that walks home. It's offered even after a death, at the server's start.
+- **"Stop" beside "Give it back" says only "This ends your game."** That the bot leaves the server and stops selling comes one picture later.
+- **For playing: on the page,** because things go wrong afterwards and the page shows the place; with the screen of its own's calm card while in the game. At 800×600 the card pushes the view out of sight.
+- **Fears the page doesn't answer:** a kick or ban for two logins, which account is played with, what happens to the items after a death, and what "0:02 of 3:00" runs towards. The sentence that answers the account ("Whichever account your launcher is signed in with, you'll play as BerryBot.") stands only in the panel for a Minecraft that wasn't found.
+- **Twelve sentences that contradict another or the picture,** among them: "Back on its spot" for a bot that never went back; "it comes back to life where everybody begins" two lines above "BerryBot stays where you leave it"; "sam took BerryBot back" on a bot sam never had; "plain boxes with their names" and then "but no names" on a Bedrock bot.
+- **Words they didn't know:** "Prism", "machine", "agent-2", "Manage", "shipped", "signed", "instance", and the map's dots, dashed line and yellow frame, which nothing explains.
+- **As the bot's owner they'd want to watch** while sam plays, and to know why sam may put them out of their own bot.
+
+### The architecture review
+Below Manage the design holds: no picture and no place, in all three options. **What isn't designed is a game that doesn't go by plan.** Its findings, most serious first:
+
+1. **Restart gives Control what D6-4 keeps for Manage.** Restart ends the game and lets the bot go on, which is "Take it back" by another name. D6-27's reading "Restart is the same" was never asked.
+2. **"It joins again by itself" is false for the kicks that matter.** Only a passing kick reconnects. A second login pauses the bot until somebody resumes it, and a ban fails it.
+3. **While somebody plays, the chat room shows View what the person types and reads:** a command's answer with coordinates, private messages, and on some servers a typed password.
+4. **The ends nobody chose are missing:** the right lowered or taken during a game, the person disabled, the fleet's server or the agent restarting, the app closed or updated. A result written for somebody who just lost Manage would tell them the bot's place. And if the hand-back waits for a server that's away, the agent holds a bot with no player and no job.
+5. **How a game begins isn't designed.** The bot sells until the game has joined, so a payout can be cut after its command went out, and paid again afterwards.
+6. **A payout that falls due during a game** is sent as soon as the game ends, even in a lobby.
+7. **The results assume every job has a spot.** An AFK bot left in a lobby reads "back on its spot".
+8. **Neither way of showing a game says who joined.** D6 showed "Your Minecraft arrived as …"; here it's gone, and it's the only sign that another program got there first.
+9. **The person's own Minecraft says nothing when the game ends:** a bare "Disconnected" after "Take it back".
+10. **The view shows more of other players than the game does:** behind walls, sneaking, invisible, each with a name. The cut roof and the map make it a radar.
+11. **"Nobody is near" says more than the app knows.** True is "BerryBot sees nobody within 32 blocks."
+12. **"Another window of yours" can't happen:** the app has one window. What can happen is another PC, or a connection that died.
+13. **"2 others are watching bots on this machine"** counts the wrong thing (the limit is on watched bots) and tells a Member what they aren't told elsewhere.
+14. **A place can be held for ever** by a window left open, and the view shouldn't use one of a person's three connections.
+15. **"Live" needs a sign of life:** a quiet farm and a dead connection look the same.
+16. **The view was never tried on a moving bot** (S3), which is what it shows right after a hand-back.
+17. **A name from the server lies on the same chip as the app's own words,** with no limit on its length or on how many there are.
+18. **"Lobby" and "farm world" are words no server sends.** Behind a proxy both can be the same world's name, and the job could go on in a lobby.
+19. **"Use where it stands now":** by D3-11 the spot is Control's to change, the place must be taken at the press, a job whose spot is a block needs that block, and the old spot is lost.
+20. **The distance ignores height:** a bot that fell 20 blocks reads "0 blocks from its spot".
+21. **On a Bedrock bot "Play again" can't put berries back into the first slot,** because moving things inside the inventory isn't translated.
+22. **Smaller:** a lost graphics context has no state; an update of the app ends the person's game without asking; the game's version is known only when it connects; no option can answer "does the water flow"; A needs the bot's look more than B and C; C is the most to build, not the least; the software-drawing numbers come from a small farm.
+
+**It would choose B, with the bot's eyes a press away, and playing as a state of the page.** C is the strongest radar and two pictures to keep right; the screen of its own hides the place and doubles every end.
+
+**The check proves less than some of its sentences:** the right is tried with a different person, never taken from the same one while they watch; the ends are tried as the bot's owner with one kind of kick; the lock is tried in the app as the Owner.
+
+### What the design track checked itself
+- "Restart is the same" stands in D6-27 as a reading, not an answer. Chat is read with View in the contract. D3-10 says "AFK doesn't need one" and "the bot doesn't walk back by itself". D3-11 gives the spot to Control. The app has one window. `needs.md` already lists the ends the review misses here. All as the review says.
+- "Back on its spot" after "Use where it stands now", and "This ends your game." at Stop, are in the pictures as the player says.
+- **A mistake of the design track's own:** four pictures were left out of the reviewers' folders at first (the person's Minecraft is another version, or isn't found). The player looked at them afterwards; the architecture review had them for the later part of its run.
+
+## After the reviews: what changes
+Proposals for a mending round, before the user is asked anything. The round follows D5's.
+
+**The view**
+1. **Both reviews drop A as the room's picture.** It stays a press away ("Its eyes").
+2. **Who's near, in words, in every option,** for Manage alone: "Fieldmouse, 6 blocks behind it", or "BerryBot sees nobody within 32 blocks."
+3. **Notes stand under the picture,** not on the bot, and B starts far enough away that the farm's entrance fits.
+4. **A name from the server looks unlike the app's own words,** is cut at 32 characters, and only the nearest are shown.
+5. **Say what is true of the limits:** "BerryBot's machine can't send another live view right now." and "Your live view is open on another PC" with "Use it here instead".
+6. **A view that lost its picture** (after sleep) draws once more and then says so. "Live" goes when nothing has come for a while.
+7. **The map gets a small legend.**
+
+**Playing**
+8. **Every end says what the bot does next,** as the state machine decides it: joins again, waits for somebody, or is refused, with the kick's reason where the app knows one.
+9. **Ends for what nobody chose:** the right taken away (nothing about the place), the fleet's server away, the app closing.
+10. **A fifth result,** for a job without a spot: "It goes on where you left it."
+11. **"Use where it stands now"** isn't offered after a death or in another world, says what it does without promising a sale, and can be undone.
+12. **Stop during a game** says: "This ends your game. BerryBot leaves the server and stops selling until somebody starts it."
+13. **"Your Minecraft joined as …"** in both ways, with "That wasn't me".
+14. **The pretended game shows the sentence the person's Minecraft gets** when the game is ended from outside.
+15. **A game begins at the job's safe point:** "Waiting for the sale to finish…". A payout is never cut.
+16. **"A payout is waiting"** where one fell due and the bot isn't back.
+17. **Before the game:** the account's sentence, and one about items and a death.
+18. **At 800×600 the notice doesn't push the picture out of the window.**
+19. **The twelve contradicting sentences,** and the words nobody explained.
+20. **On a Bedrock bot** the result "needs sweet berries in its first slot" offers the app's own move, not another game.
+
+**What the build track can't deliver as shown,** told to the user before they decide:
+- The bot walking back by itself. D3-10 already says it doesn't.
+- "2 others are watching", worlds called "lobby" and "farm world", and the game's version before the game connects.
+- The view on a moving bot, which S3 never ran.
+- On a Bedrock bot: names in the view, and putting things right by playing.
+- **Three records disagree on who may play and watch:** Plan.md's P18.8 and ADR-0060 say Control for playing, S3 and P18.9 say View for the view, and the decisions say Manage for both (D6-3, D4-10).
+
 ## Open questions for the user
 Asked one at a time, after the options were tried. D4-2 is asked again here.
 
 1. **Which picture the room shows:** A, B, C, or a main one with another a press away.
 2. **Hearts, hotbar and chat over the picture** (D4-2), or the picture alone.
 3. **Playing:** a state of the page, or a screen of its own.
-4. **After a hand-back away from its spot:** the job waits and the page offers both ways (proposed), or the bot walks back by itself where it can.
+4. **After a hand-back away from its spot:** the job waits and the page offers both ways (proposed). The player reviewer expected the bot to walk home. D3-10 says "the bot doesn't walk back by itself", and no spike has shown a way: asking for it reopens that decision.
 5. **While somebody plays, can others with Manage watch** the live view of that bot? Proposed: no.
 6. **When the machine sends as many views as it can:** "try again in a moment" (proposed), or a place in a line that starts by itself.
 7. **"Play as this bot" on a bot that waits for a free place** (left by D6): offered and refused with the reason, or not offered.
@@ -221,11 +303,21 @@ From building it:
 12. **"Use where it stands now"** changes the job's spot with one press, and the old spot is gone. One press, a question first, or "Undo"?
 13. **Control can stop a bot while another person plays, but can't take it back.** Stop is the harsher of the two. Is that the order wanted?
 14. **When the person's own game ends by itself:** do they come back to a notice on the page, or to the screen of its own?
-15. **While somebody plays,** should a person who shares the bot at least see where it is, as a dot on a map?
+15. **While somebody plays,** do others with Manage keep "Show where it stands"? Below Manage the place stays hidden (D4-10, D3-10).
 16. **The sentence about the game's chat notice** stands there every time. Should it go once it's been read a few times?
 17. **On a Bedrock bot** the button says "with Minecraft: Java Edition" in small letters. Enough for somebody who only owns Bedrock, or should a press say it first?
 18. **A PC that can't draw the view** keeps only C's map. If A or B is chosen, is the map still there for such a PC?
 19. **At 800×600 the room's picture is about 235 px high.** Should the room open filled there?
+
+From the reviews:
+
+20. **Restart while somebody plays:** Manage only (proposed), or Control as D6-27's reading has it. The same for Stop followed by Start.
+21. **What View and Control read of the chat while somebody plays:** everything, or only "sam played from 14:02 to 14:20" (proposed).
+22. **Players the game would hide** (invisible, sneaking, behind a wall): shown by name in the view, or left out (proposed for invisible ones).
+23. **A payout that falls due during a game:** it waits until the bot is back in its world (proposed), or is paid as soon as the game ends.
+24. **After somebody else played as your bot:** do you want to see what changed in its balance and items?
+25. **A view nobody touches:** after how long does it ask "Are you still watching?"
+26. **As the bot's owner, watching while somebody else plays** (question 5, asked by the player reviewer from the other side).
 
 ## What the build track would have to deliver
 A first list, to be made exact after the reviews and written into [needs.md](needs.md) once the questions are answered.
