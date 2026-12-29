@@ -31,7 +31,7 @@ import {
   plantsMesh,
   type TileAt,
 } from "./mesh";
-import { nameTag } from "./nameTag";
+import { freeRow, nameTag } from "./nameTag";
 
 /** Where the camera is, beside the bot's own look or around it. */
 export interface Camera {
@@ -512,6 +512,7 @@ export class Picture {
             };
     }
     const sees: string[] = [];
+    const taken: Parameters<typeof freeRow>[0] = [];
     for (const one of all) {
       let name = this.names.get(one.id);
       if (name === undefined) {
@@ -546,7 +547,13 @@ export class Picture {
           clientHeight - 2,
           Math.max(TOP_ROW, free, ((1 - at.y) / 2) * clientHeight),
         );
-        name.style.transform = `translate(${Math.round(x - half)}px, ${Math.round(y - 20)}px)`;
+        const row = freeRow(
+          taken,
+          { x: x - half, y: y - 20, wide: half * 2 },
+          Math.max(TOP_ROW, free) - 20,
+          clientHeight - 22,
+        );
+        name.style.transform = `translate(${Math.round(x - half)}px, ${Math.round(row)}px)`;
       }
     }
     const now = sees.join(", ");

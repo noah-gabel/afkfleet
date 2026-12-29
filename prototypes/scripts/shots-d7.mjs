@@ -11,7 +11,7 @@
 import { existsSync } from "node:fs";
 import { game } from "./d7.mjs";
 import { MINE, named } from "./edge.mjs";
-import { does, keys, make, picture, press, startWalks } from "./walks.mjs";
+import { does, keys, make, picture, press, startWalks, until, wait } from "./walks.mjs";
 
 /** The small window in the dark, and the large one in the light. */
 const TWICE = [
@@ -85,30 +85,28 @@ for (const [option, name] of Object.entries(NAMES)) {
   for (const [size, choices] of TWICE) {
     await walk(`The view's states in ${name}${size}`, { ...choices, o: option, room: "job" }, [
       press("room-view"),
-      picture("on-its-way"),
-      SEEN,
-      picture("live"),
+      until("Getting BerryBot's view…", "on-its-way"),
+      until("Live", "live"),
       make("The view falls behind"),
-      pause(1_000),
-      picture("behind"),
+      until("The view is a few seconds behind.", "behind"),
+      wait(/^Live$/),
       make("BerryBot changes worlds"),
-      picture("changing-worlds"),
-      pause(4_500),
+      until("BerryBot is changing worlds.", "changing-worlds"),
+      wait(/^Live$/),
       picture("in-the-lobby"),
       make("The window was in the background for a minute"),
-      picture("it-was-in-the-background"),
-      SEEN,
-      make("All of the machine's views are in use"),
-      picture("all-in-use"),
-      make("Its machine is too old for the view"),
-      picture("too-old"),
-      make("Its machine was updated for the view"),
+      until(/was in the background/, "it-was-in-the-background"),
+      wait(/^Live$/),
       make("This PC draws slowly"),
-      SEEN,
-      picture("drawn-slowly"),
+      until(/This PC draws slowly/, "drawn-slowly"),
       make("This PC can't draw the view"),
-      pause(600),
-      picture("cannot-be-drawn"),
+      until("This PC can't draw the view.", "cannot-be-drawn"),
+      make("This PC draws it well again"),
+      make("Its machine is too old for the view"),
+      until(/is too old for the live view/, "too-old"),
+      make("Its machine was updated for the view"),
+      make("All of the machine's views are in use"),
+      until(/2 others are watching/, "all-in-use"),
     ]);
     await walk(`More of the view in ${name}${size}`, { ...choices, o: option }, [
       SEEN,
@@ -124,10 +122,9 @@ for (const [option, name] of Object.entries(NAMES)) {
       picture("it-fills-the-window"),
       press("fill-window"),
       make("Another window of yours uses all your views"),
-      picture("another-window-has-them"),
+      until(/Another window of yours uses/, "another-window-has-them"),
       press("power-button"),
-      pause(900),
-      picture("the-bot-is-stopped"),
+      until(/isn't online, so there's nothing to see/, "the-bot-is-stopped"),
     ]);
   }
 }
@@ -262,8 +259,7 @@ for (const [size, choices] of TWICE) {
     press("play-as"),
     pause(800),
     inGame("Your Minecraft joins"),
-    pause(700),
-    picture("another-version"),
+    until(/The bots play on/, "another-version"),
   ]);
   await walk(`There's no Minecraft here${size}`, { ...choices, o: "b" }, [
     SEEN,
@@ -281,15 +277,13 @@ await walk("Afterwards it walks back by itself", { o: "b", view: "after:walks" }
   picture("it-says-so-while-they-play"),
   inGame("Walk 40 blocks away"),
   press("give-back"),
-  pause(1_200),
-  picture("it-walks-back"),
-  pause(11_000),
-  picture("it-is-back"),
+  until(/It's walking back/, "it-walks-back"),
+  until(/on its spot and goes on/, "it-is-back"),
 ]);
 await walk("A place in a line for the view", { o: "b", view: "full:line" }, [
   SEEN,
   make("All of the machine's views are in use"),
-  picture("they-are-next"),
+  until(/You're next/, "they-are-next"),
 ]);
 await walk("Others can watch while somebody plays", { o: "b", view: "watch:yes" }, [
   SEEN,

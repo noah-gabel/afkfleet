@@ -318,7 +318,7 @@ export function Says({
       role="status"
       className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-view-off px-3 py-11 text-center"
     >
-      <div className="max-w-md rounded-md bg-stage-panel px-3 py-1.5">
+      <div className="max-w-md rounded-md bg-stage-panel px-3 py-1.5 text-balance">
         <p className="font-semibold">{says}</p>
         {helps === undefined ? null : <p>{helps}</p>}
       </div>

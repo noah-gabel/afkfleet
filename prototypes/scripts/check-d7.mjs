@@ -351,6 +351,53 @@ const CHECKS = {
       }
     },
   },
+  names: {
+    says: "nobody's name covers another's, however close they stand",
+    async does(page) {
+      const apart = async (where, seconds) => {
+        const end = Date.now() + seconds * 1_000;
+        let most = 0;
+        while (Date.now() < end) {
+          const { names, over } = await app(page).evaluate((frame) => {
+            const all = [...frame.querySelectorAll('[data-name="view-name"]:not([hidden])')].map(
+              (one) => ({
+                who: one.dataset.who,
+                in: one.parentElement,
+                box: one.getBoundingClientRect(),
+              }),
+            );
+            const over = all.flatMap((a, nth) =>
+              all
+                .slice(nth + 1)
+                .filter(
+                  (b) =>
+                    a.in === b.in &&
+                    a.box.left < b.box.right &&
+                    b.box.left < a.box.right &&
+                    a.box.top < b.box.bottom &&
+                    b.box.top < a.box.bottom,
+                )
+                .map((b) => `${a.who} and ${b.who}`),
+            );
+            return { names: all.length, over };
+          });
+          expect(over.length === 0, `${where}, ${over.join(", ")} lie over each other`);
+          most = Math.max(most, names);
+          await page.waitForTimeout(120);
+        }
+        return most;
+      };
+      await make(page, "A player comes near");
+      await make(page, "A mob walks into the farm");
+      await apart("on the page", 8);
+      await press(page, "fill-window");
+      const most = await apart("filling the window", 12);
+      await page.keyboard.press("Escape");
+      await make(page, "BerryBot changes worlds");
+      const inLobby = await apart("in the lobby", 8);
+      expect(Math.max(most, inLobby) > 0, "no name was ever there, so this showed nothing");
+    },
+  },
   "not-now": {
     says: "each time there's no picture it says why, and what helps",
     async does(page, option) {

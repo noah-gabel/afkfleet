@@ -5,7 +5,7 @@ import type { Scene } from "./beings";
 import { B, BUSHES, LOOKS, type Rgb } from "./blocks";
 import { chanceAt, LANDS, type Land, roofOver, stageAt } from "./land";
 import { CHUNK } from "./mesh";
-import { nameTag } from "./nameTag";
+import { freeRow, nameTag } from "./nameTag";
 
 /** What of the map is in sight: how far its middle is from the bot, and how large a block is. */
 export interface MapView {
@@ -278,6 +278,7 @@ export class LandMap {
   ) {
     const { pen } = this;
     const sees: string[] = [];
+    const taken: Parameters<typeof freeRow>[0] = [];
     const all = [...others, bot];
     for (const [id, name] of this.names) {
       if (!all.some((one) => one.id === id)) {
@@ -321,12 +322,17 @@ export class LandMap {
         pen.fill();
       }
       // Beside its dot; the bot's under its arrow, where whoever stands behind it isn't covered.
-      const half = name.offsetWidth / 2;
-      const x = one.id === "bot" ? point.x - half : point.x + round + 5;
+      const long = name.offsetWidth;
+      const x = one.id === "bot" ? point.x - long / 2 : point.x + round + 5;
       const y = one.id === "bot" ? point.y - round * 1.5 - 24 : point.y - 10;
-      name.style.transform = `translate(${Math.round(Math.min(wide - half * 2 - 2, Math.max(2, x)))}px, ${Math.round(
-        Math.min(high - 22, Math.max(2, y)),
-      )}px)`;
+      const left = Math.min(wide - long - 2, Math.max(2, x));
+      const top = freeRow(
+        taken,
+        { x: left, y: Math.min(high - 22, Math.max(2, y)), wide: long },
+        2,
+        high - 22,
+      );
+      name.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     }
     const now = sees.join(", ");
     if (now !== this.sees) {
