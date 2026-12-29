@@ -7,6 +7,7 @@ import { join, resolve, sep } from "node:path";
 import { after, test } from "node:test";
 import { merge } from "./baseline.mjs";
 import { login, search } from "./login.mjs";
+import { apart, digest, NAMES, wrong } from "./points.mjs";
 import { inside } from "./real.mjs";
 import { rewritten } from "./relay.mjs";
 
@@ -16,6 +17,7 @@ const one = (client, requests = {}) => ({
   envelope: {},
   "client header": {},
   client,
+  names: { client: Object.keys(client) },
   requests,
 });
 const asked = (header, names = Object.keys(header)) => ({
@@ -203,6 +205,57 @@ test("a hash of anything is found", () =>
   assert.notDeepEqual(found(createHash("md5").update("x").digest("hex")).found, []));
 test("a search with nothing to look for is an error", () =>
   assert.throws(() => search([], ["."], source)));
+
+const BASELINE = JSON.parse(readFileSync(join(import.meta.dirname, "../baseline.json"), "utf8"));
+for (const name of NAMES)
+  test(`our login's ${name} has the game's form`, () => assert.equal(wrong(name, BASELINE), ""));
+
+// before.json is the baseline as it was with the listener of today and the plugin before the six points.
+const BEFORE = JSON.parse(readFileSync(join(import.meta.dirname, "before.json"), "utf8"));
+test("beside the six points nothing of our login is another than before", () => {
+  assert.deepEqual(apart(BEFORE, BASELINE), [
+    "client > IsEditorMode",
+    "client > SelfSignedId",
+    "client > ServerAddress",
+    "envelope > Certificate",
+    "names > client",
+    "names > envelope",
+    "requests > GET /v1/join > names > query",
+    "requests > GET /v1/join > query > protocol",
+    "requests > GET /v1/join > query > version",
+    "shown > ServerAddress",
+  ]);
+});
+test("the claims stand in the order they had", () => {
+  const { client, envelope } = BEFORE.names;
+  assert.deepEqual(
+    BASELINE.names.client,
+    client.filter((name) => name !== "IsEditorMode"),
+  );
+  assert.deepEqual(
+    BASELINE.names.envelope,
+    envelope.filter((name) => name !== "Certificate"),
+  );
+});
+test("our login doesn't say what the game doesn't, and names the bot", () => {
+  for (const name of [
+    "PlayFabId",
+    "PartyId",
+    "IsPartyLeader",
+    "Nonce",
+    "ThirdPartyNameOnly",
+    "PlatformUserId",
+  ])
+    assert.ok(!(name in BASELINE.client), name);
+  assert.equal(BASELINE.client.ProfileHash.digest, digest(""));
+  assert.equal(BASELINE.client.DeviceModel.digest, digest("afkfleet bot"));
+  assert.ok(!("platform" in BASELINE.requests["GET /v1/join"].query));
+});
+test("what's apart is found at any depth", () => {
+  const one = { a: { types: ["string"], digest: "1" }, b: [1, 2], c: { d: { types: [] } } };
+  assert.deepEqual(apart(one, structuredClone(one)), []);
+  assert.deepEqual(apart(one, { a: { types: ["string"] }, b: [2, 1], c: {} }), ["a", "b", "c > d"]);
+});
 
 test("the rig's real run writes into the rig's own folder alone", () => {
   const target = resolve(import.meta.dirname, "../../../../target");

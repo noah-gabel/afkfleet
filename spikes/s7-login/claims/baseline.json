@@ -3,7 +3,7 @@
   "logins": 3,
   "shown": {
     "GameVersion": "1.26.70",
-    "ServerAddress": "mc.example.com:19132"
+    "ServerAddress": "http://mc.example.com:19132:19132"
   },
   "sorted": false,
   "envelope": {
@@ -11,11 +11,6 @@
       "types": ["number"],
       "formats": ["a whole number, 0 to 20"],
       "digest": "3b236835eeb6f2de4428f3ebd2406216516513c1777b93ab88e54d903bea5eaa"
-    },
-    "Certificate": {
-      "types": ["string"],
-      "formats": ["JSON as text, 17 to 64 characters"],
-      "digest": "6d704d7c6580ad07eabaea5b944c05b5917dd64c96d8947bbe1605dc3e7295ea"
     },
     "Token": {
       "types": ["string"],
@@ -132,11 +127,6 @@
       "formats": ["a whole number, -20 to -1"],
       "digest": "f6739e40779af863a752c5ebcb0d7e2b943f2f38391920eb4b28e0f98a69cbaa"
     },
-    "IsEditorMode": {
-      "types": ["boolean"],
-      "formats": ["true or false"],
-      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
-    },
     "LanguageCode": {
       "types": ["string"],
       "formats": ["a locale, with _"],
@@ -199,12 +189,13 @@
     },
     "SelfSignedId": {
       "types": ["string"],
-      "formats": ["a uuid, version 3"]
+      "formats": ["empty"],
+      "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
     },
     "ServerAddress": {
       "types": ["string"],
-      "formats": ["a host and a port, no scheme"],
-      "digest": "2bbf6de2ea47e8f143e228063d051254e1d3c3842cdbb3f2785e38034b59c72a"
+      "formats": ["an address with a scheme (http), the same port twice"],
+      "digest": "9c3167e00b88ca7b5e4c86989c3ef82ef32182bc6823bfc7105fa969ecb99962"
     },
     "SkinAnimationData": {
       "types": ["string"],
@@ -228,7 +219,7 @@
     },
     "SkinGeometryDataEngineVersion": {
       "types": ["string"],
-      "formats": ["base64 with text inside, up to 16 characters"],
+      "formats": ["base64 with a dotted version of 3 parts inside, up to 16 characters"],
       "digest": "596a46156e1bbc240e7379b8b5072c62e0b2e4218c7a48f27b31c715b235c284"
     },
     "SkinId": {
@@ -265,11 +256,63 @@
       "digest": "3b236835eeb6f2de4428f3ebd2406216516513c1777b93ab88e54d903bea5eaa"
     }
   },
+  "names": {
+    "envelope": ["AuthenticationType", "Token"],
+    "client header": ["x5u", "alg"],
+    "client": [
+      "UIProfile",
+      "MemoryTier",
+      "SkinResourcePatch",
+      "CapeOnClassicSkin",
+      "SkinImageWidth",
+      "SkinGeometryData",
+      "CapeData",
+      "DeviceId",
+      "ClientEditorConnectionIntent",
+      "ServerAddress",
+      "ClientRandomId",
+      "PlatformOnlineId",
+      "ProfileHash",
+      "SkinAnimationData",
+      "CapeId",
+      "GameVersion",
+      "LanguageCode",
+      "SkinColor",
+      "CurrentInputMode",
+      "CompatibleWithClientSideChunkGen",
+      "SkinGeometryDataEngineVersion",
+      "DefaultInputMode",
+      "SkinImageHeight",
+      "PremiumSkin",
+      "GraphicsMode",
+      "MaxViewDistance",
+      "SelfSignedId",
+      "DeviceModel",
+      "ClientIsEditorCapable",
+      "ThirdPartyName",
+      "DeviceOS",
+      "SkinId",
+      "SkinData",
+      "PersonaSkin",
+      "FilterProfanity",
+      "PersonaPieces",
+      "PieceTintColors",
+      "TrustedSkin",
+      "OverrideSkin",
+      "GuiScale",
+      "ArmSize",
+      "CapeImageHeight",
+      "PlatformOfflineId",
+      "AnimatedImageData",
+      "PlatformType",
+      "CapeImageWidth"
+    ]
+  },
   "requests": {
     "GET /v1/join": {
       "names": {
         "line": ["method", "path 1", "path 2", "protocol"],
-        "query": ["id"],
+        "query": ["version", "protocol", "id"],
         "header": ["Connection", "Host", "HTTP2-Settings", "Upgrade", "User-Agent", "Accept"],
         "body": []
       },
@@ -299,6 +342,16 @@
         "id": {
           "types": ["string"],
           "formats": ["decimal digits, 17 to 64 characters"]
+        },
+        "protocol": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "6912a2fcd00288e3dd72492a8d52d2c639df1a0b30232b7f57c20c5425f01b43"
+        },
+        "version": {
+          "types": ["string"],
+          "formats": ["a dotted version of 3 parts"],
+          "digest": "85205d9ccf64d7cd91567510d64c28d901ae004ec6bc59b1980083dc5035adc9"
         }
       },
       "header": {

@@ -31,6 +31,11 @@ public final class Baseline {
                 record.add("envelope", part(login.envelope()));
                 record.add("client header", part(login.client().header()));
                 record.add("client", part(login.client().claims()));
+                final JsonObject names = new JsonObject();
+                names.add("envelope", names(login.envelope()));
+                names.add("client header", names(login.client().header()));
+                names.add("client", names(login.client().claims()));
+                record.add("names", names);
                 final JsonObject requests = new JsonObject();
                 for (final Way.Asked asked : way.asked()) {
                     requests.add(asked.request().kind(), request(asked.request()));
@@ -51,6 +56,11 @@ public final class Baseline {
             part.add(path, claim);
         });
         return part;
+    }
+
+    /** Each claim's name, in the order they came in. */
+    private static JsonArray names(final Json claims) {
+        return all(claims.entries().stream().map(Json.Entry::name).toList());
     }
 
     private static JsonObject request(final Request request) {

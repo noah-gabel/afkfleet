@@ -1,5 +1,5 @@
 // Tries the listener with made-up logins, and with our own translator. Test-only.
-//   node spikes/s7-login/claims/rig/run.mjs image | <case>... | all | ours | keep | compared | adapter | down
+//   node spikes/s7-login/claims/rig/run.mjs image | <case>... | all | points | label | ours | keep | compared | adapter | down
 // It starts containers, so it refuses to run unless the orchestrator's lock names this work. The listener's
 // reports go into target/s7-claims-rig/, everything else into a new folder under target/s7-claims-tests/.
 // It never makes, lists or reads target/s7-claims/, which is the real run's.
@@ -21,6 +21,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { outward, rules, wsl } from "../adapters.mjs";
 import { merge } from "./baseline.mjs";
 import { accountToken, login, search } from "./login.mjs";
+import { apart, digest, NAMES, wrong } from "./points.mjs";
 import { relay } from "./relay.mjs";
 
 const HERE = import.meta.dirname;
@@ -767,8 +768,9 @@ const CASES = {
  *                is masked.
  * @param real    the folder of a real run's report, as {@link Tool} takes it
  * @param port    a port of this PC's, if the translator is to come from outside the listener's network
+ * @param label   whether the device's name says that it's the bot, as the login tool's switch has it
  */
-async function translated(name, account, { main, adapter, real, port } = {}) {
+async function translated(name, account, { main, adapter, real, port, label = true } = {}) {
   const bare = (text) => (adapter ? text.replaceAll(adapter, "(this PC's address)") : text);
   const tool = new Tool(name, { main, adapter: adapter !== undefined, real });
   await tool.until("Ready.", 900);
@@ -816,6 +818,7 @@ async function translated(name, account, { main, adapter, real, port } = {}) {
     S7_PORT: String(port ?? 19132),
     S7_WORD: "0",
     S7_KEEP: "1",
+    S7_LABEL: label ? "1" : "0",
     S7_CLAIMS_LISTENER: network.IPAddress,
   };
   const built = docker([...compose, "build", "translator"], env);
@@ -928,6 +931,42 @@ function account(name, kid) {
   return folder;
 }
 
+/** One login of our translator's against the game's own form, point by point (points.json). */
+async function points() {
+  const tool = await translated("points", account("points"), { main: "Baseline" });
+  if (!tool.report) return;
+  const said = JSON.parse(tool.report);
+  for (const name of NAMES) {
+    const why = wrong(name, said);
+    check(`${name} has the game's form`, why === "", why);
+  }
+}
+
+/** The login tool's --no-device-label: the device's name is ViaBedrock's own then, and nothing else is another. */
+async function label() {
+  const tool = await translated("label", account("label"), { main: "Baseline", label: false });
+  if (!tool.report) return;
+  const [said, ours] = [
+    JSON.parse(tool.report),
+    JSON.parse(readFileSync(join(CLAIMS, "baseline.json"), "utf8")),
+  ].map(({ envelope, client, names }) => ({ envelope, client, names }));
+  // One login has a digest of everything. The baseline has none of what each login has of its own.
+  for (const part of ["envelope", "client"])
+    for (const [name, claim] of Object.entries(said[part]))
+      if (!ours[part][name]?.digest) delete claim.digest;
+  const others = apart(ours, said);
+  check(
+    "only the device's name is another",
+    others.join() === "client > DeviceModel",
+    others.join(),
+  );
+  check(
+    "it's ViaBedrock's own (SkinProvider.java)",
+    said.client.DeviceModel.digest ===
+      digest("MS-7E51 Micro-Star International Co., Ltd. (Unknown)"),
+  );
+}
+
 const MERGED = join(OUT, "baseline.json");
 
 /** Three logins of our translator's, two with one account and one with another, into one baseline. */
@@ -945,7 +984,7 @@ async function ours() {
     logins.push(JSON.parse(tool.report));
   }
   const merged = merge(logins);
-  const theirs = ["ThirdPartyName", "SelfSignedId", "ClientRandomId", "DeviceId", "SkinId"].filter(
+  const theirs = ["ThirdPartyName", "ClientRandomId", "DeviceId", "SkinId"].filter(
     (claim) => merged.client[claim].digest !== undefined,
   );
   check(
@@ -1156,7 +1195,9 @@ for (const what of process.argv.slice(2)) {
       console.log(`== ${name}`);
       await run();
     }
-  } else if (what === "ours") await ours();
+  } else if (what === "points") await points();
+  else if (what === "label") await label();
+  else if (what === "ours") await ours();
   else if (what === "keep") copyFileSync(MERGED, join(CLAIMS, "baseline.json"));
   else if (what === "compared") await compared();
   else if (what === "adapter") await adapter();

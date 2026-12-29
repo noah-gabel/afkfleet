@@ -29,6 +29,10 @@ export function merge(logins) {
     return claims;
   };
   for (const part of PARTS) merged[part] = one(logins.map((login) => login[part]));
+  const order = JSON.stringify(logins[0].names);
+  if (logins.some((login) => JSON.stringify(login.names) !== order))
+    throw new Error("our logins' claims aren't in the same order each time");
+  merged.names = logins[0].names;
   merged.requests = {};
   const kinds = JSON.stringify(Object.keys(logins[0].requests));
   if (logins.some((login) => JSON.stringify(Object.keys(login.requests)) !== kinds))
