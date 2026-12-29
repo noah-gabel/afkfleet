@@ -92,7 +92,15 @@ public final class Tests {
         strings.put("Steve123", "text of one word, up to 16 characters");
         strings.put("application/json", "text of one word, up to 16 characters");
         strings.put(base64("{\"geometry\":{}}"), "base64 with JSON inside, 17 to 64 characters");
-        strings.put(base64("0.0.0"), "base64 with text inside, up to 16 characters");
+        // An engine's version in base64 ends in "=" or doesn't, by its length alone.
+        strings.put(base64("0.0.0"), "base64 with a dotted version of 3 parts inside, up to 16 characters");
+        strings.put(base64("1.14.0"), "base64 with a dotted version of 3 parts inside, up to 16 characters");
+        strings.put(base64("1.26.70.1"), "base64 with a dotted version of 4 parts inside, up to 16 characters");
+        strings.put(base64("1.100.100.100.1"), "base64 with a dotted version of 5 parts inside, 17 to 64 characters");
+        strings.put(base64("Steve."), "text of one word, up to 16 characters");
+        strings.put(base64("123"), "text of one word, up to 16 characters"); // digits, and no version
+        strings.put("Steve12.", "text of one word, up to 16 characters");
+        strings.put(base64("Steve"), "base64 with text inside, up to 16 characters");
         strings.put(Base64.getEncoder().encodeToString(new byte[16384]), "base64 with bytes inside, more than 1000 characters");
         strings.put("eyJhIjoxfQ.eyJiIjoyfQ.xx", "a token of three parts, 17 to 64 characters");
         strings.forEach((text, shape) -> ALL.put("the shape of a string: " + shape + " (" + ALL.size() + ")", () -> same(shape, Shape.text(text))));

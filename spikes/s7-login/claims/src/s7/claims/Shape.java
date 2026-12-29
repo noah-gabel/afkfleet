@@ -70,7 +70,7 @@ final class Shape {
             return "a locale, with " + locale.group(1);
         }
         if (VERSION.matcher(text).matches()) {
-            return "a dotted version of " + text.split("\\.").length + " parts";
+            return version(text);
         }
         if (COLOUR.matcher(text).matches()) {
             return "a colour, # and hex digits";
@@ -119,13 +119,13 @@ final class Shape {
         return text.chars().skip(from).allMatch(sign -> sign >= '0' && sign <= '9' || letters.indexOf(sign) >= 0);
     }
 
+    private static String version(final String text) {
+        return "a dotted version of " + text.split("\\.").length + " parts";
+    }
+
     private static String base64(final String text) {
         final boolean url = text.indexOf('-') >= 0 || text.indexOf('_') >= 0;
-        if (text.length() % 4 != 0 || text.length() < 16 && !text.endsWith("=")) {
-            return null;
-        }
-        // Words such as "application/json" have only signs that base64 has too.
-        if (text.chars().noneMatch(sign -> sign >= 'A' && sign <= 'Z' || sign >= '0' && sign <= '9')) {
+        if (text.length() % 4 != 0) {
             return null;
         }
         final byte[] inside;
@@ -135,6 +135,18 @@ final class Shape {
             return null;
         }
         final String kind = url ? "base64 for addresses" : "base64";
+        // No word decodes to digits and dots by chance, so this holds for a short text too.
+        final String dotted = new String(inside, StandardCharsets.ISO_8859_1);
+        if (VERSION.matcher(dotted).matches()) {
+            return kind + " with " + version(dotted) + " inside";
+        }
+        if (text.length() < 16 && !text.endsWith("=")) {
+            return null;
+        }
+        // Words such as "application/json" have only signs that base64 has too.
+        if (text.chars().noneMatch(sign -> sign >= 'A' && sign <= 'Z' || sign >= '0' && sign <= '9')) {
+            return null;
+        }
         try {
             final String read = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(inside)).toString();
             if (read.chars().anyMatch(sign -> sign < ' ' && !Character.isWhitespace(sign))) {
