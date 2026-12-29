@@ -36,6 +36,12 @@ Said while D4's question about the edition's mark was asked.
 - **What it binds:** T-1 is lifted. A screen shows a bot's or an account's edition, Java or Bedrock (D4-7).
 - **The design track's readings, not asked:** topic D8 (the screens for Bedrock accounts) is back, after D7. Reviews check "Java and Bedrock alike" again from D5 on. What D1, D3, D9 and D6 decided while Bedrock rested stays as it is until D8 looks at it: D1-5's clause about a Bedrock account's skin, and the texts of the first run that name "Minecraft: Java Edition" (D6-29). What a Bedrock bot can't do in its first version is the build track's to say, and D8 takes it from the contract.
 
+### T-8. Bedrock is in the big release, D8 comes after D7, and its first version has three gaps (2026-12-29)
+Said after the build track's real login.
+- **Chosen, in the user's words:** "Bedrock works on the real server and is back for the big release. D8 comes after D7. The first version has no anvils, no signs and no windows with buttons."
+- **What it binds:** D8 no longer waits for the build track. Its screens say what a Bedrock bot can't do in its first version: nothing that needs an anvil, a sign or a window with buttons. T-7's reading that D8 follows D7 is now the user's own.
+- **The design track's reading, not asked:** "windows with buttons" are the forms a server can show Bedrock players in place of a chest menu ([S7](../spikes/S7.md), "What stays impossible or dishonest", point 4).
+
 ## D1: structure and navigation
 
 ### D1-1. The app is built and polished for a few bots per person (2026-12-23)
