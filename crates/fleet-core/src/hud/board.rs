@@ -2,6 +2,7 @@
 //! player sees of it.
 
 use core::cmp::Reverse;
+use core::fmt;
 use std::collections::BTreeMap;
 
 use super::Sidebar;
@@ -117,7 +118,8 @@ pub enum NumberFormat {
     /// The score itself, in the game's letters.
     #[default]
     Plain,
-    /// The score itself, in a font of the server's own.
+    /// The score itself, in letters a player doesn't read it by
+    /// ([`Piece::Masked`]).
     Masked,
     /// Nothing.
     Blank,
@@ -304,7 +306,8 @@ struct Member {
 /// **Bounded:** a server chooses how much it tells, and every constant here
 /// is a bound. What goes beyond one is dropped and [counted](Board::dropped),
 /// never kept in place of something else, and the lines it may belong to
-/// aren't known.
+/// aren't known. Of a member without room that's the lines of every owner the
+/// board has no record of; one it has a record of stays known.
 ///
 /// **A packet nobody could read** ([`unread`](Board::unread)) says only which
 /// kind it was. So the board notes when it was told each thing, and a line is
@@ -321,7 +324,15 @@ struct Member {
 /// The bot's own team counts where it picks the sidebar. A label is missing
 /// for certain only while every line is known and the objective was added
 /// after the last lost packet that may have added an entry to it.
-#[derive(Debug, Clone, Default)]
+///
+/// **One thing it doesn't doubt:** an entry nobody could read may have been a
+/// new one on top, and then a game that draws fifteen lines no longer draws
+/// the last of them here. That line is still the server's own, as it has it
+/// now, so its value is given out as any other.
+///
+/// Its [`Debug`](fmt::Debug) says how much it keeps and none of the server's
+/// texts: a place may be among them.
+#[derive(Clone, Default)]
 pub struct Board {
     /// When the board was last told something.
     now: Moment,
@@ -335,9 +346,25 @@ pub struct Board {
     teams: BTreeMap<Name, Team>,
     /// Whether the server may have a team the board hasn't.
     lacks_teams: bool,
-    /// Who is in a team, or left one since a team's packet was lost.
+    /// Whether an owner without a record here may be in a team all the same:
+    /// one had no room.
+    lacks_members: bool,
+    /// Who is in a team; and who is in none, where that isn't what having no
+    /// record says.
     members: BTreeMap<Name, Member>,
     dropped: u64,
+}
+
+impl fmt::Debug for Board {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Board")
+            .field("objectives", &self.objectives.len())
+            .field("entries", &self.entries)
+            .field("teams", &self.teams.len())
+            .field("members", &self.members.len())
+            .field("dropped", &self.dropped)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Board {
@@ -432,9 +459,12 @@ impl Board {
                 }
             }
             BoardUpdate::TeamRemoved { team } => {
-                self.teams.remove(team);
-                self.members
-                    .retain(|_, member| !matches!(&member.of, MemberOf::Team(of) if **of == *team));
+                // Nobody is in a team there never was.
+                if self.teams.remove(team).is_some() || self.lacks_teams {
+                    self.members.retain(
+                        |_, member| !matches!(&member.of, MemberOf::Team(of) if **of == *team),
+                    );
+                }
             }
             BoardUpdate::TeamJoined { team, members } => {
                 if self.has_team(team) {
@@ -471,7 +501,8 @@ impl Board {
         self.dropped
     }
 
-    /// The sidebar the player `me` sees now.
+    /// The sidebar the player `me` sees now, but for a last line that a lost
+    /// packet may have pushed off it (see the [type](Board)).
     #[must_use]
     pub fn sidebar(&self, me: &str) -> Sidebar {
         let name = match self.shown_to(me) {
@@ -600,25 +631,26 @@ impl Board {
 
     fn put_in_team(&mut self, team: &str, members: &[String]) {
         let of = MemberOf::team(team);
-        let mut has_room = true;
         for owner in members {
-            has_room &= self.set_member(owner, of.clone());
-        }
-        if !has_room {
-            // Nobody can say whose team isn't known from here on.
-            self.doubt_teams();
+            if !self.set_member(owner, of.clone()) {
+                // From here on nobody can say whether an owner without a
+                // record is in a team. One with a record is where it says.
+                self.lacks_members = true;
+            }
         }
     }
 
     fn take_out_of_team(&mut self, team: &str, members: &[String]) {
         let of = MemberOf::team(team);
+        // Whether having no record would say that it's in none.
+        let has_doubt = self.lost.team > 0 || self.lacks_members;
         for owner in members {
             let was_in_it = match self.members.get(owner.as_str()) {
                 Some(member) if holds(member.told, self.lost.team) => member.of == of,
                 // Nobody knew which one it was in: it was this one.
-                _ => self.lost.team > 0,
+                _ => has_doubt,
             };
-            if was_in_it && self.lost.team > 0 {
+            if was_in_it && has_doubt {
                 // Without room for it, its team is as unknown as before.
                 self.set_member(owner, MemberOf::None);
             } else if was_in_it {
@@ -640,6 +672,9 @@ impl Board {
             self.drop_one();
             return true;
         }
+        if self.members.len() >= Self::MAX_MEMBERS {
+            self.forget_the_teamless();
+        }
         let has_room = self.members.len() < Self::MAX_MEMBERS;
         if has_room {
             self.members.insert(owner.into(), member);
@@ -649,12 +684,17 @@ impl Board {
         has_room
     }
 
+    /// Forgets who is in no team, of which there are only some while an owner
+    /// without a record is in doubt: then they are as well.
+    fn forget_the_teamless(&mut self) {
+        self.members.retain(|_, member| member.of != MemberOf::None);
+    }
+
     /// From now on nobody knows what the teams are like and who is in them.
     fn doubt_teams(&mut self) {
         self.lost.team = self.now;
         self.lacks_teams = true;
-        // Who is in no team is as unknown now as an owner never heard of.
-        self.members.retain(|_, member| member.of != MemberOf::None);
+        self.forget_the_teamless();
     }
 
     const fn drop_one(&mut self) {
@@ -698,7 +738,7 @@ impl Board {
     /// server has it now.
     fn look_around(&self, owner: &str) -> (Option<&TeamLook>, bool) {
         let Some(member) = self.members.get(owner) else {
-            return (None, holds(0, self.lost.team));
+            return (None, holds(0, self.lost.team) && !self.lacks_members);
         };
         let is_current = holds(member.told, self.lost.team);
         match &member.of {

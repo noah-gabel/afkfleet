@@ -1,8 +1,10 @@
 //! The board's rules, bounds and doubts.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
 use rstest::rstest;
 
 use super::super::text::Piece;
@@ -414,6 +416,24 @@ fn the_sidebar_of_the_bots_team_wins() {
     assert_eq!(lines(&board), ["everyone's"]);
 }
 
+/// A place lies on a board as it was sent, before anyone asks whether a line
+/// reads as one.
+#[test]
+fn debugging_a_board_shows_no_text_of_the_servers() {
+    let mut board = board();
+    board
+        .score(HUD, "Base 7531 64 -2468", 2)
+        .named("one", 1, "Base 7531")
+        .team("line", around("64", "-2468"), &["one"]);
+
+    for printed in [format!("{board:?}"), format!("{board:#?}")] {
+        for part in ["7531", "2468", "Base", HUD, "line"] {
+            assert!(!printed.contains(part), "{printed}");
+        }
+        assert!(printed.contains("entries: 2"), "{printed}");
+    }
+}
+
 #[test]
 fn a_new_board_has_no_sidebar_and_one_not_known_says_so() {
     assert_eq!(Board::default().sidebar(ME), Sidebar::nothing());
@@ -753,6 +773,22 @@ mod bounds {
         assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
     }
 
+    /// Whose team had no room is in none once that team is gone.
+    #[test]
+    fn a_line_is_known_again_once_the_team_without_room_is_removed() {
+        let mut board = board();
+        board.score(HUD, "Money 5", 1);
+        for at in 0..Board::MAX_TEAMS {
+            board.team(&format!("team{at}"), around("", ""), &[]);
+        }
+        board.team("one more", around("", "0"), &["Money 5"]);
+        assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+
+        board.apply(BoardUpdate::TeamRemoved { team: "one more" });
+
+        assert_eq!(read(&board, "Money"), amount(5.0, "5"));
+    }
+
     #[test]
     fn members_are_bounded_and_one_without_room_may_be_any_owner() {
         let mut board = board();
@@ -775,6 +811,88 @@ mod bounds {
 
         assert_eq!(board.dropped(), 1);
         assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
+    }
+
+    /// A board that keeps as many members as it may, those of the line
+    /// `Money 5` and of the bot among them, and lacks one more.
+    fn lacking_a_member() -> Board {
+        let mut board = board();
+        board
+            .score(HUD, "one", 2)
+            .score(HUD, "Stars 1", 1)
+            .team("line", around("Money ", "5"), &["one", ME])
+            .team("many", around("", ""), &[]);
+        let many: Vec<String> = (0..Board::MAX_MEMBERS)
+            .map(|at| format!("owner{at}"))
+            .collect();
+        board.apply(BoardUpdate::TeamJoined {
+            team: "many",
+            members: &many,
+        });
+        assert_eq!(board.dropped(), 2);
+        board
+    }
+
+    /// Players come and go on a large server, each with a rank's team. What
+    /// the board does know stays known.
+    #[test]
+    fn an_owner_the_board_keeps_is_known_though_it_lacks_others() {
+        let mut board = lacking_a_member();
+        assert_eq!(lines(&board), ["Money one5", "?"]);
+
+        // It's still told of its changes, and so is the owner.
+        board.change_team("line", around("Money: ", "7"));
+        assert_eq!(lines(&board), ["Money: one7", "?"]);
+        board.join("many", &["one"]);
+        assert_eq!(lines(&board), ["one", "?"]);
+
+        // One that nobody kept is known once it joins or leaves, with room.
+        board.leave("many", &["owner1", "owner2"]);
+        board.join("line", &["Stars 1"]);
+        assert_eq!(lines(&board), ["one", "Money: Stars 17"]);
+    }
+
+    #[test]
+    fn an_owner_nobody_kept_is_in_no_team_once_it_left_one() {
+        let mut board = lacking_a_member();
+        board.team("rank", around("", ""), &["Stars 1"]);
+        assert_eq!(lines(&board), ["Money one5", "?"]);
+        // Those who are kept in one make room.
+        board.leave("many", &["owner1", "owner2", "owner3"]);
+
+        board.leave("rank", &["Stars 1"]);
+
+        assert_eq!(lines(&board), ["Money one5", "Stars 1"]);
+    }
+
+    /// A player's own team picks its sidebar.
+    #[test]
+    fn a_player_nobody_kept_may_be_in_any_team() {
+        let mut board = lacking_a_member();
+        assert_eq!(
+            board.sidebar("AfkBot2"),
+            board.sidebar(ME),
+            "no team has one"
+        );
+
+        board
+            .objective("red", NumberFormat::Blank)
+            .shown(SidebarSlot::Team(TeamColor::Red), Some("red"));
+
+        assert_eq!(board.sidebar("AfkBot2"), Sidebar::not_known());
+        // Of the bot it's known, also that it's in none any more.
+        assert_eq!(lines(&board), ["Money one5", "?"]);
+        board.leave("line", &[ME]);
+        assert_eq!(lines(&board), ["Money one5", "?"]);
+    }
+
+    #[test]
+    fn a_lost_team_packet_still_puts_every_line_in_doubt() {
+        let mut board = lacking_a_member();
+
+        board.unread(BoardPacket::Team);
+
+        assert_eq!(lines(&board), ["?", "?"]);
     }
 
     #[test]
@@ -962,8 +1080,11 @@ const WORDS: [&str; 8] = [
     "Money ", "Mon", "ey 5", "M", "1.234", "Stars", " ", "\u{E101}",
 ];
 
+/// Parts of a line, or a whole one.
 fn words() -> impl Strategy<Value = HudText> {
-    proptest::collection::vec(prop::sample::select(WORDS.to_vec()), 0..3)
+    let parts = proptest::collection::vec(prop::sample::select(WORDS.to_vec()), 0..3);
+    let whole = prop::sample::select(vec!["Money 5M", "Money 270,30k", "Stars 12"]);
+    prop_oneof![2 => parts, 1 => whole.prop_map(|line| vec![line])]
         .prop_map(|words| words.into_iter().map(Piece::Text).collect())
 }
 
@@ -985,21 +1106,27 @@ fn look() -> impl Strategy<Value = TeamLook> {
     })
 }
 
+/// The first few most of the time, so that one line is told of again and
+/// again.
+fn whose() -> impl Strategy<Value = u8> {
+    prop_oneof![4 => 1..5_u8, 1 => 1..=30_u8]
+}
+
 fn op() -> impl Strategy<Value = Op> {
-    let who = || proptest::collection::vec(0..5_u8, 0..3);
+    let who = || proptest::collection::vec(prop_oneof![1 => Just(0), 4 => whose()], 0..3);
     prop_oneof![
         2 => (0..2_u8, format()).prop_map(|(at, format)| Op::Add(at, format)),
         1 => (0..2_u8, format()).prop_map(|(at, format)| Op::Change(at, format)),
         1 => (0..2_u8).prop_map(Op::Remove),
         6 => (
             0..2_u8,
-            1..5_u8,
-            -2..3_i32,
+            whose(),
+            -2..9_i32,
             proptest::option::of(words()),
             proptest::option::of(format()),
         )
             .prop_map(|(at, whose, score, name, format)| Op::Score(at, whose, score, name, format)),
-        1 => (1..5_u8, proptest::option::of(0..2_u8)).prop_map(|(whose, at)| Op::Reset(whose, at)),
+        1 => (whose(), proptest::option::of(0..2_u8)).prop_map(|(whose, at)| Op::Reset(whose, at)),
         3 => (any::<bool>(), proptest::option::weighted(0.8, 0..2_u8))
             .prop_map(|(everyone, at)| Op::Slot(everyone, at)),
         2 => (0..3_u8, look(), who()).prop_map(|(at, look, who)| Op::Team(at, look, who)),
@@ -1010,44 +1137,124 @@ fn op() -> impl Strategy<Value = Op> {
     ]
 }
 
-proptest! {
-    /// A board that misses some of what its server tells says of a value
-    /// what a board that hears everything says, or that it isn't known.
-    /// The one exception is the rule's own: a line nobody could read may be
-    /// a second one with the label.
-    #[test]
-    fn what_was_missed_never_makes_a_read_wrong(
-        told in proptest::collection::vec((op(), proptest::bool::weighted(0.15)), 0..60),
-        kind in prop::sample::select(vec![
-            ValueKind::Amount { mark: None },
-            ValueKind::Count,
-            ValueKind::Text,
-        ]),
-    ) {
-        let mut server = Server::default();
+/// Every line of the sidebar a player sees, the ones a game no longer draws
+/// included, each with whether it's drawn.
+fn every_line(board: &Board) -> Vec<(Line, bool)> {
+    let Some(Shows::Objective(name)) = board.shown_to(ME) else {
+        return Vec::new();
+    };
+    let objective = &board.objectives[name];
+    let drawn = board.sidebar(ME).lines().unwrap_or_default().len();
+    let mut entries: Vec<_> = objective.entries.iter().collect();
+    entries.sort_by_key(|(owner, entry)| (Reverse(entry.score), owner.to_lowercase()));
+    entries
+        .into_iter()
+        .enumerate()
+        .map(|(at, (owner, entry))| (board.line(objective, owner, entry), at < drawn))
+        .collect()
+}
+
+/// Why `read`, what a board that missed some of its server's packets says of
+/// `label`, is wrong beside `whole`, a board that heard them all; `None` if
+/// it isn't.
+///
+/// It says what the whole board says, or that it isn't known, with two
+/// exceptions, both the rules' own. A line nobody could read may be a second
+/// one with the label, or may have pushed the last line off the sidebar. Then
+/// what's read is still a value the server shows there, or would below the
+/// last line, and never one it showed before.
+fn wrong(read: &ValueRead, whole: &Board, label: &Label, kind: ValueKind) -> Option<String> {
+    let right = whole.sidebar(ME).read(label, kind);
+    if *read == right || *read == ValueRead::NotKnown {
+        return None;
+    }
+    let is_one_of_its_lines = every_line(whole).into_iter().any(|(line, is_drawn)| {
+        (right == ValueRead::NotKnown || !is_drawn)
+            && Sidebar::of(vec![line], true).read(label, kind) == *read
+    });
+    (*read == ValueRead::Missing || !is_one_of_its_lines)
+        .then(|| format!("{read:?} instead of {right:?}"))
+}
+
+/// What a server tells, and how much of it the bot can't read.
+type Tale = (u8, Vec<(Op, bool)>);
+
+fn told() -> impl Strategy<Value = Tale> {
+    // Up to more lines than a game draws, then whatever a server does. Losses
+    // are few enough that some of what they may have changed is told again.
+    (
+        0..=30_u8,
+        proptest::collection::vec((op(), proptest::bool::weighted(0.05)), 0..80),
+    )
+}
+
+/// The packets of `told` a server sends, each with whether the bot can read
+/// it: `filled` lines on a sidebar, then the rest.
+fn sent((filled, rest): Tale) -> Vec<(Op, bool)> {
+    let mut server = Server::default();
+    let lines = (1..=filled).map(|whose| Op::Score(0, whose, i32::from(whose % 7), None, None));
+    [Op::Add(0, NumberFormat::Blank), Op::Slot(true, Some(0))]
+        .into_iter()
+        .chain(lines)
+        .map(|op| (op, false))
+        .chain(rest)
+        .filter(|(op, _)| server.sends(op))
+        .collect()
+}
+
+/// A board that misses some of what its server tells never says of a value
+/// what isn't so. And it does say something: a bot on a server full of icons
+/// would be of no use if nothing were known again behind the first of them.
+#[test]
+fn what_was_missed_never_makes_a_read_wrong() {
+    let kinds = prop::sample::select(vec![
+        ValueKind::Amount { mark: None },
+        ValueKind::Count,
+        ValueKind::Text,
+    ]);
+    // How often a value was read for certain behind a lost packet, and a
+    // label said to be missing there.
+    let (read_behind, missing_behind) = (Cell::new(0_u32), Cell::new(0_u32));
+    let mut runner = TestRunner::new(ProptestConfig::with_source_file(file!()));
+
+    let outcome = runner.run(&(told(), kinds), |(told, kind)| {
         let (mut whole, mut bots) = (Board::default(), Board::default());
-        for (op, unread) in told {
-            if !server.sends(&op) {
-                continue;
-            }
+        let mut has_lost = false;
+        for (op, unread) in sent(told) {
             op.tell(&mut whole);
             if unread {
                 bots.unread(op.packet());
+                has_lost = true;
             } else {
                 op.tell(&mut bots);
             }
             for label in ["Money", "Stars"] {
                 let label = Label::try_new(label).unwrap();
-                let right = whole.sidebar(ME).read(&label, kind);
                 let read = bots.sidebar(ME).read(&label, kind);
-                prop_assert!(
-                    read == ValueRead::NotKnown || right == ValueRead::NotKnown || read == right,
-                    "{read:?} instead of {right:?}"
-                );
+                let wrong = wrong(&read, &whole, &label, kind);
+                prop_assert!(wrong.is_none(), "{label:?}: {}", wrong.unwrap_or_default());
+                if has_lost {
+                    let count = match read {
+                        ValueRead::Read { .. } => &read_behind,
+                        ValueRead::Missing => &missing_behind,
+                        ValueRead::OwnText(_) | ValueRead::NotKnown => continue,
+                    };
+                    count.set(count.get() + 1);
+                }
             }
         }
-    }
+        Ok(())
+    });
 
+    if let Err(error) = outcome {
+        panic!("{error}\n{runner}");
+    }
+    let (read, missing) = (read_behind.get(), missing_behind.get());
+    assert!(read > 0, "no value was read behind a lost packet");
+    assert!(missing > 0, "no label was missing behind a lost packet");
+}
+
+proptest! {
     /// Whatever a server sends, in whatever order: the board stays in its
     /// bounds and answers.
     #[test]
