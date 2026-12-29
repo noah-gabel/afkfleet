@@ -307,6 +307,8 @@ function gameEnds(world: World, how: HowOver, by: string | null = null): World {
       play: null,
       kept: null,
       over: { how, by, at: world.life.now, isNewSpot: false },
+      // It counts as where the walk led from its first step, so it's also seen there.
+      walk: null,
     },
   };
   next = withBot(next, PLAYED, ({ playedBy: _by, ...one }) =>

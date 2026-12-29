@@ -681,6 +681,15 @@ const CHECKS = {
       await press(page, "give-back");
       const over = await overOf(page);
       expect(over.after === "off", `it's “${over.after}”`);
+      if (option === "c") {
+        // The map measures from where the bot is drawn: that's as far as the words say, from the start.
+        const off = await until(
+          page,
+          () => wordsOf(page, "spot-is-off"),
+          "the map says where it is",
+        );
+        expect(/^Its spot is 40 blocks away/.test(off), `the map says “${off}”`);
+      }
       for (let i = 0; i < 32; i += 1) {
         await page.waitForTimeout(500);
         const line = await wordsOf(page, "job-line");
@@ -690,6 +699,10 @@ const CHECKS = {
       expect(later.after === "off" && later.here, "the notice is gone before it was read");
       await press(page, "use-here");
       expect((await overOf(page)).after === "spot", "where it stands isn't its spot");
+      if (option === "c") {
+        await page.waitForTimeout(500);
+        expect(!(await isThere(page, "spot-is-off")), "the map looks for its spot elsewhere");
+      }
       await until(
         page,
         async () => !/goes on in|Paused/.test(await wordsOf(page, "job-line")),
