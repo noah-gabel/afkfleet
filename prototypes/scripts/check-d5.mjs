@@ -357,6 +357,10 @@ const CHECKS = {
         said.startsWith(`${after.lines.length} `),
         `"${said}", and ${after.lines.length} are there`,
       );
+      expect(
+        (await named(page, "to-the-end").count()) === 0,
+        "what was found further back counts as new",
+      );
       console.log(`       ${said}`);
       // The oldest one it found: what stood around it is loaded.
       const [oldest] = after.lines;

@@ -151,7 +151,8 @@ export function Stream({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `children` are what changed
   useLayoutEffect(() => {
     const element = list.current;
-    const before = known.current;
+    // Where there was no line yet, none can be new: those that are there now were found further back.
+    const before = known.current === 0 ? null : known.current;
     known.current = last;
     if (element === null) {
       return;
