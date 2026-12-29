@@ -7,7 +7,8 @@ const url = (value) => Buffer.from(typeof value === "string" ? value : JSON.stri
 
 /**
  * A login's client data, its token, its older chain, and the HTTP requests before it. Each value is its own, and
- * `marks` has them all.
+ * `marks` has them. Without one are the yes/no values, the tokens' `alg`, `typ` and `kid`, and the
+ * envelope's AuthenticationType (rig.test.mjs holds that list): none of them says whose login it is.
  */
 export function login(change = () => {}) {
   const marks = [];
@@ -34,7 +35,7 @@ export function login(change = () => {}) {
     GameVersion: keep("GameVersion", `1.26.70-S7MARKversion${randomBytes(6).toString("hex")}`, true),
     ServerAddress: keep("ServerAddress", `http://s7markaddress${randomBytes(6).toString("hex")}.example.com:19132:19132`, true),
     // What a game sends (gophertunnel's list at 531fd12d), typed as it is there.
-    AnimatedImageData: [{ AnimationExpression: number("Expression"), Frames: 1.5, Image: encoded("Image", randomBytes(4096)), ImageHeight: number("ImageHeight"), ImageWidth: number("ImageWidth"), Type: number("Type") }],
+    AnimatedImageData: [{ AnimationExpression: number("Expression"), Frames: keep("Frames", randomInt(1_000_000_000, 9_000_000_000) + 0.5), Image: encoded("Image", randomBytes(4096)), ImageHeight: number("ImageHeight"), ImageWidth: number("ImageWidth"), Type: number("Type") }],
     ArmSize: word("ArmSize"),
     CapeData: encoded("CapeData", randomBytes(8192)),
     CapeId: word("CapeId"),
@@ -116,12 +117,12 @@ export function login(change = () => {}) {
     sdp: [`o=${word("OfferUser")}`, `s=${word("OfferName")}`, `a=tool:${word("OfferTool")}`, `a=x-unknown:${word("OfferUnknown")} ${number("OfferNumber")}`].join("\n"),
   };
 
-  const now = Math.floor(Date.now() / 1000);
+  const time = (what, from) => keep(what, Math.floor(Date.now() / 1000) + from + randomInt(1_000_000));
   const player = {
-    iss: word("Issuer"), aud: word("Audience"), sub: word("Subject"), iat: now, exp: now + 3600, cpk: key, xid: xuid, xname: name,
+    iss: word("Issuer"), aud: word("Audience"), sub: word("Subject"), iat: time("Iat", -1_000_000), exp: time("Exp", 3600), cpk: key, xid: xuid, xname: name,
     mid: hex("Mid", 8), tid: word("Title"), unknown: { deep: word("TokenDeep") },
   };
-  const older = { nbf: now, exp: now + 3600, identityPublicKey: key, extraData: { XUID: xuid, displayName: name, identity: keep("Identity", randomUUID()), titleId: number("TitleId").toString() } };
+  const older = { nbf: time("Nbf", -1_000_000), exp: time("OlderExp", 3600), identityPublicKey: key, extraData: { XUID: xuid, displayName: name, identity: keep("Identity", randomUUID()), titleId: number("TitleId").toString() } };
   const parts = {
     protocol: 2259,
     clientHeader: { alg: "ES384", x5u: key },
@@ -169,9 +170,9 @@ function packet(protocol, ...parts) {
 }
 
 /** A login of our own translator's account, for the rig alone: another key signs it, as Microsoft's would. */
-export function accountToken(old, player = {}) {
+export function accountToken(old, player = {}, kid = "s7-rig") {
   const claims = JSON.parse(Buffer.from(old.split(".")[1], "base64url").toString());
-  const head = `${url({ alg: "ES384", typ: "JWT", kid: "s7-rig" })}.${url({ ...claims, ...player, iss: "s7-rig" })}`;
+  const head = `${url({ alg: "ES384", typ: "JWT", kid })}.${url({ ...claims, ...player, iss: "s7-rig" })}`;
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "secp384r1" });
   return `${head}.${sign("sha384", Buffer.from(head), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
 }

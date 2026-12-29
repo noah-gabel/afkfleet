@@ -10,7 +10,7 @@ import { createConnection } from "node:net";
 import { networkInterfaces } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { rules, wsl } from "../adapters.mjs";
+import { outward, rules, wsl } from "../adapters.mjs";
 import { merge } from "./baseline.mjs";
 import { accountToken, login, search } from "./login.mjs";
 import { relay } from "./relay.mjs";
@@ -21,6 +21,7 @@ const ROOT = resolve(HERE, "../../../..");
 const LISTENER = "afkfleet-s7-claims-rig-listener";
 const TRANSLATOR = "afkfleet-s7-claims-translator";
 const GAME = "afkfleet-s7-claims-game";
+const OTHER = "afkfleet-s7-claims-other";
 const NOW = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 const OUT = join(ROOT, "target", "s7-claims-tests", NOW);
 const REPORTS = join(ROOT, "target", "s7-claims-rig");
@@ -50,22 +51,24 @@ function dumps() {
   const folder = process.env.TEMP && join(process.env.TEMP, "wsl-crashes");
   return folder && existsSync(folder) ? readdirSync(folder).map((name) => `${name} ${statSync(join(folder, name)).size}`) : [];
 }
-const reports = () => (existsSync(REPORTS) ? readdirSync(REPORTS).sort() : []);
+const reports = (folder) => (existsSync(folder) ? readdirSync(folder).sort() : []);
 
-/** The tool as the user starts it, but for --rig. */
+/** The tool as the user starts it, but for --rig, or as a real run into the given folder of the rig's (real.mjs). */
 class Tool {
-  constructor(name, { main, advertise, adapter } = {}) {
+  constructor(name, { main, advertise, adapter, real } = {}) {
     this.folder = join(OUT, name);
     mkdirSync(this.folder, { recursive: true });
-    this.before = { reports: reports(), dumps: dumps() };
+    this.reports = real ?? REPORTS;
+    this.listener = real ? "afkfleet-s7-claims-listener" : LISTENER;
+    this.before = { reports: reports(this.reports), dumps: dumps() };
     this.said = "";
-    const env = { ...process.env, S7_CLAIMS_RAW: join(this.folder, "container.txt") };
-    writeFileSync(env.S7_CLAIMS_RAW, "");
-    if (adapter) env.S7_CLAIMS_ADAPTER = "1";
+    const env = { ...process.env };
+    if (!real) writeFileSync((env.S7_CLAIMS_RAW = join(this.folder, "container.txt")), "");
+    if (adapter && !real) env.S7_CLAIMS_ADAPTER = "1";
     if (main || advertise) env.S7_CLAIMS_OVER = join(HERE, "listener.yaml");
     if (main) env.S7_CLAIMS_MAIN = main;
     if (advertise) env.S7_CLAIMS_ADVERTISE = advertise;
-    this.child = spawn(process.execPath, [join(CLAIMS, "run.mjs"), "--rig"], { env, windowsHide: true });
+    this.child = spawn(process.execPath, real ? [join(HERE, "real.mjs"), real] : [join(CLAIMS, "run.mjs"), "--rig"], { env, windowsHide: true });
     for (const from of [this.child.stdout, this.child.stderr]) from.on("data", (data) => (this.said += data));
     this.end = new Promise((done) => this.child.on("close", (code) => done(code)));
   }
@@ -80,24 +83,24 @@ class Tool {
 
   /** What Docker keeps of the container's output, asked while it's there. */
   logs() {
-    writeFileSync(join(this.folder, "docker-logs.txt"), docker(["logs", LISTENER]).text);
+    writeFileSync(join(this.folder, "docker-logs.txt"), docker(["logs", this.listener]).text);
   }
 
   async finish(seconds = 90) {
     const code = await Promise.race([this.end, sleep(seconds * 1000).then(() => "still running")]);
     if (code === "still running") {
       this.child.stdin.end();
-      docker(["rm", "--force", LISTENER]);
+      docker(["rm", "--force", this.listener]);
       await this.end;
     }
     this.code = code;
     writeFileSync(join(this.folder, "tool.txt"), this.said);
-    this.fresh = reports().filter((name) => !this.before.reports.includes(name) && name !== "kind");
-    for (const name of this.fresh) copyFileSync(join(REPORTS, name), join(this.folder, name));
+    this.fresh = reports(this.reports).filter((name) => !this.before.reports.includes(name) && name !== "kind");
+    for (const name of this.fresh) copyFileSync(join(this.reports, name), join(this.folder, name));
     this.report = this.fresh.length === 1 ? readFileSync(join(this.folder, this.fresh[0]), "utf8") : "";
     let left = "";
     for (let tries = 0; tries < 10; tries++) {
-      left = docker(["ps", "-aq", "--filter", `name=${LISTENER}`]).out.trim();
+      left = docker(["ps", "-aq", "--filter", `name=${this.listener}`]).out.trim();
       if (left === "") break;
       await sleep(1000);
     }
@@ -145,7 +148,7 @@ const bare = (made) => made.marks.map((mark) => mark.value).join("\n");
 
 /** @param control what the search has to be able to find: the login, or its bare marks */
 function clean(tool, made, wanted = true, control = readable(made)) {
-  const { found, allowed, bytes, marks, pieces } = search(made.marks, [tool.folder, ...tool.fresh.map((name) => join(REPORTS, name))], control);
+  const { found, allowed, bytes, marks, pieces } = search(made.marks, [tool.folder, ...tool.fresh.map((name) => join(tool.reports, name))], control);
   const text = `${marks} marks, ${pieces} pieces, looked for in ${bytes} bytes`;
   if (wanted) check(`nothing of the login but the two values (${text})`, found.length === 0, found.join(", "));
   const elsewhere = Object.entries(allowed).filter(([where, times]) => times > 0 && !/login-[0-9-]+\.(md|json)$/.test(where));
@@ -272,6 +275,21 @@ const CASES = {
     check("TLS is said to have been tried", tool.report.includes("The game tries HTTPS."));
     clean(tool, made);
   },
+  /** A token that ran out, by the listener's clock: the offer is turned down with the reason, and the next gets in. */
+  async late() {
+    const made = login();
+    const tool = new Tool("late");
+    await tool.until("Ready.", 900);
+    const turned = play("late", made, { files: { late: "" } });
+    await sleep(500);
+    check("it says that the clock is why", /by the clock in Docker[^]*turned the game's offer/.test(tool.said) && turned.includes("turned down"), `${tool.said}\n${turned}`);
+    const told = play("late-again", made, { files: { "1.packet": made.packet } });
+    tool.logs();
+    await tool.finish();
+    check("the next offer gets in", tool.code === 0 && told.includes("told: Read. You can close this."), `${tool.said}\n${told}`);
+    check("the way up to the login has it", /isn't valid at this time.*\n\d\. The listener turned the offer down/.test(tool.report), tool.report.slice(tool.report.indexOf("## 5.")));
+    clean(tool, made);
+  },
   /** A real run refuses the made-up login, and a listener refuses the other kind's folder. */
   async places() {
     const made = login();
@@ -347,6 +365,16 @@ const CASES = {
     check("the listener gets nowhere", there.every((one) => inside.includes(`${one} not reached`)), inside);
     const control = clients(["run", "--rm", "-T", "elsewhere", "s7.claims.Out", ...there]).text;
     check("the control: another network reaches all of it", there.every((one) => control.includes(`${one} reached`)), control);
+    // What's left: Docker's own virtual machine, at the network's first address, and there a port that another
+    // container publishes. Whatever comes in through the listener's own ports comes from that address too.
+    docker(["run", "-d", "--rm", "--name", OTHER, "-p", "127.0.0.1:25585:8000", "--cap-drop", "ALL", "--entrypoint", "jwebserver", "afkfleet-s7-claims-rig:test", "-b", "0.0.0.0", "-p", "8000", "-d", "/claims"]);
+    let up = false;
+    for (let tries = 0; tries < 20 && !up; tries++) up = await fetch("http://127.0.0.1:25585/").then((answer) => answer.ok, () => sleep(500).then(() => false));
+    check("the control: the other container's port is open on this PC", up);
+    const [another] = JSON.parse(docker(["inspect", OTHER]).out);
+    const near = ["tcp:10.213.77.1:25585", "tcp:10.213.77.1:2375", "tcp:10.213.77.1:53", `tcp:${Object.values(another.NetworkSettings.Networks)[0].IPAddress}:8000`];
+    console.log(docker(["run", "--rm", "--network", `container:${LISTENER}`, "--cap-drop", "ALL", "--read-only", "afkfleet-s7-claims-rig:test", "s7.claims.Out", ...near]).text.replace(/^/gm, "        "));
+    docker(["rm", "--force", OTHER]);
     tool.child.kill("SIGINT"); // Windows ends it at once, so nobody holds the listener's input any more
     await tool.finish();
     check("without the tool the listener ends", tool.fresh.length === 0, tool.fresh.join());
@@ -365,17 +393,21 @@ const CASES = {
  * One login of our own translator's, into the given listener.
  * @param adapter the address the tool opens UDP on, if it's to go the user's own way. Every word that would name it
  *                is masked.
+ * @param real    the folder of a real run's report, as {@link Tool} takes it
  * @param port    a port of this PC's, if the translator is to come from outside the listener's network
  */
-async function translated(name, account, { main, adapter, port } = {}) {
+async function translated(name, account, { main, adapter, real, port } = {}) {
   const bare = (text) => (adapter ? text.replaceAll(adapter, "(this PC's address)") : text);
-  const tool = new Tool(name, { main, adapter: adapter !== undefined });
+  const tool = new Tool(name, { main, adapter: adapter !== undefined, real });
   await tool.until("Ready.", 900);
-  const [container] = JSON.parse(docker(["inspect", LISTENER]).out);
+  const [container] = JSON.parse(docker(["inspect", tool.listener]).out);
   const [network] = Object.values(container.NetworkSettings.Networks);
   if (adapter) {
     const open = Object.entries(container.NetworkSettings.Ports).map(([port, to]) => `${port} ${(to ?? []).map((one) => `${one.HostIp}:${one.HostPort}`)}`).sort();
     check("Docker published TCP on 127.0.0.1 and UDP on that address, and nothing else", open.join() === `19132/tcp 127.0.0.1:19132,19132/udp ${adapter}:19132`, bare(open.join()));
+    const [udp, tcp] = ["udp", "tcp"].map((kind) => windows().filter((one) => one.startsWith(kind)));
+    check("Windows itself has exactly one UDP port open there, on that address", udp.join() === `udp ${adapter}`, `${udp.length} of them`);
+    check("and exactly one TCP port, on 127.0.0.1", tcp.join() === "tcp 127.0.0.1", `${tcp.length} of them`);
   }
   const compose = ["compose", "-p", GAME, "--project-directory", resolve(CLAIMS, ".."), "-f", resolve(CLAIMS, "../compose.yaml"), "-f", join(HERE, "translator.yaml"), ...(port ? ["-f", join(HERE, "outside.yaml")] : [])];
   const env = { ...process.env, S7_ACCOUNT: account, S7_HOST: "mc.example.com", S7_PORT: String(port ?? 19132), S7_WORD: "0", S7_KEEP: "1", S7_CLAIMS_LISTENER: network.IPAddress };
@@ -439,8 +471,11 @@ function joined(host, port, note, more = 10) {
   }, 40_000).unref();
 }
 
-/** A made-up saved account, planted as the login tool's own rig does it, but each with a number and a name of its own. */
-function account(name) {
+/**
+ * A made-up saved account, planted as the login tool's own rig does it, but each with a number and a name of its own.
+ * @param kid the key its token names. The rig's own is the default, and a real run refuses that one
+ */
+function account(name, kid) {
   const folder = join(OUT, `${name}.account`);
   mkdirSync(folder, { recursive: true });
   const planted = spawnSync(process.execPath, [resolve(CLAIMS, "../rig/secrets.mjs"), "plant", folder], { encoding: "utf8" });
@@ -448,7 +483,7 @@ function account(name) {
   const file = join(folder, "saves.json");
   const saves = JSON.parse(readFileSync(file, "utf8"));
   const token = saves.accountsV4[0].minecraftMultiplayerToken;
-  token.token = accountToken(token.token, { xid: `2535${String(randomInt(1e12)).padStart(12, "0")}`, xname: `Marked ${randomInt(1e6)}` });
+  token.token = accountToken(token.token, { xid: `2535${String(randomInt(1e12)).padStart(12, "0")}`, xname: `Marked ${randomInt(1e6)}` }, kid);
   writeFileSync(file, JSON.stringify(saves));
   return folder;
 }
@@ -491,26 +526,20 @@ function naming(address, folder) {
 /** The relay's. If something else has it, the case ends with that error. */
 const RELAY = 25584;
 
-/**
- * The whole way as the user's run goes it: the tool finds the address of Docker's and WSL's own adapter by itself,
- * TCP is on 127.0.0.1 and UDP on that address, and our translator's made-up login comes through both. What stands
- * in for the game's own network part is relay.mjs, the one way to the listener that the translator is told. It
- * isn't part of "all", so that nothing but this name ever opens a port on an address of this PC's. The address is
- * in this program's memory alone, also to look whether anything it leaves behind has it.
- */
-async function adapter() {
-  let address;
-  try {
-    address = wsl(networkInterfaces());
-  } catch (error) {
-    return check("the one address is found", false, error.message);
-  }
-  check("the one address is found", true);
-  const before = await rules();
+/** What Windows has open on the listener's port, as "udp" or "tcp" and the address. */
+function windows() {
+  const asked = `Get-NetUDPEndpoint -LocalPort 19132 -ErrorAction SilentlyContinue | ForEach-Object { 'udp ' + $_.LocalAddress }
+Get-NetTCPConnection -LocalPort 19132 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { 'tcp ' + $_.LocalAddress }`;
+  return spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", asked], { encoding: "utf8", windowsHide: true, timeout: 60_000 }).stdout.split(/\r?\n/).filter(Boolean);
+}
+
+/** Our translator's login over that address, with the relay between the two. */
+async function passage(name, saved, address, real) {
+  check("before, Windows has nothing open on the port", windows().length === 0, "is Minecraft running?");
   const between = await relay({ port: RELAY, to: address, listener: 19132, address: "192.168.65.254" });
   let tool;
   try {
-    tool = await translated("adapter", account("adapter"), { adapter: address, port: RELAY });
+    tool = await translated(name, saved, { adapter: address, port: RELAY, real });
   } finally {
     between.close();
   }
@@ -518,6 +547,37 @@ async function adapter() {
   check(`its connection went from a program on Windows to that address and back (${there} and ${back} datagrams)`, there > 0 && back > 0);
   check("the login got through, and its steps are in order", /1\. .*HTTPS.*\n2\. .*status.*\n3\. .*asks to join.*\n4\. .*connection is up.*\n5\. .*RequestNetworkSettings.*\n6\. .*\n7\. .*Login/.test(tool.report), tool.report.slice(tool.report.indexOf("## 5.")));
   check("the tool compared the firewall's rules", /no new firewall rule|new firewall rules? for Docker/.test(tool.said), tool.said.replaceAll(address, "(this PC's address)"));
+  return tool;
+}
+
+/**
+ * The whole way as the user's run goes it: the tool finds the address of Docker's and WSL's own adapter by itself,
+ * TCP is on 127.0.0.1 and UDP on that address, and our translator's made-up login comes through both. Once as a
+ * run of the rig, and once as a real one (real.mjs). What stands in for the game's own network part is relay.mjs,
+ * the one way to the listener that the translator is told. It isn't part of "all", so that nothing but this name
+ * ever opens a port on an address of this PC's. The address is in this program's memory alone, also to look
+ * whether anything it leaves behind has it.
+ */
+async function adapter() {
+  let address;
+  try {
+    address = wsl(networkInterfaces(), await outward());
+  } catch (error) {
+    return check("the one address is found", false, error.message);
+  }
+  check("the one address is found", true);
+  const before = await rules();
+  await passage("adapter", account("adapter"), address);
+
+  console.log(" as a real run, by the user's own start, into a folder of the rig's");
+  const folder = join(OUT, "real", "reports");
+  const saved = account("real", "another");
+  const tool = await passage("real", saved, address, folder);
+  check("the report says that it's a real run", tool.report.includes("**A real run:**") && !tool.report.includes("made up"), tool.report.slice(0, 300));
+  check("its folder says so too, and has the one report", readFileSync(join(folder, "kind"), "utf8") === "real\n" && readdirSync(folder).length === 2, readdirSync(folder).join());
+  const { xid, xname } = JSON.parse(Buffer.from(JSON.parse(readFileSync(join(saved, "saves.json"), "utf8")).accountsV4[0].minecraftMultiplayerToken.token.split(".")[1], "base64url").toString());
+  check("the account's name and number are in nothing it left", [xid, xname].every((value) => [tool.report, tool.said].every((text) => !text.includes(value))));
+
   const after = await rules();
   const [had, has] = [before, after].map((all) => all && all.map((rule) => `${rule.action} ${rule.on} ${rule.name}`).sort().join("\n"));
   check("Windows has the same rules for Docker as before", had !== null && had === has, "they changed, or can't be read");
@@ -526,6 +586,7 @@ async function adapter() {
 }
 
 function down() {
+  docker(["rm", "--force", OTHER]);
   docker(["compose", "-p", GAME, "-f", join(HERE, "clients.yaml"), "down", "--remove-orphans"]);
   docker(["compose", "-p", "afkfleet-s7-claims-rig", "-f", join(CLAIMS, "compose.yaml"), "down", "--remove-orphans"], { S7_KIND: "rig", S7_REPORT: "x", S7_OUT: OUT, S7_MINUTES: "1", S7_UDP: "127.0.0.1" });
   const left = docker(["ps", "-a", "--filter", "name=afkfleet-s7-claims", "--format", "{{.Names}}"]).out + docker(["network", "ls", "--filter", "name=afkfleet-s7-claims", "--format", "{{.Name}}"]).out;

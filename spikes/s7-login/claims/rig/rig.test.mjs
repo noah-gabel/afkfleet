@@ -60,6 +60,19 @@ test("answers come in pieces and several at once", () => {
   assert.equal(rewritten(Buffer.concat([first.rest, two.subarray(answer("one").length + 10)]), "172.16.0.1", VIA).answers.toString(), answer("two").toString());
 });
 
+/** Every value in there, by the names that lead to it. */
+const leaves = (value, path) =>
+  value !== null && typeof value === "object" ? Object.entries(value).flatMap(([name, one]) => leaves(one, Array.isArray(value) ? path : [...path, name])) : [{ path: path.join("."), value }];
+
+test("every value of a made-up login has a mark, but the few that say nothing of whose it is", () => {
+  let parts;
+  const { marks } = login((made) => (parts = made));
+  const { clientHeader, client, playerHeader, player, chain } = parts;
+  delete client.UnknownPeople; // there it's the names that have one
+  const without = leaves({ clientHeader, client, playerHeader, player, chain }, []).filter(({ value }) => !marks.some((mark) => String(value).toLowerCase().includes(mark.value.toLowerCase())));
+  assert.deepEqual(without.filter(({ value }) => typeof value !== "boolean" && value !== null).map(({ path }) => path), ["clientHeader.alg", "playerHeader.alg", "playerHeader.typ", "playerHeader.kid"]);
+});
+
 const made = login();
 
 test("every header and field of the two requests has a mark of its own", () => {

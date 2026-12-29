@@ -3,6 +3,7 @@ package s7.claims;
 import org.cloudburstmc.netty.channel.nethernet.NetherNetConstants;
 import org.cloudburstmc.netty.channel.nethernet.signaling.IceServerInfo;
 import org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetClientSignaling;
+import org.cloudburstmc.netty.util.nethernet.Identity;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
@@ -22,7 +24,7 @@ import java.util.regex.Pattern;
 /**
  * The made-up game's HTTP requests, written by hand, so that each header and each field can have a mark: their
  * heads are the files "get" and "post" in /case, and "sdp" has lines for the offer. What the connection makes up
- * by itself is printed, for the search.
+ * by itself is printed, for the search. With a file "late" the offer's token ran out long ago.
  */
 final class ByHand implements NetherNetClientSignaling {
     private static final Pattern MADE = Pattern.compile("(?m)^(?:a=(ice-ufrag|ice-pwd|identity):(\\S+)|a=fingerprint:\\S+ (\\S+)|o=\\S+ (\\S+)|a=candidate:\\S+ \\d+ \\S+ \\d+ (\\S+) (\\d+))");
@@ -42,7 +44,8 @@ final class ByHand implements NetherNetClientSignaling {
     }
 
     @Override
-    public void sendDescription(final String target, final String offer) {
+    public void sendDescription(final String target, final String fresh) {
+        final String offer = Files.exists(Path.of("/case/late")) ? late(fresh) : fresh;
         final Matcher made = MADE.matcher(offer);
         while (made.find()) {
             for (int group = 2; group <= made.groupCount(); group++) {
@@ -65,6 +68,16 @@ final class ByHand implements NetherNetClientSignaling {
             System.out.println("turned down");
             this.failure.onFailure("turned down");
         }
+    }
+
+    /** What a clock that's wrong makes of a good offer. Nobody signs the token anew: the times are looked at first. */
+    private static String late(final String offer) {
+        final Identity identity = Identity.fromSdpOffer(offer);
+        final String[] token = identity.assertion().token().split("\\.");
+        final String claims = new String(Base64.getUrlDecoder().decode(token[1]), StandardCharsets.UTF_8);
+        token[1] = Base64.getUrlEncoder().withoutPadding().encodeToString(claims.replaceFirst("\"exp\":\\d+", "\"exp\":1000000000").getBytes(StandardCharsets.UTF_8));
+        final Identity late = new Identity(identity.idp(), new Identity.Assertion(String.join(".", token), identity.assertion().fingerprints()));
+        return offer.replaceFirst("(?m)^a=identity:\\S+", Matcher.quoteReplacement("a=identity:" + late.toBase64()));
     }
 
     private static String read(final String file) {
