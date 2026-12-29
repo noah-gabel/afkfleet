@@ -2,7 +2,7 @@
 
 The answer is in [docs/spikes/S7.md](../../docs/spikes/S7.md); this folder is what it was measured
 with. It started as a copy of [S2's rig](../s2-bedrock/). Throwaway code (ADR-0060, T2): outside
-the workspace, not linted, not tested, never part of a release.
+the workspace, not linted, never part of a release, and without tests but for one file's.
 
 - `server/`: the Paper harness (`afkfleet-paper:test`) with Floodgate, ViaVersion, ViaBackwards and
   a small plugin with the menus to click in (`plugin/src/s7/Menus.java`): a sell menu of four rows,

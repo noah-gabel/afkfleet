@@ -84,7 +84,7 @@ final class Current {
         private static HttpRequest told(final HttpRequest request) {
             final URI uri = request.uri();
             final String query = uri.getRawQuery();
-            if (!request.method().equals("GET") || !uri.getRawPath().equals(STATUS) || query == null || !query.startsWith("id=")) {
+            if (!uri.getRawPath().equals(STATUS) || query == null || !query.startsWith("id=")) {
                 return request;
             }
             final String whole = uri.toString();

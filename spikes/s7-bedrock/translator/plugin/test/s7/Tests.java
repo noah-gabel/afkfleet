@@ -123,7 +123,11 @@ public final class Tests {
         ALL.put("a second time changes nothing more", () -> {
             final HttpSignalingSettings settings = HttpSignalingSettings.DEFAULT.withScheme(HttpSignalingSettings.Scheme.AUTO);
             Current.tell(settings);
+            final var http = HttpSignalingSettings.class.getDeclaredField("http");
+            http.setAccessible(true);
+            final Object once = http.get(settings);
             Current.tell(settings);
+            same(once, http.get(settings)); // every connection asks for it, and it mustn't pile up
             same("GET /v1/join?version=" + VERSION + "&protocol=" + PROTOCOL + "&id=1", heard(settings, false).lines.get(0));
         });
         ALL.put("a way in that isn't HTTP has no scheme", () -> {
