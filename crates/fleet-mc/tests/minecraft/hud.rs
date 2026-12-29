@@ -30,7 +30,7 @@ struct Way {
 
 /// Top first: each has one score less than the one before. The objective's
 /// own format is a blank number, so a line without a format shows none.
-const WAYS: [Way; 8] = [
+const WAYS: [Way; 9] = [
     Way {
         how: "the owner's name, and the objective's blank number",
         owner: "Owner:1,1M",
@@ -96,7 +96,8 @@ const WAYS: [Way; 8] = [
         line: "Word 1,6M",
     },
     // The form of the server the first preset is for, by the spike's second
-    // run: all of it in the prefix, with a dark shadow.
+    // run: all of it in the prefix, with a dark shadow, and no number by the
+    // objective's format, not by one of its own.
     Way {
         how: "all in the prefix: spaces, an icon, the label, the value, spaces",
         owner: "§1",
@@ -104,7 +105,6 @@ const WAYS: [Way; 8] = [
             "team add money",
             "team modify money prefix {\"text\":\"  \u{E123} Money 1,23M  \",\"shadow_color\":-16777216}",
             "team join money §1",
-            "scoreboard players display numberformat §1 hud blank",
         ],
         label: "Money",
         value: ("1,23M", 1.23e6),
@@ -118,6 +118,14 @@ const WAYS: [Way; 8] = [
         value: ("1,7K", 1.7e3),
         line: "Legacy 1,7K",
     },
+    Way {
+        how: "the owner's name, and a blank number of its own",
+        owner: "Own:1,8M",
+        commands: &["scoreboard players display numberformat Own:1,8M hud blank"],
+        label: "Own:",
+        value: ("1,8M", 1.8e6),
+        line: "Own:1,8M",
+    },
 ];
 
 #[tokio::test(flavor = "multi_thread")]
@@ -128,6 +136,7 @@ async fn slow_sidebar_on_vanilla() {
     every_way_a_line_is_built(&bench).await;
     the_objectives_own_format(&bench).await;
     a_place_is_never_given_out(&bench).await;
+    what_a_player_doesnt_read_as_written(&bench).await;
     a_value_that_changes(&bench).await;
     a_line_that_goes(&bench).await;
     the_sidebar_of_the_bots_team(&bench).await;
@@ -265,16 +274,17 @@ async fn the_objectives_own_format(bench: &Bench) {
     measure(bench, "the objective's fixed number", &seen);
     // Two texts, each a value: nobody can say which is meant.
     assert_eq!(amount(&seen, "Glyph"), None);
+    assert_eq!(amount(&seen, "Money"), None);
     // An entry's own format wins.
     assert!(is(&seen, "Fixed", "1,3M", 1.3e6));
-    assert!(is(&seen, "Money", "1,23M", 1.23e6));
+    assert!(is(&seen, "Own:", "1,8M", 1.8e6));
 
     // And without any, the score itself is drawn, which is no value.
     bench
         .rcon("scoreboard objectives modify hud numberformat")
         .await;
     let seen = until(bench, "the scores", |seen| {
-        lines(seen).iter().any(|line| line == "Shown|7")
+        lines(seen).iter().any(|line| line == "Shown|8")
     })
     .await;
     measure(bench, "no format at all", &seen);
@@ -303,6 +313,67 @@ async fn a_place_is_never_given_out(bench: &Bench) {
         !lines(seen).contains(&"(a place)".to_owned())
     })
     .await;
+}
+
+/// Characters that are drawn as others all the time, and an amount that's
+/// struck through: each is the server's own text and never an amount, however
+/// the server says it.
+async fn what_a_player_doesnt_read_as_written(bench: &Bench) {
+    for (how, commands) in [
+        (
+            "obfuscated",
+            [
+                r#"scoreboard players display name hidden hud ["Hidden ",{"text":"00000","obfuscated":true}]"#,
+                "scoreboard players display numberformat hidden hud blank",
+            ],
+        ),
+        (
+            "obfuscated by a code",
+            [
+                r#"scoreboard players display name hidden hud "Hidden §k12345""#,
+                "scoreboard players display numberformat hidden hud blank",
+            ],
+        ),
+        (
+            "struck through",
+            [
+                r#"scoreboard players display name hidden hud ["Hidden ",{"text":"500","strikethrough":true}]"#,
+                "scoreboard players display numberformat hidden hud blank",
+            ],
+        ),
+        (
+            "struck through in the number's place",
+            [
+                r#"scoreboard players display name hidden hud "Hidden""#,
+                r#"scoreboard players display numberformat hidden hud fixed {"text":"500","strikethrough":true}"#,
+            ],
+        ),
+    ] {
+        bench.rcon("scoreboard players set hidden hud 99").await;
+        for command in commands {
+            let answer = bench.rcon(command).await;
+            assert!(!answer.contains("<--"), "{command}: {answer}");
+        }
+
+        let seen = until(bench, how, |seen| {
+            lines(seen)
+                .first()
+                .is_some_and(|line| line.starts_with("Hidden") && line.ends_with('□'))
+        })
+        .await;
+
+        measure(bench, how, &seen);
+        let told = read(&seen, "Hidden");
+        assert!(
+            matches!(&told, ValueRead::OwnText(own) if own.as_str() == "□"),
+            "{how}: {told:?}"
+        );
+        bench.rcon("scoreboard players reset hidden hud").await;
+        until(bench, "the line gone", |seen| {
+            read(seen, "Hidden") == ValueRead::Missing
+        })
+        .await;
+    }
 }
 
 /// A change comes in the team's packet alone, no score with it.
