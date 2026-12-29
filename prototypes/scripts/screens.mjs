@@ -744,7 +744,7 @@ const D5 = [
  * and playing as the bot. What's written over the picture is looked at over plain white and over plain black
  * too: nothing the world can show is brighter or darker.
  */
-const d7 = (o, more = {}) => ({ topic: "d7", o, ...more });
+const d7 = (o, more = {}) => ({ topic: "d7", o, who: "admin", ...more });
 /** What the person does in their own game, pretended. */
 const game = (name) => (page) =>
   page.locator('[data-slot="pretended-game"]').getByRole("button", { name, exact: true }).click();

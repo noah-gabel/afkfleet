@@ -36,6 +36,8 @@ export function NoView({ stream }: { stream: Stream }) {
 
 export interface Fill {
   isFilled: boolean;
+  /** While the person's own game is on there's nothing to fill the window with; the picture's place says why. */
+  isOff: boolean;
   toggle: () => void;
 }
 
@@ -102,7 +104,7 @@ export function Fills({ bot, children }: { bot: Bot; children: (fill: Fill) => R
             data-name={isFilled ? "filled-view" : "view-in-room"}
             className={cx("relative min-h-0 flex-1", isFilled && "mx-2 mb-2")}
           >
-            {children({ isFilled, toggle })}
+            {children({ isFilled, isOff: isMine, toggle })}
           </div>
         </>,
         host,
@@ -210,7 +212,12 @@ export function Tools({ bot, fill, kind }: { bot: Bot; fill: Fill; kind: "pictur
         >
           <CircleHelpIcon aria-hidden />
         </OnView>
-        <OnView data-name="fill-window" aria-pressed={fill.isFilled} onClick={fill.toggle}>
+        <OnView
+          data-name="fill-window"
+          aria-pressed={fill.isFilled}
+          aria-disabled={fill.isOff}
+          onClick={fill.isOff ? undefined : fill.toggle}
+        >
           {fill.isFilled ? <Minimize2Icon aria-hidden /> : <Maximize2Icon aria-hidden />}
           {fill.isFilled ? "Back to the page" : "Fill the window"}
         </OnView>
