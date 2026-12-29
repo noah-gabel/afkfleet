@@ -275,19 +275,25 @@ impl Shared {
                     state.found.questions.take(said, &numbers, nanos);
                 }
             }
+            Line::Warning { level, kind } => self.held(&mut state, level, kind),
             Line::Held { level, fault } => {
                 let kind = match (level, fault) {
                     (_, Some(fault)) => fault,
                     ("FATAL" | "ERROR", None) => "error of another kind",
-                    ("WARN", None) => "warning",
+                    ("WARN", None) => "warning of another kind",
                     _ => return None,
                 };
-                self.log.note(&format!("held back: {level}, {kind}"));
-                *state.found.held.entry(kind).or_insert(0) += 1;
+                self.held(&mut state, level, kind);
             }
             Line::Unmarked => self.nobodys(&mut state, UNMARKED),
         }
         None
+    }
+
+    /// Counts a warning or an error, whose words nobody sees.
+    fn held(&self, state: &mut State, level: &str, kind: &'static str) {
+        self.log.note(&format!("held back: {level}, {kind}"));
+        *state.found.held.entry(kind).or_insert(0) += 1;
     }
 
     /// Counts a line that looks like the translator's own and can't be taken for that.
@@ -853,6 +859,48 @@ mod tests {
         assert_eq!(shared.found(|found| found.login.clone()), Login::Fresh);
         assert!(!shared.state().no_account);
         assert_eq!(strange(&shared), 5);
+    }
+
+    #[test]
+    fn warnings_are_counted_by_kind_and_nothing_of_them_is_written() {
+        let shared = shared("warnings");
+        let says = |level: &str, logger: &str, words: &str| {
+            let line = format!("[12:00:01] [NetherNet/3/{level}] ({logger}) {words}");
+            assert_eq!(shared.take(filter::read(&line, "word")), None, "{words}");
+        };
+        for value in [
+            "Marked_Player7",
+            "192.0.2.77",
+            "eyJhbGciOiJFUzM4NCJ9.e30.c2ln",
+        ] {
+            says(
+                "WARN",
+                "ViaBedrock",
+                &format!("Unknown ActorEvent: {value}"),
+            );
+        }
+        for value in ["2535477777777777", "play.s7-mark.example.com"] {
+            says("WARN", "ViaBedrock", &format!("Missing biome: {value}"));
+            says("WARN", "ViaBedrock", &format!("Marked words: {value}"));
+        }
+        says("ERROR", "Marked", "Marked_Player7");
+        says("INFO", "ViaBedrock", "Unknown ActorEvent: Marked_Player7");
+        let held = shared.found(|found| found.held.clone());
+        assert_eq!(
+            held.into_iter().collect::<Vec<_>>(),
+            [
+                ("error of another kind", 1),
+                ("unknown biome", 2),
+                ("unknown event of an entity", 3),
+                ("warning of another kind", 2),
+            ]
+        );
+        let raw = std::fs::read_to_string(&shared.log.path).unwrap();
+        assert!(raw.contains("held back: WARN, unknown biome"), "{raw}");
+        let text = shared.found(|found| found.write()) + &raw;
+        for value in ["Marked", "192.0.2.77", "eyJ", "2535477777777777", "s7-mark"] {
+            assert!(!text.contains(value), "{value} in:\n{text}");
+        }
     }
 
     #[test]

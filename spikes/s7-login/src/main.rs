@@ -9,6 +9,7 @@
 mod account;
 mod args;
 mod filter;
+mod kinds;
 mod log;
 mod menu;
 mod stay;
