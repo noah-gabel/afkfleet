@@ -2,7 +2,7 @@ package s7.claims;
 
 import java.nio.file.Path;
 
-/** The control for the search (marks.mjs): a listener that lets one value through, on purpose. Rig only. */
+/** The control for the search (login.mjs): a listener that lets one value through, on purpose. Rig only. */
 public final class Leak {
     private Leak() { }
 

@@ -4,6 +4,7 @@
 // reports go into target/s7-claims-rig/, everything else into a new folder under target/s7-claims-tests/.
 // It never makes, lists or reads target/s7-claims/, which is the real run's.
 import { spawn, spawnSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -135,8 +136,9 @@ function readable(made) {
   return `${text}\n${parts.map((part) => Buffer.from(part, "base64url").toString("latin1")).join("\n")}`;
 }
 
-function clean(tool, made, wanted = true) {
-  const { found, allowed, bytes, marks, pieces } = search(made.marks, [tool.folder, ...tool.fresh.map((name) => join(REPORTS, name))], readable(made));
+/** @param control what the search has to be able to find: the login, or the bare marks where the login is broken */
+function clean(tool, made, wanted = true, control = readable(made)) {
+  const { found, allowed, bytes, marks, pieces } = search(made.marks, [tool.folder, ...tool.fresh.map((name) => join(REPORTS, name))], control);
   const text = `${marks} marks, ${pieces} pieces, looked for in ${bytes} bytes`;
   if (wanted) check(`nothing of the login but the two values (${text})`, found.length === 0, found.join(", "));
   const elsewhere = Object.entries(allowed).filter(([where, times]) => times > 0 && !/login-[0-9-]+\.(md|json)$/.test(where));
@@ -149,7 +151,7 @@ async function taken(name, change, options = {}) {
   const made = login(change);
   const tool = new Tool(name, options);
   await tool.until("Ready.", 900);
-  const told = play(name, made, { files: { "1.packet": made.packet, ...(options.files?.(made) ?? {}) }, ...options });
+  const told = play(name, made, { ...options, files: { "1.packet": made.packet, ...(options.files?.(made) ?? {}) } });
   tool.logs();
   await tool.finish();
   check("it ended with a report", tool.code === 0 && tool.fresh.length === 1, `${tool.code} ${tool.fresh}\n${tool.said}\n${told}`);
@@ -158,17 +160,17 @@ async function taken(name, change, options = {}) {
 }
 
 /** Anything else: no report, and the kind of fault in words. */
-async function fault(name, sentence, files, change) {
+async function fault(name, sentence, files, change, options) {
   console.log(` ${name}`);
   const made = login(change);
-  const tool = new Tool(`fault-${name}`);
+  const tool = new Tool(`fault-${name}`, options);
   await tool.until("Ready.", 900);
   play(`fault-${name}`, made, { files: files(made) });
   tool.logs();
   await tool.finish();
   check(`it says "${sentence}"`, tool.code === 1 && tool.said.includes(sentence), tool.said);
   check("and writes no report", tool.fresh.length === 0, tool.fresh.join());
-  clean(tool, made);
+  clean(tool, made, true, made.marks.map((mark) => mark.value).join("\n"));
 }
 
 const row = (report, claim) => report.split("\n").find((line) => line.startsWith(`| ${claim} | `)) ?? "";
@@ -215,6 +217,8 @@ const CASES = {
   },
   async faults() {
     const whole = (made) => ({ "1.packet": made.packet });
+    // The listener's own last look: here a value got into the report, and the report isn't written.
+    await fault("a-value", "a value in it that doesn't belong there", whole, undefined, { main: "Caught" });
     await fault("no-token", "the client data isn't a token", whole, (parts) => (parts.clientToken = "S7MARKnotoken"));
     await fault("no-claims", "a token's claims aren't JSON", whole, (parts) => (parts.clientToken = `e30.${Buffer.from("S7MARK").toString("base64url")}.x`));
     await fault("no-envelope", "the part with the login's tokens isn't JSON", whole, (parts) => (parts.envelope = "S7MARK{"));
@@ -229,7 +233,9 @@ const CASES = {
     const other = login();
     const { tool, made } = await taken("second", undefined, { files: () => ({ "2.packet": other.packet }) });
     clean(tool, made);
-    clean(tool, other);
+    // Of the second not even its two values, by the part that no other login has.
+    const its = other.marks.map((mark) => (mark.allowed ? { ...mark, value: mark.value.match(/[0-9a-f]{12}/)[0], allowed: false } : mark));
+    clean(tool, { ...other, marks: [...made.marks.filter((mark) => mark.allowed), ...its] });
     check("it says that another came", tool.said.includes("Another login came and wasn't read"), tool.said);
     const again = play("second-later", login(), { files: {} });
     check("after the end nobody gets in", !again.includes("told:"), again);
@@ -306,11 +312,12 @@ const CASES = {
     const status = await fetch("http://127.0.0.1:19132/v1/join").then((answer) => answer.json(), (error) => ({ error: String(error) }));
     check("this PC reaches it on 127.0.0.1", status.version === "1.26.70" && status.onlineAuth === true, JSON.stringify(status));
     // An address on the internet, and Docker Desktop's own fixed address for the PC, where the listener's port is.
-    const there = ["1.1.1.1:443", "192.168.65.254:19132"];
-    const inside = clients(["run", "--rm", "-T", "beside", "s7.claims.Out", ...there]).text;
-    check("nothing on its network gets out", there.every((one) => inside.includes(`${one} not reached`)), inside);
+    const there = ["tcp:1.1.1.1:443", "tcp:192.168.65.254:19132", "name:example.com", "dns:1.1.1.1"];
+    // In the listener's own network, with its addresses, its routes and its names.
+    const inside = docker(["run", "--rm", "--network", `container:${LISTENER}`, "--cap-drop", "ALL", "--read-only", "afkfleet-s7-claims-rig:test", "s7.claims.Out", ...there]).text;
+    check("the listener gets nowhere", there.every((one) => inside.includes(`${one} not reached`)), inside);
     const control = clients(["run", "--rm", "-T", "elsewhere", "s7.claims.Out", ...there]).text;
-    check("the control: another network reaches both", there.every((one) => control.includes(`${one} reached`)), control);
+    check("the control: another network reaches all of it", there.every((one) => control.includes(`${one} reached`)), control);
     tool.child.kill("SIGINT"); // Windows ends it at once, so nobody holds the listener's input any more
     await tool.finish();
     check("without the tool the listener ends", tool.fresh.length === 0, tool.fresh.join());
@@ -346,7 +353,7 @@ async function translated(name, account, main) {
     await until("Binding proxy server to");
     child.stdin.write("account select 0\n");
     await until("Selected account 0");
-    joined("127.0.0.1", 25583);
+    joined("127.0.0.1", 25583, (words) => (said += `${words}\n`));
     await tool.finish(60);
   } finally {
     child.stdin.end();
@@ -358,8 +365,11 @@ async function translated(name, account, main) {
   return tool;
 }
 
-/** The start of a Java 26.4.1 client's join, which is all it takes for ViaProxy to dial the server. */
-function joined(host, port) {
+/**
+ * The start of a Java 26.4.1 client's join, which is all it takes for ViaProxy to dial the server. ViaProxy says
+ * that it binds its port before it has, so a join that's closed without a byte is made again.
+ */
+function joined(host, port, note, more = 10) {
   const varint = (value) => {
     const bytes = [];
     for (; value > 0x7f; value >>>= 7) bytes.push((value & 0x7f) | 0x80);
@@ -371,15 +381,26 @@ function joined(host, port) {
     return Buffer.concat([varint(body.length), body]);
   };
   const socket = createConnection({ host, port });
-  socket.on("error", () => {});
+  let answered = false;
+  let given = false;
+  socket.on("error", (error) => note(`the join: ${error.code}`));
+  socket.on("data", (data) => (answered = true) && note(`the join got ${data.length} bytes: ${data.subarray(0, 300).toString("latin1").replace(/[^ -~]/g, ".")}`));
+  socket.on("close", () => {
+    note("the join was closed");
+    if (!answered && !given && more > 0) setTimeout(() => joined(host, port, note, more - 1), 1000);
+  });
   socket.on("connect", () => {
+    note("the join is through");
     socket.write(frame(varint(0), varint(779), text("127.0.0.1"), Buffer.from([port >> 8, port & 0xff]), varint(2)));
     socket.write(frame(varint(0), text("AfkBot1"), Buffer.alloc(16, 1)));
   });
-  setTimeout(() => socket.destroy(), 40_000).unref();
+  setTimeout(() => {
+    given = true;
+    socket.destroy();
+  }, 40_000).unref();
 }
 
-/** A made-up saved account, planted as the login tool's own rig does it. */
+/** A made-up saved account, planted as the login tool's own rig does it, but each with a number and a name of its own. */
 function account(name) {
   const folder = join(OUT, `${name}.account`);
   mkdirSync(folder, { recursive: true });
@@ -388,7 +409,7 @@ function account(name) {
   const file = join(folder, "saves.json");
   const saves = JSON.parse(readFileSync(file, "utf8"));
   const token = saves.accountsV4[0].minecraftMultiplayerToken;
-  token.token = accountToken(token.token);
+  token.token = accountToken(token.token, { xid: `2535${String(randomInt(1e12)).padStart(12, "0")}`, xname: `Marked ${randomInt(1e6)}` });
   writeFileSync(file, JSON.stringify(saves));
   return folder;
 }
@@ -405,7 +426,10 @@ async function ours() {
     if (!tool.report) return;
     logins.push(JSON.parse(tool.report));
   }
-  writeFileSync(MERGED, `${JSON.stringify(merge(logins), null, 1)}\n`);
+  const merged = merge(logins);
+  const theirs = ["ThirdPartyName", "SelfSignedId", "ClientRandomId", "DeviceId", "SkinId"].filter((claim) => merged.client[claim].digest !== undefined);
+  check("no digest of what an account or a login has of its own", theirs.length === 0, theirs.join());
+  writeFileSync(MERGED, `${JSON.stringify(merged, null, 1)}\n`);
   console.log(`  the baseline: ${MERGED}`);
 }
 

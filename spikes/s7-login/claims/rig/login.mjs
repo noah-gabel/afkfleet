@@ -169,9 +169,9 @@ function packet(protocol, ...parts) {
 }
 
 /** A login of our own translator's account, for the rig alone: another key signs it, as Microsoft's would. */
-export function accountToken(old) {
+export function accountToken(old, player = {}) {
   const claims = JSON.parse(Buffer.from(old.split(".")[1], "base64url").toString());
-  const head = `${url({ alg: "ES384", typ: "JWT", kid: "s7-rig" })}.${url({ ...claims, iss: "s7-rig" })}`;
+  const head = `${url({ alg: "ES384", typ: "JWT", kid: "s7-rig" })}.${url({ ...claims, ...player, iss: "s7-rig" })}`;
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "secp384r1" });
   return `${head}.${sign("sha384", Buffer.from(head), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
 }
