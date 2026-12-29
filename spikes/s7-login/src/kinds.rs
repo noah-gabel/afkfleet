@@ -421,11 +421,15 @@ const VIABEDROCK: &[Kind] = &[
         "text that couldn't be translated",
         &["Error while translating '*"],
     ),
-    // ChatPackets.java:227, 234; storage/CommandsStorage.java:300, 308
+    // ChatPackets.java:227
+    (
+        "change to a list of names that no command here uses",
+        &["Received update for unknown soft enum: *"],
+    ),
+    // ChatPackets.java:234; storage/CommandsStorage.java:300, 308
     (
         "part of the command list that isn't handled",
         &[
-            "Received update for unknown soft enum: *",
             "Unknown SoftEnumUpdateType: *",
             "Unhandled command parameter type: *",
             "Invalid command parameter: *",
